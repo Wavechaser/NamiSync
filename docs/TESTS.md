@@ -536,6 +536,10 @@ launch can select a new task and hide the original button; inspecting that
 retired surface afterward is not evidence that the action was unavailable.
 The existing readiness, new-task identity and frozen-option assertions remain.
 
+The material gate reports startup failures after host teardown. For those
+and child exit failures, collect final evidence without posting Close to
+a retired handle. A live material probe still requires window cleanup.
+
 The window-frame gate, `test_frame_headed.py` with `_frame_gate_child.py`, runs
 the installed host and sends no native input. Read-only Win32 queries
 (`WM_NCHITTEST` by SendMessage, `WindowFromPoint`, region and rectangle reads)

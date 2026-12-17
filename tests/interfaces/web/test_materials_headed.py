@@ -11,6 +11,7 @@ import sys
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -217,6 +218,30 @@ def test_materials_gate_report_and_page_probe_are_bounded_and_sanitized(
     assert "native_window.BeginInvoke(action)" in observer_source
     assert 'observations["native_window"] = native_window' in observer_source
     assert "recorder.write()" not in observer_source
+
+
+def test_materials_startup_failure_survives_window_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "materials"
+    process = Mock(returncode=1)
+    process.poll.return_value = 1
+
+    def launch(*args, **kwargs):
+        recorder = materials_gate_child._Recorder(EvidencePaths(root / "evidence"), "capable")
+        recorder.startup_error("private details")
+        recorder.finish(1, host_returned=True)
+        return process
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "start_headed_process", launch)
+    monkeypatch.setattr(module, "wait_for_window", lambda *args, **kwargs: 123)
+    monkeypatch.setattr(module, "close_window", lambda window: pytest.fail("window already closed"))
+    monkeypatch.setattr(module, "wait_for_process", lambda *args, **kwargs: process)
+    installed = HeadedInstalledWheel(tmp_path, tmp_path, Path(sys.executable), tmp_path)
+    with pytest.raises(AssertionError, match="materials gate failed.*startup") as failure:
+        _run_materials_scenario(installed, scenario="capable", root=root)
+    assert "private details" not in str(failure.value)
 
 
 def test_materials_gate_retains_a_sanitized_post_ready_failure(
@@ -603,6 +628,7 @@ def _run_materials_scenario(
             process,
             deadline=deadline,
         )
+        failure = _sanitized_failure_record(initial) if milestone == "failure" else None
         if milestone == "ready":
             wait_for_accessible_text(
                 window,
@@ -610,7 +636,9 @@ def _run_materials_scenario(
                 python=installed.python,
                 deadline=deadline,
             )
-        close_window(window)
+        # Startup and child failures are published after the host has unwound.
+        if failure is None or failure["stage"] not in {"startup", "child"}:
+            close_window(window)
         completed = wait_for_process(process, deadline=deadline)
         final = evidence_reader.read_final()
         evidence_reader.assert_consistent(require_final=milestone == "ready")
@@ -620,8 +648,7 @@ def _run_materials_scenario(
 
     if final is not None:
         require_host_final(final, exit_code=completed.returncode)
-    if milestone == "failure":
-        failure = _sanitized_failure_record(initial)
+    if failure is not None:
         raise AssertionError(f"materials gate failed: {failure!r}")
     assert final is not None
     assert final["host_returned"] is True

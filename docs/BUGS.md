@@ -2253,6 +2253,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Desktop material composition
 
+<a id="bug-0423"></a>
+
+- MINOR - FIXED (2026-12-17). Materials startup failure masking. When
+  the installed host missed its shell readiness deadline, SH-G-12 sent
+  Close to the destroyed window and reported WinError 1400. The child
+  now records startup failure explicitly. The parent skips Close for
+  startup and child failures after host exit, validates final evidence
+  and reports the sanitized cause. Live page failures still need Close.
+
 <a id="bug-0122"></a>
 
 - MINOR - DEFERRED (2026-09-11; cause isolated and mitigated 2026-09-24).

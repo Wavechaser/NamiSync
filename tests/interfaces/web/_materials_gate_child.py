@@ -28,6 +28,7 @@ _SCENARIOS = (
 )
 _FAILURE_STAGES = frozenset(
     {
+        "startup",
         "appearance_observer",
         "page_probe",
         "screenshot_capture",
@@ -185,8 +186,8 @@ class _Recorder:
             self._data.setdefault(name, []).append(value)
 
     def startup_error(self, message: str) -> None:
-        del message
         self.append("startup_errors", {"type": "DesktopStartupError"})
+        self.failure("startup", RuntimeError(message))
 
     def failure(self, stage: str, error: BaseException) -> None:
         if stage not in _FAILURE_STAGES:
