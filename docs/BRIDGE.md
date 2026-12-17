@@ -37,7 +37,9 @@ can still occur. Preserve the earliest missed sequence and a loss count,
 including new loss after an earlier gap. Numeric sequence holes from
 replaceable progress alone do not count. On exhaustion the observer
 checks the current record and follows the available tail. A failed
-subscription marks uncertainty and requires host repair on a read.
+subscription marks uncertainty and requires host repair on a read. The
+page rereads by itself with its finite backoff, which resets only on a
+read without new loss. After that it stops and offers Retry updates.
 
 The host retains the exact terminal record and any Terminal event.
 A listing reports the session active until release. Even first attachment

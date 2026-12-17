@@ -2314,6 +2314,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0432"></a>
+
+- MINOR - FIXED (2026-12-18). Observer repair omission. After its host
+  subscription failed, a task stopped updating and withheld Pause and
+  Cancel until the user selected Retry updates, though the next read would
+  have repaired the subscription. Cause: the page classed the interrupted
+  read as a definitive refusal. Fixed in the page's read recovery, the owner
+  of the retry decision, with its existing finite backoff. The backoff resets
+  only on a read without new loss, so a stream that keeps failing still stops
+  and offers Retry. The browser recovery probe covers both.
+
 <a id="bug-0431"></a>
 
 - MODERATE - FIXED (2026-12-17). Task updates after a delayed release.

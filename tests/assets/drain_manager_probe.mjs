@@ -416,13 +416,37 @@ if (crossBoundaryFixture !== null) {
   stop();
 }
 
+// A failed host observer repairs on the next read without stopping the task.
+const conflict = "That desktop task is already observing different work.";
+const repairs = [];
+const stopRepaired = bridge.startTaskDrain(task("9"), session("9"),
+  snapshot => repairs.push(snapshot.loss_count), assert.fail);
+success(await nextRequest(requests.length));
+for (const delay of [50, 100, 250]) {
+  refusal(await nextRequest(requests.length), "observation_conflict", conflict);
+  const repair = await nextRequest(requests.length);
+  assert.equal(scheduledDelays.at(-1), delay, "repairs that only add loss keep backing off");
+  success(repair, {loss_count:repairs.at(-1) + 1, gap_first_missed_seq:2});
+}
+success(await nextRequest(requests.length), {loss_count:3, gap_first_missed_seq:2});
+refusal(await nextRequest(requests.length), "observation_conflict", conflict);
+const steady = await nextRequest(requests.length);
+assert.equal(scheduledDelays.at(-1), 50, "a read without new loss ends the failure run");
+assert.deepEqual(repairs, [0, 1, 2, 3, 3]);
+success(steady, {loss_count:3, gap_first_missed_seq:2});
+await turns();
+stopRepaired();
+
 const refusals = [];
 let recovered = 0;
 const stopSuspended = bridge.startTaskDrain(task("8"), session("8"), () => {},
   (error, retry) => refusals.push({error, retry}), null, null, () => recovered++);
 const interrupted = await nextRequest(requests.length);
 success(interrupted);
-refusal(await nextRequest(requests.length), "observation_conflict", "That desktop task is already observing different work.");
+for (let failure = 0; failure < 7; failure += 1) {
+  assert.equal(refusals.length, 0);
+  refusal(await nextRequest(requests.length), "observation_conflict", conflict);
+}
 await turns();
 assert.equal(refusals.length, 1);
 for (const control of [bridge.controlExecution, bridge.controlIntegrity]) {

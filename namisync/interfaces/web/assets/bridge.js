@@ -564,6 +564,7 @@ export function startTaskDrain(
     scheduledEpoch: null,
     snapshotRevision: null,
     transportFailures: 0,
+    lossCount: 0,
     terminal: initialState?.sessionReleased ?? false,
     pendingTerminalUpdate: null,
     terminalPresentationInProgress: false,
@@ -2316,7 +2317,10 @@ function isCurrentTaskDrain(task, active) {
 function settleTaskDrain(task, active, snapshot) {
   if (!isCurrentTaskDrain(task, active)) return;
   task.active = null;
-  task.transportFailures = 0;
+  // A host repair answers with new loss. Resetting there would let a stream
+  // that keeps failing retry forever.
+  if (snapshot.loss_count === task.lossCount) task.transportFailures = 0;
+  task.lossCount = snapshot.loss_count;
   if (task.snapshotRevision === snapshot.revision) {
     if (notifyTaskRecovered(task, active)) rearmTask(task);
     return;
@@ -2615,7 +2619,7 @@ function refuseTaskRelease(task, epoch, error) {
 function isUncertainTaskCommandFailure(error) {
   return (
     error instanceof BridgeCommandError &&
-    (error.code === "bridge_busy" || error.code === "internal_error")
+    ["bridge_busy", "internal_error", "observation_conflict"].includes(error.code)
   );
 }
 

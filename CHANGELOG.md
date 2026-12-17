@@ -40,6 +40,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - Clear an armed Cancel across a Pause and Resume between page updates.
 - Batch progress and item results for up to 25 ms, so copying many small
   files no longer costs about one page read per file.
+- Recover task updates automatically after a failed host subscription.
+  Retry updates appears only if that keeps failing.
 
 #### Simplify desktop reviews, Setup and task creation (2026-12-17)
 
