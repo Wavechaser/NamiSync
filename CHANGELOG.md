@@ -224,6 +224,24 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Integrity run status (2026-12-18)
+
+- The integrity card and task rail show rate and time remaining while a
+  baseline, verify or rebaseline runs, from the same owner as Sync's review
+  (M2-B7).
+- An ended run says when its item recording or History recording degraded,
+  whatever its result. A run degraded only there is titled by what happened,
+  not "incomplete", and Details show the recording axes.
+- While a run is going, the integrity card, rail and Plan warn as soon as its
+  History recording degrades, within about a second even when the run is
+  quiet. Task snapshot wire version 7. The warning is advisory; the run's
+  final result decides.
+- An ended run's results come from one retained record that lasts until the
+  next integrity run on the task or task close. A result the run could not
+  record stays on its row, marked "Not recorded", through a later Refresh.
+  Details and the card name the last run and when it ended. Plan's finished
+  execution and a scan now state degraded History recording too.
+
 #### Queue contract (2026-12-18)
 
 - Recorded the queue contract the user accepted for M2-B8. Only the desktop
