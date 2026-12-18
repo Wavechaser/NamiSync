@@ -337,10 +337,14 @@ class _InventoryPhase:
         if not task.session_released:
             raise RuntimeError("integrity capture preceded terminal release")
         view = registry.open_inventory_view(initial["task_id"])
-        window = registry.get_inventory_window(initial["task_id"], expected_revision=view["view_revision"], offset=0, limit=256)
+        # Registry responses are the adapter's values (a run's result keeps its
+        # tuples); the page and this evidence receive their JSON form.
+        window = json.loads(json.dumps(registry.get_inventory_window(
+            initial["task_id"], expected_revision=view["view_revision"], offset=0, limit=256)))
         ledger = registry._lifecycle._runtime.list_inventory(int(view["location_id"]))
         projection = registry._inventory_views[initial["task_id"]].projection
-        details = [registry.get_inventory_detail(initial["task_id"], expected_revision=view["view_revision"], node_id=node.node_id)
+        details = [json.loads(json.dumps(registry.get_inventory_detail(
+                       initial["task_id"], expected_revision=view["view_revision"], node_id=node.node_id)))
                    for node in projection.nodes if node.row is not None and node.row.entry_kind is not None
                    and node.row.entry_kind.value == "file"]
         integrity = dict(window["integrity"])
