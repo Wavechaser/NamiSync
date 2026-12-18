@@ -15,9 +15,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-18).** B7, B8 and the [renewed Segment S close](#renewed-segment-close)
-are complete. B6 History is active (user, 2026-12-18); B21, then B3a,
-follow it.
+**Work order (2026-12-19).** B7, B8, the [renewed Segment S close](#renewed-segment-close)
+and B6 History are complete. B21 is next, then B3a (user, 2026-12-18).
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -550,7 +549,7 @@ copied-fact mechanism too.
 ### Segment B — See And Act On What Happened
 
 - **Resumed** after [test consolidation](#test-consolidation) and S18
-  on 2026-12-18. B6 is next. Recheck pending designs
+  on 2026-12-18. B6 completed on 2026-12-19; B21 is next. Recheck pending designs
   against the new owners before accepting them, including B20's runner and
   estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
@@ -715,87 +714,65 @@ Checkpoints:
     click.
   - **Deferred** (user, 2026-12-14): the forced-colors backplate (M2-B14), the
     Follow mark findings, the Space reveal and the travel origin (M2-B15). **Found, pre-existing:** BUG-0390 to BUG-0392.
-- **M2-B6 History page** (active; started by the user 2026-12-18). Run list,
-  paged run detail and an activity-kind filter over the existing readers,
-  entered from the rail bottom's one entrance shared with Data, which ships
-  with this page, and switched by the title strip's selector (M2-B4's model),
-  with Open in Setup carrying paths only.
-  Reconciles FEATURES' Restorable Task Setup. Depends on B4 and B5.
-  Closes on: [INTERFACES](INTERFACES.md) SH-G-9 over item pages, and degraded
-  runs shown as what History holds.
-  - **First new page after S.** B12e supplied the cursor and filters
-    ([HISTORY](HISTORY.md), `list_history_page`). Use bounded reads keyed
-    to the selected run and filter. Share B12b's eligibility decisions
-    without materializing the verify file set to display a page. The staged
-    migration design stays with M2-B3c, B's first schema change.
-  - **Decisions** (user, 2026-12-18).
-    - SH-G-9 is reworded for item pages: run detail shows the committed
-      prefix under the watermark its first page captured, stops when a page
-      reports no more, sends nothing further until the user asks, and
-      Refresh starts a new read. Event pages are not shown.
-    - Pruned runs cannot exist before M2-B3c, so B6 closes on degraded runs;
-      "pruned shown as what History holds" stays in B3c's gate.
-    - Non-sync runs (inventory, baseline, verify, rebaseline) name their
-      location by a ledger lookup, made only against the run's own ledger
-      lineage (`current` membership). A replaced, unreadable or otherwise
-      unresolvable location shows "Location unavailable (ID n)", or the bare
-      id where space is tight. Never guess or force a resolution. A lookup is
-      display only and confers no authority to operate on the location.
-    - Open in Setup, for sync runs only, keeps the existing decision: it
-      creates a new task, enters the recorded paths as typed paths under
-      ordinary admission, starts settings at the current defaults and says
-      so, and revives no execution, selection or authorization.
-    - No schema change, automatic polling, reconstructed plan or historical
-      settings. At delivery, review that bounded database paging also bounds
-      browser memory: the page holds one item page, never every item.
-  - **Recorded choices** (orchestrator, from the design consult). Run detail
-    pages items, with the summary; it does not call the run-scope resolver
-    but shares its whole-run rule. The tables use the shared table's flat
-    mode one page at a time, so B5's tree travel does not apply. The selected
-    run lives in `navigation.js`'s location. The entrance reads "History"
-    with no selector until M2-B3a adds Data. Planned instances of the ledger's
-    carried line: an ended run is worded through `endedRunStatement`, and
-    the selected run has one owner.
-  - **After the user looked at O2** (user, 2026-12-19). Paging is accepted
-    as is; continuous scrolling is preferred but needs a product decision on
-    the scrollbar jumping when older pages load (M2-B20 outcome 2, which
-    also holds the deferred folder nesting of a run's items). Both the run
-    list and a run's item table scroll inside a frame that scales with the
-    window and leaves the controls exposed, as Plan and Inventory do. The
-    activity filter uses the project's own dropdown. A date filter (since
-    and until, whole local days, interim year, month and day dropdowns until
-    a calendar picker exists) is added as O2b; the CLI keeps `--since` only.
-  - **Delivered so far.** O1 `e0c11fce`; O2 `c3f3d7f7`, with History's notes
-    no longer restating the title in `3f8b24c2`; O2b `794a0254`; O3
-    `342d117a`.
-  - **Segment S reuse** (the user's question at start). S19's
-    `installTaskShell` serves the shell cases only: its DOM lacks `Element`,
-    which the shared table needs, so the page probe uses `fake_dom.mjs`;
-    `pageSnapshots` does not apply (History has no session snapshots);
-    `observedRail` is reused as is. S20's `installed_page`, `PageCdp`,
-    `PageRecorder` and their helpers are reused unchanged. Simplification
-    candidates: the two fake-DOM families; the page-driving script, step
-    runner and click sender each journey child copies; a missing
-    window-resize helper.
-  - **Assumptions the checkpoint review named** (2026-12-19). The desktop's
-    History reader is long-lived, holds no maintenance claim and is admitted
-    once, so backup, restore and check run beside an open desktop and a later
-    change of the files is seen only when a read fails. The desktop refuses
-    to start on a damaged, newer or unavailable pair, so History's damaged
-    and needs-repair wordings are reached only if the files change after
-    startup.
-  - **Outcomes.** O1 History read commands (three bridge commands, in-band
-    reader states, the shared whole-run rule as `history_holds`, the
-    location display lookup). O2 the page, entrance and navigation. O2b the
-    date filter, with an upper bound on History's run reader. O3 Open in
-    Setup and the FEATURES reconciliation. Each has a witness failing on
-    its base and an adversarial review; one black-box checkpoint review
-    follows O3.
+- **M2-B6 History page** (complete, 2026-12-19; started by the user
+  2026-12-18). The desktop History page, entered from the rail's bottom
+  above Settings ("History", no selector until M2-B3a adds Data), over the
+  existing readers. Closed on SH-G-9 over item pages and degraded runs shown
+  as what History holds; "pruned shown as what History holds" stays in
+  B3c's gate, since pruned runs cannot exist before it. Delivered:
+  - **O1** (`e0c11fce`). Three bridge commands serve the run list, a run's
+    summary and its item pages, with in-band reader states and reasons:
+    busy, damaged, needs repair (schema refusals only, since `9c4c0dfd`)
+    and unavailable. The whole-run rule is shared as `history_holds`.
+    Non-sync runs name their location from the run's own ledger lineage
+    only, else "Location unavailable (ID n)"; since `558a843e` a run started
+    from a folder path shows the volume key and path it recorded. Display
+    grants no authority.
+  - **O2** (`c3f3d7f7`, `3f8b24c2`, `88e0a6be`). The page, entrance and
+    navigation: runs 25 to a page with Older and Newer under the activity
+    filter; run detail with the summary and items 32 to a page under the
+    first page's watermark; Refresh starts a new traversal; nothing polls or
+    retries. Both tables scroll inside the page; the page holds one run page
+    and one item page. Ended runs are worded by `endedRunStatement`'s
+    no-actions form, without a note restating the title.
+  - **O2b** (`794a0254`). Since and Until as whole local days, converted in
+    the page; History's run reader gains an exclusive upper bound on the
+    index its cursor walks. Interim year, month and day dropdowns until a
+    calendar picker exists. The CLI keeps `--since` only.
+  - **O3** (`342d117a`). Open in Setup, for sync runs with both folders,
+    creates a new task through New task's own attempt, types the recorded
+    folders into its untouched Setup under ordinary admission, starts
+    settings at the current defaults and says so. FEATURES' Restorable Task
+    Setup is narrowed to match. An installed journey covers it and measures
+    the page at the minimum window.
+  - **Decisions** (user). SH-G-9 reworded for item pages; event pages not
+    shown. No schema change, polling, reconstructed plan or historical
+    settings. Paging accepted; continuous scrolling and folder nesting of
+    items are M2-B20 outcome 2. Ledger id reuse after a restore goes to
+    M2-B3b.
+  - **Segment S reuse** (the user's question). S19's `installTaskShell`
+    serves the shell cases only: its DOM lacks `Element`, which the shared
+    table needs, so the page probe uses `fake_dom.mjs`; `pageSnapshots` does
+    not apply; `observedRail` is reused as is. S20's `installed_page`,
+    `PageCdp`, `PageRecorder` and their helpers are reused unchanged.
+    Simplification candidates: the two fake-DOM families; the page-driving
+    script, step runner and click sender each journey child copies; a
+    missing window-resize helper; the generic combobox living in `theme.js`.
+  - **Assumptions the checkpoint review named.** The desktop's History reader
+    is long-lived, holds no maintenance claim and is admitted once, so
+    backup, restore and check run beside an open desktop and a later change
+    of the files is seen only when a read fails. The desktop refuses to start
+    on a damaged, newer or unavailable pair, so History's damaged and
+    needs-repair wordings are reached only if the files change after startup.
+  - **Not verified.** The uncertain and fixed-unknown create outcomes of
+    Open in Setup in the real app; forced colors, zoom and dark theme on the
+    page; History and ledger on different volumes. Findings left in Unowned:
+    Setup's raw OS error for a missing folder, a lock worded as an access
+    problem, and History's stale capacity refusal.
   - **Non-goals.** Retry, Plan again or Verify from History; notes (B11);
-    pruning, export, retention; a CLI `--until`; sort or search over runs or
-    items; event pages; the forgotten-location wording
-    (B3a); the Data page; the "Previous run" link (B9); selector restyling;
-    BUG-0372 and BUG-0320.
+    pruning, export, retention; a CLI `--until`; sort or search; event
+    pages; forgotten-location wording (B3a); the Data page; the "Previous
+    run" link (B9); selector restyling; BUG-0372 and BUG-0320.
 - **M2-B7 Integrity run status** (complete, 2026-12-18; started by the user
   the same day). The integrity page and the task rail show a run's status as
   Sync's review does. Moved out of M2-B3 (user direction, 2026-12-13).

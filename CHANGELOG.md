@@ -238,6 +238,45 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### History page (2026-12-18 – 2026-12-19)
+
+- [B6](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) adds the
+  desktop History page, entered from the rail's bottom above Settings. It
+  lists runs 25 to a page with Older and Newer, filters by activity and by
+  Since and Until local days, and opens a run's summary and items 32 to a
+  page under the first page's watermark (SH-G-9). Both tables scroll inside
+  the page, which holds one run page and one item page. Nothing polls or
+  retries by itself; Refresh reads again.
+- Ended runs are worded by the task status's own statement, without a
+  sentence repeating the title. A run History holds only part of is never
+  shown whole; an unfinished run is never called interrupted.
+- Non-sync runs show where their location was last mounted, from the run's
+  own ledger only, or where a run started from a folder path recorded it;
+  otherwise "Location unavailable". Display grants no authority.
+- Open in Setup, for sync runs, creates a new task with the recorded folders
+  typed in under ordinary admission and settings at the current defaults,
+  and says so. It does not overwrite a Setup the user already changed.
+- History's run reader gains an exclusive upper time bound on its existing
+  index; the CLI keeps `--since` only. Three bridge commands serve runs,
+  summaries and item pages, with busy, damaged, needs-repair and unavailable
+  reasons kept apart; a locked History is no longer called in need of repair.
+- An installed journey covers Open in Setup and measures the page's layout
+  at the minimum window. B6 reused S20's installed journey helpers unchanged
+  and S19's rail observation; S19's shell DOM and page snapshots did not fit
+  the page.
+
+#### Plan B21 and B3a (2026-12-18 – 2026-12-19)
+
+- [B21](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) now precedes
+  B3a: staged migration with ledger v5 and History v9 frozen, a v5→v6 step
+  adding the two correspondence indexes forget and purge need, one backup of
+  each database that migrates, and restore migrating an older maintenance
+  backup inside its private image.
+- B3a's purge and forget are authorized by the reviewed population, not a
+  count; forget is one atomic ledger transaction, measured at about 2 s for
+  150,000 rows; both are recorded in History, advisory rather than a hard
+  stop, warned in the existing confirmation.
+
 #### Task rail and ended-run status fixes (2026-12-18)
 
 - The task rail's progress bar draws again. It is a span inside the rail's
