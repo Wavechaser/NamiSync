@@ -32,7 +32,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   cases use named parameters.
 - The SH-G-11 checks allow equivalent CSS grouping and test each state's
   colors and non-color cues. The installed gallery checks rendered switch
-  geometry. Product code is unchanged. Renewed S18 closeout remains open.
+  geometry. Product code is unchanged.
+- [S18 closed again](docs/M2_PLAN.md#renewed-segment-close) with 818 fewer
+  test lines across 25 files. History and installed bridge timing passed
+  on wire v7. B6 History is the next proposal.
 
 #### Admit setup folders once per start (2026-12-18)
 

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 64,
+  "next_id": 65,
   "records": [
     {
       "id": "EV-0001",
@@ -2208,6 +2208,24 @@
           "path": "validation.json",
           "bytes": 2469,
           "sha256": "8fcbeb8f1f1ff733b0eaf695a568b278144d8d5b1ca4d5f3a08ceaab90165d70"
+        }
+      ]
+    },
+    {
+      "id": "EV-0064",
+      "title": "Wire v7 History and installed bridge timing renewal",
+      "date": "2026-12-18",
+      "origin": "build/s18-wire7-887b1a4b at 887b1a4b297ee3f1f0fd7ec1d0e178067c7d985f",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 954,
+          "sha256": "8110dea1387080ca655282bbe9606db141c89ef083ef9d4165c7293917a21cd3"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 2464,
+          "sha256": "afdfe3c1970bbffe0bedfc5765c0d6780a3bc62a1a6337c93b6e202e1e199c48"
         }
       ]
     }

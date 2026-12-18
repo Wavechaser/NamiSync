@@ -1078,6 +1078,20 @@ By inference, a 5 or 10 ms hold would give a p95 of about 25 to 30 ms.
 The user kept 25 ms: the difference would not be noticeable in use, and
 other overhead is larger.
 
+### BR-G-42 renewal for wire v7 — 2026-12-18
+
+B7 changed live audit delivery and the snapshot wire. Under the same
+profile, method and budgets, [EV-0064](../evidence/EV-0064/README.md)
+passed both cases at `887b1a4b`. All 20 sessions completed without gaps.
+Worst child p95 and overall maximum were 44 and 69 ms for 3,100 reliable
+and terminal publications, 45 and 68 ms for 30,000 progress publications.
+Record end to display peaked at 15 ms.
+
+History summary peaked at 2.428 s. Over 200 samples each, item and event
+pages measured 34.60/50.34 and 36.43/48.98 ms p95/maximum respectively.
+These reads took longer than in EV-0063. The collection does not isolate
+the cause or measure B6 page rendering.
+
 ### Live checks
 
 Run `python -m tools performance bridge-event installed --json

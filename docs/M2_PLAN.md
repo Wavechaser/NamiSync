@@ -15,11 +15,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-18).** B7 and B8 are complete. Pause Segment B
-before B6 History. The user reopened [Segment S](#segment-s--simplify-the-desktop) for
-[test consolidation and renewed closeout](#test-consolidation).
-S19–S22 are complete. Renewed S18 closeout is the
-next proposal before resuming B with B6.
+**Work order (2026-12-18).** B7, B8 and the [renewed Segment S close](#renewed-segment-close)
+are complete. B6 History is the next proposal. No checkpoint is active.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -551,8 +548,8 @@ copied-fact mechanism too.
 
 ### Segment B — See And Act On What Happened
 
-- **Paused** for [test consolidation](#test-consolidation) after B7 and B8 completed
-  on 2026-12-18. B6 is next on resumption. Recheck pending designs
+- **Resumed** after [test consolidation](#test-consolidation) and S18
+  on 2026-12-18. B6 is next. Recheck pending designs
   against the new owners before accepting them, including B20's runner and
   estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
@@ -1563,8 +1560,8 @@ Checkpoints:
   stands for the integrated second pass. After B7 and B8, extend the same
   ownership principle to tests. Share repeated setup and check each
   decision at its owner. Keep independent checks of what each user sees.
-- **Exit.** Complete [S19–S22](#test-consolidation) in order, then
-  finish [S18](#renewed-segment-close). B6 remains a separate proposal.
+- **Closed** again on 2026-12-18 after [S19–S22](#test-consolidation)
+  and [renewed S18](#renewed-segment-close).
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 Compare against A and the B ledger, including B5/B15 travel and
@@ -2049,7 +2046,8 @@ open-ended S16 row. The speed changes landed before retirement and closure.
   The startup probe now covers an unconfirmed readiness reply and a
   message shown while starting. The task shell probe covers the Close
   tooltip and the work-area role. The button state check ignores CSS
-  comments. Net −441 lines in tests. All 22 injected faults still fail
+  comments. Net −417 nonblank lines in tests including the startup
+  probe. All 22 injected faults still fail
   the web tests and the six harmless edits pass. Ordinary suite: 9,089
   passed with 12 workers. Headed tests not run. The two large
   design-token tests were deferred to the next restyle.
@@ -2126,7 +2124,7 @@ test code. Product behavior, public contracts and required gates stay fixed.
     CLI files. The three affected checks and fault trials passed again
     after moving the clean render last. Tests −18, product and tools 0.
 
-- **M2-S22 Design-token checks** (complete, 2026-12-18). Changed only `test_sh_g_11_components_cover_controls_states_and_non_color_cues`
+- **M2-S22 Design-token checks** (complete, 2026-12-18, `887b1a4b`). Changed only `test_sh_g_11_components_cover_controls_states_and_non_color_cues`
   and `test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states`
   in `test_design_tokens.py` and their directly used helpers.
   - **Scope.** Replace incidental selector spelling, grouping and
@@ -2152,25 +2150,65 @@ tools brings the checkout total from 365,754 to 364,948.
 
 #### Renewed segment close
 
-- **M2-S18 Segment close** (proposed, after S22). Reopened on 2026-12-18
-  with Segment S. The [original close](#original-s18-close) records the
-  integrated second pass. S18 remains incomplete until S19–S22 and the
-  renewed checks below pass.
-  - **Verification.** Run the serial ordinary suite and import contracts
-    on the integrated result. Account for affected installed and gallery
-    journeys, S17 maintenance trials and performance evidence by changed
-    dependency. Reuse unaffected passes under [CLOSEOUT](procedures/CLOSEOUT.md#review).
-    Review the surviving checks against the original failure mechanisms
-    and the B7 owners. Record any remaining duplication and why it matters.
-  - **Exit.** Show which setup a new page can reuse and which decisions
-    now have one exhaustive test family. Require a meaningful net reduction
-    in the affected test population including shared support. Report
-    product, tests, tools and total against round entry and the original
-    S18 close. Show intervening B work and unrelated changes separately.
-    Retain the S9 limits and advisory goals. If reducing further would
-    sacrifice a guarantee, bring the tradeoff back to the user. Reconcile
-    open mechanisms, record the renewed close and return B6 to the front
-    of the proposals.
+- **M2-S18 Segment close** (complete, 2026-12-18). Reviewed `887b1a4b`
+  after S19–S22. The [first close](#original-s18-close) covers S1–S17.
+  B6 History is the next proposal.
+
+  **What B6 can reuse.** Mount the shell with `installTaskShell`, give each
+  app its own `pageSnapshots()` stream and observe the rail through
+  `observedRail`. Use `installed_page` and `PageRecorder` for the installed
+  journey. Keep History's run and filter selection, cursor changes, stale
+  replies, pruned or degraded content and paths-only Open in Setup checks
+  with that page. The cost of adding it remains unmeasured.
+
+  **Review.** One exhaustive family now checks B7's Verify statements
+  across recording and audit outcomes. The rail, card, Details and Plan
+  still need separate assertions because a renderer can lose a warning
+  or retain it on the next run. Gesture timing and installed receipts
+  vary by page. Independent review passed 162 focused cases and found
+  no dependency on withdrawn behavior. Hidden read suppression, explicit
+  Go, staged selection, late preset saves, Close and observation loss
+  still have witnesses.
+  The S19 staging controls reached the forced identity mismatch and
+  transformed bridge settlement. No open S recurrence. The original
+  residuals below and B7 follow-ups remain with their existing owners.
+
+  **Checks.** Serial ordinary suite passed 9,125 in 565.95 s. Four link
+  cases lacked privileges and one lacked exFAT. Of 55 deselected headed
+  cases, reran six installed transport cases and the wheel smoke, all
+  passing. Reused S22's 13 private-desktop passes including the gallery.
+  Other headed checks were outside the affected paths. All 13 import
+  contracts held. B7 changed live audit and snapshot wire v7, so
+  [EV-0064](../evidence/EV-0064/README.md) renews both timing cases.
+
+  **S17 trials.** In clean archives, renaming the review reader passed
+  134 probe, fault and loading checks plus seven bulk, import and startup
+  cases. Splitting hover rules passed all 13 token tests. A wrong icon
+  hover fill failed only the intended state check even with the correct
+  fill in a comment. Reuse the 76 search extraction passes because both
+  the sequence module and its tests are unchanged.
+
+  **Size.** [S9 method](#test-simplification-and-exit). The 25 changed
+  test paths including shared support fell from 27,747 to 26,929
+  (−818, 2.95%). S22 accounts for 575 lines. The other three rows
+  saved 243 together. Keep the independent surface checks above.
+
+  | Change | Product | Tests | Tools | Total |
+  | --- | ---: | ---: | ---: | ---: |
+  | First close `f04bec71` | 99,903 | 238,903 | 25,404 | 364,210 |
+  | S17 follow-up `0d9e47d3` | 0 | −417 | 0 | −417 |
+  | Setup admission `e0080200` | 0 | +27 | 0 | +27 |
+  | B7 and B8 through `a68b30c8` | +368 | +1,317 | 0 | +1,685 |
+  | History tooling `408304a6` during B | 0 | 0 | +57 | +57 |
+  | GUI polish | +86 | +106 | 0 | +192 |
+  | **Round entry `72960b0f`** | **100,357** | **239,936** | **25,461** | **365,754** |
+  | S19–S22 | 0 | −818 | 0 | −818 |
+  | History tooling `45b74a5b` during S | 0 | 0 | +12 | +12 |
+  | **Renewed close** | **100,357** | **239,118** | **25,473** | **364,948** |
+  | Since first close | +454 | +215 | +69 | +738 |
+
+  Product and total are 768 and 3,016 lines below the required
+  baselines and 357 and 2,948 above the advisory goals respectively.
 
 #### Original S18 close
 

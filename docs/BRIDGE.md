@@ -1297,7 +1297,8 @@ runtime or profile requires renewal subject to the
 [profile rules](PERFORMANCE.md#reference-profile-and-collection).
 The snapshot transport passed [renewal](PERFORMANCE.md#br-g-42-renewal--predeclared-2026-12-17)
 at `ba9815d` and, with batching, [again](PERFORMANCE.md#br-g-42-renewal-with-batching--2026-12-18)
-at `d221bc78`.
+at `d221bc78`. The [wire v7 renewal](PERFORMANCE.md#br-g-42-renewal-for-wire-v7--2026-12-18)
+passed at `887b1a4b` after B7 added live audit delivery.
 The current v5 custody fixture and frozen v1 acceptance are distinct: per task,
 150 reliable outcomes own items_done, while byte coordinates 1..1,500 drive
 cadence with valid item/attempt identities and matching outcomes. Ordinary final

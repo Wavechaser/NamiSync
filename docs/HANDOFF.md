@@ -5,24 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## S19–S22 test consolidation — 2026-12-18, against `cf449939`
+## Renewed S18 close — 2026-12-18, against `887b1a4b`
 
-**Next** — [Renewed S18 closeout](M2_PLAN.md#renewed-segment-close)
-is the next proposal. The user authorized S19–S22. B6 History waits
-for S18. The original S18 close and B7/B8 decisions stand.
+**Next** — B6 History is the next proposal. No implementation is active.
+Review its bounded readers, filter and selected-run identity against
+[B6 in Segment B](M2_PLAN.md#segment-b--see-and-act-on-what-happened)
+before starting.
 
-**Done** — [S19–S22](M2_PLAN.md#test-consolidation) shipped directly
-on `milestone2`. Entry is `72960b0f`. Tests fell by 818 nonblank lines
-including support. Product code did not change. Count the separate
-History tooling commit `45b74a5b` outside this round.
+**Done** — [Segment S closed again](M2_PLAN.md#renewed-segment-close)
+on `milestone2`. S19–S22 removed 818 nonblank test lines including
+support. Both required size limits held. Both advisory goals were missed.
 
-**Verified** — S19 passed 581 checks, S20 passed 109 ordinary checks,
-S21 passed 739 checks and S22 passed 13 token tests. The final
-private-desktop run passed all 13 cases. The register records fault
-controls and independent reviews. The board shows 84 rows and S18 next.
+**Verified** — Serial suite 9,125 passed, 13 import contracts kept.
+Six installed transport tests and the wheel smoke passed. Reused the
+13 private-desktop passes from S22. The changed S17 trials passed.
+[EV-0064](../evidence/EV-0064/README.md) passed History and installed
+bridge timing for wire v7. History reads were slower than in EV-0063.
 
 **In flight** — None.
 
-**Not verified** — The renewed S18 serial suite, import contracts,
-maintenance trials and performance evidence reconciliation remain open.
-No input-desktop run.
+**Not verified** — Four link cases lacked privileges and one lacked
+exFAT. Other unaffected headed tests were outside this rerun. B6's
+implementation cost and page performance are unknown.
