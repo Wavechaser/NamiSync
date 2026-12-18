@@ -14,8 +14,10 @@ import {
   isCapacityOnlyExecution,
   isTerminalState,
   planReviewRefusal,
+  progressFacts,
   projectActiveOperationProgress,
   selectTaskExecution,
+  snapshotProgress,
   taskControls,
   taskStatusDigest,
   terminalStatusLine,
@@ -59,18 +61,6 @@ const reasonLabel = (value) => Object.prototype.hasOwnProperty.call(REASON_LABEL
 function modifiedText(mtime) {
   if (mtime === null) return null;
   return formatLocalDateTime(Number(BigInt(mtime) / 1000000n)) ?? null;
-}
-
-function formatRemainingTime(estimate) {
-  const seconds = Math.ceil(estimate);
-  const duration = [
-    [Math.floor(seconds / 3600), "hour"],
-    [Math.floor(seconds / 60) % 60, "minute"],
-    [seconds <= 180 ? seconds % 60 : 0, "second"],
-  ].filter(([count]) => count > 0)
-    .map(([count, unit]) => `${count} ${unit}${count === 1 ? "" : "s"}`)
-    .join(" ");
-  return `${duration || "0 seconds"} remaining`;
 }
 
 const EXECUTION_LABELS = Object.freeze({
@@ -1089,16 +1079,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       : terminalState && displayExecution.result === null
       ? digest.title : executionPresentation.title ?? (record.executionExists(task) ? "Execution" : digest.title);
     const executionProgress = displaySnapshot?.presentation ?? null;
-    const progressFacts = record.executionExists(task) && displaySnapshot?.phase != null
-      ? [
-        settledExecute ? "Execution phase finished" : displaySnapshot.phase === "verify" ? "Verifying" : "Executing",
-        executionProgress.items_total == null ? null : `${executionProgress.items_done} of ${executionProgress.items_total} items`,
-        executionProgress.determinate ? `${Math.round(executionProgress.value)}%` : null,
-        settledExecute || executionProgress.throughput_bytes_per_second == null ? null
-          : `${formatByteCount(BigInt(Math.round(executionProgress.throughput_bytes_per_second)))}/s`,
-        settledExecute || executionProgress.eta_seconds == null ? null
-          : formatRemainingTime(executionProgress.eta_seconds),
-      ].filter(Boolean).join(" · ")
+    const executionFacts = record.executionExists(task) && displaySnapshot?.phase != null
+      ? progressFacts(snapshotProgress(displaySnapshot), displaySnapshot.phase === "verify" ? "Verifying" : "Executing")
       : null;
     const statusFacts = settledExecute ? executePhase == null ? "Execution phase finished. Final counts follow verification."
       : `${executePhase.items_done}${executePhase.items_total == null ? "" : ` of ${executePhase.items_total}`} execution items · ${executionLabel(executePhase.status)}`
@@ -1106,7 +1088,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         : `${verifyPhase.items_done}${verifyPhase.items_total == null ? "" : ` of ${verifyPhase.items_total}`} verification items · ${executionLabel(verifyPhase.status)}`
       : terminalState ? terminalStatusLine(displayExecution, executionState)
       : executionPresentation.title === null ? planFacts
-        : progressFacts ?? (lifecycleActive ? planFacts : digest.detail);
+        : executionFacts ?? (lifecycleActive ? planFacts : digest.detail);
     const factsText = snapshot?.progress_inconsistent === true
       ? [statusFacts, "Some progress updates were inconsistent."].filter(Boolean).join(" · ")
       : statusFacts;

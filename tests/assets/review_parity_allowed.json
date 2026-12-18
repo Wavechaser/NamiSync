@@ -112,7 +112,7 @@
     "field": "text",
     "scenario": ["running","pausing","paused","recovery"],
     "plan": "Executing · # of # items · #%",
-    "inventory": "# items · # files · #.# KiB",
+    "inventory": "Verifying · # of # items · #% · # items · # files · #.# KiB",
     "kind": "allowed",
     "reason": "Status facts are page-supplied facts."
   },

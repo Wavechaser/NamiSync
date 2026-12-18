@@ -1,5 +1,5 @@
 import * as record from "./task_record.js";
-import { isTerminalState, usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
+import { isTerminalState, itemCountsText, usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
 export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
@@ -42,8 +42,8 @@ export const NO_MATCH_MESSAGE = "No items match this view.";
 // digest's inconsistent-progress note add to it.
 export function loadingFacts(task, progress) {
   const snapshot = record.currentSnapshot(task);
-  return [Number.isSafeInteger(progress?.done) && Number.isSafeInteger(progress?.total)
-    ? `${progress.done} of ${progress.total} items.` : null,
+  const counts = itemCountsText(progress);
+  return [counts === null ? null : `${counts}.`,
   snapshot?.progress_inconsistent === true ? "Some progress updates were inconsistent." : null,
   ].filter(Boolean).join(" ") || null;
 }

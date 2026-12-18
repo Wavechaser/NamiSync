@@ -1,6 +1,6 @@
 import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
-import { taskControls, taskStatusDigest } from "./task_status.js";
+import { activityLabel as sessionActivity, progressFacts, taskControls, taskStatusDigest } from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
 import { createAvailabilityGlyph, createIntegrityCell } from "./integrity.js";
@@ -287,7 +287,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       : row.verification_state === "mismatched" ? "mismatched"
       : row.reappeared ? "reappeared" : row.verification_state;
     const owner = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[ordinary.mode] ?? "Integrity";
-    const liveLabel = ({baseline: "Baselining", verify: "Verifying", rebaseline: "Rebaselining"})[record.sessionKind(task)];
+    // live holds only for baseline, verify and rebaseline sessions, so this is never an inventory scan's "Scanning".
+    const liveLabel = sessionActivity(record.sessionKind(task));
     const percent = live && Number.isFinite(presentation.itemPercent) ? presentation.itemPercent : undefined;
     const stateText = live ? liveLabel : ordinaryItem !== null ? integrityLabel(ordinaryItem.result)
       : row.warning !== null ? "Notice" : integrityLabel(stateKey);
@@ -812,7 +813,13 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       check: recovery?.canCheck === true
         ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,
       reload: reloadAvailable ? { disabled: Boolean(record.inventoryLoading(value) || record.closePending(value)) } : null,
-      title: statusTitle, facts: available ? rollupText(review.summary.rollup)
+      title: statusTitle, facts: available ? [
+          // The status line is a live region; ticking progress stays here in the facts.
+          // The activity label keeps "3 of 10 items" apart from the rollup's item count; it never stands alone.
+          currentAuxiliary && !record.drainUnavailable(value) && progressFacts(digest.progress) !== null
+            ? progressFacts(digest.progress, sessionActivity(record.sessionKind(value))) : null,
+          rollupText(review.summary.rollup),
+        ].filter(Boolean).join(" · ")
         : record.sessionState(value) === "active" && !record.inventoryError(value) ? loadingFacts(value, digest.progress) : null,
       factsTitle: available && !review.summary.filters.includes("acknowledged")
         ? `${review.summary.rollup.acknowledged} acknowledged items hidden as matches; folder context may remain. Show them with the Acknowledged filter.` : "",

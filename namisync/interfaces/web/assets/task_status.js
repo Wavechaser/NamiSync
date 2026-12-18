@@ -11,6 +11,15 @@ export const isTerminalState = (state) => TERMINAL_STATES.has(state);
 // Lifecycles whose guidance is advice the status line keeps beside other messages.
 const ADVICE_STATES = new Set(["pending", "held", "paused", "pausing", "canceling"]);
 
+const ACTIVITIES = Object.freeze({
+  inventory: "Scanning", baseline: "Baselining", verify: "Verifying", rebaseline: "Rebaselining",
+});
+
+// The verb for a running Inventory or integrity session; undefined for other kinds.
+export function activityLabel(sessionKind) {
+  return Object.prototype.hasOwnProperty.call(ACTIVITIES, sessionKind) ? ACTIVITIES[sessionKind] : undefined;
+}
+
 export function sessionSubject(sessionKind) {
   return Object.prototype.hasOwnProperty.call(SUBJECTS, sessionKind) ? SUBJECTS[sessionKind] : null;
 }
@@ -67,6 +76,60 @@ export function lifecycleAdvice(state, subject, page) {
 
 function pathValue(value) {
   return typeof value === "string" && value.trim() !== "" ? value : "-";
+}
+
+function formatRemainingTime(estimate) {
+  const seconds = Math.ceil(estimate);
+  const duration = [
+    [Math.floor(seconds / 3600), "hour"],
+    [Math.floor(seconds / 60) % 60, "minute"],
+    [seconds <= 180 ? seconds % 60 : 0, "second"],
+  ].filter(([count]) => count > 0)
+    .map(([count, unit]) => `${count} ${unit}${count === 1 ? "" : "s"}`)
+    .join(" ");
+  return `${duration || "0 seconds"} remaining`;
+}
+
+// The digest's progress from a task snapshot's presentation. The reducer owns
+// every value here, rate and ETA included; the browser only formats them.
+export function snapshotProgress(snapshot) {
+  return {
+    value: snapshot.presentation.value,
+    determinate: snapshot.presentation.determinate,
+    indeterminate: snapshot.presentation.indeterminate,
+    done: snapshot.presentation.items_done,
+    total: snapshot.presentation.items_total,
+    phase: snapshot.phase,
+    throughputBytesPerSecond: snapshot.presentation.throughput_bytes_per_second,
+    etaSeconds: snapshot.presentation.eta_seconds,
+  };
+}
+
+// "N of M items" for a progress with known counts, else null.
+export function itemCountsText(progress) {
+  return Number.isSafeInteger(progress?.done) && Number.isSafeInteger(progress?.total)
+    ? `${progress.done} of ${progress.total} items` : null;
+}
+
+const percentText = (progress) => progress?.determinate === true ? `${Math.round(progress.value)}%` : null;
+const rateText = (progress) => Number.isFinite(progress?.throughputBytesPerSecond)
+  ? `${formatByteCount(BigInt(Math.round(progress.throughputBytesPerSecond)))}/s` : null;
+const remainingText = (progress) => Number.isFinite(progress?.etaSeconds)
+  ? formatRemainingTime(progress.etaSeconds) : null;
+const joinFacts = (parts) => parts.filter(Boolean).join(" · ") || null;
+
+// The status cards' progress facts, after an optional label: counts, percent,
+// rate and time remaining, each omitted while unknown; null when there is
+// nothing to say. The reducer owns rate and ETA and when they clear
+// (Presentation and responsiveness in DESKTOP_UI); this only formats them.
+export function progressFacts(progress, label = null) {
+  return joinFacts([label, itemCountsText(progress), percentText(progress), rateText(progress), remainingText(progress)]);
+}
+
+// The rail's variant of the same facts: the rail line is one elided line beside
+// its own progress bar, so it drops percent and puts time remaining ahead of rate.
+export function railProgressFacts(progress) {
+  return joinFacts([itemCountsText(progress), remainingText(progress), rateText(progress)]);
 }
 
 export function projectActiveOperationProgress(presentation, operationId) {
@@ -341,16 +404,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   // Admitted but not yet started: queued behind other work.
   const waiting = control.state === "pending" && executionState === "active"
     && record.error(task) == null && record.releaseRecovery(task)?.message == null;
-  const progress = snapshot !== null ? {
-    value: snapshot.presentation.value,
-    determinate: snapshot.presentation.determinate,
-    indeterminate: snapshot.presentation.indeterminate,
-    done: snapshot.presentation.items_done,
-    total: snapshot.presentation.items_total,
-    phase: snapshot.phase,
-    throughputBytesPerSecond: snapshot.presentation.throughput_bytes_per_second,
-    etaSeconds: snapshot.presentation.eta_seconds,
-  } : held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
+  const progress = snapshot !== null ? snapshotProgress(snapshot) : held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
     : checkingFolders || scanning || planning
     ? { value: 0, determinate: false, indeterminate: true, phase: "plan" }
     : (summary !== null || record.error(task) != null) && !record.executionExists(task)
@@ -397,13 +451,17 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     title = progress.phase === "verify" ? "Verifying" : "Execution in progress";
     state = progress.phase === "verify" ? "verifying" : "executing";
   } else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(task))) {
-    title = ({inventory: "Scanning", baseline: "Baselining", verify: "Verifying",
-      rebaseline: "Rebaselining"})[record.sessionKind(task)];
+    title = activityLabel(record.sessionKind(task));
     state = ({inventory: "planning", baseline: "verifying", verify: "verifying", rebaseline: "verifying"})[record.sessionKind(task)];
   } else if (executionState === "active") {
     title = record.taskKind(task) === "inventory" ? "Inventory" : "Planning";
     state = "planning";
   }
+  // The rail's active detail: its progress facts once item counts are known.
+  const progressDetail = (unknown) => {
+    const facts = progress.total == null ? null : railProgressFacts(progress);
+    return facts === null ? unknown : `${facts}.`;
+  };
   let detail;
   if (releaseMessage !== null) detail = releaseMessage;
   else if (record.error(task) != null) detail = taskErrorText(task, unselected);
@@ -422,15 +480,12 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (terminal !== null) detail = terminal.detail;
   else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
   else if (isTerminalState(executionState)) detail = `${title}.`;
-  else if (summary === null && record.executionExists(task) && currentExecution) detail = progress.total == null
-    ? "Execution in progress." : `${progress.done} of ${progress.total} items.`;
-  else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(task))) detail = progress.total == null
-    ? "Inventory activity in progress." : `${progress.done} of ${progress.total} items.`;
+  else if (summary === null && record.executionExists(task) && currentExecution) detail = progressDetail("Execution in progress.");
+  else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(task))) detail = progressDetail("Inventory activity in progress.");
   else if (summary === null && executionState === "active") detail = record.taskKind(task) === "inventory"
     ? "Inventory in progress." : "Planning in progress.";
   else if (summary === null) detail = "Choose a source and target.";
-  else if (record.executionExists(task) && currentExecution) detail = progress.total == null
-    ? "Execution in progress." : `${progress.done} of ${progress.total} items.`;
+  else if (record.executionExists(task) && currentExecution) detail = progressDetail("Execution in progress.");
   else detail = "Choose a source and target.";
   if (record.drainUnavailable(task)) {
     const recovery = taskRecoveryActions(task);

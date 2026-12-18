@@ -290,7 +290,7 @@ const iconsSource = `
 const assetRoot = dirname(process.argv[2]);
 const realModules = await assetModules(assetRoot);
 const taskStatusUrl = realModules.url("task_status.js");
-const { selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
+const { progressFacts, railProgressFacts, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await realModules.load("causes.js");
 const { admissionUnresolved: taskAdmissionUnresolved, controlState, executionExists: taskExecutionExists,
   closeFailed, closeManualReady, closePending, closeRecovery,
@@ -529,6 +529,57 @@ for (const [patch, expected, view = {}] of [
   const stopped = taskStatusDigest(taskWith(baselineTask, {drainUnavailable: true, recoveryRetry: () => {}}));
   assert.equal(stopped.title, "Updates unavailable");
   assert.equal(stopped.kind, null, "a stopped baseline task is not shown as a created baseline");
+}
+{
+  // The rail's active detail (task_status.js railProgressFacts) reads counts,
+  // time remaining, rate for a sync execution, one with its Plan review loaded,
+  // and an integrity session alike; each part appears only while the snapshot
+  // supplies it, and unknown counts keep the generic wording.
+  const sessionId = "6".repeat(32);
+  const counted = (presentation) => ({session_id: sessionId, session_state: "active", lifecycle_state: "running",
+    phase: "verify", session_progress: "continuation", terminal_result: null,
+    presentation: {value: 30, determinate: true, indeterminate: false, items_done: 3, items_total: 10,
+      throughput_bytes_per_second: null, eta_seconds: null, ...presentation}});
+  const kinds = [
+    ["sync execution", {sessionKind: "sync-execution", taskKind: "sync-plan", executionExists: true}],
+    ["sync execution with its Plan loaded", {sessionKind: "sync-execution", taskKind: "sync-plan", executionExists: true,
+      review: {summary: {filter_counts: {all: 2}, required_bytes: "0"}}}],
+    ["integrity", {sessionKind: "verify", taskKind: "inventory"}],
+  ];
+  const railDetail = (patch, presentation, lifecycle = "running") => {
+    const value = taskFixture({taskId: "progress", label: "Progress", sessionId, sessionState: "active", error: null,
+      ...patch, snapshot: {...counted(presentation), lifecycle_state: lifecycle,
+        can_resume: lifecycle === "paused"}});
+    headlineRail.render([value], value.id, null);
+    const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+    assert.equal(status.title, taskStatusDigest(value).detail, "the tooltip repeats the full detail");
+    return status.textContent;
+  };
+  for (const [name, patch] of kinds) {
+    assert.equal(railDetail(patch, {}), "3 of 10 items.", `${name}: counts alone, no percent`);
+    assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536, eta_seconds: 65}),
+      "3 of 10 items · 1 minute 5 seconds remaining · 1.50 KiB/s.", `${name}: time remaining ahead of rate`);
+    assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536}),
+      "3 of 10 items · 1.50 KiB/s.", `${name}: an unknown ETA omits only the ETA`);
+    assert.equal(railDetail(patch, {eta_seconds: 0}), "3 of 10 items · 0 seconds remaining.",
+      `${name}: a zero ETA is still known`);
+    assert.equal(railDetail(patch, {items_done: null, items_total: null, throughput_bytes_per_second: 1536}),
+      name === "integrity" ? "Inventory activity in progress." : "Execution in progress.",
+      `${name}: unknown counts keep the generic wording`);
+    assert.doesNotMatch(railDetail(patch, {throughput_bytes_per_second: null, eta_seconds: null}, "paused"),
+      /B\/s|remaining|items/, `${name}: a paused session words its lifecycle, not progress`);
+  }
+  // The cards' formatter omits each unknown part, a label leads, and nothing known yields null;
+  // the rail's variant drops percent and puts time remaining ahead of rate.
+  const progress = {done: 3, total: 10, determinate: true, value: 29.6, throughputBytesPerSecond: 2048, etaSeconds: 3660};
+  assert.equal(progressFacts(progress, "Verifying"),
+    "Verifying · 3 of 10 items · 30% · 2.00 KiB/s · 1 hour 1 minute remaining");
+  assert.equal(progressFacts({...progress, throughputBytesPerSecond: null, etaSeconds: undefined}), "3 of 10 items · 30%");
+  assert.equal(progressFacts({...progress, determinate: false, done: null, total: null}), "2.00 KiB/s · 1 hour 1 minute remaining");
+  assert.equal(progressFacts({determinate: false, value: 0}), null);
+  assert.equal(progressFacts({determinate: false, value: 0}, "Executing"), "Executing");
+  assert.equal(railProgressFacts(progress), "3 of 10 items · 1 hour 1 minute remaining · 2.00 KiB/s");
+  assert.equal(railProgressFacts({determinate: true, value: 50}), null);
 }
 {
   // The rail words an unread Plan and a failed first read by whether the card is current.

@@ -1098,7 +1098,11 @@ zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running.), Nothi
 pause/resume, or a next step on failure; it stays until the next bulk request.
 The notice counts accepted pause requests as Paused while those tasks still read
 Pausing (a known wording gap). The rail title and detail project pausing,
-paused and canceling from the observed lifecycle.
+paused and canceling from the observed lifecycle. While a sync execution or an
+integrity session reports item counts, the rail's detail reads counts, time
+remaining and rate in that order, with no percent (the rail's own progress bar shows it),
+so the elided line keeps the estimate; the full text stays in its tooltip.
+`railProgressFacts` in `task_status.js` owns it, beside the cards' `progressFacts`.
 A task held before it ran reads Paused, not started, distinct from a paused run
 with a continuation; once released it drops the paused label while it waits.
 Any task waiting to start, whether new or released, reads Waiting to start
@@ -1234,7 +1238,11 @@ keeps that review shown and offers Reload view the same way, also while an
 accepted execution runs if its review still shows the pre-execution summary.
 While either page's view loads, an active session's facts show only
 what the status line does not state: its item counts (3 of 10 items.) and any
-inconsistent-progress note; they stay hidden otherwise. A
+inconsistent-progress note; they stay hidden otherwise. While Baseline, Verify or
+Rebaseline is active, Inventory's facts lead with the shared progress facts, labeled with the activity
+(Baselining, Verifying, Rebaselining) so its item count reads apart from the
+ledger rollup's, ahead of the rollup (see Presentation and responsiveness); the polite status
+line never carries them. A
 held session offers Resume and reads paused before it started; a held scan, which
 has no page Resume, points to Resume all while the rail offers it. The guidance names the page's Resume
 only while the card's toggle offers it enabled (`usableToggle`, the rule that
@@ -1581,6 +1589,10 @@ interval, without rejecting otherwise valid progress. Sample only newly accepted
 Progress, not outcome updates carrying old Progress; navigation adopts current
 estimates rather than starting another history.
 No second history/filter, background timer, per-item rate, SLO or device-speed claim.
+
+`task_status.js` is the one browser formatter of these facts for the Plan card,
+the Inventory card and the rail detail (`progressFacts`, `railProgressFacts`);
+each part is omitted while the reducer leaves it unavailable.
 
 Show rate in bytes/second and phase-only time **remaining**. Round up whole seconds:
 seconds below a minute; minutes+seconds through three minutes; whole minutes above

@@ -391,6 +391,50 @@ assert.equal(toggle.disabled, true, "Pause follows can_pause, not the running la
 setControl(task, "canceling");
 pane.render(task);
 assert.equal(cancelControl.disabled, true, "Cancel follows can_stop");
+{
+  // An active Verify with its review loaded leads the facts with the shared
+  // progress facts (task_status.js progressFacts), ahead of the ledger rollup.
+  // The live status line carries none of them. A null rate or ETA is omitted;
+  // the reducer decides when it is null (DESKTOP_UI, Presentation and responsiveness).
+  const progressOf = (lifecycle, presentation) => {
+    setControl(task, lifecycle);
+    Object.assign(task.snapshot.snapshot.presentation, { value: 30, determinate: true, items_done: 3, items_total: 10,
+      throughput_bytes_per_second: null, eta_seconds: null, ...presentation });
+    pane.render(task);
+    assert.doesNotMatch(statusLine.textContent, /\d+%|B\/s|remaining|of \d+ items/,
+      `${lifecycle}: ticking numbers stay out of the live status line`);
+    return statusSummary.textContent;
+  };
+  setControl(task, "running");
+  pane.render(task);
+  const rollup = statusSummary.textContent;
+  assert.doesNotMatch(rollup, /of \d+ items|%/, "no counts before the session reports progress");
+  assert.equal(progressOf("running", { throughput_bytes_per_second: 1536, eta_seconds: 65 }),
+    `Verifying · 3 of 10 items · 30% · 1.50 KiB/s · 1 minute 5 seconds remaining · ${rollup}`);
+  assert.equal(progressOf("running", { throughput_bytes_per_second: 1536 }), `Verifying · 3 of 10 items · 30% · 1.50 KiB/s · ${rollup}`,
+    "an unknown ETA omits only the ETA");
+  assert.equal(progressOf("running", { eta_seconds: 5 }), `Verifying · 3 of 10 items · 30% · 5 seconds remaining · ${rollup}`,
+    "an unknown rate omits only the rate");
+  assert.equal(progressOf("running", {}), `Verifying · 3 of 10 items · 30% · ${rollup}`);
+  assert.equal(progressOf("paused", {}), `Verifying · 3 of 10 items · 30% · ${rollup}`, "a paused session keeps no rate or ETA");
+  for (const [kind, label] of [["baseline", "Baselining"], ["rebaseline", "Rebaselining"]]) {
+    task.snapshot.sessionKind = kind;
+    assert.equal(progressOf("running", {}), `${label} · 3 of 10 items · 30% · ${rollup}`, `${kind} words its own activity`);
+  }
+  task.snapshot.sessionKind = "verify";
+  task.snapshot.sessionState = "completed";
+  task.snapshot.snapshot = { ...task.snapshot.snapshot, session_state: "completed" };
+  pane.render(task);
+  assert.equal(statusSummary.textContent, rollup, "a settled session shows only the rollup");
+  task.snapshot.sessionState = "active";
+  progressOf("running", { throughput_bytes_per_second: 1536, eta_seconds: 65 });
+  task.attempts.drain.drainUnavailable = true;
+  pane.render(task);
+  assert.equal(statusSummary.textContent, rollup, "stopped updates show no stale rate or ETA");
+  task.attempts.drain.drainUnavailable = false;
+  setControl(task, "canceling");
+  pane.render(task);
+}
 // Every wire lifecycle through the shared status card, worded for the session's
 // kind. Interrupted keeps the paused wording; a terminal lifecycle on a
 // still-active session (its record not yet landed) reads in progress with no
