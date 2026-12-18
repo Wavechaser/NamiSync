@@ -1252,6 +1252,118 @@ def test_inventory_refresh_publishes_modified_evidence_and_retains_prior_verifie
         registry.close_task(fresh.task_id, fresh.session_id)
 
 
+def test_inventory_kept_run_account_outlives_refresh_until_the_next_integrity_start(tmp_path):
+    """The retained run's result and unrecorded items reach the window after a
+    later scan (M2-B7 O5); a row naming another path gets none of them, and a
+    new integrity start retires the run."""
+    import os
+    from namisync.core.integrity import IntegrityMode
+    from namisync.workflows import LocationCandidate
+
+    root = tmp_path / "files"
+    root.mkdir()
+    path = root / "one.bin"
+    path.write_bytes(b"original bytes")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, snapshot_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(300, 400))
+        terminals = {}
+
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            terminals[start.session_id] = _wait_terminal_snapshot(
+                registry, start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
+            summary = registry.open_inventory_view(start.task_id)
+            window = registry.get_inventory_window(start.task_id,
+                expected_revision=summary["view_revision"], offset=0, limit=256)
+            return summary, window
+
+        def detail_integrity(summary, window):
+            node = next(row["node_id"] for row in window["rows"] if row["row_id"] is not None)
+            return registry.get_inventory_detail(first.task_id, expected_revision=summary["view_revision"],
+                node_id=node)["integrity"]
+
+        shell = registry.create_task_shell(next(ids))
+        first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
+            command_id=next(ids), wire_intent=("inventory", str(root)))
+        summary, _ = finish(first)
+        baseline = registry.start_inventory_integrity(first.task_id, first.request_id,
+            expected_revision=summary["view_revision"], mode="baseline",
+            accept_current_evidence=False, command_id=next(ids), wire_intent=("baseline",))
+        summary, window = finish(baseline)
+        baselined = window["rows"][0]["verification_state"]
+        # Same size and modified time with other bytes: Verify reads a mismatch.
+        before = path.stat()
+        path.write_bytes(b"changed! bytes")
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        runners = service._runtime._integrity_deps.runners
+        original = runners[IntegrityMode.VERIFY]
+
+        class Unrecording:
+            # Every ledger write of the run fails, so its results are not recorded.
+            def __init__(self, recorder):
+                self._recorder = recorder
+
+            def __getattr__(self, name):
+                return getattr(self._recorder, name)
+
+            def record_integrity(self, command):
+                raise OSError("ledger unwritable")
+
+            def record_verification_invalidation(self, command):
+                raise OSError("ledger unwritable")
+
+        runners[IntegrityMode.VERIFY] = lambda selection, context, recorder: original(
+            selection, context, Unrecording(recorder))
+        try:
+            verify = registry.start_inventory_integrity(first.task_id, baseline.request_id,
+                expected_revision=summary["view_revision"], mode="verify",
+                accept_current_evidence=False, command_id=next(ids), wire_intent=("verify",))
+            summary, window = finish(verify)
+        finally:
+            runners[IntegrityMode.VERIFY] = original
+        kept = window["integrity"]
+        assert kept["session_id"] == verify.session_id and kept["outcome"] == "completed"
+        assert (kept["result"]["headline"], kept["result"]["recording"]) == ("mismatch", "degraded")
+        assert [(item["result"], item["recording"]) for item in kept["items"]] == [("mismatched", "degraded")]
+        assert kept["result"] == terminals[verify.session_id]["terminal_result"], "the snapshot's terminal_result shape"
+        assert kept["ended_at"] is not None and kept["ended_at"] == terminals[verify.session_id]["ended_at"], \
+            "the run's end, from its terminal record"
+        assert window["rows"][0]["verification_state"] == baselined, "the ledger never received the mismatch"
+
+        refreshed = registry.refresh_inventory(first.task_id, verify.request_id,
+            expected_revision=summary["view_revision"], node_id=None,
+            command_id=next(ids), wire_intent=("refresh",))
+        summary, window = finish(refreshed)
+        assert summary["scan_request_id"] == refreshed.request_id
+        assert window["integrity"] == kept, "a later scan does not retire the run's account"
+        assert detail_integrity(summary, window) == kept
+
+        # A row that now names another path than the run admitted gets none of its items.
+        state = registry._tasks[first.task_id].ordinary_integrity
+        row_id = kept["items"][0]["row_id"]
+        admitted = state.row_paths[row_id]
+        state.row_paths[row_id] = "elsewhere.bin"
+        moved = registry.get_inventory_window(first.task_id, expected_revision=summary["view_revision"],
+            offset=0, limit=256)["integrity"]
+        assert moved == {**kept, "items": []}
+        assert detail_integrity(summary, window) == {**kept, "items": []}
+        state.row_paths[row_id] = admitted
+
+        again = registry.start_inventory_integrity(first.task_id, refreshed.request_id,
+            expected_revision=summary["view_revision"], mode="verify",
+            accept_current_evidence=False, command_id=next(ids), wire_intent=("verify-again",))
+        summary, window = finish(again)
+        assert window["integrity"]["session_id"] == again.session_id
+        assert window["integrity"]["result"]["recording"] == "ok"
+        assert [item["recording"] for item in window["integrity"]["items"]] == ["ok"]
+        assert service._runtime.read_inventory_integrity(first.task_id).session_id == again.session_id
+        registry.close_task(first.task_id, again.session_id)
+        assert service._runtime._retained_inventory_integrity == {}
+
+
 @pytest.mark.parametrize("available", [True, False, "close"])
 def test_execution_inventory_real_ledger_read_selection_and_close(tmp_path, monkeypatch, available):
     from namisync.interfaces.service import NamiSyncService

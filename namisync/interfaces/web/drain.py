@@ -151,6 +151,15 @@ def _raise_start_failure(failure_code: str) -> Never:
 
 @dataclass(slots=True)
 class _InventoryIntegrityState:
+    """One ordinary integrity run's own account, named by its request and session.
+
+    What the run observed is dated by that run: never current evidence, and
+    never an input to the ledger view, selection, admission or counts. After
+    release it is the workflows layer's retained run, kept until a new
+    integrity run starts on the task or the task closes; a later scan does
+    not retire it.
+    """
+
     mode: str
     location_id: int
     membership: frozenset[str]
@@ -161,10 +170,19 @@ class _InventoryIntegrityState:
     gap: bool = False
     items: dict[str, dict[str, object]] = field(default_factory=dict)
     copied_scope: CopiedSubjectScope | None = None
+    # row_paths: the path key each row named when the run admitted it (a
+    # selected scope at its start, a copied scope as each result arrives);
+    # path_rows: its copied-scope inverse.
     path_rows: dict[str, str] = field(default_factory=dict)
     row_paths: dict[str, str] = field(default_factory=dict)
     # The released session's terminal state; None while the run is live.
     outcome: str | None = None
+    # The released run's terminal result, in the snapshot's terminal_result
+    # shape; None exactly while outcome is.
+    result: dict[str, object] | None = None
+    # When the released run ended (its terminal record's ended_at): the date
+    # of what the run observed. None exactly while outcome is.
+    ended_at: str | None = None
 
     def offer(self, update: TaskDeliveryUpdate) -> None:
         if self.complete or type(update) is not SessionEventView:
@@ -198,13 +216,16 @@ class _InventoryIntegrityState:
             self.items[row_id] = fact
             self.revision += 1
 
-    def wire(self, row_ids: Iterable[str] = ()) -> dict[str, object]:
+    def wire(self, rows: Iterable[tuple[str, str]] = ()) -> dict[str, object]:
+        """rows: each returned row's ID and current path key. A row that now
+        names another path than the run admitted gets none of the run's items."""
         return {"request_id": self.request_id, "session_id": self.session_id,
                 "mode": self.mode, "location_id": str(self.location_id),
                 "revision": self.revision, "complete": self.complete, "gap": self.gap,
-                "outcome": self.outcome,
+                "outcome": self.outcome, "result": deepcopy(self.result), "ended_at": self.ended_at,
                 "items": [{"row_id": row_id, **self.items[row_id]}
-                          for row_id in row_ids if row_id in self.items]}
+                          for row_id, path_key in rows
+                          if row_id in self.items and self.row_paths.get(row_id, path_key) == path_key]}
 
 
 @dataclass(frozen=True, slots=True)
@@ -1173,7 +1194,9 @@ class TaskRegistry:
                 task.session_kind = "inventory" if mode is None else mode
                 if mode is not None:
                     task.ordinary_integrity = _InventoryIntegrityState(mode, view.projection.location_id,
-                        frozenset(membership), copied_scope=copied_scope)
+                        frozenset(membership), copied_scope=copied_scope,
+                        row_paths={} if copied_scope is not None else {
+                            row_id: view.projection.row_for_id(row_id).rel_path_key for row_id in membership})
                 return task.sink(task.generation)
 
         def invoke(delivery_factory):
@@ -1294,7 +1317,8 @@ class TaskRegistry:
                                  anchor_node_id=anchor_node_id)
             if task.ordinary_integrity is not None:
                 result["integrity"] = task.ordinary_integrity.wire(
-                    row["row_id"] for row in result["rows"] if row["row_id"] is not None)
+                    (row["row_id"], view.projection.row_for_id(row["row_id"]).rel_path_key)
+                    for row in result["rows"] if row["row_id"] is not None)
             return result
 
     def get_inventory_detail(self, task_id: str, *, expected_revision: int, node_id: str) -> dict[str, object]:
@@ -1327,7 +1351,7 @@ class TaskRegistry:
                 return {"disposition": "unavailable", "view_revision": view.view_revision, "node_id": node_id, "snapshot": None, "detail": None}
             result = {"disposition": "current", "view_revision": view.view_revision, "node_id": node_id, "snapshot": snapshot, "detail": detail}
             if task.ordinary_integrity is not None:
-                result["integrity"] = task.ordinary_integrity.wire((row_id,))
+                result["integrity"] = task.ordinary_integrity.wire(((row_id, path_key),))
             return result
 
     def open_plan_view(self, task_id: str) -> dict[str, object]:
@@ -2663,6 +2687,8 @@ class TaskRegistry:
                     replacement.add(asdict(item))
                 replacement.complete = True
                 replacement.outcome = delivery.record.state
+                replacement.result = asdict(retained_ordinary.result)
+                replacement.ended_at = delivery.record.ended_at
                 task.ordinary_integrity = replacement
             task.session_released = True
             task.closing = True

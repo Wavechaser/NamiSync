@@ -151,22 +151,36 @@ assert.throws(() => bridge.updateInventoryView(task, 0, {...gesture, filters: ["
 assert.throws(() => bridge.updateInventoryView(task, 0, {...gesture, sortDirection: "descending"}));
 assert.equal(requests.length, before);
 assert.ok(requests.every((item) => !Object.hasOwn(item.payload, "command_id")));
+// The released run's retained result, in the snapshot's terminal_result shape, and when it ended.
+const runResult = {
+  headline: "failed", filesystem: "failed", integrity: "verified", recording: "degraded", audit: "ok",
+  disposition: "ran", canceled: false, phases: [], bytes_done: "0", bytes_total: "0", error: null,
+  recording_degraded_items: 1, recording_issues: [], omitted_detail_count: 0,
+  presentation_omitted_detail_count: 0, review_refusal: null,
+};
 const integrity = {request_id: "a".repeat(32), session_id: "b".repeat(32), mode: "verify",
   location_id: fixture.summary.location_id, revision: 2, complete: true, gap: false, outcome: "failed",
+  result: runResult, ended_at: "2026-12-18T17:29:05.123456+00:00",
   items: [{row_id: "1", result: "verified", reason: null, recording: "ok", record_disposition: "applied", detail_omitted_count: 0}]};
 response = {...fixture.window, integrity};
 assert.deepEqual((await bridge.getInventoryWindow(task, 0, 0, 256)).integrity, integrity);
 response = {...fixture.detail, integrity};
 assert.deepEqual((await bridge.getInventoryDetail(task, 0, node)).integrity, integrity);
-const liveIntegrity = {...integrity, complete: false, outcome: null};
+const liveIntegrity = {...integrity, complete: false, outcome: null, result: null, ended_at: null};
 response = {...fixture.window, integrity: liveIntegrity};
 assert.deepEqual((await bridge.getInventoryWindow(task, 0, 0, 256)).integrity, liveIntegrity,
-  "a live run has no outcome yet");
+  "a live run has no outcome, result or end yet");
 const {outcome: _omitted, ...withoutOutcome} = integrity;
+const {result: _omittedResult, ...withoutResult} = integrity;
+const {ended_at: _omittedEnd, ...withoutEnd} = integrity;
 for (const value of [withoutOutcome, {...integrity, outcome: null}, {...integrity, outcome: "active"},
-  {...integrity, outcome: "future"}, {...liveIntegrity, outcome: "failed"}]) {
+  {...integrity, outcome: "future"}, {...liveIntegrity, outcome: "failed"},
+  withoutResult, {...integrity, result: null}, {...liveIntegrity, result: runResult},
+  {...integrity, result: {...runResult, recording: "ok"}}, {...integrity, result: {...runResult, extra: 1}},
+  withoutEnd, {...integrity, ended_at: null}, {...integrity, ended_at: "2026-12-18 17:29"},
+  {...liveIntegrity, ended_at: integrity.ended_at}]) {
   response = {...fixture.window, integrity: value};
-  // A released run has exactly one terminal outcome and a live run none.
+  // A released run has exactly one terminal outcome, one valid result and one UTC end; a live run none.
   await assert.rejects(bridge.getInventoryWindow(task, 0, 0, 256));
 }
 for (const patch of [{session_id: "foreign"}, {request_id: null}, {mode: "manual-verify"},

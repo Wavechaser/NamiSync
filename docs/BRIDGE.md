@@ -811,16 +811,23 @@ observing an original command never repeats its effect. Current controls use
 
 After an ordinary start, inventory windows and domain details additionally carry
 an `integrity` context: activity request/session/mode/location identity, result
-revision, complete and gap flags, the run `outcome`, and compact outcome items
-for only the returned row IDs. Items carry result/reason, recording/disposition
-and omitted-detail count. At most 256 facts cross a window and at most one
-crosses detail; full selected populations remain server-owned. Terminal
-reconciliation replaces the live subset, even with zero outcomes; it clears the
-gap flag and sets `outcome` to the released session's terminal state
-(`completed`, `failed`, `canceled` or `refused`), which is null exactly while
-the context is incomplete. These activity facts do not reinterpret the separate
-current ledger fields; items of a run that did not complete are its account,
-not current attestation. Existing pure inventory responses omit this context.
+revision, complete and gap flags, the run `outcome`, `result` and `ended_at`, and
+compact outcome items for only the returned row IDs. Items carry result/reason,
+recording/disposition and omitted-detail count. At most 256 facts cross a window
+and at most one crosses detail; full selected populations remain server-owned.
+Terminal reconciliation replaces the live subset, even with zero outcomes; it
+clears the gap flag and sets `outcome` to the released session's terminal state
+(`completed`, `failed`, `canceled` or `refused`) and `result` to the run's
+retained terminal result, in the snapshot's `terminal_result` shape, and
+`ended_at` to its terminal record's end in the same strict UTC form; all three
+are null exactly while the context is incomplete. The context is the run's own
+account, named by its request and session: a dated observation, never current
+attestation, whatever the run's outcome. It does not reinterpret the separate
+current ledger fields and feeds no selection, admission or count. It lasts as
+long as the workflows layer retains the run: until a new integrity start on
+the task or task close, not past a later scan. A returned row whose current path
+differs from the path the run admitted for it gets none of the run's items.
+Existing pure inventory responses omit this context.
 Standalone controls and both selected and copied-file Verify actions in sync
 tasks consume this one ordinary overlay.
 Selected subjects use admitted row IDs;
