@@ -747,10 +747,11 @@ Checkpoints:
       and the ledger. A canceled or failed verify whose mismatch could not be
       recorded shows it only in Details, and rows keep a run's labels after a
       CLI restore until the run is resumed or canceled, or until Refresh.
-  - **Expansion** (2026-12-18, at `e0080200`). Page only. A snapshot, wire,
-    bridge or Python change stops the outcome for the user. The reducer keeps
-    rate and ETA. `task_status.js` owns the progress-facts text and the
-    result-warning text. One commit per outcome:
+  - **Expansion** (2026-12-18, at `e0080200`). O1 to O3 are page only: a
+    snapshot, wire, bridge or Python change stops them for the user. O4 is
+    the one cross-layer outcome. The reducer keeps rate and ETA.
+    `task_status.js` owns the progress-facts text and the result-warning
+    text. One commit per outcome, two for O4:
     - **O1.** One progress-facts formatter. Inventory's status card shows
       rate and ETA in its facts slot, not the live status line. The rail tab
       shows them for integrity and sync execution. Plan reads the same owner.
@@ -761,17 +762,39 @@ Checkpoints:
       marked as not recorded, instead of the ledger's older state.
     - **O4.** A live audit signal: a running or paused session whose audit
       degraded says so before its terminal result. The user kept it in B7
-      (2026-12-18). It crosses layers, so its design goes to the user before
-      it is built.
+      and approved this design with refinements (2026-12-18):
+      - No new event and no History or format-vector change. The session's
+        audit pump keeps the one fact. Its event stream exposes it
+        read-only, and the desktop task reducer keeps a display latch. Wire
+        version 6 becomes 7. The terminal result stays the authority once
+        it arrives.
+      - The desktop task observer checks the flag after each event. While
+        it is undetected, it waits for the next event with
+        `EventStream.next`'s existing timeout of 1 s, then blocks
+        indefinitely once it is seen. A snapshot revision is published only
+        when the flag changes. The 1 s is a detection interval, not a
+        latency guarantee. CLI observers keep their blocking behavior.
+      - The warning shows on the integrity card, the rail (including sync
+        execution, judged for space) and Plan's review. The CLI is
+        unchanged. The wording is short and says what is at risk: History
+        may lack some item outcomes, while files are unaffected.
+      - Cases: an audit that fails while a run is quiet or paused warns
+        without another event. An observer that subscribes after the
+        failure, or whose stream is ejected and replaced, still warns. A
+        failure during finalization shows in the terminal result even
+        without a live warning. A cancel after degradation shows both. A
+        new run on the same task starts without the old warning.
   - **Inherited items.** Item 1's terminal half is O2 and its live half O4.
     Item 2 is O1. Item 3's mismatch is O3. Its CLI-restore half moved to
     M2-B3b (user, 2026-12-18). Both halves of item 3 are planned instances
     of the carried "fact kept in several places" line. An unlisted sibling
     goes to the user.
   - **Gate.** Per outcome, a probe assertion that fails on its base and an
-    adversarial review. Then the interfaces department at 12 workers,
-    `test_task_snapshot.py` unchanged, `lint-imports`, one unattended
-    headed pass and a black-box checkpoint review.
+    adversarial review. O1 to O3 leave `test_task_snapshot.py` unchanged.
+    O4 adds dispatcher, reducer and native composition tests for its cases.
+    Then the interfaces and dispatcher departments at 12 workers,
+    `lint-imports`, one unattended headed pass and a black-box checkpoint
+    review.
   - **Assumptions.** Ordinary integrity sessions report byte totals, so rate
     and ETA are present. `terminal_result.audit` is truthful after finalize.
     The facts slot is not a live region. An item whose recording degraded is
