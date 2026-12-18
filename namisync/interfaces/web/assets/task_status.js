@@ -387,14 +387,16 @@ const BASELINE_CREATED = "Files without prior checksums received new baselines, 
 // actions: false for a surface that offers no action on the run (History), so
 // no sentence points to one; such a statement also carries notes, its
 // sentences for a list: the headline's, the full warnings and the advice, each
-// once (an error or created baselines can be both the sentence and advice).
+// once (an error or created baselines can be both the sentence and advice),
+// leaving out a sentence that only restates the title.
 export function endedRunStatement(result, kind, state, endedAt = null, { actions = true } = {}) {
   const subject = sessionSubject(kind);
   if (subject === null || kind === "sync-plan") return null;
   const value = result !== null && typeof result === "object" ? result : null;
   if (kind === "sync-execution" ? value === null : !isTerminalState(state)) return null;
   const warnings = resultWarnings(value);
-  const [title, headlineState, sentence, code = null, outcome = title] = endedRunHeadline(value, kind, state, subject, warnings, actions);
+  const [title, headlineState, sentence, code = null, outcome = title, restates = false] =
+    endedRunHeadline(value, kind, state, subject, warnings, actions);
   const tone = headlineState === "completed" && warnings.full.length > 0 ? "degraded" : headlineState;
   const advice = [kind === "verify" && value?.integrity === "baselined" ? BASELINE_CREATED : null,
     kind === "sync-execution" ? null : value?.error].filter(Boolean);
@@ -408,7 +410,8 @@ export function endedRunStatement(result, kind, state, endedAt = null, { actions
     lastOutcome: `${last}: ${outcome}`,
     earlier: warnings.short.length === 0 ? null
       : `${last}: ${warnings.short.join(", ")}. This does not affect your files.`,
-    ...(actions ? {} : { notes: Object.freeze([...new Set([sentence, ...warnings.full, ...advice].filter(Boolean))]) }),
+    ...(actions ? {} : { notes: Object.freeze([...new Set([restates ? null : sentence, ...warnings.full, ...advice]
+      .filter(Boolean))]) }),
   });
 }
 
@@ -421,10 +424,11 @@ export function lastRunLabel(kind, endedAt = null) {
   return `Last ${subject.toLowerCase()}${ended === null ? "" : ` (ended ${ended})`}`;
 }
 
-// [title, tone, sentence, code, outcome] from the headline alone; outcome is
-// the title without its subject, for the last run's name (default: the
-// title). A "degraded" headline is a run that completed and only its axes
-// degraded, so it reads completed.
+// [title, tone, sentence, code, outcome, restates] from the headline alone;
+// outcome is the title without its subject, for the last run's name (default:
+// the title); restates is true when the sentence only says the title again,
+// so a surface that shows both can leave it out. A "degraded" headline is a
+// run that completed and only its axes degraded, so it reads completed.
 function endedRunHeadline(result, kind, state, subject, warnings, actions) {
   if (kind === "sync-execution") {
     if (result.disposition === "unrun") {
@@ -437,33 +441,42 @@ function endedRunHeadline(result, kind, state, subject, warnings, actions) {
       "all-noop": "completed", success: "completed",
     };
     const title = executionHeadline(result);
-    return [title, labels[result.headline] ?? "error", result.error ?? `${title}.`];
+    const error = result.error ?? null;
+    return [title, labels[result.headline] ?? "error", error ?? `${title}.`, undefined, undefined, error === null];
   }
   if (kind === "inventory") {
     const title = `${subject} ${state === "refused" ? "did not start" : state}`;
-    return [title, ({completed: "completed", canceled: "canceled"})[state] ?? "error", `${title}.`];
+    return [title, ({completed: "completed", canceled: "canceled"})[state] ?? "error", `${title}.`,
+      undefined, undefined, true];
   }
-  const run = (outcome, tone, sentence) => [`${subject} ${outcome}`, tone, sentence, null, outcome];
+  const run = (outcome, tone, sentence, restates) =>
+    [`${subject} ${outcome}`, tone, sentence, null, outcome, restates];
+  // The title's own sentence, unless the run's error says more.
+  const own = (outcome, tone) => {
+    const error = result?.error ?? null;
+    return run(outcome, tone, error ?? `${subject} ${outcome}.`, error === null);
+  };
   if (result?.disposition === "unrun" || state === "refused") {
-    return run("did not start", "error", `${subject} did not start.`);
+    return run("did not start", "error", `${subject} did not start.`, true);
   }
   if (state === "canceled" || result?.headline === "canceled") {
-    return run("canceled", "canceled", `${subject} canceled.`);
+    return run("canceled", "canceled", `${subject} canceled.`, true);
   }
   if (state === "failed" || ["failed", "partial", "mismatch"].includes(result?.headline)) {
-    return run("needs review", "error", result?.error ?? `${subject} needs review.`);
+    return own("needs review", "error");
   }
   if (kind === "verify" && result?.headline === "verification-incomplete" && result.integrity === "baselined") {
     return ["Baseline created", "completed", BASELINE_CREATED,
-      warnings.full.length === 0 ? "baseline_created" : null];
+      warnings.full.length === 0 ? "baseline_created" : null, undefined, false];
   }
   if (result?.headline === "verification-incomplete") {
-    return run("incomplete", "degraded", result?.error ?? `${subject} incomplete.`);
+    return own("incomplete", "degraded");
   }
   if (result?.headline === "degraded") {
-    return run("completed", "completed", result?.error ?? (warnings.full.length === 0 ? `${subject} completed.` : ""));
+    return run("completed", "completed", result?.error ?? (warnings.full.length === 0 ? `${subject} completed.` : ""),
+      (result?.error ?? null) === null);
   }
-  return run("completed", "completed", `${subject} completed.`);
+  return run("completed", "completed", `${subject} completed.`, true);
 }
 
 export function planReviewRefusal(task) {

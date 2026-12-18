@@ -506,7 +506,14 @@ const cases = {
         "Inventory scan did not start"],
     ];
     for (const [run, title] of kinds) {
-      assert.equal(historyRunStatement(run)?.title, title, `${run.activity_kind}: ${title}`);
+      const statement = historyRunStatement(run);
+      assert.equal(statement?.title, title, `${run.activity_kind}: ${title}`);
+      assert.ok(!statement.notes.includes(`${title}.`), `${title}: no note restates the title`);
+    }
+    // A plain success of every kind has nothing to say beyond its title.
+    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline"]) {
+      const run = summary({ activity_kind: kind, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
+      assert.deepEqual(historyRunStatement(run).notes, [], `${kind}: a plain success has no notes`);
     }
     assert.equal(historyRunStatement(unfinished()), null);
 
@@ -514,7 +521,7 @@ const cases = {
     const prefix = summary({ audit_status: "degraded", history_holds: "prefix" });
     let view = await openedRun(prefix);
     const audit = resultWarnings({ audit: "degraded" }).full[0];
-    assert.deepEqual(view.notes(), ["Execution completed.", audit], "the statement's notes");
+    assert.deepEqual(view.notes(), [audit], "the statement's notes, none restating the title");
     assert.equal(view.holds().textContent, "History holds only part of this run: 3 items recorded, not the whole run.");
     assert.equal(view.holds().hidden, false);
     assert.equal(view.outcome().textContent, "Execution completed");
@@ -550,7 +557,7 @@ const cases = {
     const failed = (kind) => summary({ activity_kind: kind, headline: "failed", filesystem_status: "failed",
       error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
     const expectedFailed = {
-      sync: [error], inventory: ["Inventory scan failed.", error], baseline: [error], verify: [error], rebaseline: [error],
+      sync: [error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
     };
     for (const [kind, notes] of Object.entries(expectedFailed)) {
       assert.deepEqual(historyRunStatement(failed(kind)).notes, notes, `${kind} failed`);
