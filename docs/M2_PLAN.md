@@ -985,6 +985,14 @@ Checkpoints:
       cheaply and honestly: a copy's bytes are known in advance, but
       `integrity_check` and `CREATE INDEX` report no total (inferred; a
       progress handler counts steps without one).
+    - O2b's form and reach (user, 2026-12-19, after O2's measurements): the
+      WebView window opens before the database work, and every slow start
+      says what it is doing, not only an upgrade; an ordinary ready start
+      already takes about 1.8 s and 6.3 s at 423 MiB and 1.41 GiB. Once the
+      launch comes first, each further start scenario should be modest work.
+      Reducing the startup and maintenance checks themselves (repeated cold
+      classifications hashing every file, the integrity passes) is preferred
+      as outcome O2c, but optional once the notice exists.
   - **Outcomes.** O0 a saved v5 pair produced by the product at
     `eb422342`, with provenance and the v5 and v9 topology pins. O1 the step
     contract and runner, behaviour-preserving at v5: steps run inside the
