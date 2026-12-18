@@ -384,13 +384,17 @@ const BASELINE_CREATED = "Files without prior checksums received new baselines, 
 // what it found reads as that run's, not the file's current condition;
 // lastOutcome adds its outcome, and earlier attributes its warnings to it.
 // kind is "baseline_created" only for a created baseline with both axes ok.
-export function endedRunStatement(result, kind, state, endedAt = null) {
+// actions: false for a surface that offers no action on the run (History), so
+// no sentence points to one; such a statement also carries notes, its
+// sentences for a list: the headline's, the full warnings and the advice, each
+// once (an error or created baselines can be both the sentence and advice).
+export function endedRunStatement(result, kind, state, endedAt = null, { actions = true } = {}) {
   const subject = sessionSubject(kind);
   if (subject === null || kind === "sync-plan") return null;
   const value = result !== null && typeof result === "object" ? result : null;
   if (kind === "sync-execution" ? value === null : !isTerminalState(state)) return null;
   const warnings = resultWarnings(value);
-  const [title, headlineState, sentence, code = null, outcome = title] = endedRunHeadline(value, kind, state, subject, warnings);
+  const [title, headlineState, sentence, code = null, outcome = title] = endedRunHeadline(value, kind, state, subject, warnings, actions);
   const tone = headlineState === "completed" && warnings.full.length > 0 ? "degraded" : headlineState;
   const advice = [kind === "verify" && value?.integrity === "baselined" ? BASELINE_CREATED : null,
     kind === "sync-execution" ? null : value?.error].filter(Boolean);
@@ -404,6 +408,7 @@ export function endedRunStatement(result, kind, state, endedAt = null) {
     lastOutcome: `${last}: ${outcome}`,
     earlier: warnings.short.length === 0 ? null
       : `${last}: ${warnings.short.join(", ")}. This does not affect your files.`,
+    ...(actions ? {} : { notes: Object.freeze([...new Set([sentence, ...warnings.full, ...advice].filter(Boolean))]) }),
   });
 }
 
@@ -420,10 +425,11 @@ export function lastRunLabel(kind, endedAt = null) {
 // the title without its subject, for the last run's name (default: the
 // title). A "degraded" headline is a run that completed and only its axes
 // degraded, so it reads completed.
-function endedRunHeadline(result, kind, state, subject, warnings) {
+function endedRunHeadline(result, kind, state, subject, warnings, actions) {
   if (kind === "sync-execution") {
     if (result.disposition === "unrun") {
-      return [executionHeadline(result), "error", "Execution did not start. Plan again is available."];
+      return [executionHeadline(result), "error",
+        actions ? "Execution did not start. Plan again is available." : result.error ?? "Execution did not start."];
     }
     const labels = {
       failed: "error", partial: "error", refused: "error", mismatch: "error",

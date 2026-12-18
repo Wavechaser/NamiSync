@@ -514,6 +514,6 @@ Under the [reference profile](PERFORMANCE.md#reference-profile-and-collection), 
 remaining history criteria are a 50-run summary over 1,000,000 retained items,
 including a 100,000-item run, in at most 3 seconds; and a 256-row detail window in
 500 ms p95 / 1 second maximum. These scoped Tier-2 targets remain separate from
-query-boundedness proofs and do not activate the deferred history page.
+query-boundedness proofs and are not the History page's acceptance.
 [PERFORMANCE](PERFORMANCE.md#history-methods-and-observations) owns raw sample and
 rerun-method recording for these criteria.

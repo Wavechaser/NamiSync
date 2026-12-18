@@ -643,6 +643,7 @@ window.addEventListener("unhandledrejection", (event) => {
     onSelect() {},
     onClose() {},
     onRetryUpdates() {},
+    onHistory() {},
     onSettings() {},
     onPauseAll() {},
     onResumeAll() {},
@@ -4262,7 +4263,7 @@ window.addEventListener("unhandledrejection", (event) => {
     },
   });
   const controlRail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
   recentSection.append(controlRail.element);
   const actionGeometry = { plan: {}, inventory: {} };
   function actionSnapshot(action) {

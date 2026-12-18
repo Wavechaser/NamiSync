@@ -300,6 +300,7 @@ async function loadScenario({
   `;
   const appearanceSource = "export const installAppearanceReceiver = () => ({});";
   const themeSource = `
+    export const installCombobox = () => ({});
     export const installThemeCombobox = (root) => root;
     export const installThemeSelector = () => ({
       invalidate() {}, refresh() { return Promise.resolve(); }, open() {},
@@ -333,6 +334,7 @@ async function loadScenario({
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
+    "history.js": 'export const createHistoryPage = () => ({element:new HTMLElement("section",document),enter(){}});',
     "about.js": 'export const installAboutNotices = () => ({element:new HTMLElement("div",document)});',
     "view_selector.js": 'export const createViewSelector = () => ({element:new HTMLElement("div",document),render(){}});',
     "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,

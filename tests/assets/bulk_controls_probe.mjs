@@ -28,7 +28,7 @@ if (process.argv[3] === "rail") {
   // request at a time, and the result stays readable in the header notice.
   const bulkCalls = [];
   const bulkRail = createTaskRail({ ...Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings"].map(name => [name, () => {}])),
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings"].map(name => [name, () => {}])),
   onPauseAll: () => bulkCalls.push("pause"), onResumeAll: () => bulkCalls.push("resume") });
   const header = walk(bulkRail.element).find(element => element.classList.values.has("nami-task-rail__header"));
   const [pauseAll, resumeAll] = walk(header).filter(element => element.classList.values.has("nami-task-rail__bulk"));
@@ -41,7 +41,7 @@ if (process.argv[3] === "rail") {
   const live = (patch, label = "Bulk") => taskFixture({ taskId: `task-${label}`, label, sessionId: session,
     sessionKind: "sync-execution", sessionState: "active", executionExists: true, error: null,
     snapshot: pageSnapshot(`task-${label}`, session, patch) });
-  const renderBulk = (tasks, bulk = null) => bulkRail.render(tasks, null, null, false, bulk);
+  const renderBulk = (tasks, bulk = null) => bulkRail.render(tasks, null, null, "task", bulk);
   renderBulk([]);
   assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true], "an empty rail enables nothing");
   // Model focus only for the header buttons so the handoff can be observed.
@@ -129,8 +129,9 @@ if (process.argv[3] === "rail") {
     "view_selector.js": 'export const createViewSelector = () => ({element: new HTMLElement("div"),render(){}});',
     "readiness.js": 'export const installReadinessReceiver = () => ({revision: () => 0,whenReceivedAfter: () => Promise.resolve("0".repeat(32))});',
     "appearance.js": 'export const installAppearanceReceiver = () => ({});',
-    "theme.js": 'export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({invalidate(){},refresh(){return Promise.resolve();},open(){}});',
+    "theme.js": 'export const installCombobox = () => ({}); export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({invalidate(){},refresh(){return Promise.resolve();},open(){}});',
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
+    "history.js": 'export const createHistoryPage = () => ({element: new HTMLElement("section"), enter(){}});',
     "about.js": 'export const installAboutNotices = () => ({element: new HTMLElement("dialog")});',
     "execution_confirmation.js": 'export const createExecutionConfirmation = () => ({element:new HTMLElement("dialog"),show(){}});',
   });

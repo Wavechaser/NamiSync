@@ -14,9 +14,19 @@ export function installThemeCombobox(root) {
   if (!(root instanceof HTMLElement)) {
     throw new TypeError("Theme combobox root must be an HTML element");
   }
+  const popupId = root.querySelector(".nami-combobox__trigger")?.getAttribute("aria-controls");
+  return installCombobox(root, popupId === null ? null : document.getElementById(popupId), THEME_LABELS, "Theme combobox");
+}
+
+// The single-choice combobox (Settings' Theme, History's Activity): a trigger
+// in root whose value span shows the chosen label, and a listbox popup of
+// options whose data-value is a key of labels, the first the default. Arrow
+// keys move the active option, Enter or Space chooses it, Escape and Tab close;
+// a choice dispatches "change" on root. name words its structural errors.
+export function installCombobox(root, popup, labels, name = "Combobox") {
+  const values = Object.keys(labels);
+  const isValue = (value) => typeof value === "string" && values.includes(value);
   const trigger = root.querySelector(".nami-combobox__trigger");
-  const popupId = trigger?.getAttribute("aria-controls");
-  const popup = popupId === null ? null : document.getElementById(popupId);
   const valueElement = trigger?.querySelector("span");
   const options = popup === null
     ? []
@@ -25,34 +35,34 @@ export function installThemeCombobox(root) {
     !(trigger instanceof HTMLButtonElement)
     || !(popup instanceof HTMLElement)
     || !(valueElement instanceof HTMLElement)
-    || options.length !== THEMES.length
+    || options.length !== values.length
     || !options.every((option) => (
-      option instanceof HTMLElement && isTheme(option.dataset.value)
+      option instanceof HTMLElement && isValue(option.dataset.value)
     ))
-    || new Set(options.map((option) => option.dataset.value)).size !== THEMES.length
+    || new Set(options.map((option) => option.dataset.value)).size !== values.length
   ) {
-    throw new TypeError("Theme combobox structure is unavailable");
+    throw new TypeError(`${name} structure is unavailable`);
   }
 
-  let value = isTheme(root.dataset.value) ? root.dataset.value : "system";
+  let value = isValue(root.dataset.value) ? root.dataset.value : values[0];
   let disabled = trigger.disabled;
   let activeValue = value;
 
-  const optionFor = (theme) => options.find(
-    (option) => option.dataset.value === theme,
+  const optionFor = (key) => options.find(
+    (option) => option.dataset.value === key,
   );
   const setActiveDescendant = (option) => {
     trigger.setAttribute("aria-activedescendant", option.id);
   };
 
-  const renderValue = (theme) => {
-    const selected = optionFor(theme);
+  const renderValue = (key) => {
+    const selected = optionFor(key);
     if (selected === undefined) {
-      throw new TypeError("Theme combobox value is invalid");
+      throw new TypeError(`${name} value is invalid`);
     }
-    value = theme;
-    root.dataset.value = theme;
-    renderText(valueElement, THEME_LABELS[theme]);
+    value = key;
+    root.dataset.value = key;
+    renderText(valueElement, labels[key]);
     for (const option of options) {
       const current = option === selected;
       option.ariaSelected = String(current);
@@ -60,15 +70,15 @@ export function installThemeCombobox(root) {
     setActiveDescendant(selected);
   };
 
-  const renderActive = (theme, visible = true) => {
-    activeValue = theme;
+  const renderActive = (key, visible = true) => {
+    activeValue = key;
     for (const option of options) {
       option.toggleAttribute(
         "data-active",
-        visible && option.dataset.value === theme,
+        visible && option.dataset.value === key,
       );
     }
-    const active = optionFor(theme);
+    const active = optionFor(key);
     if (active !== undefined) {
       setActiveDescendant(active);
     }
@@ -118,11 +128,11 @@ export function installThemeCombobox(root) {
     popup.style.removeProperty("visibility");
   };
 
-  const choose = (theme) => {
-    if (disabled || !isTheme(theme)) {
+  const choose = (key) => {
+    if (disabled || !isValue(key)) {
       return;
     }
-    renderValue(theme);
+    renderValue(key);
     closePopup();
     root.dispatchEvent(new Event("change", { bubbles: true }));
   };
@@ -161,9 +171,9 @@ export function installThemeCombobox(root) {
       choose(activeValue);
       return;
     }
-    const index = THEMES.indexOf(activeValue);
+    const index = values.indexOf(activeValue);
     const direction = event.key === "ArrowDown" ? 1 : -1;
-    renderActive(THEMES[(index + direction + THEMES.length) % THEMES.length]);
+    renderActive(values[(index + direction + values.length) % values.length]);
   });
   for (const option of options) {
     option.addEventListener("pointermove", () => {
@@ -189,11 +199,11 @@ export function installThemeCombobox(root) {
   renderValue(value);
   closePopup();
   return Object.freeze({
-    addEventListener(name, callback) {
-      root.addEventListener(name, callback);
+    addEventListener(eventName, callback) {
+      root.addEventListener(eventName, callback);
     },
-    removeEventListener(name, callback) {
-      root.removeEventListener(name, callback);
+    removeEventListener(eventName, callback) {
+      root.removeEventListener(eventName, callback);
     },
     get disabled() {
       return disabled;
@@ -210,10 +220,12 @@ export function installThemeCombobox(root) {
       return value;
     },
     set value(next) {
-      if (!isTheme(next)) {
-        throw new TypeError("Theme combobox value is invalid");
+      if (!isValue(next)) {
+        throw new TypeError(`${name} value is invalid`);
       }
-      renderValue(next);
+      if (next !== value) {
+        renderValue(next);
+      }
     },
   });
 }

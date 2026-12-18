@@ -183,7 +183,7 @@ const modules = await assetModules(assetRoot, {
     return { element: new HTMLElement('div'), render() {} };
   };`,
   "appearance.js": "export const installAppearanceReceiver = () => ({});",
-  "theme.js": "export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({ open() {}, refresh() {}, invalidate() {} });",
+  "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({ open() {}, refresh() {}, invalidate() {} });",
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: new HTMLElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: new HTMLElement('dialog'), show() {} });",

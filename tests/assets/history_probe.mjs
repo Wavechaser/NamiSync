@@ -1,0 +1,769 @@
+// The History page (M2-B6) against a bridge whose every History read the
+// probe answers: the run list and its filter, Older and Newer, run detail with
+// item pages under one watermark (SH-G-9), each reader state, wording through
+// the ended-run statement, location display, hostile text and the bound on what
+// the page holds. argv: the asset root, then a scenario (or --list).
+import assert from "node:assert/strict";
+import { assetModules } from "./asset_modules.mjs";
+import { FakeElement, installFakeDom } from "./fake_dom.mjs";
+import { assertSameNode } from "./fake_dom_assertions.mjs";
+
+installFakeDom();
+FakeElement.prototype.click = function click() { if (!this.disabled) this.dispatch("click"); };
+// The shared combobox (theme.js) checks its trigger's type and announces a choice by event.
+FakeElement.prototype.dispatchEvent = function dispatchEvent(event) { this.dispatch(event.type); };
+globalThis.HTMLButtonElement = FakeElement;
+globalThis.Event = class Event { constructor(type) { this.type = type; } };
+
+const calls = [];
+// Every argument every read sent, answered or not.
+const everySent = [];
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+globalThis.historyProbe = {
+  call(name, args) {
+    const answer = deferred();
+    everySent.push(...args);
+    calls.push({ name, args, ...answer });
+    return answer.promise;
+  },
+};
+const modules = await assetModules(process.argv[2], {
+  "bridge.js": `
+    export class BridgeTransportError extends Error {}
+    export class BridgeCommandError extends Error { constructor(code, message) { super(message); this.code = code; } }
+    export const HISTORY_ITEM_PAGE_SIZE = 32;
+    const call = (name) => (...args) => globalThis.historyProbe.call(name, args);
+    export const listHistoryRuns = call("list");
+    export const readHistoryRun = call("run");
+    export const readHistoryItems = call("items");`,
+});
+const { createNavigation } = await modules.load("navigation.js");
+const { createHistoryCommands, NEWER_PAGES } = await modules.load("history_commands.js");
+const { createHistoryPage, historyRunStatement } = await modules.load("history.js");
+const { resultWarnings } = await modules.load("task_status.js");
+
+const flush = async () => { for (let count = 0; count < 20; count += 1) await Promise.resolve(); };
+const walk = (root) => [root, ...root.children.flatMap(walk)];
+const byClass = (root, name) => walk(root).find((value) => value.classList.contains(name)) ?? null;
+const allByClass = (root, name) => walk(root).filter((value) => value.classList.contains(name));
+const sent = () => calls.map(({ name, args }) => [name, ...args.filter((value) => typeof value !== "function")]);
+
+function take(name) {
+  const index = calls.findIndex((item) => item.name === name);
+  assert.notEqual(index, -1, `expected a ${name} read, saw ${JSON.stringify(sent())}`);
+  return calls.splice(index, 1)[0];
+}
+async function answer(name, value) {
+  const call = take(name);
+  call.resolve(value);
+  await flush();
+  return call;
+}
+
+const token = (number) => number.toString(16).padStart(32, "0");
+const cursor = (number) => `${number}@2026-12-01T10:00:00Z`;
+function summary(patch = {}) {
+  return {
+    run_token: token(1), session_id: token(1), activity_kind: "sync", subject_kind: null, subject_id: null,
+    source_context: "C:\\Source", target_context: "D:\\Target", created_at: "2026-12-01T10:00:00Z",
+    started_at: "2026-12-01T10:00:00Z", ended_at: "2026-12-01T10:05:00Z", completion_status: "finalized",
+    current_state: "completed", current_phase: null, last_committed_seq: 10, item_count: 3, duplicate_item_count: 0,
+    rejected_event_count: 0, last_committed_at: "2026-12-01T10:05:00Z", filesystem_status: "completed",
+    recording_status: "ok", audit_status: "ok", disposition: "ran", canceled: false, integrity_status: "not-run",
+    headline: "success", bytes_done: "10", bytes_total: "10", recording_degraded_items: 0, recording_issues: [],
+    omitted_detail_count: 0, review_refusal: null, succeeded_count: 3, skipped_count: 0, failed_count: 0,
+    canceled_count: 0, deferred_count: 0, blocked_count: 0, phases: [], error: null, ledger_membership: "current",
+    history_holds: "whole", subject_location: null, ...patch,
+  };
+}
+const unfinished = (patch = {}) => summary({
+  completion_status: "incomplete", ended_at: null, filesystem_status: null, recording_status: null, audit_status: null,
+  disposition: null, canceled: null, bytes_done: null, bytes_total: null, recording_degraded_items: null,
+  omitted_detail_count: null, headline: "incomplete", history_holds: "unfinished", current_state: "running", ...patch,
+});
+const located = (location, patch = {}) => summary({
+  activity_kind: "inventory", subject_kind: "location", subject_id: location.location_id ?? "volume:path",
+  source_context: null, target_context: null, subject_location: location, ...patch,
+});
+const listed = (runs, next = null) => ({ state: "listed", reason: null, page: { runs, next_cursor: next } });
+const fullPage = (first, next) => listed(Array.from({ length: 25 }, (_, index) =>
+  summary({ run_token: token(first + index) })), next);
+const found = (run) => ({ state: "found", reason: null, run });
+function items(runToken, after, through, path = (order) => `folder\\file-${order}.txt`) {
+  const count = Math.min(32, through - after);
+  return { state: "listed", reason: null, page: {
+    run_token: runToken, through_order: through, next_after_order: after + count, has_more: after + count < through,
+    items: Array.from({ length: count }, (_, index) => ({
+      item_order: after + index + 1, event_seq: after + index + 1, item: {
+        item_type: "operation", phase: "execute", item_id: token(after + index + 1), kind: "copy",
+        path: path(after + index + 1), result: "succeeded", reason: null, detail: null, recording: "ok",
+        recording_reason: null, recording_detail: null, detail_omitted_count: 0,
+      },
+    })),
+  } };
+}
+const unreadable = (field, reason) => ({ state: "unreadable", reason, [field]: null });
+
+// A History page as app.js composes it: navigation, the owner and the view.
+function historyApp() {
+  const moves = [];
+  const nav = createNavigation((from, to) => moves.push([from.page, from.run, to.page, to.run]));
+  let model = null;
+  const page = createHistoryPage((render) => createHistoryCommands({
+    nav, render: (value) => { model = value; render(value); },
+  }));
+  const root = { value: null };
+  const view = {
+    nav, moves,
+    get model() { return model; },
+    async enter() {
+      nav.go({ page: "history" });
+      root.value = page.element;
+      page.enter();
+      await flush();
+      return root.value;
+    },
+    get root() { return root.value; },
+    list: () => byClass(root.value, "nami-history__list"),
+    detail: () => byClass(root.value, "nami-history__detail"),
+    rows: (part) => allByClass(part, "nami-data-table__row"),
+    button: (text) => walk(root.value).find((value) => value.tagName === "BUTTON" && value.textContent === text),
+    status: () => byClass(root.value, "nami-history__status"),
+    listMessage: () => byClass(view.list(), "nami-history__message"),
+    summaryMessage: () => byClass(byClass(root.value, "nami-history__summary"), "nami-history__message"),
+    itemMessage: () => view.detail().children.find((value) => value.classList.contains("nami-history__message")),
+    position: () => byClass(root.value, "nami-history__position").textContent,
+    notes: () => byClass(root.value, "nami-history__notes").children.map((value) => value.textContent),
+    folders: () => byClass(root.value, "nami-history__folders").children.map((value) => value.textContent),
+    outcome: () => byClass(root.value, "nami-history__outcome"),
+    // Chooses an Activity option ("" is all activity) through the combobox.
+    filter(kind) {
+      view.filterTrigger().click();
+      assert.equal(view.filterTrigger().ariaExpanded, "true", "the Activity list opens");
+      walk(root.value).find((value) => value.dataset.value === (kind === "" ? "all" : kind)
+        && value.classList.contains("nami-combobox__option")).click();
+      assert.equal(view.filterTrigger().ariaExpanded, "false", "a choice closes the Activity list");
+    },
+    filterTrigger: () => byClass(root.value, "nami-combobox__trigger"),
+    holds: () => byClass(root.value, "nami-history__holds"),
+    async open(index = 0) {
+      view.rows(view.list())[index].dispatch("click");
+      await flush();
+    },
+  };
+  return view;
+}
+
+// Opens the given run from a one-run list and answers its summary and first page.
+async function openedRun(run, through = 3) {
+  const view = historyApp();
+  await view.enter();
+  await answer("list", listed([run]));
+  await view.open();
+  await answer("run", found(run));
+  await answer("items", items(run.run_token, 0, through));
+  return view;
+}
+
+const READ_FAILED = "History could not be read. Select Refresh to try again.";
+const UNREADABLE = {
+  busy: "History is in use by another reader, writer or maintenance. Wait a moment, then select Refresh.",
+  damaged: "History could not be read because its files look damaged. Keep the files for inspection and run namisync check.",
+  "admission-refused": "History needs repair before it can be read. Run namisync check to see whether to migrate, restore or reset it.",
+  unavailable: "History's files could not be read. Check access to the NamiSync data folder, then select Refresh.",
+};
+
+const cases = {
+  // The run list: what each row says, the filter, and Older and Newer by the
+  // reader's own cursor, with the page size never sent by the browser.
+  async list() {
+    calls.length = 0;
+    const view = historyApp();
+    await view.enter();
+    assert.deepEqual(sent(), [["list", null, null]], "entry reads the first run page under no filter");
+    await answer("list", fullPage(1, cursor(100)));
+    const rows = view.rows(view.list());
+    assert.equal(rows.length, 25);
+    assert.deepEqual(rows[0].children.map((value) => value.textContent),
+      ["2026-12-01 10:00", "Sync", "Execution completed", "C:\\Source → D:\\Target", "3 items · 3 completed"]);
+    assert.equal(byClass(rows[0], "nami-history__open").ariaLabel,
+      "Open Sync run started 2026-12-01 10:00: Execution completed. C:\\Source → D:\\Target");
+    assert.deepEqual(["Newest", "Newer", "Older"].map((text) => view.button(text).disabled), [true, true, false]);
+    view.button("Older").click();
+    assert.deepEqual(sent(), [["list", null, cursor(100)]], "Older sends the reader's cursor");
+    assert.equal(view.rows(view.list()).length, 25, "the shown page stays until its reply replaces it");
+    assert.equal(view.button("Older").ariaDisabled, "true", "the shown page's cursor is not offered while another is read");
+    view.button("Older").click();
+    assert.deepEqual(sent(), [["list", null, cursor(100)]], "an aria-disabled Older sends nothing more");
+    await answer("list", fullPage(26, cursor(200)));
+    assert.deepEqual(["Newest", "Newer", "Older"].map((text) => view.button(text).disabled), [false, false, false]);
+    view.button("Older").click();
+    await answer("list", fullPage(51, cursor(300)));
+    // A second activation of Newer while its read runs moves nothing: one page back.
+    view.button("Newer").click();
+    view.button("Newer").click();
+    assert.deepEqual(sent(), [["list", null, cursor(100)]], "Newer twice while reading reads one page back");
+    await answer("list", fullPage(26, cursor(200)));
+    assert.equal(view.button("Newer").disabled, false, "one newer page is still remembered");
+    view.button("Newer").click();
+    assert.deepEqual(sent(), [["list", null, null]], "Newer returns to the page Older left");
+    await answer("list", fullPage(1, cursor(100)));
+    assert.deepEqual(["Newest", "Newer"].map((text) => view.button(text).disabled), [true, true]);
+
+    // A filter starts from its first page and shows no rows of another filter.
+    view.filter("verify");
+    assert.deepEqual(sent(), [["list", "verify", null]]);
+    assert.equal(view.rows(view.list()).length, 0, "a new filter clears the shown page");
+    await answer("list", listed([]));
+    assert.equal(view.listMessage().textContent, "History holds no Verification runs.");
+    assert.equal(view.listMessage().hidden, false);
+    assert.equal(view.list().hidden, false);
+    view.filter("");
+    await answer("list", listed([]));
+    assert.equal(view.listMessage().textContent, "History holds no runs yet.", "an absent History lists no runs");
+    assert.deepEqual(sent(), []);
+
+    // Activity is the shared combobox, with its keyboard model.
+    const trigger = view.filterTrigger();
+    assert.equal(trigger.getAttribute("role"), "combobox");
+    assert.deepEqual(allByClass(view.root, "nami-combobox__option").map((option) => option.textContent),
+      ["All activity", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline"]);
+    assert.equal(trigger.textContent, "All activity");
+    trigger.dispatch("keydown", { key: "ArrowDown" });
+    assert.equal(trigger.ariaExpanded, "true", "ArrowDown opens the list");
+    trigger.dispatch("keydown", { key: "ArrowDown" });
+    trigger.dispatch("keydown", { key: "Enter" });
+    assert.equal(trigger.ariaExpanded, "false");
+    assert.equal(trigger.textContent, "Sync");
+    assert.deepEqual(sent(), [["list", "sync", null]], "Enter chooses the active option");
+    await answer("list", listed([]));
+    trigger.dispatch("keydown", { key: "ArrowDown" });
+    trigger.dispatch("keydown", { key: "ArrowDown" });
+    trigger.dispatch("keydown", { key: "Escape" });
+    assert.equal(trigger.ariaExpanded, "false", "Escape closes without choosing");
+    assert.deepEqual(sent(), []);
+    assert.equal(trigger.textContent, "Sync");
+    view.filter("");
+    await answer("list", listed([]));
+  },
+
+  // A filter change, Refresh, Back and leaving the page each drop an older
+  // reply; a task fallback does not (the history-read token's witness).
+  async stale() {
+    calls.length = 0;
+    const view = historyApp();
+    await view.enter();
+    // The automatic fallback when the selected task is dropped renews the view
+    // token without leaving History: History's own read stays current.
+    view.nav.go({ taskId: "fallback", automatic: true });
+    await answer("list", listed([summary()]));
+    assert.equal(view.rows(view.list()).length, 1, "a task fallback does not strand History's read");
+    view.filter("sync");
+    const first = take("list");
+    view.filter("baseline");
+    first.resolve(listed([summary({ run_token: token(9) })]));
+    await flush();
+    assert.equal(view.rows(view.list()).length, 0, "a superseded run list reply is dropped");
+    await answer("list", listed([summary({ activity_kind: "baseline", run_token: token(2) })]));
+    assert.equal(view.rows(view.list()).length, 1);
+    await view.open();
+    const run = summary({ activity_kind: "baseline", run_token: token(2) });
+    await answer("run", found(run));
+    await answer("items", items(run.run_token, 0, 100));
+    // The page controls wait for the page shown; Refresh drops a page read.
+    view.button("Next").click();
+    const next = take("items");
+    assert.deepEqual(["First", "Previous", "Next", "Last"].map((text) => view.button(text).disabled),
+      [true, true, false, true], "no second item read while one is shown as reading");
+    assert.equal(view.button("Next").ariaDisabled, "true", "the invoked button waits aria-disabled");
+    view.button("Next").click();
+    assert.deepEqual(sent(), [], "an aria-disabled paging button sends nothing");
+    view.button("Refresh").click();
+    next.resolve(items(run.run_token, 32, 100));
+    await flush();
+    assert.equal(view.model.detail.itemState, "reading", "a superseded item page reply is dropped");
+    await answer("run", found(run));
+    await answer("items", items(run.run_token, 0, 100));
+    assert.deepEqual(sent(), [["items", run.run_token, 32, 100]], "Refresh returns to the page asked for");
+    await answer("items", items(run.run_token, 32, 100));
+    assert.equal(view.position(), "Items 33–64 of 100");
+    view.button("Last").click();
+    await answer("items", items(run.run_token, 96, 100));
+    assert.equal(view.position(), "Items 97–100 of 100");
+
+    // Back drops the open run's pending page; the listed run page shows at once.
+    view.button("First").click();
+    const left = take("items");
+    view.button("Back to runs").click();
+    left.resolve(items(run.run_token, 0, 100));
+    await flush();
+    assert.deepEqual(sent(), [], "Back shows the listed run page without reading it");
+    assert.equal(view.detail().hidden, true);
+    assert.equal(view.rows(view.list()).length, 1);
+    assert.equal(view.model.detail, null);
+
+    // Leaving the page drops its replies; returning reads afresh.
+    await view.open();
+    const pendingRun = take("run");
+    const pendingItems = take("items");
+    view.nav.go({ page: "task" });
+    pendingRun.resolve(found(run));
+    pendingItems.resolve(items(run.run_token, 0, 100));
+    await flush();
+    assert.equal(view.model.detail.summary, null, "a reply for a page left is dropped");
+    await view.enter();
+    assert.deepEqual(sent(), [["run", run.run_token], ["items", run.run_token, 0, null]],
+      "returning reads the open run again from a new traversal");
+    await answer("run", found(run));
+    await answer("items", items(run.run_token, 0, 3));
+    assert.equal(view.model.detail.summary, run);
+
+    // A list read dropped by opening a run is read again by Back.
+    view.button("Back to runs").click();
+    assert.deepEqual(sent(), [["list", "baseline", null]], "Back reads the list place its dropped read left");
+    await answer("list", listed([run]));
+    assert.equal(view.rows(view.list()).length, 1);
+  },
+
+  // SH-G-9 over item pages: the first page captures the watermark, later pages
+  // echo it, the traversal stops where a page reports no more and nothing more
+  // is sent until the user asks; Refresh starts a new traversal without one.
+  async detail() {
+    calls.length = 0;
+    const live = unfinished({ item_count: 90, run_token: token(5) });
+    const view = historyApp();
+    await view.enter();
+    await answer("list", listed([live]));
+    await view.open();
+    assert.deepEqual(view.moves.at(-1), ["history", null, "history", live.run_token], "opening a run is a move");
+    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null]]);
+    await answer("run", found(live));
+    await answer("items", items(live.run_token, 0, 70));
+    assert.equal(view.position(), "Items 1–32 of 70");
+    assert.equal(view.rows(view.detail()).length, 32);
+    assert.deepEqual(view.rows(view.detail())[0].children.map((value) => value.textContent),
+      ["1", "folder\\file-1.txt", "Copy", "Completed", ""]);
+    assert.deepEqual(["First", "Previous", "Next", "Last"].map((text) => view.button(text).disabled),
+      [true, true, false, false]);
+    view.button("Next").click();
+    assert.deepEqual(sent(), [["items", live.run_token, 32, 70]], "a later page echoes the watermark");
+    await answer("items", items(live.run_token, 32, 70));
+    view.button("Next").click();
+    assert.deepEqual(sent(), [["items", live.run_token, 64, 70]]);
+    await answer("items", items(live.run_token, 64, 70));
+    assert.equal(view.position(), "Items 65–70 of 70", "the committed prefix under the watermark");
+    assert.deepEqual(["Next", "Last"].map((text) => view.button(text).disabled), [true, true]);
+    for (const text of ["Next", "Last"]) view.button(text).click();
+    await flush();
+    await flush();
+    assert.deepEqual(sent(), [], "a terminal page ends the traversal: nothing more until the user asks");
+    view.button("Previous").click();
+    assert.deepEqual(sent(), [["items", live.run_token, 32, 70]]);
+    await answer("items", items(live.run_token, 32, 70));
+    view.button("First").click();
+    await answer("items", items(live.run_token, 0, 70));
+    view.button("Last").click();
+    assert.deepEqual(sent(), [["items", live.run_token, 64, 70]], "a page by its place: after = page × size");
+    await answer("items", items(live.run_token, 64, 70));
+    view.button("Refresh").click();
+    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null]],
+      "Refresh starts a new traversal with no watermark");
+    await answer("run", found(live));
+    await answer("items", items(live.run_token, 0, 0));
+    assert.equal(view.itemMessage().textContent, "History holds no items for this run.");
+    assert.equal(view.rows(view.detail()).length, 0);
+    assert.equal(view.position(), "");
+    for (const text of ["First", "Previous", "Next", "Last"]) view.button(text).click();
+    await flush();
+    assert.deepEqual(sent(), [], "an empty terminal first page sends nothing more");
+
+    // A later page that cannot be read ends the traversal; Refresh starts a new
+    // one with no watermark and returns to the page asked for under the new
+    // watermark, or to the last page when that page no longer exists.
+    view.button("Refresh").click();
+    await answer("run", found(live));
+    await answer("items", items(live.run_token, 0, 100));
+    assert.deepEqual(sent(), [["items", live.run_token, 64, 100]],
+      "the page last asked for (Last, before the empty traversal) is read once it exists");
+    await answer("items", items(live.run_token, 64, 100));
+    view.button("Last").click();
+    await answer("items", unreadable("page", "busy"));
+    assert.equal(view.itemMessage().textContent, UNREADABLE.busy);
+    await flush();
+    assert.deepEqual(sent(), [], "a busy page is not read again by itself");
+    view.button("Refresh").click();
+    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null]], "a fresh traversal");
+    await answer("run", found(live));
+    await answer("items", items(live.run_token, 0, 120));
+    assert.equal(view.position(), "", "the first page only finds the watermark");
+    assert.deepEqual(sent(), [["items", live.run_token, 96, 120]], "the same page under the new watermark");
+    await answer("items", items(live.run_token, 96, 120));
+    assert.equal(view.position(), "Items 97–120 of 120");
+    view.button("Previous").click();
+    await answer("items", unreadable("page", "busy"));
+    view.button("Refresh").click();
+    await answer("run", found(live));
+    await answer("items", items(live.run_token, 0, 50));
+    assert.deepEqual(sent(), [["items", live.run_token, 32, 50]], "clamped to the last page");
+    await answer("items", items(live.run_token, 32, 50));
+    assert.equal(view.position(), "Items 33–50 of 50");
+    view.button("First").click();
+    await answer("items", items(live.run_token, 0, 50));
+    view.button("Refresh").click();
+    await answer("run", found(live));
+    await answer("items", items(live.run_token, 0, 50));
+    assert.deepEqual(sent(), [], "the first page needs no second read");
+    assert.equal(view.position(), "Items 1–32 of 50");
+  },
+
+  // Every reader state ends its read with words and Refresh, never a retry.
+  async states() {
+    calls.length = 0;
+    const view = historyApp();
+    await view.enter();
+    for (const [reason, text] of Object.entries(UNREADABLE)) {
+      await answer("list", unreadable("page", reason));
+      assert.equal(view.listMessage().textContent, text, reason);
+      await flush();
+      assert.deepEqual(sent(), [], `${reason}: no automatic retry`);
+      view.button("Refresh").click();
+    }
+    take("list").reject(new Error("transport lost"));
+    await flush();
+    assert.equal(view.listMessage().textContent, READ_FAILED);
+    assert.deepEqual(sent(), [], "a failed read is not repeated");
+    view.button("Refresh").click();
+    await answer("list", fullPage(1, cursor(100)));
+    view.button("Older").click();
+    await answer("list", { state: "cursor-invalid", reason: null, page: null });
+    assert.equal(view.listMessage().textContent,
+      "History can no longer find this place in the run list. Select Newest.");
+    assert.equal(view.rows(view.list()).length, 0);
+    assert.equal(view.button("Newest").disabled, false);
+    view.button("Newest").click();
+    assert.deepEqual(sent(), [["list", null, null]]);
+    await answer("list", listed([summary()]));
+
+    // Run detail: an unknown run, a run that changed under the traversal, and
+    // each unreadable reason.
+    await view.open();
+    await answer("run", { state: "unknown-run", reason: null, run: null });
+    await answer("items", { state: "unknown-run", reason: null, page: null });
+    const unknown = "History does not hold this run now. Go back to the run list, or select Refresh.";
+    assert.equal(view.summaryMessage().textContent, unknown);
+    assert.equal(view.itemMessage().textContent, unknown);
+    assert.equal(view.outcome().hidden, true);
+    view.button("Refresh").click();
+    await answer("run", found(summary()));
+    await answer("items", items(token(1), 0, 40));
+    view.button("Next").click();
+    await answer("items", { state: "run-changed", reason: null, page: null });
+    assert.equal(view.itemMessage().textContent,
+      "History changed while reading this run. Select Refresh to read it again.");
+    assert.equal(view.rows(view.detail()).length, 0, "the traversal ends");
+    assert.deepEqual(["First", "Previous", "Next", "Last"].map((text) => view.button(text).disabled),
+      [true, true, true, true]);
+    await flush();
+    assert.deepEqual(sent(), [], "a changed run is not read again by itself");
+    for (const [reason, text] of Object.entries(UNREADABLE)) {
+      view.button("Refresh").click();
+      assert.deepEqual(sent(), [["run", token(1)], ["items", token(1), 0, null]], `${reason}: a new traversal`);
+      await answer("run", unreadable("run", reason));
+      await answer("items", unreadable("page", reason));
+      assert.equal(view.summaryMessage().textContent, text, reason);
+      assert.equal(view.itemMessage().textContent, text, reason);
+    }
+    view.button("Refresh").click();
+    take("run").reject(new Error("lost"));
+    take("items").reject(new Error("lost"));
+    await flush();
+    assert.equal(view.summaryMessage().textContent, READ_FAILED);
+    assert.equal(view.itemMessage().textContent, READ_FAILED);
+    assert.deepEqual(sent(), []);
+  },
+
+  // An ended run is worded by the ended-run statement for every kind; what
+  // History holds is said beside it; an unfinished run is never called
+  // interrupted; a location is display text only.
+  async wording() {
+    const kinds = [
+      [summary(), "Execution completed"],
+      [summary({ activity_kind: "inventory", headline: "success", source_context: null, target_context: null }),
+        "Inventory scan completed"],
+      [summary({ activity_kind: "baseline", integrity_status: "baselined" }), "Baseline completed"],
+      [summary({ activity_kind: "verify", headline: "verification-incomplete", integrity_status: "baselined" }),
+        "Baseline created"],
+      [summary({ activity_kind: "verify", headline: "mismatch", integrity_status: "mismatch",
+        filesystem_status: "completed" }), "Verification needs review"],
+      [summary({ activity_kind: "rebaseline", integrity_status: "baselined" }), "Rebaseline completed"],
+      [summary({ activity_kind: "rebaseline", headline: "canceled", filesystem_status: "canceled", canceled: true }),
+        "Rebaseline canceled"],
+      [summary({ activity_kind: "inventory", filesystem_status: "refused", disposition: "unrun", headline: "refused" }),
+        "Inventory scan did not start"],
+    ];
+    for (const [run, title] of kinds) {
+      assert.equal(historyRunStatement(run)?.title, title, `${run.activity_kind}: ${title}`);
+    }
+    assert.equal(historyRunStatement(unfinished()), null);
+
+    // A prefix: the History warning, then what History holds, never the whole run.
+    const prefix = summary({ audit_status: "degraded", history_holds: "prefix" });
+    let view = await openedRun(prefix);
+    const audit = resultWarnings({ audit: "degraded" }).full[0];
+    assert.deepEqual(view.notes(), ["Execution completed.", audit], "the statement's notes");
+    assert.equal(view.holds().textContent, "History holds only part of this run: 3 items recorded, not the whole run.");
+    assert.equal(view.holds().hidden, false);
+    assert.equal(view.outcome().textContent, "Execution completed");
+    assert.equal(view.outcome().dataset.status, "degraded");
+    view.button("Back to runs").click();
+    const outcomeCell = view.rows(view.list())[0].children[2];
+    assert.deepEqual([outcomeCell.children[0].textContent, outcomeCell.children[1].textContent],
+      ["Execution completed", "History recording degraded."], "the statement's title and line");
+    assert.equal(outcomeCell.children[1].hidden, false);
+
+    // An unfinished run: no end, no claim it stopped.
+    view = await openedRun(unfinished({ item_count: 2 }));
+    assert.equal(view.outcome().textContent, "No recorded end");
+    assert.deepEqual(view.notes(), [], "no statement, no notes");
+    assert.equal(view.holds().textContent, "History has no recorded end for this run. It holds 2 items.");
+    assert.doesNotMatch(view.root.textContent, /interrupt|abandon|resum/i);
+    view.button("Back to runs").click();
+    assert.equal(view.rows(view.list())[0].children[2].textContent, "No recorded end");
+    assert.equal(view.rows(view.list())[0].children[2].children[1].hidden, true, "no line without a statement");
+
+    // A Sync run that never started: the statement's title, its error, and no
+    // offer this page does not make.
+    view = await openedRun(summary({ disposition: "unrun", headline: "refused", filesystem_status: "refused",
+      error: "PreflightError: target is full" }));
+    assert.equal(view.outcome().textContent, "Execution did not start");
+    assert.deepEqual(view.notes(), ["PreflightError: target is full"]);
+    assert.doesNotMatch(view.root.textContent, /Plan again/);
+    assert.equal(view.holds().hidden, true, "a whole run says nothing of what History holds");
+
+    // Notes come composed from the statement, each sentence once: a failed run
+    // whose error is both its sentence and its advice, and created baselines.
+    const error = "OSError: disk gone";
+    const failed = (kind) => summary({ activity_kind: kind, headline: "failed", filesystem_status: "failed",
+      error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
+    const expectedFailed = {
+      sync: [error], inventory: ["Inventory scan failed.", error], baseline: [error], verify: [error], rebaseline: [error],
+    };
+    for (const [kind, notes] of Object.entries(expectedFailed)) {
+      assert.deepEqual(historyRunStatement(failed(kind)).notes, notes, `${kind} failed`);
+    }
+    const created = historyRunStatement(summary({ activity_kind: "verify", headline: "verification-incomplete",
+      integrity_status: "baselined" })).notes;
+    assert.equal(created.length, 1, "created baselines are said once");
+    assert.match(created[0], /^Files without prior checksums received new baselines/);
+    for (const kind of Object.keys(expectedFailed)) {
+      for (const patch of [{ audit_status: "degraded" }, { recording_status: "degraded", headline: "degraded" },
+        { audit_status: "degraded", headline: "failed", filesystem_status: "failed", error }]) {
+        const notes = historyRunStatement(summary({ activity_kind: kind, ...patch })).notes;
+        assert.equal(new Set(notes).size, notes.length, `${kind} ${JSON.stringify(patch)}: each note once`);
+        assert.ok(notes.length > 0 && notes.every((note) => !/Plan again/.test(note)), `${kind}: ${notes}`);
+        for (const warning of resultWarnings({ audit: patch.audit_status, recording: patch.recording_status }).full) {
+          assert.equal(notes.filter((note) => note === warning).length, 1, `${kind}: ${warning}`);
+        }
+      }
+    }
+    view = await openedRun(failed("verify"));
+    assert.deepEqual(view.notes(), [error], "the page shows the statement's notes as they come");
+
+    // A location: where it was last mounted, or unavailable by id, or without one.
+    calls.length = 0;
+    const resolved = located({ state: "resolved", location_id: "4242", text: "E:\\Photos", reason: null });
+    view = await openedRun(resolved);
+    assert.deepEqual(view.folders(), ["Last mounted at:E:\\Photos"]);
+    view.button("Back to runs").click();
+    const placeCell = view.rows(view.list())[0].children[3];
+    assert.equal(placeCell.textContent, "Last mounted at E:\\Photos");
+    assert.equal(placeCell.title, "Last mounted at E:\\Photos");
+    assert.match(byClass(view.rows(view.list())[0], "nami-history__open").ariaLabel, /\. Last mounted at E:\\Photos$/);
+    for (const reason of ["ledger-unavailable", "earlier-ledger", "not-in-ledger", "location-unreadable", "no-path"]) {
+      view = await openedRun(located({ state: "unavailable", location_id: "4242", text: null, reason },
+        { ledger_membership: { "ledger-unavailable": "unknown", "earlier-ledger": "earlier" }[reason] ?? "current" }));
+      assert.deepEqual(view.folders(), ["Location:Location unavailable (ID 4242)"], reason);
+    }
+    view = await openedRun(located({ state: "unavailable", location_id: null, text: null, reason: "no-id" }));
+    assert.deepEqual(view.folders(), ["Location:Location unavailable"]);
+    view.button("Next").click();
+    view.button("Refresh").click();
+    await flush();
+    // The display values are never sent: every read names only a run token and a place.
+    assert.ok(everySent.length > 20);
+    assert.ok(everySent.every((value) => !["4242", "E:\\Photos", "volume:path"].includes(value)),
+      "a location is display only");
+    assert.deepEqual(sent().map(([name]) => name), ["run", "items"]);
+    calls.length = 0;
+  },
+
+  // History's text is inert: layout controls are visible codes, markup is text.
+  async hostile() {
+    const hostile = "C:\\a\u202Eevil<img src=x onerror=alert(1)>\nnext";
+    const run = summary({ source_context: hostile, target_context: "D:\\\u200Bt", error: `Error: ${hostile}`,
+      disposition: "unrun", headline: "refused", filesystem_status: "refused" });
+    const view = historyApp();
+    await view.enter();
+    await answer("list", listed([run]));
+    const place = view.rows(view.list())[0].children[3].textContent;
+    assert.equal(place, "C:\\a⟦U+202E⟧evil<img src=x onerror=alert(1)>⟦U+000A⟧next → D:\\⟦U+200B⟧t");
+    await view.open();
+    await answer("run", found(run));
+    await answer("items", items(run.run_token, 0, 2, () => hostile));
+    assert.ok(view.notes()[0].includes("⟦U+202E⟧evil<img"));
+    assert.ok(view.folders()[0].includes("⟦U+000A⟧"));
+    assert.equal(view.rows(view.detail())[0].children[1].textContent,
+      "C:\\a⟦U+202E⟧evil<img src=x onerror=alert(1)>⟦U+000A⟧next");
+    assert.ok(walk(view.root).every((value) => value.tagName !== "IMG" && !Object.hasOwn(value, "innerHTML")),
+      "no markup is parsed");
+  },
+
+  // A read that takes long says so quietly; a dropped read's notice says nothing.
+  async delayed() {
+    calls.length = 0;
+    const view = historyApp();
+    await view.enter();
+    const [, , notice] = take("list").args;
+    notice();
+    assert.equal(view.status().textContent, "Still reading History…");
+    assert.equal(view.status().hidden, false);
+    view.button("Refresh").click();
+    assert.equal(view.status().hidden, true, "a new read starts without the notice");
+    notice();
+    assert.equal(view.status().hidden, true, "a dropped read's notice is not shown");
+    await answer("list", listed([summary()]));
+    await view.open();
+    const itemNotice = calls.find(({ name }) => name === "items").args[3];
+    itemNotice();
+    assert.equal(view.status().textContent, "Still reading History…");
+    await answer("run", found(summary()));
+    assert.equal(view.status().hidden, false, "the item page is still delayed");
+    await answer("items", items(token(1), 0, 3));
+    assert.equal(view.status().hidden, true);
+  },
+
+  // A paint that hides or disables the focused control hands focus to a
+  // defined target; a paging button keeps focus aria-disabled while its read runs.
+  async focus() {
+    calls.length = 0;
+    const view = historyApp();
+    await view.enter();
+    const runs = [1, 2, 3].map((number) => summary({ run_token: token(number) }));
+    await answer("list", listed(runs, cursor(9)));
+    const focused = () => globalThis.document.activeElement;
+    const open = (index) => byClass(view.rows(view.list())[index], "nami-history__open");
+
+    // Opening a run hides its row: focus goes to Back.
+    open(1).focus();
+    open(1).click();
+    assertSameNode(focused(), view.button("Back to runs"), "opening a run focuses Back");
+    await answer("run", found(runs[1]));
+    await answer("items", items(runs[1].run_token, 0, 100));
+
+    // The invoked paging button keeps focus, aria-disabled, while its read runs.
+    view.button("Next").focus();
+    view.button("Next").click();
+    assertSameNode(focused(), view.button("Next"));
+    assert.equal(view.button("Next").disabled, false);
+    assert.equal(view.button("Next").ariaDisabled, "true");
+    await answer("items", items(runs[1].run_token, 32, 100));
+    assert.equal(view.button("Next").ariaDisabled, null, "its read over, the button is plain again");
+    assertSameNode(focused(), view.button("Next"));
+
+    // At the last page Next and Last are disabled: focus goes to the nearest usable button.
+    view.button("Last").focus();
+    view.button("Last").click();
+    assertSameNode(focused(), view.button("Last"), "Last keeps focus while it reads");
+    await answer("items", items(runs[1].run_token, 96, 100));
+    assert.equal(view.button("Last").disabled, true);
+    assertSameNode(focused(), view.button("Previous"), "a disabled Last hands focus to Previous");
+
+    // A page that cannot be read disables every paging button: focus goes to Refresh.
+    view.button("Previous").click();
+    await answer("items", unreadable("page", "busy"));
+    assertSameNode(focused(), view.button("Refresh"), "a failed page read hands focus to Refresh");
+
+    // Back hides itself: focus goes to the row of the run that was opened.
+    view.button("Back to runs").focus();
+    view.button("Back to runs").click();
+    assertSameNode(focused(), open(1), "Back focuses the opened run's row");
+
+    // Older at the last run page: Older is disabled, so focus goes to Newer.
+    view.button("Older").focus();
+    view.button("Older").click();
+    assertSameNode(focused(), view.button("Older"));
+    assert.equal(view.button("Older").ariaDisabled, "true");
+    assert.equal(view.button("Newest").disabled, true, "the other paging buttons wait disabled");
+    await answer("list", listed([summary({ run_token: token(7) })]));
+    assert.equal(view.button("Older").disabled, true);
+    assertSameNode(focused(), view.button("Newer"), "a disabled Older hands focus to Newer");
+
+    // Back to a list without the opened run: its first row, else the activity filter.
+    await view.open();
+    await answer("run", found(summary({ run_token: token(7) })));
+    await answer("items", items(token(7), 0, 3));
+    view.nav.go({ page: "task" });
+    await view.enter();
+    await answer("run", found(summary({ run_token: token(7) })));
+    await answer("items", items(token(7), 0, 3));
+    view.button("Back to runs").focus();
+    view.button("Back to runs").click();
+    assertSameNode(focused(), view.filterTrigger(), "with no rows yet, Back focuses the filter");
+    await answer("list", listed([summary({ run_token: token(7) })]));
+    assertSameNode(focused(), view.filterTrigger(), "a later reply does not move focus");
+  },
+
+  // The page holds one run page and one item page whatever the moves: rows are
+  // replaced, never accumulated, and Newer remembers at most NEWER_PAGES places.
+  async bounded() {
+    calls.length = 0;
+    const view = historyApp();
+    await view.enter();
+    await answer("list", fullPage(1, cursor(1)));
+    const moves = 3 * NEWER_PAGES;
+    for (let index = 1; index <= moves; index += 1) {
+      view.button("Older").click();
+      await answer("list", fullPage(1 + 25 * index, cursor(index + 1)));
+      assert.equal(view.rows(view.list()).length, 25);
+      assert.equal(view.model.list.runs.length, 25, "one run page is held");
+    }
+    let back = 0;
+    while (!view.button("Newer").disabled) {
+      view.button("Newer").click();
+      await answer("list", fullPage(1, cursor(1)));
+      back += 1;
+    }
+    assert.equal(back, NEWER_PAGES, "Newer goes back at most NEWER_PAGES pages");
+    assert.equal(view.button("Newest").disabled, false, "Newest still reaches the first page");
+    assert.equal(NEWER_PAGES, 64);
+
+    await view.open();
+    const run = summary({ run_token: token(1 + 25 * moves) });
+    const through = 32 * 50;
+    await answer("run", found(run));
+    await answer("items", items(run.run_token, 0, through));
+    assert.equal(view.rows(view.list()).length, 0, "the hidden run list keeps no rows");
+    for (let index = 1; index < 50; index += 1) {
+      view.button("Next").click();
+      await answer("items", items(run.run_token, 32 * index, through));
+      assert.equal(view.rows(view.detail()).length, 32, "one item page of rows");
+      assert.equal(view.model.detail.items.length, 32, "one item page is held");
+    }
+    assert.equal(view.position(), `Items ${through - 31}–${through} of ${through}`);
+    assert.equal(walk(view.root).length < 600, true, `the page's elements stay bounded: ${walk(view.root).length}`);
+  },
+};
+
+const scenario = process.argv[3];
+if (scenario === "--list") {
+  console.log(JSON.stringify(Object.keys(cases)));
+  process.exit(0);
+}
+assert.ok(Object.hasOwn(cases, scenario), `unknown History scenario: ${scenario}`);
+await cases[scenario]();
+assert.deepEqual(sent(), [], "every read the scenario caused was answered");
+console.log("ok");

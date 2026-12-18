@@ -42,6 +42,8 @@ INITIAL_ASSETS = {
     "file_row.js",
     "filter_menu.js",
     "format.js",
+    "history.js",
+    "history_commands.js",
     "row_menu.js",
     "table_columns.js",
     "table_controller.js",

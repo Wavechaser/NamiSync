@@ -1049,7 +1049,7 @@ an unsubmitted click never displays a completed-request message.
 ### Shell layout and Settings
 
 Viewport bounds shell; tasks scroll independently between Tasks/New task and the
-full-width bottom Settings button; work area scrolls separately. Landmarks are
+full-width bottom History and Settings buttons; work area scrolls separately. Landmarks are
 labeled, not gratuitous tab stops. Empty navigation/work explain no task selected.
 After first authoritative enumeration create one blank task only if no mutation or
 creation overtook it, once per document. Last Close then leaves empty work with
@@ -1066,9 +1066,9 @@ it as is.
 
 Rail is a transparent Mica seam, without border/shadow. Resting unselected cards
 transparent; hover/current share neutral overlay, press weakens it. Live current
-cards keep 3 px × 2 rem (32 px default) accent marker; Settings marker is 1 rem.
-Task text leading inset 20 px, Settings 16 px. Sibling select/dismiss buttons never
-nest; dismiss transparent at rest, task-card interaction fills, contextual Close/
+cards keep 3 px × 2 rem (32 px default) accent marker; History and Settings
+markers are 1 rem. Task text leading inset 20 px, History and Settings 16 px.
+Sibling select/dismiss buttons never nest; dismiss transparent at rest, task-card interaction fills, contextual Close/
 Retry accessible name. Forced-color enabled current cards use Highlight/HighlightText
 and opposing marker; disabled GrayText; focus stays visible. Current selection is
 explicit aria-current/selected, not inferred from running state.
@@ -1151,11 +1151,14 @@ only. It never repeats Create, Plan again or a stopped pair.
 ### Navigation
 
 Decided by the user on 2026-12-14 (M2-B4). The rail bottom keeps Settings and
-will gain one entrance shared by History and Data; once entered, the title
-strip's selector switches between them, whether they end up as two pages or
-two views of one. This model is tried first and revisited if it does not hold
-up in use. History and Data are not built yet; their entrance ships with the
-first of them (M2-B6), so no entry leads nowhere.
+has one entrance shared by History and Data; once entered, the title strip's
+selector switches between them, whether they end up as two pages or two views
+of one. This model is tried first and revisited if it does not hold up in use.
+The entrance shipped with History (M2-B6): one rail-bottom button reading
+"History", with the History icon, right above Settings, marked current while
+the History page shows. Data is not built yet, so until it is (M2-B3a) the
+entrance has no selector option and the strip's selector stays hidden on
+History.
 
 On a task review page (the Plan or Integrity review) the strip's selector
 switches the task's function. The shell renders one selector
@@ -1190,13 +1193,21 @@ Plan runs, while it runs, and after it stops until linked Verify or original
 release. The selector is one element whichever review page shows, so focus on
 it survives the page swap.
 
-`navigation.js` alone holds the page shown and the selected task, and every
-move, including the fallback when the selected task is dropped, goes through its
-`go()`: the task left stops its automatic review and reads, and the navigation
-token renews, so a reply for the page left is not applied. The automatic
-fallback renews that token but is not a user move, so a New task started before
-it still opens its task. A static check (`test_frontend_static.py`) keeps the
-location and token there.
+`navigation.js` alone holds the location: the page shown (a task's, Settings
+or History), the selected task, which Settings and History keep, and History's
+selected run (its run token, or none for the run list), which the other pages
+keep. Every move, including the fallback when the selected task is dropped,
+goes through its `go()`: the task left stops its automatic review and reads,
+and the navigation token renews, so a reply for the page left is not applied.
+Opening a run and going back to the run list are moves within History. The
+automatic fallback renews that token but is not a user move, so a New task
+started before it still opens its task. History's reads hold its own read token
+and History being shown rather than the navigation token, so that fallback, which
+leaves History in place, does not strand them. A static check
+(`test_frontend_static.py`) keeps the location and token there.
+Task pages, Settings and History move among each other from the rail: a task
+card opens its task, and the History and Settings buttons do nothing while
+their own page shows.
 
 After a pane change, Settings visit or task switch, reopen only the visible
 review. Retain unsent searches and the user's place when still meaningful.
@@ -1220,6 +1231,92 @@ row and the position, as reopening does: `carriedPresentation` (`review_commands
 carries both from the review it replaces, and the reread's window anchors the
 active node, so a node the new view hides marks no row and keys start from the
 first fully visible row. A new review, Plan again's included, opens as before.
+
+### History page
+
+M2-B6. `history_commands.js` is the page's one owner: the activity filter, the
+run page shown with its place, the selected run's summary, its item page and
+the traversal's watermark; `history.js` renders what it publishes. The selected
+run itself is navigation's. The page reads History through the three History
+commands ([BRIDGE](BRIDGE.md) "History values"); it sends only a run token,
+an item place, a watermark, a kind and an opaque cursor, never a location id,
+subject id or displayed text.
+
+The run list is a flat table of row-action rows (Started, Activity, Outcome,
+Folders, Items); a click or Enter on a row opens its run. Activity filters by
+kind (All activity, Sync, Inventory scan, Baseline, Verification, Rebaseline)
+and starts again from the newest page; it is the shared single-choice combobox
+of Settings' Theme (`installCombobox` in `theme.js`), with the same fixed
+listbox and keyboard model (arrows move, Enter or Space chooses, Escape and Tab
+close). Older follows the reader's cursor;
+Newer goes back one page and Newest to the first. Newer remembers at most 64
+pages (`NEWER_PAGES`); beyond that the oldest is forgotten and Newest still
+reaches the first page. The page size is the adapter's; the browser never sends
+one.
+
+As on the review pages, the page fills the work panel, which does not scroll:
+each table takes the page's remaining height and scrolls inside its own body,
+and a new page of rows starts at its top. The header (Activity, Refresh), Back
+to runs, the summary card and both pagers stay in view down to the window's
+minimum size; a long summary scrolls inside its card, which is capped and, like
+Plan's summary row, shrinks before the item table goes below its minimum. Items are a flat list; a folder tree like Plan's and Inventory's is
+deferred.
+
+Run detail shows the run's summary card above one item page at a time (#, Path,
+Action, Result, Reason) with First, Previous, the shown range ("Items 33–64 of
+70"), Next and Last. Item order is dense, so a page by its place reads after
+`page × 32`. The first page captures the watermark and later pages echo it, so a
+traversal never reads past the prefix it began with; it stops where a page
+reports no more and sends nothing further until the user asks
+([SH-G-9](INTERFACES.md#sh-g-release-criteria)). Refresh starts a new traversal:
+the summary and a first page with no watermark, then, when the user had asked
+for a later page, that page under the new watermark, or the last page when it
+no longer exists. Back to runs shows the run page it left, or reads its place
+when that page was not listed.
+
+While a page reads, the paging button that started it keeps focus and is
+`aria-disabled`, ignoring activation, as the rail's bulk controls do; the other
+paging buttons wait disabled. A paint that hides or disables the focused
+control hands focus on: opening a run to Back to runs; Back to runs to the
+opened run's row when the shown page has it, else its first row, else the
+Activity filter; a paging button that becomes unavailable to the nearest
+available one in its group, else Refresh.
+
+An ended run is worded by `endedRunStatement` (`task_status.js`), as the
+task surfaces word it, from a result built from the summary, with `actions:
+false` because History offers no action on a run (a Sync that did not start
+then reads its error, not "Plan again is available"). The run list shows the
+statement's title and line; the summary its title and its notes, which the
+statement composes for a surface without actions: the headline's sentence, the
+full warnings and the advice, each once (a failed run's error or a Verify's
+created baselines can be both sentence and advice). History composes no
+outcome text of its own; what it holds of the run is a separate line beside the
+notes. A run History holds no end for reads "No recorded end" and "History has
+no recorded end for this run. It holds N items.", never interrupted, abandoned
+or resumable. A prefix reads "History
+holds only part of this run: N items recorded, not the whole run." A sync run
+names its source and target; another kind names its location where it was last
+mounted, or "Location unavailable (ID n)", or "Location unavailable" without an
+id. The run list's Folders cell, its tooltip and the row's accessible name read
+"Last mounted at E:\Photos"; the summary labels the path "Last mounted at:".
+That lookup is display only.
+
+A read that fails ends with words and Refresh, never an automatic retry: History
+in use ("Wait a moment, then select Refresh."), damaged ("Keep the files for
+inspection and run namisync check."), needing repair ("Run namisync check to see
+whether to migrate, restore or reset it."), unreadable files, a run History no
+longer holds, a run that changed under the traversal ("History changed while
+reading this run. Select Refresh to read it again.") or a cursor it cannot
+follow ("Select Newest."). An absent History lists no runs. A read slower than
+the bridge's delay notice shows a quiet "Still reading History…". Nothing polls:
+each entry reads the first run page under the kept filter, or the open run from
+a new traversal, and the desktop's own live run shows as History holds it,
+without an end, until the user reads again.
+
+The page holds one run page and one item page; each reply replaces the last, and
+the hidden table keeps no rows. History's text (paths, contexts, errors) renders
+as filesystem text, so layout controls show as visible codes and nothing is
+parsed as markup.
 
 ### Live execution controls
 
@@ -1466,7 +1563,8 @@ An ended run (baseline, Verify, rebaseline, inventory scan or sync execution) ha
 one statement, `endedRunStatement` in `task_status.js`: its title, tone, degraded
 item recording and audit warnings whatever its headline, and what it did. The
 headline stays the classifier's. The integrity card, Plan's card in every
-terminal view, and the rail place that statement and do not decide by kind or
+terminal view, the rail and the [History page](#history-page) (which asks for
+it without actions) place that statement and do not decide by kind or
 view whether to state its warnings; a run with a warning never takes the
 completed tone. The rail line names a headline that is not a plain completion,
 then the short warnings (the tooltip keeps the full text). A run that completed
@@ -1701,7 +1799,7 @@ resume nor fallback for missing task artifacts. No task review depends on that p
   never HTML or executable content; generic Unicode and identity stay exact.
 - Plan and inventory consume facade views only and remain semantically separate;
   Setup reads defaults but commits no global setting, and UI cosmetics never
-  change a plan's captured options. Settings and the deferred history page cannot
+  change a plan's captured options. Settings and the History page cannot
   be a hidden dependency of task review.
 - Busy, pausing, paused, canceled, refused, partial, degraded, mismatch, and compound
   verification outcomes are truthful and distinguishable without parsing

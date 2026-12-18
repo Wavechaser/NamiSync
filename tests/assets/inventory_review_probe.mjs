@@ -1191,7 +1191,7 @@ const appOverrides = {
     }`,
   ...viewportShell,
   "appearance.js": "export const installAppearanceReceiver = () => {};",
-  "theme.js": "export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });",
+  "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });",
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",

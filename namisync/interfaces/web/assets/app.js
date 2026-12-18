@@ -3,6 +3,8 @@ import { installAppearanceReceiver } from "./appearance.js";
 import { installThemeCombobox, installThemeSelector } from "./theme.js";
 import { installSetupDefaults } from "./settings.js";
 import { createSettingsCommands } from "./settings_commands.js";
+import { createHistoryPage } from "./history.js";
+import { createHistoryCommands } from "./history_commands.js";
 import { createThemeCommands } from "./theme_commands.js";
 import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
@@ -93,6 +95,8 @@ installAppearanceReceiver(
 
 const tasks = new Map();
 const nav = createNavigation((from, to) => leaveLocation(from, to));
+// History's page and its one owner; the page builds its elements when first shown.
+const historyPage = createHistoryPage((render) => createHistoryCommands({ nav, render }));
 const {
   leaveLocation, switchTaskPane, taskFunctionOptions,
   resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
@@ -164,6 +168,7 @@ const rail = createTaskRail({
   onSelect: selectTask,
   onClose: (taskId) => { void closeRetainedTask(taskId); },
   onRetryUpdates: (taskId) => retryTaskUpdates(taskId),
+  onHistory: showHistory,
   onSettings: showSettings,
   onPauseAll: () => { void controlAllRailTasks("pause"); },
   onResumeAll: () => { void controlAllRailTasks("resume"); },
@@ -208,13 +213,14 @@ function renderTasks() {
     ordered,
     nav.location.taskId,
     createAttempt,
-    !taskPageShown(),
+    nav.location.page,
     bulkControl,
     views,
     taskCommands.listRecovery,
   );
   let task = null;
-  if (!taskPageShown()) panel.renderSettings();
+  if (nav.location.page === "settings") panel.renderSettings();
+  else if (nav.location.page === "history") panel.renderHistory(historyPage.element);
   else {
     task = nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
     panel.render(task, task === null ? null : views.get(task.id));
@@ -224,16 +230,25 @@ function renderTasks() {
 }
 
 
-// Whether a task page, not Settings, is shown.
+// Whether a task page, not Settings or History, is shown.
 function taskPageShown() {
   return nav.location.page === "task";
 }
 
 function showSettings() {
-  if (!taskPageShown()) return;
+  if (nav.location.page === "settings") return;
   nav.go({ page: "settings" });
   renderTasks();
   void setupDefaults.open();
+}
+
+// History reads afresh on each entry: its first run page under the kept
+// filter, or the run it had open.
+function showHistory() {
+  if (nav.location.page === "history") return;
+  nav.go({ page: "history" });
+  renderTasks();
+  historyPage.enter();
 }
 
 const session = createSessionCommands({

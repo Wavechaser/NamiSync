@@ -1309,8 +1309,9 @@ Concurrent handlers synchronize effect admission, reads and retirement without h
 
 ## Remaining future outcomes
 
-The desktop History page remains unrealized; its read commands are
-implemented ([History values](#history-values)). It and any extensions to the implemented inventory, integrity and execution-detail surfaces must retain idempotent actions, stale-intent refusal, explicit close, truthful terminal delivery, bounded ingress and populations, and a finite containment/refusal/evidence design. Each future mechanism must record its own bounded delivery register and name its runtime enforcer and evidence. Do not revive complete-owner-graph charging, byte reservations, phase-ahead leases or precharged response capacity by citing this document.
+The desktop History page reads through its implemented commands
+([History values](#history-values); page behavior in
+[DESKTOP_UI](DESKTOP_UI.md#history-page)). Extensions to it and to the implemented inventory, integrity and execution-detail surfaces must retain idempotent actions, stale-intent refusal, explicit close, truthful terminal delivery, bounded ingress and populations, and a finite containment/refusal/evidence design. Each future mechanism must record its own bounded delivery register and name its runtime enforcer and evidence. Do not revive complete-owner-graph charging, byte reservations, phase-ahead leases or precharged response capacity by citing this document.
 
 Location admission and typed/picker/recent Setup are implemented through the
 common workflow-owned no-follow path. A slot, candidate or remembered identity

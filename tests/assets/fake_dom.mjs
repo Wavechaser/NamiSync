@@ -22,9 +22,13 @@ class ClassList {
   contains(value) { return classSet(this.owner).has(value); }
 }
 
-// Supports the selectors product code uses: ".class", "[data-name]" and "[data-name=value]".
+// Supports the selectors product code uses: ".class", "[data-name]",
+// "[data-name=value]", a bare tag name, and ".class[data-name]" compounds.
 function matches(element, selector) {
   if (selector === "[role=option]") return element.getAttribute("role") === "option";
+  if (/^[a-z]+$/.test(selector)) return element.tagName === selector.toUpperCase();
+  const compound = /^(\.[\w-]+)(\[.+\])$/.exec(selector);
+  if (compound !== null) return matches(element, compound[1]) && matches(element, compound[2]);
   if (selector.startsWith(".")) return element.classList.contains(selector.slice(1));
   const data = /^\[data-([a-z-]+)(?:="?([^"\]]*)"?)?\]$/.exec(selector);
   if (data === null) throw new Error(`fake DOM selector unsupported: ${selector}`);

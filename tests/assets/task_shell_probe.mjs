@@ -402,7 +402,7 @@ const railModules = await assetModules(assetRoot, {
 const {createTaskRail} = await railModules.load("rail.js");
 {
   const rail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
   const list = walk(rail.element).find(element => element.classList.values.has("nami-task-rail__items"));
   const older = taskFixture({taskId: TASK_A, label: "Task 1"});
   const newer = taskFixture({taskId: TASK_B, label: "Task 2"});
@@ -423,7 +423,7 @@ const {createTaskRail} = await railModules.load("rail.js");
   assert.equal(newestRow.parentNode, null, "removed task row is detached");
 }
 const headlineRail = createTaskRail(Object.fromEntries(
-  ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
+  ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
 const headlineTask = taskFixture({taskId:"headline", label:"Headline", taskKind:"sync-plan", workPane:"plan",
   sessionId:"8".repeat(32), sessionKind:"sync-execution", sessionState:"active",
   executionExists:true, error:null,
@@ -465,7 +465,7 @@ for (const [patch, expected, view = {}] of [
     result:{headline:"failed", disposition:"ran", error:longError}}}}}, "Select task to review issues."],
 ]) {
   const value = taskWith(headlineTask, patch);
-  headlineRail.render([value], value.id, null, false, null, new Map([[value.id, view]]));
+  headlineRail.render([value], value.id, null, "task", null, new Map([[value.id, view]]));
   const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
   assert.equal(status.textContent, expected);
   assert.equal(status.title, expected === "Plan again to retry."
@@ -474,6 +474,10 @@ for (const [patch, expected, view = {}] of [
     ?? value.attempts.drain.releaseRecovery?.message ?? value.causes.error ?? value.causes.inventoryError)
     ?? value.review.review.window.execution.result.error, longError,
     "compact rail text preserves the task's full explanatory state");
+}
+// The rail takes a page name; a stray boolean, the retired Settings flag, is refused.
+for (const page of [false, true, "Settings"]) {
+  assert.throws(() => headlineRail.render([], null, null, page), /unknown page/, String(page));
 }
 {
   // The rail points a created baseline at its details, by the digest's kind;
@@ -675,41 +679,43 @@ for (const [patch, expected, view = {}] of [
 {
   // The rail words an unread Plan and a failed first read by whether the card is current.
   const unreadRail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
   const unread = taskFixture({taskId: "unread", label: "Unread", taskKind: "sync-plan", sessionKind: "sync-plan",
     sessionId: "8".repeat(32), sessionState: "completed", sessionReleased: false, executionExists: false,
     review: null, reviewLoading: false, error: null, workPane: "plan"});
-  const card = (value, selectedTaskId, settingsVisible) => {
-    unreadRail.render([value], selectedTaskId, null, settingsVisible);
+  const card = (value, selectedTaskId, page) => {
+    unreadRail.render([value], selectedTaskId, null, page);
     const select = walk(unreadRail.element).find(element => element.dataset?.taskLabel === "Unread");
     return [select.children[0].textContent, select.children[1].textContent, select.children[1].title];
   };
-  assert.deepEqual(card(unread, "unread", false).slice(0, 2), ["Plan ready", "Loading the plan…"],
+  assert.deepEqual(card(unread, "unread", "task").slice(0, 2), ["Plan ready", "Loading the plan…"],
     "the current card awaiting its release-time read is never told to select itself");
-  assert.deepEqual(card(unread, "unread", true).slice(0, 2), ["Plan ready", "Select the task to review the plan."],
+  assert.deepEqual(card(unread, "unread", "settings").slice(0, 2), ["Plan ready", "Select the task to review the plan."],
     "with Settings open, selecting the task reads its Plan");
-  assert.deepEqual(card(unread, null, false).slice(0, 2), ["Plan ready", "Select the task to review the plan."]);
+  assert.deepEqual(card(unread, "unread", "history").slice(0, 2), ["Plan ready", "Select the task to review the plan."],
+    "with History open, selecting the task reads its Plan");
+  assert.deepEqual(card(unread, null, "task").slice(0, 2), ["Plan ready", "Select the task to review the plan."]);
   const failed = taskWith(unread, { sessionReleased: true, error: cause("plan_unavailable")});
   const retry = "Plan unavailable. Select the task to retry.";
-  assert.deepEqual(card(failed, "unread", false), ["Error", PLAN_UNAVAILABLE, PLAN_UNAVAILABLE],
+  assert.deepEqual(card(failed, "unread", "task"), ["Error", PLAN_UNAVAILABLE, PLAN_UNAVAILABLE],
     "the current task's page offers Reload view");
-  assert.deepEqual(card(failed, null, false), ["Error", retry, retry], "selecting another task's card retries its read");
-  assert.deepEqual(card(failed, "unread", true), ["Error", retry, retry]);
+  assert.deepEqual(card(failed, null, "task"), ["Error", retry, retry], "selecting another task's card retries its read");
+  assert.deepEqual(card(failed, "unread", "settings"), ["Error", retry, retry]);
   assert.equal(taskStatusDigest(failed).detail, PLAN_UNAVAILABLE);
   assert.equal(taskStatusDigest(failed, true).detail, retry);
   // A failed first Inventory read is retried by selecting its task too (U10).
   const inventoryFailed = taskWith(unread, { taskKind: "inventory", sessionKind: "inventory", sessionReleased: true,
     workPane: "verify", inventoryError: cause("inventory_unavailable") });
-  assert.equal(card(inventoryFailed, null, false)[1], "Inventory unavailable. Select the task to retry.",
+  assert.equal(card(inventoryFailed, null, "task")[1], "Inventory unavailable. Select the task to retry.",
     "selecting another task's card retries its Inventory read");
-  assert.equal(card(inventoryFailed, "unread", false)[1], "Inventory unavailable. Select Reload view to retry.",
+  assert.equal(card(inventoryFailed, "unread", "task")[1], "Inventory unavailable. Select Reload view to retry.",
     "the current task's page offers Reload view");
   // A sync task reads Inventory on selection only from its Integrity pane.
   const syncFailed = taskWith(unread, { executionExists: true, sessionReleased: true,
     inventoryError: cause("inventory_unavailable") });
-  assert.equal(card(taskWith(syncFailed, { workPane: "verify" }), null, false)[1],
+  assert.equal(card(taskWith(syncFailed, { workPane: "verify" }), null, "task")[1],
     "Inventory unavailable. Select the task to retry.");
-  assert.equal(card(syncFailed, null, false)[1], "Inventory unavailable. Select Reload view to retry.",
+  assert.equal(card(syncFailed, null, "task")[1], "Inventory unavailable. Select Reload view to retry.",
     "a sync task left on its Sync pane reads no Inventory when selected");
 }
 const setupSource = `
@@ -784,7 +790,8 @@ const readinessSource = `
 `;
 const appearanceSource = "export const installAppearanceReceiver = () => ({});";
 const themeSource = `
-  export const installThemeCombobox = (root) => root;
+  export const installCombobox = () => ({});
+    export const installThemeCombobox = (root) => root;
   export const installThemeSelector = () => ({
     invalidate() {}, refresh() { return Promise.resolve(); }, open() {},
   });
@@ -814,6 +821,12 @@ const appModules = await assetModules(assetRoot, {
   "bridge.js": `export * from ${JSON.stringify(bridgeUrl)};`,
   "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  // History's page, counting its entries; its owner has its own probe.
+  "history.js": `export function createHistoryPage() {
+    const page = { element: new HTMLElement("section", "History page"), entries: 0, enter() { page.entries += 1; } };
+    globalThis.taskHarness.historyPage = page;
+    return page;
+  }`,
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": executionConfirmationSource,
   "view_selector.js": viewSelectorSource,
@@ -877,6 +890,10 @@ function settingsButton() {
   return walk(app).find(
     (element) => element.classList.values.has("nami-task-rail__settings"),
   );
+}
+
+function historyButton() {
+  return walk(app).find((element) => element.classList.values.has("nami-task-rail__history"));
 }
 
 async function until(predicate, message = "task-shell probe condition timed out") {
@@ -1111,6 +1128,44 @@ await until(() => probe.task(TASK_B).review.review?.summary === priorPlan);
 taskButton("Task 1").click();
 assert.equal(taskButton("Task 1")?.ariaCurrent, "page");
 assert.equal(titleSelector.hidden, true, "Setup hides the title strip's selector");
+
+// M2-B6: History sits right above Settings at the rail bottom. Task pages,
+// Settings and History move among each other, the selected task is kept, and
+// History is read afresh on each entry.
+{
+  const history = historyButton();
+  const page = globalThis.taskHarness.historyPage;
+  assert.deepEqual(history.parentNode.children.slice(-2), [history, settingsButton()],
+    "History sits right above Settings");
+  assert.equal(history.children[1].textContent, "History", "the entrance is named History alone");
+  assert.equal(history.ariaCurrent, "false");
+  const selected = probe.selected;
+  history.click();
+  assert.equal(probe.page, "history");
+  assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["page", "false"]);
+  assert.ok(taskButtons().every((button) => button.ariaCurrent === "false"), "no task is current while History shows");
+  assert.ok(walk(app).includes(page.element), "the work area shows History's page");
+  assert.equal(titleSelector.hidden, true, "History hides the title strip's selector");
+  assert.equal(page.entries, 1, "entering History reads it afresh");
+  assert.equal(probe.selected, selected, "History keeps the selected task");
+  const token = globalThis.taskHarness.viewToken();
+  history.click();
+  assert.equal(page.entries, 1, "History's entrance does nothing while History shows");
+  assert.equal(globalThis.taskHarness.viewToken(), token);
+  settingsButton().click();
+  assert.equal(probe.page, "settings", "History moves to Settings");
+  assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["false", "page"]);
+  assert.equal(walk(app).includes(page.element), false, "Settings replaces History's page");
+  history.click();
+  assert.equal(probe.page, "history", "Settings moves to History");
+  assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["page", "false"]);
+  assert.equal(page.entries, 2, "each entry reads History again");
+  taskButton("Task 1").click();
+  assert.equal(probe.page, "task", "a task card leaves History for its task");
+  assert.equal(taskButton("Task 1").ariaCurrent, "page");
+  assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["false", "false"]);
+  assert.equal(walk(app).includes(page.element), false);
+}
 
 createButton().click();
 await until(() => creates.length === 1);

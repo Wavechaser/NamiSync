@@ -313,7 +313,7 @@ def test_about_notices_keep_reviewed_text_and_modal_lifecycle(built_wheel: Built
 
 _COMMAND_MODULES = (
     "task_commands setup_commands preset_commands session_commands review_commands "
-    "settings_commands theme_commands startup_commands"
+    "settings_commands theme_commands startup_commands history_commands"
 )
 _REVIEW_WRITERS = {"app.js", *(f"{name}.js" for name in _COMMAND_MODULES.split())}
 
@@ -327,7 +327,7 @@ def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]
         "state": "task_record task_status",
         "shared": "causes format read_token legal_content row_highlight",
         "component": (
-            "about data_table execution_confirmation file_row filter_menu icons integrity "
+            "about data_table execution_confirmation file_row filter_menu history icons integrity "
             "inventory_review panels plan plan_review presets rail render review_details "
             "review_status review_surface review_toolbar row_menu settings setup "
             "table_columns table_controller theme view_selector"
@@ -376,6 +376,8 @@ def test_modules_use_only_local_explicit_js_imports(
             "./theme.js",
             "./settings.js",
             "./settings_commands.js",
+            "./history.js",
+            "./history_commands.js",
             "./theme_commands.js",
             "./about.js",
             "./execution_confirmation.js",
@@ -405,6 +407,8 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "format.js": [],
+        "history.js": ["./icons.js", "./data_table.js", "./format.js", "./render.js", "./task_status.js", "./theme.js"],
+        "history_commands.js": ["./bridge.js", "./read_token.js"],
         "row_menu.js": ["./render.js"],
         "inventory_review.js": ["./row_highlight.js", "./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./format.js", "./render.js", "./causes.js"],
         "plan.js": ["./file_row.js", "./integrity.js", "./render.js"],
@@ -612,15 +616,17 @@ def _js_expression_after(code: str, start: int) -> str:
 
 
 # M2-B4: one navigation owner. navigation.js alone makes the view slot and
-# holds the location (the page shown and the selected task), written only by
-# its go(). app.js makes that one owner and reads it. Flag the retired selection and
-# Settings flags in any asset. A holder under another name is invisible.
+# holds the location (the page shown, the selected task and, since M2-B6, the
+# selected History run), written only by its go(). app.js makes that one owner
+# and reads it. Flag the retired selection and Settings flags, and a History
+# flag or run holder, in any asset. A holder under another name is invisible.
 NAVIGATION_SITES = {
     "view slot": (rf"\bslot\(\s*{_JS_QUOTE}view{_JS_QUOTE}\s*\)", None, {("navigation.js", "createNavigation"): 1}),
     "location variable": (r"\blet\s+location\b", None, {("navigation.js", "createNavigation"): 1}),
     "navigation owner": (r"\bcreateNavigation\s*\(", None,
                          {("navigation.js", "createNavigation"): 1, ("app.js", "nav"): 1}),
     "retired flag": (r"\b(?:let|var|const|function)\s+(?:selectedTaskId|settingsVisible)\b", None, {}),
+    "run holder": (r"\b(?:let|var|const|function)\s+(?:selectedRun\w*|historyVisible)\b", None, {}),
 }
 
 
@@ -635,12 +641,58 @@ def test_only_navigation_holds_the_location_and_view_token() -> None:
     ("const other = createNavigation(leaveLocation);", "navigation owner"),
     ("let selectedTaskId = taskId;", "retired flag"),
     ("let settingsVisible = false;", "retired flag"),
+    ("let selectedRun = null;", "run holder"),
+    ("let historyVisible = false;", "run holder"),
 ), ids=lambda value: value[:40])
 def test_navigation_scan_flags_each_second_holder(mutation: str, label: str) -> None:
     sources = _source_assets()
     _insert_bypass(sources, "acceptTaskUpdate" if label == "view slot" else "selectTask", mutation)
     violations = _owner_violations(sources, NAVIGATION_SITES)
     assert [violation.split(":")[0] for violation in violations] == [label], violations
+
+
+# rail.js throws on a missing callback, and the gallery's rail fails only in
+# headed evidence. Every test-side createTaskRail call that builds its own
+# callbacks names each one the rail takes; a pass-through (callbacks) is exempt.
+def _rail_callbacks() -> list[str]:
+    source = (PROJECT_ROOT / ASSET_ROOT / "rail.js").read_text(encoding="utf-8")
+    match = re.search(r"export function createTaskRail\(\{([^}]*)\}\)", source)
+    assert match is not None
+    return [name.strip() for name in match.group(1).split(",")]
+
+
+def _rail_call_gaps(sources: dict[str, str]) -> list[str]:
+    names = _rail_callbacks()
+    gaps = []
+    for path, source in sources.items():
+        code = _js_code(source)
+        for call in re.finditer(r"\bcreateTaskRail\(", code):
+            argument = _js_expression_after(code, call.end())
+            if re.fullmatch(r"\s*\w+\s*", argument):
+                continue
+            gaps += [f"{path}:{code.count(chr(10), 0, call.start()) + 1} lacks {name}"
+                     for name in names if not re.search(rf"\b{name}\b", argument)]
+    return gaps
+
+
+def _test_rail_sources() -> dict[str, str]:
+    root = PROJECT_ROOT / "tests" / "assets"
+    return {path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+            for path in sorted([*root.rglob("*.mjs"), *root.rglob("*.js")])}
+
+
+def test_every_test_rail_names_each_rail_callback() -> None:
+    sources = _test_rail_sources()
+    assert sum(source.count("createTaskRail(") for source in sources.values()) >= 6
+    assert "onHistory" in _rail_callbacks()
+    assert _rail_call_gaps(sources) == []
+
+
+def test_rail_callback_check_flags_a_missing_callback() -> None:
+    sources = _test_rail_sources()
+    gallery = "component_gallery/gallery.js"
+    sources[gallery] = sources[gallery].replace("    onHistory() {},\n", "", 1)
+    assert [gap.split(" lacks ")[1] for gap in _rail_call_gaps(sources)] == ["onHistory"]
 
 
 # M2-A13b step 11 witnesses: each read-token kind has a probe case that fails
@@ -667,6 +719,7 @@ _TOKEN_WITNESSES = {
     "execution-window-demand": ("task_shell_probe.mjs", "a window read captured before the gap must reread"),
     "table-read": ("task_shell_probe.mjs", "a refresh overtaken by a viewport cancellation rereads"),
     "presets-read": ("presets_probe.mjs", "a superseded read is dropped"),
+    "history-read": ("history_probe.mjs", "a superseded run list reply is dropped"),
 }
 
 
@@ -687,6 +740,8 @@ def test_each_read_token_kind_has_a_probe_that_fails_when_it_never_renews(kind: 
         arguments = [str(assets / name) for name in ("app.js", "rail.js", "panels.js")]
     elif probe == "presets_probe.mjs":
         arguments = [str(assets), "store-coalescing"]
+    elif probe == "history_probe.mjs":
+        arguments = [str(assets), "stale"]
     else:
         fixture = tmp_path / "inventory.json"
         fixture.write_text(json.dumps(inventory_probe_fixture()), encoding="utf-8")

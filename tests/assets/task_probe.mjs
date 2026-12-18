@@ -55,15 +55,17 @@ export function taskProbe() {
   return {
     rail(callbacks) { actions = callbacks; },
     panels(setup, plan, settings, inventory) { this.pages = { setup, plan, settings, inventory }; },
-    render(records, selected, _create, _settings, _bulk, views) {
+    render(records, selected, _create, page, _bulk, views) {
       tasks = records;
       this.selected = selected;
+      this.page = page;
       this.views = views;
     },
     task(id) { return tasks.find((task) => task.id === id); },
     select(id) { actions.onSelect(id); },
     close(id) { actions.onClose(id); },
     settings() { actions.onSettings(); },
+    history() { actions.onHistory(); },
   };
 }
 

@@ -101,17 +101,20 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     setup.render(record.form(task), view.setup);
   }
 
-  function renderSettings() {
+  // A page other than a task's: Settings, or History's element.
+  function renderPage(label, page) {
     review.dispose();
     inventory.dispose();
     renderedTaskId = null;
-    panel.ariaLabel = "Settings";
-    show(settings);
+    panel.ariaLabel = label;
+    show(page);
   }
 
   render(null);
   return Object.freeze({
-    element: panel, render, renderSettings,
+    element: panel, render,
+    renderSettings: () => renderPage("Settings", settings),
+    renderHistory: (page) => renderPage("History", page),
     userGesture: () => (content === review.element ? review : inventory).userGesture?.(),
     // Whether a task review page, Plan or Integrity, is shown.
     get reviewShown() { return content === review.element || content === inventory.element; },

@@ -2286,7 +2286,7 @@ def test_component_gallery_report_parser_is_exact_and_nested(
                     for title in ("Execution completed with issues", "Inventory scan completed",
                                   "Verification needs review", "Verification completed")
                 ],
-                "card_count": 4,
+                "card_count": 5,
                 "outside_content_card": True,
                 "left_of_work": True,
                 "selected_count": 1,
@@ -4900,7 +4900,7 @@ def _assert_complete_gallery_matrix(report: dict[str, object]) -> None:
         "samples": [["Execution in progress", "executing"], ["Plan ready", "plan"],
                     ["Execution completed with issues", "degraded"]],
         "headline_layout": headline_layout,
-        "card_count": 4,
+        "card_count": 5,
         "outside_content_card": True,
         "left_of_work": True,
         "selected_count": 1,

@@ -185,7 +185,8 @@ const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
 const HISTORY_LOCATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
 const HISTORY_RUN_PAGE_SIZE = 25;
-const HISTORY_ITEM_PAGE_SIZE = 32;
+// The adapter's item page size: dense item orders put page n after n × this.
+export const HISTORY_ITEM_PAGE_SIZE = 32;
 const HISTORY_CURSOR_PATTERN =
   /^[1-9][0-9]{0,15}@[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?(?:Z|\+00:00)$/;
 const COSMETIC_DISPOSITIONS = Object.freeze(["applied", "noop", "conflict"]);

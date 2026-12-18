@@ -108,7 +108,7 @@ body {
 .nami-task-rail {
   background: var(--color-neutral-subtle-background);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   grid-area: rail;
   overflow: hidden;
 }
@@ -200,6 +200,7 @@ body {
   text-align: start;
 }
 
+.nami-task-rail__history,
 .nami-task-rail__settings {
   align-items: center;
   display: flex;
@@ -208,6 +209,10 @@ body {
   margin-block-start: var(--space-4);
   padding-inline-start: var(--space-5);
   text-align: start;
+}
+
+.nami-task-rail__history + .nami-task-rail__settings {
+  margin-block-start: var(--space-1);
 }
 
 .nami-task-card__title,
@@ -307,6 +312,8 @@ body {
   block-size: 2rem;
 }
 
+.nami-task-rail__history[aria-current="true"]::before,
+.nami-task-rail__history[aria-current="page"]::before,
 .nami-task-rail__settings[aria-current="true"]::before,
 .nami-task-rail__settings[aria-current="page"]::before {
   block-size: 1rem;
@@ -418,6 +425,235 @@ body {
 
 .nami-settings[hidden] {
   display: none;
+}
+
+/* The History page (M2-B6): its header, then the run list or one run. As on
+   the review pages, the page fills the work panel, which does not scroll, and
+   each table scrolls inside its own body, so the filter, Refresh, Back, the
+   summary and the paging controls stay in view at every window size. */
+.nami-work-panel:has(.nami-history) {
+  overflow: hidden;
+}
+
+.nami-history,
+.nami-history__list,
+.nami-history__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.nami-history {
+  block-size: 100%;
+}
+
+.nami-history__list,
+.nami-history__detail {
+  flex: 1 1 0;
+}
+
+.nami-history [hidden] {
+  display: none;
+}
+
+.nami-history__header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.nami-history__header > h2 {
+  margin: 0;
+  margin-inline-end: auto;
+}
+
+.nami-history__filter-group {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-3);
+}
+
+.nami-history__status,
+.nami-history__message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nami-history__status,
+.nami-history__times,
+.nami-history__counts,
+.nami-history__position {
+  color: var(--color-neutral-foreground-secondary);
+}
+
+.nami-history__back {
+  align-self: flex-start;
+}
+
+/* A long summary scrolls inside its card, as Plan's summary does, so the item
+   table keeps its share of the page. */
+.nami-history__summary {
+  display: grid;
+  flex: 0 1 auto;
+  gap: var(--space-3);
+  max-block-size: min(40vh, 18rem);
+  overflow: auto;
+}
+
+.nami-history__summary > :is(h3, p, ul),
+.nami-history__items-heading {
+  margin: 0;
+}
+
+.nami-history__outcome {
+  font-weight: var(--font-weight-semibold);
+}
+
+.nami-history__notes {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+  padding-inline-start: var(--space-5);
+}
+
+.nami-history__folders {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.nami-history__folder {
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
+}
+
+.nami-history__pager {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The paging button whose read runs keeps focus, so it is aria-disabled, not
+   :disabled; it looks disabled however the pointer meets it. */
+.nami-history__pager .nami-button[aria-disabled="true"],
+.nami-history__pager .nami-button[aria-disabled="true"]:hover,
+.nami-history__pager .nami-button[aria-disabled="true"]:active {
+  background: var(--color-button-fill-disabled);
+  border-color: var(--color-button-edge-flat);
+  color: var(--color-neutral-foreground-disabled);
+}
+
+.nami-history__position {
+  padding-inline: var(--space-2);
+}
+
+/* The table takes the page's remaining height; its body scrolls. */
+.nami-history__viewport {
+  background: var(--color-neutral-surface);
+  border-radius: var(--radius-medium);
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 8rem;
+}
+
+.nami-history__table {
+  border: 0;
+  min-block-size: 0;
+  font-size: var(--font-size-caption);
+  inline-size: 100%;
+  line-height: var(--line-height-caption);
+  min-inline-size: 40rem;
+}
+
+.nami-history__table--runs {
+  --nami-table-columns: var(--history-run-columns);
+}
+
+.nami-history__table--items {
+  --nami-table-columns: var(--history-item-columns);
+}
+
+.nami-history__table .nami-history__header-row {
+  display: grid;
+  grid-template-columns: var(--nami-table-columns);
+}
+
+.nami-history__table .nami-history__head {
+  background: var(--color-neutral-surface-selected);
+  color: var(--color-neutral-foreground-secondary);
+}
+
+.nami-history__table .nami-history__heading {
+  align-items: center;
+  block-size: 1.75rem;
+  display: flex;
+  font-weight: var(--font-weight-semibold);
+  min-inline-size: 0;
+  padding-inline: var(--space-3);
+}
+
+.nami-history__table .nami-history__heading:first-child,
+.nami-history__table .nami-data-table__cell:first-child {
+  padding-inline-start: var(--space-4);
+}
+
+.nami-history__table .nami-data-table__cell {
+  align-content: center;
+  display: block;
+  overflow: hidden;
+  padding-inline: var(--space-3);
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.nami-history__outcome-title,
+.nami-history__outcome-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nami-history__outcome-line {
+  color: var(--color-neutral-foreground-secondary);
+}
+
+.nami-history__table .nami-data-table__cell.nami-history__started-cell {
+  padding: 0;
+}
+
+.nami-history__open {
+  background: var(--color-semantic-transparent);
+  block-size: 100%;
+  border: 0;
+  border-radius: 0;
+  display: block;
+  font: inherit;
+  inline-size: 100%;
+  padding-inline: var(--space-4) var(--space-3);
+  text-align: start;
+}
+
+@media (forced-colors: none) {
+  .nami-history [data-status="completed"] {
+    color: var(--integrity-positive-foreground);
+  }
+
+  .nami-history [data-status="error"] {
+    color: var(--integrity-failure-foreground);
+  }
+
+  .nami-history [data-status="degraded"] {
+    color: var(--lifecycle-attention-foreground);
+  }
+
+  .nami-history [data-status="canceled"] {
+    color: var(--lifecycle-canceled-foreground);
+  }
 }
 
 #theme-refresh[hidden] {

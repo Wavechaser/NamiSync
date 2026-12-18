@@ -9,8 +9,11 @@ const BULK_ACTIONS = Object.freeze({
   resume: Object.freeze({ label: "Resume all", glyph: "play-filled", running: "Resuming all tasks…" }),
 });
 
-export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onSettings, onPauseAll, onResumeAll }) {
-  if (![onCreate, onSelect, onClose, onRetryUpdates, onSettings, onPauseAll, onResumeAll]
+// The pages a render can name; any other value is a caller's mistake.
+const PAGES = Object.freeze(["task", "settings", "history"]);
+
+export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll }) {
+  if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll]
     .every((callback) => typeof callback === "function")) {
     throw new TypeError("task rail callbacks must be callable");
   }
@@ -61,15 +64,22 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
 
   const list = document.createElement("div");
   list.classList.add("nami-task-rail__items");
-  const settings = document.createElement("button");
-  settings.classList.add("nami-task-card", "nami-task-rail__settings");
-  settings.type = "button";
-  settings.append(createIcon(document, "settings", "sm"));
-  const settingsText = document.createElement("span");
-  renderText(settingsText, "Settings");
-  settings.append(settingsText);
-  settings.addEventListener("click", onSettings);
-  rail.append(header, list, settings);
+  // The rail bottom: History (the entrance History will share with Data,
+  // M2-B4), then Settings.
+  function pageButton(className, glyph, label, onClick) {
+    const value = document.createElement("button");
+    value.classList.add("nami-task-card", className);
+    value.type = "button";
+    value.append(createIcon(document, glyph, "sm"));
+    const text = document.createElement("span");
+    renderText(text, label);
+    value.append(text);
+    value.addEventListener("click", onClick);
+    return value;
+  }
+  const history = pageButton("nami-task-rail__history", "history", "History", onHistory);
+  const settings = pageButton("nami-task-rail__settings", "settings", "Settings", onSettings);
+  rail.append(header, list, history, settings);
   const entries = new Map();
   const emptySlot = document.createElement("button");
   emptySlot.classList.add("nami-button", "nami-task-rail__empty-slot");
@@ -102,8 +112,10 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       : wording(bulkControl?.message) ?? "");
   }
 
-  // views: each task's render view from app.js, by task id.
-  function render(tasks, selectedTaskId, createAttempt, settingsVisible = false, bulkControl = null, views = new Map(), listRecovery = null) {
+  // page: the page shown ("task", "settings" or "history"); a task is current
+  // only on the task page. views: each task's render view from app.js, by task id.
+  function render(tasks, selectedTaskId, createAttempt, page = "task", bulkControl = null, views = new Map(), listRecovery = null) {
+    if (!PAGES.includes(page)) throw new TypeError(`unknown page ${page}`);
     const checkCreate = createAttempt?.recovery?.canCheck === true;
     create.disabled = createAttempt?.recovery?.state === "fixed-unknown"
       || (createAttempt?.running === true && (!checkCreate || createAttempt.recovery.checking));
@@ -112,7 +124,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     emptySlot.disabled = create.disabled;
     emptySlot.ariaLabel = create.ariaLabel;
     emptySlot.title = create.title;
-    settings.ariaCurrent = settingsVisible ? "page" : "false";
+    history.ariaCurrent = page === "history" ? "page" : "false";
+    settings.ariaCurrent = page === "settings" ? "page" : "false";
     renderBulkControl(tasks, bulkControl);
     recovery = listRecovery;
     membership.hidden = recovery === null;
@@ -186,7 +199,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         entry = { row, select, title, status, source, target, progress, retry, close };
         entries.set(record.taskId(task), entry);
       }
-      const current = !settingsVisible && record.taskId(task) === selectedTaskId;
+      const current = page === "task" && record.taskId(task) === selectedTaskId;
       entry.select.ariaCurrent = current ? "page" : "false";
       const view = views.get(record.taskId(task));
       const digest = taskStatusDigest(task, !current, view);

@@ -1808,7 +1808,8 @@ def _valid_control_contract(value: object) -> bool:
             "rest_marker_content",
             "selected_marker_background",
         }
-        and task_rail["card_count"] == 4
+        # Three task cards, then the rail-bottom History and Settings (M2-B6).
+        and task_rail["card_count"] == 5
         and task_rail["samples"] == [["Execution in progress", "executing"], ["Plan ready", "plan"],
                                      ["Execution completed with issues", "degraded"]]
         and type(task_rail["headline_layout"]) is list

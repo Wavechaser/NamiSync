@@ -253,7 +253,7 @@ const modules = await assetModules(process.argv[2], {
   "bridge.js": bridgeDouble("globalThis.inventoryCall"),
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter() {} });",
   "appearance.js": "export const installAppearanceReceiver = () => {};",
-  "theme.js": "export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ open() {}, refresh() {} });",
+  "theme.js": "export const installCombobox = () => ({}); export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ open() {}, refresh() {} });",
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: new HTMLElement('dialog') });",
   "execution_confirmation.js": `export const createExecutionConfirmation = (...factory) => ({

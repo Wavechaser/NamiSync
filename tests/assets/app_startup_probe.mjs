@@ -153,6 +153,7 @@ const modules = await assetModules(assetRoot, {
     };
   `,
   "theme.js": `
+    export const installCombobox = () => ({});
     export const installThemeCombobox = (root) => root;
     export const installThemeSelector = () => Object.freeze({
       invalidate() {},
