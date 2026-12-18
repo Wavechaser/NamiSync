@@ -406,6 +406,8 @@ for (const axis of ["recording", "audit"]) {
     "baseline creation must not conceal recording or audit degradation");
   assert.equal(degradedBaseline.title, "Baseline created", "degradation does not retitle a created baseline");
   assert.equal(degradedBaseline.kind, null, "baseline_created needs both axes ok");
+  // What the run did is a fact of its integrity axis, not of its tone or kind (M2-B7 O5, F3).
+  assert.deepEqual([...degradedBaseline.advice], [baselineDigest.detail], "the baseline sentence is the run's advice");
   assert.ok(degradedBaseline.detail.startsWith(baselineDigest.detail), "the baseline sentence stays");
   assert.ok(degradedBaseline.detail.length > baselineDigest.detail.length, "and the warnings follow it");
   assert.deepEqual([...degradedBaseline.warnings.short],
@@ -577,12 +579,15 @@ for (const [patch, expected, view = {}] of [
         assert.equal(digest.detail, full.join(" "), `${label}: the detail names the degradation alone`);
         assert.doesNotMatch(digest.title + digest.detail, /incomplete/i, label);
       }
+      // The rail line follows the statement's order: a headline that is not a
+      // plain completion, then the warnings (endedRunStatement).
+      const line = `${headline === "degraded" ? "" : `${title} · `}${short}.`;
       const rail = railOf(ordinaryVerifyTask(result, sessionState));
-      assert.equal(rail.textContent, `${short}.`, `${label}: the rail line leads with the warning`);
+      assert.equal(rail.textContent, line, `${label}: the rail line names the headline and the warning`);
       assert.equal(rail.title, digest.detail, `${label}: the tooltip carries the full text`);
-      // With a result error, the rail still names the warning first.
+      // With a result error, the rail still names the warning before directing to the task.
       assert.equal(railOf(ordinaryVerifyTask({...result, error: "read failed"}, sessionState)).textContent,
-        `${short}. Select task to review issues.`, label);
+        `${line} Select task to review issues.`, label);
     }
     // No degradation: no warning anywhere on the digest.
     const clean = ordinaryVerifyDigest({...baselineVerifyResult, ...facts}, sessionState);
@@ -601,6 +606,18 @@ for (const [patch, expected, view = {}] of [
   }
   assert.deepEqual(resultWarnings(null), {full: [], short: []}, "a missing result has no warnings");
   assert.deepEqual(resultWarnings({...baselineVerifyResult}), {full: [], short: []});
+  // M2-B7 O5 (F6): a scan whose History recording degraded says so in the
+  // same statement, on the digest and the rail, and does not read completed.
+  const scan = taskFixture({taskId:"scan", label:"Scan", taskKind:"inventory", sessionKind:"inventory",
+    sessionId:"5".repeat(32), sessionState:"completed", snapshot:{session_id:"5".repeat(32),
+      session_state:"completed", phase:"inventory", terminal_result:{...baselineVerifyResult,
+        headline:"success", integrity:"not-run", audit:"degraded"},
+      presentation:{value:1, determinate:true, indeterminate:false, items_done:1, items_total:1}}});
+  const scanDigest = taskStatusDigest(scan);
+  assert.equal(scanDigest.title, "Inventory scan completed");
+  assert.equal(scanDigest.state, "degraded", "a scan with a warning does not read completed");
+  assert.deepEqual([...scanDigest.warnings.full], [AUDIT]);
+  assert.equal(railOf(scan).textContent, "History recording degraded.", "the rail states the scan's warning");
 }
 {
   // The rail's active detail (task_status.js railProgressFacts) reads counts,

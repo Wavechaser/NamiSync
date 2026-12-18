@@ -10,6 +10,7 @@ import {
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 import {
+  endedRunStatement,
   executionHeadline,
   executionLabel,
   isCapacityOnlyExecution,
@@ -19,7 +20,6 @@ import {
   projectActiveOperationProgress,
   recordingAxes,
   recordingIssues,
-  resultWarnings,
   selectTaskExecution,
   snapshotProgress,
   taskControls,
@@ -1049,8 +1049,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const displaySnapshot = settledExecute ? null : snapshot;
     const executionPresentation = renderExecution(displayExecution, terminalState,
       record.executionExists(task) ? snapshot : null);
+    // The ended execution's statement (endedRunStatement) states its recording
+    // and audit warnings in every view: linked Verify, the settled Execute view
+    // and the execution's own.
+    const runWarnings = endedRunStatement(displayExecution.result, "sync-execution", executionState)?.warnings.full ?? [];
     const linkedWarnings = linkedVerify
-      ? [...resultWarnings(displayExecution.result).full, executionIssuesText].filter(Boolean).join(" · ") : "";
+      ? [...runWarnings, executionIssuesText].filter(Boolean).join(" · ") : "";
     const control = taskControls(task);
     const subject = linkedVerify ? "Verification" : "Execution";
     // The page's live session words its lifecycle; settled results keep their headlines.
@@ -1065,7 +1069,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       ? digest.title : executionPresentation.title ?? (record.executionExists(task) ? "Execution" : digest.title);
     const executionProgress = displaySnapshot?.presentation ?? null;
     const executionFacts = record.executionExists(task) && displaySnapshot?.phase != null
-      ? progressFacts(snapshotProgress(displaySnapshot), displaySnapshot.phase === "verify" ? "Verifying" : "Executing")
+      // A paused run's title already names it, and the run is not doing it.
+      ? progressFacts(snapshotProgress(displaySnapshot), control.state === "paused" ? null
+        : displaySnapshot.phase === "verify" ? "Verifying" : "Executing")
       : null;
     const statusFacts = settledExecute ? executePhase == null ? "Execution phase finished. Final counts follow verification."
       : `${executePhase.items_done}${executePhase.items_total == null ? "" : ` of ${executePhase.items_total}`} execution items · ${executionLabel(executePhase.status)}`
@@ -1077,13 +1083,15 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const factsText = snapshot?.progress_inconsistent === true
       ? [statusFacts, "Some progress updates were inconsistent."].filter(Boolean).join(" · ")
       : statusFacts;
-    const tone = missingResult ? "attention" : settledExecute ? executePhase == null ? "completed"
+    const headlineTone = missingResult ? "attention" : settledExecute ? executePhase == null ? "completed"
       : ({completed: "completed", canceled: "canceled"})[executePhase.status] ?? "error"
       : linkedVerify ? terminalState ? ({completed: linkedWarnings === "" ? "completed" : "attention", canceled: "canceled", incomplete: "attention"})[verifyOutcome] ?? "error"
         : control.state === "paused" ? "paused" : "verifying"
       : terminalState && displayExecution.result === null
       ? "error" : record.executionExists(task) && !terminalState && ["paused", "held"].includes(control.state)
         ? "paused" : executionPresentation.status ?? (record.executionExists(task) ? "executing" : digest.state);
+    // A run with a warning never reads completed.
+    const tone = headlineTone === "completed" && runWarnings.length > 0 ? "attention" : headlineTone;
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
       lifecycle: executionState ?? "completed", indeterminate: !record.drainUnavailable(task) && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
@@ -1163,7 +1171,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // run's terminal state; its result's warnings then take over (liveWarnings).
     const actionMessage = record.drainUnavailable(task) ? digest.detail : joinDistinctText([
       ...digest.liveWarnings.full, joinDistinctText([...controlMessages,
-      linkedWarnings,
+      linkedVerify ? linkedWarnings : runWarnings.join(" "),
       linkedVerify ? verifyPhase?.error : null,
       linkedVerify ? displayExecution.result?.error : null,
       executionPresentation.advisory,

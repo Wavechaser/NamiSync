@@ -1447,15 +1447,19 @@ evidence may become Baseline created, never Verified; raw verification-incomplet
 classification, recording/audit issues, missing/unsupported rows and scan warnings
 remain. Later scan evidence may supersede display without rewriting originals.
 
-An ended baseline, Verify or rebaseline run states degraded item recording and
-degraded audit on the status card whatever its headline, and its rail line leads
-with the short form (the tooltip keeps the full text). The warning words, and
-which axis says what, belong to `resultWarnings` in `task_status.js`, which Plan's
-linked Verify reads too; the headline stays the classifier's. A run that completed
+An ended run (baseline, Verify, rebaseline, inventory scan or sync execution) has
+one statement, `endedRunStatement` in `task_status.js`: its title, tone, degraded
+item recording and audit warnings whatever its headline, and what it did. The
+headline stays the classifier's. The integrity card, Plan's card in every
+terminal view, and the rail place that statement and do not decide by kind or
+view whether to state its warnings; a run with a warning never takes the
+completed tone. The rail line names a headline that is not a plain completion,
+then the short warnings (the tooltip keeps the full text). A run that completed
 and degraded only in recording or audit (headline degraded) is titled by what
-happened, such as Verification completed, in the degraded tone; only a verification
-that was incomplete reads incomplete, and Baseline created still needs both axes ok.
-Global Details add the run's recording and audit axes and task-wide recording
+happened, such as Verification completed, in the degraded tone; only a
+verification that was incomplete reads incomplete. A Verify that created
+baselines reads Baseline created and says so whatever its axes. A paused run's
+progress facts omit the activity label its title already names. Global Details add the run's recording and audit axes and task-wide recording
 issues beside the scan facts, worded by `recordingAxes` and `recordingIssues`,
 the same owners as Plan's execution Details.
 
@@ -1476,18 +1480,32 @@ table align visually; standalone switch selects Integrity and disables Sync. Cur
 ledger evidence, latest ordinary overlay and actual scan publication have distinct
 identities. No view/selection/Refresh silently hashes or creates baseline evidence.
 
-Presence shows current integrity progress, then current-session/displayed-scan
-ordinary results, then ledger state; a newer successful scan adopts current ledger
-facts. A run that ended failed, canceled or refused keeps only error/canceled
+Presence shows current integrity progress, then the kept ordinary run's results,
+then ledger state. The kept run is the window's `integrity` context, the run's
+own dated account, never current evidence; its lifetime and path rule belong to
+[BRIDGE](BRIDGE.md#implemented-command-map). Once a later scan is published, rows
+adopt current ledger facts for all of the run's results except those it could
+not record. A run that ended failed, canceled or refused keeps only error/canceled
 results in Presence, also while a later Refresh is pending or failed; its other
 results account for the run, not current attestation (the ledger may have been
 replaced), so rows show ledger state and Details mark the run outcome. A result the
 run could not record (recording not ok) is the exception, in a completed run too:
 the ledger never received it, so its row shows the run's result marked Not recorded
-(the shared `NOT_RECORDED` in `task_status.js`) rather than older ledger evidence.
-It is still the run's view: a replaced ledger can make it stale until the run is
-resumed, canceled or Refreshed (M2-B3b). A running item is not yet marked. The
-released context's outcome decides; before release, the run's own terminal state.
+(the shared `NOT_RECORDED` in `task_status.js`) rather than older ledger evidence,
+also after a later scan, until the run is retired. The finding describes the file
+as the run saw it: once a later scan shows the row Missing, or Modified where the
+run's Verified or Mismatch result required metadata matching its baseline, the
+row shows that current state and Details keep the finding as the last run's. It is
+still the run's view: a replaced ledger can make it stale (M2-B3b). A running
+item is not yet marked. The released context's outcome decides; before release,
+the run's own terminal state.
+While a later session follows a kept run, its finding and today's ledger state are
+two truths from different times: Details name the finding, and the run's axes
+with its outcome, as the last run's with its end time (Last verification, ended
+...), and the card's title names the current session while its status attributes
+the kept run's warnings in the same words. `lastRunLabel` and `endedRunStatement`
+in `task_status.js` own that wording. While an integrity run is current, only its
+own context stands; an earlier run's late window does not replace it.
 Mismatch wins over Reappeared, then Verified/Modified/Unverified; Reappeared
 alone proves no verification. Missing/unsupported/error stay explicit, ordinary
 present folders green Present, rowless folders blank, scan notices neutral Notice.
@@ -1515,8 +1533,9 @@ unknown totals indeterminate, terminal stops without invented percentage.
 Details shares disclosure/layout. Fact labels are tertiary; omit repeated status/
 file total, redundant target path/algorithm/observed-kind/current-ledger headings.
 Keep full baseline digest/attested metadata/Last verified and applicable abnormal
-dates/reasons. Leading file status adopts newer same-owner windows; superseded
-activity says Previous. Folder Details has path/object/scope totals and nonzero
+dates/reasons. Leading file status adopts newer same-owner windows; an older
+report of the same run says Previous, a run a later session follows its last-run
+name. Folder Details has path/object/scope totals and nonzero
 missing/acknowledged counts, no verification fields. Acknowledge/Restore follows
 facts, with compact folder-scope advisory and complete server-owned scope.
 

@@ -96,6 +96,7 @@ export const executionLabel = (value) => Object.prototype.hasOwnProperty.call(EX
 // full: a sentence per warning for the status cards; short: the rail's words.
 // Both are empty when neither axis degraded, and for a result without the axes.
 const NO_WARNINGS = Object.freeze({ full: Object.freeze([]), short: Object.freeze([]) });
+const NO_ADVICE = Object.freeze([]);
 const AUDIT_WARNING = Object.freeze({
   full: "History recording degraded: some or all of this run may be missing from History. This does not affect your files.",
   short: "History recording degraded",
@@ -339,20 +340,97 @@ export function executionHeadline(result, capacityOnly = false) {
   })[result.headline] ?? "Execution needs review";
 }
 
-function terminalDigest(result, fallbackState) {
-  if (result === null || typeof result !== "object") return null;
-  if (result.disposition === "unrun") {
-    return { title: executionHeadline(result), state: "error", detail: "Execution did not start. Plan again is available." };
+const BASELINE_CREATED = "Files without prior checksums received new baselines, not verification. Any existing baselines matched.";
+
+// What an ended run says, for every surface: one statement per run, whatever
+// session or view now shows it. result: the run's terminal result (null when
+// unknown); kind: its session kind; state: its terminal lifecycle state. Null
+// for a run that has not ended, or an execution without its result.
+// title and state (the tone) follow the headline, which the classifier owns
+// (event_v5); warnings follow the recording and audit axes whatever the
+// headline, and the tone is never completed while there are any. detail is
+// the headline's sentence, then the full warnings. advice: lines a page keeps
+// beside its other messages (a Verify that created baselines, the result's
+// error). line: the rail's short form, the headline unless it is a plain
+// completion, then the short warnings. For a page whose current session is a
+// later one, last names this run and when it ended (endedAt, when known), so
+// what it found reads as that run's, not the file's current condition;
+// lastOutcome adds its outcome, and earlier attributes its warnings to it.
+// kind is "baseline_created" only for a created baseline with both axes ok.
+export function endedRunStatement(result, kind, state, endedAt = null) {
+  const subject = sessionSubject(kind);
+  if (subject === null || kind === "sync-plan") return null;
+  const value = result !== null && typeof result === "object" ? result : null;
+  if (kind === "sync-execution" ? value === null : !isTerminalState(state)) return null;
+  const warnings = resultWarnings(value);
+  const [title, headlineState, sentence, code = null, outcome = title] = endedRunHeadline(value, kind, state, subject, warnings);
+  const tone = headlineState === "completed" && warnings.full.length > 0 ? "degraded" : headlineState;
+  const advice = [kind === "verify" && value?.integrity === "baselined" ? BASELINE_CREATED : null,
+    kind === "sync-execution" ? null : value?.error].filter(Boolean);
+  const last = lastRunLabel(kind, endedAt);
+  return Object.freeze({
+    title, state: tone, kind: code, warnings, advice: Object.freeze(advice),
+    detail: [sentence, ...warnings.full].filter(Boolean).join(" "),
+    line: warnings.short.length === 0 ? null
+      : `${[headlineState === "completed" ? null : title, ...warnings.short].filter(Boolean).join(" · ")}.`,
+    last,
+    lastOutcome: `${last}: ${outcome}`,
+    earlier: warnings.short.length === 0 ? null
+      : `${last}: ${warnings.short.join(", ")}. This does not affect your files.`,
+  });
+}
+
+// The one name for an ended run that a later session follows: what it found
+// is that run's dated observation, not the file's current condition.
+export function lastRunLabel(kind, endedAt = null) {
+  const subject = sessionSubject(kind);
+  if (subject === null) return null;
+  const ended = formatLocalDateTime(endedAt);
+  return `Last ${subject.toLowerCase()}${ended === null ? "" : ` (ended ${ended})`}`;
+}
+
+// [title, tone, sentence, code, outcome] from the headline alone; outcome is
+// the title without its subject, for the last run's name (default: the
+// title). A "degraded" headline is a run that completed and only its axes
+// degraded, so it reads completed.
+function endedRunHeadline(result, kind, state, subject, warnings) {
+  if (kind === "sync-execution") {
+    if (result.disposition === "unrun") {
+      return [executionHeadline(result), "error", "Execution did not start. Plan again is available."];
+    }
+    const labels = {
+      failed: "error", partial: "error", refused: "error", mismatch: "error",
+      canceled: "canceled", "verification-incomplete": "degraded", degraded: "degraded",
+      "all-noop": "completed", success: "completed",
+    };
+    const title = executionHeadline(result);
+    return [title, labels[result.headline] ?? "error", result.error ?? `${title}.`];
   }
-  const labels = {
-    failed: "error", partial: "error", refused: "error", mismatch: "error",
-    canceled: "canceled", "verification-incomplete": "degraded", degraded: "degraded",
-    "all-noop": "completed", success: "completed",
-  };
-  const title = executionHeadline(result);
-  const state = labels[result.headline] ?? "error";
-  const detail = result.error ?? `${title}.`;
-  return { title, state, detail, fallbackState };
+  if (kind === "inventory") {
+    const title = `${subject} ${state === "refused" ? "did not start" : state}`;
+    return [title, ({completed: "completed", canceled: "canceled"})[state] ?? "error", `${title}.`];
+  }
+  const run = (outcome, tone, sentence) => [`${subject} ${outcome}`, tone, sentence, null, outcome];
+  if (result?.disposition === "unrun" || state === "refused") {
+    return run("did not start", "error", `${subject} did not start.`);
+  }
+  if (state === "canceled" || result?.headline === "canceled") {
+    return run("canceled", "canceled", `${subject} canceled.`);
+  }
+  if (state === "failed" || ["failed", "partial", "mismatch"].includes(result?.headline)) {
+    return run("needs review", "error", result?.error ?? `${subject} needs review.`);
+  }
+  if (kind === "verify" && result?.headline === "verification-incomplete" && result.integrity === "baselined") {
+    return ["Baseline created", "completed", BASELINE_CREATED,
+      warnings.full.length === 0 ? "baseline_created" : null];
+  }
+  if (result?.headline === "verification-incomplete") {
+    return run("incomplete", "degraded", result?.error ?? `${subject} incomplete.`);
+  }
+  if (result?.headline === "degraded") {
+    return run("completed", "completed", result?.error ?? (warnings.full.length === 0 ? `${subject} completed.` : ""));
+  }
+  return run("completed", "completed", `${subject} completed.`);
 }
 
 export function planReviewRefusal(task) {
@@ -371,41 +449,12 @@ function planLimitDetail(fact) {
   return `The review exceeds ${formatByteCount(fact.byte_limit)} of ${notices ? "notice data" : "plan data"}.`;
 }
 
-// An ended baseline, Verify or rebaseline run. Its title and state follow the
-// headline, which the classifier owns (event_v5); the warnings follow the
-// recording and audit axes whatever the headline, in `warnings` and after the
-// detail. A "degraded" headline is a run that completed and only those axes
-// degraded, so it reads completed, never incomplete.
-function ordinaryTerminalDigest(result, fallbackState, mode) {
-  const label = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[mode];
-  if (label === undefined || !isTerminalState(fallbackState)) return null;
-  const warnings = resultWarnings(result);
-  const digest = (title, state, detail, kind = null) => ({title, state, kind, warnings,
-    detail: [detail, ...warnings.full].filter(Boolean).join(" ")});
-  if (result?.disposition === "unrun" || fallbackState === "refused") {
-    return digest(`${label} did not start`, "error", `${label} did not start.`);
-  }
-  if (fallbackState === "canceled" || result?.headline === "canceled") {
-    return digest(`${label} canceled`, "canceled", `${label} canceled.`);
-  }
-  if (fallbackState === "failed" || ["failed", "partial", "mismatch"].includes(result?.headline)) {
-    return digest(`${label} needs review`, "error", result?.error ?? `${label} needs review.`);
-  }
-  if (mode === "verify" && result?.headline === "verification-incomplete" && result.integrity === "baselined") {
-    // Degraded recording or audit keeps the title and the warnings but not the
-    // baseline_created kind, which the pages read as a clean baseline.
-    const clean = warnings.full.length === 0 && result.recording === "ok" && result.audit === "ok";
-    return digest("Baseline created", clean ? "completed" : "degraded",
-      "Files without prior checksums received new baselines, not verification. Any existing baselines matched.",
-      clean ? "baseline_created" : null);
-  }
-  if (result?.headline === "verification-incomplete") {
-    return digest(`${label} incomplete`, "degraded", result?.error ?? `${label} incomplete.`);
-  }
-  if (result?.headline === "degraded") {
-    return digest(`${label} completed`, "degraded", result?.error ?? (warnings.full.length === 0 ? `${label} completed.` : ""));
-  }
-  return digest(`${label} completed`, "completed", `${label} completed.`);
+// The ended integrity run the task's inventory review keeps (its released
+// window context): that run's own dated account, read here only for what the
+// run said, never as current evidence about its files.
+function keptIntegrityRun(task) {
+  const value = record.inventoryReview(task)?.window?.integrity ?? null;
+  return value?.complete === true && value.result != null ? value : null;
 }
 
 export function terminalStatusLine(execution, sessionState = null) {
@@ -498,20 +547,29 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   if (record.drainUnavailable(task) || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
   const changing = executionState === "active" && ["pausing", "paused", "canceling"].includes(control.state);
   const activeTerminalResult = currentExecution ? execution?.result ?? null : null;
-  const terminal = terminalDigest(activeTerminalResult, executionState);
-  const ordinaryTerminal = ordinaryTerminalDigest(
-    currentOrdinary === null ? null : snapshot?.terminal_result ?? null,
-    executionState,
-    currentOrdinary,
-  );
+  const terminal = currentExecution ? endedRunStatement(activeTerminalResult, "sync-execution", executionState) : null;
+  // An ended integrity run says what its kept result says; the snapshot serves
+  // the run until its release. A scan has only its snapshot.
+  const kept = keptIntegrityRun(task);
+  const currentKept = kept !== null && kept.session_id === record.sessionId(task) ? kept : null;
+  const ordinaryTerminal = currentOrdinary !== null || record.sessionKind(task) === "inventory"
+    ? endedRunStatement(currentKept?.result ?? snapshot?.terminal_result ?? null, record.sessionKind(task), executionState)
+    : null;
+  // An ended integrity run that a later session now follows (a scan or a Sync
+  // session; a new integrity start retires it): its warnings, attributed to it.
+  const earlierRun = kept !== null && currentKept === null && currentOrdinary === null
+    ? endedRunStatement(kept.result, kept.mode, kept.outcome, kept.ended_at ?? null) : null;
   const releaseMessage = wording(record.releaseRecovery(task)?.message);
   let title = "New task";
   let state = "new";
   // A code naming a digest that a reader treats specially; null for the rest.
   let kind = null;
-  // The recording and audit warnings of an ended integrity run, while its
-  // result words the digest (resultWarnings).
+  // The recording and audit warnings of the ended run whose statement words
+  // the digest (endedRunStatement), and its advice and rail line.
   let warnings = NO_WARNINGS;
+  let advice = NO_ADVICE;
+  let line = null;
+  let earlier = earlierRun?.earlier ?? null;
   // The live audit warning of the execution or integrity run the digest
   // words, until its terminal state (liveWarnings).
   let live = liveWarnings(selectedExecution !== null ? selectedExecution.snapshot
@@ -531,8 +589,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (planning) [title, state] = ["Planning", "planning"];
   else if (summary !== null && !record.executionExists(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
-  else if (terminal !== null) ({ title, state } = terminal);
-  else if (ordinaryTerminal !== null) ({ title, state, kind, warnings } = ordinaryTerminal);
+  else if (terminal !== null) ({ title, state, kind, warnings, advice, line } = terminal);
+  else if (ordinaryTerminal !== null) ({ title, state, kind, warnings, advice, line } = ordinaryTerminal);
   else if (isTerminalState(executionState)) {
     const operation = currentExecution ? "Execution" : record.taskKind(task) === "inventory" ? "Inventory scan" : null;
     title = operation === null ? ({completed: "Completed", canceled: "Canceled"})[executionState] ?? "Error"
@@ -584,6 +642,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";
     kind = null;
     warnings = NO_WARNINGS;
+    advice = NO_ADVICE;
+    line = null;
+    earlier = null;
     live = NO_WARNINGS;
     state = recovery.closeUnavailable ? "unavailable" : "error";
     detail = recovery.message;
@@ -592,7 +653,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     detail = `${detail} Some progress updates were inconsistent.`;
   }
   return Object.freeze({
-    title, state, kind, warnings, liveWarnings: live, detail,
+    title, state, kind, warnings, advice, line, earlier, liveWarnings: live, detail,
     sourcePath: pathValue(summary?.source_path ?? form?.source?.text),
     targetPath: pathValue(summary?.target_path ?? form?.target?.text),
     progress,

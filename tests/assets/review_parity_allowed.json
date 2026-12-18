@@ -110,9 +110,18 @@
   {
     "part": "status-facts",
     "field": "text",
-    "scenario": ["running","pausing","paused","recovery"],
+    "scenario": ["running","pausing","recovery"],
     "plan": "Executing · # of # items · #%",
     "inventory": "Verifying · # of # items · #% · # items · # files · #.# KiB",
+    "kind": "allowed",
+    "reason": "Status facts are page-supplied facts."
+  },
+  {
+    "part": "status-facts",
+    "field": "text",
+    "scenario": ["paused"],
+    "plan": "# of # items · #%",
+    "inventory": "# of # items · #% · # items · # files · #.# KiB",
     "kind": "allowed",
     "reason": "Status facts are page-supplied facts."
   },

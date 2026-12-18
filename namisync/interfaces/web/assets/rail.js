@@ -201,9 +201,10 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
           && (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") ? "rail-unread" : null);
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.currentSnapshot(task)?.terminal_result;
-      // An ended integrity run's recording and audit warnings come first on the
-      // line; the tooltip below carries the full text (resultWarnings).
-      const runWarning = digest.warnings.short.join(" · ");
+      // An ended run's statement words its line when its recording or audit
+      // degraded: the headline unless a plain completion, then the warnings; the
+      // tooltip below carries the full text (endedRunStatement).
+      const runWarning = digest.line ?? "";
       // A live run's audit warning leads its line ahead of its progress; the
       // tooltip below states it in full (liveWarnings).
       const liveWarning = digest.liveWarnings.short.join(" · ");
@@ -211,7 +212,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const detail = recovery.message ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
           : record.executionExists(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
-            : runWarning !== "" ? `${runWarning}.${result?.error ? " Select task to review issues." : ""}`
+            : runWarning !== "" ? `${runWarning}${result?.error ? " Select task to review issues." : ""}`
             : result?.error ? "Select task to review issues."
               : digest.kind === "baseline_created" ? "Review baseline details." : liveDetail);
       const closeStatus = record.closePending(task)

@@ -416,7 +416,8 @@ assert.equal(cancelControl.disabled, true, "Cancel follows can_stop");
   assert.equal(progressOf("running", { eta_seconds: 5 }), `Verifying · 3 of 10 items · 30% · 5 seconds remaining · ${rollup}`,
     "an unknown rate omits only the rate");
   assert.equal(progressOf("running", {}), `Verifying · 3 of 10 items · 30% · ${rollup}`);
-  assert.equal(progressOf("paused", {}), `Verifying · 3 of 10 items · 30% · ${rollup}`, "a paused session keeps no rate or ETA");
+  // The title names the paused run, which is not verifying: the facts drop the activity label.
+  assert.equal(progressOf("paused", {}), `3 of 10 items · 30% · ${rollup}`, "a paused session keeps no rate, ETA or activity label");
   for (const [kind, label] of [["baseline", "Baselining"], ["rebaseline", "Rebaselining"]]) {
     task.snapshot.sessionKind = kind;
     assert.equal(progressOf("running", {}), `${label} · 3 of 10 items · 30% · ${rollup}`, `${kind} words its own activity`);
@@ -2144,9 +2145,16 @@ const endedResult = (overrides = {}) => ({headline:"success", filesystem:"comple
 for (const [phase, label] of [["baseline", "Baseline"], ["verify", "Verification"], ["rebaseline", "Rebaseline"]]) {
   presentationTask.snapshot.sessionState = "completed";
   presentationTask.snapshot.snapshot = {terminal_result: {phases: [{phase}]}};
+  // The title names the current session's own run: a scan is never titled by
+  // an integrity phase (M2-B7 O5, S1).
+  presentationTask.snapshot.sessionKind = "inventory";
+  presentationPane.render(presentationTask);
+  assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent, "Inventory scan completed");
+  presentationTask.snapshot.sessionKind = phase;
   presentationPane.render(presentationTask);
   assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent, `${label} completed`);
 }
+presentationTask.snapshot.sessionKind = "inventory";
 const overlayItem = {row_id:real.row_id, result:"verified", reason:null, recording:"ok",
   record_disposition:null, detail_omitted_count:0};
 const overlay = {request_id:"c".repeat(32), session_id:"d".repeat(32), mode:"verify",
@@ -2332,6 +2340,23 @@ assert.match(presentationPane.element.querySelector('.nami-plan-review__status')
   assert.equal(titleOf(), "Baseline created");
   assert.equal(card.dataset.status, "degraded");
   assert.ok(statusOf().includes(AUDIT));
+  // What the run did stays stated beside the warning (M2-B7 O5, F3).
+  assert.ok(statusOf().includes("Files without prior checksums received new baselines, not verification."),
+    "a degraded Baseline created keeps its baseline sentence");
+  // An inventory scan whose History recording degraded says so, and does not read completed (F6).
+  {
+    presentationPane.render(taskWith(presentationTask, {sessionKind:"inventory", sessionState:"completed", inventoryError:null,
+      snapshot:{...presentationTask.snapshot.snapshot, session_state:"completed", phase:"inventory",
+        terminal_result:endedResult({headline:"success", audit:"degraded"})}}));
+    assert.equal(titleOf(), "Inventory scan completed", "a scan is titled by its own run");
+    assert.ok(statusOf().includes(AUDIT), "a scan's degraded History recording is stated");
+    assert.equal(card.dataset.status, "degraded", "a scan with a warning does not read completed");
+    // A scan's result error is its own advice on the card (endedRunStatement).
+    presentationPane.render(taskWith(presentationTask, {sessionKind:"inventory", sessionState:"completed", inventoryError:null,
+      snapshot:{...presentationTask.snapshot.snapshot, session_state:"completed", phase:"inventory",
+        terminal_result:endedResult({headline:"success", error:"scan-error-sentinel"})}}));
+    assert.ok(statusOf().includes("scan-error-sentinel"), "a scan's result error shows on the card");
+  }
   // The axes belong to the ended run: a running session shows none.
   presentationPane.render(taskWith(presentationTask, {sessionState:"active", snapshot:{...presentationTask.snapshot.snapshot,
     session_state:"active", terminal_result:null}}));
@@ -2408,7 +2433,7 @@ for (const [result, expected] of [["verified", "Verified"], ["baselined", "Basel
   assert.equal(Object.hasOwn(state().dataset, "integrityState"), false);
   const detailText = text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details"));
   assert.match(detailText, /Present · Modified/);
-  assert.ok(detailText.includes(`Previous Verification result ${expected}`), "historical outcome stays separate in item details");
+  assert.ok(detailText.includes(`Last verification ${expected}`), "historical outcome stays separate in item details, named as the last run's");
   if (result === "error") assert.match(detailText, /Result reason read-error.*Recording degraded/);
   const rowElement = state().parentElement;
   presentationReview.summary = {...presentationReview.summary,
@@ -2630,6 +2655,104 @@ presentationReview.detail = savedFreshnessDetail;
       recording:"ok", record_disposition:null, reason:null}]});
     presentationPane.render(presentationTask);
     assert.equal(rowLabel(), "Mismatch", "a recorded item of a completed run is not marked");
+
+    // M2-B7 O5 (F1, S1): a later scan publication does not retire the run's
+    // account. The window still carries the kept run (its result and items),
+    // so the row keeps the item the ledger never received, marked, the card
+    // states the scan and attributes the kept run's warning, and Details keep
+    // the run's axes and outcome, named as the last run with its end time. A
+    // new integrity run retires it.
+    const statusOf = () => presentationPane.element.querySelector(".nami-plan-review__status").textContent;
+    const titleOf = () => presentationPane.element.querySelector(".nami-plan-review__status-title").textContent;
+    const axesOf = () => walk(presentationPane.element).find(value => Object.hasOwn(value.dataset, "inventoryRunAxes"));
+    const keptResult = endedResult({headline:"mismatch", integrity:"mismatch", recording:"degraded",
+      recording_degraded_items:1, recording_issues:[{reason:"recording-stale", detail:null}]});
+    // The run's end, in the page's local format (format.js formatLocalDateTime).
+    const endedAt = "2026-12-18T17:29:05.123456+00:00";
+    const endedDate = new Date(endedAt);
+    const pad = (part) => String(part).padStart(2, "0");
+    const ended = `${endedDate.getFullYear()}-${pad(endedDate.getMonth() + 1)}-${pad(endedDate.getDate())} ${pad(endedDate.getHours())}:${pad(endedDate.getMinutes())}`;
+    const last = `Last verification (ended ${ended})`;
+    const kept = {...ran, revision:16, complete:true, outcome:"completed", result:keptResult, ended_at:endedAt,
+      items:[unrecordedItem, {...unrecordedItem, row_id:"recorded-row", recording:"ok", reason:null, record_disposition:null}]};
+    showVerified(kept);
+    presentationReview.summary = {...presentationReview.summary, scan_request_id:"8".repeat(32)};
+    refreshTask("completed");
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch · Not recorded", "after Refresh the row keeps the run's unrecorded mismatch");
+    assert.equal(rowState().dataset.integrityState, "mismatched");
+    assert.equal(detailHeader().querySelector(".nami-file-state-label").textContent, "Present · Mismatch · Not recorded");
+    assert.ok(detailText().includes(`${last} Mismatch`), "Details name the finding as the last run's, with its end");
+    assert.equal(titleOf(), "Inventory scan completed", "the card names the current scan, not the kept run");
+    assert.ok(statusOf().includes(`${last}: Item recording degraded. This does not affect your files.`),
+      "the card attributes the kept run's warning to that run, with its end");
+    assert.equal(axesOf().textContent, `${last}: needs review · Item recording: Degraded · Audit: OK`,
+      "Details keep the kept run's outcome and axes, named as the last run");
+    // A kept run that failed with clean axes does not read as a clean run.
+    presentationReview.window = {...presentationReview.window, integrity:{...kept, outcome:"failed",
+      result:endedResult({headline:"failed", filesystem:"failed"})}};
+    presentationPane.render(presentationTask);
+    assert.equal(axesOf().textContent, `${last}: needs review · Item recording: OK · Audit: OK`,
+      "Details state a failed kept run's outcome");
+    // Without a known end, the same name stands without a time.
+    presentationReview.window = {...presentationReview.window, integrity:{...kept, ended_at:undefined}};
+    presentationPane.render(presentationTask);
+    assert.ok(statusOf().includes("Last verification: Item recording degraded."), "an unknown end is not invented");
+    showVerified(kept);
+    presentationReview.summary = {...presentationReview.summary, scan_request_id:"8".repeat(32)};
+    presentationPane.render(presentationTask);
+    // The kept finding is the run's dated observation: a row the later scan
+    // found missing, or modified where the run's mismatch required unchanged
+    // metadata, shows its current state; Details keep the finding as previous.
+    const keptDetail = presentationReview.detail;
+    for (const [rowChange, expected, header] of [
+      [{presence:"missing", verification_state:"unverified"}, "Missing", "Missing"],
+      [{verification_state:"modified"}, "Modified", "Present · Modified"]]) {
+      const changed = {...verifiedRow, ...rowChange};
+      presentationReview.window = {...presentationReview.window, rows:[changed]};
+      presentationReview.detail = {row:changed, state:"current", response:{...keptDetail.response,
+        detail:{...keptDetail.response.detail, row:{...keptDetail.response.detail.row, ...rowChange}}}};
+      presentationPane.render(presentationTask);
+      assert.equal(rowLabel(), expected, `a ${expected.toLowerCase()} row shows its current state over the run's finding`);
+      assert.equal(Object.hasOwn(rowState().dataset, "integrityState"), false);
+      assert.equal(detailHeader().querySelector(".nami-file-state-label").textContent, header,
+        `${expected}: the detail header drops the marker`);
+      assert.ok(detailText().includes(`${last} Mismatch`),
+        `${expected}: Details keep the run's finding as the last run's`);
+    }
+    // A created baseline the ledger never received does not need unchanged
+    // metadata, so a Modified ledger state keeps its marker.
+    presentationReview.window = {...presentationReview.window, rows:[{...verifiedRow, verification_state:"modified"}],
+      integrity:{...kept, items:[{...unrecordedItem, result:"baselined"}]}};
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Baselined · Not recorded", "an unrecorded baseline keeps its marker on a Modified row");
+    showVerified(kept);
+    presentationReview.summary = {...presentationReview.summary, scan_request_id:"8".repeat(32)};
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch · Not recorded", "an unchanged row keeps the marker");
+    // A later scan's ledger state still decides a row whose item the run recorded.
+    presentationReview.window = {...presentationReview.window, rows:[{...verifiedRow, row_id:"recorded-row"}]};
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Verified", "a recorded item falls to the later scan's ledger state");
+    presentationReview.window = {...presentationReview.window, rows:[verifiedRow]};
+    // A new integrity run retires the kept run: its own account replaces it.
+    const next = {...ran, request_id:"7".repeat(32), session_id:"6".repeat(32), revision:1, complete:false,
+      outcome:null, items:[]};
+    show(next, "8".repeat(32));
+    presentationReview.window = {...presentationReview.window, rows:[verifiedRow]};
+    runTask(next, "active");
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Verified", "a new integrity run clears the kept marker");
+    assert.doesNotMatch(statusOf(), /Last verification/, "a new integrity run clears the attributed warning");
+    // A window answered before the new run started, landing after it, does not
+    // bring the earlier run's items or axes back.
+    showVerified(kept);
+    presentationReview.summary = {...presentationReview.summary, scan_request_id:"8".repeat(32)};
+    runTask(next, "active");
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Verified", "a late window of the earlier run does not restore its marker");
+    assert.equal(axesOf().hidden, true, "a late window of the earlier run does not restore its axes");
+    assert.doesNotMatch(statusOf(), /Last verification/, "nor its attributed warning");
   }
   runTask(overlay, "active");
   presentationReview.summary = savedFreshnessSummary;

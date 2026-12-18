@@ -1255,6 +1255,35 @@ def test_execution_review_projects_independent_terminal_and_row_axes() -> None:
     assert completed.stdout == "ok"
 
 
+# M2-B7 O5: an ended run's recording and audit axes are worded once, by
+# task_status.js (endedRunStatement); pages place its statement. bridge.js
+# validates the wire shape and words nothing. Per-item recording is a row
+# fact, not the run's axis, and stays outside this scan.
+_RUN_AXIS_READ = re.compile(
+    r"\bresultWarnings\b|\.\s*audit\b|\b(?:terminal_result|result)\s*\??\.\s*(?:recording|audit)\b")
+
+
+def _run_axis_readers(sources: dict[str, str]) -> list[str]:
+    return sorted(name for name, source in sources.items()
+                  if name not in {"task_status.js", "bridge.js"} and _RUN_AXIS_READ.search(_js_code(source)))
+
+
+def test_only_task_status_words_an_ended_runs_recording_and_audit() -> None:
+    assert _run_axis_readers(_source_assets()) == []
+
+
+@pytest.mark.parametrize("mutation", (
+    "const w = resultWarnings(result);",
+    "const a = snapshot.terminal_result?.recording;",
+    "const b = run.result.audit;",
+    "const c = kept?.audit;",
+))
+def test_run_axis_scan_flags_each_second_reader(mutation: str) -> None:
+    sources = _source_assets()
+    sources["inventory_review.js"] += f"\n{mutation}\n"
+    assert _run_axis_readers(sources) == ["inventory_review.js"]
+
+
 def test_title_selector_is_the_shells_one_task_function_selector() -> None:
     # M2-B4: the shell renders the selector once, in the title strip right after
     # the title, hidden until a task review page shows; the pages carry none.

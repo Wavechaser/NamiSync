@@ -1,7 +1,8 @@
 import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
 import {
-  activityLabel as sessionActivity, NOT_RECORDED, progressFacts, recordingAxes, recordingIssues, taskControls, taskStatusDigest,
+  activityLabel as sessionActivity, endedRunStatement, lastRunLabel, NOT_RECORDED, progressFacts, recordingAxes, recordingIssues,
+  taskControls, taskStatusDigest,
 } from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
@@ -180,6 +181,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   let rowOrdinaryMode = null;
   let rowOrdinarySessionId = null;
   let rowOrdinaryOutcome = null;
+  let rowOrdinarySuperseded = false;
   let renderedProgress = null;
   const renderedPresence = new WeakMap();
   const selectionControls = new Map();
@@ -277,20 +279,29 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   function renderPresence(state, row, ordinary = {
     item: row.is_container ? null : rowOrdinaryItems.get(row.row_id) ?? null,
     mode: rowOrdinaryMode, sessionId: rowOrdinarySessionId, outcome: rowOrdinaryOutcome,
+    superseded: rowOrdinarySuperseded,
   }, reuse = false) {
     // A run that did not complete (for example a resume refused because the
     // ledger was replaced) reports what it did, not what the ledger now attests:
     // only its error/canceled items stay on the row; Details keep the rest. A
     // result the run could not record never reached the ledger, so a finished
-    // run's row shows it as the run's result, marked not recorded. It is still
-    // the run's view: a replaced ledger can make it stale until the run is
-    // resumed, canceled or Refreshed (M2-B3b).
+    // run's row shows it as the run's result, marked not recorded, until the
+    // run is retired (a new integrity run or Close). A later scan's publication
+    // supersedes everything else the run said. It is still the run's dated
+    // view: a replaced ledger can make it stale (M2-B3b).
     const result = ordinary.item?.result;
     const accounts = ordinary.item !== null && !["error", "canceled"].includes(result);
     const unrecorded = accounts && ordinary.item.recording !== "ok"
       && runOutcome(ordinary.sessionId, ordinary.outcome) !== null;
-    const ordinaryItem = accounts && !unrecorded && runEnded(ordinary.sessionId, ordinary.outcome)
-      ? null : ordinary.item;
+    // The run's finding describes the file as the run saw it. After a later
+    // scan, a row no longer present, or one whose ledger state reads Modified
+    // where the run's verified or mismatched result required the file's
+    // metadata to match its baseline, has changed since: it shows its current
+    // state, and Details keep the run's finding as previous.
+    const changedSince = row.presence !== "present"
+      || (row.verification_state === "modified" && ["verified", "mismatched"].includes(result));
+    const ordinaryItem = (ordinary.superseded === true ? !unrecorded || changedSince
+      : accounts && !unrecorded && runEnded(ordinary.sessionId, ordinary.outcome)) ? null : ordinary.item;
     const presentation = record.progressPresentation(task);
     const active = presentation?.activeItem;
     const live = !row.is_container && row.warning === null && row.row_id !== null
@@ -540,16 +551,17 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && committedPublication === current.summary.request_id && committedSessionId === record.sessionId(task)
       && committedWindow?.view_revision === window.view_revision
       && window.view_revision === current.summary.view_revision && committedWindow.total === window.total;
-    const retained = matchingIntegrity(window.integrity);
-    const ordinary = isCurrentIntegrity(retained) ? retained : null;
+    const ordinary = runAccount(matchingIntegrity(window.integrity));
     const previousItems = rowOrdinaryItems;
     const previousMode = rowOrdinaryMode;
     const previousSessionId = rowOrdinarySessionId;
     const previousOutcome = rowOrdinaryOutcome;
+    const previousSuperseded = rowOrdinarySuperseded;
     rowOrdinaryItems = new Map((ordinary?.items ?? []).map((item) => [item.row_id, item]));
     rowOrdinaryMode = ordinary?.mode ?? null;
     rowOrdinarySessionId = ordinary?.session_id ?? null;
     rowOrdinaryOutcome = ordinary?.outcome ?? null;
+    rowOrdinarySuperseded = ordinary !== null && supersededRun(ordinary);
     const accepted = passive ? controller.commitPassiveWindow(generation, window)
       : controller.commitWindow(generation, window, preferredNodeId, reveal);
     if (accepted) {
@@ -574,6 +586,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       rowOrdinaryMode = previousMode;
       rowOrdinarySessionId = previousSessionId;
       rowOrdinaryOutcome = previousOutcome;
+      rowOrdinarySuperseded = previousSuperseded;
     }
     return accepted;
   }
@@ -589,12 +602,22 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     return ["failed", "canceled", "refused"].includes(runOutcome(sessionId, outcome));
   }
 
-  function isCurrentIntegrity(value) {
+  // The integrity context is one run's own account, named by its request and
+  // session: a dated observation, never current evidence. It feeds no
+  // selection, action or count, only what rows and Details say about that run.
+  // While an integrity session is the task's current run, only its own
+  // account stands: an earlier run's late response does not replace it. An
+  // older revision of the same run never replaces a newer one.
+  function runAccount(value) {
     const latest = currentIntegrity();
-    return value !== null && (value.session_id === record.sessionId(task)
-      || value.request_id === current.summary.scan_request_id)
+    const runningId = ["baseline", "verify", "rebaseline"].includes(record.sessionKind(task)) ? record.sessionId(task) : null;
+    return value !== null && (runningId == null || value.session_id === runningId)
       && !(latest !== null && latest.session_id === value.session_id
-        && latest.request_id === value.request_id && latest.revision > value.revision);
+        && latest.request_id === value.request_id && latest.revision > value.revision) ? value : null;
+  }
+  // A later session's scan publication supersedes the run's account.
+  function supersededRun(value) {
+    return value.session_id !== record.sessionId(task) && value.request_id !== current.summary.scan_request_id;
   }
 
   function subjectDetails(prefix, subject, folder = false) {
@@ -643,11 +666,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const value = selected.response.detail;
     const ordinary = matchingIntegrity(selected.response.integrity) ?? currentIntegrity();
     const ordinaryItem = ordinary?.items.find((item) => item.row_id === row.row_id) ?? null;
+    const superseded = ordinary !== null && supersededRun(ordinary);
+    // A run older than the window's own leaves the row's status to the window.
+    const fresh = runAccount(ordinary) !== null;
     const detailStatus = details.statusSlot();
     const detailStateText = renderPresence(detailStatus, { ...row, presence: value.row.presence,
       verification_state: value.row.verification_state, reappeared: value.row.reappeared_at !== null },
-    !row.is_container && isCurrentIntegrity(ordinary)
-      ? {item:ordinaryItem, mode:ordinary.mode, sessionId:ordinary.session_id, outcome:ordinary.outcome ?? null} : undefined);
+    !row.is_container && fresh
+      ? {item:ordinaryItem, mode:ordinary.mode, sessionId:ordinary.session_id, outcome:ordinary.outcome ?? null, superseded}
+      : undefined);
     const stateLabel = detailStatus.querySelector(".nami-file-state-label");
     if (!row.is_container && value.row.presence === "present" && stateLabel !== null) {
       renderText(stateLabel, `Present · ${detailStateText}`);
@@ -659,7 +686,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       if (value.attestation !== null) details.fact("Observation time", formatLocalDateTime(value.attestation.content.observed_at));
       if (ordinaryItem !== null) {
         const outcome = runOutcome(ordinary.session_id, ordinary.outcome ?? null);
-        details.fact(`${isCurrentIntegrity(ordinary) ? "" : "Previous "}${({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[ordinary.mode]} result${runEnded(ordinary.session_id, outcome) ? ` (run ${outcome})` : ""}`, integrityLabel(ordinaryItem.result));
+        const owner = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[ordinary.mode];
+        // A run a later session follows is named as the last run, dated by its
+        // end (task_status.js lastRunLabel); its outcome is in the run axes.
+        details.fact(fresh && !superseded ? `${owner} result${runEnded(ordinary.session_id, outcome) ? ` (run ${outcome})` : ""}`
+          : ordinary.session_id !== record.sessionId(task) ? lastRunLabel(ordinary.mode, ordinary.ended_at ?? null)
+            : `Previous ${owner} result`, integrityLabel(ordinaryItem.result));
         if (ordinaryItem.reason !== null) details.fact("Result reason", ordinaryItem.reason);
         details.fact("Recording", `${ordinaryItem.recording === "ok" ? "OK" : ordinaryItem.recording}${ordinaryItem.record_disposition === null ? "" : ` · ${ordinaryItem.record_disposition}`}`);
         if (ordinaryItem.detail_omitted_count > 0) details.fact("Omitted result details", String(ordinaryItem.detail_omitted_count));
@@ -700,6 +732,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     rowOrdinaryMode = null;
     rowOrdinarySessionId = null;
     rowOrdinaryOutcome = null;
+    rowOrdinarySuperseded = false;
     renderedProgress = null;
     selectionControls.clear();
     current = null;
@@ -719,6 +752,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       rowOrdinaryMode = null;
       rowOrdinarySessionId = null;
       rowOrdinaryOutcome = null;
+      rowOrdinarySuperseded = false;
       renderedProgress = null;
     }
     task = value;
@@ -745,10 +779,13 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const recovery = startAttempt?.recovery ?? record.inventoryAction(value)?.recovery;
     renderFilesystemText(rootPath, review?.summary.root_path ?? record.form(value)?.source?.text ?? "");
     rootLine.title = review?.summary.root_path ?? record.form(value)?.source?.text ?? "";
-    const ordinary = currentIntegrity();
-    const activityKind = (ordinary != null && ordinary.session_id === record.sessionId(value) ? ordinary.mode : null)
-      ?? record.snapshot(value)?.terminal_result?.phases?.find(phase => ["baseline", "verify", "rebaseline"].includes(phase.phase))?.phase
-      ?? record.snapshot(value)?.phase;
+    const ordinary = runAccount(currentIntegrity());
+    // The title names the current session's own run; an earlier kept run is
+    // attributed by the digest, never titled. A Sync session names its phase.
+    const activityKind = ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(value))
+      ? record.sessionKind(value)
+      : record.snapshot(value)?.terminal_result?.phases?.find(phase => ["baseline", "verify", "rebaseline"].includes(phase.phase))?.phase
+        ?? record.snapshot(value)?.phase;
     const activityLabel = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[activityKind];
     const activity = activityLabel ?? "Inventory scan";
     const digest = taskStatusDigest(value, false, view);
@@ -798,11 +835,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       : [review.summary.scan_request_id === record.requestId(value) ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
         scanScope.kind === "location" ? "" : "Only the selected scope was rescanned."].filter(Boolean).join(" ");
-    const activityAdvice = auxiliarySession && digest.kind === "baseline_created" ? digest.detail
-      : auxiliarySession && record.currentSnapshot(value)?.terminal_result?.error
-        ? record.currentSnapshot(value).terminal_result.error : "";
-    // The ended run's recording and audit warnings stand whatever its headline.
-    const warningAdvice = auxiliarySession ? digest.warnings.full.join(" ") : "";
+    // The ended run's statement (endedRunStatement): its advice, then its
+    // recording and audit warnings whatever its headline, then those of an
+    // earlier integrity run a later session follows, attributed to that run.
+    const activityAdvice = digest.advice.join(" ");
+    const warningAdvice = joinDistinctText([digest.warnings.full.join(" "), digest.earlier]);
     const lifecycleSubject = sessionSubject(record.sessionKind(value)) ?? "Inventory scan";
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const controlBlocked = Boolean(record.closeHoldsReview(value) || current?.pending
@@ -841,8 +878,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       title: statusTitle, facts: available ? [
           // The status line is a live region; ticking progress stays here in the facts.
           // The activity label keeps "3 of 10 items" apart from the rollup's item count; it never stands alone.
+          // A paused run's title already names it, and the run is not doing it.
           currentAuxiliary && !record.drainUnavailable(value) && progressFacts(digest.progress) !== null
-            ? progressFacts(digest.progress, sessionActivity(record.sessionKind(value))) : null,
+            ? progressFacts(digest.progress, control.state === "paused" ? null : sessionActivity(record.sessionKind(value))) : null,
           rollupText(review.summary.rollup),
         ].filter(Boolean).join(" · ")
         : record.sessionState(value) === "active" && !record.inventoryError(value) ? loadingFacts(value, digest.progress) : null,
@@ -867,8 +905,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       return;
     }
     renderText(globalFacts, `${selectionText}. ${rollupText(review.summary.rollup, false)}. ${review.summary.rollup.acknowledged} acknowledged items.`);
-    const runResult = auxiliarySession ? record.currentSnapshot(value)?.terminal_result ?? null : null;
-    updateText(globalRunAxes, runResult === null ? "" : recordingAxes(runResult).join(" · "));
+    // The ended integrity run's kept result, also while a later session follows
+    // it (then named as the last run, with its end and outcome:
+    // endedRunStatement); before its release, the current run's own result.
+    const keptRun = ordinary?.complete === true ? ordinary : null;
+    const lastRun = keptRun !== null && keptRun.session_id !== record.sessionId(value)
+      ? endedRunStatement(keptRun.result, keptRun.mode, keptRun.outcome, keptRun.ended_at ?? null) : null;
+    const runResult = keptRun?.result ?? (auxiliarySession ? record.currentSnapshot(value)?.terminal_result ?? null : null);
+    updateText(globalRunAxes, runResult === null ? ""
+      : [lastRun?.lastOutcome, ...recordingAxes(runResult)].filter(Boolean).join(" · "));
     globalRunAxes.hidden = runResult === null;
     const runIssues = runResult === null ? "" : recordingIssues(runResult).join(" · ");
     updateText(globalRunIssues, runIssues);

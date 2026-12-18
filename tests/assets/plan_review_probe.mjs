@@ -2976,6 +2976,27 @@ livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution completed");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
   "2 of 2 execution items · Completed", "Plan uses terminal execute-phase counters");
+{
+  // M2-B7 O5 (F2): the settled Execute view states the ended run's warnings
+  // (endedRunStatement) and does not read completed while it has any.
+  const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+  const degraded = liveTask.snapshot.snapshot.terminal_result;
+  const withAxes = (axes) => {
+    liveTask.snapshot.snapshot = {...liveTask.snapshot.snapshot, terminal_result:{...degraded,
+      recording:"ok", audit:"ok", recording_degraded_items:0, recording_issues:[], ...axes}};
+    livePanel.render(liveTask);
+  };
+  withAxes({});
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__summary").dataset.status, "completed");
+  assert.doesNotMatch(findByClass(livePanel.element, "nami-plan-review__status").textContent, /recording degraded/);
+  withAxes({audit:"degraded"});
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution completed",
+    "the execute phase keeps its headline");
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__summary").dataset.status, "attention",
+    "a settled Execute view with a warning does not read completed");
+  assert.ok(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes(AUDIT),
+    "the settled Execute view states the run's History warning");
+}
 liveTask.snapshot.snapshot = beforeFinalSnapshot;
 liveTask.snapshot.linkedVerificationStarted = false;
 livePanel.render(liveTask);
