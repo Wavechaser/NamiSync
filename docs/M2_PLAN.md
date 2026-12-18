@@ -876,19 +876,45 @@ Checkpoints:
     - A real ledger step v5 to v6, not an in-place amendment of the
       unreleased v5. Ledger v5 and History v9 are frozen by pinned digests;
       every later change, B3a's included, is a step on the staged engine.
-    - The engine takes one backup per chain, named by the source found, and
-      runs every step to current in one transaction, verified once at the
-      end. The 0.1.0 step is frozen at target v5. Later steps keep the
-      instance id, lineage, row counts and `sqlite_sequence`; only the 0.1.0
-      step mints an instance and stamps History (the narrowed A3 condition).
-    - Restore migrates an older maintenance backup through the post-M2 steps
-      inside its private image before verification; migration backups and
-      0.1.0 files stay refused, with corrected wording.
-    - One never-rotated backup per migration chain, as DEFENSE requires;
-      whether superseded migration backups may be offered for removal is
-      decided at B3c. The v5 fixture is a saved pair produced by the product
-      before B21, with provenance. Restore's advisory `pair-older` refusal
-      widens to a healthy older ledger beside a current History.
+    - Migration steps transform; callers own policy (user, 2026-12-19). A
+      step is a pure transform run inside a transaction its caller owns,
+      with its own post-conditions; a thin shared runner applies the steps
+      from the source version to current. Callers own claims, backups,
+      temporaries, instance and lineage, verification against the current
+      contract, publication and recovery, so one v5 to v6 transform serves
+      both startup migration and restore's private image. The 0.1.0 step is
+      frozen at target v5 and keeps the one intrinsic side effect, creating
+      an instance id v4 lacks; stamping History stays with the pair caller
+      (the narrowed A3 condition). Later steps keep the instance id,
+      lineage, row counts and `sqlite_sequence`.
+    - Startup migration runs every step to current in one transaction,
+      verified once at the end. It keeps one permanent backup of each
+      database that actually migrates, of its original version, and none of
+      intermediate versions (an M1 upgrade keeps one v4 ledger and one v8
+      History backup); a database that does not migrate is not backed up.
+      Migration backups are never rotated, since they are rollback
+      boundaries ordinary backups must not consume; backups left by failed
+      upgrade attempts stay as today. Whether superseded migration backups
+      may be offered for removal is decided at B3c.
+    - Restore of an older maintenance backup (user, 2026-12-19): a backup
+      taken just before an update is the one most likely needed after it.
+      Per role, a maintenance backup at the current version restores as
+      today; one at v5 or later but older than current is migrated inside
+      the private image; migration backups, 0.1.0 (M1) files, newer,
+      unsupported and damaged files are refused with their reason. Sequence:
+      validate the source at its own version (role, content check, and for a
+      ledger the `backup-cut` naming its own instance), establishing backup
+      identity before any change; copy it into the private image; apply the
+      post-M2 steps with their post-conditions checked against the source;
+      assign the fresh instance, keeping the backup's lineage; verify the
+      image against the current contract and the source's counts and
+      lineage; publish through the existing restore mechanism. No migration
+      backup is made of the image, and source and image verifications stay
+      distinct. The image's count check holds only while steps add or
+      rewrite no rows; a later step that does must change it.
+    - The v5 fixture is a saved pair produced by the product before B21,
+      with provenance. Restore's advisory `pair-older` refusal widens to a
+      healthy older ledger beside a current History.
     - Measured (warm, SSD): the index DDL takes 0.19 s at 421 MiB and 0.67 s
       at 1.4 GiB; the step's cost is its backup and checks. With foreign
       keys on and no index, deleting inventory rows against 300,000
