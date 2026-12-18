@@ -756,15 +756,24 @@ Checkpoints:
     with no selector until M2-B3a adds Data. Planned instances of the ledger's
     carried line: an ended run is worded through `endedRunStatement`, and
     the selected run has one owner.
+  - **After the user looked at O2** (user, 2026-12-19). Paging is accepted
+    as is; continuous scrolling is preferred but needs a product decision on
+    the scrollbar jumping when older pages load (M2-B20 outcome 2). The
+    tables scroll inside a viewport that scales with the window and leaves
+    the controls exposed, as Plan and Inventory do. The activity filter uses the project's own dropdown. A date filter
+    (since and until, whole local days, interim year, month and day
+    dropdowns until a calendar picker exists) is added as O2b; the CLI keeps
+    `--since` only.
   - **Outcomes.** O1 History read commands (three bridge commands, in-band
     reader states, the shared whole-run rule as `history_holds`, the
-    location display lookup). O2 the page, entrance and navigation. O3 Open
-    in Setup and the FEATURES reconciliation. Each has a witness failing on
+    location display lookup). O2 the page, entrance and navigation. O2b the
+    date filter, with an upper bound on History's run reader. O3 Open in
+    Setup and the FEATURES reconciliation. Each has a witness failing on
     its base and an adversarial review; one black-box checkpoint review
     follows O3.
   - **Non-goals.** Retry, Plan again or Verify from History; notes (B11);
-    pruning, export, retention; the `--since` filter in the page; sort or
-    search over runs or items; event pages; the forgotten-location wording
+    pruning, export, retention; a CLI `--until`; sort or search over runs or
+    items; event pages; the forgotten-location wording
     (B3a); the Data page; the "Previous run" link (B9); selector restyling;
     BUG-0372 and BUG-0320.
 - **M2-B7 Integrity run status** (complete, 2026-12-18; started by the user
@@ -1585,17 +1594,26 @@ Checkpoints:
     the card. The Update was deferred 2026-12-16 as M2-B20: the build estimate for part A's
     successor was 550 to 750 lines across store, runtime, service, a new bridge
     command, the card and tests, more than the small change the user allowed.
-- **M2-B20 Update a preset in place** (proposed 2026-12-16, deferred from
-  M2-B13b outcome 8 by the user's rule). In Setup's Presets edit mode, an
-  Update action overwrites a preset with the current Setup's folders and, for
-  Sync, its options, after a confirmation that names the preset and says every
-  option is replaced. Shape: a store `replace` under the existing mutex that
-  keeps the row's place and refuses a missing name; one runtime method per
-  kind that admits the current folders afresh as save does, never reusing
-  stale slots; one bridge command beside save with an exact reply; one runner
-  outcome and its texts; a probing re-read afterwards. Open: whether Update is
-  offered when Setup's type differs from the preset's, and its interplay with
-  an open rename or delete. Estimated 550 to 750 lines with tests.
+- **M2-B20 Preset Update and History scrolling** (proposed 2026-12-16;
+  second outcome added by the user, 2026-12-19). Two mid-sized UI outcomes,
+  each delivered and reviewed on its own.
+  - **Outcome 1: Update a preset in place** (deferred from M2-B13b outcome 8
+    by the user's rule). In Setup's Presets edit mode, an Update action
+    overwrites a preset with the current Setup's folders and, for Sync, its
+    options, after a confirmation that names the preset and says every
+    option is replaced. Shape: a store `replace` under the existing mutex
+    that keeps the row's place and refuses a missing name; one runtime
+    method per kind that admits the current folders afresh as save does,
+    never reusing stale slots; one bridge command beside save with an exact
+    reply; one runner outcome and its texts; a probing re-read afterwards.
+    Open: whether Update is offered when Setup's type differs from the
+    preset's, and its interplay with an open rename or delete. Estimated 550
+    to 750 lines with tests.
+  - **Outcome 2: History continuous scrolling** (from M2-B6, user,
+    2026-12-19). The user prefers one long scrolling list to History's run
+    and item pages. Needs more work than paging and a product decision on
+    the scrollbar jumping when older pages load; paging is accepted
+    meanwhile. Bounded browser memory (B6's rule) still holds.
 - **M2-B19 Folder choice table under applies** (complete, 2026-12-16; accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
