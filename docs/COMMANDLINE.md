@@ -631,8 +631,17 @@ path is still quoted.
   the pair's own refusal, whose guidance is printed as every command prints
   it.
 - `restore ROLE BACKUP` replaces the ledger or the history with a backup this
-  version wrote. A `BACKUP` that is not an existing file exits `2` before any
+  version wrote, or a ledger backup from v5 on (made by `namisync backup` or
+  kept by an update from v5) that it updates to the current format as it
+  restores, leaving the backup file unchanged. A `BACKUP` that is not an
+  existing file exits `2` before any
   claim is taken. On success it prints `Restored the <role> from <backup>.`;
+  for an updated backup, `The restored ledger was updated from the backup's
+  v<N> to this version's format; the backup file itself is unchanged.`;
+  when `BACKUP` is the very file at the database path (a backup moved into
+  place), the first line says it was restored from the backup that was in its
+  place and moved to its `.replaced-` name, and the last line calls that file
+  the backup's only copy, to keep, rather than the replaced database's files;
   for a ledger, the cut time of the backup and that History runs recorded after
   it are now shown as belonging to an earlier ledger; and where the replaced
   database went: `was backed up to <path>` when it checked `ok` (restored in
@@ -646,13 +655,14 @@ path is still quoted.
   in-place restore that meets a lock mid-copy restores nothing but leaves the
   pre-restore backup it made, which the output names), the backup refusals
   (`backup-unavailable`, `backup-damaged`, `backup-wrong-role`, `backup-newer`,
-  `backup-unsupported`, `backup-older` (a v4 or v8 migration backup is the way
-  back to 0.1.0, not a restore source; until M2-B21 O3 a ledger v5 backup is
-  refused the same way), `backup-unstamped`), `target-wrong-role`,
+  `backup-unsupported`, `backup-older` (a NamiSync 0.1.0 database, ledger v4
+  or history v8: a 0.1.0 migration backup is the way back to 0.1.0, not a
+  restore source), `backup-unstamped` (a ledger file that records no backup
+  of itself, such as a hand copy)), `target-wrong-role`,
   `target-inconsistent`, `backup-failed` (the pre-restore backup could not be
   made) and the ledger pair rule (`history-newer`, `history-wrong-role`, and
-  `pair-older`, which directs you to update a healthy 0.1.0 pair before
-  replacing its readable ledger). A ledger is otherwise restored beside a
+  `pair-older`, which directs you to update a healthy older ledger, beside an
+  older or current history, before replacing it). A ledger is otherwise restored beside a
   damaged, unreadable or 0.1.0 history, so with both damaged either can be
   restored first.
   Exit `4` for `restore-failed` and `restore-unconfirmed`. Every refusal prints

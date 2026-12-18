@@ -3,7 +3,8 @@
 Each operation runs under its database's held exclusive maintenance claim,
 which refuses every NamiSync writer. A backup is a verified standalone copy
 published beside the database; a ledger backup records its own cut. Restore
-replaces a database only from a verified backup at the current schema: a
+replaces a database only from a verified backup at the current schema, or at a
+later version than 0.1.0's that its private image updates to the current one: a
 database that checks ``ok`` is backed up and overwritten in place in one SQLite
 transaction, and any other is renamed aside and kept. Backups, restore sources
 and restore images pass one content check (``_content_fault``), so every
@@ -28,14 +29,17 @@ from .connections import DEFAULT_BUSY_TIMEOUT_MS, validate_database_path
 from .contracts import _validate_file_contract, retry_database_validation
 from .migration import (
     DatabaseBackupFailed,
+    MigrationContext,
     _BackupVerificationFailed,
     _row_counts,
     publish_verified_copy,
     require_no_open_handles,
+    run_steps,
 )
 from .schema import (
     HISTORY_SCHEMA_VERSION,
     LEDGER_SCHEMA_VERSION,
+    RELEASED_HISTORY_SCHEMA_VERSION,
     RELEASED_LEDGER_SCHEMA_VERSION,
     DatabaseAdmissionError,
     DatabaseNewerVersion,
@@ -115,6 +119,12 @@ class DatabaseRestore:
     instance_id: str | None
     restored_instance_id: str | None
     cut_at: datetime | None
+    # The backup's schema version when the restore updated it to the current
+    # one; None when the backup was current.
+    updated_from: int | None = None
+    # When the backup was the very file at the database path (a backup moved
+    # into place): where it was set aside, now the backup's only copy.
+    source_moved_to: Path | None = None
 
 
 class DatabaseRestoreRefused(DatabaseAdmissionError):
@@ -171,6 +181,7 @@ class _CopyBusy(Exception):
 
 @dataclass(frozen=True, slots=True)
 class _SourceFacts:
+    version: int
     counts: dict[str, int]
     lineage: tuple[tuple, ...]
     instance_id: str | None
@@ -362,6 +373,31 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
     if violations:
         return result(DatabaseCheckState.FOREIGN_KEY_VIOLATIONS, *violations)
     return result(DatabaseCheckState.OK)
+
+
+def database_is_older(path: str | Path, *, history: bool, claim: DatabaseClaim) -> bool:
+    """Whether a database classifies as a supported older version of its role.
+
+    Read cold, through the ordinary file contract, so the file is hashed
+    and a live set is snapshotted; but no ``integrity_check`` or
+    ``foreign_key_check``. False for anything else, missing or unreadable
+    included; ``check_database`` says what that is.
+    """
+
+    resolved = _require_claim(path, claim)
+    current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
+    try:
+        if (
+            not _exists(resolved) or _exists(_sidecar(resolved, "-journal"))
+            or not stat.S_ISREG(resolved.lstat().st_mode)
+        ):
+            return False
+        version = _read_cold(resolved, lambda connection: classify_database(
+            connection, history=history,
+        ))
+    except (DatabaseAdmissionError, OSError, sqlite3.Error, ValueError):
+        return False
+    return version != current
 
 
 # --- backup ------------------------------------------------------------------
@@ -703,12 +739,18 @@ def _validate_restore_source(source: Path, *, history: bool) -> _SourceFacts:
                 "restore.",
                 source,
             ) from error
-        if version != (HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION):
+        # A later older version classifies only as a frozen one a step
+        # migrates from, so restore updates it in its image; 0.1.0's has no
+        # backup cut and is refused.
+        released = RELEASED_HISTORY_SCHEMA_VERSION if history else RELEASED_LEDGER_SCHEMA_VERSION
+        if version == released:
             raise _refused(
                 "backup-older",
-                f"The backup {source} is a {role} backup kept by an update from an "
-                "older NamiSync. Restore takes only backups made by this version; that "
-                "file is the way back to the version that wrote it.",
+                f"The file {source} is a NamiSync 0.1.0 {role} database ({role} "
+                f"v{released}). Restore takes only backups of later versions, so it "
+                "cannot restore this one. If it is the backup an update kept, it stays "
+                "the way back to NamiSync 0.1.0. Choose a later backup, such as one "
+                "made by namisync backup.",
                 source,
             )
         # After classification, so a backup of another role or version is
@@ -731,9 +773,10 @@ def _validate_restore_source(source: Path, *, history: bool) -> _SourceFacts:
             )
         counts = _row_counts(connection, _tables(connection))
         if history:
-            return _SourceFacts(counts, (), None, None)
+            return _SourceFacts(version, counts, (), None, None)
         return _SourceFacts(
-            counts, _lineage(connection), ledger_instance_id(connection), decode_utc(cut_at),
+            version, counts, _lineage(connection), ledger_instance_id(connection),
+            decode_utc(cut_at),
         )
     except DatabaseRestoreRefused:
         raise
@@ -761,7 +804,13 @@ def _prepare_image(
     instance_id: str | None,
     write_ahead: bool,
 ) -> None:
-    """Copy the backup into the image, give a ledger its new id, verify, flush."""
+    """Copy the backup into the image, update it, give a ledger its new id, verify, flush.
+
+    A backup older than the current schema takes every step to it in the one
+    transaction that also assigns the new id; each step checks its own
+    post-conditions against the copy it starts from, and nothing of the image
+    is committed unless all of them hold.
+    """
 
     reader = _open_read_only(source, immutable=True)
     try:
@@ -770,12 +819,30 @@ def _prepare_image(
             reader.backup(copy)
             if copy.execute("PRAGMA journal_mode = DELETE").fetchone()[0] != "delete":
                 raise sqlite3.OperationalError("restore image kept a write-ahead log")
-            if not history:
-                copy.execute(
-                    "UPDATE schema_metadata SET value = ? WHERE key = 'instance_id'",
-                    (instance_id,),
-                )
-            _verify_image(copy, history=history, facts=facts, instance_id=instance_id)
+            # The steps run with foreign keys off; the image's content check
+            # proves the result.
+            copy.execute("PRAGMA foreign_keys = OFF")
+            copy.execute("BEGIN IMMEDIATE")
+            try:
+                current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
+                if facts.version != current:
+                    _refusing_checks(
+                        run_steps, copy, _role(history), facts.version, current,
+                        MigrationContext(),
+                    )
+                if not history:
+                    copy.execute(
+                        "UPDATE schema_metadata SET value = ? WHERE key = 'instance_id'",
+                        (instance_id,),
+                    )
+                copy.execute("COMMIT")
+            except BaseException:
+                if copy.in_transaction:
+                    copy.execute("ROLLBACK")
+                raise
+            _refusing_checks(
+                _verify_image, copy, history=history, facts=facts, instance_id=instance_id,
+            )
         finally:
             copy.close()
     finally:
@@ -796,6 +863,27 @@ def _prepare_image(
         os.fsync(written.fileno())
 
 
+class _ImageRefused(Exception):
+    """A step's post-condition or the image's own verification failed.
+
+    Deterministic for this backup and this version, unlike a failed write:
+    no space or access change makes a retry succeed.
+    """
+
+
+def _refusing_checks(check: Callable[..., None], *arguments, **keywords) -> None:
+    """Run ``check``; a failed check (a DatabaseError SQLite itself did not raise) refuses the image."""
+
+    try:
+        check(*arguments, **keywords)
+    except sqlite3.DatabaseError as error:
+        # SQLite's own errors carry their result code; NamiSync's checks raise
+        # without one.
+        if getattr(error, "sqlite_errorcode", None) is None:
+            raise _ImageRefused(str(error)) from error
+        raise
+
+
 def _verify_image(
     copy: sqlite3.Connection, *, history: bool, facts: _SourceFacts, instance_id: str | None,
 ) -> None:
@@ -806,6 +894,10 @@ def _verify_image(
         raise sqlite3.DatabaseError("restore image failed its foreign key check")
     # The full current reader contract; a ledger is no longer a backup.
     _validate_reader_contract(copy, history=history)
+    # Every table and its count equal the backup's: this holds only while no
+    # step adds a table, adds or rewrites a row, or adds a schema_metadata row
+    # (none in B21; MigrationStep permits a new empty table). A step that does
+    # must update this check with it.
     if _row_counts(copy, facts.counts) != facts.counts or set(_tables(copy)) != set(facts.counts):
         raise sqlite3.DatabaseError("restore image row counts differ from the backup")
     if not history and (
@@ -894,10 +986,13 @@ def restore_database(
     claim: DatabaseClaim,
     now: datetime,
 ) -> DatabaseRestore:
-    """Replace one database with a verified image of a current-schema backup.
+    """Replace one database with a verified image of a backup, updated if older.
 
-    ``now`` must be read after both maintenance claims are held. A ledger
-    image gets a new instance id and keeps every lineage row of the backup.
+    ``now`` must be read after both maintenance claims are held. A backup at
+    a version after 0.1.0's but older than the current one is validated at its
+    own version, then updated in the image (never in its own file), with no
+    migration backup. A ledger image gets a new instance id and keeps every
+    lineage row of the backup.
     A database that checks ``ok`` is backed up first and overwritten in place;
     any other (failing admission, or with foreign key violations, which no
     backup would restore) is renamed aside with its sidecars, kept, once no
@@ -949,6 +1044,7 @@ def restore_database(
     kept, kept_as = backup_kept, ("backup" if in_place else None)
 
     instance_id = None if history else new_instance_id()
+    source_moved = False
     image = resolved.with_name(f"{resolved.name}.restore-{secrets.token_hex(8)}.tmp")
     try:
         # Created exclusively: cleanup below removes only what this call made.
@@ -961,6 +1057,10 @@ def restore_database(
                 source, image, history=history, facts=facts,
                 instance_id=instance_id, write_ahead=not in_place,
             )
+        except _ImageRefused as error:
+            raise _not_updated(
+                role, resolved, source, facts.version, history, backup_kept, error,
+            ) from error
         except (OSError, sqlite3.Error, ValueError) as error:
             raise _not_restored(role, resolved, source, backup_kept, error) from error
         if in_place:
@@ -987,6 +1087,12 @@ def restore_database(
             # Again right before the renames: a process that opened the
             # database while the image was prepared would split the set.
             require_no_open_handles(resolved)
+            # A backup moved into place and named as its own source: setting
+            # the database aside moves the backup's only copy.
+            try:
+                source_moved = os.path.samefile(source, resolved)
+            except OSError:
+                source_moved = False
             try:
                 _set_aside(resolved, replaced, moved)
             except OSError as error:
@@ -996,6 +1102,9 @@ def restore_database(
                 # they are now, and keep no file that does not exist.
                 raise _sidecars_moved(role, resolved, source, moved, error) from error
             kept, kept_as = replaced, "replaced"
+            # Observed, not predicted: a hard link to the backup keeps it at
+            # its own name, so only a source now gone was moved.
+            source_moved = source_moved and not os.path.lexists(source)
             try:
                 os.rename(image, resolved)
             except OSError as error:
@@ -1011,8 +1120,31 @@ def restore_database(
             )
     finally:
         _remove_created(image)
+    current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
     return DatabaseRestore(
         role, source, kept, kept_as, instance_id, facts.instance_id, facts.cut_at,
+        None if facts.version == current else facts.version,
+        kept if kept_as == "replaced" and source_moved else None,
+    )
+
+
+def _not_updated(
+    role: str, path: Path, source: Path, version: int, history: bool,
+    backup: Path | None, error: BaseException,
+) -> DatabaseRestoreFailed:
+    current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
+    what = (
+        f"NamiSync could not update the backup {source} from {role} v{version} to "
+        "this version's format"
+        if version != current
+        else f"The restored copy of the backup {source} failed NamiSync's checks"
+    )
+    return DatabaseRestoreFailed(
+        f"{what} ({error}), so nothing was restored and the {role} database {path} "
+        "was not changed. This does not depend on space or access, so trying again "
+        "gives the same result. Keep the backup file and report this problem; "
+        "another backup may restore meanwhile.",
+        path, unconfirmed=False, kept=backup,
     )
 
 

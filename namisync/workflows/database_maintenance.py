@@ -23,6 +23,7 @@ from namisync.db.maintenance import (
     DatabaseRestoreRefused,
     backup_database,
     check_database,
+    database_is_older,
     restore_database,
     rotate_backups,
 )
@@ -102,17 +103,24 @@ _LEDGER_RESTORE_HISTORY = {
         "--history-database), then restore again.",
     ),
 }
-# Advice, not protection: a healthy older pair needs updating, and replacing
-# its readable ledger with a current-schema backup is almost certainly a
-# mistake. It applies only when both databases check older with nothing
-# listed; any other ledger target, beside a History not refused above, goes
-# on to restore's own checks of the target and the backup.
+# Advice, not protection: a healthy older ledger needs updating, and replacing
+# it while it still reads cleanly is almost certainly a mistake. It applies
+# only when the ledger checks older with nothing listed and History checks
+# older with nothing listed or ok (a ledger v5 beside a current History); any
+# other ledger target, beside a History not refused above, goes on to
+# restore's own checks of the target and the backup.
 _LEDGER_RESTORE_OLDER_PAIR = (
     "pair-older",
     "The ledger and History databases were written by an earlier NamiSync and "
     "are not updated yet, and the ledger reads cleanly. Start NamiSync, or run a "
     "sync or inventory command, once to update the pair, then restore the ledger "
     "if it is still needed.",
+)
+_LEDGER_RESTORE_OLDER_LEDGER = (
+    "pair-older",
+    "The ledger was written by an earlier NamiSync and is not updated yet, and it "
+    "reads cleanly. Start NamiSync, or run a sync or inventory command, once to "
+    "update it, then restore the ledger if it is still needed.",
 )
 
 
@@ -121,10 +129,17 @@ def _ledger_restore_refusal(
 ) -> DatabasePairContract | None:
     beside = check_database(history, history=True, claim=claims.history)
     refusal = _LEDGER_RESTORE_HISTORY.get(beside.state)
-    if refusal is None and _healthy_older(beside) and _healthy_older(
+    # The ledger's version alone first, so a current ledger, the usual case,
+    # gets no integrity pass beyond restore's own check of its target.
+    if refusal is None and (
+        _healthy_older(beside) or beside.state is DatabaseCheckState.OK
+    ) and database_is_older(ledger, history=False, claim=claims.ledger) and _healthy_older(
         check_database(ledger, history=False, claim=claims.ledger),
     ):
-        refusal = _LEDGER_RESTORE_OLDER_PAIR
+        refusal = (
+            _LEDGER_RESTORE_OLDER_PAIR if _healthy_older(beside)
+            else _LEDGER_RESTORE_OLDER_LEDGER
+        )
     return None if refusal is None else _refused(refusal[0], guidance=refusal[1])
 
 
@@ -215,12 +230,12 @@ def restore_database_from_backup(
     *,
     clock: Clock,
 ) -> DatabasePairRestore:
-    """Restore the ledger or History from a current-schema backup.
+    """Restore the ledger or History from a backup, updated in its image if older.
 
     The pair need not be ready: restore also replaces a database that fails
     admission. A ledger is not restored beside a History of another role or
-    a newer one, nor over the readable ledger of an older pair that needs
-    updating (``_ledger_restore_refusal``); History is restored beside a
+    a newer one, nor over a readable older ledger that needs updating
+    (``_ledger_restore_refusal``); History is restored beside a
     ledger in any state, since a restored History is already stamped and no
     later step stamps it again. The returned contract is the pair's after the
     call.

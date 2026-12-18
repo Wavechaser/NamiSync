@@ -43,6 +43,9 @@ if stage == "backed-up":
     stop(maintenance, "backup_database", 1, after=True)
 elif stage == "image-written":
     stop(maintenance, "_prepare_image", 1, after=True)
+elif stage == "image-stepped":
+    # Inside the image's transaction: the steps applied, nothing committed.
+    stop(maintenance, "run_steps", 1, after=True)
 elif stage == "mid-copy":
     # One page per step; stop between steps with the transaction open.
     maintenance._COPY_PAGES = 1

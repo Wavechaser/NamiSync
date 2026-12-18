@@ -1034,7 +1034,9 @@ transaction, verified once, with one `backup-v4`.
   2026-12-19): the cold probe refuses it as `ledger-is-backup` rather than
   `ledger-older`, `migrate_database` refuses it before any backup is
   written, and `check` reports it as `is-backup`, not `older`. Otherwise each
-  start would back up and update the copy, then refuse the result. A 0.1.0
+  start would back up and update the copy, then refuse the result. The
+  direction holds at those versions too: restore updates an older backup in
+  its private image ([Data Protection](#data-protection)). A 0.1.0
   ledger has no lineage. A ledger carrying only other instances' cuts is
   admitted normally; standalone `history` treats a refused ledger as unusable
   and marks membership unknown.
@@ -1300,9 +1302,11 @@ A failure or interruption at any point leaves the old database or, after
 COMMIT, the new one: the transaction is all or nothing, and an uncommitted WAL
 tail is discarded at the next open. Migration is then refused with the reason,
 and the backup stays. There is no automatic restore, because nothing partial
-is ever published. Maintenance restore takes only current-schema backups and
-refuses a migration backup. A 0.1.0 one is put back by hand to return to
-0.1.0. A ledger v5 one carries its own cut, so the version that wrote it
+is ever published. Maintenance restore takes a current-schema backup or a
+ledger backup from v5 on, a migration backup included, which it updates in
+its private image ([Data Protection](#data-protection)); it refuses a 0.1.0
+migration backup, which is put back by hand to return to 0.1.0. A ledger v5
+migration backup carries its own cut, so the version that wrote it
 refuses it copied into place as a live ledger, which is intended; returning
 to that version means its own `namisync restore ledger <backup file>`, which
 accepts the backup as its own maintenance backup (user decision, 2026-12-19;
@@ -1393,7 +1397,7 @@ Limits of the v0.1.0 import, left as they are under
   pair. A released binary cannot be changed, so the release notes carry the
   warning (M2-R1).
 - Migration backups are never rotated: they are the only way back to the
-  version that wrote them, and restore refuses them. Each attempt that fails after publishing its
+  version that wrote them, and restore refuses a 0.1.0 one. Each attempt that fails after publishing its
   backup therefore leaves another full backup until the user removes it, and a
   rolled-back attempt leaves the WAL grown with a discarded tail (148 MB to
   296 MB at 400,000 ledger rows).
@@ -1410,7 +1414,7 @@ Left as it is after M2-A4:
 
 - A damaged v0.1.0 database is refused at every start with direction to keep
   its files. Restore replaces a database that fails admission, but only from
-  a current-schema backup, which a database still at v0.1.0 cannot have. The
+  a backup of a version after 0.1.0, which a database still at v0.1.0 cannot have. The
   migration's own damaged-source message therefore stops at keeping the files
   and does not point to `namisync restore`. A damaged database met by
   cold admission before its version can be read gets the shared damage text,
@@ -1798,27 +1802,51 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   may name like a backup of the other role; it reports each failed removal
   and never raises. Migration backups
   (`.backup-v<N>-…`) are never rotated: they are the only way back to the
-  version that wrote them, and restore refuses them. Temporaries, `.replaced-*` sets and every other
+  version that wrote them, and restore refuses a 0.1.0 one. Temporaries, `.replaced-*` sets and every other
   name are left alone.
 - **Restore** replaces the ledger or History, one per call, from a backup at
-  the current schema; the pair need not be ready. The backup must be a
-  standalone regular file (no `-wal` or `-journal` beside it) that passes the
-  content check and classifies as a current database of the role, read
-  without writes. Refused with nothing changed: `backup-unavailable`,
-  `backup-damaged` (failed `integrity_check` or foreign key violations),
-  `backup-wrong-role`, `backup-newer`, `backup-unsupported`,
-  `backup-older` (v4 and v8 migration backups, and until M2-B21 O3 every
-  ledger v5 backup, maintenance or migration) and, for a ledger,
-  `backup-unstamped` (no `backup-cut` naming its own instance: a hand copy).
+  the current schema or, for a ledger, at v5 or later but older (user
+  decision, 2026-12-19: the backup taken just before an update is the one
+  most likely needed after it); the pair need not be ready. The backup must
+  be a standalone regular file (no `-wal` or `-journal` beside it) that
+  passes the content check and classifies as a database of the role at the
+  current version or at a frozen one a step migrates from, its own pinned
+  topology and metadata included, read without writes. A ledger must also
+  carry a `backup-cut` naming its own instance, so a `namisync backup` copy
+  and a migration backup from v5 on are accepted alike, and the backup's
+  identity is fixed before anything changes. Refused with nothing changed:
+  `backup-unavailable`, `backup-damaged` (failed `integrity_check` or foreign
+  key violations), `backup-wrong-role`, `backup-newer`, `backup-unsupported`,
+  `backup-older` (a NamiSync 0.1.0 database, ledger v4 or History v8, such as
+  a 0.1.0 migration backup) and, for a ledger, `backup-unstamped` (no
+  `backup-cut` naming its own instance: a hand copy, at any version).
   The live database is then checked: a database of another role is
   `target-wrong-role`, sidecars without a main `target-inconsistent`, and an
   unreadable one `restore-failed`, all with nothing changed.
   The image `<main>.restore-<random>.tmp`, created exclusively, is a copy of
-  the backup. A ledger image gets a new instance id (`new_instance_id()`) and
-  keeps every lineage row, so the backup's own cut becomes its predecessor
-  row; History has no lineage. The image is verified (the content check,
-  the full current reader contract, so no longer a backup, row counts and
-  lineage equal to the backup, the new id in no lineage row) and flushed.
+  the backup. In one transaction, with foreign keys off, an older backup
+  takes every step to the current version through `run_steps`, each checking
+  its own post-conditions (instance, lineage, `sqlite_sequence`, row counts)
+  against the copy it starts from; then a ledger image gets a new instance id
+  (`new_instance_id()`) and keeps every lineage row, so the backup's own cut
+  becomes its predecessor row; History has no lineage and no step in B21. No
+  migration backup is made of the image, and the backup file is never
+  changed. The image is verified apart from the source (the content check,
+  the full current reader contract, so no longer a backup and at the current
+  topology, row counts and lineage equal to the backup's, the new id in no
+  lineage row) and flushed. Its table-set and count check holds only while
+  no step adds a table, adds or rewrites a row, or adds a `schema_metadata`
+  row (none in B21, though `MigrationStep` permits a new empty table and
+  changes to its own metadata); a step that does must update the image check
+  with it. A failed step post-condition or image check is deterministic, so
+  it is `restore-failed` with direction to keep the backup and report it,
+  never space or access advice; an in-place retry still makes a pre-restore
+  backup first. The result's `updated_from` names the backup's version when
+  it was updated, and the CLI says so. When the backup named is the very
+  file at the database path (a backup moved into place), setting the
+  database aside moves the backup's only copy to the `.replaced-` name; the
+  result's `source_moved_to` names it and the CLI calls it the backup, to be
+  kept.
 - **The pair rule.** A ledger is restored beside a History in any state but
   two, refused before anything is written: `history-wrong-role` (History's
   path holds another role; the paths look swapped) and `history-newer` (it
@@ -1828,12 +1856,17 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   damaged, unsupported, unreadable or 0.1.0 History does not block it, and a
   user with both roles damaged can repair either first (user decision,
   2026-11-26). One refusal is advice rather than protection: when the live
-  ledger and History both check `older` with no problem listed, a healthy
-  older pair that needs updating, the restore is refused with `pair-older`
-  and direction to start NamiSync, or run a sync or inventory command, once
-  to update the pair, then restore if still needed, because replacing its
-  readable ledger with a current-schema backup is almost certainly a
-  mistake. Any other ledger target beside an older History, missing or
+  ledger checks `older` with no problem listed beside a History that checks
+  `older` with no problem listed or `ok` (a healthy older pair, or a ledger
+  v5 beside a current History; widened by M2-B21), the restore is refused
+  with `pair-older` and direction to start NamiSync, or run a sync or
+  inventory command, once to update the pair (or the ledger, when only it is
+  older), then restore if still needed, because replacing a readable ledger
+  that only needs updating is almost certainly a mistake. The ledger's version
+  is read first without SQLite's checks (`database_is_older`), so a current
+  ledger, the usual case, gets no integrity pass beyond restore's own check
+  of its target. Any other ledger
+  target beside an older History, missing or
   damaged included, goes on to the target checks above, which still refuse
   an unreadable one as `restore-failed`. History itself is restored beside a
   ledger in any state: a
@@ -1847,7 +1880,7 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   | --- | --- | --- |
   | ledger | History `newer` | `history-newer` |
   | ledger | History of another or unknown role | `history-wrong-role` |
-  | ledger, itself `older` with no problem | History `older` with no problem | `pair-older` |
+  | ledger, itself `older` with no problem | History `older` with no problem, or `ok` | `pair-older` |
   | ledger | History in any other state, or none | restored, after the target checks |
   | History | a ledger in any state, or none | restored, after the target checks |
 
@@ -1891,7 +1924,10 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   set-aside that stops after only sidecars moved keeps no file in the result;
   its guidance names each moved sidecar's new path and says the database
   itself is still at its path. Only temporaries the call created are removed.
-- **What a kill leaves** (tested at each stage). In place: the old database
+- **What a kill leaves** (tested at each stage). Inside an older backup's
+  steps in the image (in place or set aside), the live database as it was,
+  with the image and its rollback journal left as a crash's temporary. In
+  place: the old database
   after the pre-restore backup, after the image is written and mid-copy (the
   uncommitted WAL frames are discarded at the next open), the new one after
   the commit. Set aside: the damaged database while its set is still in place

@@ -3271,7 +3271,24 @@ def _render_restore(
         _reason("maintenance-refused", reason)
         return EXIT_FAILED if reason in ("restore-failed", "restore-unconfirmed") else EXIT_REFUSED
     role = restore.role
-    print(f"Restored the {role} from {_safe(restore.source)}.", file=stdout)
+    moved = restore.source_moved_to
+    if moved is None:
+        print(f"Restored the {role} from {_safe(restore.source)}.", file=stdout)
+    else:
+        # The backup was the file at the database path: setting it aside
+        # moved the backup itself.
+        print(
+            f"Restored the {role} from the backup that was in its place at "
+            f"{_safe(restore.source)}; that backup file was moved to {_safe(moved)}.",
+            file=stdout,
+        )
+    if restore.updated_from is not None:
+        print(
+            f"The restored {role} was updated from the backup's v{restore.updated_from} "
+            "to this version's format; the backup file itself is unchanged"
+            + (" at its new name." if moved is not None else "."),
+            file=stdout,
+        )
     if restore.cut_at is not None:
         print(
             f"The backup was cut at {restore.cut_at.isoformat()}. History runs "
@@ -3283,6 +3300,12 @@ def _render_restore(
         print(f"There was no {role} database to replace.", file=stdout)
     elif restore.kept_as == "backup":
         print(f"The replaced {role} was backed up to {_safe(restore.kept)}.", file=stdout)
+    elif moved is not None:
+        print(
+            f"{_safe(moved)} is now that backup's only copy (with any -wal and -shm "
+            "sidecars beside it), not leftover files: keep it as you would any backup.",
+            file=stdout,
+        )
     else:
         print(
             f"The replaced {role}'s files were kept at {_safe(restore.kept)} "

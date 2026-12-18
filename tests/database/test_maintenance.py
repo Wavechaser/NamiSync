@@ -28,7 +28,8 @@ from namisync.db.maintenance import (
     restore_database,
     rotate_backups,
 )
-from namisync.db.migration import DatabaseBackupFailed, _BackupVerificationFailed
+import namisync.db.migration as migration
+from namisync.db.migration import DatabaseBackupFailed, MigrationStep, _BackupVerificationFailed
 from namisync.db.schema import (
     LEDGER_SCHEMA_VERSION,
     LedgerIsBackup,
@@ -36,7 +37,7 @@ from namisync.db.schema import (
     validate_history_reader_contract,
     validate_ledger_reader_contract,
 )
-from namisync.db.timestamps import encode_utc
+from namisync.db.timestamps import decode_utc, encode_utc
 from namisync.workflows.database_pair import (
     DatabasePairState,
     initialize_database_pair,
@@ -51,6 +52,7 @@ from _db_fixtures import (
     snapshot_query as _query,
 )
 from _released_fixture import copy_released_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_pair, v5_rows
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -710,3 +712,180 @@ def test_a_migrated_pair_backs_up_and_restores(tmp_path: Path) -> None:
     result = _restore(ledger, history, backup)
     assert result.kept_as == "backup"
     assert validate_database_pair(ledger, history).state is DatabasePairState.READY
+
+
+# --- restore of an older backup (M2-B21 O3) ---------------------------------------
+
+
+def _upgraded_v5_pair(directory: Path) -> tuple[Path, Path, Path, Path]:
+    """The saved v5 pair updated to v6, a saved v5 ledger backup and the update's own."""
+
+    ledger, history = copy_v5_pair(directory, backups=True)
+    saved = directory / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
+    upgraded = upgrade_database_pair(ledger, history, create=True)
+    assert upgraded.contract.state is DatabasePairState.READY
+    (kept,) = upgraded.backups
+    assert kept.name.startswith("ledger.db.backup-v5-")
+    return ledger, history, saved, kept
+
+
+def _ledger_facts(main: Path) -> dict[str, object]:
+    return {
+        "version": _query(main, "SELECT value FROM schema_metadata WHERE key = 'schema_version'"),
+        "instance": _instance(main),
+        "lineage": _query(main, "SELECT id, kind, instance_id, at FROM ledger_lineage ORDER BY id"),
+        "sequence": _query(main, "SELECT name, seq FROM sqlite_sequence ORDER BY name"),
+    }
+
+
+@pytest.mark.parametrize("target", ("in-place", "missing", "set-aside"))
+@pytest.mark.parametrize("source", ("maintenance", "migration"))
+def test_a_v5_ledger_backup_is_updated_in_the_restore_image(
+    tmp_path: Path, source: str, target: str,
+) -> None:
+    # Before O3 both were refused as backup-older. A `namisync backup` of the
+    # v5 ledger and the v5 update's own backup both carry their cut.
+    ledger, history, saved, kept = _upgraded_v5_pair(tmp_path / "data")
+    backup = saved if source == "maintenance" else kept
+    backup_bytes = backup.read_bytes()
+    rows = v5_rows(backup, tmp_path / "rows-backup", history=False)
+    facts = _ledger_facts(backup)
+    assert facts["version"] == [("5",)]
+    (cut,) = [at for _id, kind, instance, at in facts["lineage"]
+              if kind == "backup-cut" and instance == facts["instance"]]
+    live_instance = _instance(ledger)
+    if target == "missing":
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{ledger}{suffix}").unlink(missing_ok=True)
+    elif target == "set-aside":
+        _garble(ledger, 100)
+        assert _check(ledger, history).state is DatabaseCheckState.DAMAGED
+
+    result = _restore(ledger, history, backup)
+
+    assert result.updated_from == 5
+    assert (result.source, result.restored_instance_id) == (backup, facts["instance"])
+    assert result.cut_at == decode_utc(cut)
+    assert result.kept_as == {"in-place": "backup", "missing": None, "set-aside": "replaced"}[target]
+    restored = _ledger_facts(ledger)
+    assert restored["version"] == [(str(LEDGER_SCHEMA_VERSION),)] == [("6",)]
+    # A new instance; the backup's lineage, its own cut included, and its
+    # sqlite_sequence are kept, and every typed row is the backup's.
+    assert restored["instance"] == result.instance_id
+    assert result.instance_id not in (facts["instance"], live_instance)
+    assert (restored["lineage"], restored["sequence"]) == (facts["lineage"], facts["sequence"])
+    assert v5_rows(ledger, tmp_path / "rows-restored", history=False) == rows
+    # The current contract, exact topology included.
+    assert _check(ledger, history).state is DatabaseCheckState.OK
+    assert validate_database_pair(ledger, history).state is DatabasePairState.READY
+    assert backup.read_bytes() == backup_bytes
+    assert not list(ledger.parent.glob("*.tmp*"))
+
+
+def test_the_image_runs_the_steps_in_one_transaction_with_foreign_keys_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history, saved, _kept = _upgraded_v5_pair(tmp_path / "data")
+    calls: list[tuple] = []
+    run_steps = maintenance.run_steps
+    connect = sqlite3.connect
+
+    def foreign_keys_on(database, *arguments, **keywords):
+        # Python's connections start with foreign keys off; turn them on for
+        # the image, so only restore's own pragma can turn them off.
+        connection = connect(database, *arguments, **keywords)
+        if ".restore-" in str(database):
+            connection.execute("PRAGMA foreign_keys = ON")
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", foreign_keys_on)
+
+    def recorded(connection, role, source, target, context):
+        calls.append((
+            role, source, target, connection.in_transaction,
+            connection.execute("PRAGMA foreign_keys").fetchone()[0],
+        ))
+        run_steps(connection, role, source, target, context)
+
+    monkeypatch.setattr(maintenance, "run_steps", recorded)
+    # A current backup takes no step.
+    assert _restore(ledger, history, _backup(ledger, history)).updated_from is None
+    assert calls == []
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{ledger}{suffix}").unlink(missing_ok=True)
+    _restore(ledger, history, saved)
+
+    assert calls == [("ledger", 5, LEDGER_SCHEMA_VERSION, True, 0)]
+
+
+def test_a_step_breaking_its_post_conditions_in_the_image_restores_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history, saved, _kept = _upgraded_v5_pair(tmp_path / "data")
+    step = migration.MIGRATION_STEPS[("ledger", 5)]
+
+    def loses_lineage(connection: sqlite3.Connection, context) -> None:
+        step.apply(connection, context)
+        connection.execute("DELETE FROM ledger_lineage")
+
+    monkeypatch.setitem(
+        migration.MIGRATION_STEPS, ("ledger", 5), MigrationStep("ledger", 5, 6, loses_lineage),
+    )
+    main = ledger.read_bytes()
+    facts = _ledger_facts(ledger)
+
+    with pytest.raises(DatabaseRestoreFailed, match="changed its database's lineage") as failed:
+        _restore(ledger, history, saved)
+
+    # Deterministic, so no space or access advice: the backup cannot be updated.
+    message = str(failed.value)
+    assert message.startswith(f"NamiSync could not update the backup {saved} from ledger v5")
+    assert "nothing was restored" in message and "does not depend on space or access" in message
+    assert "Keep the backup file and report this problem" in message
+    assert "free space" not in message and "write access" not in message
+    assert not failed.value.unconfirmed
+    # The pre-restore backup was published first; the failure carries it.
+    assert failed.value.kept == ledger.with_name("ledger.db.backup-20261125T100000000000Z")
+    assert ledger.read_bytes() == main and _ledger_facts(ledger) == facts
+    assert not list(ledger.parent.glob("*.restore-*"))
+
+
+@pytest.mark.parametrize(("change", "refusal"), [
+    # Counts kept, so only the lineage check can see it.
+    ("lineage", "restore image lineage differs from the backup"),
+    # Lineage kept, so only the count check can see it before publication.
+    ("counts", "restore image row counts differ from the backup"),
+])
+def test_the_image_check_refuses_what_differs_from_the_backup_after_the_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, refusal: str,
+) -> None:
+    # A change after the steps' own post-conditions: only the image check,
+    # distinct from them, stands between it and publication.
+    ledger, history, saved, _kept = _upgraded_v5_pair(tmp_path / "data")
+    run_steps = maintenance.run_steps
+
+    def steps_then_change(connection, role, source, target, context):
+        run_steps(connection, role, source, target, context)
+        if change == "lineage":
+            connection.execute(
+                "UPDATE ledger_lineage SET at = '2000-01-01T00:00:00.000000Z' "
+                "WHERE id = (SELECT min(id) FROM ledger_lineage)"
+            )
+        else:
+            connection.execute(
+                "INSERT INTO hosts(host_key, display_name, first_seen_at, last_seen_at) "
+                "VALUES ('extra', 'extra', '2000-01-01T00:00:00.000000Z', "
+                "'2000-01-01T00:00:00.000000Z')"
+            )
+
+    monkeypatch.setattr(maintenance, "run_steps", steps_then_change)
+    main = ledger.read_bytes()
+    facts = _ledger_facts(ledger)
+
+    with pytest.raises(DatabaseRestoreFailed, match=refusal) as failed:
+        _restore(ledger, history, saved)
+
+    # Refused before publication, never left for the read-back to find.
+    assert not failed.value.unconfirmed
+    assert ledger.read_bytes() == main and _ledger_facts(ledger) == facts
+    assert not list(ledger.parent.glob("*.restore-*"))

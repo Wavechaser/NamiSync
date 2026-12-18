@@ -662,7 +662,7 @@ class LocalWorkflowRuntime:
             )
 
     def restore_database(self, role: str, backup: str | Path) -> DatabasePairRestore:
-        """Restore ``role`` (ledger or history) from a current-schema backup.
+        """Restore ``role`` (ledger or history) from a backup, updated in its image if older.
 
         Call it before this runtime opens either database.
         """

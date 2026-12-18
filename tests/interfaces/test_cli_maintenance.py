@@ -758,7 +758,8 @@ def test_a_v4_migration_backup_is_refused_as_a_restore_source(tmp_path: Path) ->
 
     assert (run.code, run.out) == (EXIT_REFUSED, "")
     assert run.err.splitlines()[0] == "Database pair refused: backup-older."
-    assert "way back to the version that wrote it" in run.err
+    assert "is a NamiSync 0.1.0 ledger database" in run.err
+    assert "the way back to NamiSync 0.1.0" in run.err
     assert _closing(run, ledger, history) == "Nothing was changed."
     assert run.err.count("Nothing was changed.") == 1
     assert _listing(ledger.parent) == before
@@ -1057,6 +1058,76 @@ def test_a_v5_ledger_copied_into_place_from_a_backup_is_reported_and_never_updat
     assert "Updated" not in refused.out
     assert _listing(tmp_path) == before
     assert not list(tmp_path.glob("*.backup-v*")) and not list(tmp_path.glob("*.tmp"))
+
+    # The direction both print, followed literally with the backup that was
+    # copied (M2-B21 O3; before it, restore refused a v5 backup as older).
+    (direction,) = set(re.findall(r"namisync (restore ledger) <backup file>", checked.out)) | set(
+        re.findall(r"namisync (restore ledger) <backup file>", refused.err)
+    )
+    restored = _main([*direction.split(), str(tmp_path / saved), *flags])
+    assert (restored.code, restored.err) == (EXIT_SUCCESS, ""), restored.err
+    lines = restored.out.splitlines()
+    assert lines[0] == f"Restored the ledger from {tmp_path / saved}."
+    assert lines[1] == (
+        "The restored ledger was updated from the backup's v5 to this version's "
+        "format; the backup file itself is unchanged."
+    )
+    assert "The replaced ledger's files were kept at" in restored.out
+    assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+    assert _main(["inventory", str(root), *flags]).code == EXIT_SUCCESS
+
+
+def test_a_backup_moved_into_place_and_restored_from_itself_is_named_as_the_backup(
+    tmp_path: Path,
+) -> None:
+    # Review of O3: with the live path as its own source, setting the ledger
+    # aside moves the backup's only copy, which the output called the
+    # replaced ledger's files beside "the backup file itself is unchanged".
+    ledger, history = copy_v5_pair(tmp_path, backups=True)
+    saved = tmp_path / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
+    backup_bytes = saved.read_bytes()
+    _unlink(ledger)
+    saved.rename(ledger)
+    flags = _flags(ledger, history)
+
+    restored = _main(["restore", "ledger", str(ledger), *flags])
+
+    assert (restored.code, restored.err) == (EXIT_SUCCESS, ""), restored.err
+    (moved,) = tmp_path.glob("ledger.db.replaced-*Z")
+    assert moved.read_bytes() == backup_bytes
+    lines = restored.out.splitlines()
+    assert lines[0] == (
+        f"Restored the ledger from the backup that was in its place at {ledger}; "
+        f"that backup file was moved to {moved}."
+    )
+    assert lines[1] == (
+        "The restored ledger was updated from the backup's v5 to this version's "
+        "format; the backup file itself is unchanged at its new name."
+    )
+    assert (
+        f"{moved} is now that backup's only copy (with any -wal and -shm sidecars "
+        "beside it), not leftover files: keep it as you would any backup."
+    ) in lines
+    assert "The replaced ledger's files" not in restored.out
+    assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+
+
+def test_a_backup_hard_linked_into_place_is_not_called_moved(tmp_path: Path) -> None:
+    # Review of O3: a hard link is the same file, but the backup keeps its own
+    # name, so it was not moved and the replaced file is not its only copy.
+    ledger, history = copy_v5_pair(tmp_path, backups=True)
+    saved = tmp_path / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
+    backup_bytes = saved.read_bytes()
+    _unlink(ledger)
+    os.link(saved, ledger)
+
+    restored = _main(["restore", "ledger", str(saved), *_flags(ledger, history)])
+
+    assert (restored.code, restored.err) == (EXIT_SUCCESS, ""), restored.err
+    assert saved.read_bytes() == backup_bytes
+    assert "was moved to" not in restored.out
+    assert "only copy" not in restored.out
+    assert restored.out.splitlines()[0] == f"Restored the ledger from {saved}."
 
 
 def test_swapped_paths_are_named_and_every_command_leaves_both_databases_alone(

@@ -51,6 +51,7 @@ from _db_fixtures import (
 from _maintenance_children import DESKTOP as _DESKTOP, HOLD as _HOLD, RESTORE as _RESTORE
 from _place_aliases import ALIAS_KINDS, PlaceAliases
 from _released_fixture import copy_released_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_pair
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -511,9 +512,11 @@ def test_restore_refusals_leave_both_databases_byte_identical(tmp_path: Path) ->
         assert result.restore is None
         assert _bytes(ledger, history) == before, expected
         assert _files(ledger.parent) == files, expected
-    assert "way back to the version that wrote it" in restore_database_from_backup(
+    older = restore_database_from_backup(
         ledger, history, "ledger", sources["backup-older"][1], clock=_Clock(),
     ).contract.guidance
+    assert "is a NamiSync 0.1.0 ledger database" in older
+    assert "the way back to NamiSync 0.1.0" in older
 
     # Swapped paths. For a ledger the pair rule sees History's path holding a
     # ledger first; History's own target check sees the other role.
@@ -563,6 +566,60 @@ def test_a_restore_that_cannot_be_confirmed_is_never_reported_unchanged(
 def _backup_history_elsewhere(tmp_path: Path) -> Path:
     other_ledger, other_history = _pair(tmp_path / "other")
     return _backup(other_ledger, other_history)["history"]
+
+
+def _upgraded_v5_pair(directory: Path) -> tuple[Path, Path, Path]:
+    """The saved v5 pair updated to v6, and one of its saved v5 ledger backups."""
+
+    ledger, history = copy_v5_pair(directory, backups=True)
+    saved = directory / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
+    upgraded = upgrade_database_pair(ledger, history, create=True)
+    assert upgraded.contract.state is DatabasePairState.READY
+    return ledger, history, saved
+
+
+def test_restore_sources_it_cannot_update_are_refused_and_change_nothing(
+    tmp_path: Path,
+) -> None:
+    ledger, history, _saved = _upgraded_v5_pair(tmp_path / "data")
+    # A plain copy of a live v5 ledger records no cut naming itself.
+    v5_ledger = copy_v5_pair(tmp_path / "v5")[0]
+    unstamped = tmp_path / "unstamped-v5.db"
+    with closing(sqlite3.connect(v5_ledger.as_uri() + "?mode=ro", uri=True)) as source:
+        with closing(sqlite3.connect(unstamped)) as copy:
+            source.backup(copy)
+            copy.execute("PRAGMA journal_mode = DELETE")
+    assert _query(unstamped, "SELECT value FROM schema_metadata WHERE key = 'schema_version'") == [
+        ("5",),
+    ]
+    released = upgrade_database_pair(
+        *copy_released_pair(tmp_path / "released"), create=True,
+    ).backups
+    v4 = next(path for path in released if path.name.startswith("ledger"))
+    v8 = next(path for path in released if path.name.startswith("history"))
+    newer = tmp_path / "newer.db"
+    newer.write_bytes(_backup(ledger, history)["ledger"].read_bytes())
+    with closing(sqlite3.connect(newer)) as connection, connection:
+        connection.execute("UPDATE schema_metadata SET value = '7' WHERE key = 'schema_version'")
+    before = _bytes(ledger, history)
+    files = _files(ledger.parent)
+
+    for reason, role, source, says in (
+        ("backup-unstamped", "ledger", unstamped, "does not record the backup it is"),
+        ("backup-older", "ledger", v4, "is a NamiSync 0.1.0 ledger database"),
+        ("backup-older", "history", v8, "is a NamiSync 0.1.0 history database"),
+        ("backup-newer", "ledger", newer, "written by a newer NamiSync"),
+    ):
+        result = restore_database_from_backup(ledger, history, role, source, clock=_Clock())
+        assert (result.contract.state, result.contract.reason) == (
+            DatabasePairState.REFUSED, reason,
+        ), source
+        assert says in result.contract.guidance, result.contract.guidance
+        # The old text claimed every older file was an update's backup.
+        assert "kept by an update" not in result.contract.guidance
+        assert (result.restore, result.kept) == (None, None)
+        assert _bytes(ledger, history) == before, source
+        assert _files(ledger.parent) == files, source
 
 
 # --- restore kill trials -------------------------------------------------------
@@ -767,6 +824,50 @@ def test_killed_restore_into_a_missing_ledger_leaves_none_or_new(
     assert _state(ledger, old, old) == "new"
 
 
+@pytest.mark.parametrize("target", ("in-place", "set-aside"))
+def test_killed_inside_the_image_step_leaves_the_live_ledger_and_a_rerun_finishes(
+    tmp_path: Path, target: str,
+) -> None:
+    ledger, history, saved = _upgraded_v5_pair(tmp_path)
+    old = _instance(ledger)
+    if target == "set-aside":
+        _damage_with_sidecars(ledger)
+    live = _bytes(ledger)
+    child = _stop_child(ledger, history, saved, "image-stepped")
+    try:
+        # The image's transaction is open: its rollback journal is beside it.
+        assert len(list(tmp_path.glob("ledger.db.restore-*.tmp-journal"))) == 1
+    finally:
+        child.kill()
+
+    after = _bytes(ledger)
+    assert after["ledger.db"] == live["ledger.db"]
+    # An in-place restore's pre-restore backup reads through a read-only
+    # connection, which may leave an empty -wal and never changes one.
+    assert after["ledger.db-wal"] in (live["ledger.db-wal"], *((b"",) if target == "in-place" else ()))
+    if target == "in-place":
+        assert _state_of_v6(ledger) == (old, "6")
+    temporaries = sorted(path.name for path in tmp_path.glob("ledger.db.restore-*"))
+    assert len(temporaries) == 2
+
+    result = _eventually(lambda: restore_database_from_backup(
+        ledger, history, "ledger", saved, clock=_Clock(),
+    ))
+    assert result.contract.state is DatabasePairState.READY, result.contract
+    assert result.restore.updated_from == 5
+    assert _state_of_v6(ledger) == (result.restore.instance_id, "6")
+    assert result.restore.instance_id != old
+    # A crash's temporary is neither removed nor reused.
+    assert sorted(path.name for path in tmp_path.glob("ledger.db.restore-*")) == temporaries
+
+
+def _state_of_v6(ledger: Path) -> tuple[str, str]:
+    return (
+        _instance(ledger),
+        _query(ledger, "SELECT value FROM schema_metadata WHERE key = 'schema_version'")[0][0],
+    )
+
+
 # --- beside a desktop ----------------------------------------------------------
 
 
@@ -906,6 +1007,63 @@ def test_a_healthy_v0_1_0_pair_is_updated_before_its_ledger_is_restored(tmp_path
     membership = _membership(ledger, history)
     assert set(membership) == released and len(released) == 15
     assert set(membership.values()) == {"earlier"}
+
+
+def test_a_healthy_v5_ledger_beside_a_current_history_is_updated_before_it_is_restored(
+    tmp_path: Path,
+) -> None:
+    # The advisory pair-older widened (M2-B21): History is current, only the
+    # ledger needs updating, and the guidance says so.
+    ledger, history = copy_v5_pair(tmp_path / "data", backups=True)
+    saved = ledger.parent / next(
+        name for name in V5_BACKUPS if name.startswith("ledger.db.backup-")
+    )
+    other_backup = _backup(*_pair(tmp_path / "other"))["ledger"]
+    assert [check.state for check in check_database_pair(ledger, history).checks] == [
+        DatabaseCheckState.OLDER, DatabaseCheckState.OK,
+    ]
+    files = _files(ledger.parent)
+
+    for source in (other_backup, saved):
+        refused = restore_database_from_backup(ledger, history, "ledger", source, clock=_Clock())
+        assert (refused.contract.state, refused.contract.reason) == (
+            DatabasePairState.REFUSED, "pair-older",
+        ), refused.contract
+        guidance = refused.contract.guidance
+        assert guidance.startswith("The ledger was written by an earlier NamiSync"), guidance
+        assert "History" not in guidance
+        assert "once to update it, then restore the ledger" in guidance
+        assert (refused.restore, refused.kept) == (None, None)
+        assert _files(ledger.parent) == files
+
+    assert upgrade_database_pair(ledger, history, create=True).contract.state is (
+        DatabasePairState.READY
+    )
+    restored = restore_database_from_backup(ledger, history, "ledger", saved, clock=_Clock())
+    assert restored.contract.state is DatabasePairState.READY, restored.contract
+    assert (restored.restore.kept_as, restored.restore.updated_from) == ("backup", 5)
+
+
+def test_a_restore_beside_a_current_history_runs_no_extra_integrity_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review of O3: the widened rule ran a full check of the ledger whenever
+    # History was ok, beside restore's own check of its target.
+    ledger, history = _pair(tmp_path)
+    backup = _backup(ledger, history)["ledger"]
+    problems = maintenance._problems
+    passes: list[int] = []
+
+    def counted(connection):
+        passes.append(1)
+        return problems(connection)
+
+    monkeypatch.setattr(maintenance, "_problems", counted)
+    result = restore_database_from_backup(ledger, history, "ledger", backup, clock=_Clock())
+
+    assert result.contract.state is DatabasePairState.READY, result.contract
+    # History's check for the pair rule, then restore's check of its target.
+    assert len(passes) == 2
 
 
 @pytest.mark.parametrize("ledger_shape", ("damaged", "missing"))
