@@ -1148,8 +1148,10 @@ executes unreviewed. What remains below arrives with other rows.
   X's file details were pruned on <date>; to verify the whole destination, run
   `namisync verify --location-id <id>`", naming the location the run wrote as
   the other refusals do) arrives with pruning in M2-B3c, through the same
-  run-scope resolver. The History page's run detail (M2-B6) reads that
-  resolver and follows the same rule.
+  run-scope resolver. The History page's run detail (M2-B6) shares the
+  resolver's whole-run rule without walking the run: the run summary's
+  `history_holds` (`whole`, `prefix` or `unfinished`) comes from the one
+  workflows test the resolver uses.
 - **Data commands (M2-B3a, M2-B3c).** The Data page's purge and forget arrive
   with M2-B3a, pruning and archive-and-reset with M2-B3c.
 

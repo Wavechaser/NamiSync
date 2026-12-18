@@ -368,6 +368,8 @@ delete_preset(name) -> PresetChangeView
 recover_presets() -> PresetChangeView
 apply_preset(name) -> PresetApplicationView
 list_history(limit=50, *, read_ledger=True) -> tuple[HistoryRunSummaryView, ...]
+list_history_page(limit=50, *, activity_kind=None, since=None, after=None,
+    read_ledger=True) -> HistoryRunPageView
 get_history_summary(run_token, *, read_ledger=True) -> HistoryRunSummaryView
 get_history_items(run_token, *, after_order=0, through_order=None, limit=256)
     -> HistoryItemPageView
@@ -390,6 +392,15 @@ returns its refusal as a refused view; the two reads raise only when
 `presets.json` is misplaced on settings or a database file. Saves take `LocationCandidate`
 values the adapter resolved from its own folder slots; no CLI command reaches
 presets. Their bridge commands are in [BRIDGE](BRIDGE.md#preset-values).
+
+The History reads forward the runtime's existing readers unchanged and write
+nothing. The desktop reaches `list_history_page`, `get_history_summary` and
+`get_history_items` through the task lifecycle port as plain, task-free reads;
+its commands fix the page sizes and answer reader states in band
+([BRIDGE](BRIDGE.md#history-values)). A summary's `subject_location` is the
+runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
+resolves a location itself. The CLI's human output does not show it; its
+`--json` summaries gain it and `history_holds` as additive fields.
 
 `read_execution_evidence` is a read-only forwarding surface. The runtime owns
 the reusable ledger reader and the workflow owns all five-state attribution.

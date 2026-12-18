@@ -1,0 +1,625 @@
+"""History read commands (M2-B6 O1): exact ingress, in-band reader states, bounds."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from dataclasses import replace
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome
+from namisync.core.evidence import Outcome, RecordingStatus
+from namisync.core.integrity import IntegrityMode, IntegrityOutcome, IntegrityResult
+from namisync.core.scalars import MAX_SAFE_INTEGER
+from namisync.core.session import OperationResult, SessionId, SessionRecord, SessionState
+from namisync.db.claims import DatabaseInUse, DatabaseMaintenanceActive
+from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
+from namisync.db.history import HistoryContext, HistoryIntegrityError, HistoryStore
+from namisync.db.schema import (
+    DatabaseAdmissionError,
+    DatabaseMigrationRequired,
+    DatabaseNewerVersion,
+    LedgerIsBackup,
+    SchemaResetRequired,
+    initialize_history,
+    initialize_ledger,
+)
+from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.web import commands
+from namisync.interfaces.web.bridge import (
+    MAX_BRIDGE_RESPONSE_JSON_BYTES,
+    AdmissionGranted,
+    BridgeDispatcher,
+)
+from namisync.interfaces.web.commands import CommandPayloadError, production_command_specs
+from namisync.interfaces.web.drain import TaskRegistry
+from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
+from namisync.interfaces.web.slots import FolderSlotTable
+from namisync.workflows import HISTORY_ACTIVITY_KINDS
+from namisync.workflows.models import (
+    HistoryItemPageView,
+    HistoryItemView,
+    HistoryLocationView,
+    HistoryRunPageView,
+    HistoryRunSummaryView,
+)
+from namisync.workflows.views import (
+    OperationItemView,
+    PhaseResultView,
+    RecordingIssueView,
+)
+
+from namisync.workflows.database_pair import upgrade_database_pair
+
+from _command_catalog import COMMAND_POLICY
+from _db_fixtures import NOW, FakeClock, replace_ledger_instance, stored_ledger_instance
+from _released_fixture import copy_released_pair
+from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
+
+PROJECT_ROOT = Path(__file__).parents[3]
+OPEN = ReadinessContext(CommandPhase.OPEN, 7)
+HISTORY_COMMANDS = ("list_history_runs", "read_history_run", "read_history_items")
+WHOLE, PREFIX, OPEN_RUN, VERIFY_RUN = ("1" * 32, "2" * 32, "3" * 32, "4" * 32)
+
+
+def _record_run(
+    history: Path,
+    run_token: str,
+    items: tuple[object, ...],
+    *,
+    ledger_instance_id: str,
+    activity_kind: str = "sync",
+    finalize: bool = True,
+    audit: RecordingStatus = RecordingStatus.OK,
+) -> None:
+    record = SessionRecord(
+        SessionId(run_token[::-1]), "sync-execution", SessionState.PENDING, (),
+        b"payload", True, 1, NOW,
+    )
+    with HistoryStore(history, clock=FakeClock()) as store:
+        observer = store.observer(
+            record,
+            HistoryContext(
+                run_token, "host", activity_kind=activity_kind,
+                source_context=r"C:\source", target_context=r"D:\target",
+                ledger_instance_id=ledger_instance_id,
+            ),
+        )
+        for sequence, item in enumerate(items, start=1):
+            observer.on_event(
+                Envelope(record.session_id, sequence, NOW, CORE_EVENT_SCHEMA_VERSION, item)
+            )
+        if finalize:
+            observer.finalize(OperationResult(SessionState.COMPLETED, audit=audit, items=items))
+        else:
+            observer.flush()
+
+
+def _copies(count: int, prefix: str = "f") -> tuple[ItemOutcome, ...]:
+    return tuple(
+        ItemOutcome(f"{index:032x}", "copy", f"{prefix}{index}.txt", Outcome.SUCCEEDED)
+        for index in range(1, count + 1)
+    )
+
+
+def _databases(tmp_path: Path) -> tuple[Path, Path]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    initialize_ledger(ledger)
+    initialize_history(history)
+    return ledger, history
+
+
+def _seeded(tmp_path: Path) -> tuple[Path, Path]:
+    """A whole run, a prefix (degraded audit), an unfinished run and a verify run."""
+
+    ledger, history = _databases(tmp_path)
+    instance = stored_ledger_instance(ledger)
+    _record_run(history, WHOLE, _copies(3), ledger_instance_id=instance)
+    _record_run(history, PREFIX, _copies(2), ledger_instance_id=instance,
+                audit=RecordingStatus.DEGRADED)
+    _record_run(history, OPEN_RUN, _copies(2), ledger_instance_id=instance, finalize=False)
+    verified = tuple(
+        IntegrityOutcome(
+            item_id=f"7:{index}", row_id=str(index), location_id="7", path=f"v{index}.bin",
+            result=IntegrityResult.VERIFIED, phase=IntegrityMode.VERIFY.value,
+        )
+        for index in (1, 2)
+    )
+    _record_run(history, VERIFY_RUN, verified, ledger_instance_id=instance,
+                activity_kind="verify")
+    return ledger, history
+
+
+def _dispatcher(registry) -> BridgeDispatcher:
+    specs = production_command_specs(
+        picker=lambda: None,
+        slots=FolderSlotTable(),
+        registry=registry,
+        cosmetics=object(),
+        shell_ready=lambda _generation: None,
+        readiness_echo=lambda _generation, _challenge: False,
+    )
+    return BridgeDispatcher(
+        document=SimpleNamespace(require_trusted=lambda: None),
+        commands=specs,
+        admit=lambda _name: AdmissionGranted(OPEN),
+    )
+
+
+def _call(dispatcher: BridgeDispatcher, command: str, payload: object) -> dict[str, object]:
+    """One real request through envelope admission, ingress, handler and projection."""
+
+    response = dispatcher.dispatch(json.dumps({
+        "schema_version": 1, "request_id": "a1" * 16, "command": command, "payload": payload,
+    }))
+    if not response["ok"]:
+        return {"error": response["error"]["code"]}
+    return response["result"]
+
+
+def _list(dispatcher, kind=None, after=None):
+    return _call(dispatcher, "list_history_runs", {"activity_kind": kind, "after": after})
+
+
+def _items(dispatcher, token, after=0, through=None):
+    return _call(dispatcher, "read_history_items",
+                 {"run_token": token, "after_order": after, "through_order": through})
+
+
+def test_history_reads_compose_over_a_real_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = _seeded(tmp_path)
+    monkeypatch.setattr(commands, "_HISTORY_RUN_PAGE_SIZE", 2)
+    monkeypatch.setattr(commands, "_HISTORY_ITEM_PAGE_SIZE", 2)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+
+        first = _list(dispatcher)
+        assert (first["state"], first["reason"]) == ("listed", None)
+        # Newest first: the run recorded last leads.
+        assert [run["run_token"] for run in first["page"]["runs"]] == [VERIFY_RUN, OPEN_RUN]
+        cursor = first["page"]["next_cursor"]
+        assert re.fullmatch(commands._HISTORY_CURSOR, cursor)
+        second = _list(dispatcher, after=cursor)
+        assert [run["run_token"] for run in second["page"]["runs"]] == [PREFIX, WHOLE]
+        assert second["page"]["next_cursor"] is None
+        verify = _list(dispatcher, kind="verify")["page"]
+        assert [run["run_token"] for run in verify["runs"]] == [VERIFY_RUN]
+
+        # What History holds of each run: the run-scope rule, on the summary.
+        holds = {}
+        for token in (WHOLE, PREFIX, OPEN_RUN, VERIFY_RUN):
+            read = _call(dispatcher, "read_history_run", {"run_token": token})
+            assert (read["state"], read["reason"], read["run"]["run_token"]) == ("found", None, token)
+            holds[token] = (read["run"]["history_holds"], read["run"]["headline"])
+        assert holds[WHOLE][0] == holds[VERIFY_RUN][0] == "whole"
+        assert holds[PREFIX][0] == "prefix"
+        assert holds[OPEN_RUN] == ("unfinished", "incomplete")
+        assert _call(dispatcher, "read_history_run", {"run_token": "5" * 32}) == {
+            "state": "unknown-run", "reason": None, "run": None,
+        }
+
+        # One traversal: the first page captures the watermark, later pages echo it.
+        page = _items(dispatcher, WHOLE)
+        assert (page["state"], page["reason"]) == ("listed", None)
+        assert (page["page"]["through_order"], page["page"]["next_after_order"],
+                page["page"]["has_more"]) == (3, 2, True)
+        rest = _items(dispatcher, WHOLE, 2, 3)["page"]
+        assert ([entry["item"]["path"] for entry in rest["items"]], rest["has_more"]) == (
+            ["f3.txt"], False)
+        integrity = _items(dispatcher, VERIFY_RUN)["page"]["items"]
+        assert [entry["item"]["item_id"] for entry in integrity] == ["7:1", "7:2"]
+        unfinished = _items(dispatcher, OPEN_RUN)["page"]
+        assert (unfinished["through_order"], unfinished["has_more"]) == (2, False)
+        assert _items(dispatcher, "5" * 32) == {"state": "unknown-run", "reason": None, "page": None}
+
+
+@pytest.mark.parametrize("replacement", ("shorter", "vanished"))
+def test_a_held_watermark_history_no_longer_holds_ends_the_traversal(
+    tmp_path: Path, replacement: str,
+) -> None:
+    ledger, history = _seeded(tmp_path / "before")
+    with NamiSyncService(ledger, history) as service:
+        held = _items(_dispatcher(TaskRegistry(service)), WHOLE)["page"]["through_order"]
+    assert held == 3
+
+    # History replaced under the page: the run holds less, or is gone.
+    other_ledger, other = _databases(tmp_path / "after")
+    if replacement == "shorter":
+        _record_run(other, WHOLE, _copies(1), ledger_instance_id=stored_ledger_instance(other_ledger))
+    shutil.copyfile(other, history)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        assert _items(dispatcher, WHOLE, 1, held) == {
+            "state": "run-changed", "reason": None, "page": None,
+        }
+        # A fresh traversal sees what History holds now.
+        fresh = _items(dispatcher, WHOLE)
+        if replacement == "shorter":
+            assert fresh["page"]["through_order"] == 1
+        else:
+            assert fresh["state"] == "unknown-run"
+
+
+def test_absent_history_lists_nothing_and_knows_no_run(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.db"
+    initialize_ledger(ledger)
+    history = tmp_path / "history.db"
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        assert _list(dispatcher) == {
+            "state": "listed", "reason": None, "page": {"runs": [], "next_cursor": None},
+        }
+        assert _call(dispatcher, "read_history_run", {"run_token": WHOLE})["state"] == "unknown-run"
+        assert _items(dispatcher, WHOLE)["state"] == "unknown-run"
+        assert _items(dispatcher, WHOLE, 0, 3)["state"] == "run-changed"
+    assert not history.exists()
+
+
+def test_an_unreadable_ledger_leaves_the_list_readable(tmp_path: Path) -> None:
+    ledger, history = _seeded(tmp_path)
+    ledger.write_bytes(b"not a database" * 100)
+    with NamiSyncService(ledger, history) as service:
+        listed = _list(_dispatcher(TaskRegistry(service)))
+    assert listed["state"] == "listed"
+    assert {run["ledger_membership"] for run in listed["page"]["runs"]} == {"unknown"}
+
+
+def test_damaged_or_refused_history_is_unreadable_with_a_bounded_reason(tmp_path: Path) -> None:
+    ledger, history = _seeded(tmp_path / "damaged")
+    with closing(sqlite3.connect(history)) as connection, connection:
+        # The unfinished run's stored prefix hash no longer covers its counts.
+        connection.execute("UPDATE history_runs SET succeeded_count = 99 WHERE run_token = ?",
+                           (OPEN_RUN,))
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        for read in (
+            _list(dispatcher),
+            _call(dispatcher, "read_history_run", {"run_token": OPEN_RUN}),
+            _items(dispatcher, OPEN_RUN),
+        ):
+            assert (read["state"], read["reason"]) == ("unreadable", "damaged")
+            assert set(read) == {"state", "reason", "page" if "page" in read else "run"}
+
+    ledger, history = _databases(tmp_path / "refused")
+    history.write_bytes(b"not a database" * 100)
+    with NamiSyncService(ledger, history) as service:
+        refused = _list(_dispatcher(TaskRegistry(service)))
+    assert refused == {"state": "unreadable", "reason": "damaged", "page": None}
+
+
+@pytest.mark.parametrize("cursor", (
+    "5@2026-13-01T00:00:00.000000Z",  # well formed, but no month 13
+    f"{MAX_SAFE_INTEGER + 1}@2026-01-01T00:00:00.000000Z",
+))
+def test_a_well_formed_cursor_the_reader_cannot_place_is_refused_in_band(
+    tmp_path: Path, cursor: str,
+) -> None:
+    ledger, history = _seeded(tmp_path)
+    with NamiSyncService(ledger, history) as service:
+        refused = _list(_dispatcher(TaskRegistry(service)), after=cursor)
+    assert refused == {"state": "cursor-invalid", "reason": None, "page": None}
+
+
+class _Registry:
+    """Records reads; answers what each test gives it."""
+
+    def __init__(self, error: BaseException | None = None) -> None:
+        self.calls: list[tuple[object, ...]] = []
+        self.error = error
+
+    def _answer(self, value):
+        if self.error is not None:
+            raise self.error
+        return value
+
+    def list_history_page(self, limit, *, activity_kind, after):
+        self.calls.append(("list", limit, activity_kind, after))
+        return self._answer(HistoryRunPageView((), None))
+
+    def get_history_summary(self, run_token):
+        self.calls.append(("summary", run_token))
+        return self._answer(None)
+
+    def get_history_items(self, run_token, *, after_order, through_order, limit):
+        self.calls.append(("items", run_token, after_order, through_order, limit))
+        return self._answer(HistoryItemPageView(run_token, 0, 0, False, ()))
+
+
+def test_page_sizes_are_the_adapters_never_the_browsers() -> None:
+    registry = _Registry()
+    dispatcher = _dispatcher(registry)
+    _list(dispatcher, "sync", "1@2026-01-02T03:04:05.123456Z")
+    _items(dispatcher, WHOLE)
+    _items(dispatcher, WHOLE, 32, 70)
+    assert registry.calls == [
+        ("list", 25, "sync", "1@2026-01-02T03:04:05.123456Z"),
+        ("items", WHOLE, 0, None, 32),
+        ("items", WHOLE, 32, 70, 32),
+    ]
+
+
+def test_an_unexpected_failure_stays_internal_error() -> None:
+    dispatcher = _dispatcher(_Registry(RuntimeError("closed")))
+    for command, payload in (
+        ("list_history_runs", {"activity_kind": None, "after": None}),
+        ("read_history_run", {"run_token": WHOLE}),
+        ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": None}),
+    ):
+        assert _call(dispatcher, command, payload) == {"error": "internal_error"}
+
+
+@pytest.mark.parametrize(("error", "reason"), [
+    (DatabaseBusyError("x"), "busy"),
+    (DatabaseInUse("in use", Path("history.db")), "busy"),
+    (DatabaseMaintenanceActive("maintenance", Path("history.db")), "busy"),
+    (DatabaseDamagedError("x"), "damaged"),
+    (HistoryIntegrityError("x"), "damaged"),
+    (DatabaseMigrationRequired("x"), "admission-refused"),
+    (DatabaseNewerVersion("x"), "admission-refused"),
+    (SchemaResetRequired("x"), "admission-refused"),
+    (LedgerIsBackup("x"), "admission-refused"),
+    (DatabaseAdmissionError("x"), "admission-refused"),
+    (sqlite3.OperationalError("disk I/O error"), "unavailable"),
+    (PermissionError("denied"), "unavailable"),
+])
+def test_each_unreadable_reason_says_what_to_do_next(error: Exception, reason: str) -> None:
+    assert reason in commands.HISTORY_UNREADABLE_REASONS
+    dispatcher = _dispatcher(_Registry(error))
+    for command, payload, field in (
+        ("list_history_runs", {"activity_kind": None, "after": None}, "page"),
+        ("read_history_run", {"run_token": WHOLE}, "run"),
+        ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": 3}, "page"),
+    ):
+        assert _call(dispatcher, command, payload) == {
+            "state": "unreadable", "reason": reason, field: None,
+        }
+
+
+def test_a_refused_watermark_history_still_holds_is_not_a_run_change() -> None:
+    class Refusing(_Registry):
+        # The held read is refused, yet History still holds the watermark.
+        def get_history_items(self, run_token, *, after_order, through_order, limit):
+            self.calls.append(("items", run_token, after_order, through_order, limit))
+            if through_order is not None:
+                raise ValueError("not a run change")
+            return HistoryItemPageView(run_token, 70, 1, True, ())
+
+    registry = Refusing()
+    assert _items(_dispatcher(registry), WHOLE, 32, 70) == {"error": "internal_error"}
+    # Confirmed with the one-item page that captures today's watermark.
+    assert registry.calls == [("items", WHOLE, 32, 70, 32), ("items", WHOLE, 0, None, 1)]
+
+
+TOKEN = "a" * 32
+CURSOR = "12@2026-01-02T03:04:05.123456Z"
+
+
+@pytest.mark.parametrize(("command", "payload"), [
+    ("list_history_runs", {}),
+    ("list_history_runs", {"activity_kind": None}),
+    ("list_history_runs", {"activity_kind": None, "after": None, "limit": 5}),
+    ("list_history_runs", {"activity_kind": "plan", "after": None}),
+    ("list_history_runs", {"activity_kind": "SYNC", "after": None}),
+    ("list_history_runs", {"activity_kind": 1, "after": None}),
+    ("list_history_runs", {"activity_kind": None, "after": ""}),
+    ("list_history_runs", {"activity_kind": None, "after": 12}),
+    ("list_history_runs", {"activity_kind": None, "after": "0@2026-01-02T03:04:05.123456Z"}),
+    ("list_history_runs", {"activity_kind": None, "after": "012@2026-01-02T03:04:05.123456Z"}),
+    ("list_history_runs", {"activity_kind": None, "after": "12@2026-01-02"}),
+    ("list_history_runs", {"activity_kind": None, "after": "12@2026-01-02T03:04:05.123Z"}),
+    ("list_history_runs", {"activity_kind": None, "after": "１2@2026-01-02T03:04:05.123456Z"}),
+    ("list_history_runs", {"activity_kind": None, "after": "1" * 17 + "@2026-01-02T03:04:05Z"}),
+    ("list_history_runs", {"activity_kind": None, "after": CURSOR + "\n"}),
+    ("list_history_runs", {"activity_kind": None, "after": CURSOR + "x" * 64}),
+    ("read_history_run", {}),
+    ("read_history_run", {"run_token": TOKEN, "read_ledger": False}),
+    ("read_history_run", {"run_token": TOKEN.upper()}),
+    ("read_history_run", {"run_token": TOKEN[:31]}),
+    ("read_history_run", {"run_token": TOKEN + "a"}),
+    ("read_history_run", {"run_token": "slot-" + TOKEN}),
+    ("read_history_run", {"run_token": None}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 0}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None, "limit": 9}),
+    ("read_history_items", {"run_token": "run", "after_order": 0, "through_order": None}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": -1, "through_order": 3}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": True, "through_order": 3}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 1.0, "through_order": 3}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": False}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 4, "through_order": 3}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 2, "through_order": None}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 0,
+                            "through_order": MAX_SAFE_INTEGER + 1}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": "0", "through_order": None}),
+])
+def test_history_payloads_are_bounded_before_any_read(command: str, payload: object) -> None:
+    registry = _Registry()
+    with pytest.raises(CommandPayloadError):
+        _dispatcher(registry)._commands[command].invoke(payload, context=OPEN)
+    assert _call(_dispatcher(registry), command, payload) == {"error": "invalid_payload"}
+    assert registry.calls == []
+
+
+def test_the_largest_pages_fit_the_response_wall() -> None:
+    # The longest path: three UTF-8 bytes a unit, no character JSON escapes.
+    path = "\\".join(["\u4e00" * 254] * 129)[:32_767].rstrip("\\")
+    text = "\u4e00" * 341  # 1,023 UTF-8 bytes, the History text bound
+    phase = PhaseResultView(text, "failed", 1, 2, "1", "2", text)
+    summary = HistoryRunSummaryView(
+        run_token=TOKEN, session_id=TOKEN, activity_kind="sync", subject_kind=None,
+        subject_id=None, source_context=path, target_context=path, created_at=NOW,
+        started_at=NOW, ended_at=NOW, completion_status="finalized", current_state="failed",
+        current_phase=text, last_committed_seq=MAX_SAFE_INTEGER, item_count=MAX_SAFE_INTEGER,
+        duplicate_item_count=MAX_SAFE_INTEGER, rejected_event_count=MAX_SAFE_INTEGER,
+        last_committed_at=NOW, filesystem_status="failed", recording_status="degraded",
+        audit_status="degraded", disposition="ran", canceled=False, integrity_status="incomplete",
+        headline="failed", bytes_done="9223372036854775807", bytes_total="9223372036854775807",
+        recording_degraded_items=MAX_SAFE_INTEGER,
+        recording_issues=tuple(RecordingIssueView(f"reason-{index}", text) for index in range(5)),
+        omitted_detail_count=MAX_SAFE_INTEGER, review_refusal=None,
+        succeeded_count=MAX_SAFE_INTEGER, skipped_count=MAX_SAFE_INTEGER,
+        failed_count=MAX_SAFE_INTEGER, canceled_count=MAX_SAFE_INTEGER,
+        deferred_count=MAX_SAFE_INTEGER, blocked_count=MAX_SAFE_INTEGER,
+        phases=(phase, phase, phase), error=f"{text}: {text}", ledger_membership="unknown",
+        history_holds="prefix", subject_location=None,
+    )
+    # A location run has no contexts: its subject or its location's text is
+    # the one long path it carries.
+    unidentified = replace(
+        summary, activity_kind="verify", source_context=None, target_context=None,
+        subject_kind="location", subject_id=path,
+        subject_location=HistoryLocationView("unavailable", None, None, "no-id"),
+    )
+    located = replace(
+        unidentified, subject_id=str(2**63 - 1),
+        subject_location=HistoryLocationView("resolved", str(2**63 - 1), path, None),
+    )
+    item = OperationItemView(
+        "operation", "execute", TOKEN, "move_update", path, "failed", "io-error",
+        {"prior_path": path, "message": text}, "degraded", "record-write-failed", text,
+        MAX_SAFE_INTEGER,
+    )
+    cursor = f"{MAX_SAFE_INTEGER}@2026-01-02T03:04:05.123456Z"
+    pages = tuple(
+        ("list_history_runs", {"activity_kind": None, "after": None},
+         HistoryRunPageView((run,) * 25, cursor))
+        for run in (summary, unidentified, located)
+    ) + (
+        ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None},
+         HistoryItemPageView(TOKEN, MAX_SAFE_INTEGER, 32, True, tuple(
+             HistoryItemView(index, index, item) for index in range(1, 33)))),
+    )
+    for command, payload, value in pages:
+        registry = _Registry()
+        registry._answer = lambda _value, value=value: value
+        response = _call(_dispatcher(registry), command, payload)
+        assert response.get("state") == "listed", (command, response)
+        encoded = json.dumps(
+            {"schema_version": 1, "request_id": "0" * 32, "ok": True, "result": response},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode()
+        assert len(encoded) <= MAX_BRIDGE_RESPONSE_JSON_BYTES, (command, len(encoded))
+
+
+def _ledger_location(ledger: Path, relative: str, mount: str | None, serial: str | None = None) -> str:
+    at = NOW.isoformat()
+    with closing(sqlite3.connect(ledger)) as connection, connection:
+        volume = connection.execute(
+            "INSERT INTO volumes (serial, fs_type, device_id, first_seen_at, last_seen_at) "
+            "VALUES (coalesce(?, lower(hex(randomblob(4)))), 'NTFS', ?, ?, ?)",
+            (serial, mount, at, at),
+        ).lastrowid
+        return str(connection.execute(
+            "INSERT INTO locations (volume_id, volume_relative_path, "
+            "volume_relative_path_key, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
+            (volume, relative, relative.casefold(), at, at),
+        ).lastrowid)
+
+
+def _record_location_run(history: Path, token: str, subject: str, instance: str) -> None:
+    record = SessionRecord(
+        SessionId(token[::-1]), "inventory", SessionState.PENDING, (), b"payload", True, 1, NOW,
+    )
+    with HistoryStore(history, clock=FakeClock()) as store:
+        store.observer(record, HistoryContext(
+            token, "host", activity_kind="inventory", subject_kind="location",
+            subject_id=subject, ledger_instance_id=instance,
+        )).finalize(OperationResult(SessionState.COMPLETED))
+
+
+def _located_replies(directory: Path) -> dict[str, object]:
+    """Run lists showing each location state, from the commands over real databases."""
+
+    ledger, history = _databases(directory)
+    earlier = stored_ledger_instance(ledger)
+    photos = _ledger_location(ledger, "Photos", "E:\\")
+    _record_location_run(history, "6" * 32, photos, earlier)
+    replace_ledger_instance(ledger)  # a restore: run 6 is now another ledger's
+    instance = stored_ledger_instance(ledger)
+    _record_location_run(history, "7" * 32, photos, instance)
+    _record_location_run(history, "8" * 32, "999", instance)
+    _record_location_run(history, "9" * 32, _ledger_location(ledger, "Archive", None), instance)
+    _record_location_run(history, "a" * 32, "AC4C5542:NTFS:Photos", instance)
+    _record_location_run(history, "b" * 32, _ledger_location(ledger, "Bad", "G:\\", ""), instance)
+    with NamiSyncService(ledger, history) as service:
+        listed = _list(_dispatcher(TaskRegistry(service)))
+    locations = {run["run_token"][0]: run["subject_location"] for run in listed["page"]["runs"]}
+    assert {key: (value["state"], value["reason"]) for key, value in locations.items()} == {
+        "6": ("unavailable", "earlier-ledger"), "7": ("resolved", None),
+        "8": ("unavailable", "not-in-ledger"), "9": ("unavailable", "no-path"),
+        "a": ("unavailable", "no-id"), "b": ("unavailable", "location-unreadable"),
+    }
+    assert locations["7"]["text"] == r"E:\Photos"
+    ledger.write_bytes(b"not a database" * 100)
+    with NamiSyncService(ledger, history) as service:
+        unreadable = _list(_dispatcher(TaskRegistry(service)))
+    assert {run["subject_location"]["reason"] for run in unreadable["page"]["runs"]} == {
+        "ledger-unavailable", "no-id"}
+    return {"list": listed, "unreadable_ledger": unreadable}
+
+
+def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Path) -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the History bridge witness"
+    # Real replies, from a real History through the production specs, so the
+    # browser's validators are checked against what Python actually sends.
+    ledger, history = _seeded(tmp_path)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        replies = {
+            "list": _list(dispatcher),
+            "verify_list": _list(dispatcher, kind="verify"),
+            "runs": {token: _call(dispatcher, "read_history_run", {"run_token": token})
+                     for token in (WHOLE, PREFIX, OPEN_RUN, VERIFY_RUN)},
+            "items": {token: _items(dispatcher, token) for token in (WHOLE, OPEN_RUN, VERIFY_RUN)},
+        }
+    # And every run the released v0.1.0 History holds, once migrated: each
+    # kind, location subjects and integrity items of every phase.
+    ledger, history = copy_released_pair(tmp_path / "released")
+    assert upgrade_database_pair(ledger, history, create=True).contract.reason is None
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        released = _list(dispatcher)
+        assert len(released["page"]["runs"]) == 15
+        replies["released"] = {"list": released, "items": [
+            _items(dispatcher, run["run_token"]) for run in released["page"]["runs"]
+        ]}
+    replies["located"] = _located_replies(tmp_path / "located")
+    fixture = tmp_path / "history_replies.json"
+    fixture.write_text(json.dumps({
+        "tokens": {"whole": WHOLE, "prefix": PREFIX, "open": OPEN_RUN, "verify": VERIFY_RUN},
+        "replies": replies,
+        "work": {command: COMMAND_POLICY[command].work for command in HISTORY_COMMANDS},
+    }), encoding="utf-8")
+    completed = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets/history_bridge_probe.mjs"),
+        str(PROJECT_ROOT / ASSET_ROOT / "bridge.js"), str(fixture),
+    ], timeout=20)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout == "ok\n"
+    assert completed.stderr == ""
+
+
+def test_history_reply_vocabularies_and_bounds_match_python_owners() -> None:
+    source = (PROJECT_ROOT / ASSET_ROOT / "bridge.js").read_text(encoding="utf-8")
+
+    def frozen(name: str) -> list[str]:
+        match = re.search(rf"const {name} = Object\.freeze\((\[[^\]]*\])\);", source)
+        assert match is not None, name
+        return json.loads(match.group(1))
+
+    assert frozen("HISTORY_ACTIVITY_KINDS") == list(HISTORY_ACTIVITY_KINDS)
+    assert frozen("HISTORY_UNREADABLE_REASONS") == list(commands.HISTORY_UNREADABLE_REASONS)
+    assert re.findall(r"const HISTORY_RUN_PAGE_SIZE = (\d+);", source) == [
+        str(commands._HISTORY_RUN_PAGE_SIZE)]
+    assert re.findall(r"const HISTORY_ITEM_PAGE_SIZE = (\d+);", source) == [
+        str(commands._HISTORY_ITEM_PAGE_SIZE)]
+    assert f"/^{commands._HISTORY_CURSOR.pattern}$/;" in source.replace("\n  /^", "/^")

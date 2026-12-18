@@ -33,6 +33,9 @@ const COMMAND_POLICY_JSON = `{
   "rename_preset": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "delete_preset": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "recover_presets": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "list_history_runs": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "read_history_run": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "read_history_items": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_cosmetic_section": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "replace_cosmetic_section": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_plan": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -178,6 +181,13 @@ const PRESETS_LIMIT = 32;
 const PRESET_NAME_CHARACTERS = 64;
 const PRESET_NAME_INGRESS_UNITS = 256;
 const PRESET_PATH_UNITS = 32767;
+const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline"]);
+const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
+const HISTORY_LOCATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
+const HISTORY_RUN_PAGE_SIZE = 25;
+const HISTORY_ITEM_PAGE_SIZE = 32;
+const HISTORY_CURSOR_PATTERN =
+  /^[1-9][0-9]{0,15}@[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?(?:Z|\+00:00)$/;
 const COSMETIC_DISPOSITIONS = Object.freeze(["applied", "noop", "conflict"]);
 const APPEARANCE_SECTION = "appearance";
 const APPEARANCE_VALUE_VERSION = 1;
@@ -1513,6 +1523,198 @@ function isPresetPath(value) {
 function isPresetSetAside(value) {
   return isBoundedPath(value) && !/[\\/:]/.test(value)
     && /\.damaged-[0-9]{8}T[0-9]{6}Z(?:-[0-9]{1,3})?$/.test(value);
+}
+
+// History reads (M2-B6), read-only. Each reply says in band what History
+// holds now; "unreadable" carries only a bounded reason. A run list or run
+// summary can take seconds on a large History: no deadline, a delayed notice.
+export function listHistoryRuns(activityKind = null, after = null, onDelayed = null) {
+  if (!(activityKind === null || isOneOf(activityKind, HISTORY_ACTIVITY_KINDS))
+      || !(after === null || isHistoryCursor(after))) {
+    throw new TypeError("listHistoryRuns requires a run kind or null, and a cursor or null");
+  }
+  return dispatchAttempt(
+    "list_history_runs", Object.freeze({ activity_kind: activityKind, after }),
+    (value) => validateHistoryReply(value, "page", ["listed", "cursor-invalid"],
+      (page) => validateHistoryRunPage(page, activityKind)),
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.list_history_runs.response_policy], false, onDelayed,
+  );
+}
+
+export function readHistoryRun(runToken, onDelayed = null) {
+  if (!isHistoryRunToken(runToken)) throw new TypeError("readHistoryRun requires a run token");
+  return dispatchAttempt(
+    "read_history_run", Object.freeze({ run_token: runToken }),
+    (value) => validateHistoryReply(value, "run", ["found", "unknown-run"],
+      (run) => validateHistoryRunSummary(run) && run.run_token === runToken),
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_history_run.response_policy], false, onDelayed,
+  );
+}
+
+// A traversal's first page omits throughOrder and captures it; later pages
+// echo it. A held watermark History no longer has ends as "run-changed". A
+// page waits behind any other History read: no deadline or retry, a notice.
+export function readHistoryItems(runToken, afterOrder = 0, throughOrder = null, onDelayed = null) {
+  if (!isHistoryRunToken(runToken) || !isNonnegativeInteger(afterOrder)
+      || (throughOrder === null ? afterOrder !== 0
+        : !isNonnegativeInteger(throughOrder) || afterOrder > throughOrder)) {
+    throw new TypeError("readHistoryItems requires a run token and a place in its items");
+  }
+  const payload = Object.freeze({
+    run_token: runToken, after_order: afterOrder, through_order: throughOrder,
+  });
+  const states = throughOrder === null ? ["listed", "unknown-run"] : ["listed", "run-changed"];
+  return dispatchAttempt(
+    "read_history_items", payload,
+    (value) => validateHistoryReply(value, "page", states,
+      (page) => validateHistoryItemPage(page, runToken, afterOrder, throughOrder)),
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_history_items.response_policy], false, onDelayed,
+  );
+}
+
+// The first state carries the value; the others and "unreadable" carry null.
+function validateHistoryReply(value, field, states, validateValue) {
+  if (!isExactObject(value, ["state", "reason", field])) return false;
+  if (value.state === "unreadable") {
+    return isOneOf(value.reason, HISTORY_UNREADABLE_REASONS) && value[field] === null;
+  }
+  if (value.reason !== null || !isOneOf(value.state, states)) return false;
+  return value.state === states[0] ? validateValue(value[field]) : value[field] === null;
+}
+
+function isHistoryRunToken(value) {
+  return typeof value === "string" && ID_PATTERN.test(value);
+}
+
+function isHistoryCursor(value) {
+  return typeof value === "string" && HISTORY_CURSOR_PATTERN.test(value);
+}
+
+// History's own inert text: nonempty, valid Unicode, at most `units` UTF-16 units.
+function isHistoryText(value, units) {
+  return typeof value === "string" && value.length > 0 && value.length <= units
+    && isValidUnicode(value);
+}
+
+// A cursor follows only a full page; every run once, of the kind asked for.
+function validateHistoryRunPage(value, activityKind) {
+  return isExactObject(value, ["runs", "next_cursor"]) && Array.isArray(value.runs)
+    && value.runs.length <= HISTORY_RUN_PAGE_SIZE
+    && value.runs.every((run) => validateHistoryRunSummary(run)
+      && (activityKind === null || run.activity_kind === activityKind))
+    && new Set(value.runs.map((run) => run.run_token)).size === value.runs.length
+    && (value.next_cursor === null
+      || (isHistoryCursor(value.next_cursor) && value.runs.length === HISTORY_RUN_PAGE_SIZE));
+}
+
+// A finalized run has every terminal field and History holds all of it only
+// with a healthy audit; an unfinished one has none and holds what it holds.
+function validateHistoryRunSummary(value) {
+  if (!isExactObject(value, [
+    "run_token", "session_id", "activity_kind", "subject_kind", "subject_id",
+    "source_context", "target_context", "created_at", "started_at", "ended_at",
+    "completion_status", "current_state", "current_phase", "last_committed_seq",
+    "item_count", "duplicate_item_count", "rejected_event_count", "last_committed_at",
+    "filesystem_status", "recording_status", "audit_status", "disposition", "canceled",
+    "integrity_status", "headline", "bytes_done", "bytes_total", "recording_degraded_items",
+    "recording_issues", "omitted_detail_count", "review_refusal", "succeeded_count",
+    "skipped_count", "failed_count", "canceled_count", "deferred_count", "blocked_count",
+    "phases", "error", "ledger_membership", "history_holds", "subject_location",
+  ]) || !validateHistoryLocation(value) || !isHistoryRunToken(value.run_token) || typeof value.session_id !== "string"
+      || !ID_PATTERN.test(value.session_id) || !isOneOf(value.activity_kind, HISTORY_ACTIVITY_KINDS)
+      || !(value.subject_kind === null || isHistoryText(value.subject_kind, 1024))
+      || !(value.subject_id === null || isHistoryText(value.subject_id, 65536))
+      || (value.subject_kind === null) !== (value.subject_id === null)
+      || ![value.source_context, value.target_context].every(
+        (context) => context === null || isBoundedPath(context))
+      || !isUtcTimestamp(value.created_at)
+      || ![value.started_at, value.ended_at, value.last_committed_at].every(
+        (at) => at === null || isUtcTimestamp(at))
+      || !isOneOf(value.current_state, SESSION_LIFECYCLE_STATES)
+      || !(value.current_phase === null || isBoundedV5Text(value.current_phase, true))
+      || ![
+        value.last_committed_seq, value.item_count, value.duplicate_item_count,
+        value.rejected_event_count, value.succeeded_count, value.skipped_count,
+        value.failed_count, value.canceled_count, value.deferred_count, value.blocked_count,
+      ].every(isNonnegativeInteger)
+      || !isOneOf(value.integrity_status, RESULT_INTEGRITY_STATES)
+      || !Array.isArray(value.recording_issues) || value.recording_issues.length > 5
+      || !value.recording_issues.every(validateRecordingIssueV5)
+      || !(value.review_refusal === null || validateReviewFactV5(value.review_refusal))
+      || !Array.isArray(value.phases) || value.phases.length > 3
+      || !value.phases.every(validatePhaseResultV5)
+      // The recorded error type and message, 1,024 UTF-8 bytes each, and ": ".
+      || !(value.error === null || (typeof value.error === "string" && isValidUnicode(value.error)
+        && new TextEncoder().encode(value.error).length <= 2050))
+      || !isOneOf(value.ledger_membership, ["current", "earlier", "unknown"])) return false;
+  const terminal = [
+    value.ended_at, value.filesystem_status, value.recording_status, value.audit_status,
+    value.disposition, value.canceled, value.bytes_done, value.bytes_total,
+    value.recording_degraded_items, value.omitted_detail_count,
+  ];
+  if (value.completion_status === "incomplete") {
+    return terminal.every((field) => field === null) && value.headline === "incomplete"
+      && value.history_holds === "unfinished";
+  }
+  return value.completion_status === "finalized"
+    && isOneOf(value.filesystem_status, TERMINAL_STATES)
+    && isOneOf(value.recording_status, RECORDING_STATES)
+    && isOneOf(value.audit_status, RECORDING_STATES)
+    && isOneOf(value.disposition, DISPOSITIONS) && typeof value.canceled === "boolean"
+    && isUtcTimestamp(value.ended_at) && isScalar64(value.bytes_done) && isScalar64(value.bytes_total)
+    && isNonnegativeInteger(value.recording_degraded_items)
+    && isNonnegativeInteger(value.omitted_detail_count)
+    && isOneOf(value.headline, RESULT_HEADLINES)
+    && value.history_holds === (value.audit_status === "ok" ? "whole" : "prefix");
+}
+
+// A location subject's display, looked up only in the run's own ledger. It
+// names the subject's own id, is resolved only for a current run, and is
+// unavailable exactly as membership says; it grants no authority.
+function validateHistoryLocation(run) {
+  const location = run.subject_location;
+  if (run.subject_kind !== "location" || run.subject_id === null) return location === null;
+  if (!isExactObject(location, ["state", "location_id", "text", "reason"])) return false;
+  if (location.reason === "no-id") {
+    return location.state === "unavailable" && location.location_id === null
+      && location.text === null && !isHistoryLocationId(run.subject_id);
+  }
+  if (location.location_id !== run.subject_id || !isHistoryLocationId(location.location_id)) {
+    return false;
+  }
+  if (location.state === "resolved") {
+    return run.ledger_membership === "current" && location.reason === null
+      && isBoundedPath(location.text);
+  }
+  const membership = {
+    "ledger-unavailable": "unknown", "earlier-ledger": "earlier",
+    "not-in-ledger": "current", "location-unreadable": "current", "no-path": "current",
+  }[location.reason];
+  return location.state === "unavailable" && location.text === null
+    && typeof location.reason === "string" && membership === run.ledger_membership;
+}
+
+// A ledger location id as History's subject writes it: canonical, positive, 64-bit.
+function isHistoryLocationId(value) {
+  return typeof value === "string" && HISTORY_LOCATION_ID_PATTERN.test(value)
+    && BigInt(value) <= 9223372036854775807n;
+}
+
+// Items are dense in their run: a page continues exactly after its place,
+// inside the watermark, and only a full page leaves more.
+function validateHistoryItemPage(value, runToken, afterOrder, throughOrder) {
+  if (!isExactObject(value, ["run_token", "through_order", "next_after_order", "has_more", "items"])
+      || value.run_token !== runToken || !isNonnegativeInteger(value.through_order)
+      || (throughOrder !== null && value.through_order !== throughOrder)
+      || !Array.isArray(value.items) || value.items.length > HISTORY_ITEM_PAGE_SIZE
+      || value.next_after_order !== afterOrder + value.items.length
+      || value.next_after_order > value.through_order
+      || value.has_more !== (value.next_after_order < value.through_order)
+      || (value.has_more && value.items.length !== HISTORY_ITEM_PAGE_SIZE)) return false;
+  return value.items.every((entry, index) => isExactObject(entry, ["item_order", "event_seq", "item"])
+    && entry.item_order === afterOrder + index + 1 && isNonnegativeInteger(entry.event_seq)
+    && (entry.item?.item_type === "operation"
+      ? validateOperationItemView(entry.item) : validateIntegrityOutcomeView(entry.item, true)));
 }
 
 async function dispatchAttempt(
@@ -3550,13 +3752,17 @@ function validateOperationItemView(value) {
     && isNonnegativeInteger(value.detail_omitted_count);
 }
 
-function validateIntegrityOutcomeView(value) {
+// A History item is any integrity run's, with that run's own item id; an
+// automatic verification is Verify's, named by its operation.
+function validateIntegrityOutcomeView(value, history = false) {
   return isExactObject(value, [
     "item_type", "phase", "item_id", "row_id", "location_id", "kind", "path",
     "result", "reason", "detail", "read_strategy", "recording",
     "record_disposition", "detail_omitted_count",
-  ]) && value.item_type === "integrity" && value.phase === "verify"
-    && typeof value.item_id === "string" && ID_PATTERN.test(value.item_id)
+  ]) && value.item_type === "integrity"
+    && (history
+      ? isOneOf(value.phase, ["baseline", "verify", "rebaseline"]) && isBoundedV5Text(value.item_id, true)
+      : value.phase === "verify" && typeof value.item_id === "string" && ID_PATTERN.test(value.item_id))
     && ((value.row_id === null && value.location_id === null)
       || (isBoundedV5Text(value.row_id, true) && isBoundedV5Text(value.location_id, true)))
     && value.kind === "integrity" && isBoundedPath(value.path)

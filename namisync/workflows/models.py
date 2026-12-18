@@ -730,6 +730,25 @@ class RetainedInventoryIntegrity:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoryLocationView:
+    """Where a run's ledger location was last mounted, for display only.
+
+    ``state`` is "resolved" with ``text`` set, or "unavailable" with
+    ``reason``: "no-id" (the subject is not a ledger id), "ledger-unavailable"
+    (no ledger was read), "earlier-ledger" (the run belongs to another
+    ledger), "not-in-ledger", "location-unreadable" (its ledger row does not
+    decode), or "no-path" (no mount was ever recorded).
+    ``location_id`` is the subject's id, or None for "no-id". Display grants
+    no authority: an operation admits the location afresh.
+    """
+
+    state: str
+    location_id: str | None
+    text: str | None
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class HistoryRunSummaryView:
     run_token: str
     session_id: str
@@ -773,6 +792,13 @@ class HistoryRunSummaryView:
     # "current", "earlier" (recorded against an earlier ledger; its ids are
     # not looked up) or "unknown" (no usable ledger was read).
     ledger_membership: str
+    # How much of the run's items History holds, by the run-scope rule:
+    # "whole" (finalized, audit ok), "prefix" (finalized, audit degraded) or
+    # "unfinished" (not finalized; never a claim the run was interrupted).
+    history_holds: str
+    # A location subject's display, looked up in the ledger snapshot that
+    # judged membership; None when the run's subject is not a location.
+    subject_location: HistoryLocationView | None
 
 
 class HistoryCursorError(ValueError):

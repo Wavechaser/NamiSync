@@ -1,0 +1,318 @@
+// Known answers for the History read wrappers and their exact reply
+// validators (M2-B6). argv: bridge.js path, then a JSON fixture holding real
+// replies the production commands gave over a seeded History, the run tokens
+// and the catalog's work classes.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { linkedAssetSource } from "./asset_modules.mjs";
+import { TestEventTarget } from "./_event_target.mjs";
+
+const bridgePath = process.argv[2];
+const { tokens, replies, work } = JSON.parse(await readFile(process.argv[3], "utf8"));
+const { ERROR_MESSAGES } = await import(pathToFileURL(join(dirname(bridgePath), "causes.js")).href);
+
+// Timers fire only when a case fires them.
+const timers = new Map();
+let nextTimer = 1;
+globalThis.setTimeout = (callback, milliseconds) => {
+  const token = nextTimer++;
+  timers.set(token, { callback, milliseconds });
+  return token;
+};
+globalThis.clearTimeout = (token) => timers.delete(token);
+
+const messages = new TestEventTarget();
+globalThis.chrome = { webview: messages };
+globalThis.window = { addEventListener() {}, removeEventListener() {}, pywebview: { api: null } };
+
+const requests = [];
+const queued = [];
+let failures = 0;
+let hold = null;
+let wireId = 0;
+const hex = () => (++wireId).toString(16).padStart(32, "0");
+
+window.pywebview.api = { async dispatch(raw) {
+  assert.ok(!raw.startsWith("observe:"), "no History read is observed");
+  const request = JSON.parse(raw);
+  requests.push(request);
+  assert.equal(work[request.command], "direct", request.command);
+  if (failures > 0) {
+    failures -= 1;
+    throw new Error("synthetic delivery loss");
+  }
+  assert.ok(queued.length > 0, `no reply queued for ${request.command}`);
+  const next = queued.shift();
+  const response = next?.error === undefined
+    ? { schema_version: 1, request_id: request.request_id, ok: true, result: next }
+    : { schema_version: 1, request_id: request.request_id, ok: false,
+      error: { code: next.error, message: ERROR_MESSAGES[next.error] } };
+  if (hold !== null) await hold;
+  return { transport_version: 1, response_token: hex(), response };
+} };
+
+const source = linkedAssetSource(await readFile(bridgePath, "utf8"), bridgePath);
+const bridge = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+bridge.markBridgeOperational();
+
+async function flush() {
+  for (let turn = 0; turn < 50; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function accepts(call, reply) {
+  const before = requests.length;
+  queued.push(reply);
+  assert.deepEqual(await call(), reply);
+  assert.equal(queued.length, 0);
+  return requests.slice(before);
+}
+
+async function refuses(call, queue, label, error = { name: "BridgeTransportError" }) {
+  const before = requests.length;
+  queued.push(...queue);
+  await assert.rejects(call(), error, label);
+  assert.equal(queued.length, 0, label);
+  return requests.slice(before);
+}
+
+function refusesArguments(call, label) {
+  const before = requests.length;
+  assert.throws(call, TypeError, label);
+  assert.equal(requests.length, before, `${label}: nothing is sent`);
+}
+
+const clone = (value) => structuredClone(value);
+const { whole, prefix, open, verify } = tokens;
+const unreadable = (field, reason) => ({ state: "unreadable", reason, [field]: null });
+
+// list_history_runs: the real listing, every kind filter, each in-band state.
+let sent = await accepts(() => bridge.listHistoryRuns(), replies.list);
+assert.deepEqual(sent.map((request) => [request.command, request.payload]),
+  [["list_history_runs", { activity_kind: null, after: null }]]);
+// Every run a migrated v0.1.0 History holds, and each one's first item page.
+await accepts(() => bridge.listHistoryRuns(), replies.released.list);
+for (const [index, run] of replies.released.list.page.runs.entries()) {
+  await accepts(() => bridge.readHistoryItems(run.run_token), replies.released.items[index]);
+}
+// Location subjects in every state, and under a ledger that could not be read.
+await accepts(() => bridge.listHistoryRuns(), replies.located.list);
+await accepts(() => bridge.listHistoryRuns(), replies.located.unreadable_ledger);
+const located = (key) => clone(replies.located.list.page.runs.find((run) => run.run_token[0] === key));
+const locatedListing = (run) => ({ state: "listed", reason: null, page: { runs: [run], next_cursor: null } });
+const withLocation = (key, change) => {
+  const run = located(key);
+  return locatedListing({ ...run, subject_location: { ...run.subject_location, ...change } });
+};
+for (const [label, reply] of Object.entries({
+  "a resolved run of an earlier ledger": withLocation("6", { state: "resolved", text: "E:\\Photos", reason: null }),
+  "a resolved run of an unknown ledger": locatedListing({ ...located("7"), ledger_membership: "unknown" }),
+  "a resolved location without text": withLocation("7", { text: null }),
+  "a resolved location with a reason": withLocation("7", { reason: "no-path" }),
+  "another location's id": withLocation("7", { location_id: "12" }),
+  "a number for an id": withLocation("7", { location_id: Number(located("7").subject_id) }),
+  "text for an unavailable location": withLocation("8", { text: "E:\\Photos" }),
+  "an earlier ledger for a current run": withLocation("8", { reason: "earlier-ledger" }),
+  "an unreadable ledger for a current run": withLocation("9", { reason: "ledger-unavailable" }),
+  "an unreadable row of an earlier ledger": withLocation("6", { reason: "location-unreadable" }),
+  "an unknown reason": withLocation("8", { reason: "offline" }),
+  "an id for a path subject": withLocation("a", { location_id: "1" }),
+  "a path subject looked up": withLocation("a", { reason: "not-in-ledger" }),
+  "a location subject without a location": locatedListing({ ...located("7"), subject_location: null }),
+  "a location for a sync run": locatedListing({ ...clone(replies.runs[whole].run), subject_location: located("7").subject_location }),
+  "a location with an unknown key": withLocation("7", { mount: "E:\\" }),
+})) {
+  sent = await refuses(() => bridge.listHistoryRuns(), [reply], `list refuses ${label}`);
+  assert.equal(sent.length, 1, label);
+}
+sent = await accepts(() => bridge.listHistoryRuns("verify"), replies.verify_list);
+assert.deepEqual(sent[0].payload, { activity_kind: "verify", after: null });
+const cursor = "12@2026-01-02T03:04:05.123456Z";
+const full = { state: "listed", reason: null, page: {
+  runs: Array.from({ length: 25 }, (_, index) => ({
+    ...clone(replies.runs[whole].run), run_token: index.toString(16).padStart(32, "0") })),
+  next_cursor: cursor,
+} };
+sent = await accepts(() => bridge.listHistoryRuns(null, cursor), full);
+assert.deepEqual(sent[0].payload, { activity_kind: null, after: cursor });
+await accepts(() => bridge.listHistoryRuns(), { state: "listed", reason: null,
+  page: { runs: [], next_cursor: null } });
+await accepts(() => bridge.listHistoryRuns(null, cursor), { state: "cursor-invalid", reason: null, page: null });
+for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
+  await accepts(() => bridge.listHistoryRuns(), unreadable("page", reason));
+}
+failures = 1;
+sent = await refuses(() => bridge.listHistoryRuns(), [], "a lost list is not read again");
+assert.equal(sent.length, 1);
+
+const run = (token) => clone(replies.runs[token].run);
+const listing = (runs, nextCursor = null) => ({ state: "listed", reason: null,
+  page: { runs, next_cursor: nextCursor } });
+const invalidLists = {
+  "a cursor after a partial page": listing([run(whole)], cursor),
+  "26 runs": { ...full, page: { ...full.page, runs: [...full.page.runs, run(prefix)] } },
+  "a run listed twice": listing([run(whole), run(whole)]),
+  "a malformed cursor": { ...full, page: { ...full.page, next_cursor: "12@2026-01-02" } },
+  "an unknown state": { state: "empty", reason: null, page: null },
+  "a listing with a reason": { ...replies.list, reason: "damaged" },
+  "an unreadable listing with a page": { ...replies.list, state: "unreadable", reason: "damaged" },
+  "an unreadable listing without a reason": unreadable("page", null),
+  "an unknown reason": unreadable("page", "locked"),
+  "free diagnostic text": unreadable("page", "database disk image is malformed"),
+  "a refusal with a page": { ...replies.list, state: "cursor-invalid" },
+  "an unknown key": { ...replies.list, detail: null },
+  "a missing key": { state: "listed", reason: null },
+  "a run with an unknown key": listing([{ ...run(whole), location: null }]),
+  "a run without history_holds": listing([(({ history_holds: _, ...rest }) => rest)(run(whole))]),
+  "a whole run with a degraded audit": listing([{ ...run(prefix), history_holds: "whole" }]),
+  "a prefix of a healthy run": listing([{ ...run(whole), history_holds: "prefix" }]),
+  "an unfinished finalized run": listing([{ ...run(whole), history_holds: "unfinished" }]),
+  "an interrupted unfinished run": listing([{ ...run(open), history_holds: "interrupted" }]),
+  "an unfinished run held whole": listing([{ ...run(open), history_holds: "whole" }]),
+  "an unfinished run with an end": listing([{ ...run(open), ended_at: run(whole).ended_at }]),
+  "an unfinished run with a headline": listing([{ ...run(open), headline: "completed" }]),
+  "a finalized run without an end": listing([{ ...run(whole), ended_at: null }]),
+  "an unknown activity kind": listing([{ ...run(whole), activity_kind: "plan" }]),
+  "an uppercase run token": listing([{ ...run(whole), run_token: "A".repeat(32) }]),
+  "an unknown membership": listing([{ ...run(whole), ledger_membership: "maybe" }]),
+  "a count as text": listing([{ ...run(whole), item_count: "3" }]),
+  "a local time": listing([{ ...run(whole), created_at: "2026-01-02T03:04:05.123456" }]),
+  "four phases": listing([{ ...run(whole), phases: Array(4).fill({ phase: "execute",
+    status: "completed", items_done: 0, items_total: null, bytes_done: "0", bytes_total: null,
+    error: null }) }]),
+};
+for (const [label, reply] of Object.entries(invalidLists)) {
+  sent = await refuses(() => bridge.listHistoryRuns(), [reply], `list refuses ${label}`);
+  assert.equal(sent.length, 1, label);
+}
+await refuses(() => bridge.listHistoryRuns("verify"), [replies.list], "list refuses a run of another kind");
+
+// read_history_run: what History holds, by the run-scope rule.
+const holds = Object.fromEntries([whole, prefix, open, verify].map((token) => [token,
+  replies.runs[token].run.history_holds]));
+assert.deepEqual(holds, { [whole]: "whole", [prefix]: "prefix", [open]: "unfinished", [verify]: "whole" });
+for (const token of [whole, prefix, open, verify]) {
+  sent = await accepts(() => bridge.readHistoryRun(token), replies.runs[token]);
+  assert.deepEqual(sent.map((request) => [request.command, request.payload]),
+    [["read_history_run", { run_token: token }]]);
+}
+await accepts(() => bridge.readHistoryRun(whole), { state: "unknown-run", reason: null, run: null });
+await accepts(() => bridge.readHistoryRun(whole), unreadable("run", "damaged"));
+for (const [label, reply] of Object.entries({
+  "another run": replies.runs[prefix],
+  "an unknown run with a summary": { ...replies.runs[whole], state: "unknown-run" },
+  "a found run without one": { state: "found", reason: null, run: null },
+  "a changed run": { state: "run-changed", reason: null, run: null },
+  "a listing": replies.list,
+})) {
+  sent = await refuses(() => bridge.readHistoryRun(whole), [reply], `summary refuses ${label}`);
+  assert.equal(sent.length, 1, label);
+}
+
+// A slow list or summary has no deadline; it reports its delay and settles.
+for (const [call, reply] of [
+  [(onDelayed) => bridge.listHistoryRuns(null, null, onDelayed), replies.list],
+  [(onDelayed) => bridge.readHistoryRun(whole, onDelayed), replies.runs[whole]],
+  // A page can wait behind a list or summary on the one History reader.
+  [(onDelayed) => bridge.readHistoryItems(whole, 0, null, onDelayed), replies.items[whole]],
+]) {
+  let release;
+  hold = new Promise((resolve) => { release = resolve; });
+  const delays = [];
+  const firstTimer = nextTimer;
+  queued.push(reply);
+  const pending = call((status) => delays.push(status));
+  await flush();
+  const waiting = [...timers].filter(([token]) => token >= firstTimer);
+  assert.deepEqual(waiting.map(([, timer]) => timer.milliseconds), [5000],
+    "one feedback timer and no deadline");
+  const [[token, feedback]] = waiting;
+  timers.delete(token);
+  feedback.callback();
+  assert.deepEqual(delays, [{ state: "pending", check: null }]);
+  hold = null;
+  release();
+  assert.deepEqual(await pending, reply);
+}
+
+// read_history_items: one traversal inside the watermark its first page captured.
+sent = await accepts(() => bridge.readHistoryItems(whole), replies.items[whole]);
+assert.deepEqual(sent.map((request) => [request.command, request.payload]),
+  [["read_history_items", { run_token: whole, after_order: 0, through_order: null }]]);
+await accepts(() => bridge.readHistoryItems(verify), replies.items[verify]);
+await accepts(() => bridge.readHistoryItems(open), replies.items[open]);
+const firstPage = replies.items[whole].page;
+const entry = (order) => ({ ...clone(firstPage.items[0]), item_order: order });
+const page = (after, through, count, hasMore = after + count < through) => ({
+  state: "listed", reason: null, page: { run_token: whole, through_order: through,
+    next_after_order: after + count, has_more: hasMore,
+    items: Array.from({ length: count }, (_, index) => entry(after + index + 1)) },
+});
+sent = await accepts(() => bridge.readHistoryItems(whole, 32, 100), page(32, 100, 32));
+assert.deepEqual(sent[0].payload, { run_token: whole, after_order: 32, through_order: 100 });
+await accepts(() => bridge.readHistoryItems(whole, 96, 100), page(96, 100, 4));
+await accepts(() => bridge.readHistoryItems(whole, 100, 100), page(100, 100, 0));
+await accepts(() => bridge.readHistoryItems(whole), { state: "unknown-run", reason: null, page: null });
+await accepts(() => bridge.readHistoryItems(whole, 32, 100), { state: "run-changed", reason: null, page: null });
+await accepts(() => bridge.readHistoryItems(whole, 32, 100), unreadable("page", "unavailable"));
+failures = 1;
+sent = await refuses(() => bridge.readHistoryItems(whole, 32, 100), [], "a lost page is not read again");
+assert.equal(sent.length, 1);
+
+const invalidPages = [
+  ["a changed run on a first page", [whole], { state: "run-changed", reason: null, page: null }],
+  ["an unknown run mid-traversal", [whole, 32, 100], { state: "unknown-run", reason: null, page: null }],
+  ["another watermark", [whole, 32, 100], page(32, 99, 32)],
+  ["another run's page", [prefix], replies.items[whole]],
+  ["a skipped item", [whole, 32, 100], (() => {
+    const reply = page(32, 100, 32);
+    reply.page.items[3].item_order = 37;
+    return reply;
+  })()],
+  ["a page past its watermark", [whole, 96, 100], page(96, 100, 5, false)],
+  ["more after a partial page", [whole, 32, 100], page(32, 100, 4, true)],
+  ["nothing more before the watermark", [whole, 32, 100], page(32, 100, 32, false)],
+  ["33 items", [whole, 32, 400], page(32, 400, 33)],
+  ["a wrong next place", [whole, 32, 100], (() => {
+    const reply = page(32, 100, 32);
+    reply.page.next_after_order = 63;
+    return reply;
+  })()],
+  ["an item of no known type", [whole], (() => {
+    const reply = clone(replies.items[whole]);
+    reply.page.items[0].item.item_type = "event";
+    return reply;
+  })()],
+  ["an integrity item of a sync phase", [verify], (() => {
+    const reply = clone(replies.items[verify]);
+    reply.page.items[0].item.phase = "execute";
+    return reply;
+  })()],
+  ["an unknown key", [whole], { ...replies.items[whole], detail: null }],
+];
+for (const [label, args, reply] of invalidPages) {
+  sent = await refuses(() => bridge.readHistoryItems(...args), [reply], `items refuse ${label}`);
+  assert.equal(sent.length, 1, `${label}: an invalid page is not read again`);
+}
+
+// Payloads are built only from valid arguments.
+for (const [label, call] of Object.entries({
+  "an unknown kind": () => bridge.listHistoryRuns("plan"),
+  "a kind that is not text": () => bridge.listHistoryRuns(1),
+  "a malformed cursor": () => bridge.listHistoryRuns(null, "12@2026"),
+  "a zero cursor id": () => bridge.listHistoryRuns(null, "0@2026-01-02T03:04:05Z"),
+  "a run token of another shape": () => bridge.readHistoryRun("run-1"),
+  "an uppercase run token": () => bridge.readHistoryRun("A".repeat(32)),
+  "no run token": () => bridge.readHistoryItems(),
+  "a later page without a watermark": () => bridge.readHistoryItems(whole, 32),
+  "a place past the watermark": () => bridge.readHistoryItems(whole, 101, 100),
+  "a negative place": () => bridge.readHistoryItems(whole, -1, 100),
+  "a fractional watermark": () => bridge.readHistoryItems(whole, 0, 1.5),
+  "an unsafe watermark": () => bridge.readHistoryItems(whole, 0, 2 ** 53),
+})) {
+  refusesArguments(call, label);
+}
+
+assert.equal(queued.length, 0);
+console.log("ok");

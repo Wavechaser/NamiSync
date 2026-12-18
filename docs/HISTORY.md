@@ -295,6 +295,24 @@ pages remain useful, but its terminal axes are absent and its headline is
 NamiSync does not infer that such a run was interrupted, abandoned, or safe to
 resume. Another process may still own it, and M1 has no durable process/session
 lease. Durable custody and automatic interruption classification belong to M2.
+The runtime's run summary view says how much of a run's items History holds
+as `history_holds`: `whole` for a finalized run with a healthy audit,
+`prefix` for a finalized run whose audit degraded, and `unfinished` for an
+incomplete run, never `interrupted`. It is the run-scope resolver's whole-run
+rule, kept in one workflows function both use.
+
+History stores an inventory or integrity run's location only as its ledger
+location id (or, before admission, volume key and path), so the summary view's
+`subject_location` looks the id up for display, in the same ledger read
+snapshot that judged the page's membership: one bounded read per page or
+summary, never one per run. It resolves only a canonical decimal id of a run
+whose membership is `current`, to where the location was last mounted
+(`unavailable` with `no-path` when no mount was recorded). An earlier ledger's
+run, an unread ledger, an id the ledger lacks, a ledger row that does not
+decode and the volume-key form are each `unavailable` with their reason, never
+a guess or a path match; only an unread lineage makes membership `unknown`. The text is
+display only: it grants no authority, and any operation admits the location
+afresh.
 
 ## Bounded Readback
 
@@ -319,8 +337,9 @@ lease. Durable custody and automatic interruption classification belong to M2.
   returned continues after the place it names. Because the cursor is a
   position in that order, not an offset, runs recorded after the first page
   never shift later pages. The CLI's `history --kind --since --after` reads
-  it, and the History page's filters (M2-B6) reuse it rather than adding a
-  reader.
+  it, and the History page's filters (M2-B6) reuse it through
+  `list_history_runs` ([BRIDGE](BRIDGE.md#history-values)) rather than adding
+  a reader.
 - `get_summary(run_token)` returns one terminal or incomplete snapshot with
   context, lifecycle, phase, watermarks, counts, axes, and phase summaries.
 - `get_item_page(run_token, after_order, through_order, limit)` keyset-pages

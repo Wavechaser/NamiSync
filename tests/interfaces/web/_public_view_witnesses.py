@@ -50,6 +50,7 @@ from namisync.workflows.models import (
     HistoryEventView,
     HistoryItemPageView,
     HistoryItemView,
+    HistoryLocationView,
     HistoryRunSummaryView,
     PlanOperationView,
     PlanReview,
@@ -991,6 +992,8 @@ PUBLIC_VIEW_WITNESSES: dict[
                 phases=(PHASE_RESULT,),
                 error=None,
                 ledger_membership="earlier",
+                history_holds="whole",
+                subject_location=HistoryLocationView("resolved", "12", HOSTILE_TEXT, None),
             ),
             {
                 "run_token": "run-token",
@@ -1033,7 +1036,21 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "phases": [PHASE_RESULT_JSON],
                 "error": None,
                 "ledger_membership": "earlier",
+                "history_holds": "whole",
+                "subject_location": {
+                    "state": "resolved",
+                    "location_id": "12",
+                    "text": HOSTILE_TEXT,
+                    "reason": None,
+                },
             },
+        ),
+    ),
+    HistoryLocationView: (
+        PublicViewWitness(
+            "history-location",
+            HistoryLocationView("unavailable", None, None, "no-id"),
+            {"state": "unavailable", "location_id": None, "text": None, "reason": "no-id"},
         ),
     ),
     HistoryItemView: (

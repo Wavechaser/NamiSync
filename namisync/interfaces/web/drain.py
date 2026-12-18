@@ -810,6 +810,21 @@ class TaskRegistry:
     def apply_preset(self, name):
         return self._lifecycle.apply_preset(name)
 
+    # History reads (M2-B6) are not task-bound either: read-only plain passes.
+
+    def list_history_page(self, limit, *, activity_kind, after):
+        return self._lifecycle.list_history_page(
+            limit, activity_kind=activity_kind, after=after,
+        )
+
+    def get_history_summary(self, run_token):
+        return self._lifecycle.get_history_summary(run_token)
+
+    def get_history_items(self, run_token, *, after_order, through_order, limit):
+        return self._lifecycle.get_history_items(
+            run_token, after_order=after_order, through_order=through_order, limit=limit,
+        )
+
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView:
         if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
             raise TaskUnavailableError("task is unavailable")

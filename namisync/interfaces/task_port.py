@@ -15,6 +15,9 @@ from namisync.workflows import (
     INVENTORY_KIND,
     PLAN_KIND,
     ExecutionEvidenceWindow,
+    HistoryItemPageView,
+    HistoryRunPageView,
+    HistoryRunSummaryView,
     RetainedExecutionItemWindow,
     RetainedExecutionSummary,
     RetainedIntegrityItemWindow,
@@ -400,6 +403,21 @@ class TaskLifecyclePort(Protocol):
     def recover_presets(self) -> PresetChangeView: ...
 
     def apply_preset(self, name: str) -> PresetApplicationView: ...
+
+    def list_history_page(
+        self, limit: int, *, activity_kind: str | None, after: str | None,
+    ) -> HistoryRunPageView: ...
+
+    def get_history_summary(self, run_token: str) -> HistoryRunSummaryView: ...
+
+    def get_history_items(
+        self,
+        run_token: str,
+        *,
+        after_order: int,
+        through_order: int | None,
+        limit: int,
+    ) -> HistoryItemPageView: ...
 
     def start_task_setup_plan(
         self,

@@ -39,6 +39,7 @@ from namisync.core.review import (
     exceeds_population_wall,
 )
 from namisync.core.scalars import (
+    MAX_SIGNED_64,
     file_index_128_from_text,
     file_index_128_to_text,
     require_safe_int,
@@ -50,8 +51,24 @@ from .connections import (
     connect_ledger_reader,
 )
 from .contracts import DatabaseConnectionOwner, require_database_file_contract
+from .history import MAX_HISTORY_PAGE_SIZE
 from .schema import ledger_instance_id, validate_ledger_reader_contract
 from .timestamps import decode_utc, encode_utc
+
+# Locations one lineage read may look up for display: a History page's most.
+MAX_LINEAGE_LOCATIONS = MAX_HISTORY_PAGE_SIZE
+
+
+def _display_location(row: sqlite3.Row) -> LocationSnapshot | None:
+    try:
+        return LocationSnapshot(
+            location_id=int(row["id"]),
+            volume_id=VolumeId(row["serial"], row["fs_type"]),
+            volume_relative_path=row["volume_relative_path"],
+            mount_hint=row["device_id"],
+        )
+    except (TypeError, ValueError):
+        return None
 
 
 class InventoryPresence(StrEnum):
@@ -602,16 +619,49 @@ class LedgerRepository:
 
         self._connection.execute("BEGIN")
         try:
-            instance_id = ledger_instance_id(self._connection)
-            cuts = tuple(
-                LedgerCut(str(row[0]), decode_utc(row[1]))
-                for row in self._connection.execute(
-                    "SELECT instance_id, at FROM ledger_lineage "
-                    "WHERE kind = 'backup-cut' ORDER BY at, id"
-                )
-            )
+            return self._lineage()
         finally:
             self._connection.rollback()
+
+    def ledger_lineage_with_locations(
+        self, location_ids: Iterable[int],
+    ) -> tuple[LedgerLineage, dict[int, LocationSnapshot | None]]:
+        """The lineage and these locations, for display, in one read snapshot.
+
+        At most ``MAX_LINEAGE_LOCATIONS`` distinct ids, one bounded query; an
+        id the ledger does not hold is absent from the result, and one whose
+        row does not decode maps to None without failing the others.
+        """
+
+        ids = tuple(sorted(set(location_ids)))
+        if len(ids) > MAX_LINEAGE_LOCATIONS or any(
+            type(value) is not int or not 0 < value <= MAX_SIGNED_64 for value in ids
+        ):
+            raise ValueError("lineage locations require at most 256 positive ledger ids")
+        self._connection.execute("BEGIN")
+        try:
+            lineage = self._lineage()
+            rows = () if not ids else self._connection.execute(
+                f"""SELECT location.id, location.volume_relative_path,
+                           volume.serial, volume.fs_type, volume.device_id
+                      FROM locations AS location
+                      JOIN volumes AS volume ON volume.id = location.volume_id
+                     WHERE location.id IN ({", ".join("?" * len(ids))})""",
+                ids,
+            ).fetchall()
+        finally:
+            self._connection.rollback()
+        return lineage, {int(row["id"]): _display_location(row) for row in rows}
+
+    def _lineage(self) -> LedgerLineage:
+        instance_id = ledger_instance_id(self._connection)
+        cuts = tuple(
+            LedgerCut(str(row[0]), decode_utc(row[1]))
+            for row in self._connection.execute(
+                "SELECT instance_id, at FROM ledger_lineage "
+                "WHERE kind = 'backup-cut' ORDER BY at, id"
+            )
+        )
         return LedgerLineage(instance_id, cuts)
 
     def get_inventory(

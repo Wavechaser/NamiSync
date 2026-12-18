@@ -608,6 +608,9 @@ BOOTSTRAP rows, commands require OPEN.
 | `rename_preset` | `{name:PresetName,new_name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `delete_preset` | `{name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `recover_presets` | `{}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
+| `list_history_runs` | `{activity_kind:null\|ActivityKind,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
+| `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
+| `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
 | `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1241,6 +1244,64 @@ with a slot only when `resolved` and never a continuation; a change naming the p
 was asked for and a refusal its reason. A change whose outcome is uncertain
 rejects without replay or observation; its caller reads the presets again.
 
+### History values
+
+The History reads (M2-B6) expose the existing readers
+([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
+`ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `inventory`,
+`baseline`, `verify`, `rebaseline`). `HistoryCursor` is the reader's opaque
+`next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
+UTC time `YYYY-MM-DDTHH:MM:SS[.ffffff]` ending in `Z` or `+00:00`; one the
+reader cannot place answers `cursor-invalid`. A run token is a `HexId`, the
+form every producer writes (a sync run's id, an inventory or integrity
+request id). Ingress requires exact keys, and an item page's
+`through_order` is null exactly on a traversal's first page (whose
+`after_order` is 0) and otherwise at least `after_order`. Page sizes are
+adapter constants, never browser input: 25 runs, whose largest summaries
+stay under 5.3 MB, and 32 items, which fit the direct response limit while
+each item holds no more than its path and one other maximal path. Known
+limit: the event contract allows an item up to eight detail path leaves, so a
+page of such items can exceed the response limit; it is refused as
+`response_too_large`, never truncated, and with a fixed page size the
+traversal cannot pass that page.
+
+`HistoryRunSummary` is the runtime's run summary view with
+`history_holds:"whole"|"prefix"|"unfinished"`, the run-scope rule's
+whole-run test ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)); an unfinished run is
+never called interrupted. Its `subject_location` is null unless the subject is
+a location, otherwise exactly `{state,location_id,text,reason}`: `resolved`
+with `text`, where the location was last mounted (worded as such, not as
+where it is now), only for a run of the current ledger; or `unavailable` with
+`reason` `no-id` (a subject that is not a ledger id; `location_id` null),
+`ledger-unavailable`, `earlier-ledger`, `not-in-ledger`,
+`location-unreadable` (its ledger row does not decode) or `no-path`, each with
+the subject's decimal `location_id`. `subject_id`, `location_id` and `text`
+are display only and grant no authority
+([HISTORY](HISTORY.md#incomplete-runs)): the page never passes them to
+`admit_location` or any other command, and a location id is not stable across
+a ledger restore. `HistoryItemPage` is exactly
+`{run_token,through_order,next_after_order,has_more,items:[{item_order,event_seq,item}]}`
+with dense item orders. An absent History lists no runs and knows no run.
+`unknown-run` names a token History does not hold on a first page; a held
+`through_order` History no longer reaches, or a run gone under a traversal,
+answers `run-changed`, a terminal state the page ends its traversal on.
+`HistoryUnreadable` says what to do next and carries no diagnostic text or
+path: `busy` (another reader, writer or maintenance holds the database; wait
+and retry), `damaged` (keep the files for inspection), `admission-refused`
+(the pair needs migration, restore or reset) or `unavailable` (the files could
+not be read; check access). Any other failure is `internal_error`. An
+unreadable ledger leaves the list readable with membership `unknown`. A run
+list or summary can take seconds on a large History
+([PERFORMANCE](PERFORMANCE.md)), and every History read waits behind the
+others on the runtime's one History reader, so all three reads have a delayed
+notice and no deadline or automatic retry.
+The packaged wrapper builds each payload itself (`listHistoryRuns`,
+`readHistoryRun`, `readHistoryItems`) and admits only an exact reply: a cursor
+only after a full page, each run once and of the kind asked, coherent
+completion and `history_holds`, a location matching the subject's id and the
+run's membership, and items continuing exactly from the place
+asked, inside the watermark, more only after a full page.
+
 ## Current cosmetic channel
 
 Appearance is the sole current mutable cosmetic section. It is exact, bounded, and non-semantic: accepted appearance changes do not alter settings policy, service/registry/planner state, plan fingerprints, tasks, or sessions. The browser reconciles uncertain replacement, known result or conflict through canonical current-section reads; it does not retain or observe the original replacement result. A fresh explicit change uses the displayed revision and never automatically repeats an unknown mutation. Native material, high-contrast precedence, accent, and reduced-motion behavior remain system-owned presentation rules in `DESKTOP_UI.md`; the bridge only carries the typed section snapshot. Reads/replacements reject another section, another value version, unknown members, a non-JavaScript-safe revision, or a theme outside the three declared values before persistence or UI mutation.
@@ -1248,7 +1309,8 @@ Concurrent handlers synchronize effect admission, reads and retirement without h
 
 ## Remaining future outcomes
 
-Desktop History remains unrealized. It and any extensions to the implemented inventory, integrity and execution-detail surfaces must retain idempotent actions, stale-intent refusal, explicit close, truthful terminal delivery, bounded ingress and populations, and a finite containment/refusal/evidence design. Each future mechanism must record its own bounded delivery register and name its runtime enforcer and evidence. Do not revive complete-owner-graph charging, byte reservations, phase-ahead leases or precharged response capacity by citing this document.
+The desktop History page remains unrealized; its read commands are
+implemented ([History values](#history-values)). It and any extensions to the implemented inventory, integrity and execution-detail surfaces must retain idempotent actions, stale-intent refusal, explicit close, truthful terminal delivery, bounded ingress and populations, and a finite containment/refusal/evidence design. Each future mechanism must record its own bounded delivery register and name its runtime enforcer and evidence. Do not revive complete-owner-graph charging, byte reservations, phase-ahead leases or precharged response capacity by citing this document.
 
 Location admission and typed/picker/recent Setup are implemented through the
 common workflow-owned no-follow path. A slot, candidate or remembered identity

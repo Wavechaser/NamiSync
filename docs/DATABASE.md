@@ -969,8 +969,11 @@ own database, and the pair operation supplies anything that needs both.
   run's ledger record, its target location id and recorded copy count
   (`LedgerRepository.read_run_record`), only for a `current` run, and fails
   rather than read a run as `unknown` when the ledger cannot be read
-  ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)). Later readers must keep
-  to this.
+  ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)). History summaries' location
+  display is the second: `LedgerRepository.ledger_lineage_with_locations`
+  reads the lineage and up to 256 of a page's location ids in one snapshot,
+  and only a `current` run's id is shown resolved
+  ([HISTORY](HISTORY.md#incomplete-runs)). Later readers must keep to this.
 - **A backup copied into place by hand is refused.** A live ledger whose
   lineage has a `backup-cut` naming its own `instance_id` can only be a backup
   file copied over the ledger, since restore always issues a new instance id.

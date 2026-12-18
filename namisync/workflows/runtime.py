@@ -7,7 +7,7 @@ import platform
 import sqlite3
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import fields, replace
 from datetime import datetime, timezone
@@ -76,6 +76,7 @@ from namisync.core.session import (
 )
 from namisync.core.scalars import (
     MAX_REQUEST_ID_UTF8_BYTES,
+    MAX_SIGNED_64,
     require_safe_int,
     require_utf16_path,
     require_utf8_text,
@@ -104,7 +105,9 @@ from namisync.db.repositories import (
     InventoryCursorError,
     InventorySnapshot,
     LedgerLineage,
+    MAX_LINEAGE_LOCATIONS,
     LedgerRepository,
+    LocationSnapshot,
 )
 from namisync.db.presets import (
     InventoryPreset,
@@ -214,6 +217,7 @@ from .models import (
     HistoryItemPageView,
     HistoryItemView,
     HistoryCursorError,
+    HistoryLocationView,
     HistoryRunPageView,
     HistoryRunSummaryView,
     CommitMismatch,
@@ -2161,8 +2165,8 @@ class LocalWorkflowRuntime:
             if repository is None:
                 return ()
             summaries = repository.list_summaries(limit)
-            lineage = self._history_lineage() if read_ledger and summaries else None
-            return tuple(_history_summary_view(item, lineage) for item in summaries)
+            ledger = self._history_ledger(summaries) if read_ledger and summaries else None
+            return tuple(_history_summary_view(item, ledger) for item in summaries)
 
     def list_history_page(
         self,
@@ -2196,9 +2200,11 @@ class LocalWorkflowRuntime:
             page = repository.list_summary_page(
                 limit, activity_kind=activity_kind, since=since, after=cursor,
             )
-            lineage = self._history_lineage() if read_ledger and page.summaries else None
+            ledger = (
+                self._history_ledger(page.summaries) if read_ledger and page.summaries else None
+            )
             return HistoryRunPageView(
-                tuple(_history_summary_view(item, lineage) for item in page.summaries),
+                tuple(_history_summary_view(item, ledger) for item in page.summaries),
                 None if page.next_cursor is None else page.next_cursor.text(),
             )
 
@@ -2209,8 +2215,8 @@ class LocalWorkflowRuntime:
             if repository is None:
                 raise KeyError(run_token)
             summary = repository.get_summary(run_token)
-            lineage = self._history_lineage() if read_ledger else None
-            return _history_summary_view(summary, lineage)
+            ledger = self._history_ledger((summary,)) if read_ledger else None
+            return _history_summary_view(summary, ledger)
 
     def resolve_run_scope(self, run_token: str) -> RunScope:
         """The files one sync run copied, as History records them, or why not.
@@ -2237,7 +2243,7 @@ class LocalWorkflowRuntime:
         target = summary.target_context
         if kind != "sync":
             return RunScope(run_token, RunScopeRefusal.NOT_A_SYNC, kind, target)
-        healthy = summary.finalized and summary.audit is RecordingStatus.OK
+        healthy = _history_holds(summary) == "whole"
         # Unlike History listings, an unreadable ledger is an error here.
         with self._ledger_read() as ledger:
             current = _ledger_membership(summary, ledger.ledger_lineage()) == "current"
@@ -2307,13 +2313,25 @@ class LocalWorkflowRuntime:
             )
         return RunScope(run_token, None, kind, target, location_id, paths)
 
-    def _history_lineage(self) -> LedgerLineage | None:
+    def _history_ledger(
+        self, summaries: Iterable[HistoryRunSummary],
+    ) -> _HistoryLedger | None:
         # Read once after History, as a second snapshot: a restore between the
-        # two reads only leaves the view behind. A missing, damaged or refused
-        # ledger never blocks History; its runs' membership is unknown.
+        # two reads only leaves the view behind. The lineage and the page's
+        # location subjects come from that one snapshot, so a location shown
+        # belongs to the ledger that judged membership. A missing, damaged or
+        # refused ledger never blocks History; its runs' membership is unknown.
+        ids = {
+            location_id
+            for location_id in map(_subject_location_id, summaries)
+            if location_id is not None
+        }
+        if len(ids) > MAX_LINEAGE_LOCATIONS:
+            # A History page holds at most that many runs: a caller's bug.
+            raise ValueError("a History page names too many locations")
         try:
             with self._ledger_read() as repository:
-                return repository.ledger_lineage()
+                return repository.ledger_lineage_with_locations(ids)
         except (sqlite3.Error, OSError, ValueError):
             return None
         except RuntimeError:
@@ -3078,9 +3096,66 @@ def _ledger_membership(value: HistoryRunSummary, lineage: LedgerLineage | None) 
     return "earlier"
 
 
+# The ledger snapshot a History read judges membership in: its lineage and
+# the page's location subjects it holds.
+_HistoryLedger = tuple[LedgerLineage, Mapping[int, LocationSnapshot | None]]
+
+
+def _subject_location_id(value: HistoryRunSummary) -> int | None:
+    """A location subject's ledger id; never the volume-key-and-path form."""
+
+    subject = value.subject_id
+    if value.subject_kind != "location" or subject is None:
+        return None
+    # Bound the text before int(): History holds any subject text.
+    if not (subject.isascii() and subject.isdecimal() and len(subject) <= 19):
+        return None
+    if subject != str(int(subject)):
+        return None
+    location_id = int(subject)
+    return location_id if 0 < location_id <= MAX_SIGNED_64 else None
+
+
+def _history_location(
+    value: HistoryRunSummary, ledger: _HistoryLedger | None, membership: str,
+) -> HistoryLocationView | None:
+    """Where a location subject was last mounted, only from the run's own ledger.
+
+    Display only, never authority: the lookup resolves nothing on disk, and an
+    operation on the location admits it afresh.
+    """
+
+    if value.subject_kind != "location" or value.subject_id is None:
+        return None
+    location_id = _subject_location_id(value)
+    if location_id is None:
+        return HistoryLocationView("unavailable", None, None, "no-id")
+    shown = str(location_id)
+    if ledger is None:
+        return HistoryLocationView("unavailable", shown, None, "ledger-unavailable")
+    if membership != "current":
+        return HistoryLocationView("unavailable", shown, None, "earlier-ledger")
+    if location_id not in ledger[1]:
+        return HistoryLocationView("unavailable", shown, None, "not-in-ledger")
+    location = ledger[1][location_id]
+    if location is None:
+        # Its ledger row does not decode; the run's membership still stands.
+        return HistoryLocationView("unavailable", shown, None, "location-unreadable")
+    if location.mount_hint is None:
+        return HistoryLocationView("unavailable", shown, None, "no-path")
+    return HistoryLocationView(
+        "resolved",
+        shown,
+        _join_volume_root(location.mount_hint, location.volume_relative_path),
+        None,
+    )
+
+
 def _history_summary_view(
-    value: HistoryRunSummary, lineage: LedgerLineage | None,
+    value: HistoryRunSummary, ledger: _HistoryLedger | None,
 ) -> HistoryRunSummaryView:
+    lineage = None if ledger is None else ledger[0]
+    membership = _ledger_membership(value, lineage)
     terminal_values = (
         value.ended_at,
         value.filesystem_status,
@@ -3183,8 +3258,24 @@ def _history_summary_view(
         error=None
         if value.error_type is None
         else f"{value.error_type}: {value.error_message or ''}".rstrip(),
-        ledger_membership=_ledger_membership(value, lineage),
+        ledger_membership=membership,
+        history_holds=_history_holds(value),
+        subject_location=_history_location(value, ledger, membership),
     )
+
+
+def _history_holds(value: HistoryRunSummary) -> str:
+    """How much of a run's items History holds: the run-scope rule, kept here once.
+
+    "whole" only for a finalized run with a healthy audit. A finalized run
+    whose audit degraded holds a "prefix": rejected receipts and a lost tail
+    hold items History does not have. A run History has not finalized is
+    "unfinished", which never says it was interrupted (HISTORY.md).
+    """
+
+    if not value.finalized:
+        return "unfinished"
+    return "whole" if value.audit is RecordingStatus.OK else "prefix"
 
 
 def _history_item_page_view(value: HistoryItemPage) -> HistoryItemPageView:

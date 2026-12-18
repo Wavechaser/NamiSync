@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -67,6 +68,7 @@ from namisync.workflows.models import (
     HistoryEventView,
     HistoryItemPageView,
     HistoryItemView,
+    HistoryLocationView,
     HistoryRunSummaryView,
     PlanOperationView,
     PlanReview,
@@ -80,7 +82,15 @@ from namisync.workflows.views import (
     RecordingIssueView,
     ReviewFactLimitView,
 )
-from namisync.workflows import ExecutionRefusalView, PlanSortColumn, SortDirection
+from namisync.workflows import (
+    HISTORY_ACTIVITY_KINDS,
+    DatabaseAdmissionError,
+    ExecutionRefusalView,
+    HistoryCursorError,
+    HistoryRunPageView,
+    PlanSortColumn,
+    SortDirection,
+)
 from .plan_review import PLAN_FILTERS
 from .inventory_review import INVENTORY_FILTERS
 from namisync.workflows.inventory import (
@@ -138,6 +148,7 @@ NESTED_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
         HistoryEventView,
         HistoryItemPageView,
         HistoryItemView,
+        HistoryLocationView,
         HistoryRunSummaryView,
         IntegrityOutcomeView,
         OperationItemView,
@@ -284,6 +295,16 @@ class TaskAuthority(Protocol):
     def recover_presets(self) -> PresetChangeView: ...
 
     def apply_preset(self, name: str) -> PresetApplicationView: ...
+
+    def list_history_page(
+        self, limit: int, *, activity_kind: str | None, after: str | None,
+    ) -> HistoryRunPageView: ...
+
+    def get_history_summary(self, run_token: str) -> HistoryRunSummaryView: ...
+
+    def get_history_items(
+        self, run_token: str, *, after_order: int, through_order: int | None, limit: int,
+    ) -> HistoryItemPageView: ...
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView: ...
 
@@ -729,6 +750,24 @@ class _SavePresetPayload:
     options: SetupOptionsView | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _ListHistoryRunsPayload:
+    activity_kind: str | None
+    after: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ReadHistoryRunPayload:
+    run_token: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ReadHistoryItemsPayload:
+    run_token: str
+    after_order: int
+    through_order: int | None
+
+
 def production_command_specs(
     *,
     picker: FolderPicker,
@@ -1024,6 +1063,82 @@ def production_command_specs(
                 None if result.options is None else _setup_options_to_wire(result.options)
             ),
         }
+
+    # History reads (M2-B6). Each answers what History holds now, in band;
+    # only an unexpected failure becomes internal_error.
+
+    def list_history_runs(payload: object) -> object:
+        if type(payload) is not _ListHistoryRunsPayload:
+            raise TypeError("list_history_runs received an unvalidated payload")
+
+        def read() -> tuple[str, object]:
+            try:
+                page = registry.list_history_page(
+                    _HISTORY_RUN_PAGE_SIZE,
+                    activity_kind=payload.activity_kind,
+                    after=payload.after,
+                )
+            except HistoryCursorError:
+                # Well formed at ingress, yet no place in the run list.
+                return "cursor-invalid", None
+            if type(page) is not HistoryRunPageView:
+                raise RuntimeError("history service returned invalid data")
+            # An absent History is an empty first page, as in the runtime.
+            return "listed", {"runs": page.runs, "next_cursor": page.next_cursor}
+
+        return _read_history(read, "page")
+
+    def read_history_run(payload: object) -> object:
+        if type(payload) is not _ReadHistoryRunPayload:
+            raise TypeError("read_history_run received an unvalidated payload")
+
+        def read() -> tuple[str, object]:
+            try:
+                run = registry.get_history_summary(payload.run_token)
+            except KeyError:
+                return "unknown-run", None
+            if type(run) is not HistoryRunSummaryView:
+                raise RuntimeError("history service returned invalid data")
+            return "found", run
+
+        return _read_history(read, "run")
+
+    def read_history_items(payload: object) -> object:
+        if type(payload) is not _ReadHistoryItemsPayload:
+            raise TypeError("read_history_items received an unvalidated payload")
+        held = payload.through_order
+
+        def read() -> tuple[str, object]:
+            try:
+                page = registry.get_history_items(
+                    payload.run_token,
+                    after_order=payload.after_order,
+                    through_order=held,
+                    limit=_HISTORY_ITEM_PAGE_SIZE,
+                )
+            except KeyError:
+                # A traversal holding a watermark saw this run; now it is gone.
+                return ("unknown-run" if held is None else "run-changed"), None
+            except ValueError:
+                # Ingress bounds every argument, so the reader refuses only a
+                # held watermark past what History now holds. Confirm that,
+                # with the one-item page that captures today's watermark,
+                # before ending the traversal on it.
+                if held is not None:
+                    try:
+                        now = registry.get_history_items(
+                            payload.run_token, after_order=0, through_order=None, limit=1,
+                        )
+                    except KeyError:
+                        return "run-changed", None
+                    if type(now) is HistoryItemPageView and now.through_order < held:
+                        return "run-changed", None
+                raise
+            if type(page) is not HistoryItemPageView:
+                raise RuntimeError("history service returned invalid data")
+            return "listed", page
+
+        return _read_history(read, "page")
 
     def start_plan(payload: object) -> object:
         if not isinstance(payload, _StartPlanPayload):
@@ -1691,6 +1806,38 @@ def production_command_specs(
                 retry=CommandRetry.NONE,
                 work=CommandWork.ASYNC_SMALL,
             ),
+            # A run's summary pays a classification read over its items: a
+            # page of them took up to 2.4 s on a million-item History
+            # (PERFORMANCE.md). Every History read waits behind the others on
+            # the runtime's one History reader, so none has a deadline or an
+            # automatic retry, only a notice.
+            "list_history_runs": CommandSpec(
+                validate_payload=_validate_list_history_runs,
+                handler=list_history_runs,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "read_history_run": CommandSpec(
+                validate_payload=_validate_read_history_run,
+                handler=read_history_run,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "read_history_items": CommandSpec(
+                validate_payload=_validate_read_history_items,
+                handler=read_history_items,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
             "create_task": CommandSpec(
                 validate_payload=_validate_create_task,
                 handler=create_task,
@@ -2225,6 +2372,116 @@ def _validate_save_preset(value: object) -> _SavePresetPayload:
             _admit_preset_name(value["name"], command), "inventory", root_id=root_id,
         )
     raise CommandPayloadError(f"{command} payload is invalid")
+
+
+# Run summaries a list page carries. The largest summary holds two contexts
+# of 32,767 UTF-16 units (98,301 UTF-8 bytes each) and kilobytes of bounded
+# phase, error and issue text, so 25 stay under 5.3 MB of the 8 MiB response.
+_HISTORY_RUN_PAGE_SIZE = 25
+# Items an item page carries. 32 fit the 8 MiB response while each item's
+# JSON stays under 256 KiB, which an item holding its path and another
+# maximal path (a move's prior path, 98,301 UTF-8 bytes each) does. A page of
+# items with more maximal detail paths is refused as response_too_large,
+# never truncated. Ordinary items are under 2 KB.
+_HISTORY_ITEM_PAGE_SIZE = 32
+# A run-list cursor as HistorySummaryCursor.text() writes it: a positive row
+# id, "@", and the run's stored UTC time. The reader's parse checks the rest
+# and answers in band.
+_HISTORY_CURSOR = re.compile(
+    r"[1-9][0-9]{0,15}@[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{6})?(?:Z|\+00:00)"
+)
+# Why History could not be read; the browser words each. The database
+# failures are named as cli_errors names them: interfaces never import the
+# database layer.
+HISTORY_UNREADABLE_REASONS = ("busy", "damaged", "admission-refused", "unavailable")
+_HISTORY_UNREADABLE_BY_TYPE = {
+    "namisync.db.contracts.DatabaseBusyError": "busy",
+    "namisync.db.claims.DatabaseClaimRefused": "busy",
+    "namisync.db.contracts.DatabaseDamagedError": "damaged",
+    "namisync.db.history.HistoryIntegrityError": "damaged",
+}
+
+
+def _history_run_token(value: object, command: str) -> str:
+    # Every producer's run token is 32 lowercase hex digits: a sync run's id
+    # and the request id the service mints for inventory and integrity runs.
+    if type(value) is not str or _OPAQUE_ID.fullmatch(value) is None:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return value
+
+
+def _validate_list_history_runs(value: object) -> _ListHistoryRunsPayload:
+    command = "list_history_runs"
+    if type(value) is not dict or set(value) != {"activity_kind", "after"}:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    kind = value["activity_kind"]
+    after = value["after"]
+    if (
+        (kind is not None and (type(kind) is not str or kind not in HISTORY_ACTIVITY_KINDS))
+        or (after is not None and (
+            type(after) is not str or _HISTORY_CURSOR.fullmatch(after) is None
+        ))
+    ):
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return _ListHistoryRunsPayload(kind, after)
+
+
+def _validate_read_history_run(value: object) -> _ReadHistoryRunPayload:
+    command = "read_history_run"
+    if type(value) is not dict or set(value) != {"run_token"}:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return _ReadHistoryRunPayload(_history_run_token(value["run_token"], command))
+
+
+def _validate_read_history_items(value: object) -> _ReadHistoryItemsPayload:
+    command = "read_history_items"
+    if type(value) is not dict or set(value) != {"run_token", "after_order", "through_order"}:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    run_token = _history_run_token(value["run_token"], command)
+    after = value["after_order"]
+    through = value["through_order"]
+    if type(after) is not int or not 0 <= after <= MAX_JAVASCRIPT_SAFE_INTEGER:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    # A traversal's first page captures the watermark from its start; every
+    # later page echoes it and continues inside it.
+    if through is None:
+        if after != 0:
+            raise CommandPayloadError(f"{command} payload is invalid")
+    elif type(through) is not int or not after <= through <= MAX_JAVASCRIPT_SAFE_INTEGER:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return _ReadHistoryItemsPayload(run_token, after, through)
+
+
+def _history_unreadable_reason(error: Exception) -> str | None:
+    """A bounded code for History that could not be read, or None if unexpected.
+
+    Each code says what to do next: ``busy`` wait and retry, ``damaged`` keep
+    the files, ``admission-refused`` repair the database pair (migrate,
+    restore or reset), ``unavailable`` check access to the files.
+    """
+
+    for cls in type(error).__mro__:
+        reason = _HISTORY_UNREADABLE_BY_TYPE.get(f"{cls.__module__}.{cls.__qualname__}")
+        if reason is not None:
+            return reason
+    if isinstance(error, DatabaseAdmissionError):
+        return "admission-refused"
+    if isinstance(error, (sqlite3.Error, OSError)):
+        return "unavailable"
+    return None
+
+
+def _read_history(read: Callable[[], tuple[str, object]], field: str) -> dict[str, object]:
+    try:
+        state, value = read()
+    except Exception as error:
+        reason = _history_unreadable_reason(error)
+        if reason is None:
+            raise
+        # No diagnostic text or path crosses: the code says what to do next.
+        return {"state": "unreadable", "reason": reason, field: None}
+    return {"state": state, "reason": None, field: value}
 
 
 def _preset_summary_to_wire(value: PresetView) -> dict[str, object]:
