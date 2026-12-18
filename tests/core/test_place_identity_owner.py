@@ -85,6 +85,15 @@ ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
         1, "a root's path below the mount root authority observed for its volume; "
            "root authority owns root identity",
     ),
+    ("namisync/workflows/runtime.py", "_history_location",
+     "location_id not in ledger[1]"): (
+        1, "an integer ledger id's membership in the read's location map, not a path",
+    ),
+    ("namisync/workflows/runtime.py", "_recorded_location_subject",
+     "validate_relative_path(relative) != relative"): (
+        1, "a recorded subject's text must already be its encoder's canonical form; "
+           "display only, never a comparison of two places",
+    ),
     ("namisync/interfaces/cli.py", "_run_maintenance",
      "ledger.resolve() == history.resolve()"): (
         1, "early wording for the plain same-path case; NamiSyncService then refuses "
@@ -266,7 +275,7 @@ def test_guarded_scopes_compare_no_path_spellings_beyond_the_counted_allowlist()
     assert not stale, "allowlist entries no longer found: " + "; ".join(
         f"{m} {s}: {t}" for (m, s, t) in stale
     )
-    assert sum(allowed.values()) == 21  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 23  # growing it is a reviewed decision
 
 
 def test_every_guarded_function_still_exists() -> None:
