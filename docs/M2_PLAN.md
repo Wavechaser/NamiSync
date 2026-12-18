@@ -766,7 +766,17 @@ Checkpoints:
     and until, whole local days, interim year, month and day dropdowns until
     a calendar picker exists) is added as O2b; the CLI keeps `--since` only.
   - **Delivered so far.** O1 `e0c11fce`; O2 `c3f3d7f7`, with History's notes
-    no longer restating the title in `3f8b24c2`; O2b `794a0254`.
+    no longer restating the title in `3f8b24c2`; O2b `794a0254`; O3
+    `342d117a`.
+  - **Segment S reuse** (the user's question at start). S19's
+    `installTaskShell` serves the shell cases only: its DOM lacks `Element`,
+    which the shared table needs, so the page probe uses `fake_dom.mjs`;
+    `pageSnapshots` does not apply (History has no session snapshots);
+    `observedRail` is reused as is. S20's `installed_page`, `PageCdp`,
+    `PageRecorder` and their helpers are reused unchanged. Simplification
+    candidates: the two fake-DOM families; the page-driving script, step
+    runner and click sender each journey child copies; a missing
+    window-resize helper.
   - **Outcomes.** O1 History read commands (three bridge commands, in-band
     reader states, the shared whole-run rule as `history_holds`, the
     location display lookup). O2 the page, entrance and navigation. O2b the
@@ -2629,6 +2639,11 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   active node, so a restored node not rendered in that window can carry
   another node's index until its row renders; Plan's `activeIndexIn` checks
   it. Pre-existing; not shown reachable.
+- **History's capacity refusal can go stale** (M2-B6 O3 review,
+  2026-12-19). When Open in Setup is refused because every task slot is in
+  use and a slot is then freed through the rail while History shows, the
+  refusal stays until History's next read; the host line clears its own
+  copy. Display only: the next press works.
 - **Title selector position and styling** (M2-B4 hand checks, user,
   2026-12-14). The selector works as intended; the user would like its
   position and styling tweaked later.
