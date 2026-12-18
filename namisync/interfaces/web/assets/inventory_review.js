@@ -1,6 +1,8 @@
 import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
-import { activityLabel as sessionActivity, progressFacts, taskControls, taskStatusDigest } from "./task_status.js";
+import {
+  activityLabel as sessionActivity, progressFacts, recordingAxes, recordingIssues, taskControls, taskStatusDigest,
+} from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
 import { createAvailabilityGlyph, createIntegrityCell } from "./integrity.js";
@@ -9,7 +11,7 @@ import {
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
-import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText } from "./render.js";
+import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText, updateText } from "./render.js";
 import { cause, wording } from "./causes.js";
 
 const FACETS = Object.freeze([
@@ -114,6 +116,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   globalFacts.dataset.inventoryTaskFacts = "";
   const globalScanFacts = element("p", "nami-shell__guidance");
   globalScanFacts.dataset.inventoryScanFacts = "";
+  // The ended run's recording and audit axes and issues, as Plan's execution Details word them.
+  const globalRunAxes = element("p", "nami-shell__guidance");
+  globalRunAxes.dataset.inventoryRunAxes = "";
+  globalRunAxes.hidden = true;
+  const globalRunIssues = element("p", "nami-shell__guidance");
+  globalRunIssues.dataset.inventoryRunIssues = "";
+  globalRunIssues.hidden = true;
+  globalRunIssues.tabIndex = 0;
+  globalRunIssues.ariaLabel = "Run issues";
   const surface = createReviewSurface({
     pageClass: "nami-inventory-review", label: "Inventory review",
     headerClass: "nami-inventory-review__header", header: [paths],
@@ -144,7 +155,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     table: [list],
     details: { paneClass: "nami-inventory-review__diagnostics", itemClass: "nami-inventory-review__detail",
       statusClass: "nami-integrity-row__presence",
-      task: [globalScanFacts, globalFacts], item: [detailActions, scopeHint] },
+      task: [globalScanFacts, globalFacts, globalRunAxes, globalRunIssues], item: [detailActions, scopeHint] },
   }, detailsState);
   const { element: pane, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
   document.addEventListener("focusin", (event) => {
@@ -781,6 +792,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const activityAdvice = auxiliarySession && digest.kind === "baseline_created" ? digest.detail
       : auxiliarySession && record.currentSnapshot(value)?.terminal_result?.error
         ? record.currentSnapshot(value).terminal_result.error : "";
+    // The ended run's recording and audit warnings stand whatever its headline.
+    const warningAdvice = auxiliarySession ? digest.warnings.full.join(" ") : "";
     const lifecycleSubject = sessionSubject(record.sessionKind(value)) ?? "Inventory scan";
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const controlBlocked = Boolean(record.closeHoldsReview(value) || current?.pending
@@ -790,7 +803,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const controlAdvice = record.sessionState(value) === "active"
       ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
     const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([
-      publicationAdvice, activityAdvice, controlAdvice,
+      publicationAdvice, activityAdvice, warningAdvice, controlAdvice,
       guidance, actionNotice,
       reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
@@ -842,6 +855,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       return;
     }
     renderText(globalFacts, `${selectionText}. ${rollupText(review.summary.rollup, false)}. ${review.summary.rollup.acknowledged} acknowledged items.`);
+    const runResult = auxiliarySession ? record.currentSnapshot(value)?.terminal_result ?? null : null;
+    updateText(globalRunAxes, runResult === null ? "" : recordingAxes(runResult).join(" · "));
+    globalRunAxes.hidden = runResult === null;
+    const runIssues = runResult === null ? "" : recordingIssues(runResult).join(" · ");
+    updateText(globalRunIssues, runIssues);
+    globalRunIssues.hidden = runIssues === "";
     const selected = review.detail?.row ?? null;
     const domain = selected !== null && selected.warning === null;
     const currentPublication = review.summary.request_id === record.requestId(value) && !record.inventoryViewUnconfirmed(value);

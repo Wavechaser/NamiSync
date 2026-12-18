@@ -11,11 +11,15 @@ import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 import {
   executionHeadline,
+  executionLabel,
   isCapacityOnlyExecution,
   isTerminalState,
   planReviewRefusal,
   progressFacts,
   projectActiveOperationProgress,
+  recordingAxes,
+  recordingIssues,
+  resultWarnings,
   selectTaskExecution,
   snapshotProgress,
   taskControls,
@@ -63,19 +67,6 @@ function modifiedText(mtime) {
   return formatLocalDateTime(Number(BigInt(mtime) / 1000000n)) ?? null;
 }
 
-const EXECUTION_LABELS = Object.freeze({
-  succeeded: "Completed", skipped: "Skipped", failed: "Failed", canceled: "Canceled",
-  deferred: "Deferred", blocked: "Blocked", verified: "Verified", baselined: "Baselined",
-  mismatched: "Mismatch", modified: "Modified", missing: "Missing", unsupported: "Unsupported",
-  error: "Error", "recorded-copy": "Recorded copy", "already-verified": "Already verified",
-  unrecorded: "Unrecorded", superseded: "Superseded", "not-applicable": "Not applicable",
-  "not-run": "Not run", incomplete: "Incomplete", degraded: "Degraded", ok: "OK",
-});
-const executionLabel = (value) => Object.prototype.hasOwnProperty.call(EXECUTION_LABELS, value)
-  ? EXECUTION_LABELS[value]
-  : typeof value === "string"
-    ? value.replaceAll("_", " ").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase())
-    : "Unknown";
 const isNoChange = (operation) => operation?.result === "skipped" && operation.reason === "noop";
 
 function sameRowStructure(first, second, ignored = null) {
@@ -636,18 +627,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     } else {
       axes.push(`Filesystem: ${executionLabel(result.filesystem)}`);
       axes.push(`Automatic verification: ${executionLabel(result.integrity)}`);
-      axes.push(`Item recording: ${executionLabel(result.recording)}`);
-      axes.push(`Audit: ${executionLabel(result.audit)}`);
+      axes.push(...recordingAxes(result));
       axes.push(`Disposition: ${executionLabel(result.disposition)}`);
       for (const phase of result.phases) {
         axes.push(`${executionLabel(phase.phase)} phase: ${executionLabel(phase.status)}`);
         if (phase.error !== null) issues.push(`${executionLabel(phase.phase)}: ${phase.error}`);
       }
       if (result.error !== null) issues.push(result.error);
-      for (const issue of result.recording_issues) {
-        issues.push(`Recording ${executionLabel(issue.reason)}: ${issue.detail}`);
-      }
-      if (result.recording_degraded_items > 0) issues.push(`${result.recording_degraded_items} items have degraded recording`);
+      issues.push(...recordingIssues(result));
       if (result.omitted_detail_count > 0) issues.push(`${result.omitted_detail_count} producer details omitted`);
       if (result.presentation_omitted_detail_count > 0) issues.push(`${result.presentation_omitted_detail_count} presentation details omitted`);
       if (execution.failed_operation_count > 0) issues.push(`${execution.failed_operation_count} operations failed`);
@@ -1061,11 +1048,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const displaySnapshot = settledExecute ? null : snapshot;
     const executionPresentation = renderExecution(displayExecution, terminalState,
       record.executionExists(task) ? snapshot : null);
-    const linkedWarnings = linkedVerify ? [
-      displayExecution.result?.recording === "degraded" ? "Item recording: Degraded" : null,
-      displayExecution.result?.audit === "degraded" ? "Audit: Degraded" : null,
-      executionIssuesText,
-    ].filter(Boolean).join(" · ") : "";
+    const linkedWarnings = linkedVerify
+      ? [...resultWarnings(displayExecution.result).full, executionIssuesText].filter(Boolean).join(" · ") : "";
     const control = taskControls(task);
     const subject = linkedVerify ? "Verification" : "Execution";
     // The page's live session words its lifecycle; settled results keep their headlines.

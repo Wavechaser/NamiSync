@@ -2136,6 +2136,11 @@ for (const [sessionState, title] of [["completed", "Inventory scan completed"],
 presentationPane.render(taskWith(scanTitleTask, { sessionState:"refused", inventoryError:task.causes.inventoryError}));
 assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent,
   "Scan did not start", "retained inventory errors keep their distinct headline");
+// A complete terminal result, as the bridge validates one; each case overrides what it tests.
+const endedResult = (overrides = {}) => ({headline:"success", filesystem:"completed", integrity:"verified",
+  recording:"ok", audit:"ok", disposition:"ran", canceled:false, phases:[{phase:"verify"}],
+  bytes_done:"0", bytes_total:"0", error:null, recording_degraded_items:0, recording_issues:[],
+  omitted_detail_count:0, presentation_omitted_detail_count:0, review_refusal:null, ...overrides});
 for (const [phase, label] of [["baseline", "Baseline"], ["verify", "Verification"], ["rebaseline", "Rebaseline"]]) {
   presentationTask.snapshot.sessionState = "completed";
   presentationTask.snapshot.snapshot = {terminal_result: {phases: [{phase}]}};
@@ -2259,8 +2264,7 @@ presentationTask.snapshot.sessionState = "completed";
 presentationTask.snapshot.sessionReleased = true;
 presentationTask.snapshot.snapshot = {session_id:overlay.session_id, session_state:"completed", phase:"verify",
   presentation:{value:100, determinate:true, indeterminate:false, items_done:0, items_total:0},
-  terminal_result:{headline:"partial", disposition:"completed", error:"One result needs review",
-    phases:[{phase:"verify"}]}};
+  terminal_result:endedResult({headline:"partial", error:"One result needs review"})};
 presentationPane.render(presentationTask);
 assert.equal(walk(presentationPane.element).some(value => Object.hasOwn(value.dataset, "inventoryIntegrityFacts")), false);
 assert.equal(walk(presentationPane.element).some(value => Object.hasOwn(value.dataset, "integrityState")), false,
@@ -2270,11 +2274,69 @@ assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-t
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /One result needs review/);
 assert.doesNotMatch(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /event history has gaps/);
 presentationPane.render(taskWith(presentationTask, { snapshot:{...presentationTask.snapshot.snapshot,
-  terminal_result:{headline:"verification-incomplete", disposition:"completed", integrity:"baselined",
-    recording:"ok", audit:"ok", error:null, phases:[{phase:"verify"}]}}}));
+  terminal_result:endedResult({headline:"verification-incomplete", integrity:"baselined"})}}));
 assert.equal(presentationPane.element.querySelector('.nami-plan-review__status-title').textContent, 'Baseline created');
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
   /new baselines, not verification/);
+{
+  // An ended run states degraded item recording and audit on the card whatever its
+  // headline, and Details keep the axes and issues (task_status.js owns the words).
+  const card = presentationPane.element.querySelector(".nami-plan-review__summary");
+  const titleOf = () => presentationPane.element.querySelector(".nami-plan-review__status-title").textContent;
+  const statusOf = () => presentationPane.element.querySelector(".nami-plan-review__status").textContent;
+  const axesOf = () => walk(presentationPane.element).find(value => Object.hasOwn(value.dataset, "inventoryRunAxes"));
+  const issuesOf = () => walk(presentationPane.element).find(value => Object.hasOwn(value.dataset, "inventoryRunIssues"));
+  const RECORDING = "Item recording degraded: some item results may not be saved. This does not affect your files.";
+  const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+  const issue = {reason:"final-flush-failed", detail:"ledger-sentinel"};
+  const degradations = [
+    ["recording", {recording:"degraded", recording_degraded_items:2, recording_issues:[issue]}, [RECORDING],
+      "Item recording: Degraded · Audit: OK", "Recording Final flush failed: ledger-sentinel · 2 items have degraded recording"],
+    ["audit", {audit:"degraded"}, [AUDIT], "Item recording: OK · Audit: Degraded", ""],
+    ["both", {recording:"degraded", recording_degraded_items:2, recording_issues:[issue], audit:"degraded"}, [RECORDING, AUDIT],
+      "Item recording: Degraded · Audit: Degraded", "Recording Final flush failed: ledger-sentinel · 2 items have degraded recording"],
+  ];
+  const headlines = [
+    ["degraded", "completed", {headline:"degraded", integrity:"verified"}, "Verification completed", "degraded"],
+    ["mismatch", "completed", {headline:"mismatch", integrity:"mismatch"}, "Verification needs review", "error"],
+    ["canceled", "canceled", {headline:"canceled", canceled:true}, "Verification canceled", "canceled"],
+    ["failed", "failed", {headline:"failed", filesystem:"failed"}, "Verification needs review", "error"],
+    ["verification-incomplete", "completed", {headline:"verification-incomplete", integrity:"incomplete"},
+      "Verification incomplete", "degraded"],
+  ];
+  for (const [headline, sessionState, facts, title, tone] of headlines) {
+    for (const [axes, degradation, warnings, axesText, issuesText] of degradations) {
+      const label = `${headline} with ${axes} degraded`;
+      presentationPane.render(taskWith(presentationTask, {sessionState, inventoryError:null, snapshot:{...presentationTask.snapshot.snapshot,
+        session_state:sessionState, terminal_result:endedResult({...facts, ...degradation})}}));
+      assert.equal(titleOf(), title, label);
+      assert.equal(card.dataset.status, tone, label);
+      for (const warning of warnings) assert.ok(statusOf().includes(warning), `${label}: the card states ${warning}`);
+      if (headline === "degraded") assert.doesNotMatch(titleOf() + statusOf(), /Verification incomplete/, `${label}: named by what happened`);
+      assert.equal(axesOf().textContent, axesText, label);
+      assert.equal(axesOf().hidden, false, label);
+      assert.equal(issuesOf().textContent, issuesText, label);
+      assert.equal(issuesOf().hidden, issuesText === "", label);
+    }
+    // No degradation: no warning, and the axes read OK.
+    presentationPane.render(taskWith(presentationTask, {sessionState, inventoryError:null, snapshot:{...presentationTask.snapshot.snapshot,
+      session_state:sessionState, terminal_result:endedResult(facts)}}));
+    assert.doesNotMatch(statusOf(), /degraded/i, `${headline}: a clean run states no warning`);
+    assert.equal(axesOf().textContent, "Item recording: OK · Audit: OK", headline);
+    assert.equal(issuesOf().hidden, true, headline);
+  }
+  // A created baseline keeps its title when an axis degraded; the warning follows and the card is not the clean kind.
+  presentationPane.render(taskWith(presentationTask, {sessionState:"completed", inventoryError:null,
+    snapshot:{...presentationTask.snapshot.snapshot, session_state:"completed",
+      terminal_result:endedResult({headline:"verification-incomplete", integrity:"baselined", audit:"degraded"})}}));
+  assert.equal(titleOf(), "Baseline created");
+  assert.equal(card.dataset.status, "degraded");
+  assert.ok(statusOf().includes(AUDIT));
+  // The axes belong to the ended run: a running session shows none.
+  presentationPane.render(taskWith(presentationTask, {sessionState:"active", snapshot:{...presentationTask.snapshot.snapshot,
+    session_state:"active", terminal_result:null}}));
+  assert.equal(axesOf().hidden, true, "a running session has no run axes");
+}
 presentationPane.render(presentationTask);
 presentationReview.window = {...presentationReview.window,
   integrity:{...overlay, revision:3, complete:true, gap:false, outcome:"completed"}};

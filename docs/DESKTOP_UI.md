@@ -1447,6 +1447,18 @@ evidence may become Baseline created, never Verified; raw verification-incomplet
 classification, recording/audit issues, missing/unsupported rows and scan warnings
 remain. Later scan evidence may supersede display without rewriting originals.
 
+An ended baseline, Verify or rebaseline run states degraded item recording and
+degraded audit on the status card whatever its headline, and its rail line leads
+with the short form (the tooltip keeps the full text). The warning words, and
+which axis says what, belong to `resultWarnings` in `task_status.js`, which Plan's
+linked Verify reads too; the headline stays the classifier's. A run that completed
+and degraded only in recording or audit (headline degraded) is titled by what
+happened, such as Verification completed, in the degraded tone; only a verification
+that was incomplete reads incomplete, and Baseline created still needs both axes ok.
+Global Details add the run's recording and audit axes and task-wide recording
+issues beside the scan facts, worded by `recordingAxes` and `recordingIssues`,
+the same owners as Plan's execution Details.
+
 ### Inventory review and stored evidence
 
 Inventory is a separate bounded projection, not a Plan mode. Frozen Setup/status/

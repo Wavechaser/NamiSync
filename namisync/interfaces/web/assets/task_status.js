@@ -74,6 +74,55 @@ export function lifecycleAdvice(state, subject, page) {
 }
 
 
+const EXECUTION_LABELS = Object.freeze({
+  succeeded: "Completed", skipped: "Skipped", failed: "Failed", canceled: "Canceled",
+  deferred: "Deferred", blocked: "Blocked", verified: "Verified", baselined: "Baselined",
+  mismatched: "Mismatch", modified: "Modified", missing: "Missing", unsupported: "Unsupported",
+  error: "Error", "recorded-copy": "Recorded copy", "already-verified": "Already verified",
+  unrecorded: "Unrecorded", superseded: "Superseded", "not-applicable": "Not applicable",
+  "not-run": "Not run", incomplete: "Incomplete", degraded: "Degraded", ok: "OK",
+});
+export const executionLabel = (value) => Object.prototype.hasOwnProperty.call(EXECUTION_LABELS, value)
+  ? EXECUTION_LABELS[value]
+  : typeof value === "string"
+    ? value.replaceAll("_", " ").replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase())
+    : "Unknown";
+
+// The owner of what a terminal result says about its recording and audit axes,
+// for every page and the rail. Each is "ok" or "degraded"; a degraded item
+// recording may have left results out of the ledger, and a degraded audit
+// (worded History recording) may have left some or all of the run out of
+// History. Files are not affected by either.
+// full: a sentence per warning for the status cards; short: the rail's words.
+// Both are empty when neither axis degraded, and for a result without the axes.
+const NO_WARNINGS = Object.freeze({ full: Object.freeze([]), short: Object.freeze([]) });
+
+export function resultWarnings(result) {
+  const full = [];
+  const short = [];
+  if (result?.recording === "degraded") {
+    full.push("Item recording degraded: some item results may not be saved. This does not affect your files.");
+    short.push("Item recording degraded");
+  }
+  if (result?.audit === "degraded") {
+    full.push("History recording degraded: some or all of this run may be missing from History. This does not affect your files.");
+    short.push("History recording degraded");
+  }
+  return full.length === 0 ? NO_WARNINGS : Object.freeze({ full: Object.freeze(full), short: Object.freeze(short) });
+}
+
+// The Details lines for the same two axes: the axis states, then the
+// task-wide recording issues and the degraded-item count.
+export function recordingAxes(result) {
+  return [`Item recording: ${executionLabel(result.recording)}`, `Audit: ${executionLabel(result.audit)}`];
+}
+
+export function recordingIssues(result) {
+  const issues = result.recording_issues.map((issue) => `Recording ${executionLabel(issue.reason)}${issue.detail == null ? "" : `: ${issue.detail}`}`);
+  if (result.recording_degraded_items > 0) issues.push(`${result.recording_degraded_items} items have degraded recording`);
+  return issues;
+}
+
 function pathValue(value) {
   return typeof value === "string" && value.trim() !== "" ? value : "-";
 }
@@ -301,27 +350,41 @@ function planLimitDetail(fact) {
   return `The review exceeds ${formatByteCount(fact.byte_limit)} of ${notices ? "notice data" : "plan data"}.`;
 }
 
+// An ended baseline, Verify or rebaseline run. Its title and state follow the
+// headline, which the classifier owns (event_v5); the warnings follow the
+// recording and audit axes whatever the headline, in `warnings` and after the
+// detail. A "degraded" headline is a run that completed and only those axes
+// degraded, so it reads completed, never incomplete.
 function ordinaryTerminalDigest(result, fallbackState, mode) {
   const label = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[mode];
   if (label === undefined || !isTerminalState(fallbackState)) return null;
+  const warnings = resultWarnings(result);
+  const digest = (title, state, detail, kind = null) => ({title, state, kind, warnings,
+    detail: [detail, ...warnings.full].filter(Boolean).join(" ")});
   if (result?.disposition === "unrun" || fallbackState === "refused") {
-    return {title: `${label} did not start`, state: "error", detail: `${label} did not start.`};
+    return digest(`${label} did not start`, "error", `${label} did not start.`);
   }
   if (fallbackState === "canceled" || result?.headline === "canceled") {
-    return {title: `${label} canceled`, state: "canceled", detail: `${label} canceled.`};
+    return digest(`${label} canceled`, "canceled", `${label} canceled.`);
   }
   if (fallbackState === "failed" || ["failed", "partial", "mismatch"].includes(result?.headline)) {
-    return {title: `${label} needs review`, state: "error", detail: result?.error ?? `${label} needs review.`};
+    return digest(`${label} needs review`, "error", result?.error ?? `${label} needs review.`);
   }
-  if (mode === "verify" && result?.headline === "verification-incomplete"
-      && result.integrity === "baselined" && result.recording === "ok" && result.audit === "ok") {
-    return {title: "Baseline created", state: "completed", kind: "baseline_created",
-      detail: "Files without prior checksums received new baselines, not verification. Any existing baselines matched."};
+  if (mode === "verify" && result?.headline === "verification-incomplete" && result.integrity === "baselined") {
+    // Degraded recording or audit keeps the title and the warnings but not the
+    // baseline_created kind, which the pages read as a clean baseline.
+    const clean = warnings.full.length === 0 && result.recording === "ok" && result.audit === "ok";
+    return digest("Baseline created", clean ? "completed" : "degraded",
+      "Files without prior checksums received new baselines, not verification. Any existing baselines matched.",
+      clean ? "baseline_created" : null);
   }
-  if (["verification-incomplete", "degraded"].includes(result?.headline)) {
-    return {title: `${label} incomplete`, state: "degraded", detail: result?.error ?? `${label} incomplete.`};
+  if (result?.headline === "verification-incomplete") {
+    return digest(`${label} incomplete`, "degraded", result?.error ?? `${label} incomplete.`);
   }
-  return {title: `${label} completed`, state: "completed", detail: `${label} completed.`};
+  if (result?.headline === "degraded") {
+    return digest(`${label} completed`, "degraded", result?.error ?? (warnings.full.length === 0 ? `${label} completed.` : ""));
+  }
+  return digest(`${label} completed`, "completed", `${label} completed.`);
 }
 
 export function terminalStatusLine(execution, sessionState = null) {
@@ -424,6 +487,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   let state = "new";
   // A code naming a digest that a reader treats specially; null for the rest.
   let kind = null;
+  // The recording and audit warnings of an ended integrity run, while its
+  // result words the digest (resultWarnings).
+  let warnings = NO_WARNINGS;
   if (releaseMessage !== null || record.error(task) != null) {
     [title, state] = ["Error", "error"];
   }
@@ -440,7 +506,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (summary !== null && !record.executionExists(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
   else if (terminal !== null) ({ title, state } = terminal);
-  else if (ordinaryTerminal !== null) ({ title, state, kind = null } = ordinaryTerminal);
+  else if (ordinaryTerminal !== null) ({ title, state, kind, warnings } = ordinaryTerminal);
   else if (isTerminalState(executionState)) {
     const operation = currentExecution ? "Execution" : record.taskKind(task) === "inventory" ? "Inventory scan" : null;
     title = operation === null ? ({completed: "Completed", canceled: "Canceled"})[executionState] ?? "Error"
@@ -491,6 +557,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     const recovery = taskRecoveryActions(task);
     title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";
     kind = null;
+    warnings = NO_WARNINGS;
     state = recovery.closeUnavailable ? "unavailable" : "error";
     detail = recovery.message;
   }
@@ -498,7 +565,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     detail = `${detail} Some progress updates were inconsistent.`;
   }
   return Object.freeze({
-    title, state, kind, detail,
+    title, state, kind, warnings, detail,
     sourcePath: pathValue(summary?.source_path ?? form?.source?.text),
     targetPath: pathValue(summary?.target_path ?? form?.target?.text),
     progress,

@@ -290,7 +290,7 @@ const iconsSource = `
 const assetRoot = dirname(process.argv[2]);
 const realModules = await assetModules(assetRoot);
 const taskStatusUrl = realModules.url("task_status.js");
-const { progressFacts, railProgressFacts, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
+const { progressFacts, railProgressFacts, resultWarnings, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await realModules.load("causes.js");
 const { admissionUnresolved: taskAdmissionUnresolved, controlState, executionExists: taskExecutionExists,
   closeFailed, closeManualReady, closePending, closeRecovery,
@@ -379,11 +379,14 @@ const baselineVerifyResult = {
   headline: "verification-incomplete", filesystem: "completed", integrity: "baselined",
   recording: "ok", audit: "ok", disposition: "ran", canceled: false, error: null,
 };
-function ordinaryVerifyDigest(result = baselineVerifyResult, sessionState = "completed") {
-  return taskStatusDigest(taskFixture({taskKind: "inventory", sessionKind: "verify", sessionId: "7".repeat(32),
-    sessionState, snapshot: {session_id: "7".repeat(32), session_state: sessionState,
+function ordinaryVerifyTask(result = baselineVerifyResult, sessionState = "completed") {
+  return taskFixture({taskId: "ordinary", label: "Ordinary", taskKind: "inventory", sessionKind: "verify",
+    sessionId: "7".repeat(32), sessionState, snapshot: {session_id: "7".repeat(32), session_state: sessionState,
       terminal_result: result, phase: "verify", presentation: {value: 1, determinate: true,
-        indeterminate: false, items_done: 1, items_total: 1}}}));
+        indeterminate: false, items_done: 1, items_total: 1}}});
+}
+function ordinaryVerifyDigest(result = baselineVerifyResult, sessionState = "completed") {
+  return taskStatusDigest(ordinaryVerifyTask(result, sessionState));
 }
 // The classifier supplies this same axis for all-baselined and mixed baselined/verified runs.
 const baselineDigest = ordinaryVerifyDigest();
@@ -398,8 +401,15 @@ for (const [sessionState, expected] of [["completed", "Inventory scan completed"
 }
 assert.equal(baselineDigest.detail, "Files without prior checksums received new baselines, not verification. Any existing baselines matched.");
 for (const axis of ["recording", "audit"]) {
-  assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, [axis]: "degraded"}).state, "degraded",
+  const degradedBaseline = ordinaryVerifyDigest({...baselineVerifyResult, [axis]: "degraded"});
+  assert.equal(degradedBaseline.state, "degraded",
     "baseline creation must not conceal recording or audit degradation");
+  assert.equal(degradedBaseline.title, "Baseline created", "degradation does not retitle a created baseline");
+  assert.equal(degradedBaseline.kind, null, "baseline_created needs both axes ok");
+  assert.ok(degradedBaseline.detail.startsWith(baselineDigest.detail), "the baseline sentence stays");
+  assert.ok(degradedBaseline.detail.length > baselineDigest.detail.length, "and the warnings follow it");
+  assert.deepEqual([...degradedBaseline.warnings.short],
+    [axis === "recording" ? "Item recording degraded" : "History recording degraded"]);
 }
 for (const integrity of ["missing", "modified", "incomplete"]) {
   assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, integrity}).title, "Verification incomplete");
@@ -529,6 +539,68 @@ for (const [patch, expected, view = {}] of [
   const stopped = taskStatusDigest(taskWith(baselineTask, {drainUnavailable: true, recoveryRetry: () => {}}));
   assert.equal(stopped.title, "Updates unavailable");
   assert.equal(stopped.kind, null, "a stopped baseline task is not shown as a created baseline");
+}
+{
+  // An ended integrity run states degraded item recording and audit whatever its
+  // headline (task_status.js resultWarnings), on the digest and the rail. A run
+  // degraded only there reads completed; a verification that was incomplete stays so.
+  const RECORDING = "Item recording degraded: some item results may not be saved. This does not affect your files.";
+  const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+  const recordingFacts = {recording: "degraded", recording_degraded_items: 2};
+  const degradations = [
+    ["recording", recordingFacts, [RECORDING], "Item recording degraded"],
+    ["audit", {audit: "degraded"}, [AUDIT], "History recording degraded"],
+    ["both", {...recordingFacts, audit: "degraded"}, [RECORDING, AUDIT], "Item recording degraded · History recording degraded"],
+  ];
+  const headlines = [
+    ["degraded", "completed", {headline: "degraded", integrity: "verified"}, "Verification completed", "degraded"],
+    ["mismatch", "completed", {headline: "mismatch", integrity: "mismatch"}, "Verification needs review", "error"],
+    ["canceled", "canceled", {headline: "canceled", canceled: true}, "Verification canceled", "canceled"],
+    ["failed", "failed", {headline: "failed", filesystem: "failed"}, "Verification needs review", "error"],
+    ["verification-incomplete", "completed", {headline: "verification-incomplete", integrity: "incomplete"},
+      "Verification incomplete", "degraded"],
+  ];
+  const railOf = (task) => {
+    headlineRail.render([task], task.id, null);
+    return walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+  };
+  for (const [headline, sessionState, facts, title, state] of headlines) {
+    for (const [axes, degradation, full, short] of degradations) {
+      const label = `${headline} with ${axes} degraded`;
+      const result = {...baselineVerifyResult, ...facts, ...degradation};
+      const digest = ordinaryVerifyDigest(result, sessionState);
+      assert.equal(digest.title, title, label);
+      assert.equal(digest.state, state, label);
+      assert.deepEqual([...digest.warnings.full], full, label);
+      assert.ok(digest.detail.endsWith(full.join(" ")), `${label}: the detail ends with the warnings`);
+      if (headline === "degraded") {
+        assert.equal(digest.detail, full.join(" "), `${label}: the detail names the degradation alone`);
+        assert.doesNotMatch(digest.title + digest.detail, /incomplete/i, label);
+      }
+      const rail = railOf(ordinaryVerifyTask(result, sessionState));
+      assert.equal(rail.textContent, `${short}.`, `${label}: the rail line leads with the warning`);
+      assert.equal(rail.title, digest.detail, `${label}: the tooltip carries the full text`);
+      // With a result error, the rail still names the warning first.
+      assert.equal(railOf(ordinaryVerifyTask({...result, error: "read failed"}, sessionState)).textContent,
+        `${short}. Select task to review issues.`, label);
+    }
+    // No degradation: no warning anywhere on the digest.
+    const clean = ordinaryVerifyDigest({...baselineVerifyResult, ...facts}, sessionState);
+    assert.deepEqual([...clean.warnings.full], [], headline);
+    assert.doesNotMatch(clean.detail, /degraded/i, headline);
+  }
+  // The sentence carries no count, which only counts per-item degradation; Details' issues line has it.
+  for (const items of [0, 1, 5]) {
+    assert.deepEqual([...resultWarnings({...baselineVerifyResult, recording: "degraded",
+      recording_degraded_items: items}).full], [RECORDING], `${items} degraded items`);
+  }
+  for (const mode of ["baseline", "rebaseline"]) {
+    const modeTask = taskWith(ordinaryVerifyTask({...baselineVerifyResult, headline: "degraded", integrity: "verified",
+      audit: "degraded"}), {sessionKind: mode});
+    assert.equal(taskStatusDigest(modeTask).title, `${mode === "baseline" ? "Baseline" : "Rebaseline"} completed`);
+  }
+  assert.deepEqual(resultWarnings(null), {full: [], short: []}, "a missing result has no warnings");
+  assert.deepEqual(resultWarnings({...baselineVerifyResult}), {full: [], short: []});
 }
 {
   // The rail's active detail (task_status.js railProgressFacts) reads counts,

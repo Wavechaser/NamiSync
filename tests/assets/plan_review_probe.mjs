@@ -2845,9 +2845,23 @@ assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").te
 assert.equal(findByClass(livePanel.element, "nami-plan-review__summary").dataset.status, "attention",
   "a verified hash preserves attention for independent recording and audit warnings");
 const completedWarningAdvice = findByClass(livePanel.element, "nami-plan-review__status").textContent;
-for (const warning of ["Item recording: Degraded", "Audit: Degraded", "history-recording-warning",
+for (const warning of ["Item recording degraded: some item results may not be saved. This does not affect your files.",
+  "History recording degraded: some or all of this run may be missing from History. This does not affect your files.",
+  "Recording Final flush failed: history-recording-warning",
   "2 producer details omitted", "3 presentation details omitted"]) {
   assert.equal(completedWarningAdvice.includes(warning), true, `Verify discloses ${warning} without a result or phase error`);
+}
+assert.match(findByClass(livePanel.element, "nami-plan-review__execution-axes").textContent,
+  /Item recording: Degraded · Audit: Degraded/, "Details keep the recording and audit axes");
+{
+  // A recording issue may carry no detail; Details word the reason alone.
+  const terminal = liveTask.snapshot.snapshot.terminal_result;
+  terminal.recording_issues = [{reason:"final-flush-failed", detail:null}];
+  livePanel.render(liveTask);
+  const issues = findByClass(livePanel.element, "nami-plan-review__execution-issues").textContent;
+  assert.match(issues, /Recording Final flush failed(?! ?:)/);
+  assert.doesNotMatch(issues, /null/);
+  terminal.recording_issues = [{reason:"final-flush-failed", detail:"history-recording-warning"}];
 }
 liveTask.snapshot.snapshot.terminal_result.integrity = "mismatch";
 livePanel.render(liveTask);

@@ -1786,6 +1786,48 @@ def test_inventory_ordinary_live_control_terminal_repair_and_zero_replacement(tm
             release.set()
 
 
+def test_inventory_ordinary_verify_with_degraded_audit_reaches_the_snapshot_terminal_result(tmp_path):
+    from namisync.workflows import LocationCandidate
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "one.bin").write_bytes(b"ordinary bytes")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, snapshot_wait=0.1)
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            snapshot = _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
+            return snapshot
+        shell = registry.create_task_shell("1" * 32)
+        first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
+            command_id="2" * 32, wire_intent=("inventory", str(root)))
+        finish(first)
+        registry.open_inventory_view(first.task_id)
+        selected = registry.set_inventory_selection(first.task_id, first.request_id,
+            expected_revision=0, node_id=None, selected=True)
+        baseline = registry.start_inventory_integrity(first.task_id, first.request_id,
+            expected_revision=selected["view_revision"], mode="baseline", accept_current_evidence=False,
+            command_id="3" * 32, wire_intent=("baseline",))
+        healthy = finish(baseline)["terminal_result"]
+        assert (healthy["headline"], healthy["recording"], healthy["audit"]) == ("success", "ok", "ok")
+        summary = registry.open_inventory_view(first.task_id)
+        # A factory failure other than a refusal degrades the next run's audit; the run itself completes.
+        def fail(record):
+            raise OSError("history unreadable")
+        service._dispatcher._audit_factory = fail
+        verify = registry.start_inventory_integrity(first.task_id, baseline.request_id,
+            expected_revision=summary["view_revision"], mode="verify", accept_current_evidence=False,
+            command_id="4" * 32, wire_intent=("verify",))
+        terminal = finish(verify)
+        result = terminal["terminal_result"]
+        assert terminal["session_state"] == "completed"
+        assert (result["headline"], result["integrity"], result["recording"], result["audit"]) == (
+            "degraded", "verified", "ok", "degraded")
+        assert result["recording_degraded_items"] == 0 and not result["recording_issues"]
+        registry.close_task(first.task_id, verify.session_id)
+
+
 @pytest.mark.parametrize("after_factory", [False, True])
 def test_inventory_ordinary_failed_admission_preserves_publication_and_exact_original(after_factory):
     registry, service, start, _ = _inventory_refresh_registry()
