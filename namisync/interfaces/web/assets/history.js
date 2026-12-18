@@ -538,8 +538,10 @@ export function createHistoryPage(createCommands) {
     const v = view;
     const listed = detail.itemState === "listed";
     const empty = listed && detail.through === 0 ? "History holds no items for this run." : "";
+    // The summary already says it when both reads ended the same way.
+    const sameAsSummary = detail.itemState === detail.summaryState && detail.itemReason === detail.summaryReason;
     const message = listed || detail.itemState === "reading" ? empty
-      : readerMessage(detail.itemState, detail.itemReason, "");
+      : sameAsSummary ? "" : readerMessage(detail.itemState, detail.itemReason, "");
     renderText(v.itemMessage, message);
     v.itemMessage.hidden = message === "";
     v.itemRows.setRows(detail.items);

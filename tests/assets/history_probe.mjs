@@ -483,7 +483,7 @@ const cases = {
     await answer("items", { state: "unknown-run", reason: null, page: null });
     const unknown = "History does not hold this run now. Go back to the run list, or select Refresh.";
     assert.equal(view.summaryMessage().textContent, unknown);
-    assert.equal(view.itemMessage().textContent, unknown);
+    assert.equal(view.itemMessage().hidden, true, "said once, by the summary");
     assert.equal(view.outcome().hidden, true);
     view.button("Refresh").click();
     await answer("run", found(summary()));
@@ -503,14 +503,14 @@ const cases = {
       await answer("run", unreadable("run", reason));
       await answer("items", unreadable("page", reason));
       assert.equal(view.summaryMessage().textContent, text, reason);
-      assert.equal(view.itemMessage().textContent, text, reason);
+      assert.equal(view.itemMessage().hidden, true, `${reason}: said once, by the summary`);
     }
     view.button("Refresh").click();
     take("run").reject(new Error("lost"));
     take("items").reject(new Error("lost"));
     await flush();
     assert.equal(view.summaryMessage().textContent, READ_FAILED);
-    assert.equal(view.itemMessage().textContent, READ_FAILED);
+    assert.equal(view.itemMessage().hidden, true, "a failed read is said once, by the summary");
     assert.deepEqual(sent(), []);
   },
 
