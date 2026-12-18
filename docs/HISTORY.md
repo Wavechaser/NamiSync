@@ -7,7 +7,7 @@ resume remain unrealized.
 
 ## Active Schema-V9 Persistence Boundary
 
-Status: active beside ledger v5. `DATABASE.md` owns the pair metadata,
+Status: active beside ledger v6. `DATABASE.md` owns the pair metadata,
 classification, refusal and reset guidance, and the migration of v0.1.0's
 history v8 ([Schema Evolution](DATABASE.md#schema-evolution)).
 

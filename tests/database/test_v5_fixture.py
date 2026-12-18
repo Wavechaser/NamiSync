@@ -31,9 +31,10 @@ from namisync.interfaces.cli import main
 from namisync.workflows import database_pair
 
 
-# SHA-256 of each current role's complete schema topology, serialized as the
-# released-pair check does. A schema change without a version bump, or a bump
-# without its new fixture, fails here.
+# SHA-256 of ledger v5's and History v9's complete schema topology, serialized
+# as the released-pair check does. The frozen statements are derived from the
+# current ones, so a change to an existing object without a version step, or a
+# step without its addition recorded, fails here.
 LEDGER_V5_TOPOLOGY = (
     "f8e829df9f497b1bae8762cc82c28d55c613165d44a1aff5aaff43d7fe7c52b5", 32,
 )
@@ -78,21 +79,26 @@ def test_copied_bytes_match_the_recorded_hashes(tmp_path: Path) -> None:
         assert hashlib.sha256(data).hexdigest() == identity["sha256"], name
 
 
-def test_pair_classifies_as_current_and_passes_check(tmp_path: Path) -> None:
+def test_pair_classifies_as_an_older_ledger_beside_a_current_history(tmp_path: Path) -> None:
     ledger, history = copy_v5_pair(tmp_path)
-    assert database_pair.classify_database_pair(ledger, history).state is (
-        database_pair.DatabasePairState.READY
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    contract = database_pair.classify_database_pair(ledger, history)
+    assert (contract.state, contract.reason) == (
+        database_pair.DatabasePairState.MIGRATION_REQUIRED, "ledger-older",
     )
     stdout = io.StringIO()
-    code = main(
+    main(
         ["check", "--json", "--database", str(ledger), "--history-database", str(history)],
         stdin=io.StringIO(), stdout=stdout, stderr=io.StringIO(),
     )
     result = json.loads(stdout.getvalue())
-    assert code == 0
     assert [(entry["role"], entry["state"]) for entry in result["checks"]] == [
-        ("ledger", "ok"), ("history", "ok"),
+        ("ledger", "older"), ("history", "ok"),
     ]
+    assert {
+        path.name: path.read_bytes() for path in tmp_path.iterdir()
+        if not path.name.endswith(".claim")
+    } == before
 
 
 def test_ledger_holds_correspondence_and_a_backup_cut_row(tmp_path: Path) -> None:
@@ -127,10 +133,12 @@ def test_history_runs_are_stamped_under_two_ledger_instances(tmp_path: Path) -> 
     assert set(stamped) == {current, cut} and len(stamped) == 2
 
 
-def _topology(history: bool) -> tuple[str, int]:
+def _topology(statements: tuple[str, ...]) -> tuple[str, int]:
     connection = sqlite3.connect(":memory:")
     try:
-        connection.executescript(schema_module._schema_script(history))
+        connection.executescript(
+            "BEGIN;\n" + ";\n".join(statements) + ";\nCOMMIT;\n"
+        )
         topology = schema_module._without_statistics(
             schema_module._schema_topology(connection)
         )
@@ -139,11 +147,20 @@ def _topology(history: bool) -> tuple[str, int]:
     return schema_module._topology_digest(topology), len(topology)
 
 
-def test_current_topologies_are_the_ones_the_fixture_was_made_under() -> None:
-    assert schema_module.LEDGER_SCHEMA_VERSION == 5
+def test_frozen_pins_are_the_ones_the_fixture_was_made_under() -> None:
+    # The product's pins for ledger v5 and History v9 are these literals, and
+    # the statements derived for them still build exactly those topologies.
+    ledger_digest, ledger_rows = schema_module._FROZEN_VERSIONS[("ledger", 5)]
+    history_digest, history_rows = schema_module._FROZEN_VERSIONS[("history", 9)]
+    assert ledger_digest == LEDGER_V5_TOPOLOGY[0]
+    assert dict(ledger_rows) == V5_METADATA
+    assert history_digest == HISTORY_V9_TOPOLOGY[0]
+    assert _topology(schema_module._frozen_statements(False, 5)) == LEDGER_V5_TOPOLOGY
+    assert _topology(schema_module._frozen_statements(True, 9)) == HISTORY_V9_TOPOLOGY
+    # History v9 is still current, so its frozen rows are today's.
     assert schema_module.HISTORY_SCHEMA_VERSION == 9
-    assert _topology(history=False) == LEDGER_V5_TOPOLOGY
-    assert _topology(history=True) == HISTORY_V9_TOPOLOGY
+    assert history_rows == schema_module._metadata_rows(True, None)
+    assert _topology(schema_module._schema_statements(True)) == HISTORY_V9_TOPOLOGY
 
 
 def test_saved_files_carry_those_topologies(tmp_path: Path) -> None:

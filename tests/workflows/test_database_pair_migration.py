@@ -1,6 +1,6 @@
-"""Pair migration of the released v0.1.0 fixture: data kept, kills, refusals.
+"""Pair migration of the released v0.1.0 and saved v5 fixtures: data kept, kills, refusals.
 
-Every pair is a copy of ``tests/assets/v0_1_0/``. Concurrency and death use
+Every pair is a copy of ``tests/assets/v0_1_0/`` or ``tests/assets/v5_pair/``. Concurrency and death use
 real child processes that run the real migration and are killed from the
 parent once their own script reports the stage it stopped at.
 """
@@ -13,6 +13,7 @@ from datetime import timedelta
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 from time import monotonic, sleep
 
@@ -20,6 +21,7 @@ import pytest
 
 import namisync.db.history as history_module
 import namisync.db.migration as migration
+import namisync.db.schema as schema_module
 from namisync.core.planning import OperationKind, selection_digest
 from namisync.core.recording import SyncRunCommand
 from namisync.db.contracts import DatabaseConnectionOwner, probe_database_file_contract
@@ -55,7 +57,7 @@ from _released_fixture import (
     copy_released_role,
     released_columns,
 )
-from _v5_fixture import copy_v5_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_pair, v5_rows
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -69,6 +71,17 @@ import namisync.db.migration as migration
 import namisync.workflows.database_pair as pair
 
 ledger, history, stage, role = sys.argv[1:5]
+if sys.argv[5:] == ["spill"]:
+    # A one-page cache spills the step's uncommitted pages into the WAL, so
+    # a kill leaves uncommitted frames there for the next opener to discard.
+    open_exclusive = migration._open_exclusive
+
+    def spilling(path):
+        connection = open_exclusive(path)
+        connection.execute("PRAGMA cache_size = 1")
+        return connection
+
+    migration._open_exclusive = spilling
 
 
 def hang():
@@ -103,6 +116,12 @@ elif stage == "created":
     stop(migration, "_create_tables", once, after=True)
 elif stage == "mid-copy":
     stop(migration, "_copy_table", 2 if role == "ledger" else 12, after=True)
+elif stage == "imported":
+    # Inside the chain: the 0.1.0 import has run, the v6 step not yet.
+    stop(migration, "_kept_state", 1, after=False)
+elif stage == "stepped":
+    # Inside the chain: the v6 step has run, its post-conditions not yet.
+    stop(migration, "_require_kept", 1, after=False)
 elif stage == "copied":
     stop(migration, "_verify", once, after=False)
 elif stage == "committed":
@@ -187,7 +206,7 @@ def _assert_migrated(ledger: Path, history: Path, *, stamped: bool = True) -> st
     instance_id = ledger_metadata.pop("instance_id")
     assert _INSTANCE.fullmatch(instance_id)
     assert ledger_metadata == {
-        "role": "ledger", "schema_version": "5",
+        "role": "ledger", "schema_version": str(LEDGER_SCHEMA_VERSION),
         **{f"format.{name}": str(FORMAT_VERSIONS[name]) for name in LEDGER_FORMATS},
     }
     assert _metadata(history) == {
@@ -374,6 +393,8 @@ _KILL_STAGES = [
         "backup-written", "backup-published", "renamed", "created",
         "mid-copy", "copied", "committed",
     )),
+    ("imported", "ledger"),
+    ("stepped", "ledger"),
     ("between", "ledger"),
 ]
 
@@ -409,6 +430,159 @@ def test_killed_migration_leaves_old_or_new_and_the_next_call_finishes(
     _assert_migrated(ledger, history, stamped=history_done or not ledger_done)
     # A crash's temporary is neither removed nor taken for a backup.
     assert sorted(path.name for path in ledger.parent.glob("*.migration-*.tmp")) == temporaries
+
+
+def _topology(main: Path) -> list[tuple]:
+    with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+        return schema_module._without_statistics(schema_module._schema_topology(connection))
+
+
+def _ledger_facts(ledger: Path) -> dict[str, object]:
+    with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as connection:
+        return {
+            "instance": connection.execute(
+                "SELECT value FROM schema_metadata WHERE key = 'instance_id'"
+            ).fetchone()[0],
+            "lineage": connection.execute("SELECT * FROM ledger_lineage ORDER BY id").fetchall(),
+            "sequence": connection.execute(
+                "SELECT name, seq FROM sqlite_sequence ORDER BY name"
+            ).fetchall(),
+        }
+
+
+def test_the_saved_v5_pair_reaches_v6_through_startup_migration(tmp_path: Path) -> None:
+    ledger, history = copy_v5_pair(tmp_path / "data")
+    rows = v5_rows(ledger, tmp_path / "before", history=False)
+    facts = _ledger_facts(ledger)
+    history_rows = v5_rows(history, tmp_path / "history-before", history=True)
+    with closing(sqlite3.connect(history.as_uri() + "?mode=ro", uri=True)) as connection:
+        stamps = dict(connection.execute("SELECT run_token, ledger_instance_id FROM history_runs"))
+
+    result = upgrade_database_pair(ledger, history, create=True)
+
+    # Only the ledger migrates; History, already current, is neither touched
+    # nor backed up.
+    assert result.contract.state is DatabasePairState.READY
+    assert [(database.role, database.source_version) for database in result.migrated] == [
+        ("ledger", 5),
+    ]
+    assert re.fullmatch(r"ledger\.db\.backup-v5-\d{8}T\d{12}Z", result.backups[0].name)
+    assert sorted(path.name for path in ledger.parent.glob("*.backup-v*")) == [
+        result.backups[0].name,
+    ]
+    assert v5_rows(history, tmp_path / "history-after", history=True) == history_rows
+    assert _metadata(ledger)["schema_version"] == str(LEDGER_SCHEMA_VERSION) == "6"
+    assert v5_rows(ledger, tmp_path / "after", history=False) == rows
+    assert _ledger_facts(ledger) == facts
+    assert _topology(ledger) == _topology(initialize_ledger(tmp_path / "fresh" / "ledger.db"))
+    # The same instance and lineage, so the runs recorded with it are still
+    # the current ledger's and every run is judged as before.
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
+        memberships = {
+            run.run_token: run.ledger_membership for run in runtime.list_history(50)
+        }
+    assert memberships.keys() == stamps.keys() and "unknown" not in memberships.values()
+    assert {
+        token for token, stamp in stamps.items() if stamp == facts["instance"]
+    } <= {token for token, membership in memberships.items() if membership == "current"}
+    before = _entries(ledger.parent)
+    again = upgrade_database_pair(ledger, history, create=True)
+    assert (again.contract.state, again.backups) == (DatabasePairState.READY, ())
+    assert _entries(ledger.parent) == before
+
+
+def test_a_released_ledger_runs_every_step_in_one_transaction_with_one_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = copy_released_pair(tmp_path / "data")
+    calls: list[tuple[str, int, int]] = []
+    minted: list[str] = []
+    run_steps, mint = migration.run_steps, migration.new_instance_id
+
+    def recorded_steps(connection, role, source, target, context):
+        assert connection.in_transaction
+        calls.append((role, source, target))
+        return run_steps(connection, role, source, target, context)
+
+    def recorded_mint() -> str:
+        minted.append(mint())
+        return minted[-1]
+
+    monkeypatch.setattr(migration, "run_steps", recorded_steps)
+    monkeypatch.setattr(migration, "new_instance_id", recorded_mint)
+
+    result = upgrade_database_pair(ledger, history, create=True)
+
+    assert result.contract.state is DatabasePairState.READY
+    assert calls == [("ledger", 4, 6), ("history", 8, 9)]
+    # Minted once by the 0.1.0 import, kept by the v6 step, stamped on History.
+    assert minted == [_assert_migrated(ledger, history)]
+    assert sorted(
+        (database.role, database.source_version) for database in result.migrated
+    ) == [("history", 8), ("ledger", 4)]
+    assert sorted(path.name.split("-")[1] for path in ledger.parent.glob("*.backup-v*")) == [
+        "v4", "v8",
+    ]
+
+
+def test_a_v5_backup_copied_into_place_refuses_the_pair_before_any_backup(
+    tmp_path: Path,
+) -> None:
+    ledger, history = copy_v5_pair(tmp_path / "data", backups=True)
+    saved = next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
+    for suffix in ("-wal", "-shm"):
+        Path(f"{ledger}{suffix}").unlink()
+    shutil.copyfile(ledger.parent / saved, ledger)
+    before = _entries(ledger.parent)
+
+    result = upgrade_database_pair(ledger, history, create=True)
+
+    assert (result.contract.state, result.contract.reason) == (
+        DatabasePairState.REFUSED, "ledger-is-backup",
+    )
+    assert "backup copied into place" in result.contract.guidance
+    assert result.contract.reset_direction is None and result.migrated == ()
+    assert _entries(ledger.parent) == before
+
+
+_V5_KILL_STAGES = ("backup-written", "backup-published", "stepped", "copied", "committed")
+
+
+@pytest.mark.parametrize("stage", _V5_KILL_STAGES)
+def test_killed_v5_migration_leaves_v5_or_v6_and_the_next_call_finishes(
+    tmp_path: Path, stage: str,
+) -> None:
+    ledger, history = copy_v5_pair(tmp_path / "data")
+    rows = v5_rows(ledger, tmp_path / "old", history=False)
+    facts = _ledger_facts(ledger)
+    history_files = _bytes(history)
+    history_rows = v5_rows(history, tmp_path / "history-old", history=True)
+    wal = Path(f"{ledger}-wal")
+    wal_before = wal.stat().st_size
+    child = Child(_INTERRUPTED, str(ledger), str(history), stage, "ledger", "spill")
+    try:
+        assert child.read() == "ready"
+        assert child.read() == "stopped"
+        if stage in ("stepped", "copied"):
+            # The uncommitted step's pages reached the WAL before the kill.
+            assert wal.stat().st_size > wal_before
+    finally:
+        child.kill()
+
+    # Whole v5 or whole v6, never neither.
+    assert _classify(ledger, history=False) == ("current" if stage == "committed" else "older")
+    assert _metadata(ledger)["schema_version"] == ("6" if stage == "committed" else "5")
+    assert v5_rows(ledger, tmp_path / "killed", history=False) == rows
+    assert _ledger_facts(ledger) == facts
+    assert _bytes(history) == history_files
+
+    result = _migrate_eventually(ledger, history)
+
+    assert result.contract.state is DatabasePairState.READY
+    assert v5_rows(ledger, tmp_path / "finished", history=False) == rows
+    assert _ledger_facts(ledger) == facts
+    assert v5_rows(history, tmp_path / "history", history=True) == history_rows
+    assert _topology(ledger) == _topology(initialize_ledger(tmp_path / "fresh" / "ledger.db"))
 
 
 @pytest.mark.parametrize(("kind", "held_role"), [
@@ -753,40 +927,18 @@ def test_a_released_pair_stamps_its_history_with_the_ledger_migrated_beside_it(
 
 
 def test_a_released_history_beside_a_later_ledger_migration_stays_unstamped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    # A synthetic step from the current ledger version stands in for a later
-    # release's; this build's reader contract knows no later ledger version,
-    # so only that check is skipped, for the ledger only.
+    # The ledger migrates in the same call, but from v5, not from 0.1.0.
     ledger, _history = copy_v5_pair(tmp_path / "data")
     history = copy_released_role(tmp_path / "data", history=True)
     instance_id = _metadata(ledger)["instance_id"]
-    current = LEDGER_SCHEMA_VERSION
-
-    def apply(connection: sqlite3.Connection, context: migration.MigrationContext) -> None:
-        connection.execute(
-            "CREATE INDEX later_step_idx ON mapping_correspondence(source_inventory_id)"
-        )
-        connection.execute(
-            "UPDATE schema_metadata SET value = ? WHERE key = 'schema_version'", (str(current + 1),),
-        )
-
-    contract = migration._validate_reader_contract
-    monkeypatch.setitem(
-        migration.MIGRATION_STEPS, ("ledger", current),
-        migration.MigrationStep("ledger", current, current + 1, apply),
-    )
-    monkeypatch.setattr(migration, "LEDGER_SCHEMA_VERSION", current + 1)
-    monkeypatch.setattr(
-        migration, "_validate_reader_contract",
-        lambda connection, *, history: contract(connection, history=True) if history else None,
-    )
 
     result = upgrade_database_pair(ledger, history, create=True)
 
-    # The final classification then refuses the ledger this build cannot read.
+    assert result.contract.state is DatabasePairState.READY
     assert [(database.role, database.source_version) for database in result.migrated] == [
-        ("ledger", current), ("history", RELEASED_HISTORY_SCHEMA_VERSION),
+        ("ledger", 5), ("history", RELEASED_HISTORY_SCHEMA_VERSION),
     ]
     assert _metadata(ledger)["instance_id"] == instance_id
     assert _classify(history, history=True) == "current"

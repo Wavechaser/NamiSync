@@ -1,25 +1,31 @@
 # Database Module
 
 Status: schema bones, safe connection factories, ledger/repositories, inventory
-reconciliation, bounded receipt-journal history, the ledger-v5/history-v9
-schemas with forward migration from NamiSync 0.1.0, the maintenance claim, and
+reconciliation, bounded receipt-journal history, the ledger-v6/history-v9
+schemas with forward migration from NamiSync 0.1.0 and ledger v5, the maintenance claim, and
 the semantic settings store are implemented, as are check, backup, restore and
 backup rotation ([Data Protection](#data-protection)). Retention remains
 unrealized.
 
 ## Persistence Versions
 
-Status: ledger v5 and history v9 are current (M2-A3, 2026-11-25). Each
+Status: ledger v6 (M2-B21, 2026-12-19) and history v9 (M2-A3, 2026-11-25)
+are current. Each
 database is judged on its own as current, older and supported, newer, or
 refused; [Schema Evolution](#schema-evolution) owns the rules and the migrator.
 
 | Database | Schema | `schema_metadata` rows |
 | --- | ---: | --- |
-| ledger | 5 | `role`, `schema_version`, `format.event`, `format.evidence`, `format.identity`, `format.numeric`, `format.path-key`, `format.preimage`, `format.recording`, `instance_id` |
+| ledger | 6 | `role`, `schema_version`, `format.event`, `format.evidence`, `format.identity`, `format.numeric`, `format.path-key`, `format.preimage`, `format.recording`, `instance_id` |
 | history | 9 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
 
 `LEDGER_FORMATS` and `HISTORY_FORMATS` in `schema.py` declare the embedded
-formats; each row holds that format's `FORMAT_VERSIONS` value. Ledger v5 also
+formats; each row holds that format's `FORMAT_VERSIONS` value. Ledger v6 adds
+only two indexes to v5, `mapping_correspondence_source_idx` and
+`mapping_correspondence_target_idx` on `mapping_correspondence(source_inventory_id)`
+and `(target_inventory_id)`, so that deleting inventory rows finds the
+correspondence rows its foreign keys cascade to without scanning the table;
+its tables and metadata rows are v5's. The ledger (since v5) also
 holds the `ledger_lineage` table, added to the unreleased schema in place by
 M2-A4, amended in place for a `migrated-released` kind and amended back
 without it ([Ledger instance and ids](#ledger-instance-and-ids)). Two absent main
@@ -116,7 +122,9 @@ creation, the reference and migration all build objects from the same shipped
 statement list (`_LEDGER_STATEMENTS`, `_HISTORY_STATEMENTS`), so one authority
 holds. A released v0.1.0 database is compared with its released topology
 instead: the SHA-256 of the same projection (`_topology_digest`), frozen in
-`schema.py` and checked against the fixture.
+`schema.py` and checked against the fixture. A frozen later version (ledger
+v5 and History v9, in `_FROZEN_VERSIONS`) is compared the same way with its
+pinned digest, checked against the saved v5 pair under `tests/assets/v5_pair/`.
 
 Only these SQLite-owned table definitions are optional, at most once each:
 `CREATE TABLE sqlite_stat1(tbl,idx,stat)` and
@@ -867,17 +875,26 @@ current contract, publication and recovery, and passes what it decided in a
 `MigrationContext`. The two 0.1.0 imports (`ReleasedImport`, ledger v4 and
 History v8) each name a fixed target version (ledger 5, History 9), their
 schema statements and their metadata rows, rebuild the schema and check their
-own result ([below](#migration)). The statements and metadata rows still come
-from the current schema and format sources, which equal ledger v5 and
-History v9 only while those are current; the first version step pins them
-to v5 and v9. The ledger import is the only step that
+own result ([below](#migration)). They stay pinned to v5 and v9 as the
+schema moves on (user decision, 2026-12-19): the statements are the current
+ones without every later step's additions (`_ADDED_STATEMENTS`), the metadata
+rows are v5's and v9's literal values (`_FROZEN_VERSIONS`), never the current
+`FORMAT_VERSIONS`, and the import refuses a result whose topology is not the
+pinned digest, so a current statement the derivation does not account for
+fails the import rather than build something other than v5. The first later
+step that alters an existing object replaces the derivation with a snapshot
+of v5's statements. The ledger import is the only step that
 creates an instance id, which v4 lacks; the History import stamps runs only
 with the id the caller passes. Every later step (`MigrationStep`) changes the
 schema in place, and the runner requires that it leaves `schema_version` at
 its target and keeps the ledger's instance id, `ledger_lineage` rows and
 `sqlite_sequence`, History's run stamps, and every table's row count, with
 any table it adds empty. A step that breaks one raises inside the caller's
-transaction, which rolls back.
+transaction, which rolls back. The first is ledger v5 to v6 (M2-B21): it
+creates the two correspondence indexes in place and sets the version, with
+no rebuild, so the instance, lineage and ids stay as they were; History
+stays v9. A 0.1.0 ledger runs both steps, v4 to v5 to v6, in one
+transaction, verified once, with one `backup-v4`.
 
 ### Formats and metadata
 
@@ -922,10 +939,13 @@ transaction, which rolls back.
   a newer NamiSync could write one) is also `DatabaseRoleMismatch`: the file
   is not a database of the expected role this version knows, check the path;
   no reset and no "newer" claim. Any other role-less database above the current
-  version is refused as unsupported. The only supported source is v0.1.0's format:
-  ledger v4 or history v8 with its released contract id, no `role` row, and
-  exactly the released topology. `data_epoch` is not read; every such database
-  is treated as epoch 8 (user decision, 2026-11-19).
+  version is refused as unsupported. The supported older sources are v0.1.0's
+  format, ledger v4 or history v8 with its released contract id, no `role`
+  row, and exactly the released topology, and ledger v5 as NamiSync wrote it:
+  exactly v5's literal metadata rows and its pinned topology
+  (`_FROZEN_VERSIONS`); any other ledger v5 is refused as unsupported.
+  `data_epoch` is not read; every 0.1.0 database is treated as epoch 8 (user
+  decision, 2026-11-19).
 - Each database is judged and migrated on its own, in its own transaction (user
   decision, 2026-11-17). A pair left at different versions by an interrupted
   upgrade therefore finishes on the next start, and pairwise agreement follows
@@ -1009,7 +1029,13 @@ transaction, which rolls back.
   passed, and `classify_database` never applies it. Backup verification can
   therefore classify its copy as a current ledger and accept exactly this
   refusal; check and restore-source validation read the fact itself
-  (`ledger_backup_cut`) after their one classification. A ledger carrying only other instances' cuts is
+  (`ledger_backup_cut`) after their one classification. An older ledger from
+  v5 on is held to the same rule before it is updated (user decision,
+  2026-12-19): the cold probe refuses it as `ledger-is-backup` rather than
+  `ledger-older`, `migrate_database` refuses it before any backup is
+  written, and `check` reports it as `is-backup`, not `older`. Otherwise each
+  start would back up and update the copy, then refuse the result. A 0.1.0
+  ledger has no lineage. A ledger carrying only other instances' cuts is
   admitted normally; standalone `history` treats a refused ledger as unusable
   and marks membership unknown.
 - A schema-5 ledger made by a source-tree run before the table existed fails
@@ -1198,6 +1224,15 @@ For each database that needs it, ledger first:
    checked (`integrity_check`, classification as the source version, and every
    table's row count against the source), flushed with `fsync`, and renamed to
    `<main>.backup-v<source version>-<UTC yyyymmddThhmmss + microseconds>Z`.
+   From ledger v5 on the backup is in the maintenance backup format (user
+   decision, 2026-12-19): before it is checked, the copy, and only the copy,
+   gains a `backup-cut` row naming its own instance at the backup's time
+   (`record_backup_cut`, which `namisync backup` also uses), its row counts
+   expect that one more lineage row, and the check also requires the cut
+   (`has_backup_cut`). It keeps the migration name and is never rotated. A
+   0.1.0 ledger has no lineage, and its backup and History's are plain copies.
+   A database that does not migrate, such as a current History beside an
+   older ledger, is not backed up.
    A Windows rename never replaces an existing file, so a name collision
    refuses. No backup, no migration: any failure is `DatabaseBackupFailed`
    (pair reason `backup-failed`) and nothing is changed. Its guidance depends
@@ -1207,8 +1242,9 @@ For each database that needs it, ledger first:
    is a page-for-page copy: the message says the database failed SQLite's
    integrity check and to keep the files and sidecars for inspection, with no
    free-space, reset, archive or delete advice. A failure to write, flush or
-   publish says to check write access and free space (updating needs roughly
-   three times the database's size beside it). A temporary left by a crash is never read,
+   publish says to check write access and free space: updating from 0.1.0,
+   which rebuilds inside the WAL, needs roughly three times the database's
+   size beside it, and a later in-place step a little more than its size. A temporary left by a crash is never read,
    reused or removed, and is not a backup.
 3. **One transaction.** Every step from the database's version to the
    current one runs in one transaction (`run_steps`), verified once at the
@@ -1265,19 +1301,29 @@ COMMIT, the new one: the transaction is all or nothing, and an uncommitted WAL
 tail is discarded at the next open. Migration is then refused with the reason,
 and the backup stays. There is no automatic restore, because nothing partial
 is ever published. Maintenance restore takes only current-schema backups and
-refuses a migration backup, which is put back by hand to return to 0.1.0.
+refuses a migration backup. A 0.1.0 one is put back by hand to return to
+0.1.0. A ledger v5 one carries its own cut, so the version that wrote it
+refuses it copied into place as a live ledger, which is intended; returning
+to that version means its own `namisync restore ledger <backup file>`, which
+accepts the backup as its own maintenance backup (user decision, 2026-12-19;
+not yet verified, which follows M2-B3).
 Rotation never removes migration backups ([Data Protection](#data-protection)),
-so each migration leaves one backup per database and each interrupted attempt
+so each migration leaves one backup per database it migrated, of its original
+version and none of an intermediate one, and each interrupted attempt
 may leave another.
 
-Cost: each database is copied in one transaction, so time and WAL growth are
-linear in its size, the WAL holds roughly a second copy until the closing
-checkpoint, and the backup needs a third database-sized file beside it. No
-size limit is enforced or measured; this is a diagnostic statement under
+Cost: the 0.1.0 import copies each database in one transaction, so time and
+WAL growth are linear in its size, the WAL holds roughly a second copy until
+the closing checkpoint, and the backup needs a third database-sized file
+beside it. The v5 to v6 step adds only index pages to the WAL (7 MiB at a
+423 MiB ledger); its time is the backup and the checks around it, linear in
+the ledger's size, about 11 s at 423 MiB and 40 s at 1.41 GiB on one NVMe
+machine ([PERFORMANCE](PERFORMANCE.md#startup-ledger-migration)). No size
+limit is enforced; these are diagnostic statements under
 [DEFENSE §7](DEFENSE.md#7-quantitative-evidence-and-measurement-authority).
 
 The desktop announces a migration only in its log, as
-`startup.databases_migrated ledger=v4 history=v8` with roles and source
+`startup.databases_migrated ledger=v4 history=v8` (or `ledger=v5`) with roles and source
 versions and no paths, since an ordinary startup logs no filenames or paths. The
 backups sit beside the databases under the name in step 2. An in-window
 notice would need a bridge addition and is not built. The CLI prints one line
@@ -1346,8 +1392,8 @@ Limits of the v0.1.0 import, left as they are under
   migrated database, but its message still suggests archiving or deleting the
   pair. A released binary cannot be changed, so the release notes carry the
   warning (M2-R1).
-- Migration backups are never rotated: they are the only way back to 0.1.0
-  and restore refuses them. Each attempt that fails after publishing its
+- Migration backups are never rotated: they are the only way back to the
+  version that wrote them, and restore refuses them. Each attempt that fails after publishing its
   backup therefore leaves another full backup until the user removes it, and a
   rolled-back attempt leaves the WAL grown with a discarded tail (148 MB to
   296 MB at 400,000 ledger rows).
@@ -1716,7 +1762,8 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   sidecars are listed); `damaged` (SQLite damage,
   a failed `integrity_check`, or a `-journal` beside the main); `older`;
   `newer`; `wrong-role`; `unsupported` (reset required, such as an old-shape
-  schema-5 ledger); `is-backup` (a backup copied into place); `unavailable`.
+  schema-5 ledger); `is-backup` (a backup copied into place, current or, from
+  ledger v5 on, older; never reported as `older`); `unavailable`.
   Violations found beside another state are listed under it. An `unsupported`
   role's problem says only what was found: which databases a reset discards is
   the pair contract's decision, once the other role is classified.
@@ -1750,8 +1797,8 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   it never removes or counts either live database main, which a custom path
   may name like a backup of the other role; it reports each failed removal
   and never raises. Migration backups
-  (`.backup-v<N>-…`) are never rotated: they are the only way back to 0.1.0
-  and restore refuses them. Temporaries, `.replaced-*` sets and every other
+  (`.backup-v<N>-…`) are never rotated: they are the only way back to the
+  version that wrote them, and restore refuses them. Temporaries, `.replaced-*` sets and every other
   name are left alone.
 - **Restore** replaces the ledger or History, one per call, from a backup at
   the current schema; the pair need not be ready. The backup must be a
@@ -1760,7 +1807,8 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   without writes. Refused with nothing changed: `backup-unavailable`,
   `backup-damaged` (failed `integrity_check` or foreign key violations),
   `backup-wrong-role`, `backup-newer`, `backup-unsupported`,
-  `backup-older` (v4 and v8 migration backups) and, for a ledger,
+  `backup-older` (v4 and v8 migration backups, and until M2-B21 O3 every
+  ledger v5 backup, maintenance or migration) and, for a ledger,
   `backup-unstamped` (no `backup-cut` naming its own instance: a hand copy).
   The live database is then checked: a database of another role is
   `target-wrong-role`, sidecars without a main `target-inconsistent`, and an

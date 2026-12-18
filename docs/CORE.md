@@ -13,7 +13,7 @@ the active count and request bounds described in `DEFENSE.md`.
 The external bridge contract is owned by `BRIDGE.md`; scalar and containment
 walls are owned by `DEFENSE.md` §1.3. Scoped recording continuation and terminal
 checkpoint cleanup are active below. Live events use v5; current persistence
-uses ledger v5/history v9 (migrated from v0.1.0's v4/v8), including the corrected ledger/plan
+uses ledger v6/history v9 (migrated from v0.1.0's v4/v8 and from ledger v5), including the corrected ledger/plan
 identity hash contract. Prior event epochs
 have no supported decode or compatibility route; public paths reject them and
 no positive compatibility fixture remains.

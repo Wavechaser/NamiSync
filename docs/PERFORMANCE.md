@@ -891,6 +891,57 @@ All then-locked gates passed without changing the window-policy default; these
 are historical logs, not current-source compact authority. Final R3 renewal
 above supplies the release profile's summary/page/recording observations.
 
+## Startup ledger migration
+
+### Ledger v5 to v6 by phase — 2026-12-19
+
+M2-B21 O2's diagnostic, not acceptance: [DATABASE](DATABASE.md#migration) owns
+the behaviour and M2-B21 O2b the startup notice it informs. Profile: Windows 11
+Pro 10.0.26300, i7-13700K, 64 GiB RAM, WD_BLACK SN850X NVMe (NTFS), Python
+3.15.2, SQLite 3.53.4, uncommitted O2 source on `409ec84c`.
+
+Fixture: a one-off scratch generator (not a tool) built each ledger from the
+frozen v5 statements and literal metadata, so it classifies as v5: one
+mapping between two locations, N files each with a source and a target
+inventory row (32-byte digests, full identity and attestation), one
+correspondence row and one copy operation, beside a fresh History v9. N =
+317,000 gives 423 MiB and N = 1,080,000 gives 1.41 GiB. Each run copies the
+pristine pair to a fresh folder and runs the desktop's startup sequence
+through `NamiSyncService` (classify, `upgrade_database_contracts`, classify),
+the same five pair classifications `run_desktop` makes when it migrates.
+Phases are timed by wrappers around the existing functions, installed in the
+measuring process only; no product code changed. Three runs per size; medians
+in seconds, total ranges in brackets.
+
+| Phase | 423 MiB | 1.41 GiB | What it is |
+| --- | ---: | ---: | --- |
+| Source admission and counts | 1.88 | 6.39 | Host's classification 0.63 / 2.09, upgrade's cold and claimed classifications 1.22 / 4.20, exclusive open, classify, copied-backup check and row counts 0.03 / 0.09 |
+| Backup copy | 0.59 | 2.04 | SQLite backup API into the temporary, including SQLite's own sync |
+| Backup verification | 3.26 | 11.47 | Cut row, `integrity_check`, classification, row counts, cut check |
+| Migration transaction | 0.13 | 0.49 | The two `CREATE INDEX` statements and the version row |
+| Final verification | 3.68 | 12.99 | Runner's kept state twice 0.05 / 0.17, `integrity_check` and `foreign_key_check` 3.63 / 12.82, reader contract < 0.01 |
+| Flush and publication | 0.11 | 0.12 | Backup `fsync` and rename < 0.01, COMMIT 0.11 / 0.12, closing checkpoint < 0.01 |
+| Closing classifications | 1.89 | 6.84 | Upgrade's final classification and the host's after binding |
+| Total elapsed | 11.52 [11.45–11.60] | 40.33 [40.20–40.58] | |
+
+- The step itself is about 1% of the time. The backup's verification and the
+  result's integrity and foreign-key checks (not timed apart) are about 60%;
+  the five cold pair
+  classifications, each of which reads and hashes every artifact
+  (`_read_artifact`), about a third.
+- The backup is the source's size; the WAL holds 7.3 MiB / 24.9 MiB after
+  COMMIT, and the ledger grows by 7.2 MiB / 24.8 MiB of index pages.
+- A separate run on rebuilt ledgers of the same sizes put an already
+  current pair through the same three calls, three times each: 2.75 s /
+  9.39 s in all, each call 0.91–0.92 s / 3.12–3.14 s. A ready desktop start
+  makes only the first and last of them, so its two classifications take
+  about 1.8 s / 6.3 s (the sum of those two measured calls; no GUI launch
+  was timed).
+- Cold cache was attempted by opening each file unbuffered before the run,
+  but was not verified: a 256 MiB read after it ran at 3.3–3.6 GB/s, as fast
+  as warm, and the totals (11.38 s, 39.91 s) match warm. These are warm-cache
+  results. The large ledgers were deleted after the runs.
+
 ## Other measurement families
 
 ### Bridge transport custody

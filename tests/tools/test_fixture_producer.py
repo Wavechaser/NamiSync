@@ -174,9 +174,13 @@ def test_child_writing_into_the_substitute_localappdata_refuses_the_run(
 def test_v5_producer_runs_only_at_ledger_5_and_history_9(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    v5_pair.require_schema_versions()
+    # The product has moved past ledger v5 (M2-B21), so it now refuses as is.
+    with monkeypatch.context() as patched:
+        patched.setattr(schema, "LEDGER_SCHEMA_VERSION", 5)
+        v5_pair.require_schema_versions()
     for name, value in (("LEDGER_SCHEMA_VERSION", 6), ("HISTORY_SCHEMA_VERSION", 10)):
         with monkeypatch.context() as patched:
+            patched.setattr(schema, "LEDGER_SCHEMA_VERSION", 5)
             patched.setattr(schema, name, value)
             with pytest.raises(v5_pair.Refused, match="not regenerated from another schema"):
                 v5_pair.require_schema_versions()

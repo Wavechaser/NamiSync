@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .claims import DatabaseClaim
 
 
-LEDGER_SCHEMA_VERSION = 5
+LEDGER_SCHEMA_VERSION = 6
 HISTORY_SCHEMA_VERSION = 9
 # The core formats each current schema embeds, stored as ``format.<name>``
 # rows with their ``FORMAT_VERSIONS`` values. A core format change therefore
@@ -34,7 +34,8 @@ LEDGER_FORMATS = (
     "event", "evidence", "identity", "numeric", "path-key", "preimage", "recording",
 )
 HISTORY_FORMATS = ("event", "numeric", "preimage", "recording")
-# The only supported older source is the pair NamiSync 0.1.0 released. Its
+# The oldest supported source is the pair NamiSync 0.1.0 released; every
+# later version a step migrates from is in ``_FROZEN_VERSIONS``. Its
 # ``data_epoch`` row is never read.
 RELEASED_LEDGER_SCHEMA_VERSION = 4
 RELEASED_HISTORY_SCHEMA_VERSION = 8
@@ -48,6 +49,39 @@ _RELEASED_LEDGER_TOPOLOGY_SHA256 = (
 _RELEASED_HISTORY_TOPOLOGY_SHA256 = (
     "0b1410757609d54161fd06c05d221de903c1d37488f635288df82805cc9697c3"
 )
+# Each version a later step migrates from, frozen when the next one replaced
+# it: its topology digest and its literal metadata rows (a ledger's instance id
+# aside), never derived from the current sources. A database of an older
+# version this table names classifies as older and supported only when both
+# match. The 0.1.0 imports build their targets to the same pins. Tests check
+# the ledger v5 pins against the saved v5 pair, and History v9's against the
+# current History schema while it is current.
+_FROZEN_VERSIONS: dict[tuple[str, int], tuple[str, tuple[tuple[str, str], ...]]] = {
+    ("ledger", 5): (
+        "f8e829df9f497b1bae8762cc82c28d55c613165d44a1aff5aaff43d7fe7c52b5",
+        (
+            ("role", "ledger"), ("schema_version", "5"), ("format.event", "5"),
+            ("format.evidence", "2"), ("format.identity", "1"), ("format.numeric", "1"),
+            ("format.path-key", "2"), ("format.preimage", "1"), ("format.recording", "1"),
+        ),
+    ),
+    ("history", 9): (
+        "2f7a258703a45555adf7da046dadaa31f043764459b5b5d034be5b3b9b076cee",
+        (
+            ("role", "history"), ("schema_version", "9"), ("format.event", "5"),
+            ("format.numeric", "1"), ("format.preimage", "1"), ("format.recording", "1"),
+        ),
+    ),
+}
+# What ledger v6 added (M2-B21): its step runs exactly these, and fresh
+# creation runs them as part of ``_LEDGER_STATEMENTS``.
+LEDGER_V6_INDEXES = (
+    "CREATE INDEX mapping_correspondence_source_idx ON mapping_correspondence(source_inventory_id)",
+    "CREATE INDEX mapping_correspondence_target_idx ON mapping_correspondence(target_inventory_id)",
+)
+# (role, the version that added them) -> statements a later step added
+# without altering an existing object.
+_ADDED_STATEMENTS = {("ledger", 6): LEDGER_V6_INDEXES}
 _INSTANCE_ID = re.compile("[0-9a-f]{32}")
 MAX_HISTORY_PHASE_NAME_BYTES = 1_024
 MAX_HISTORY_ERROR_TYPE_BYTES = 1_024
@@ -94,8 +128,9 @@ class DatabaseRoleMismatch(DatabaseAdmissionError):
 class LedgerIsBackup(DatabaseAdmissionError):
     """A live ledger whose lineage names its own instance: a backup copied into place by hand.
 
-    Raised only after the rest of the current reader contract has passed, so
-    a caller that validates a backup file may accept exactly this refusal.
+    Raised only once the ledger classifies as current, or as supported older
+    from v5 on (in place of ``DatabaseMigrationRequired``), so a caller that
+    validates a current backup file may accept exactly this refusal.
     """
 
 
@@ -405,6 +440,10 @@ CREATE TABLE mapping_correspondence (
     PRIMARY KEY(mapping_id, source_inventory_id),
     UNIQUE(mapping_id, target_inventory_id)
 ) STRICT;
+
+CREATE INDEX mapping_correspondence_source_idx ON mapping_correspondence(source_inventory_id);
+
+CREATE INDEX mapping_correspondence_target_idx ON mapping_correspondence(target_inventory_id);
 
 CREATE TRIGGER mapping_correspondence_locations_insert
 BEFORE INSERT ON mapping_correspondence
@@ -1108,13 +1147,49 @@ def new_instance_id() -> str:
     return secrets.token_hex(16)
 
 
+def _frozen_statements(history: bool, version: int) -> tuple[str, ...]:
+    """A frozen version's schema statements: the current ones without every later addition.
+
+    The result's topology is checked against the version's pinned digest
+    wherever it is built. The first later step that alters an existing object
+    replaces this derivation with a snapshot of the version's statements.
+    """
+
+    if (_role(history), version) not in _FROZEN_VERSIONS:
+        raise ValueError(f"{_role(history)} v{version} is not a frozen version")
+    current = _schema_statements(history)
+    added = {
+        statement
+        for (role, since), statements in _ADDED_STATEMENTS.items()
+        if role == _role(history) and since > version
+        for statement in statements
+    }
+    if not added <= set(current):
+        raise ValueError("a later addition is missing from the current statements")
+    return tuple(statement for statement in current if statement not in added)
+
+
+def _frozen_metadata_rows(
+    history: bool, version: int, instance_id: str | None,
+) -> tuple[tuple[str, str], ...]:
+    """A frozen version's literal metadata rows, with a ledger's instance id."""
+
+    return _with_instance(history, _FROZEN_VERSIONS[(_role(history), version)][1], instance_id)
+
+
 def _metadata_rows(history: bool, instance_id: str | None) -> tuple[tuple[str, str], ...]:
     formats = HISTORY_FORMATS if history else LEDGER_FORMATS
-    rows = [
+    return _with_instance(history, (
         ("role", _role(history)),
         ("schema_version", str(HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION)),
         *((f"format.{name}", str(FORMAT_VERSIONS[name])) for name in formats),
-    ]
+    ), instance_id)
+
+
+def _with_instance(
+    history: bool, metadata: tuple[tuple[str, str], ...], instance_id: str | None,
+) -> tuple[tuple[str, str], ...]:
+    rows = list(metadata)
     if not history:
         if instance_id is None or _INSTANCE_ID.fullmatch(instance_id) is None:
             raise ValueError("a ledger requires a canonical instance id")
@@ -1173,13 +1248,19 @@ def _validate_schema_topology(
         _refuse_topology(history)
 
 
+def _has_topology(connection: sqlite3.Connection, digest: str) -> bool:
+    """Whether the complete topology, statistics tables aside, has this pinned digest."""
+
+    return _topology_digest(_without_statistics(_schema_topology(connection))) == digest
+
+
 def _validate_released_topology(
     connection: sqlite3.Connection, *, history: bool,
 ) -> None:
     expected = (
         _RELEASED_HISTORY_TOPOLOGY_SHA256 if history else _RELEASED_LEDGER_TOPOLOGY_SHA256
     )
-    if _topology_digest(_without_statistics(_schema_topology(connection))) != expected:
+    if not _has_topology(connection, expected):
         _refuse_topology(history)
 
 
@@ -1254,6 +1335,20 @@ def classify_database(connection: sqlite3.Connection, *, history: bool) -> int:
         _require_current_metadata(metadata, history=history)
         _validate_schema_topology(connection, history=history)
         return version
+    frozen = _FROZEN_VERSIONS.get((_role(history), version))
+    if frozen is not None:
+        # A later version a step migrates from: exactly its literal metadata
+        # and its pinned topology, never today's. Every such version has a
+        # role row, so one without it is unsupported metadata, as when current.
+        if role is None:
+            _refuse_metadata(history, "role")
+        digest, _rows = frozen
+        _require_metadata(metadata, dict(_frozen_metadata_rows(
+            history, version, None if history else _stored_instance(metadata),
+        )), history=history)
+        if not _has_topology(connection, digest):
+            _refuse_topology(history)
+        return version
     released = RELEASED_HISTORY_SCHEMA_VERSION if history else RELEASED_LEDGER_SCHEMA_VERSION
     if version != released or role is not None:
         _raise_reset_required(version, history=history)
@@ -1273,10 +1368,21 @@ def _require_current_metadata(metadata: dict[str, str], *, history: bool) -> Non
             known = FORMAT_VERSIONS.get(key.removeprefix("format."))
             if stored is not None and known is not None and stored > known:
                 _raise_newer(history, f"{key} {stored}")
+    _require_metadata(metadata, dict(_metadata_rows(
+        history, None if history else _stored_instance(metadata),
+    )), history=history)
+
+
+def _stored_instance(metadata: dict[str, str]) -> str:
     instance_id = metadata.get("instance_id")
-    if not history and (instance_id is None or _INSTANCE_ID.fullmatch(instance_id) is None):
-        _refuse_metadata(history, "instance id")
-    expected = dict(_metadata_rows(history, None if history else instance_id))
+    if instance_id is None or _INSTANCE_ID.fullmatch(instance_id) is None:
+        _refuse_metadata(False, "instance id")
+    return instance_id
+
+
+def _require_metadata(
+    metadata: dict[str, str], expected: dict[str, str], *, history: bool,
+) -> None:
     if metadata != expected:
         differing = sorted(
             key for key in metadata.keys() | expected.keys()
@@ -1380,12 +1486,23 @@ def _existing_schema_version(
         _raise_reset_required("invalid", history=history)
 
 
+def _older_versions(oldest: int, current: int) -> str:
+    if current - oldest == 1:
+        return f"v{oldest}"
+    if current - oldest == 2:
+        return f"v{oldest} and v{oldest + 1}"
+    return f"v{oldest} to v{current - 1}"
+
+
 def _raise_reset_required(version: object, *, history: bool) -> None:
     raise SchemaResetRequired(
         f"unsupported {_role(history)} schema version {version}; this NamiSync "
         f"uses ledger v{LEDGER_SCHEMA_VERSION} and history v{HISTORY_SCHEMA_VERSION} "
-        f"and updates the ledger v{RELEASED_LEDGER_SCHEMA_VERSION} and history "
-        f"v{RELEASED_HISTORY_SCHEMA_VERSION} of NamiSync 0.1.0."
+        "and updates ledger "
+        f"{_older_versions(RELEASED_LEDGER_SCHEMA_VERSION, LEDGER_SCHEMA_VERSION)} and "
+        "history "
+        f"{_older_versions(RELEASED_HISTORY_SCHEMA_VERSION, HISTORY_SCHEMA_VERSION)}, "
+        f"the oldest being those of NamiSync 0.1.0."
     )
 
 
@@ -1394,9 +1511,13 @@ def _validate_reader_contract(
 ) -> None:
     version = classify_database(connection, history=history)
     if version != (HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION):
+        if not history and version != RELEASED_LEDGER_SCHEMA_VERSION:
+            # From v5 on a ledger records its cuts, so a backup copied into
+            # place is refused as that at any version, before any update.
+            _refuse_live_backup(connection)
         raise DatabaseMigrationRequired(
-            f"The {_role(history)} database was written by NamiSync 0.1.0 and "
-            "must be updated before use. Start NamiSync, or run a sync or "
+            f"The {_role(history)} database was written by an earlier version of "
+            "NamiSync and must be updated before use. Start NamiSync, or run a sync or "
             f"inventory command, once to update it together with its "
             f"{_role(not history)} database, which is created new if it is "
             "missing; a backup of each updated database is kept beside it."
@@ -1409,7 +1530,8 @@ def ledger_backup_cut(connection: sqlite3.Connection) -> str | None:
     """The recorded time of the backup cut naming this ledger's own instance, or None.
 
     Only a backup carries one, so a ledger with one is a backup. Read through
-    a connection to a ledger already classified as current.
+    a connection to a ledger already classified as current or as a supported
+    older version from v5 on; v4 has no lineage.
     """
 
     row = connection.execute(
@@ -1417,6 +1539,31 @@ def ledger_backup_cut(connection: sqlite3.Connection) -> str | None:
         (ledger_instance_id(connection),),
     ).fetchone()
     return None if row is None else row[0]
+
+
+def record_backup_cut(connection: sqlite3.Connection, at: str) -> str:
+    """Record in a ledger backup's own copy the cut naming its instance at ``at``.
+
+    The one writer of a backup cut: maintenance backups and, from v5 on,
+    migration backups. Returns the instance id named.
+    """
+
+    instance_id = ledger_instance_id(connection)
+    connection.execute(
+        "INSERT INTO ledger_lineage(kind, instance_id, at) VALUES ('backup-cut', ?, ?)",
+        (instance_id, at),
+    )
+    return instance_id
+
+
+def has_backup_cut(connection: sqlite3.Connection, instance_id: str, at: str) -> bool:
+    """Whether a backup's copy keeps ``instance_id`` and records exactly its cut at ``at``."""
+
+    return ledger_instance_id(connection) == instance_id and connection.execute(
+        "SELECT count(*) FROM ledger_lineage "
+        "WHERE kind = 'backup-cut' AND instance_id = ? AND at = ?",
+        (instance_id, at),
+    ).fetchone()[0] == 1
 
 
 def _refuse_live_backup(connection: sqlite3.Connection) -> None:
@@ -1437,7 +1584,8 @@ def _refuse_live_backup(connection: sqlite3.Connection) -> None:
 def validate_ledger_reader_contract(connection: sqlite3.Connection) -> None:
     """Refuse an incompatible ledger through an already read-only connection.
 
-    ``LedgerIsBackup`` comes last, once the ledger is otherwise current;
+    ``LedgerIsBackup`` comes last, once the ledger is otherwise current or
+    supported older from v5 on, before ``DatabaseMigrationRequired``;
     ``classify_database`` alone never applies that live-ledger rule.
     """
 

@@ -49,6 +49,7 @@ from _db_fixtures import NOW, seed_history_run, stored_ledger_instance
 from _db_fixtures import maintenance_file_bytes as _listing
 from _maintenance_children import DESKTOP, HOLD, RESTORE
 from _released_fixture import copy_released_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_pair
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -723,7 +724,7 @@ def test_an_older_pair_is_reported_and_never_migrated(tmp_path: Path) -> None:
     assert (checked.code, checked.err) == (EXIT_FAILED, "")
     lines = checked.out.splitlines()
     assert lines[0] == "ledger: older" and lines[2] == "history: older"
-    assert "Written by NamiSync 0.1.0." in lines[1]
+    assert "Written by an earlier version of NamiSync." in lines[1]
 
     backed_up = _main(["backup", *flags])
     assert (backed_up.code, backed_up.out) == (EXIT_REFUSED, "")
@@ -1029,6 +1030,33 @@ def test_a_ledger_copied_into_place_from_a_backup_is_restored_by_the_named_comma
     assert "The replaced ledger's files were kept at" in restored.out
     assert next(tmp_path.glob("ledger.db.replaced-*Z")).read_bytes() == backup.read_bytes()
     assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+
+
+def test_a_v5_ledger_copied_into_place_from_a_backup_is_reported_and_never_updated(
+    tmp_path: Path,
+) -> None:
+    # An older ledger that is a backup is refused as one, before any backup,
+    # rather than updated into a v6 backup and refused after.
+    ledger, history = copy_v5_pair(tmp_path, backups=True)
+    saved = next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
+    _unlink(ledger)
+    shutil.copyfile(tmp_path / saved, ledger)
+    flags = _flags(ledger, history)
+    before = _listing(tmp_path)
+
+    checked = _main(["check", *flags])
+    assert (checked.code, checked.err) == (EXIT_FAILED, "")
+    assert checked.out.startswith("ledger: is-backup\n")
+    assert "\nhistory: ok\n" in checked.out
+
+    root = tmp_path / "root"
+    root.mkdir()
+    refused = _main(["inventory", str(root), *flags])
+    assert refused.code == EXIT_REFUSED
+    assert "Database pair refused: ledger-is-backup." in refused.err
+    assert "Updated" not in refused.out
+    assert _listing(tmp_path) == before
+    assert not list(tmp_path.glob("*.backup-v*")) and not list(tmp_path.glob("*.tmp"))
 
 
 def test_swapped_paths_are_named_and_every_command_leaves_both_databases_alone(

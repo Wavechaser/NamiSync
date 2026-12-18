@@ -1819,6 +1819,34 @@ def test_startup_migrates_a_released_pair_before_binding_it(
     )
 
 
+def test_startup_migrates_a_v5_ledger_alone_before_binding_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    from _v5_fixture import copy_v5_pair
+
+    paths, order, _webview, _document, reports = _patch_primary(monkeypatch, tmp_path)
+    copy_v5_pair(paths.root)
+    monkeypatch.setattr(
+        host, "_create_service",
+        lambda actual: order.append("create_service") or _RecordedService(actual, order),
+    )
+
+    with caplog.at_level("INFO", logger="namisync"):
+        result = run_desktop(paths, _identity(), startup_error=reports.append)
+
+    assert (result, reports) == (0, [])
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    start = labels.index("create_service")
+    assert labels[start:start + 4] == [
+        "create_service", "validate_databases", "upgrade_databases", "path_lease.bind_databases",
+    ]
+    # Only the ledger migrates; the current History is neither updated nor backed up.
+    backups = [path.name for path in paths.root.glob("*.backup-*")]
+    assert len(backups) == 1 and backups[0].startswith("ledger.db.backup-v5-")
+    logged = [record.getMessage() for record in caplog.records]
+    assert "startup.databases_migrated ledger=v5" in logged
+
+
 @pytest.mark.parametrize("present", ("current-ledger", "released-history"))
 def test_startup_completes_a_one_present_pair_before_binding_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,

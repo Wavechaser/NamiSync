@@ -86,7 +86,7 @@ def test_inventory_beside_a_lone_released_history_updates_it_and_creates_a_ledge
     assert result == EXIT_SUCCESS, stderr.getvalue()
     backup = next(ledger.parent.glob("history.db.backup-v8-*"))
     assert stdout.getvalue().splitlines()[:2] == [
-        f"Updated the history (v8) database written by NamiSync 0.1.0; backup kept at: {backup}",
+        f"Updated the history (v8) database written by an earlier version of NamiSync; backup kept at: {backup}",
         _LEDGER_CREATED.format(ledger),
     ]
 

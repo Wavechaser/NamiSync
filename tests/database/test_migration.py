@@ -13,12 +13,14 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 from time import monotonic, sleep
 
 import pytest
 
 import namisync.db.migration as migration
+import namisync.db.schema as schema_module
 from namisync.core.formats import FORMAT_VERSIONS
 from namisync.db.claims import (
     DatabaseInUse,
@@ -28,6 +30,7 @@ from namisync.db.claims import (
 from namisync.db.connections import connect_history_writer
 from namisync.db.contracts import probe_database_file_contract
 from namisync.db.history import HistoryRepository
+from namisync.db.maintenance import DatabaseCheckState, check_database
 from namisync.db.migration import (
     MIGRATION_STEPS,
     DatabaseBackupFailed,
@@ -45,11 +48,13 @@ from namisync.db.schema import (
     DatabaseMigrationRequired,
     DatabaseNewerVersion,
     DatabaseRoleMismatch,
+    LedgerIsBackup,
     SchemaResetRequired,
     classify_database,
     initialize_history,
     initialize_ledger,
 )
+from namisync.db.timestamps import decode_utc
 
 from _child_process import WAIT_SECONDS, Child, run_child
 from _released_fixture import (
@@ -58,7 +63,7 @@ from _released_fixture import (
     copy_released_role,
     released_columns,
 )
-from _v5_fixture import copy_v5_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_pair, v5_rows
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -69,6 +74,10 @@ pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing an
 # took path-key 2 in place (M2-A9d, user decision 2026-12-02).
 PINNED_FORMATS = {
     ("ledger", 5): {
+        "event": 5, "evidence": 2, "identity": 1, "numeric": 1,
+        "path-key": 2, "preimage": 1, "recording": 1,
+    },
+    ("ledger", 6): {
         "event": 5, "evidence": 2, "identity": 1, "numeric": 1,
         "path-key": 2, "preimage": 1, "recording": 1,
     },
@@ -164,7 +173,16 @@ def test_each_schema_version_embeds_exactly_its_pinned_formats() -> None:
             name: FORMAT_VERSIONS[name] for name in HISTORY_FORMATS
         },
     }
-    assert declared == PINNED_FORMATS
+    # A frozen version's rows are literals in the product, never today's formats.
+    frozen = {
+        key: {
+            name.removeprefix("format."): int(value)
+            for name, value in rows if name.startswith("format.")
+        }
+        for key, (_digest, rows) in schema_module._FROZEN_VERSIONS.items()
+    }
+    assert {**frozen, **declared} == PINNED_FORMATS
+    assert all(frozen[key] == declared[key] for key in frozen.keys() & declared.keys())
 
 
 def test_every_supported_source_version_has_a_migration_step() -> None:
@@ -529,9 +547,10 @@ def test_a_later_ledger_step_keeps_instance_lineage_sequence_and_counts(
 
     result = _migrate_ledger(ledger)
 
-    assert result.source_version == LEDGER_SCHEMA_VERSION
+    # From the saved v5 ledger through the real v6 step to the synthetic one.
+    assert result.source_version == 5
     assert result.backup is not None
-    assert result.backup.name.startswith(f"ledger.db.backup-v{LEDGER_SCHEMA_VERSION}-")
+    assert result.backup.name.startswith("ledger.db.backup-v5-")
     assert result.ledger_instance_id == before["instance"]
     after = _facts(ledger, history=False)
     assert after.pop("version") == str(target)
@@ -626,6 +645,166 @@ def test_a_later_history_step_never_writes_the_callers_stamp(
     assert _facts(history, history=True) == before
 
 
+def test_a_later_step_leaving_a_dangling_reference_is_refused_by_the_callers_check(
+    tmp_path: Path, later_step,
+) -> None:
+    # Every step post-condition holds (counts, instance, lineage, sequence);
+    # only the caller's final foreign key check sees the broken reference.
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    before = _facts(ledger, history=False)
+    files = _bytes(ledger)
+    later_step(
+        "ledger", _LATER_INDEX["ledger"],
+        "UPDATE operations SET run_id = 999999 WHERE id = (SELECT min(id) FROM operations)",
+    )
+
+    with pytest.raises(DatabaseMigrationFailed, match="left unchanged") as raised:
+        _migrate_ledger(ledger)
+
+    assert "migrated database failed its foreign key check" in str(raised.value)
+    assert _bytes(ledger) == files
+    assert _facts(ledger, history=False) == before
+
+
+# --- ledger v5 to v6 (M2-B21) --------------------------------------------------
+
+
+def _topology(main: Path) -> list[tuple]:
+    with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+        return schema_module._without_statistics(schema_module._schema_topology(connection))
+
+
+def test_a_v5_ledger_steps_to_v6_in_place_with_a_backup_in_the_maintenance_format(
+    tmp_path: Path,
+) -> None:
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    before = _facts(ledger, history=False)
+    rows = v5_rows(ledger, tmp_path / "before", history=False)
+
+    result = _migrate_ledger(ledger)
+
+    assert (result.source_version, result.ledger_instance_id) == (5, before["instance"])
+    after = _facts(ledger, history=False)
+    assert (after.pop("version"), before.pop("version")) == ("6", "5")
+    assert after == before
+    assert v5_rows(ledger, tmp_path / "after", history=False) == rows
+    assert _topology(ledger) == _topology(initialize_ledger(tmp_path / "fresh" / "ledger.db"))
+    assert _classify_cold(ledger, history=False) == "current"
+
+    # The backup is the v5 ledger in the maintenance format: standalone, with
+    # one cut naming its own instance at the time its name records.
+    backup = result.backup
+    assert backup is not None
+    stamp = re.fullmatch(r"ledger\.db\.backup-v5-(\d{8}T\d{12})Z", backup.name).group(1)
+    with closing(sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True)) as connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+        assert classify_database(connection, history=False) == 5
+        cut = schema_module.ledger_backup_cut(connection)
+        lineage = connection.execute(
+            "SELECT id, kind, instance_id, at FROM ledger_lineage ORDER BY id"
+        ).fetchall()
+    assert cut is not None and decode_utc(cut).strftime("%Y%m%dT%H%M%S%f") == stamp
+    assert lineage == [*before["lineage"], (lineage[-1][0], "backup-cut", before["instance"], cut)]
+    copied = v5_rows(backup, tmp_path / "backup", history=False)
+    assert {table: value for table, value in copied.items() if table != "ledger_lineage"} == {
+        table: value for table, value in rows.items() if table != "ledger_lineage"
+    }
+
+
+def test_cascade_deletes_on_a_stepped_ledger_look_correspondence_up_by_both_indexes(
+    tmp_path: Path,
+) -> None:
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    _migrate_ledger(ledger)
+    with closing(sqlite3.connect(ledger)) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        plan = [
+            row[3] for row in connection.execute(
+                "EXPLAIN QUERY PLAN DELETE FROM inventory WHERE location_id = ?", (1,),
+            )
+        ]
+    for index in ("mapping_correspondence_source_idx", "mapping_correspondence_target_idx"):
+        assert any(f"USING COVERING INDEX {index} " in step for step in plan), plan
+
+
+def test_a_v5_backup_copied_into_place_is_refused_before_any_backup(tmp_path: Path) -> None:
+    ledger, history = copy_v5_pair(tmp_path / "data", backups=True)
+    saved = next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
+    for suffix in ("-wal", "-shm"):
+        Path(f"{ledger}{suffix}").unlink()
+    shutil.copyfile(ledger.parent / saved, ledger)
+    files = {
+        path.name: path.read_bytes() for path in ledger.parent.iterdir()
+    }
+
+    with pytest.raises(LedgerIsBackup, match="backup copied into place"):
+        probe_database_file_contract(ledger, history=False)
+    with hold_maintenance_claims(ledger, history) as claims:
+        with pytest.raises(LedgerIsBackup, match="backup copied into place"):
+            migrate_database(ledger, history=False, claim=claims.ledger)
+        checked = check_database(ledger, history=False, claim=claims.ledger)
+    assert checked.state is DatabaseCheckState.IS_BACKUP
+    assert {
+        path.name: path.read_bytes() for path in ledger.parent.iterdir()
+        if not path.name.endswith(".claim")
+    } == files
+
+
+@pytest.mark.parametrize("change", ("topology", "role", "path-key-1", "format"))
+def test_a_v5_ledger_that_is_not_exactly_v5_is_refused_unchanged(
+    tmp_path: Path, change: str,
+) -> None:
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    statement = {
+        "topology": ("DROP INDEX volumes_serial_idx", ()),
+        "role": ("DELETE FROM schema_metadata WHERE key = 'role'", ()),
+        "path-key-1": (
+            "UPDATE schema_metadata SET value = '1' WHERE key = 'format.path-key'", (),
+        ),
+        # A frozen version's formats are literals, not today's values.
+        "format": ("UPDATE schema_metadata SET value = '6' WHERE key = 'format.event'", ()),
+    }[change]
+    with closing(sqlite3.connect(ledger)) as connection:
+        with connection:
+            connection.execute(*statement)
+    files = _bytes(ledger)
+
+    with pytest.raises(SchemaResetRequired) as raised:
+        probe_database_file_contract(ledger, history=False)
+
+    assert type(raised.value) is SchemaResetRequired
+    assert str(raised.value).startswith({
+        "topology": "unsupported ledger schema topology.",
+        "role": "unsupported ledger schema metadata (role).",
+        "path-key-1": "unsupported ledger schema metadata (format.path-key).",
+        "format": "unsupported ledger schema metadata (format.event).",
+    }[change] + " Close every NamiSync process")
+    # Never a version this NamiSync says it updates.
+    assert "schema version" not in str(raised.value)
+    assert raised.value.backup_usable is (change != "path-key-1")
+    assert _bytes(ledger) == files
+
+
+def test_the_0_1_0_import_refuses_statements_that_no_longer_build_v5(
+    released_ledger: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The import's statements are derived from today's; built from today's
+    # unchanged they would carry v6's indexes, and the pinned digest refuses.
+    old = carried_rows(released_ledger, tmp_path / "before", history=False)
+    step = MIGRATION_STEPS[("ledger", RELEASED_LEDGER_SCHEMA_VERSION)]
+    monkeypatch.setitem(
+        MIGRATION_STEPS, ("ledger", RELEASED_LEDGER_SCHEMA_VERSION),
+        dataclasses.replace(step, statements=schema_module._schema_statements(False)),
+    )
+
+    with pytest.raises(DatabaseMigrationFailed, match="left unchanged") as raised:
+        _migrate_ledger(released_ledger)
+
+    assert "the ledger step from v4 to v5 did not build the v5 schema" in str(raised.value)
+    assert _classify_cold(released_ledger, history=False) == "older"
+    assert carried_rows(released_ledger, tmp_path / "after", history=False) == old
+
+
 def test_steps_run_only_inside_their_callers_transaction(tmp_path: Path) -> None:
     ledger, _history = copy_v5_pair(tmp_path / "data")
     connection = migration._open_exclusive(ledger)
@@ -665,6 +844,35 @@ def test_backup_never_replaces_an_existing_file(
     assert sorted(path.name for path in released_ledger.parent.iterdir()) == sorted(
         ["ledger.db", "ledger.db-wal", "ledger.db-shm", "ledger.db.claim", occupied.name]
     )
+
+
+def test_a_v5_backup_failure_asks_for_little_more_than_the_database_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The v5 step changes the ledger in place, so it needs little beyond its
+    # backup; only the 0.1.0 rebuild needs about three times the size.
+    moment = datetime(2026, 12, 19, 1, 2, 3, 456789, tzinfo=timezone.utc)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    monkeypatch.setattr(migration, "datetime", FixedClock)
+    occupied = ledger.with_name("ledger.db.backup-v5-20261219T010203456789Z")
+    occupied.write_bytes(b"someone else's file")
+    before = _bytes(ledger)
+    with acquire_database_claim(ledger, exclusive=True) as claim:
+        with pytest.raises(DatabaseBackupFailed) as raised:
+            migrate_database(ledger, history=False, claim=claim)
+    assert type(raised.value.__cause__) is FileExistsError
+    assert "updating needs a little more than the database's size beside it" in str(
+        raised.value
+    )
+    assert "three times" not in str(raised.value)
+    assert occupied.read_bytes() == b"someone else's file"
+    assert _bytes(ledger) == before
 
 
 def test_backup_temporary_never_reuses_or_removes_an_existing_file(

@@ -9,9 +9,11 @@ and History schema 9; ``PROVENANCE.json`` records how.
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 
 
 V5_FIXTURE = Path(__file__).parent / "assets" / "v5_pair"
@@ -23,6 +25,45 @@ V5_LIVE_FILES = (
 V5_BACKUPS = tuple(
     sorted(name for name in V5_PROVENANCE["files"] if ".backup-" in name)
 )
+
+
+def v5_rows(main: Path, scratch: Path, *, history: bool) -> dict[str, list[tuple]]:
+    """Every v5 (or v9) column of every saved table, with each value's type.
+
+    Columns come from the saved pair's own catalog, never from the product's
+    statements, and each value is paired with its ``typeof()``, so equality
+    before and after a step proves every row, id and value was kept.
+    ``schema_metadata`` is excluded: a step rewrites it. ``scratch`` must not
+    exist yet.
+    """
+
+    name = "history.db" if history else "ledger.db"
+    catalog = scratch / "catalog"
+    catalog.mkdir(parents=True)
+    for suffix in ("", "-wal"):
+        shutil.copyfile(V5_FIXTURE / f"{name}{suffix}", catalog / f"{name}{suffix}")
+    with closing(sqlite3.connect((catalog / name).as_uri() + "?mode=ro", uri=True)) as connection:
+        columns_by_table = {
+            table: tuple(row[1] for row in connection.execute(f"PRAGMA table_xinfo({table})"))
+            for (table,) in connection.execute(
+                "SELECT name FROM sqlite_schema WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite_%' AND name <> 'schema_metadata' ORDER BY name"
+            ).fetchall()
+        }
+    copy = scratch / main.name
+    for suffix in ("", "-wal"):
+        if Path(f"{main}{suffix}").exists():
+            shutil.copyfile(f"{main}{suffix}", f"{copy}{suffix}")
+    with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)) as connection:
+        return {
+            table: connection.execute(
+                "SELECT "
+                + ", ".join(f"{column}, typeof({column})" for column in columns)
+                + f" FROM {table} ORDER BY "
+                + ", ".join(str(2 * index + 1) for index in range(len(columns)))
+            ).fetchall()
+            for table, columns in columns_by_table.items()
+        }
 
 
 def copy_v5_pair(directory: Path, *, backups: bool = False) -> tuple[Path, Path]:

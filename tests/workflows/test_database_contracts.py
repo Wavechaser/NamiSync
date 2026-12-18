@@ -494,7 +494,7 @@ def test_fresh_pair_reopens_with_exact_current_markers(
         assert service.validate_database_contracts().state == "ready"
         for path, expected in (
             (ledger, {
-                "role": "ledger", "schema_version": "5", "format.event": "5",
+                "role": "ledger", "schema_version": "6", "format.event": "5",
                 "format.evidence": "2",
                 "format.identity": "1", "format.numeric": "1", "format.path-key": "2",
                 "format.preimage": "1", "format.recording": "1",
@@ -573,7 +573,7 @@ def _assert_epoch_pair_refused_without_mutation(
     for role in refused_roles:
         selected = ledger if role == "ledger" else history
         for _ in range(2):
-            with pytest.raises(SchemaResetRequired, match="ledger v5 and history v9"):
+            with pytest.raises(SchemaResetRequired, match="ledger v6 and history v9"):
                 file_contracts.probe_database_file_contract(selected, history=role == "history")
             assert _snapshot(ledger, history) == before
         for consumer in (
@@ -582,7 +582,7 @@ def _assert_epoch_pair_refused_without_mutation(
         ):
             with pytest.raises(
                 SchemaResetRequired,
-                match="ledger v5 and history v9.*archive or delete this database main file",
+                match="ledger v6 and history v9.*archive or delete this database main file",
             ) as raised:
                 consumer(selected)
             assert "Close every NamiSync process" in str(raised.value)

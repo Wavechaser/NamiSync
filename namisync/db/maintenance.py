@@ -36,6 +36,7 @@ from .migration import (
 from .schema import (
     HISTORY_SCHEMA_VERSION,
     LEDGER_SCHEMA_VERSION,
+    RELEASED_LEDGER_SCHEMA_VERSION,
     DatabaseAdmissionError,
     DatabaseNewerVersion,
     DatabaseRoleMismatch,
@@ -46,9 +47,11 @@ from .schema import (
     _schema_statements,
     _validate_reader_contract,
     classify_database,
+    has_backup_cut,
     ledger_backup_cut,
     ledger_instance_id,
     new_instance_id,
+    record_backup_cut,
 )
 from .timestamps import decode_utc, encode_utc
 
@@ -289,8 +292,9 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
     """Classify one database without writing it, then run SQLite's own checks.
 
     ``integrity_check`` and ``foreign_key_check`` run, bounded to the first 20
-    problems, when the database is of this role at the current or the
-    supported older version.
+    problems, when the database is of this role at the current or a
+    supported older version. A ledger from v5 on whose lineage names its own
+    instance is reported as a backup copied into place, at any version.
     """
 
     resolved = _require_claim(path, claim)
@@ -322,8 +326,10 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
     def inspect(connection: sqlite3.Connection) -> tuple[int, list[str], list[str], bool]:
         version = classify_database(connection, history=history)
         integrity, violations = _problems(connection)
+        # From v5 on a ledger records its cuts, so a backup copied into place
+        # is one at any supported version; a 0.1.0 ledger has no lineage.
         is_backup = (
-            not history and version == current
+            not history and version != RELEASED_LEDGER_SCHEMA_VERSION
             and ledger_backup_cut(connection) is not None
         )
         return version, integrity, violations, is_backup
@@ -343,15 +349,16 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
         return result(DatabaseCheckState.UNAVAILABLE, f"{type(error).__name__}: {error}")
     if integrity:
         return result(DatabaseCheckState.DAMAGED, *integrity, *violations)
-    if version != current:
-        return result(DatabaseCheckState.OLDER, *violations)
     if is_backup:
+        # Before older: an update refuses such a ledger rather than migrate it.
         return result(
             DatabaseCheckState.IS_BACKUP,
             "the ledger is a NamiSync backup copied into place: its lineage records "
             "a backup of its own instance",
             *violations,
         )
+    if version != current:
+        return result(DatabaseCheckState.OLDER, *violations)
     if violations:
         return result(DatabaseCheckState.FOREIGN_KEY_VIOLATIONS, *violations)
     return result(DatabaseCheckState.OK)
@@ -431,11 +438,7 @@ def backup_database(
 
             def finish(copy: sqlite3.Connection) -> None:
                 if not history:
-                    copy.execute(
-                        "INSERT INTO ledger_lineage(kind, instance_id, at) "
-                        "VALUES ('backup-cut', ?, ?)",
-                        (ledger_instance_id(copy), cut_at),
-                    )
+                    record_backup_cut(copy, cut_at)
                 _verify_backup(copy, history=history, expected=expected,
                                instance_id=instance_id, cut_at=cut_at)
 
@@ -480,14 +483,7 @@ def _verify_backup(
         raise _BackupVerificationFailed("the backup does not record its own cut")
     if _row_counts(copy, expected) != expected or set(_tables(copy)) != set(expected):
         raise _BackupVerificationFailed("the backup row counts differ from the source")
-    if not history and (
-        ledger_instance_id(copy) != instance_id
-        or copy.execute(
-            "SELECT count(*) FROM ledger_lineage "
-            "WHERE kind = 'backup-cut' AND instance_id = ? AND at = ?",
-            (instance_id, cut_at),
-        ).fetchone()[0] != 1
-    ):
+    if not history and not has_backup_cut(copy, instance_id, cut_at):
         raise _BackupVerificationFailed("the backup's cut does not name its own instance")
 
 

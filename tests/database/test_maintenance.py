@@ -395,7 +395,10 @@ def test_check_reports_each_ledger_state_and_writes_nothing(
         _violate_foreign_keys(ledger, 2)
     elif shape == "newer":
         with closing(sqlite3.connect(ledger)) as connection, connection:
-            connection.execute("UPDATE schema_metadata SET value = '6' WHERE key = 'schema_version'")
+            connection.execute(
+                "UPDATE schema_metadata SET value = ? WHERE key = 'schema_version'",
+                (str(LEDGER_SCHEMA_VERSION + 1),),
+            )
     elif shape == "wrong-role":
         _replace_main(ledger, history)
     elif shape == "old-shape":

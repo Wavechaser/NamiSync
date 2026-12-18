@@ -2,10 +2,10 @@
 
 One database at a time, under its held exclusive maintenance claim: prove
 through the files that no other process has it open, hold SQLite's exclusive
-locking mode, publish a verified backup, then run every step from the
-database's version to the current one in one transaction, verified against
-the current contract before COMMIT. Any failure rolls back and leaves the old
-database.
+locking mode, publish a verified backup (from ledger v5 on in the maintenance
+backup format), then run every step from the database's version to the
+current one in one transaction, verified against the current contract before
+COMMIT. Any failure rolls back and leaves the old database.
 
 A step transforms; its caller owns policy. ``run_steps`` applies the
 registered steps inside a transaction its caller opened and checks each
@@ -36,16 +36,23 @@ from .connections import validate_database_path
 from .schema import (
     HISTORY_SCHEMA_VERSION,
     LEDGER_SCHEMA_VERSION,
+    LEDGER_V6_INDEXES,
     RELEASED_HISTORY_SCHEMA_VERSION,
     RELEASED_LEDGER_SCHEMA_VERSION,
     DatabaseAdmissionError,
-    _metadata_rows,
-    _schema_statements,
+    _FROZEN_VERSIONS,
+    _frozen_metadata_rows,
+    _frozen_statements,
+    _has_topology,
+    _refuse_live_backup,
     _validate_reader_contract,
     classify_database,
+    has_backup_cut,
     ledger_instance_id as _stored_instance_id,
     new_instance_id,
+    record_backup_cut,
 )
+from .timestamps import encode_utc
 
 
 _ASIDE_PREFIX = "_migration_old_"
@@ -128,6 +135,12 @@ class ReleasedImport:
         _drop_aside(connection, self)
         _create_triggers(connection, self.statements)
         _write_metadata(connection, self.metadata(instance_id if ledger else None))
+        # The statements are derived from today's; the target's pinned digest
+        # proves they still build exactly the frozen version.
+        if not _has_topology(connection, _FROZEN_VERSIONS[(self.role, self.target_version)][0]):
+            raise sqlite3.DatabaseError(
+                f"{_step_name(self)} did not build the v{self.target_version} schema"
+            )
         # The kept counts are proven only together with the foreign key check.
         # It runs here, before the path-key and stamp checks, so a dangling
         # reference is refused for what it is; the caller checks again.
@@ -311,10 +324,10 @@ def _verify_v4_path_keys(connection: sqlite3.Connection, instance_id: str | None
                 )
 
 
-# Targets fixed at ledger v5 and History v9; ``run_steps`` checks each leaves
-# exactly that version. The statements and metadata rows below still come from
-# the current sources, which equal v5 and v9 only while those are current: the
-# first version step must pin both to v5 and v9 (M2-B21 O2).
+# Targets fixed at ledger v5 and History v9 (M2-B21): their statements are the
+# current ones without every later addition, their metadata rows the frozen
+# literals, and the import checks the result against the pinned digest;
+# ``run_steps`` checks each leaves exactly that version.
 _LEDGER_V4 = ReleasedImport("ledger", RELEASED_LEDGER_SCHEMA_VERSION, 5, (
     ("hosts", ("id", "host_key", "display_name", "first_seen_at", "last_seen_at")),
     ("volumes", (
@@ -363,7 +376,7 @@ _LEDGER_V4 = ReleasedImport("ledger", RELEASED_LEDGER_SCHEMA_VERSION, 5, (
     ("annotations", (
         "id", "entity_kind", "entity_id", "key", "value", "created_at", "updated_at",
     )),
-), _schema_statements(False), partial(_metadata_rows, False),
+), _frozen_statements(False, 5), partial(_frozen_metadata_rows, False, 5),
     transform=_rekey_v4_paths, verify=_verify_v4_path_keys, expected=_kept_v4_rows)
 
 
@@ -409,12 +422,26 @@ _HISTORY_V8 = ReleasedImport("history", RELEASED_HISTORY_SCHEMA_VERSION, 9, (
         "run_id", "phase_order", "phase", "status", "items_done", "items_total",
         "bytes_done", "bytes_total", "error",
     )),
-), _schema_statements(True), partial(_metadata_rows, True),
+), _frozen_statements(True, 9), partial(_frozen_metadata_rows, True, 9),
     transform=_stamp_v8_runs, verify=_verify_v8_stamps)
+
+
+def _add_correspondence_indexes(
+    connection: sqlite3.Connection, context: MigrationContext,
+) -> None:
+    # In place: the cascades from inventory look correspondence up by either
+    # side, so forget and purge no longer scan it per deleted row.
+    for statement in LEDGER_V6_INDEXES:
+        connection.execute(statement)
+    connection.execute("UPDATE schema_metadata SET value = '6' WHERE key = 'schema_version'")
+
+
+_LEDGER_V5 = MigrationStep("ledger", 5, 6, _add_correspondence_indexes)
 # (role, source schema version) -> the step from it. Every version from the
 # oldest supported source to the current one must have an entry (tested).
 MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep | ReleasedImport] = {
     ("ledger", _LEDGER_V4.source_version): _LEDGER_V4,
+    ("ledger", _LEDGER_V5.source_version): _LEDGER_V5,
     ("history", _HISTORY_V8.source_version): _HISTORY_V8,
 }
 
@@ -469,7 +496,9 @@ def migrate_database(
     pair operation passes only for the ledger it migrated from 0.1.0 in the
     same call: the 0.1.0 History import stamps every run with it, and with
     none leaves them unstamped so they never join a ledger they were not
-    recorded with. No other step reads it.
+    recorded with. No other step reads it. A ledger from v5 on whose lineage
+    names its own instance, a backup copied into place, is refused with
+    ``LedgerIsBackup`` before any backup.
     """
 
     resolved = validate_database_path(path)
@@ -488,6 +517,9 @@ def migrate_database(
                 None, None, None if history else _stored_instance_id(connection),
             )
         role = "history" if history else "ledger"
+        if not history and version != RELEASED_LEDGER_SCHEMA_VERSION:
+            # A backup copied over the live ledger is refused before any backup.
+            _refuse_live_backup(connection)
         counts = _row_counts(connection, _tables(connection))
         try:
             backup = _publish_backup(connection, resolved, role, version, counts)
@@ -507,12 +539,18 @@ def migrate_database(
                     "-shm sidecars for inspection.",
                     resolved,
                 ) from error
+            # The 0.1.0 import rebuilds the database inside the WAL; a later
+            # step changes it in place and needs little beyond the backup.
+            space = (
+                "roughly three times the database's size" if _rebuilds(role, version)
+                else "a little more than the database's size"
+            )
             raise DatabaseBackupFailed(
                 f"NamiSync could not write a verified backup of the {role} "
                 f"database {resolved} ({type(error).__name__}: {error}), so it "
                 "changed nothing. Check write access to that folder and its free "
-                "space (updating needs roughly three times the database's size "
-                "beside it), then start NamiSync again.",
+                f"space (updating needs {space} beside it), then start NamiSync "
+                "again.",
                 resolved,
             ) from error
         try:
@@ -644,9 +682,26 @@ def _tables(connection: sqlite3.Connection) -> list[str]:
 def _publish_backup(
     connection: sqlite3.Connection, path: Path, role: str, version: int, counts: dict[str, int],
 ) -> Path:
-    """Copy, verify, flush and publish a backup that never replaces a file."""
+    """Copy, verify, flush and publish a backup that never replaces a file.
+
+    From ledger v5 on, the backup is in the maintenance backup format: its
+    copy, and only the copy, records a ``backup-cut`` naming its own instance,
+    so it restores like a maintenance backup and is never taken for a live
+    ledger. A 0.1.0 ledger has no lineage, and its backup stays as it was.
+    """
+
+    now = datetime.now(timezone.utc)
+    at = encode_utc(now)
+    cut = role == "ledger" and version != RELEASED_LEDGER_SCHEMA_VERSION
+    expected = dict(counts)
+    instance_id = None
+    if cut:
+        instance_id = _stored_instance_id(connection)
+        expected["ledger_lineage"] += 1
 
     def verify(target: sqlite3.Connection) -> None:
+        if cut:
+            record_backup_cut(target, at)
         if target.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise _BackupVerificationFailed("the backup failed its integrity check")
         try:
@@ -657,11 +712,13 @@ def _publish_backup(
             ) from error
         if classified != version:
             raise _BackupVerificationFailed("the backup does not classify as its source")
-        if _row_counts(target, counts) != counts:
+        if _row_counts(target, expected) != expected:
             raise _BackupVerificationFailed("the backup row counts differ from the source")
+        if cut and not has_backup_cut(target, instance_id, at):
+            raise _BackupVerificationFailed("the backup's cut does not name its own instance")
 
     def published() -> Path:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
         return path.with_name(f"{path.name}.backup-v{version}-{stamp}")
 
     return publish_verified_copy(
@@ -786,6 +843,12 @@ def run_steps(
 
 def _step_name(step: MigrationStep | ReleasedImport) -> str:
     return f"the {step.role} step from v{step.source_version} to v{step.target_version}"
+
+
+def _rebuilds(role: str, version: int) -> bool:
+    """Whether migrating from ``version`` starts with the 0.1.0 import's rebuild."""
+
+    return isinstance(MIGRATION_STEPS[(role, version)], ReleasedImport)
 
 
 def _kept_state(connection: sqlite3.Connection, role: str) -> dict[str, object]:

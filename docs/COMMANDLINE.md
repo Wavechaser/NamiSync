@@ -85,13 +85,13 @@ shows a presentation-only omission as history. `DATABASE.md` and `HISTORY.md`
 own the persisted consequence; `BRIDGE.md` owns the shared protocol shape
 and `DEFENSE.md` §1.3 owns the scalar wall.
 
-The current databases are ledger v5 and history v9 ([DATABASE](DATABASE.md#persistence-versions)).
+The current databases are ledger v6 and history v9 ([DATABASE](DATABASE.md#persistence-versions)).
 Opening any ledger v1-v3 database, any history v1-v7 database, a v4/v8 file
 with a pre-release contract id, or a current-version file with missing or
 mismatched metadata fails before schema mutation with an instruction to close
 NamiSync and manually archive or delete that database main and its SQLite
 sidecars, then rerun the command. Beside a database that validates as current
-or 0.1.0, the instruction names only the unusable file's path, says to keep the other
+or older and supported, the instruction names only the unusable file's path, says to keep the other
 database's path as it is, and that the next sync or inventory command creates
 a new one, or `namisync restore <role> <backup file>` replaces it; only when
 both are unusable does it name **both** mains. A database written by a newer
@@ -103,7 +103,9 @@ refused the same way, with direction to check its path. A ledger that is a
 backup copied into place by hand is refused with `ledger-is-backup` and
 direction to put back the ledger it replaced or restore the backup with
 `namisync restore ledger <backup file>` ([Maintenance
-commands](#maintenance-commands)), never with that instruction. Commands never
+commands](#maintenance-commands)), never with that instruction; one from an
+earlier version (ledger v5 on) is refused so before it would be updated, and
+no backup is written. Commands never
 delete either database or rebuild one from the other. If SQLite reports that a
 file is damaged or unreadable as a database, the command names the affected
 role and directs you to keep both databases and their sidecars for inspection,
@@ -113,7 +115,8 @@ replaces it and keeps the damaged files beside it. That text names no path and
 never advises deleting or resetting.
 
 Before the first sync or location command admission, the CLI calls the shared
-read-only database-pair preflight. A pair written by NamiSync 0.1.0 is then
+read-only database-pair preflight. A pair written by an earlier version of
+NamiSync (0.1.0, or a ledger v5) is then
 migrated before the command proceeds, but only once the command's roots are
 admitted with both databases outside them: a refused root or `--path`, a
 nested sync pair or a database inside a root reports its usual input error and migrates
@@ -123,11 +126,16 @@ fails transiently and the command's own admission then succeeds, the command
 ends with exit `4` and `<Command> could not start: database pair refused
 (pair-older).` followed by the migration direction, and running it again
 migrates. One line on standard output names what migrated and its
-backups, for example:
+backups; a database that needed no update is not named or backed up. For
+example, a 0.1.0 pair, then a pair with a ledger v5 beside a current history:
 
 ```text
-Updated the ledger (v4) and history (v8) databases written by NamiSync 0.1.0; backups kept at: <ledger backup>, <history backup>
+Updated the ledger (v4) and history (v8) databases written by an earlier version of NamiSync; backups kept at: <ledger backup>, <history backup>
+Updated the ledger (v5) database written by an earlier version of NamiSync; backup kept at: <ledger backup>
 ```
+
+A commit token reviewed before the update still matches after it, since the
+update keeps the ledger's instance.
 
 A 0.1.0 history joins a ledger only when the same command updated that
 ledger from 0.1.0. Beside a ledger that was already current (a fresh one, a
@@ -580,7 +588,8 @@ path is still quoted.
   state that is not `ok`, one sentence of what it means and the next step. States:
   `ok`, `foreign-key-violations`, `missing`, `damaged`, `older`, `newer`,
   `wrong-role`, `unsupported`, `is-backup`, `unavailable`
-  ([DATABASE](DATABASE.md#data-protection)). An `unsupported` role's problems
+  ([DATABASE](DATABASE.md#data-protection)); a ledger backup copied into place
+  is `is-backup` at an earlier version too, never `older`. An `unsupported` role's problems
   say only what was found, never to archive or delete it. When every role
   reads fine alone but the pair is not ready, or the pair needs a reset
   (`unsupported`), a `Pair: <reason>.` line with the workflow's guidance
@@ -638,7 +647,8 @@ path is still quoted.
   pre-restore backup it made, which the output names), the backup refusals
   (`backup-unavailable`, `backup-damaged`, `backup-wrong-role`, `backup-newer`,
   `backup-unsupported`, `backup-older` (a v4 or v8 migration backup is the way
-  back to 0.1.0, not a restore source), `backup-unstamped`), `target-wrong-role`,
+  back to 0.1.0, not a restore source; until M2-B21 O3 a ledger v5 backup is
+  refused the same way), `backup-unstamped`), `target-wrong-role`,
   `target-inconsistent`, `backup-failed` (the pre-restore backup could not be
   made) and the ledger pair rule (`history-newer`, `history-wrong-role`, and
   `pair-older`, which directs you to update a healthy 0.1.0 pair before

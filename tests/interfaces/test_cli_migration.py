@@ -13,7 +13,13 @@ import pytest
 
 import namisync.interfaces.cli as cli_module
 from namisync.db.claims import acquire_database_claim
-from namisync.db.schema import initialize_history, initialize_ledger
+from namisync.db.contracts import probe_database_file_contract
+from namisync.db.schema import (
+    LEDGER_V6_INDEXES,
+    DatabaseMigrationRequired,
+    initialize_history,
+    initialize_ledger,
+)
 from namisync.interfaces.cli import EXIT_REFUSED, EXIT_SUCCESS, main
 
 from _released_fixture import carried_rows, copy_released_pair
@@ -59,7 +65,7 @@ def test_mutating_command_migrates_a_released_pair_up_front_then_proceeds(
     backups = sorted(ledger.parent.glob("*.backup-*"))
     assert [path.name[:20] for path in backups] == ["history.db.backup-v8", "ledger.db.backup-v4-"]
     assert notices == [
-        "Updated the ledger (v4) and history (v8) databases written by NamiSync 0.1.0; "
+        "Updated the ledger (v4) and history (v8) databases written by an earlier version of NamiSync; "
         f"backups kept at: {ledger.parent / backups[1].name}, {ledger.parent / backups[0].name}"
     ]
     instance_id, stamps = _stamps(ledger, history)
@@ -76,6 +82,63 @@ def test_mutating_command_migrates_a_released_pair_up_front_then_proceeds(
     ) == EXIT_SUCCESS
     assert "Updated" not in stdout.getvalue()
     assert len(list(ledger.parent.glob("*.backup-*"))) == 2
+
+
+def _step_back_to_v5(ledger: Path) -> None:
+    """Make a ledger this version wrote what ledger v5 held: v6 only added two indexes."""
+
+    with closing(sqlite3.connect(ledger)) as connection:
+        with connection:
+            for statement in LEDGER_V6_INDEXES:
+                connection.execute(f"DROP INDEX {statement.split()[2]}")
+            connection.execute("UPDATE schema_metadata SET value = '5' WHERE key = 'schema_version'")
+
+
+def test_a_commit_token_reviewed_at_v5_still_matches_after_the_upgrade(
+    tmp_path: Path,
+) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "a.txt").write_text("alpha", encoding="utf-8")
+    data = tmp_path / "data"
+    data.mkdir()
+    ledger, history = data / "ledger.db", data / "history.db"
+    databases = ["--database", str(ledger), "--history-database", str(history)]
+    assert main(
+        ["inventory", str(source), *databases], stdout=io.StringIO(), stderr=io.StringIO(),
+    ) == EXIT_SUCCESS
+    stdout = io.StringIO()
+    assert main(
+        ["sync", str(source), str(target), "--plan-only", *databases],
+        stdout=stdout, stderr=io.StringIO(),
+    ) == EXIT_SUCCESS
+    (token,) = [
+        line.removeprefix("Commit token: ") for line in stdout.getvalue().splitlines()
+        if line.startswith("Commit token: ")
+    ]
+    instance_id, _ = _stamps(ledger, history)
+    _step_back_to_v5(ledger)
+    with pytest.raises(DatabaseMigrationRequired):
+        probe_database_file_contract(ledger, history=False)
+    stdout, stderr = io.StringIO(), io.StringIO()
+
+    result = main(
+        ["sync", str(source), str(target), "--commit", token, *databases],
+        stdin=io.StringIO(), stdout=stdout, stderr=stderr,
+    )
+
+    assert result == EXIT_SUCCESS, (stdout.getvalue(), stderr.getvalue())
+    (backup,) = data.glob("*.backup-*")
+    assert re.fullmatch(r"ledger\.db\.backup-v5-\d{8}T\d{12}Z", backup.name)
+    lines = stdout.getvalue().splitlines()
+    assert (
+        "Updated the ledger (v5) database written by an earlier version of NamiSync; "
+        f"backup kept at: {backup}"
+    ) in lines
+    assert any(line.startswith("Commit token matches this plan and selection") for line in lines)
+    assert (target / "a.txt").read_text(encoding="utf-8") == "alpha"
+    assert _stamps(ledger, history)[0] == instance_id
 
 
 def test_fresh_pair_runs_record_the_ledger_instance(tmp_path: Path) -> None:
@@ -119,7 +182,7 @@ def test_mutating_command_refuses_a_newer_database_without_reset_guidance(
     history = initialize_history(tmp_path / "history.db")
     with closing(sqlite3.connect(ledger)) as connection:
         with connection:
-            connection.execute("UPDATE schema_metadata SET value = '6' WHERE key = 'schema_version'")
+            connection.execute("UPDATE schema_metadata SET value = '7' WHERE key = 'schema_version'")
     before = _files(tmp_path)
     stderr = io.StringIO()
 
@@ -130,7 +193,7 @@ def test_mutating_command_refuses_a_newer_database_without_reset_guidance(
 
     assert result == EXIT_REFUSED
     assert "Database pair refused: ledger-newer." in stderr.getvalue()
-    assert "written by a newer NamiSync (schema version 6)" in stderr.getvalue()
+    assert "written by a newer NamiSync (schema version 7)" in stderr.getvalue()
     assert not re.search(r"delete|archive|reset", stderr.getvalue(), re.IGNORECASE)
     assert _files(tmp_path) == before
 
@@ -292,7 +355,7 @@ def test_notice_names_only_the_database_that_migrated(tmp_path: Path) -> None:
 
     backup = next(data.glob("history.db.backup-v8-*"))
     assert [line for line in stdout.getvalue().splitlines() if line.startswith("Updated")] == [
-        f"Updated the history (v8) database written by NamiSync 0.1.0; backup kept at: {backup}"
+        f"Updated the history (v8) database written by an earlier version of NamiSync; backup kept at: {backup}"
     ]
     assert not list(data.glob("ledger.db.backup-*"))
 

@@ -289,7 +289,7 @@ def test_a_reset_beside_a_usable_database_names_only_itself_and_keeps_the_other(
     assert not re.search(r"\b(usable|healthy)\b", guidance)
     assert f"once to create a new {role}" in guidance
     assert ("earlier ledger" in guidance) is (role == "ledger")
-    assert ("written by NamiSync 0.1.0" in guidance) is (peer == "released")
+    assert ("written by an earlier version of NamiSync" in guidance) is (peer == "released")
     assert f"namisync restore {role} <backup file>" in guidance
     with pytest.raises(DatabasePairRefusedError) as raised:
         ensure_database_pair(ledger, history)
@@ -376,7 +376,7 @@ def test_lone_released_ledger_migrates_and_gains_a_new_history(tmp_path: Path) -
     old = carried_rows(ledger, tmp_path / "old", history=False)
     contract = validate_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (DatabasePairState.INCOMPLETE, "history-missing")
-    assert "written by NamiSync 0.1.0 and is updated first" in contract.guidance
+    assert "written by an earlier version of NamiSync and is updated first" in contract.guidance
 
     result = upgrade_database_pair(ledger, history, create=True)
 
@@ -404,7 +404,7 @@ def test_lone_released_history_migrates_then_gains_a_new_ledger(tmp_path: Path) 
     contract = validate_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (DatabasePairState.INCOMPLETE, "ledger-missing")
     assert "runs are shown as belonging to an earlier ledger" in contract.guidance
-    assert "written by NamiSync 0.1.0 and is updated first" in contract.guidance
+    assert "written by an earlier version of NamiSync and is updated first" in contract.guidance
 
     result = upgrade_database_pair(ledger, history, create=True)
 

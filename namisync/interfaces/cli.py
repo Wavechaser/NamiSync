@@ -2679,7 +2679,7 @@ def _database_refusal(
 ) -> int | None:
     """Admit the pair for mutating work, migrating or completing it first.
 
-    A NamiSync 0.1.0 pair is migrated, and a pair with one database missing
+    An older pair is migrated, and a pair with one database missing
     gains a new one. Both wait for the command's own roots: when they are
     refused, or a database sits inside one, nothing is changed and the
     command's ordinary admission reports the input error. With no root
@@ -2710,7 +2710,8 @@ def _database_refusal(
             roles = " and ".join(f"{role} (v{version})" for role, version, _ in migrated)
             plural = "s" if len(migrated) > 1 else ""
             print(
-                f"Updated the {roles} database{plural} written by NamiSync 0.1.0; "
+                f"Updated the {roles} database{plural} written by an earlier version "
+                "of NamiSync; "
                 f"backup{plural} kept at: "
                 + ", ".join(_safe(backup) for _, _, backup in migrated),
                 file=stdout,
@@ -3065,7 +3066,7 @@ def _check_meaning(
         )
     if state == "older":
         return (
-            "Written by NamiSync 0.1.0. NamiSync updates it, keeping a backup "
+            "Written by an earlier version of NamiSync. NamiSync updates it, keeping a backup "
             "beside it, the next time you start NamiSync or run a sync or "
             "inventory command."
         )

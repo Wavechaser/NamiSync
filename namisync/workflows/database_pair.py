@@ -59,10 +59,10 @@ from namisync.workflows._database_pair_native import (
 
 
 DATABASE_MIGRATION_DIRECTION = (
-    "At least one database of this pair was written by NamiSync 0.1.0, so the "
-    "pair must be updated before use. Start NamiSync, or run a sync or inventory "
-    "command, once to update it; a backup of each database it updates is kept "
-    "beside that database."
+    "At least one database of this pair was written by an earlier version of "
+    "NamiSync, so the pair must be updated before use. Start NamiSync, or run a "
+    "sync or inventory command, once to update it; a backup of each database it "
+    "updates is kept beside that database."
 )
 # What the user is told about the other database once a missing one is created.
 _KEPT_BESIDE_NEW = {
@@ -83,8 +83,8 @@ _DATABASE_MISSING_DIRECTION = {
     ),
 }
 _OLDER_KEPT = (
-    " The existing {} was written by NamiSync 0.1.0 and is updated first; a "
-    "backup of it is kept beside it."
+    " The existing {} was written by an earlier version of NamiSync and is "
+    "updated first; a backup of it is kept beside it."
 )
 _ARTIFACT_NATIVE: ArtifactNative = WindowsArtifactNative()
 
