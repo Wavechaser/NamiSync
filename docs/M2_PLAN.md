@@ -900,6 +900,30 @@ Checkpoints:
       items under the new kinds. If it needs a schema change, the user
       decides between pulling B3c's first schema change forward and another
       record.
+  - **Forget's transaction and the first schema change** (user, 2026-12-18,
+    from measurements on synthetic ledgers; these supersede the hide step
+    above).
+    - Forget is one atomic ledger transaction under its exclusive ledger
+      claim: no hide step, no partial-forget state, and `deleted_at` stays
+      unused. Measured warm on SSD: 2.7 s and a 51 MiB WAL peak at 150,000
+      rows (the [DEFENSE](DEFENSE.md) ceiling), 6.2 s at 300,000; rollback
+      and recovery after a kill left the ledger unchanged. An unfinished
+      forget run in History is worded by whether the location row still
+      exists in the run's lineage. Cold-cache and HDD duration are recorded
+      as an observation in B3a.
+    - Purge may stay batched, depending on further measurements, because a
+      long write under its shared claim would stall other ledger writers.
+    - `mapping_correspondence` has no index led by either inventory id, so
+      every inventory delete with foreign keys on scans that table
+      (quadratic). B3a adds the two indexes. This makes B3a, not B3c, B's
+      first schema change, so the staged migration design and the A3 stamp
+      condition are decided in B3a before the schema changes.
+  - **Inherited from the Segment A consolidation review** (user direction,
+    2026-12-03; moved from B3c, 2026-12-18; less pressing, no consequence
+    accepted). Consider a staged migration design: steps N to N+1 instead of
+    one hop from each source into the current schema, so a new step does not
+    re-edit the v0.1.0 step. The A3 stamp condition (to be narrowed to the
+    0.1.0 step at the first post-M2 schema step) belongs to the same design.
 - **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
   sessions in the GUI, including restore. Depends on B3a. Closes on: restore
   refusing while the desktop's reviewed or queued work exists and naming it
@@ -932,17 +956,11 @@ Checkpoints:
       shared ledger claim from the read through admission, or carry the
       instance into the request and check it at admission as commit tokens do.
 - **M2-B3c History pruning and archive-and-reset** (proposed). History
-  pruning and a guided archive-and-reset; B's first schema change. Depends
-  on B3a and B6. Closes on: counted confirmations, pruned runs shown as what
-  History holds, and the migration design below decided before the schema
-  changes.
-  - **Inherited from the Segment A consolidation review** (user direction,
-    2026-12-03; less pressing, no consequence accepted). Consider a staged
-    migration design: steps N to N+1 instead of one hop from each source
-    into the current schema, so a new step does not re-edit the v0.1.0 step.
-    The A3 stamp condition (to be narrowed to the 0.1.0 step at the first
-    post-M2 schema step) belongs to the same design. Design input:
-    History's delete triggers block pruning.
+  pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
+  counted confirmations and pruned runs shown as what History holds. Since
+  the user's decision of 2026-12-18, B3a makes B's first schema change and
+  owns the staged migration design; B3c's schema changes follow it. Design
+  input kept here: History's delete triggers block pruning.
   - **From M2-B12** (user decision, 2026-12-14): the CLI's pruning and
     archive-and-reset ship with their workflows here, and `verify --run`
     gains its pruned refusal (naming the date and the wider command) through
