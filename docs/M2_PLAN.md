@@ -50,7 +50,10 @@ casually change the live production databases (M2-A1).
   accepted. Completed segments list
   their rows in numerical order.
 - **Status.** Proposed, accepted, active or complete. Every row is proposed
-  until the user accepts it, and a proposed row authorizes nothing.
+  until the user accepts it, and a proposed row authorizes nothing. The
+  commit that closes a row, or records its delivery, changes its status to
+  `complete, YYYY-MM-DD` with the closing date, keeping the acceptance date
+  after it; a split row's parent completes when its last child does.
 - **Where requirements go.** A checkpoint's first commit moves the decisions it
   relies on from the feature specification into the owning documents (FEATURES,
   ARCHITECTURE, DATABASE and the component documents), makes any pending
