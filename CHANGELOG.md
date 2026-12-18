@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Reopen S18 for test consolidation (2026-12-18)
+
+- Proposed [S19–S22](docs/M2_PLAN.md#test-consolidation) before
+  B6 History. Share browser and installed journey setup, consolidate
+  repeated status and CLI cases, bring forward two design-token checks
+  and verify the integrated reduction at S18. The first closure record stands.
+
 #### Admit setup folders once per start (2026-12-18)
 
 - Starting a plan from setup checked both folders twice. It now checks

@@ -327,7 +327,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 ### M2 Segment S
 
 [Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
-closed on 2026-12-18. B6 History is the next proposal.
+reopened after B7 and B8 for a bounded [test consolidation](docs/M2_PLAN.md#test-consolidation)
+before B6 History. The proposal covers browser probes, installed desktop
+journeys, repeated status and CLI cases, and design-token checks.
 Plan and Inventory now share review commands. The desktop follows each
 original request through delayed replies and keeps preset edits with
 their original draft. The first pass met its size requirements at the S9
@@ -338,8 +340,9 @@ visible reviews, moves between loaded rows locally, treats folder
 availability as advisory and reconciles late task creation after a removal.
 The desktop now reads current task snapshots. The host keeps collecting
 results while the page is busy and holds final status until the page
-has displayed it. Both required size limits passed. Product code met
-its advisory goal and the overall total exceeded its goal by 2,210 lines.
+has displayed it. At the first S18 close both required size limits passed.
+Product code met its advisory goal and the overall total exceeded its
+goal by 2,210 lines.
 
 ### M2 Segment B
 

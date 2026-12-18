@@ -15,12 +15,12 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-18).** [Segment S](#segment-s--simplify-the-desktop)
-closed after B12/B13 and before further B work, as directed on 2026-12-16.
-See the [first pass](#test-simplification-and-exit) and
-[second pass](#further-simplification). Review effort follows consequence.
-The user started B7 and B8 ahead of B6 (2026-12-18); both are complete. B6
-stays proposed.
+**Work order (2026-12-18).** B7 and B8 are complete. Pause Segment B
+before B6 History. Finish the GUI polish already in flight. The user
+reopened [Segment S](#segment-s--simplify-the-desktop) for
+[test consolidation and renewed closeout](#test-consolidation).
+S19 is the next proposal. Work through S22, then close S18 again
+before resuming B with B6.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -552,7 +552,8 @@ copied-fact mechanism too.
 
 ### Segment B — See And Act On What Happened
 
-- **Next:** B6 (B7 and B8 complete, 2026-12-18). Recheck pending designs
+- **Paused** for [test consolidation](#test-consolidation) after B7 and B8 completed
+  on 2026-12-18. B6 is next on resumption. Recheck pending designs
   against the new owners before accepting them, including B20's runner and
   estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
@@ -717,7 +718,7 @@ Checkpoints:
     click.
   - **Deferred** (user, 2026-12-14): the forced-colors backplate (M2-B14), the
     Follow mark findings, the Space reveal and the travel origin (M2-B15). **Found, pre-existing:** BUG-0390 to BUG-0392.
-- **M2-B6 History page** (proposed). Run list, paged run detail and an
+- **M2-B6 History page** (proposed, after S18). Run list, paged run detail and an
   activity-kind filter over the existing readers, entered from the rail
   bottom's one entrance shared with Data, which ships with this page, and
   switched by the title strip's selector (M2-B4's model), with Open in Setup
@@ -725,7 +726,8 @@ Checkpoints:
   Reconciles FEATURES' Restorable Task Setup. Depends on B4 and B5.
   Closes on: [INTERFACES](INTERFACES.md) SH-G-9, and pruned or degraded runs
   shown as what History holds.
-  - **First consumer after S.** B12e supplied the cursor and filters
+  - **First new page after S.** Reuse S19's page setup and any applicable
+    installed journey helpers from S20. B12e supplied the cursor and filters
     ([HISTORY](HISTORY.md), `list_history_page`). Use bounded reads keyed
     to the selected run and filter. Share B12b's eligibility decisions
     without materializing the verify file set to display a page. The staged
@@ -1558,9 +1560,12 @@ Checkpoints:
   S10–S18 reconsider which behaviors need to exist. S9 keeps its checks
   and recorded baselines. The second pass starts from the integrated S9
   result, including review corrections.
-- **Exit.** Close S9 and the accepted second-pass rows. Recheck architecture,
-  size and open mechanisms at S18 before returning to B. B6 is the first
-  new page to use this design and remains a separate proposal.
+- **Reopened** (user direction, 2026-12-18). The [first S18 close](#original-s18-close)
+  stands for the integrated second pass. After B7 and B8, extend the same
+  ownership principle to tests. Share repeated setup and check each
+  decision at its owner. Keep independent checks of what each user sees.
+- **Exit.** Complete [S19–S22](#test-consolidation) in order, then
+  finish [S18](#renewed-segment-close). B6 remains a separate proposal.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 Compare against A and the B ledger, including B5/B15 travel and
@@ -2047,9 +2052,123 @@ open-ended S16 row. The speed changes landed before retirement and closure.
   comments. Net −441 lines in tests. All 22 injected faults still fail
   the web tests and the six harmless edits pass. Ordinary suite: 9,089
   passed with 12 workers. Headed tests not run. The two large
-  design-token tests stay until the next restyle.
+  design-token tests were deferred to the next restyle.
+  [S22](#test-consolidation) brings them forward.
 
-- **M2-S18 Segment close** (complete, 2026-12-18). Reviewed the
+#### Test consolidation
+
+S19–S22 reduce the work needed to test another page and remove repeated
+test code. Product behavior, public contracts and required gates stay fixed.
+
+- **Entry.** Use the first integrated revision after the current GUI
+  polish settles as the comparison point. Before editing each family,
+  fix its exact cases, consumers and independent guarantees within the
+  populations below. Check them before and after the change.
+  Follow [TESTS](TESTS.md#revising-tests) and update the owning guidance
+  before changing a testing convention.
+- **Boundaries.** Each new shared helper ships with at least two real
+  consumers and deletes their duplicate setup in the same change.
+  Keep scenario inputs, actions and independent expectations visible.
+  Preserve fault injection, containment, review and recovery evidence.
+  If sharing would hide a material difference, keep that part local.
+  No product changes, general test framework, repository-wide fixture or
+  retirement sweep, or further pruning of harness tests. Keep S17's
+  remaining prohibitions and fault proofs effective across moved code.
+- **Size.** Use the [S9 method](#test-simplification-and-exit). Record
+  each row's change and the net reduction for the round, counting
+  helpers and relocated code. Set any estimate from the actual duplication
+  at entry. No per-file quota or credit for formatting or lost coverage.
+
+- **M2-S19 Browser probe setup** (proposed, after B7). Make an ordinary
+  page test able to mount the application, supply bridge replies, advance
+  observation and inspect a render without rebuilding the shell.
+  - **Scope.** Start with `task_shell_probe.mjs` and `bulk_controls_probe.mjs`.
+    Share document slots, window listeners and snapshot defaults through
+    the existing shell, task and fixture helpers. Keep revisions local to
+    each app and capability differences explicit. Compare the Plan window
+    and execution detail bridge probes against `_event_target.mjs` and
+    `asset_modules.mjs`. Share basic Plan and Inventory review DOM behavior
+    only where it agrees with [the existing doubles](TESTS.md#browser-witnesses).
+    Keep specialized focus, capture, scrolling and clocks local.
+  - **Gate.** Run the affected Node probes through pytest and their direct
+    consumers. Check independent app instances, delayed or stale replies,
+    wire rejection and the affected focus and travel cases. Demonstrate
+    ordinary page setup with an existing consumer. No B6 prototype.
+
+- **M2-S20 Installed journey setup** (proposed, after S19). Consolidate
+  the shared lifecycle of the Presets and bulk rail parent/child pairs,
+  then apply the same parts to Inventory and execution review.
+  - **Scope.** Reuse the existing native, CDP and evidence helpers for
+    process launch, runtime identity, page attachment, single settlement,
+    shutdown and cleanup. Keep scenario arguments, real inputs, restart
+    boundaries, screenshots and verdicts with the journey. Keep the
+    parent independent of the child's claims. Leave exceptional window,
+    security and transport journeys alone.
+  - **Gate.** Run changed helper checks and every affected installed
+    journey. Preserve [headed evidence](TESTS.md#headed-witnesses),
+    installed identity, isolation, deadlines and tree cleanup. Confirm a
+    child failure stops further input and missing or contradictory final
+    evidence cannot pass. Keep Presets on production commands and retain
+    Inventory's JSON evidence correction (`512c2210`).
+
+- **M2-S21 Repeated decisions and near-copy tests** (proposed, after S20).
+  - **B7.** Test the full shared headline, recording and audit combinations
+    once against `endedRunStatement` from `task_status.js`. Use independently
+    authored expected values. Exercise representative results through the
+    task shell, Inventory and Plan review probes.
+    Keep each surface's distinct failures covered, including rail text and tooltip,
+    card and Details, linked Verify, retained results across sessions and
+    live warnings giving way to terminal truth. Preserve the workflows
+    owner's distinction between a dated observation and current evidence.
+  - **CLI.** Inspect only `tests/interfaces/test_cli*.py` for cases that
+    repeat setup, action and assertion with different data. Begin with
+    partial-exit precedence and cleanup failures in `test_cli.py`. Use
+    named parameters where they shorten the family and preserve focused
+    selection and diagnostics. Keep distinct admission, effect, failure
+    timing and output checks separate.
+  - **Gate.** Run the status and affected page probes and the interface
+    CLI files. Reconcile the input combinations and independent verdicts
+    before and after. Check that a wrong shared interpretation and a
+    surface dropping a warning are each detectable.
+
+- **M2-S22 Design-token checks** (proposed, after S21). Bring forward
+  only `test_sh_g_11_components_cover_controls_states_and_non_color_cues`
+  and `test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states`
+  in `test_design_tokens.py` and their directly used helpers.
+  - **Scope.** Replace incidental selector spelling, grouping and
+    declaration order with compact cases for semantic colors, contrast,
+    state distinctions, focus and non-color cues. Use existing rendered
+    gallery checks where they catch the same failure. Keep independent
+    token provenance and forced-color coverage. No restyle or B14 work.
+  - **Gate.** Run the design-token suite and affected gallery journeys.
+    Show that equivalent selector regrouping passes and an incorrect
+    state fill or lost non-color cue still fails. Preserve SH-G-11.
+
+#### Renewed segment close
+
+- **M2-S18 Segment close** (proposed, after S22). Reopened on 2026-12-18
+  with Segment S. The [original close](#original-s18-close) records the
+  integrated second pass. S18 remains incomplete until S19–S22 and the
+  renewed checks below pass.
+  - **Verification.** Run the serial ordinary suite and import contracts
+    on the integrated result. Account for affected installed and gallery
+    journeys, S17 maintenance trials and performance evidence by changed
+    dependency. Reuse unaffected passes under [CLOSEOUT](procedures/CLOSEOUT.md#review).
+    Review the surviving checks against the original failure mechanisms
+    and the B7 owners. Record any remaining duplication and why it matters.
+  - **Exit.** Show which setup a new page can reuse and which decisions
+    now have one exhaustive test family. Require a meaningful net reduction
+    in the affected test population including shared support. Report
+    product, tests, tools and total against round entry and the original
+    S18 close. Show intervening B work and unrelated changes separately.
+    Retain the S9 limits and advisory goals. If reducing further would
+    sacrifice a guarantee, bring the tradeoff back to the user. Reconcile
+    open mechanisms, record the renewed close and return B6 to the front
+    of the proposals.
+
+#### Original S18 close
+
+The first close on 2026-12-18 (`f04bec71`) reviewed the
   integrated source at `92af48a6` against the deletion commitments.
   Independent review found no remaining dependency on withdrawn behavior.
 
