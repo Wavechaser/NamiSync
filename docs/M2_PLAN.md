@@ -872,6 +872,29 @@ Checkpoints:
   - **Inherited from the Segment A consolidation review** (user direction,
     2026-12-03; moved here from B3c via B3a, 2026-12-18; no consequence
     accepted): the staged design and the stamp condition above.
+  - **Decisions** (user, 2026-12-19, from the design consult).
+    - A real ledger step v5 to v6, not an in-place amendment of the
+      unreleased v5. Ledger v5 and History v9 are frozen by pinned digests;
+      every later change, B3a's included, is a step on the staged engine.
+    - The engine takes one backup per chain, named by the source found, and
+      runs every step to current in one transaction, verified once at the
+      end. The 0.1.0 step is frozen at target v5. Later steps keep the
+      instance id, lineage, row counts and `sqlite_sequence`; only the 0.1.0
+      step mints an instance and stamps History (the narrowed A3 condition).
+    - Restore migrates an older maintenance backup through the post-M2 steps
+      inside its private image before verification; migration backups and
+      0.1.0 files stay refused, with corrected wording.
+    - One never-rotated backup per migration chain, as DEFENSE requires;
+      whether superseded migration backups may be offered for removal is
+      decided at B3c. The v5 fixture is a saved pair produced by the product
+      before B21, with provenance. Restore's advisory `pair-older` refusal
+      widens to a healthy older ledger beside a current History.
+    - Measured (warm, SSD): the index DDL takes 0.19 s at 421 MiB and 0.67 s
+      at 1.4 GiB; the step's cost is its backup and checks. With foreign
+      keys on and no index, deleting inventory rows against 300,000
+      correspondence rows took about 110 ms a row; with the indexes, 5,000
+      rows took 0.03 s, and forget of a 150,000-row location with 150,000
+      pairs took about 1.9 s with a 122 MiB WAL.
 - **M2-B3a Data page and locations** (proposed). The page, location counts,
   purge of acknowledged-missing rows, and forget. Depends on B4, B6 and B21.
   Closes on: counted confirmations, and History showing forgotten locations
