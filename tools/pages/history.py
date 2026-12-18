@@ -103,11 +103,19 @@ def growth(root: Path) -> list[dict]:
                 row[path] = int(m.group(1)) if m else 0
             rows.append(row)
         d += timedelta(days=GROWTH_STEP)
+    if rows and rows[-1]["date"] != end.isoformat():
+        # Close on HEAD itself so the last point is today's size, not up to three days old.
+        row = {"date": end.isoformat()}
+        for path in GROWTH_PATHS:
+            stat = git(root, "diff", "--shortstat", EMPTY_TREE, "HEAD", "--", path)
+            m = re.search(r"(\d+) insertion", stat)
+            row[path] = int(m.group(1)) if m else 0
+        rows.append(row)
     return rows
 
 
 def area_activity(root: Path) -> dict:
-    """Per-commit changed lines by owning area, for the waterfall."""
+    """Per-commit added and removed lines by owning area, for the waterfall."""
 
     rx = [(key, re.compile(pattern)) for key, _, pattern in LANES]
     out = git(root, "log", "--no-merges", "--numstat", "--format=@@%h\t%ad\t%s", "--date=short")
@@ -123,10 +131,12 @@ def area_activity(root: Path) -> dict:
         added, removed, path = line.split("\t", 2)
         if "=>" in path:
             path = re.sub(r"\{([^}]*) => ([^}]*)\}", r"\2", path).split(" => ")[-1]
-        n = (int(added) if added != "-" else 0) + (int(removed) if removed != "-" else 0)
+        plus, minus = (int(added) if added != "-" else 0), (int(removed) if removed != "-" else 0)
         for key, r in rx:
             if r.search(path):
-                cur[3][key] = cur[3].get(key, 0) + max(n, 1)
+                pair = cur[3].setdefault(key, [0, 0])
+                pair[0] += plus
+                pair[1] += minus
                 break
     return {"lanes": [[key, name] for key, name, _ in LANES], "commits": commits}
 
@@ -197,6 +207,12 @@ def collect(root: Path, *, transcripts: Path | None = None) -> dict:
         "decision markers use the dates the sessions themselves record. Line counts include tests' JSON fixtures and web "
         "assets, and are not a measure of effort."
     )
+    # The latest era is still open: it runs to the last commit, whatever end it was curated with.
+    eras = [dict(e) for e in curated["eras"]]
+    dated = [e for e in eras if e.get("e")]
+    if dated:
+        latest = max(dated, key=lambda e: e["e"])
+        latest["e"] = max(latest["e"], days[-1])
     return {
         **log,
         "commits": per_day,
@@ -204,7 +220,7 @@ def collect(root: Path, *, transcripts: Path | None = None) -> dict:
         "growth": growth(root),
         "sessions": sessions(transcripts),
         "dec": curated["decisions"],
-        "eras": curated["eras"],
+        "eras": eras,
         "mod": area_activity(root),
         "text": text,
     }

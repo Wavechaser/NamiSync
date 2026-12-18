@@ -195,7 +195,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - Grouped a segment's rows under its `####` sub-headings on the plan board,
   folding finished groups, and set the 13 delivered B12, B13 and B16 to B19
   rows to complete in [M2_PLAN](docs/M2_PLAN.md), with dates added to S10 to
-  S14.
+  S14. The register now requires a closing row's status to read complete
+  with its date.
+- The history page's latest era now runs to the last commit, so the commit
+  wave no longer stops at its curated end date. Its lines-changed view
+  shows added and removed lines apart, and the codebase size chart reads
+  out any date on hover or with the arrow keys.
 
 #### Schedule desktop simplification before the rest of B (2026-12-16)
 

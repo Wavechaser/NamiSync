@@ -16,7 +16,7 @@
 :root{color-scheme:dark;
 --bg:light-dark(#ffffff,#18191b);--panel:light-dark(#f2f7fc,#222326);--ink:light-dark(#0b1a30,#ececec);--mut:light-dark(#55657d,#a4a7ac);--rule:light-dark(#dbe4ee,#34363a);
 --proto:light-dark(#9db7d0,#5b7896);--m0:light-dark(#33aaee,#52c6f4);--m1:light-dark(#2370d4,#3f8ff0);--m2:light-dark(#0b3d8c,#93a6ff);--plan:light-dark(#99ccff,#3a6ea8);
---acc:light-dark(#d9432a,#ff7b5f);--tide1:light-dark(#ddf3ff,#26272a)}
+--acc:light-dark(#d9432a,#ff7b5f);--add:light-dark(#1d8a4e,#4cc98a);--del:light-dark(#c8372d,#ff6f61);--tide1:light-dark(#ddf3ff,#26272a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:24px}
@@ -109,7 +109,7 @@ h3{font-size:30px;line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;font-weig
 <section class="band alt"><div class="wrap">
   <h3 id="modTitle"></h3>
   <p class="sub-h">Where the work went. Each row is an owning area of the repository; each cell is a day on which commits touched it, brighter for more. Rows share the timeline's scale and scroll with it.</p>
-  <div class="ctl" id="metric" role="group" aria-label="Measure"><button data-m="c" aria-pressed="true">Commits</button><button data-m="l" aria-pressed="false">Lines changed</button></div>
+  <div class="ctl" id="metric" role="group" aria-label="Measure"><button data-m="c" aria-pressed="true">Commits</button><button data-m="l" aria-pressed="false">Lines changed</button><span class="n" id="mkey" hidden><span style="color:var(--add)">■ added</span> (upper half) · <span style="color:var(--del)">■ removed</span> (lower half)</span></div>
   <div class="tl">
     <div class="labels" id="labels2"></div>
     <div class="sc" id="sc2"><svg id="tl2" role="img" aria-label="Commit activity per module over time"></svg></div>
@@ -125,7 +125,7 @@ h3{font-size:30px;line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;font-weig
 
 <section class="band alt"><div class="wrap">
   <h3>Tests grew faster than the product</h3>
-  <p class="sub-h">Lines in tracked files at each four-day mark on the current branch's history.</p>
+  <p class="sub-h">Lines in tracked files at each four-day mark on the current branch's history, and at its latest commit. Hover over the chart, or focus it and use the arrow keys, to read the size on any of those dates.</p>
   <div class="gw">
     <div class="fig" id="gfig"><svg id="g"></svg></div>
     <div class="gnote" id="gnote"></div>
@@ -278,13 +278,17 @@ function draw() {
 // module activity
 const MOD = DATA.mod, NPROD = 13, RH2 = 28, HDR = 26, AX2 = 26;
 const act = {};
-MOD.lanes.forEach(([k]) => act[k] = {c: new Map(), l: new Map(), ids: new Map(), tc: 0, tl: 0});
+// Each commit's area value is [added, removed]; the lines view draws the two apart.
+MOD.lanes.forEach(([k]) => act[k] = {c: new Map(), l: new Map(), ids: new Map(), tc: 0, ta: 0, tr: 0});
 MOD.commits.forEach((c, ci) => { const n = Math.floor(dn(c[1]));
-  for (const [k, v] of Object.entries(c[3])) { const a = act[k];
-    a.c.set(n, (a.c.get(n) || 0) + 1); a.l.set(n, (a.l.get(n) || 0) + v); a.tc++; a.tl += v;
+  for (const [k, [ad, rm]] of Object.entries(c[3])) { const a = act[k], p = a.l.get(n) || [0, 0];
+    a.c.set(n, (a.c.get(n) || 0) + 1); a.l.set(n, [p[0] + ad, p[1] + rm]); a.tc++; a.ta += ad; a.tr += rm;
     if (!a.ids.has(n)) a.ids.set(n, []); a.ids.get(n).push(ci); } });
 const mx = {c: 0, l: 0};
-for (const a of Object.values(act)) { for (const v of a.c.values()) mx.c = Math.max(mx.c, v); for (const v of a.l.values()) mx.l = Math.max(mx.l, v); }
+for (const a of Object.values(act)) { for (const v of a.c.values()) mx.c = Math.max(mx.c, v); for (const v of a.l.values()) mx.l = Math.max(mx.l, v[0], v[1]); }
+const nf = v => v.toLocaleString('en');
+const kfmt = v => v >= 1000 ? Math.round(v / 1000) + 'k' : String(v);
+const pm = (ad, rm) => `<span style="color:var(--add)">+${nf(ad)}</span> <span style="color:var(--del)">−${nf(rm)}</span>`;
 let metric = 'c', sel2 = null;
 const rows2 = [];
 { let yy = AX2; MOD.lanes.forEach(([k, n], i) => {
@@ -303,27 +307,37 @@ function draw2() {
     o += `<line x1="0" x2="${W}" y1="${r.y}" y2="${r.y}" stroke="var(--rule)"/>`;
     if (r.hdr) continue;
     const mp = act[r.k][metric];
+    const op = v => (.18 + .82 * Math.log1p(v) / lmax).toFixed(2);
     for (const [n, v] of mp) {
-      const op = (.18 + .82 * Math.log1p(v) / lmax).toFixed(2);
-      o += `<rect class="cell" data-k="${r.k}" data-n="${n}" x="${x(n) + .5}" y="${r.y + 4}" width="${Math.max(2, dw - 1)}" height="${RH2 - 8}" rx="1.5" fill="var(--m0)" fill-opacity="${op}"${sel2 && sel2.k === r.k && sel2.n === n ? ' stroke="var(--acc)" stroke-width="2"' : ''}/>`;
+      const on = sel2 && sel2.k === r.k && sel2.n === n ? ' stroke="var(--ink)" stroke-width="2"' : '', cx = x(n) + .5, w = Math.max(2, dw - 1);
+      if (metric === 'c') {
+        o += `<rect class="cell" data-k="${r.k}" data-n="${n}" x="${cx}" y="${r.y + 4}" width="${w}" height="${RH2 - 8}" rx="1.5" fill="var(--m0)" fill-opacity="${op(v)}"${on}/>`;
+        continue;
+      }
+      // Lines: added in the upper half, removed in the lower half, each on the same scale.
+      const hh = (RH2 - 8) / 2;
+      o += `<g class="cell" data-k="${r.k}" data-n="${n}">`
+        + (v[0] ? `<rect x="${cx}" y="${r.y + 4}" width="${w}" height="${hh}" fill="var(--add)" fill-opacity="${op(v[0])}"/>` : '')
+        + (v[1] ? `<rect x="${cx}" y="${r.y + 4 + hh}" width="${w}" height="${hh}" fill="var(--del)" fill-opacity="${op(v[1])}"/>` : '')
+        + `<rect x="${cx}" y="${r.y + 4}" width="${w}" height="${RH2 - 8}" fill="transparent"${on}/></g>`;
     }
   }
   svg2.innerHTML = o;
   $('#labels2').style.height = H2 + 'px';
   $('#labels2').innerHTML = rows2.map(r => r.hdr
     ? `<div style="top:${r.y}px;height:${HDR}px"><b style="color:var(--mut);font-weight:500">${esc(r.hdr)}</b></div>`
-    : `<div style="top:${r.y}px;height:${RH2}px;cursor:pointer" data-k="${r.k}" role="button" tabindex="0"><span><b>${esc(r.n)}</b> ${metric === 'c' ? act[r.k].tc : Math.round(act[r.k].tl / 1000) + 'k'}</span></div>`).join('');
+    : `<div style="top:${r.y}px;height:${RH2}px;cursor:pointer" data-k="${r.k}" role="button" tabindex="0"><span><b>${esc(r.n)}</b> ${metric === 'c' ? act[r.k].tc : `<span style="color:var(--add)">+${kfmt(act[r.k].ta)}</span> <span style="color:var(--del)">−${kfmt(act[r.k].tr)}</span>`}</span></div>`).join('');
+  $('#mkey').hidden = metric === 'c';
 }
-const nf = v => v.toLocaleString('en');
 const lname = k => MOD.lanes.find(l => l[0] === k)[1];
-const crow = (ci, k) => { const c = MOD.commits[ci]; return `<li><code>${esc(c[0])}</code> ${esc(fmt(c[1]))}: ${esc(c[2])} <span class="meta">(${nf(c[3][k])} lines here)</span></li>`; };
+const crow = (ci, k) => { const c = MOD.commits[ci]; return `<li><code>${esc(c[0])}</code> ${esc(fmt(c[1]))}: ${esc(c[2])} <span class="meta">(${pm(...c[3][k])} lines here)</span></li>`; };
 function laneSum(k) {
   sel2 = {k, n: null}; draw2();
   const a = act[k], days = [...a.c.keys()].sort((p, q) => p - q);
   const busy = [...a.c.entries()].sort((p, q) => q[1] - p[1])[0];
-  const big = MOD.commits.map((c, i) => [i, c[3][k] || 0]).filter(z => z[1]).sort((p, q) => q[1] - p[1]).slice(0, 8);
+  const big = MOD.commits.map((c, i) => [i, c[3][k] ? c[3][k][0] + c[3][k][1] : 0]).filter(z => z[1]).sort((p, q) => q[1] - p[1]).slice(0, 8);
   $('#detail2').innerHTML = `<div><div class="crumb">Owning area</div><h2>${esc(lname(k))}</h2>
-    <div class="meta"><b>${nf(a.tc)}</b> commits · <b>${nf(a.tl)}</b> lines changed · active on <b>${days.length}</b> days, <b>${esc(span(iso(days[0]), iso(days[days.length - 1])))}</b>.
+    <div class="meta"><b>${nf(a.tc)}</b> commits · <b>${pm(a.ta, a.tr)}</b> lines · active on <b>${days.length}</b> days, <b>${esc(span(iso(days[0]), iso(days[days.length - 1])))}</b>.
     Busiest day <b>${esc(fmt(iso(busy[0])))}</b> with ${busy[1]} commits.</div></div>
     <div><div class="meta" style="margin-bottom:6px">Largest commits in this area</div><ul>${big.map(([i]) => crow(i, k)).join('')}</ul></div>`;
 }
@@ -331,7 +345,7 @@ function cellDetail(k, n) {
   sel2 = {k, n}; draw2();
   const ids = act[k].ids.get(n);
   $('#detail2').innerHTML = `<div><div class="crumb">${esc(lname(k))}</div><h2>${esc(fmt(iso(n)))}</h2>
-    <div class="meta"><b>${ids.length}</b> commit${ids.length > 1 ? 's' : ''} · <b>${nf(act[k].l.get(n))}</b> lines changed in this area</div>
+    <div class="meta"><b>${ids.length}</b> commit${ids.length > 1 ? 's' : ''} · <b>${pm(...act[k].l.get(n))}</b> lines in this area</div>
     <div class="nav"><button data-lane="${k}">Whole ${esc(lname(k))} history</button></div></div>
     <ul>${ids.map(i => crow(i, k)).join('')}</ul>`;
 }
@@ -344,7 +358,7 @@ $('#metric').addEventListener('click', e => { const b = e.target.closest('button
 svg2.addEventListener('mousemove', e => { const r = e.target.closest('.cell');
   if (!r) { tip.style.opacity = 0; return; }
   const k = r.dataset.k, n = +r.dataset.n;
-  tip.innerHTML = `<b>${esc(lname(k))}</b>, ${esc(fmt(iso(n)))}<br>${act[k].c.get(n)} commit${act[k].c.get(n) > 1 ? 's' : ''}, ${nf(act[k].l.get(n))} lines`;
+  tip.innerHTML = `<b>${esc(lname(k))}</b>, ${esc(fmt(iso(n)))}<br>${act[k].c.get(n)} commit${act[k].c.get(n) > 1 ? 's' : ''}, +${nf(act[k].l.get(n)[0])} −${nf(act[k].l.get(n)[1])} lines`;
   tip.style.opacity = 1; tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 16) + 'px'; });
 svg2.addEventListener('mouseleave', () => tip.style.opacity = 0);
 const sync = (a, b) => a.addEventListener('scroll', () => { if (Math.abs(b.scrollLeft - a.scrollLeft) > 1) b.scrollLeft = a.scrollLeft; });
@@ -442,23 +456,50 @@ $('#eras').addEventListener('click', e => { const b = e.target.closest('button')
 // growth chart
 const G = DATA.growth, gs = $('#g');
 const SER = [['namisync', 'Product', 'var(--m2)'], ['tests', 'Tests', 'var(--m1)'], ['docs', 'Docs', 'var(--m0)'], ['tools', 'Tools', 'var(--plan)']];
+// The labels on the right read the hovered date (or the latest one); points sit at their true dates.
+let gi = null;
+const gday = g => Date.parse(g.date + 'T00:00:00Z');
+const gtotal = g => SER.reduce((a, s) => a + g[s[0]], 0);
+let gX = null;
 function gdraw() {
-  const W = gs.clientWidth, H = gs.clientHeight, l = 44, r = W < 520 ? 92 : 100, t = 12, b = 26;
-  const top = Math.max(...G.map(g => SER.reduce((a, s) => a + g[s[0]], 0)));
-  const X = i => l + i / (G.length - 1) * (W - l - r), Y = v => t + (1 - v / top) * (H - t - b);
+  const W = gs.clientWidth, H = gs.clientHeight, l = 44, r = W < 520 ? 92 : 100, t = 30, b = 26;
+  const top = Math.max(...G.map(gtotal));
+  const t0 = gday(G[0]), t1 = gday(G[G.length - 1]);
+  const X = i => l + (gday(G[i]) - t0) / (t1 - t0) * (W - l - r), Y = v => t + (1 - v / top) * (H - t - b);
+  gX = {X, l, r, W};
+  const hi = gi === null ? G.length - 1 : gi;
   let o = '', acc = G.map(() => 0);
+  const labels = [];
   for (let v = 0; v <= top; v += 100000) o += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${v / 1000}k</text>`;
   for (const [k, n, c] of SER) {
     const lo = acc.slice(); acc = acc.map((a, i) => a + G[i][k]);
     let p = G.map((_, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(acc[i]).toFixed(1)).join('');
     for (let i = G.length - 1; i >= 0; i--) p += 'L' + X(i).toFixed(1) + ',' + Y(lo[i]).toFixed(1);
     o += `<path d="${p}Z" fill="${c}" opacity=".9"/>`;
-    const last = G.length - 1, mid = (acc[last] + lo[last]) / 2;
-    o += `<text x="${W - r + 6}" y="${Y(mid) + 4}" style="fill:var(--ink)">${n} ${Math.round(G[last][k] / 1000)}k</text>`;
+    labels.push([Y((acc[hi] + lo[hi]) / 2) + 4, `${n} ${kfmt(G[hi][k])}`]);
   }
+  // Stacked bottom-up, so keep each label at least one line above the one below it.
+  labels.forEach((z, i) => { if (i) z[0] = Math.min(z[0], labels[i - 1][0] - 16); });
+  for (const [y, s] of labels) o += `<text x="${W - r + 6}" y="${y}" style="fill:var(--ink)">${esc(s)}</text>`;
   G.forEach((g, i) => { if (g.date.slice(8) <= '04' && g.date.slice(5, 7) !== '07' || i === 0) o += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${MON[+g.date.slice(5, 7) - 1]}</text>`; });
+  const hx = X(hi), right = hx > (l + W - r) / 2;
+  o += `<line x1="${hx}" x2="${hx}" y1="${t - 6}" y2="${H - b}" stroke="var(--ink)" stroke-width="1.5"${gi === null ? ' stroke-dasharray="3 3"' : ''}/>`;
+  o += `<circle cx="${hx}" cy="${Y(gtotal(G[hi]))}" r="4" fill="var(--ink)"/>`;
+  o += `<text x="${hx + (right ? -6 : 6)}" y="${t - 12}" text-anchor="${right ? 'end' : 'start'}" style="fill:var(--ink);font-weight:600">${esc(fmt(G[hi].date))}: ${nf(gtotal(G[hi]))} lines${gi === null ? ' (latest)' : ''}</text>`;
   gs.innerHTML = o;
 }
+const gpick = clientX => { const bx = gs.getBoundingClientRect().left, px = clientX - bx;
+  let best = 0; G.forEach((_, i) => { if (Math.abs(gX.X(i) - px) < Math.abs(gX.X(best) - px)) best = i; }); return best; };
+gs.addEventListener('pointermove', e => { const i = gpick(e.clientX); if (i !== gi) { gi = i; gdraw(); } });
+gs.addEventListener('pointerleave', () => { gi = null; gdraw(); });
+gs.setAttribute('tabindex', '0');
+gs.setAttribute('aria-label', 'Lines in tracked files over time. Use the arrow keys to read a date.');
+gs.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+  e.preventDefault(); const cur = gi === null ? G.length - 1 : gi;
+  gi = e.key === 'Home' ? 0 : e.key === 'End' ? G.length - 1 : Math.max(0, Math.min(G.length - 1, cur + (e.key === 'ArrowLeft' ? -1 : 1)));
+  gdraw(); });
+gs.addEventListener('blur', () => { gi = null; gdraw(); });
 const L0 = G.find(g => g.date === '2026-07-19'), Lz = G[G.length - 1];
 const ratio = g => (g.tests / g.namisync).toFixed(1);
 $('#gnote').innerHTML = `<p>By 19 July, M0 had ${Math.round(L0.namisync / 1000)}k product lines against ${Math.round(L0.tests / 1000)}k of tests. Today the product is ${Math.round(Lz.namisync / 1000)}k and the tests ${Math.round(Lz.tests / 1000)}k, ${ratio(Lz)} lines of test for every product line.</p>
