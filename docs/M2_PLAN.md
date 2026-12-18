@@ -825,6 +825,15 @@ Checkpoints:
       - Two commits: source (adapter, bridge, Python tests), then
         statement (page, probes, DESKTOP_UI). One fresh review; a further
         instance it finds stops B7 for the user.
+      - The fresh review found one (2026-12-18, real process): after
+        another task fixed and re-verified a file, a Refresh still showed
+        the kept "Mismatch · Not recorded" beside the new size. The user
+        accepted it as two truths from different times, on one condition:
+        after a later scan the page says the kept finding is the last
+        run's, with its time where one is known, in Details and the
+        status card, not the row. Details also state a kept run's outcome,
+        so a failed run does not read as clean. Saved before this on
+        `claude/wip-20261218-1841-b7-o5` (`fc9cd02e`).
   - **Inherited items.** Item 1's terminal half is O2 and its live half O4.
     Item 2 is O1. Item 3's mismatch is O3. Its CLI-restore half moved to
     M2-B3b (user, 2026-12-18). Both halves of item 3 are planned instances
