@@ -758,8 +758,10 @@ Checkpoints:
     - **O2.** An ended integrity run states degraded item recording or audit
       whatever its headline. A run degraded only in recording or audit is
       titled by that cause, not "incomplete". Details gain the axes Plan has.
-    - **O3.** An ended run keeps on the row any item it could not record,
-      marked as not recorded, instead of the ledger's older state.
+    - **O3.** A run that is no longer live keeps on the row any item it
+      could not record, marked as not recorded, instead of the ledger's
+      older state. Extended to completed runs at review (orchestrator,
+      2026-12-18): degraded item recording alone ends a run completed.
     - **O4.** A live audit signal: a running or paused session whose audit
       degraded says so before its terminal result. The user kept it in B7
       and approved this design with refinements (2026-12-18):
@@ -875,6 +877,10 @@ Checkpoints:
       row): Inventory rows keep a paused integrity run's labels after a CLI
       restore until the run is resumed or canceled, or until Refresh. The
       page cannot see the restore without reading the ledger instance.
+      Since M2-B7 O3, a run's unrecorded results stay on rows, marked not
+      recorded, so the same staleness covers them. Inferred, not reproduced:
+      after a restore and a Refresh, a reused row id could attach a kept run
+      result to another file, as error and canceled items already could.
     - The same gap for location ids (found at M2-B12b's review, 2026-12-14;
       inferred, not reproduced): `verify --location-id ID` and `verify --run`
       read an id from the ledger, and no claim or instance check spans that
