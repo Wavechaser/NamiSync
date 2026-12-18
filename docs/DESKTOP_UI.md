@@ -1100,8 +1100,10 @@ The notice counts accepted pause requests as Paused while those tasks still read
 Pausing (a known wording gap). The rail title and detail project pausing,
 paused and canceling from the observed lifecycle. While a sync execution or an
 integrity session reports item counts, the rail's detail reads counts, time
-remaining and rate in that order, with no percent (the rail's own progress bar shows it),
-so the elided line keeps the estimate; the full text stays in its tooltip.
+remaining and rate in that order, with no percent (the rail's own progress bar
+shows it) and in a compact form ("3 of 10 · 1min 5s · 1.50 KiB/s": no "items",
+"20s", "1min 10s", "2h 30m"), so the elided line keeps the estimate; the line
+also stays in its tooltip.
 `railProgressFacts` in `task_status.js` owns it, beside the cards' `progressFacts`.
 A task held before it ran reads Paused, not started, distinct from a paused run
 with a continuation; once released it drops the paused label while it waits.

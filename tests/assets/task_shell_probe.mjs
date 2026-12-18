@@ -644,13 +644,20 @@ for (const [patch, expected, view = {}] of [
     assert.equal(status.title, taskStatusDigest(value).detail, "the tooltip repeats the full detail");
     return status.textContent;
   };
+  // The rail's compact time remaining: seconds rounded up, seconds kept under
+  // three minutes, hours with whole minutes from an hour.
+  for (const [etaSeconds, compact] of [[0, "0s"], [12.4, "13s"], [59, "59s"], [60, "1min"], [70, "1min 10s"],
+    [179, "2min 59s"], [181, "3min"], [3599, "59min"], [3600, "1h"], [9000, "2h 30m"]]) {
+    assert.equal(railProgressFacts({done: 1, total: 2, etaSeconds}), `1 of 2 · ${compact}`,
+      `${etaSeconds} seconds reads ${compact} on the rail`);
+  }
   for (const [name, patch] of kinds) {
-    assert.equal(railDetail(patch, {}), "3 of 10 items.", `${name}: counts alone, no percent`);
+    assert.equal(railDetail(patch, {}), "3 of 10.", `${name}: counts alone, no percent`);
     assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536, eta_seconds: 65}),
-      "3 of 10 items · 1 minute 5 seconds remaining · 1.50 KiB/s.", `${name}: time remaining ahead of rate`);
+      "3 of 10 · 1min 5s · 1.50 KiB/s.", `${name}: compact time remaining ahead of rate`);
     assert.equal(railDetail(patch, {throughput_bytes_per_second: 1536}),
-      "3 of 10 items · 1.50 KiB/s.", `${name}: an unknown ETA omits only the ETA`);
-    assert.equal(railDetail(patch, {eta_seconds: 0}), "3 of 10 items · 0 seconds remaining.",
+      "3 of 10 · 1.50 KiB/s.", `${name}: an unknown ETA omits only the ETA`);
+    assert.equal(railDetail(patch, {eta_seconds: 0}), "3 of 10 · 0s.",
       `${name}: a zero ETA is still known`);
     assert.equal(railDetail(patch, {items_done: null, items_total: null, throughput_bytes_per_second: 1536}),
       name === "integrity" ? "Inventory activity in progress." : "Execution in progress.",
@@ -667,7 +674,7 @@ for (const [patch, expected, view = {}] of [
   assert.equal(progressFacts({...progress, determinate: false, done: null, total: null}), "2.00 KiB/s · 1 hour 1 minute remaining");
   assert.equal(progressFacts({determinate: false, value: 0}), null);
   assert.equal(progressFacts({determinate: false, value: 0}, "Executing"), "Executing");
-  assert.equal(railProgressFacts(progress), "3 of 10 items · 1 hour 1 minute remaining · 2.00 KiB/s");
+  assert.equal(railProgressFacts(progress), "3 of 10 · 1h 1m · 2.00 KiB/s");
   assert.equal(railProgressFacts({determinate: true, value: 50}), null);
   // A live run's degraded audit leads its rail line in the short words and the
   // tooltip in full (task_status.js liveWarnings), for a sync execution and an
@@ -691,7 +698,7 @@ for (const [patch, expected, view = {}] of [
       assert.equal(line, `History recording degraded. ${quiet[0]}`, `${name} ${lifecycle}: the warning leads the line`);
       assert.equal(tooltip, `${AUDIT} ${detail}`, `${name} ${lifecycle}: the tooltip states it in full`);
     }
-    assert.equal(liveRail(patch, true)[0], "History recording degraded. 3 of 10 items · 1 minute 5 seconds remaining.", name);
+    assert.equal(liveRail(patch, true)[0], "History recording degraded. 3 of 10 · 1min 5s.", name);
     const finishing = liveRail({...patch}, false, "completed");
     assert.doesNotMatch(finishing[0] + finishing[1], /History recording degraded/, `${name}: none once finishing`);
   }

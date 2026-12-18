@@ -197,10 +197,28 @@ export function progressFacts(progress, label = null) {
   return joinFacts([label, itemCountsText(progress), percentText(progress), rateText(progress), remainingText(progress)]);
 }
 
+// The rail's time remaining, compact: whole seconds rounded up, seconds shown
+// under three minutes, hours with minutes from an hour ("20s", "1min 10s",
+// "5min", "2h 30m").
+function compactRemainingTime(estimate) {
+  const seconds = Math.ceil(estimate);
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) {
+    const minutes = Math.floor(seconds / 60);
+    return seconds < 180 && seconds % 60 > 0 ? `${minutes}min ${seconds % 60}s` : `${minutes}min`;
+  }
+  const minutes = Math.floor(seconds / 60) % 60;
+  return `${Math.floor(seconds / 3600)}h${minutes > 0 ? ` ${minutes}m` : ""}`;
+}
+
 // The rail's variant of the same facts: the rail line is one elided line beside
-// its own progress bar, so it drops percent and puts time remaining ahead of rate.
+// its own progress bar, so it drops percent and the word "items", and puts a
+// compact time remaining ahead of rate ("3 of 10 · 1min 5s · 1.50 KiB/s").
 export function railProgressFacts(progress) {
-  return joinFacts([itemCountsText(progress), remainingText(progress), rateText(progress)]);
+  const counts = Number.isSafeInteger(progress?.done) && Number.isSafeInteger(progress?.total)
+    ? `${progress.done} of ${progress.total}` : null;
+  const remaining = Number.isFinite(progress?.etaSeconds) ? compactRemainingTime(progress.etaSeconds) : null;
+  return joinFacts([counts, remaining, rateText(progress)]);
 }
 
 export function projectActiveOperationProgress(presentation, operationId) {
