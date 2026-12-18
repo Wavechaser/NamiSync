@@ -778,6 +778,17 @@ Checkpoints:
         execution, judged for space) and Plan's review. The CLI is
         unchanged. The wording is short and says what is at risk: History
         may lack some item outcomes, while files are unaffected.
+      - Guarantee (user, 2026-12-18): the live warning is advisory and
+        stays latched for the session until its terminal result arrives.
+        Only the terminal result decides the final audit status. The
+        observer stops showing the warning once it sees a terminal
+        lifecycle state, even before the result. Accepted limitation:
+        pump health and the recorded audit can differ in one case. A
+        failing History close after a successful finalization sets the
+        flag without degrading the recorded audit. No History is lost, and
+        the terminal stays correct, but a misleading warning can show
+        until the terminal state arrives. That is usually brief but not
+        bounded by design. No second flag is added.
       - Cases: an audit that fails while a run is quiet or paused warns
         without another event. An observer that subscribes after the
         failure, or whose stream is ejected and replaced, still warns. A
