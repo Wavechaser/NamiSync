@@ -58,8 +58,9 @@ location id plus an optional exact selected scope and ambiguity-resolving mount;
 no adapter infers location from a mapping or another argument. Rebaseline also
 requires an explicit selected scope and exact boolean current-evidence acceptance
 before command custody, selected-node resolution or native work. The CLI forwards
-its required `--accept-current-evidence` flag into that shared admission. Queue control
-and machine output remain deferred; standalone
+its required `--accept-current-evidence` flag into that shared admission. The CLI
+has no queue control ([queue contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership));
+machine output is in [COMMANDLINE](COMMANDLINE.md#machine-output). Standalone
 Inventory exposes ordinary integrity selection, starts and live controls.
 
 ## M1 Shared Service

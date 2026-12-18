@@ -776,49 +776,30 @@ Checkpoints:
     and ETA are present. `terminal_result.audit` is truthful after finalize.
     The facts slot is not a live region. An item whose recording degraded is
     not in the ledger for that run.
-- **M2-B8 Queue ownership and policy** (active; started by the user,
-  2026-12-18; the contract awaits the user). Settled in early-mid B, before
-  rail actions and durability build on the queue, so B and C never fight over
-  queue policy (user direction, 2026-11-23). Records one contract: the desktop
-  process owns the queue under one owner lock; every queue respects holds; the
-  queue may clear an entry, never create one; launch policy; CLI awareness.
-  Implements only what B's own rows need; persistence is C4. Reconciles
-  FEATURES' Queue Launch Policy and WORKFLOWS' queue-replay rule. Depends on A5.
-  Closes on: the contract accepted by the user and recorded in its owners, with
-  any in-process change tested.
-  - **Inherited from M2-A4.** Stored plans and paused continuations record
-    the ledger instance. B8 records the clause. M2-C1 and M2-C2 build it
-    (user, 2026-12-18).
-  - **Expansion** (2026-12-18, at `e0080200`). Documentation only. No path
-    today starts a held entry, submits outside a user admission or replays
-    a commitment: `Dispatcher.submit` has one production caller, and only
-    Resume and Resume all release a hold. B9, B10 and B3b need no queue
-    change from B8. Nothing durable exists yet, so an owner lock would guard
-    nothing before C4.
-  - **Draft contract** (accepted by the user, 2026-12-18, with three
-    qualifications: user holds stay distinct from other waits; one
-    commitment authorizes at most one execution attempt, which recovery may
-    continue but never repeat; a cross-process wait is explicit on both
-    sides). The dispatcher owns the queue.
-    The desktop alone owns a durable queue, under one owner lock keyed to the
-    recovery store and separate from the window-instance mutex; C4 builds it.
-    CLI runs stay foreground runs outside it. Volume custody and database
-    claims are their only interlocks. A CLI run waits on a volume the desktop
-    holds. Each side says it is waiting for another NamiSync process (C4).
-    An entry exists only because a user admission created it. The scheduler,
-    launch, wakeups and releases never create one, and a commitment is
-    cleared once, never replayed. Holds are per entry and point in time,
-    hold no reservation or custody, and are released only by the release
-    their reason names. Nothing runs at launch. Queued or held executions,
-    Verify and Baseline come back held, and no CLI flag releases the queue.
-    The ledger-instance item stays a clause, built by C1 (plans) and C2
-    (continuations). Owners: ARCHITECTURE's M2 section, DISPATCHER,
-    FEATURES, WORKFLOWS, COMMANDLINE and INTERFACES, whose current queue
-    wording contradicts the accepted decisions.
-  - **Gate.** The user accepts the contract. The owners record it with no
-    remaining contradiction, checked by search for the superseded wording,
-    plus link and diff checks. No product tests, since nothing executable
-    changes.
+- **M2-B8 Queue ownership and policy** (complete, 2026-12-18; started by the
+  user the same day). The queue contract, accepted by the user with three
+  qualifications, lives in
+  [ARCHITECTURE](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
+  and [DISPATCHER](DISPATCHER.md#holds-and-waits). FEATURES' Queue Launch
+  Policy, WORKFLOWS' replay rule, COMMANDLINE and INTERFACES were reconciled
+  to it. Documentation only: no path at `e0080200` starts a held entry,
+  submits outside a user admission, or lets one commitment yield two runs.
+  `Dispatcher.submit` has one production caller, a committed desktop plan
+  answers every later start with its existing session, and only Resume and
+  Resume all release a hold. B9, B10 and B3b need no queue change from B8.
+  M2-C4 builds the owner lock and the cross-process waiting message, and
+  M2-C1 and M2-C2 build the ledger-instance clause (user, 2026-12-18).
+  - **Interpretations** (orchestrator, recorded for the user). The user's
+    "attempt" is an execution run, identified by its run id, since the
+    dispatcher already uses "attempt" for a worker generation. A CLI commit
+    token is not a commitment: it stays reusable as COMMANDLINE documents,
+    and each match plans afresh and mints a new commitment and run. Waits on
+    one physical disk's scheduling key count as waits on what this process
+    holds. Display wording for the waits stays with their builders.
+  - **Gate met.** A search across `docs/` for the superseded wording (queue
+    release, replay, queued sessions returning to pending, queue control)
+    found none outside `obsolete/`, plus link and diff checks. No product
+    tests, since nothing executable changed.
 - **M2-B3 Data page** (proposed; split into B3a to B3c by user direction,
   2026-12-13). Reconciles FEATURES' Soft-Deleted Mappings. Depends on A3 and
   A4.
@@ -2498,17 +2479,13 @@ safety are settled here, and the rest are deferred to the owning segment.
     - A restore or migration cut short: each swap is all or nothing, so launch finds either the old database or the new one.
 
     Process kill and power loss behave alike. Only Windows sign-out and shutdown get the best-effort save under Closing the app.
-  - **Launch.** Nothing runs at launch. A committed execution that was queued when the app closed comes back held, as held ones do. Scans, including Browse comparisons, do not start at launch or when the user switches to their tab: a restored task whose content came from a scan shows that it has not been scanned since the restart, with a Scan button. This replaces FEATURES' [Queue Launch Policy](FEATURES.md) CLI flag, reconciled when this design is accepted.
+  - **Launch.** Nothing runs at launch. A committed execution that was queued when the app closed comes back held, as held ones do. Scans, including Browse comparisons, do not start at launch or when the user switches to their tab: a restored task whose content came from a scan shows that it has not been scanned since the restart, with a Scan button. This replaced FEATURES' [Queue Launch Policy](FEATURES.md) CLI flag, reconciled at M2-B8 (2026-12-18).
   - **Closing the app.** Today a window close cancels every session and closes only after they settle, without saying so ([DISPATCHER](DISPATCHER.md)). Instead, a close attempt while anything is running reuses Stop all's path: it immediately applies Pause all, then asks for confirmation with counts. On regret nothing further happens, and everything stays paused or held. On confirm, paused and pending sessions keep what the recovery store already holds for them (paused state saved at pause, pending sessions recorded at admission; user decision, 2026-11-24), everything else (running scans and plans) is canceled as today, and the window closes once all have settled, showing what it is waiting for (“Closing: waiting for 3 tasks to stop”). Saved sessions are not canceled. With nothing running, close saves and closes without asking. Windows sign-out and shutdown, including Windows Update restarts (user decision, 2026-11-20), allow no dialog and kill the app after a short grace period: NamiSync pauses and saves what it can in that time, and anything unsettled comes back interrupted. Nothing more can be done there.
   - **Bindings.** On relaunch, Edit setup re-resolves the stored bindings into its existing offline, ambiguous and changed states. Stored bindings are evidence for a new admission, never authority ([BUGS](BUGS.md#bug-0167)). A removable drive that comes back under a different letter is matched by volume identity, never by the letter; one that cannot be matched shows as offline or changed (user decision, 2026-11-20).
   - **Lazy restore.** Launch restores only the light parts: rail tabs, state, paths, settings and pointers. A task's heavy data loads when its tab opens. Before loading it, the store records that the task is opening, and clears that after success. A task whose record is still set at the next launch comes back without its heavy data and says NamiSync closed while opening it, with Open anyway and Close; other tasks restore normally. A process killed for memory cannot clear the record, so one bad task cannot cause a launch loop.
   - **Lineage.** Each task records the task it replaced, under Same-task retry. History holds the link, so Task-Grouped History survives losing the recovery store; the store only refers to it. Every attempt is linked, including attempts that never ran.
 - **Command-result retention independent of task lifetime.** Allow routine repeated inventory Refresh, acknowledge and restore without eventually requiring task closure to reclaim command capacity. Since M2-A9 the desktop shares 48 retained inventory command entries (Refresh, integrity, visibility) across tasks, while task starts and executions hold at most two per task; task-owned entries survive until Close, so a long-lived inventory task can exhaust inventory capacity for other tasks too. Design bounded retirement of settled results while preserving unresolved original-outcome recovery and preventing retired commands from executing again. Coordinate adapter replay and application receipt ownership; increasing the cap alone does not resolve the lifetime issue. The M1 limit and clean refusal remain unchanged until this design is accepted. Since BUG-0376 (M2-B12 checkpoint), the service's visibility receipt is the only barrier against a replayed visibility id applying a no-op or stale row, since the ledger stores no receipt for them; retiring it needs a tombstone or another guard that keeps a retired id from reaching the ledger again.
-- **Durable queue.** Retain queued work across application restarts. M1's queue has no hold: a pending session starts as soon as its volumes are free. From M2, every queue, durable or not, respects holds. User decisions (2026-11-18):
-  - Everything in the queue is visible and acted on without distinction: a task created this session and a durable task inherited from an earlier run both look like pending sessions to Pause all, Stop all and the rail.
-  - Held is persisted like any other state and comes back held after a restart. A held pending execution must never return wanting to start.
-  - Ownership (2026-11-19): the GUI owns the queue. Queue logic stays in the dispatcher, where FEATURES already places it; the desktop process holds the single queue-owner lock while it runs. CLI runs stay foreground runs outside the queue, still kept off busy disks by the cross-process volume locks, and the GUI shows “Waiting for another NamiSync process” while a CLI run holds a volume it needs. The CLI may be aware of the queue in the same way (user decision, 2026-11-20), but never owns it. FEATURES' [Queue Launch Policy](FEATURES.md) CLI flag is reconciled to this when the design is accepted.
-  - Nothing in the queue starts an execution through a path that bypasses or takes over a hold. Every execution is created up front, when the user commits, and waits as a visible, holdable entry. The queue may clear an existing entry to run; it never creates one. [WORKFLOWS](WORKFLOWS.md)' “queue releases may replay” a commitment is read this way and is reconciled when this design is accepted.
+- **Durable queue.** Retain queued work across application restarts. The contract (ownership, holds and waits, never creating or repeating an entry, launch and CLI waits) moved to [ARCHITECTURE](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership) and [DISPATCHER](DISPATCHER.md#holds-and-waits) at M2-B8 (2026-12-18), reconciling FEATURES' Queue Launch Policy and WORKFLOWS' replay rule. Still here: everything in the queue is visible and acted on without distinction, so a task created this session and a durable task inherited from an earlier run both look like pending sessions to Pause all, Stop all and the rail (user decision, 2026-11-18).
 
   This is a precaution: nothing in M1 starts execution or verification without a confirmation behind it (post-copy Verify runs inside the execution session's continuation), and no planned design requires an exception. Scheduled, conditional and recurring runs are deferred beyond M2 (see Scheduling); any later design must fit these rules or be an explicit, separately reviewed exception.
 - **Session progress and hold reason.** User decisions (2026-11-20). A session's lifecycle state alone stood in for two other facts, which produced three gaps: a replacement's hold that Resume could release, a paused run waiting in pending to resume that Pause all, closing the app or Edit setup could take for never started and discard, and a saved paused state left behind the files after a crash. Each session therefore also carries:

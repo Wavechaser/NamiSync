@@ -366,9 +366,12 @@ Execution never accepts an uncommitted or mismatched set and never silently
 replans after drift.
 
 The same split supports queues and resume: a queued job is a committed
-execution set awaiting admission, and a paused job is that set plus explicit
-continuation state. Every start, queue wakeup, and resume freshly observes and
-preflights the remaining selection.
+execution set, created when the user commits, awaiting admission, and a paused
+job is that set plus explicit continuation state. Every start, queue wakeup, and
+resume freshly observes and preflights the remaining selection. One commitment
+authorizes at most one execution run (one run id, admitted once); pause, resume
+and recovery continue that run and never create another from the same
+commitment ([M2 queue contract](#m2--durable-sessions-and-queue-ownership)).
 
 ### 2.5 Workflow continuation
 
@@ -1206,6 +1209,33 @@ separate protected recovery-store contract with explicit retention and fresh
 workflow authority/custody reconciliation; persisting current process-local
 checkpoints through the metadata store is not that design. Coordination remains
 domain-blind and workflow-owned continuation meaning remains outside dispatcher.
+
+**Queue contract** (M2-B8, accepted by the user 2026-12-18; built by M2-C1, C2
+and C4 unless marked current):
+
+- The queue is the dispatcher's set of admitted, nonterminal sessions. Queue
+  logic stays in the dispatcher; persistence is reached through a core protocol
+  that `db` implements.
+- Exactly one process owns a durable queue: the desktop, which holds one
+  queue-owner lock for its lifetime. The lock is keyed to the recovery store,
+  not to the window-instance mutex. A process without the lock writes nothing
+  to the store.
+- A CLI run is a foreground session in its own process-local queue. It never
+  reads, writes, releases or owns the durable queue. Its only interlocks with
+  the desktop are volume custody and database claims. A cross-process custody
+  wait is explicit on both sides ([DISPATCHER](DISPATCHER.md#holds-and-waits)).
+- An entry exists only because a user admission created it (current). The
+  scheduler, launch, a wakeup and a release never create one.
+- One commitment authorizes at most one execution run (current). A queue
+  release clears the existing entry and never commits again. A stored
+  commitment is marked used before its run's first effect. A retry is a new
+  plan, review and commitment.
+- User holds are distinct from waits and end only by the user's release
+  ([DISPATCHER](DISPATCHER.md#holds-and-waits)). Nothing runs at launch:
+  queued or held executions, Verify and Baseline come back held.
+- Stored plans and paused continuations record the ledger instance they were
+  planned against, including one bound only at the run's first recorder;
+  loading or resuming refuses a mismatch.
 
 ### M3+ — scale and new workflows
 

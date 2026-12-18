@@ -219,6 +219,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Queue contract (2026-12-18)
+
+- Recorded the queue contract the user accepted for M2-B8. Only the desktop
+  owns a durable queue, and CLI runs stay outside it. One commitment allows at
+  most one execution run. User holds end only when the user releases them, and
+  nothing runs at launch. A wait for another NamiSync process is shown on both
+  sides. Documentation only: the lock, the stored queue and the waiting message
+  come with M2-C1, C2 and C4.
+
 #### Presets file and commands (2026-12-15)
 
 - Applying presets no longer pushes other tasks' checked folders out of the

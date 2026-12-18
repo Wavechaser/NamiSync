@@ -393,7 +393,13 @@ The default execution path still ends after step 6, preserving M0 behavior.
 Human review occurs between sessions with nothing running. Commitment is the
 durable preauthorization and has no time expiry, but binds exactly one plan,
 dependency-closed selection, approval, and frozen linked-verification choice.
-Scripts and queue releases may replay it; no API plans and executes in one
+One commitment authorizes at most one execution run: one run id, admitted once.
+Pause, resume and recovery may continue that run; nothing creates another run
+from the same commitment, and a queue release clears the existing entry without
+committing again. A commit token is not a commitment: `sync --commit` plans
+afresh, and a token that still matches the plan made now yields a new
+commitment and a new run ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). A retry
+is a new plan, review and commitment. No API plans and executes in one
 unreviewed breath or supplies a later linked-verification choice.
 
 The implemented Stage 5.5 selection substrate keeps safety exclusions and
@@ -879,7 +885,8 @@ for delivery and regression history.
   mutation remains guarded/history-logged.
 - Ingest follows [INGEST.md](INGEST.md) and the same two-session review boundary.
 - Queue wakeup starts only an already reviewed/authorized execution set and
-  freshly preflights; silent replan is forbidden. Contending commitments retain
+  freshly preflights; silent replan is forbidden. A user hold is never woken
+  ([Holds and waits](DISPATCHER.md#holds-and-waits)). Contending commitments retain
   commit order, while disjoint-volume work may run concurrently.
 
 ## Error And Result Aggregation

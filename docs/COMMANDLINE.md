@@ -9,7 +9,7 @@ classification, explicit location binding, isolated ledger/history overrides,
 `--json` machine output (M2-B12c), `sync` operation selection with per-run
 plan options (M2-B12d) and the ledger commands `settings`, `recent`,
 `missing`, `inventory --no-refresh` and filtered `history` (M2-B12e) are
-active. Queue release remains deferred.
+active. The CLI has no queue commands (M2-B8).
 
 ## Entry Points
 
@@ -232,9 +232,14 @@ watermark for canonical itemized output; if audit is degraded it uses only the
 item events actually observed live.
 
 For noninteractive use, mandatory review cannot be waived by a casual `--yes`.
-The command surface may expose a separate queue-release flag that executes only
-already committed sets. A commitment binds plan fingerprint plus exact selection
-digest; no flag combination plans and executes in one unreviewed invocation.
+A commitment binds plan fingerprint plus exact selection digest; no flag
+combination plans and executes in one unreviewed invocation. The CLI has no flag
+that releases the desktop's queue, and its runs never join that queue. A
+mutating run that needs a volume another NamiSync process holds, the desktop or
+another command, waits rather than being refused, and Ctrl+C ends it unrun.
+From M2-C4 it says on standard error, and in one `--json` event line, that it
+is waiting for another NamiSync process; today the wait is silent
+([Holds and waits](DISPATCHER.md#holds-and-waits)).
 
 #### Commit tokens
 
@@ -1154,10 +1159,11 @@ the command again) and Pause/Resume (Ctrl+C cancels a foreground run).
 
 ## Latent Features
 
-Durable plan files, service/client transport, replay, and queue control reuse
-versioned request/result/event schemas. They do not add
+Durable plan files and service/client transport reuse versioned
+request/result/event schemas. They do not add
 direct module calls or a no-review shortcut. A local-pipe client becomes a
-transport replacement behind the same command adapter in M2.
+transport replacement behind the same command adapter in M2. The CLI gains no
+queue control (M2-B8).
 
 ## PoC Hardening
 

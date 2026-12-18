@@ -5,7 +5,9 @@ registration-owned canceled-settlement seam for already-started opaque work is
 implemented. Stage 6 Slice 3 adds the domain-blind transactional admission
 `attach` seam used by desktop task observation; the dispatcher remains
 domain-blind. M2 durable queue ownership, SQLite session persistence, and
-startup reconciliation remain deferred.
+startup reconciliation remain deferred; their contract is recorded in
+[ARCHITECTURE](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership) and
+[Holds and waits](#holds-and-waits).
 
 Terminal continuation scrubbing and exact-v5 event admission are active. The
 remaining Stage 6 second-half desktop task target is not active yet. It reuses
@@ -427,6 +429,33 @@ Lease release occurs on the same worker thread that acquired it; only that
 generation's lease and still-owned reservations are removed. A stale cleanup is
 idempotent and cannot touch successor ownership.
 
+### Holds and waits
+
+Part of the M2 [queue contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
+(M2-B8, accepted 2026-12-18). An admitted session that is not running is in
+exactly one of these conditions, and no adapter infers which from the state name
+alone:
+
+| Condition | State today | Ended only by |
+| --- | --- | --- |
+| User hold: held by Pause all before it started, or paused | `PAUSED` | The user's Resume or Resume all; cancel ends the session |
+| Waiting for resources or scheduling keys this process holds | `PENDING`, queued | Their release; cancel |
+| Waiting for custody another NamiSync process holds | `PENDING`, attempt launched, inside acquisition | That process's release or exit; cancel |
+| Waiting on a predecessor | Not built; M2-B9 adds it as a hold | The predecessor's settlement; no user action, Resume all or relaunch |
+
+- A user hold keeps no reservation, custody or queue position. No automatic
+  path ends it: not launch, a wakeup or a release of resources. Resume and
+  Resume all release user holds only; M2-B9 narrows the one release predicate
+  when it adds the hold reason.
+- A database maintenance claim is not a wait: admission refuses, and nothing is
+  queued.
+- A cross-process custody wait is explicit on both sides. The dispatcher
+  exposes, domain-blind, that a session waits on a holder outside this process,
+  so the desktop and the CLI each say they are waiting for another NamiSync
+  process, and both stay cancelable. Built by M2-C4; today the wait is silent
+  and reads as queued. Cross-process waits are not ordered: a later arrival in
+  another process may acquire first.
+
 ## Events And Subscription
 
 Dispatcher assigns envelope timestamp/schema/sequence and fans out events.
@@ -675,8 +704,9 @@ does not convert them into synthetic lifecycle truth.
 Queued execution carries the exact core `Commitment` defined by
 [BRIDGE.md](BRIDGE.md). Workflow admission validates it and freshly
 preflights; dispatcher neither reconstructs nor reinterprets the commitment.
-Replanning after wakeup produces a material-difference review; it is not a
-silent replacement.
+A queue release clears the existing entry and never commits again: one
+commitment authorizes at most one execution run. Replanning after wakeup is a
+new plan, review and commitment; it is not a silent replacement.
 Contending committed sets start in commit order on every declared resource,
 even when the earlier set is also waiting on another resource; disjoint-volume
 sets may start as soon as their volumes are free. A queued session discarded before running
