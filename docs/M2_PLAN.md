@@ -906,8 +906,10 @@ Checkpoints:
       taken just before an update is the one most likely needed after it.
       Per role, a maintenance backup at the current version restores as
       today; one at v5 or later but older than current is migrated inside
-      the private image; migration backups, 0.1.0 (M1) files, newer,
-      unsupported and damaged files are refused with their reason. Sequence:
+      the private image; 0.1.0 (M1) files and their migration backups,
+      newer, unsupported and damaged files are refused with their reason (a
+      v5-or-later migration backup is accepted, per the format decision
+      below). Sequence:
       validate the source at its own version (role, content check, and for a
       ledger the `backup-cut` naming its own instance), establishing backup
       identity before any change; copy it into the private image; apply the
@@ -2778,6 +2780,16 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   active node, so a restored node not rendered in that window can carry
   another node's index until its row renders; Plan's `activeIndexIn` checks
   it. Pre-existing; not shown reachable.
+- **A backup moved over the live ledger leaves no way forward** (M2-B21 O3
+  review, 2026-12-19; pre-existing for current-version copies, reachable for
+  v5 since O2). `ledger-is-backup` and `check`'s `is-backup` direct to
+  `namisync restore ledger <backup file>`. When the user moved the backup in,
+  so the live path is its only copy, the `-wal`/`-shm` a clean exit leaves
+  beside it make restore refuse `backup-unavailable` ("Use a backup file
+  NamiSync wrote, with nothing open on it", untrue here), and moving it aside
+  hits `target-inconsistent` from the same sidecars. Refusing is safe, since
+  whose state a stale `-wal` holds is ambiguous; the guidance is the gap.
+  Copying the backup in, keeping the original, works.
 - **Downgrade recovery** (M2-B21, user, 2026-12-19; after B3). Verify the
   procedure for returning to an older NamiSync: from v5 on, its migration
   backup is stamped, so the older version refuses it copied into place and
