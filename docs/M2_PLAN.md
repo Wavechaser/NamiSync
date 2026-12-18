@@ -761,10 +761,12 @@ Checkpoints:
     the scrollbar jumping when older pages load (M2-B20 outcome 2, which
     also holds the deferred folder nesting of a run's items). Both the run
     list and a run's item table scroll inside a frame that scales with the
-    window and leaves the controls exposed, as Plan and Inventory do. The activity filter uses the project's own dropdown. A date filter
-    (since and until, whole local days, interim year, month and day
-    dropdowns until a calendar picker exists) is added as O2b; the CLI keeps
-    `--since` only.
+    window and leaves the controls exposed, as Plan and Inventory do. The
+    activity filter uses the project's own dropdown. A date filter (since
+    and until, whole local days, interim year, month and day dropdowns until
+    a calendar picker exists) is added as O2b; the CLI keeps `--since` only.
+  - **Delivered so far.** O1 `e0c11fce`; O2 `c3f3d7f7`, with History's notes
+    no longer restating the title in `3f8b24c2`; O2b `794a0254`.
   - **Outcomes.** O1 History read commands (three bridge commands, in-band
     reader states, the shared whole-run rule as `history_holds`, the
     location display lookup). O2 the page, entrance and navigation. O2b the
