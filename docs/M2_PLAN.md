@@ -853,8 +853,8 @@ Checkpoints:
 - **M2-B3 Data page** (proposed; split into B3a to B3c by user direction,
   2026-12-13). Reconciles FEATURES' Soft-Deleted Mappings. Depends on A3 and
   A4.
-- **M2-B21 Staged migration and ledger indexes** (proposed 2026-12-18 by user
-  direction; before B3a). The migration machinery and first ledger schema
+- **M2-B21 Staged migration and ledger indexes** (active 2026-12-19;
+  proposed 2026-12-18 by user direction; before B3a). The migration machinery and first ledger schema
   step that B3a's maintenance needs at supported scale, delivered and
   verified on their own before the Data page lands. Depends on A3 and A4.
   - **Includes.** The staged migration design (steps N to N+1 instead of one
@@ -927,6 +927,63 @@ Checkpoints:
       correspondence rows took about 110 ms a row; with the indexes, 5,000
       rows took 0.03 s, and forget of a 150,000-row location with 150,000
       pairs took about 1.9 s with a 122 MiB WAL.
+  - **Expansion** (design consult at `eb422342`, 2026-12-19). Today's engine
+    mints a new instance id on every ledger step (`migration.py:436`),
+    stamps History whenever the ledger migrated (`database_pair.py:668`),
+    never compares lineage or instance in `_verify`, and a rebuild resets
+    `sqlite_sequence` so deleted ids would be reissued. An in-place
+    `CREATE INDEX` step avoids all four.
+  - **Decisions** (user, 2026-12-19, from the expansion).
+    - A ledger backup copied by hand into place at an older version is
+      refused before any backup, as a backup copied into place, and `check`
+      reports it so.
+    - A migration backup taken from a v5 or later source carries the backup
+      identity a maintenance backup does, so restore accepts it as an older
+      maintenance backup and migrates it in its private image. A 0.1.0
+      migration backup stays refused. Ordinary backup rotation is unchanged;
+      migration backups are still never rotated.
+    - The frozen 0.1.0 step's v5 statements are derived from the current
+      statements minus the step's additions, guarded by the pinned v5
+      digest; the first later step that alters an existing object snapshots
+      v5 once.
+    - Startup migration time is measured at 421 MiB and 1.4 GiB in O2; if a
+      start takes more than a few seconds, a visible-notice proposal comes
+      to the user before B21 closes.
+  - **Outcomes.** O0 a saved v5 pair produced by the product at
+    `eb422342`, with provenance and the v5 and v9 topology pins. O1 the step
+    contract and runner, behaviour-preserving at v5: steps run inside the
+    caller's transaction with their own post-conditions; the instance is
+    minted only by the 0.1.0 step and History stamped only from a v4
+    source. O2 ledger v6 with the two indexes, the frozen v5 classification,
+    startup migration with one backup per migrating database, the copied
+    backup refusal, upgrade wording no longer calling v5 "0.1.0", and the
+    startup measurement. O3 restore across the step: older maintenance and
+    v5-or-later migration backups migrated in the private image; refusals;
+    the widened `pair-older`. O4 scale evidence, an older binary's message
+    pinned, v6 pinned, docs and close. Each outcome has a witness failing on
+    its base and an independent review; O2 and O3 land back to back.
+  - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
+    wrote: typed row equality for every v5 table; instance, lineage and
+    `sqlite_sequence` kept; a real-process kill inside the chain and inside
+    restore's image step leaves a whole old or whole new database; every
+    refusal leaves the files byte-unchanged; a stepped v6 topology equals a
+    fresh one. The scale claim is closed structurally (DEFENSE §7): the
+    cascade delete's query plan names both indexes and its VM step count at
+    150,000 rows by 150,000 pairs stays under a linear bound, on a ledger
+    that reached v6 through the step. Durations are diagnostics in an
+    evidence record. Database, workflows and interfaces departments plus the
+    ordinary suite.
+  - **Assumptions to attack.** One pair per process with both exclusive
+    claims held through the chain; DDL in a transaction is atomic under a
+    kill with `locking_mode=EXCLUSIVE`; a stepped index projects like a
+    fresh one; no B21 step adds, rewrites or removes rows (restore's image
+    count check rests on it); History does not migrate in B21; foreign keys
+    are off on the migration connection; v5 never shipped, so v5 ledgers
+    exist only on development profiles (inferred).
+  - **Non-goals.** Migration-backup removal (B3c); History steps; B3a's own
+    schema needs (a later step; `runs` references without cascade are
+    B3a's to handle); ledger id reuse after restore (B3b); a size limit on
+    migration.
 - **M2-B3a Data page and locations** (proposed). The page, location counts,
   purge of acknowledged-missing rows, and forget. Depends on B4, B6 and B21.
   Closes on: counted confirmations, and History showing forgotten locations
