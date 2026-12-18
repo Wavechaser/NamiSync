@@ -1712,7 +1712,8 @@ def test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states() -> N
     assert "border-block-end-color: var(--color-button-edge-end);" in ordinary_controls
     assert "color: var(--color-neutral-foreground);" in ordinary_controls
     # Each button must carry its own state, whether grouped or styled separately.
-    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", source.split("@media (forced-colors: active)")[0])
+    plain = re.sub(r"/\*.*?\*/", "", source.split("@media (forced-colors: active)")[0], flags=re.S)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", plain)
     states = {}
     for selectors, body in rules:
         for selector in selectors.split(","):

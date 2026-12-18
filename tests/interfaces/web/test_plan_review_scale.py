@@ -110,7 +110,6 @@ def test_scoped_selection_120k_server_mutation_cost(plan_fixtures: PlanFixtures)
     assert state.summary()["scope_selected_operation_count"] == 0
 
 
-
 def test_highlighted_selection_120k_server_mutation_cost(plan_fixtures: PlanFixtures) -> None:
     artifact, projection = plan_fixtures(False)
     state = benchmark.make_plan_review_state(artifact, projection=projection)
@@ -146,7 +145,6 @@ def test_highlighted_selection_120k_server_mutation_cost(plan_fixtures: PlanFixt
     print(f"highlight-selection-120k: {len(identifiers)} ids, {elapsed:.3f}s")
     assert identifiers == (row["operation_id"],)
     assert state.summary()["selection_revision"] == 1
-
 
 
 def test_headed_fixture_publishes_stable_exact_task_summaries_once(
@@ -269,90 +267,13 @@ def test_headed_fixture_publishes_stable_exact_task_summaries_once(
         controller.command({"activate": 1})
 
 
-
 def test_headed_identity_timeout_records_one_bounded_production_read() -> None:
     script = benchmark._headed_probe_script("ui_start_execution_click_feedback")
 
-    identity_wait = script[script.index("let selectionRecoveryUsed = false;") :]
-    identity_wait = identity_wait[: identity_wait.index("} catch (error)")]
-    assert (
-        'const currentReview = document.querySelector(".nami-plan-review");'
-        in identity_wait
-    )
-    assert "currentReview?.isConnected === true" in identity_wait
-    assert "?.textContent.includes(expectedSource)" in identity_wait
-    assert "return currentReview;" in identity_wait
-    recovery = identity_wait[
-        identity_wait.index("if (\n            selectionRecoveryUsed === false") :
-    ]
-    recovery = recovery[: recovery.index("\n          }")]
-    assert "selectionRecoveryUsed === false" in recovery
-    assert "selected === button" in recovery
-    assert "currentReview === null" in recovery
-    assert (
-        'selectedTaskStatus\n              === "Plan review could not be loaded. '
-        'Select the task to retry."'
-        in recovery
-    )
-    assert recovery.count("selectionRecoveryUsed = true;") == 1
-    assert recovery.index("selectionRecoveryUsed = true;") < recovery.index(
-        "button.click();"
-    )
-
-    for field in (
-        "expected_index",
-        "expected_request_id",
-        "expected_source_path",
-        "expected_task_id",
-        "expected_target_path",
-        "selected_task_matches_expected",
-        "selected_task_title",
-        "selected_task_status",
-        "actual_paths",
-        "actual_facts",
-        "actual_status",
-        "toolbar_hidden",
-        "footer_hidden",
-        "review_connected",
-        "captured_review_connected",
-        "task_card_count",
-        "bridge_attempt",
-    ):
-        assert f"{field}:" in script
-    retry_guard = script[script.index("if (\n        selected === button") :]
-    retry_guard = retry_guard[: retry_guard.index(") {")]
-    assert "selected === button" in retry_guard
-    assert "initialReview.isConnected === false" in retry_guard
-    assert "currentReview === null" in retry_guard
-    assert (
-        'selectedTaskStatus\n          === "Plan review could not be loaded. '
-        'Select the task to retry."'
-        in retry_guard
-    )
-    assert 'let bridgeStage = "open-plan-view";' in script
-    assert 'bridgeStage = "get-plan-window";' in script
-    assert (
-        "diagnostic.row.task_id, summary.view_revision, 0, 256," in script
-    )
-    assert 'outcome: "success"' in script
-    assert 'outcome: "error"' in script
-    assert "summary_request_id: summary.request_id" in script
-    assert "window_row_count: window.rows.length" in script
-    assert "first_row: first === null ? null" in script
     error_receipt = script[script.index("const errorName = bridgeError?.name;") :]
     error_receipt = error_receipt[: error_receipt.index("};")]
+    # The diagnostic receipt classifies the failure and never carries its text.
     assert "bridgeError.message" not in error_receipt
-    assert "stage: bridgeStage" in error_receipt
-    assert "classification," in error_receipt
-    assert "code:" in error_receipt
-    for classification in (
-        "bridge-transport",
-        "bridge-command",
-        "type-error",
-        "unexpected",
-    ):
-        assert f'"{classification}"' in error_receipt
-
 
 
 def test_selection_feedback_uses_public_operation_and_settlement_witness(
@@ -459,7 +380,6 @@ console.log(JSON.stringify(results));
     assert json.loads(completed.stdout) == [True] * 9
 
 
-
 def test_start_receipt_observer_registers_filters_and_removes_listener(
     tmp_path: Path,
 ) -> None:
@@ -533,16 +453,13 @@ if (removed !== 1 || coexistingCalls !== 3) {
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
-
 @cache
 def _frozen_fixture_manifests() -> dict[str, object]:
     return json.loads(FIXTURE_MANIFESTS_PATH.read_bytes())
 
 
-
 def _synthetic_fixture_manifests() -> dict[str, object]:
     return deepcopy(_frozen_fixture_manifests())
-
 
 
 def _live_fixture_manifests(plan_fixtures: PlanFixtures) -> dict[str, object]:
@@ -570,7 +487,6 @@ def test_plan_fixture_recase_operations_have_genuine_prior_case(
         assert prior_parent == target_parent
         assert prior_name != target_name and prior_name.casefold() == target_name.casefold()
         assert operation.prior_target_expected == operation.source_expected
-
 
 
 def test_plan_review_fixture_realizes_exact_counts_depth_duplicates_and_orders(
@@ -637,7 +553,6 @@ def test_plan_review_fixture_realizes_exact_counts_depth_duplicates_and_orders(
     )
 
 
-
 def test_plan_review_fixture_expected_orders_match_actual_sibling_sort(
     plan_fixtures: PlanFixtures,
 ) -> None:
@@ -660,7 +575,6 @@ def test_plan_review_fixture_expected_orders_match_actual_sibling_sort(
                 in witness_ids
             ]
             assert actual == witnesses["expected_orders"][f"{column.value}-{direction.value}"]
-
 
 
 def test_plan_review_fixture_folder_sizes_match_independent_path_facts_and_survive_selection(
@@ -728,7 +642,6 @@ def test_plan_review_fixture_folder_sizes_match_independent_path_facts_and_survi
     }
     assert after == before
     print(f"folder-size-witness-120k: {len(known_facts)} distinct files, {perf_counter() - started:.3f}s diagnostic")
-
 
 
 def test_diagnostic_children_emit_distinct_actual_process_receipts(tmp_path: Path) -> None:

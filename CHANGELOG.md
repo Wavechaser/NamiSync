@@ -32,6 +32,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Check desktop behavior through product actions (2026-12-18)
 
+- After review, retired checks that pinned the exact code of test and
+  benchmark scripts and of page startup. Probes now cover an unconfirmed
+  startup reply, a message shown while starting, the Close tooltip and
+  the work-area role.
 - Review probes use the app’s readers and callbacks. Test actual task
   capacity, release, selection, button states and sequence lifetime.
   Keep precise fault injection where ordinary actions cannot force a race.

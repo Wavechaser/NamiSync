@@ -1982,6 +1982,19 @@ open-ended S16 row. The speed changes landed before retirement and closure.
   A wrong hover fill and a retained sequence still failed the new checks.
   No new cases entered the frozen list.
 
+  **Review follow-up** (user direction, 2026-12-18). Seven further
+  harmless edits each broke a source-text test. One of the seven turned
+  out to change behavior and is excluded below. Retired one whole test
+  and 212 exact-code assertions in 12 tests of test and benchmark
+  scripts. Kept what those tests forbid and the fault-injection proofs.
+  The startup probe now covers an unconfirmed readiness reply and a
+  message shown while starting. The task shell probe covers the Close
+  tooltip and the work-area role. The button state check ignores CSS
+  comments. Net −441 lines in tests. All 22 injected faults still fail
+  the web tests and the six harmless edits pass. Ordinary suite: 9,089
+  passed with 12 workers. Headed tests not run. The two large
+  design-token tests stay until the next restyle.
+
 - **M2-S18 Segment close** (complete, 2026-12-18). Reviewed the
   integrated source at `92af48a6` against the deletion commitments.
   Independent review found no remaining dependency on withdrawn behavior.

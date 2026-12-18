@@ -343,54 +343,18 @@ def test_bridge_event_benchmark_sources_compile_and_keep_test_seams_external() -
     compile(parent, str(PARENT), "exec")
     compile(child, str(CHILD), "exec")
     compile(retained, str(RETAINED), "exec")
-    assert '"archive", "--format=zip"' in parent
-    assert "pip\",\n            \"wheel" in parent
-    assert "WorkflowRegistration" in child
     assert "TaskRegistry" not in browser
-    assert 'from "./bridge.js"' in browser
-    assert 'from "./bootstrap_test_bridge.js"' in browser
-    assert 'from "./render.js"' in browser
-    assert "headed_command_extension(" in child
-    assert "installTestBridgeReadiness();" in browser
-    assert "await bootstrapTestBridge();" in browser
     assert "installAppearanceReceiver(" not in browser
     assert "appearance" not in bootstrap.casefold()
-    assert "attempt < 2" in bootstrap
-    assert 'id="host-status"' in (ASSETS / "index.html").read_text(
-        encoding="utf-8"
-    )
     assert "evaluate_js" not in parent
     assert "evaluate_js" not in child
     assert "evaluate_js" not in browser
-    assert "SAMPLE_REPORT_BATCH_SIZE = 100" in browser
-    assert "MAX_PENDING_ORDINARY_SAMPLE_REPORTS = 4" in browser
-    assert "MAX_PENDING_SAMPLE_REPORTS = 16" in browser
-    assert "snapshot.terminal_result" in browser
-    assert "failure_source:" in browser
-    assert "report_completed:" in browser
     assert "retainedBytes" not in browser
-    assert "PrivateUsage" in parent
     assert "_QueueMemorySampler" not in child
-    assert "append_producer_timings" in child
-    assert "items_done=reliable_emissions" in child
-    assert "items_total=150" in child
-    assert "snapshot.presentation.value" in browser
-    assert "recorder.observe_reduction" in child
-    assert "publisher.publish_final(recorder.snapshot())" in child
-    assert "publisher.publish_failure(recorder.snapshot())" in child
     assert ".replace(" not in child
     assert "latest_evidence" not in parent
     assert "start_headed_process" not in parent
-    assert '"--admission-gate"' in parent
-    assert 'kind: "ready"' in browser
-    assert 'void enqueueReport("presented", null).catch' in browser
     assert "wait_for_accessible_text" not in parent
-    complete = browser.index('await enqueueReport("complete"')
-    rendered = browser.index('renderText(status, "Benchmark complete', complete)
-    presented = browser.index('void enqueueReport("presented"', rendered)
-    assert complete < rendered < presented
-    assert browser.index("if (terminal) flushSamples(true)") < browser.index("samples.push(sample)")
-    assert "flushSamples(terminal)" in browser
 
 
 def test_bridge_event_benchmark_page_decodes_v6_and_retains_first_report_failure() -> None:

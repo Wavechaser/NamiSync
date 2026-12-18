@@ -919,27 +919,19 @@ def test_supplemental_node_readiness_receiver_buffers_exact_envelopes() -> None:
     assert completed.stdout == "ok"
 
 
-@pytest.mark.supplemental_node
-def test_supplemental_node_startup_runs_once_per_document() -> None:
+@pytest.mark.parametrize("scenario", ("ready", "unconfirmed", "full"))
+def test_supplemental_node_startup_runs_once_per_document(scenario: str) -> None:
     node = _node_executable()
     if node is None:
         pytest.skip("Node.js is unavailable for the supplemental startup probe")
+    assets = PROJECT_ROOT / "namisync" / "interfaces" / "web" / "assets"
     completed = run_node_probe(
-        [
-            str(node),
-            str(PROJECT_ROOT / "tests" / "assets" / "app_startup_probe.mjs"),
-            str(
-                PROJECT_ROOT
-                / "namisync"
-                / "interfaces"
-                / "web"
-                / "assets"
-                / "app.js"
-            ),
-        ],
+        [str(node), str(PROJECT_ROOT / "tests" / "assets" / "app_startup_probe.mjs"),
+         str(assets / "app.js"), scenario],
         timeout=10,
     )
     assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == "ok"
 
 
 def test_process_live_task_shell_transitions_use_production_modules() -> None:
@@ -1449,76 +1441,13 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
     built_wheel: BuiltWheel,
 ) -> None:
     assets = _wheel_assets(built_wheel)
-    renderer = assets["render.js"]
-    file_row = assets["file_row.js"]
-    integrity = assets["integrity.js"]
-    plan = assets["plan.js"]
-    tree = assets["data_table.js"]
-
     text_assignments = {
         name: len(re.findall(r"\.textContent\s*=(?!=)", source))
         for name, source in assets.items()
         if name.endswith(".js")
     }
-    assert sum(text_assignments.values()) == 1
-    assert {
-        name: count for name, count in text_assignments.items() if count
-    } == {"render.js": 1}
-    assert renderer.count(".textContent =") == 1
-    assert "element.textContent = text;" in renderer
-    assert 'import { renderText } from "./render.js";' in assets["app.js"]
-    assert "function renderHostCause(value)" in assets["app.js"]
-    assert "renderText(status, wording(value));" in assets["app.js"]
-    # Any page write ends the starting state, so startup never replaces it with Ready.
-    assert assets["app.js"].split("function renderHostCause(value) {", 1)[1].lstrip().startswith("delete status.dataset.state;")
-    assert 'status.hidden = value.code === "host_ready";' in assets["app.js"]
-    assert "renderHostCause(HOST_IDLE);" in assets["app.js"]
-    assert re.search(r"\.textContent\s*=(?!=)", assets["app.js"]) is None
-    assert "export function renderFilesystemText(element, text)" in renderer
-    assert (
-        r"/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b"
-        r"\u200e-\u200f\u2028-\u202e\u2060-\u206f\ufeff"
-        r"\u27e6-\u27e7]/gu;"
-    ) in renderer
-    assert "`⟦U+${character.codePointAt(0)" in renderer
-    assert "renderText(element, visibleFilesystemText(text));" in renderer
-    assert (
-        'import { renderFilesystemText, updateText } from "./render.js";' in tree
-    )
-    assert "renderFilesystemText(label, row.display);" in tree
-    # Page-supplied header labels and empty text are plain text; rows are not.
-    assert re.findall(r"renderText\([^)]*\)", tree) == []
-    assert re.findall(r"updateText\([^)]*\)", tree) == [
-        "updateText(cell, column.label)",
-        "updateText(text, column.label)",
-        "updateText(named.cell, label)",
-        "updateText(named.text, label)",
-        "updateText(empty, emptyText)",
-        "updateText(empty, text)",
-    ]
-    assert len(re.findall(r"\bdisplay\b", tree)) == 3
-    assert [
-        line.strip() for line in tree.splitlines() if "row.display" in line
-    ] == [
-        "display: row.display,",
-        "renderFilesystemText(label, row.display);",
-    ]
-    assert re.search(r"\.textContent\s*=(?!=)", tree) is None
-    assert "renderText(size, rowView.sizeText);" in plan
-    assert "updateText(notes, rowView.notesText);" in plan
-    assert 'intentLabel.className = "nami-file-state-label";' in plan
-    assert "renderText(intentLabel, rowView.intentText);" in plan
-    assert "intent.append(intentLabel);" in plan
-    assert "renderFileProgress(" in plan
-    assert "updateText(checksum, rowView.checksumText);" in plan
-    assert "renderText(cell, text);" in integrity
-    assert 'label.className = "nami-file-state-label";' in integrity
-    assert "renderText(label, text);" in integrity
-    assert "cell.append(label);" in integrity
-    assert "renderFileProgress(cell, text, progressPercent, lifecycle);" in integrity
-    assert re.search(r"\.textContent\s*=(?!=)", file_row) is None
-    assert re.search(r"\.textContent\s*=(?!=)", integrity) is None
-    assert re.search(r"\.textContent\s*=(?!=)", plan) is None
+    # One helper writes page text. Probes check what each caller shows.
+    assert {name: count for name, count in text_assignments.items() if count} == {"render.js": 1}
 
 
 def test_plan_row_renderer_is_active_and_consumes_only_projected_views(
@@ -1985,7 +1914,6 @@ def test_the_active_node_owner_scan_flags_each_bypass(original: str, mutation: s
     assert violation in _active_owner_violations(source.replace(original, mutation))
 
 
-
 # A highlight run's row lookup reads only which item sits at a row (M2-B15 E):
 # the shared reader compares no highlight revision, writes no review and reads
 # through the page's table read owner, and queueRowHighlight looks rows up only
@@ -2283,68 +2211,14 @@ def test_browser_command_policy_is_an_exact_mirror_of_the_native_table() -> None
     assert_browser_command_policy(native_policy)
 
 
-def test_ready_transition_cannot_overwrite_a_native_close_status(
-    built_wheel: BuiltWheel,
-) -> None:
-    assets = _wheel_assets(built_wheel)
-    app = assets["app.js"]
-    commands = assets["startup_commands.js"]
-
-    assert "acknowledgeShellReady," in commands
-    assert "BridgeTransportError," in commands
-    assert "echoReadiness," in commands
-    assert "markBridgeOperational," in commands
-    assert "whenBridgeApiReady," in commands
-    assert app.index("installReadinessReceiver(") < app.index(
-        "installAppearanceReceiver("
-    )
-    assert app.index("installThemeSelector(") < app.index(
-        "installAppearanceReceiver("
-    )
-    assert app.index("installAppearanceReceiver(") < app.index(
-        "app.append(rail.element, panel.element);"
-    )
-    startup = commands.split("async function startBridge(readiness)", 1)[1]
-    assert startup.index("const readinessBaseline = readiness.revision();") < startup.index("whenBridgeApiReady()")
-    assert startup.index("whenBridgeApiReady()") < startup.index(
-        "acknowledgeShellReady()"
-    )
-    assert startup.index("acknowledgeShellReady()") < startup.index(
-        "readiness.whenReceivedAfter(readinessBaseline)"
-    )
-    assert startup.index(
-        "readiness.whenReceivedAfter(readinessBaseline)"
-    ) < startup.index("echoReadiness(challenge)")
-    assert startup.index("echoReadiness(challenge)") < startup.index(
-        "markBridgeOperational()"
-    )
-    assert "for (let attempt = 0; attempt < 2 && !acknowledged;" in startup
-    assert startup.count("echoReadiness(challenge)") == 1
-    assert "error instanceof BridgeTransportError" in startup
-    assert "attempt > 0" in startup
-    assert "if (!acknowledged)" in startup
-    finish = app.split("async function finishStartup(", 1)[1]
-    assert finish.index("await startBridge(readiness);") < finish.index("await openTasks();")
-    assert finish.index("await openTasks();") < finish.index("void theme.open(appliedPresentationRevision);")
-    assert finish.index("void theme.open(appliedPresentationRevision);") < finish.index("renderHostCause(HOST_IDLE);")
-    assert "appearance.whenAppliedAfter" not in startup + finish
-    assert "await theme.open()" not in startup + finish
-    assert "void theme.refresh(revision);" in app
-    assert 'window.addEventListener("pywebviewready"' not in app + commands
-    assert "StartupSupersededError" not in app + commands
-    assert 'status.dataset.state === "starting"' in finish
-    assert (startup + finish).count("renderHostCause(HOST_IDLE)") == 1
-
-
 def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
     built_wheel: BuiltWheel,
 ) -> None:
     assets = _wheel_assets(built_wheel)
     index = assets["index.html"]
-    app = assets["app.js"]
     rail = assets["rail.js"]
     panels = assets["panels.js"]
-    shell = "\n".join((app, rail, panels))
+    shell = "\n".join((assets["app.js"], rail, panels))
 
     assert '<main id="app">' in index
     assert index.count('id="host-status"') == 1
@@ -2362,46 +2236,16 @@ def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
     ) == [("system", "System"), ("light", "Light"), ("dark", "Dark")]
     assert "<select" not in index
     assert '<main id="app" aria-live=' not in index
-    assert 'ariaLabel = "Task navigation";' in rail
-    assert 'renderText(heading, "Tasks");' in rail
-    assert 'renderText(emptyText, "New Task");' in rail
-    assert 'emptySlot.classList.add("nami-button", "nami-task-rail__empty-slot");' in rail
-    assert 'panel.ariaLabel = task === null ? "Work area" : `Work area — ${record.taskLabel(task)}`;' in panels
-    assert 'panel.setAttribute("role", "region");' in panels
-    assert 'renderText(empty, "No task selected.");' in panels
+
+    # The rail and work panel stay presentation: no bridge, markup sink or task id.
     assert "tabIndex" not in rail
     assert "tabIndex" not in panels
-    assert 'rail.classList.add("nami-task-rail");' in rail
-    assert 'rail.classList.add("nami-card"' not in rail
-    assert 'panel.classList.add("nami-work-panel");' in panels
-    assert "app.append(rail.element, panel.element);" in app
-    assert 'create.append(createIcon(document, "add-square-multiple", "lg"));' in rail
-    assert 'create.ariaLabel = "New task";' in rail
-    assert 'close.append(createIcon(document, "dismiss", "sm"));' in rail
-    assert "entry.close.title = entry.close.ariaLabel;" in rail
-    assert 'document.createElement("h2")' not in panels
-    assert '"./plan_review.js"' in panels
-    assert '"./integrity.js"' not in app + panels
-    assert "createPlanReviewPanel" in panels
-    assert 'status.dataset.state === "starting"' in app
-
-    theme = assets["theme.js"]
-    # The trigger shows the selected theme's label from theme.js, as the options show it.
-    assert 'const THEME_LABELS = Object.freeze({ system: "System", light: "Light", dark: "Dark" });' in theme
-    assert "renderText(valueElement, THEME_LABELS[theme]);" in theme
-    assert "export function installThemeCombobox(root)" in theme
-    assert "popup.style.inlineSize" in theme
-    assert "window.innerHeight - popupBounds.height" in theme
-    assert 'trigger.ariaExpanded = "true"' in theme
-    assert 'root.dispatchEvent(new Event("change", { bubbles: true }))' in theme
-    assert "#host-status" not in theme
-
+    assert "#host-status" not in assets["theme.js"]
     assert "window.pywebview" not in shell
     assert '"./bridge.js"' not in rail + panels
     assert "dispatch(" not in rail + panels
     assert "innerHTML" not in shell
     assert re.search(r"\.textContent\s*=(?!=)", shell) is None
-    assert not re.search(r"task-[0-9a-f]{32}", shell)
     assert not re.search(r"[0-9a-f]{32}", shell)
 
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 from contextlib import nullcontext
 import importlib.metadata
-import inspect
 import json
 import os
 from pathlib import Path
@@ -94,7 +93,6 @@ def test_task_shell_scenarios_own_disjoint_evidence_paths(tmp_path: Path) -> Non
 
 def test_task_shell_child_preserves_the_production_stack_and_bounded_seams() -> None:
     source = _CHILD.read_text(encoding="utf-8")
-    launch = inspect.getsource(_run_task_shell_scenario)
     tree = ast.parse(source)
     patched = {
         node.args[1].value
@@ -108,23 +106,8 @@ def test_task_shell_child_preserves_the_production_stack_and_bounded_seams() -> 
     }
 
     assert patched == {"_configure_window_appearance", "_production_commands"}
-    assert "if plan_again_trace is not None:" in source
-    assert "headed_command_extension(host, extension)" in source
-    assert "host.run_desktop(" in source
-    assert "registry.create_task_shell" in source
-    assert "EvidencePublisher(" in source
-    assert "CallDevToolsProtocolMethodAsync" in source
-    assert '"Page.captureScreenshot"' in source
-    assert '"Input.dispatchKeyEvent"' in source
-    assert '"Input.dispatchMouseEvent"' in source
-    assert "last_plan_context_readiness = _bounded_plan_context_readiness(facts)" in source
     assert "evaluate_js" not in source
     assert "ExecuteScriptAsync" not in source
-    assert "scenario_deadline(" in launch
-    assert "EvidenceReader(" in launch
-    assert "wait_for_initial_evidence(" in launch
-    assert "cwd=installed.root" in launch
-    assert "terminate_process_tree(process, deadline=deadline)" in launch
 
 
 def test_task_shell_move_fixture_reaches_real_cross_parent_planner(tmp_path: Path) -> None:

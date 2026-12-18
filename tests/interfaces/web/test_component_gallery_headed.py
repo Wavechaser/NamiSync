@@ -860,16 +860,8 @@ def test_component_gallery_harness_uses_packaged_page_and_test_owned_script() ->
     child = _CHILD.read_text(encoding="utf-8")
 
     assert _SCENARIO.is_relative_to(Path(__file__).parents[2] / "assets")
-    assert "importlib.resources.files" in child
-    assert all(f'"{name}"' in child for name in _ASSET_NAMES)
     assert "index_path=" not in child
-    assert "_execute_script_checked(" in child
-    assert 'stage="scenario_injection"' in child
     assert "evaluate_js" not in child
-    assert "CallDevToolsProtocolMethodAsync" in child
-    assert '"Emulation.setEmulatedMedia"' in child
-    assert "def begin_injection_on_ui()" in child
-    assert "native.BeginInvoke(injection_start)" in child
     assert "component gallery injection left the UI thread" not in child
 
 
@@ -877,23 +869,9 @@ def test_component_gallery_child_preserves_production_host_and_bridge() -> None:
     child = _CHILD.read_text(encoding="utf-8")
     script = _SCENARIO.read_text(encoding="utf-8")
 
-    assert "from _startup_test_support import headed_command_extension" in child
-    assert "headed_command_extension(" in child
-    assert '"test_report": _test_report_spec(' in child
-    assert "arguments.mode," in child
-    assert "original_configure(" in child
-    assert "host.run_desktop(" in child
-    assert 'patch.object(host, "_ui_state_owner", create_seeded_ui_state)' in child
-    assert 'patch.object(\n                host,\n                "_opaque_window_background"' in child
-    assert "ThemeMode.LIGHT" in child
-    assert "ThemeMode.DARK" in child
-    assert "EvidencePublisher(" in child
-    assert 'parser.add_argument("--evidence-dir"' in child
     assert 'parser.add_argument("--output"' not in child
     assert "register" not in child.casefold()
     assert "extra_commands" not in child
-    assert "readCosmeticSection" in script
-    assert "replaceCosmeticSection" in script
     assert re.search(r"document\.documentElement\.dataset\.theme\s*=(?!=)", script) is None
 
 
@@ -1062,7 +1040,6 @@ console.log(JSON.stringify([
     non_native_evidence = EvidenceReader(non_native_paths).read_failure()
     assert non_native_evidence == {"failure": non_native_failure}
     assert _sanitized_failure_record(non_native_evidence) == non_native_failure
-
 
 
 def test_component_gallery_write_retains_a_post_ready_failure(
@@ -2671,19 +2648,6 @@ def test_component_gallery_script_uses_production_components_without_domain_auth
 
     assert _SELECTED_TASK_CARD_KEYS.isdisjoint(_BOUNDARY_CONTROL_KEYS)
     assert "task_card" not in _BOUNDARY_CONTROL_KEYS
-    assert 'import("/bridge.js")' in script
-    assert 'import("/render.js")' in script
-    assert 'import("/icons.js")' in script
-    assert 'import("/plan.js")' in script
-    assert 'import("/integrity.js")' in script
-    assert 'import("/data_table.js")' in script
-    assert 'import("/rail.js")' in script
-    assert 'import("/plan_review.js")' in script
-    assert "const galleryRail = createTaskRail({" in script
-    assert "galleryRail.render([" in script
-    assert "app.append(galleryRail.element);" in script
-    assert re.search(r"\bPLAN_ROW_CASES\s*,\s*decoratePlanRow\s*,", script)
-    assert re.search(r"\bINTEGRITY_ROW_CASES\s*,\s*decorateIntegrityRow\s*,", script)
     fields = re.search(r"const STRING_FIELDS = Object\.freeze\((\[[\s\S]*?\])\);", script)
     assert fields is not None
     assert json.loads(re.sub(r",\s*]", "]", fields.group(1))) == [
@@ -2696,21 +2660,9 @@ def test_component_gallery_script_uses_production_components_without_domain_auth
         keys = re.search(rf"const {name} = Object\.freeze\(new Set\((\[[\s\S]*?\])\)\);", script)
         assert keys is not None, name
         assert json.loads(re.sub(r",\s*]", "]", keys.group(1))) == expected
-    assert "ROW_LIFECYCLE_KEYS.has(rowView.lifecycleKey)" in script
-    assert 'rowView.lifecycleKey === "verifying"' in script
-    assert "Number.isFinite(rowView.progressPercent)" in script
-    assert "rowView.progressPercent >= 0" in script
-    assert "rowView.progressPercent <= 100" in script
-    assert "rowView.progressPercent === undefined" in script
-    assert "INTEGRITY_KEYS.has(rowView.presenceStatus)" in script
-    assert 'element.classList.add("nami-file-row", "nami-inventory-row", "nami-integrity-row");' in script
-    assert '"nami-inventory-row__checksum nami-integrity-row__checksum", rowView.checksumText)' in script
     assert '"integrityText"' not in script
     assert '"integrityStatus"' not in script
-    assert '"nami-inventory-row__state nami-integrity-row__presence"' in script
-    assert '"nami-inventory-row__checksum nami-integrity-row__checksum"' in script
     assert '"nami-integrity-row__integrity"' not in script
-    assert "decorate(element, row.view);" in script
     assert "localStorage" not in script
     assert "sessionStorage" not in script
     assert not any(
@@ -3738,8 +3690,6 @@ def _run_gallery_mode(
         component_gallery_child._expected_pseudo_targets(mode)
     )
     return result
-
-
 
 
 def _assert_installed_assets(evidence: _GalleryEvidence) -> None:

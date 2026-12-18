@@ -88,47 +88,12 @@ def test_shell_gate_child_preserves_the_production_stack_and_is_bounded() -> Non
     }
 
     assert patched == {"_configure_window_appearance"}
-    assert "host.run_desktop(" in source
-    assert "AppPaths.from_root(arguments.data_dir)" in source
-    assert "DesktopInstanceIdentity(arguments.mutex, arguments.title)" in source
-    assert "original(window, *appearance_args, **appearance_kwargs)" in source
-    assert '"Input.dispatchKeyEvent"' in source
-    assert source.count('press("Tab", "Tab", 9,') == 2
-    assert '"Input.dispatchMouseEvent"' in source
-    assert '"type": "mouseWheel"' in source
-    assert "wheel(value, 112, after_scroll_wheel)" in source
-    assert "root.style.blockSize = `${2 * ROW_H}px`;" in source
-    assert "root.style.blockSize = `${4 * ROW_H}px`;" in source
-    assert source.index("state.controller.dispose();") < source.index(
-        "root.remove();"
-    )
-    assert '"Emulation.setEmulatedMedia"' in source
-    assert '"Accessibility.getFullAXTree"' in source
-    assert "ZoomFactor = 2.0" in source
-    assert 'await import("/data_table.js")' in source
-    assert "await sha256(fixtureText)" in source
-    assert "fingerprint === JSON.stringify(treeFingerprint(treeRoot))" in source
-    assert source.index("controller.commitWindow(currentTwo") < source.index(
-        "const secondStaleResult = controller.commitWindow(currentOne"
-    )
-    assert "CallDevToolsProtocolMethodAsync" in source
-    assert "EvidencePublisher(" in source
-    assert 'parser.add_argument("--evidence-dir"' in source
     assert 'parser.add_argument("--output"' not in source
     assert "evaluate_js" not in source
     assert "ExecuteScriptAsync" not in source
     assert "SetForegroundWindow" not in source
     assert "set_foreground" not in source.casefold()
-    assert "scenario_deadline(75.0)" in launch
-    assert launch.count("require_absolute_local_test_root(") >= 2
-    assert "start_headed_process(" in launch
-    assert "EvidenceReader(" in launch
-    assert "wait_for_initial_evidence(" in launch
     assert "read_text(" not in launch
-    assert '"--tree-fixture"' in launch
-    assert "fixture.path.resolve()" in launch
-    assert "cwd=installed.root" in launch
-    assert "terminate_process_tree(process, deadline=deadline)" in launch
 
 
 def test_shell_gate_report_refuses_private_error_text(tmp_path: Path) -> None:

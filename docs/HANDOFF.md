@@ -24,6 +24,10 @@ private-desktop journeys, six transport checks, installed smoke and all
 13 import contracts passed. Independent review confirmed ownership and
 deletions. The rendered board has 80 rows, S done and B6 proposed.
 
+**Review follow-up** — Retired exact-code checks after an S16–S17 review
+([record](M2_PLAN.md#further-simplification)). 9,089 ordinary tests pass
+with 12 workers. No serial or headed run on this change.
+
 **In flight** — None. Local commits on `milestone2`. Existing Claude
 worktree and unrelated build files untouched.
 

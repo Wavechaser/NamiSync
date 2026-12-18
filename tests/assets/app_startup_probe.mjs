@@ -167,7 +167,7 @@ const modules = await assetModules(assetRoot, {
   "view_selector.js": "export const createViewSelector = () => ({ element: {}, render() {} });",
   "rail.js": "export const createTaskRail = () => ({ element: {}, render() {} });",
 });
-const { BridgeTransportError } = await modules.load("bridge.js");
+const { BridgeTransportError, BridgeCommandError } = await modules.load("bridge.js");
 
 window.addEventListener("pywebviewready", () => {
   globalThis.startupHarness.signalBridgeApiReady();
@@ -215,7 +215,31 @@ assert.deepEqual(
   [challenge, challenge],
   "a false result retries the identical challenge exactly once",
 );
+const scenario = process.argv[3] ?? "ready";
+if (scenario === "unconfirmed") {
+  echoAttempts[1].resolve({ acknowledged: false });
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  assert.equal(echoAttempts.length, 2, "an unconfirmed echo is not retried again");
+  assert.equal(operationalMarks, 0, "an unconfirmed echo never opens the bridge");
+  assert.equal(taskCreates, 0);
+  assert.equal(status.textContent, "Starting...", "the page never claims Ready");
+  process.stdout.write("ok");
+  process.exit(0);
+}
+if (scenario === "full") {
+  // A message shown while starting ends the starting state, so Ready cannot replace it.
+  globalThis.startupHarness.createTask = () => Promise.reject(
+    Object.assign(new BridgeCommandError("full"), { code: "task_capacity" }));
+}
 echoAttempts[1].resolve({ acknowledged: true });
+for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+if (scenario === "full") {
+  assert.equal(operationalMarks, 1);
+  assert.match(status.textContent, /task slots are in use/);
+  assert.equal(status.dataset.state, undefined);
+  process.stdout.write("ok");
+  process.exit(0);
+}
 for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
 assert.equal(status.textContent, "Ready");
 assert.equal(operationalMarks, 1);

@@ -145,42 +145,18 @@ def native_failure_gate_evidence(
 
 def test_native_host_gate_page_keeps_the_probe_in_inert_page_data() -> None:
     html = _INDEX.read_text(encoding="utf-8")
-    script = _SCRIPT.read_text(encoding="utf-8")
     bootstrap = _BOOTSTRAP_DRIVER.read_text(encoding="utf-8")
     child = _CHILD.read_text(encoding="utf-8")
     runtime = native_gate_child._runtime_identity()
     transport = native_gate_child._transport_evidence()
 
     compile(child, str(_CHILD), "exec")
-    assert "script-src 'self'" in html
     assert "unsafe-inline" not in html
-    assert '<script type="module" src="probe.js"></script>' in html
-    assert 'from "./bootstrap_test_bridge.js"' in script
-    assert 'from "./appearance.js"' in script
-    assert "await completeReadinessHandshake();" in script
-    assert "await bootstrapTestBridge({ dispatchCommand });" in script
-    assert script.index("installTestBridgeReadiness();") < script.index(
-        "installAppearanceReceiver("
-    )
-    assert 'rawDispatch("shell_ready", {})' in bootstrap
-    assert 'rawDispatch("readiness_echo", { challenge })' in bootstrap
     assert "pywebviewready" not in bootstrap
-    assert "window.pywebview.api.dispatch" in script
-    assert "window.location.assign(NAVIGATION_TARGET)" in script
-    assert "window.open(POPUP_TARGET)" in script
-    assert "document.getElementById(\"status\").textContent" in script
     assert runtime["versions"]["pywebview"] == "6.2.1"
     assert runtime["versions"]["pythonnet"] == "3.2.1"
     assert transport["uses_window_evaluate_js"] is True
     assert transport["uses_return_callback_table"] is True
-    packaged_probe = native_gate_child._PACKAGED_POPUP_SCRIPT
-    assert "if (window.__namiPackagedPopupGate)" in packaged_probe
-    assert "window.addEventListener(\"pywebviewready\", onReady)" in packaged_probe
-    assert "if (window.pywebview?.api?.dispatch)" in packaged_probe
-    assert 'await import("./bridge.js")' in packaged_probe
-    assert "await bridge.whenBridgeReady();" in packaged_probe
-    assert "await bridge.dispatchInteractive(" in packaged_probe
-    assert child.count("headed_command_extension(") == 3
     assert "MappingProxyType" not in child
 
 

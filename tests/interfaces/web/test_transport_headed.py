@@ -365,9 +365,6 @@ def test_transport_gate_assets_keep_test_implementation_outside_package() -> Non
     assert "window.pywebview" not in scripts
     assert "evaluate_js" not in child
     assert "evaluate_js" not in scripts
-    assert "./bridge.js" in scripts
-    assert "dispatchInteractive" in scripts
-    assert "startTaskDrain" in scripts
     transport = (_TEST_ASSETS / "transport.js").read_text(encoding="utf-8")
     assert 'window.dispatchEvent(new Event("pywebviewready"));' not in transport
     # The installed run observes both injected timers firing. The startup
@@ -376,22 +373,11 @@ def test_transport_gate_assets_keep_test_implementation_outside_package() -> Non
     assert 'timerFaultPhase === "start_plan_feedback" && milliseconds === 5000' in transport
     assert 'timerFaultPhase === "main_drain" && milliseconds === 30000' in transport
     assert 'targeted === null ? milliseconds : 500' in transport
-    assert "pickFolder(" in scripts
-    assert "startPlan(" in scripts
-    assert "renderText(" in scripts
-    for name in ("index.html", "off_origin.html", "off_origin_start.html"):
-        assert 'id="host-status"' in (_TEST_ASSETS / name).read_text(encoding="utf-8")
-
     for name in ("transport.js", "off_origin_start.js"):
         startup = (_TEST_ASSETS / name).read_text(encoding="utf-8")
-        assert "bootstrap_test_bridge.js" in startup
-        assert "await bootstrapTestBridge(" in startup
         assert "installAppearanceReceiver(" not in startup
     assert "pywebviewready" not in bootstrap
     assert "appearance" not in bootstrap.casefold()
-    assert bootstrap.index("installReadinessReceiver(") < bootstrap.index(
-        "await whenBridgeApiReady();"
-    ) < bootstrap.index("await acknowledgeShellReady();")
 
 
 def test_transport_gate_uses_shared_immutable_command_composition() -> None:
@@ -435,34 +421,17 @@ def test_transport_gate_native_picker_automation_is_exact_and_fail_closed() -> N
     selection_source = inspect.getsource(
         headed_host_child._select_folder_with_automation
     )
-    parent = Path(__file__).with_name("_headed_native.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert "ValuePattern.Pattern" in selection_source
-    assert "_post_exact_folder_confirmation(" in selection_source
     assert "InvokePattern" not in selection_source
-    target_source = inspect.getsource(
-        headed_host_child._require_exact_folder_confirmation_target
-    )
-    post_source = inspect.getsource(
-        headed_host_child._post_folder_confirmation_click
-    )
-    assert "NativeWindowHandle" in inspect.getsource(
-        headed_host_child._post_exact_folder_confirmation
-    )
-    assert "PostMessageW" in post_source
     assert headed_host_child._BM_CLICK == 0x00F5
     picker_sources = "\n".join(
         (
             selection_source,
-            inspect.getsource(
-                headed_host_child._post_exact_folder_confirmation
-            ),
-            target_source,
-            post_source,
+            inspect.getsource(headed_host_child._post_exact_folder_confirmation),
+            inspect.getsource(headed_host_child._require_exact_folder_confirmation_target),
+            inspect.getsource(headed_host_child._post_folder_confirmation_click),
         )
     )
+    # The picker is driven without taking focus or synthesizing input.
     for forbidden in (
         "SendInput",
         "SendKeys",
@@ -474,9 +443,6 @@ def test_transport_gate_native_picker_automation_is_exact_and_fail_closed() -> N
     ):
         assert forbidden not in picker_sources
     assert ".Current.Name" not in selection_source
-    assert "process.process_ids()" in parent
-    assert "_window_owner(handle) == owner_handle" in parent
-    assert "require_absolute_local_test_root(path)" in parent
 
 
 @pytest.mark.parametrize(
