@@ -1056,9 +1056,14 @@ Checkpoints:
     widened `pair-older` rule (about 1 s at 400 MiB, rough), not the full
     integrity pass its first form added. O2b-1's review recorded, not
     changed: a refusal whose page never loads leaves a blank window that
-    vetoes closing (the class of today's never-loading page); the close
-    button gives no feedback during the work until O2b-3, so O2b-1 does not
-    ship without O2b-2 and O2b-3. Each outcome has a witness failing on
+    vetoes closing (the class of today's never-loading page). O2b-2 and
+    O2b-3 delivered together `612ea630` (they share the host and its
+    tests): the close now says when NamiSync closes, and a second launch
+    waits two seconds, takes over if the holder released meanwhile, and
+    otherwise says another NamiSync is starting or closing, which partly
+    answers BUG-0362. Left: the heading still says "Updating" during the
+    final check after commit; a relaunch just after a close waits the full
+    two seconds. Each outcome has a witness failing on
     its base and an independent review; O2 and O3 land back to back.
   - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
     wrote: typed row equality for every v5 table; instance, lineage and
