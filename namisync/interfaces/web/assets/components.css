@@ -2034,7 +2034,9 @@ body {
   /* Sized as a block even when it is a span (the rail's bar sits in a button). */
   display: block;
   inline-size: var(--nami-progress-value, 0%);
-  transition: inline-size var(--motion-duration-normal) var(--motion-easing-decelerate);
+  /* paintProgress sets the step to the time between updates, so the bar glides
+     at the reported pace instead of darting and stalling. */
+  transition: inline-size var(--nami-progress-step, var(--motion-duration-normal)) linear;
 }
 
 .nami-progress--inline {

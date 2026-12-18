@@ -2137,7 +2137,8 @@ window.addEventListener("unhandledrejection", (event) => {
     statusEvidence.terminal_animation = getComputedStyle(track.firstElementChild).animationName;
     statusEvidence.terminal_track_visible = track.getBoundingClientRect().height > 0;
     statusEvidence.track_height = Number(track.getBoundingClientRect().height.toFixed(3));
-    statusEvidence.terminal_value = track.firstElementChild.style.getPropertyValue("--nami-progress-value");
+    // The bar's effective value, wherever the painter sets it.
+    statusEvidence.terminal_value = getComputedStyle(track.firstElementChild).getPropertyValue("--nami-progress-value").trim();
     const headers = [...root.querySelectorAll(".nami-inventory-review__columns > div")];
     const viewport = root.querySelector(".nami-inventory-review__list");
     const widths = () => headers.map((value) => Number(value.getBoundingClientRect().width.toFixed(3)));

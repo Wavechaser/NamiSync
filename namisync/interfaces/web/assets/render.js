@@ -55,3 +55,27 @@ export function visibleFilesystemText(text) {
 export function renderFilesystemText(element, text) {
   renderText(element, visibleFilesystemText(text));
 }
+
+// The persistent progress bars' one painter (the task rail and the status
+// card on Plan and Integrity). bar: { value, indeterminate, lifecycle }; key
+// names whose progress the bar shows, so a different subject never animates
+// from the last one's value. A rising value glides linearly over the time
+// since the last change (clamped), so steady updates read as steady motion one
+// update behind the reported value; a falling value or a new subject jumps.
+// Reduced motion keeps the instant transition components.css gives it.
+const PROGRESS_STEP_MIN_MS = 50;
+const PROGRESS_STEP_MAX_MS = 400;
+const paintedProgress = new WeakMap();
+export function paintProgress(progress, bar, key = null) {
+  progress.classList.toggle("nami-progress--indeterminate", bar.indeterminate === true);
+  if (bar.lifecycle == null) delete progress.dataset.lifecycle;
+  else progress.dataset.lifecycle = bar.lifecycle;
+  const previous = paintedProgress.get(progress);
+  if (previous?.value === bar.value && previous.key === key) return;
+  const now = performance.now();
+  const step = previous !== undefined && previous.key === key && bar.value > previous.value
+    ? Math.min(PROGRESS_STEP_MAX_MS, Math.max(PROGRESS_STEP_MIN_MS, now - previous.at)) : 0;
+  paintedProgress.set(progress, { value: bar.value, key, at: now });
+  progress.style.setProperty("--nami-progress-step", `${Math.round(step)}ms`);
+  progress.style.setProperty("--nami-progress-value", `${bar.value}%`);
+}

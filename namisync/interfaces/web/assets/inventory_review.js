@@ -897,7 +897,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       factsTitle: available && !review.summary.filters.includes("acknowledged")
         ? `${review.summary.rollup.acknowledged} acknowledged items hidden as matches; folder context may remain. Show them with the Acknowledged filter.` : "",
       status: statusText, tone: record.drainUnavailable(value) ? digest.state : record.inventoryError(value) ? "attention" : digest.state,
-      progress: { value: digest.progress.value, indeterminate: digest.progress.indeterminate },
+      progress: digest.progress,
     });
     renderFilesystemText(globalScanFacts, available
       ? `${detailPublication}${hasScan ? ` · ${review.summary.scan_complete ? "complete" : "incomplete"} · ${scanCounts}` : ""}` : "");

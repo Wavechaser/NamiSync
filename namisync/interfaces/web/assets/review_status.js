@@ -2,7 +2,7 @@ import * as record from "./task_record.js";
 import { isTerminalState, itemCountsText, usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
 export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
-import { renderFilesystemText, renderText } from "./render.js";
+import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { wording } from "./causes.js";
 
 // The review status card shared by the Plan and Inventory reviews: title,
@@ -221,7 +221,7 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
   // pauseBlocked/cancelBlocked (the page's own reasons to refuse), check and
   // reload (null hides the outcome control, else { disabled }), title, facts
   // (null hides them), factsTitle, status, tone, and progress
-  // ({ value, indeterminate, hidden, lifecycle }).
+  // ({ value, indeterminate, hidden, lifecycle }; lifecycle from progressLifecycle).
   function render(model) {
     const control = model.control;
     const shown = model.controls === true && !isTerminalState(control.state);
@@ -249,12 +249,8 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
     facts.title = model.factsTitle ?? "";
     paintText(status, model.status, filesystemStatus);
     element.dataset.status = model.tone;
-    const bar = model.progress;
-    progress.hidden = bar.hidden === true;
-    if (bar.lifecycle === undefined) delete progress.dataset.lifecycle;
-    else progress.dataset.lifecycle = bar.lifecycle;
-    progress.className = `nami-progress nami-plan-review__progress${bar.indeterminate ? " nami-progress--indeterminate" : ""}`;
-    progressBar.style.setProperty("--nami-progress-value", `${bar.value}%`);
+    progress.hidden = model.progress.hidden === true;
+    paintProgress(progress, model.progress, model.owner);
   }
 
   function dispose() {

@@ -238,12 +238,12 @@ task.snapshot.snapshot = { session_id: task.snapshot.sessionId, session_state: "
     items_done: 37, items_total: 100 }, terminal_result: null };
 pane.render(task);
 assert.equal(progressTrack.classList.contains("nami-progress--indeterminate"), false);
-assert.equal(progressTrack.children[0].style.values.get("--nami-progress-value"), "37%");
+assert.equal(progressTrack.style.values.get("--nami-progress-value"), "37%");
 task.snapshot.snapshot = { ...task.snapshot.snapshot, session_state: "completed" };
 task.snapshot.sessionState = "completed";
 pane.render(task);
 assert.equal(progressTrack.hidden, false);
-assert.equal(progressTrack.children[0].style.values.get("--nami-progress-value"), "37%",
+assert.equal(progressTrack.style.values.get("--nami-progress-value"), "37%",
   "terminal presentation retains the supplied value instead of fabricating 100%");
 task.snapshot.snapshot = null;
 pane.render(task);
@@ -2374,6 +2374,8 @@ assert.match(presentationPane.element.querySelector('.nami-plan-review__status')
     presentationPane.render(live(true));
     assert.deepEqual([titleOf(), card.dataset.status], [title, tone], `${lifecycle}: the live warning changes no title or tone`);
     assert.equal(statusOf(), `${AUDIT} ${status}`, `${lifecycle}: the live warning leads the status`);
+    assert.equal(walk(presentationPane.element).find(value => value.classList.contains("nami-plan-review__progress")).dataset.lifecycle,
+      lifecycle === "paused" ? "paused" : undefined, `${lifecycle}: the card bar takes the shared lifecycle cue`);
   }
   presentationPane.render(taskWith(presentationTask, {sessionState:"completed", inventoryError:null,
     snapshot:{...presentationTask.snapshot.snapshot, session_state:"completed", lifecycle_state:"completed",

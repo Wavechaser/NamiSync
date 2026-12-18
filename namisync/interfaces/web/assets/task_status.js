@@ -176,6 +176,15 @@ export function snapshotProgress(snapshot) {
   };
 }
 
+// A progress bar's lifecycle cue (components.css data-lifecycle): a paused or
+// held run's bar is paused, a canceled session's is canceled, a pausing or
+// canceling one says so; null keeps the active fill.
+export function progressLifecycle(controlState, sessionState) {
+  if (sessionState === "canceled") return "canceled";
+  if (controlState === "paused" || controlState === "held") return "paused";
+  return controlState === "pausing" || controlState === "canceling" ? controlState : null;
+}
+
 // "N of M items" for a progress with known counts, else null.
 export function itemCountsText(progress) {
   return Number.isSafeInteger(progress?.done) && Number.isSafeInteger(progress?.total)
@@ -585,7 +594,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     : (summary !== null || record.error(task) != null) && !record.executionExists(task)
       ? { value: 0, determinate: false, indeterminate: false, phase: null }
       : { value: 0, determinate: false, indeterminate: executionState === "active", phase: null };
-  if (record.drainUnavailable(task) || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
+  if (record.drainUnavailable(task) || finalizing || held || waiting || control.state === "paused"
+      || record.error(task) != null) progress.indeterminate = false;
+  progress.lifecycle = progressLifecycle(control.state, executionState);
   const changing = executionState === "active" && ["pausing", "paused", "canceling"].includes(control.state);
   const activeTerminalResult = currentExecution ? execution?.result ?? null : null;
   const terminal = currentExecution ? endedRunStatement(activeTerminalResult, "sync-execution", executionState) : null;

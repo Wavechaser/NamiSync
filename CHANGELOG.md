@@ -243,6 +243,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   state it too, for any ended session that started.
 - The Integrity pane titles a sync execution's linked verification by its
   outcome, such as "Verification completed", instead of "Current ledger".
+- The rail's bar and the Plan and Integrity status bars share one painter. A
+  paused run's bar turns paused and a canceled one canceled everywhere; only
+  a canceled Plan bar did before. Progress glides linearly over the time
+  between updates (50–400 ms) instead of darting and stalling.
 
 #### Integrity run status (2026-12-18)
 

@@ -283,12 +283,14 @@ globalThis.inventoryReviewHarness = { callbacks: null, reviewRenders: [], dispos
 globalThis.executionConfirmationHarness = { confirmationRequests, roots: null };
 
 
-const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };';
 const iconsSource = `
   export const createIcon = (document) => document.createElement("svg");
 `;
 const assetRoot = dirname(process.argv[2]);
 const realModules = await assetModules(assetRoot);
+const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };'
+  // The rail paints its bar with the real painter.
+  + `export { paintProgress } from ${JSON.stringify(realModules.url("render.js"))};`;
 const taskStatusUrl = realModules.url("task_status.js");
 const { progressFacts, railProgressFacts, resultWarnings, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await realModules.load("causes.js");
@@ -664,6 +666,46 @@ for (const [patch, expected, view = {}] of [
       `${name}: unknown counts keep the generic wording`);
     assert.doesNotMatch(railDetail(patch, {throughput_bytes_per_second: null, eta_seconds: null}, "paused"),
       /B\/s|remaining|items/, `${name}: a paused session words its lifecycle, not progress`);
+    // The rail's bar takes the shared lifecycle cue (progressLifecycle): a
+    // paused run's bar is paused, a running one keeps the active fill.
+    const bar = () => walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__progress"));
+    railDetail(patch, {}, "paused");
+    assert.equal(bar().dataset.lifecycle, "paused", `${name}: a paused run's rail bar is paused`);
+    railDetail(patch, {});
+    assert.equal(bar().dataset.lifecycle, undefined, `${name}: a running run's rail bar keeps the active fill`);
+    assert.equal(bar().style.getPropertyValue("--nami-progress-value"), "30%", `${name}: the rail bar shows the value`);
+  }
+  {
+    // The shared painter (render.js paintProgress): a rising value glides over
+    // the time since its last change, clamped to 50-400 ms; a first paint, a
+    // falling value or a new subject jumps; an unchanged value is not repainted.
+    const { paintProgress } = await realModules.load("render.js");
+    const track = new ElementFake("div");
+    const step = () => track.style.getPropertyValue("--nami-progress-step");
+    const paint = (value, key = "run") => paintProgress(track, {value, indeterminate: false, lifecycle: null}, key);
+    const start = clock;
+    paint(10);
+    assert.equal(step(), "0ms", "a first paint jumps");
+    clock = start + 100; paint(20);
+    assert.equal(step(), "100ms", "a rising value glides over the update gap");
+    assert.equal(track.style.getPropertyValue("--nami-progress-value"), "20%");
+    clock = start + 110; paint(25);
+    assert.equal(step(), "50ms", "a burst glides no faster than the floor");
+    clock = start + 5110; paint(30);
+    assert.equal(step(), "400ms", "a long gap glides no slower than the ceiling");
+    clock = start + 5200; paint(30);
+    assert.equal(step(), "400ms", "an unchanged value is not repainted");
+    clock = start + 5300; paint(5);
+    assert.equal(step(), "0ms", "a falling value jumps");
+    clock = start + 5400; paint(50, "other");
+    assert.equal(step(), "0ms", "a new subject jumps");
+    paintProgress(track, {value: 50, indeterminate: true, lifecycle: "canceled"}, "other");
+    assert.equal(track.classList.values.has("nami-progress--indeterminate"), true);
+    assert.equal(track.dataset.lifecycle, "canceled");
+    paintProgress(track, {value: 50, indeterminate: false, lifecycle: null}, "other");
+    assert.equal(track.classList.values.has("nami-progress--indeterminate"), false);
+    assert.equal(track.dataset.lifecycle, undefined);
+    clock = start;
   }
   // The cards' formatter omits each unknown part, a label leads, and nothing known yields null;
   // the rail's variant drops percent and puts time remaining ahead of rate.
@@ -5350,7 +5392,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     // The finished Plan session's own snapshot no longer feeds the card.
     const { title, state, detail, progress } = taskStatusDigest(admission.task);
     assert.deepEqual({ title, state, detail, progress }, { title: "Execution in progress", state: "executing",
-      detail: "Execution in progress.", progress: { value: 0, determinate: false, indeterminate: true, phase: null } },
+      detail: "Execution in progress.", progress: { value: 0, determinate: false, indeterminate: true, phase: null, lifecycle: null } },
     "pathC: the card");
     // A later read reports the run finished: the card words the execution's
     // reported state, not the finished Plan session's.

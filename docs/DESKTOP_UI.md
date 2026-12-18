@@ -338,6 +338,15 @@ projected executing/verifying cell uses its finite 0–100 percentage for a 4 px
 bar across the cell with 8 px side insets; supplied text labels accessibility.
 Unknown progress remains text/indeterminate. Terminal text never disappears.
 
+The task rail's bar and the status card's bar on Plan and Integrity share one
+painter (`paintProgress` in `render.js`) and one lifecycle cue
+(`progressLifecycle` in `task_status.js`): a paused or held run's bar is paused,
+a canceled session's is canceled, and an indeterminate one stops animating with
+them. A rising value glides linearly over the time since its last change, clamped
+to 50–400 ms, so the bar trails the reported value by about one update and never
+shows unreported progress; a falling value or a different task or session jumps.
+Reduced motion keeps the instant transition.
+
 | Shared geometry | Contract |
 | --- | --- |
 | Production Plan/Inventory | 24 CSS px rows; every table instance passes its own row height, with no renderer default. Two fixed virtual spacers; no zebra fill on spacers. |

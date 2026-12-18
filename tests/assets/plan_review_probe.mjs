@@ -2807,6 +2807,8 @@ withControl(liveTask, "paused");
 liveReview.message = null;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Verification paused");
+assert.equal(findByClass(livePanel.element, "nami-plan-review__progress").dataset.lifecycle, "paused",
+  "a paused run's card bar is paused (progressLifecycle)");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification is paused."), true);
 liveReview.recovery = {message:cause("outcome_checking")};
 livePanel.render(liveTask);

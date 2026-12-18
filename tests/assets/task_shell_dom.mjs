@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 class ClassList {
   constructor() { this.values = new Set(); }
   add(...values) { for (const value of values) this.values.add(value); }
+  toggle(value, force = !this.values.has(value)) {
+    if (force) this.values.add(value);
+    else this.values.delete(value);
+    return force;
+  }
+}
+
+// Inline custom properties, as the progress painter sets them.
+class Style {
+  constructor() { this.values = new Map(); }
+  setProperty(name, value) { this.values.set(name, String(value)); }
+  getPropertyValue(name) { return this.values.get(name) ?? ""; }
 }
 
 export class ElementFake {
@@ -15,6 +27,8 @@ export class ElementFake {
     this.children = [];
     this.parentNode = null;
     this.classList = new ClassList();
+    this.dataset = {};
+    this.style = new Style();
     this.listeners = new Map();
     this.disabled = false;
   }
@@ -59,4 +73,5 @@ export class ElementFake {
   }
 
   setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { if (name === "aria-valuenow") this.ariaValueNow = null; else delete this[name]; }
 }

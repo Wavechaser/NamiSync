@@ -1,6 +1,6 @@
 import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
-import { renderFilesystemText, renderText } from "./render.js";
+import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { wording } from "./causes.js";
 import { bulkControlAvailability, isTerminalState, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
 
@@ -243,12 +243,9 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
             && execution.result === null) headlineStatus = "error";
       }
       entry.select.dataset.headlineStatus = closeUnavailable ? "unavailable" : headlineStatus;
-      if (typeof entry.progress.classList.toggle === "function") {
-        entry.progress.classList.toggle("nami-progress--indeterminate", digest.progress.indeterminate);
-      }
-      if (digest.progress.indeterminate) entry.progress.removeAttribute?.("aria-valuenow");
+      paintProgress(entry.progress, digest.progress, record.sessionId(task));
+      if (digest.progress.indeterminate) entry.progress.removeAttribute("aria-valuenow");
       else entry.progress.ariaValueNow = String(digest.progress.value);
-      entry.progress.style?.setProperty("--nami-progress-value", `${digest.progress.value}%`);
       entry.retry.hidden = !recovery.retryVisible;
       entry.retry.disabled = recovery.retryDisabled;
       renderText(entry.retry, checkRelease ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Check outcome"

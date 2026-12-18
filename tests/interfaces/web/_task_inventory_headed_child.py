@@ -917,7 +917,7 @@ _PAGE = r"""
     has_scope:review.querySelector('[data-inventory-scan-facts]').textContent.includes('Displayed scan: Entire location'),
     track_height:track.getBoundingClientRect().height,
     animation:getComputedStyle(track.firstElementChild).animationName,
-    value:track.firstElementChild.style.getPropertyValue('--nami-progress-value')};
+    value:getComputedStyle(track.firstElementChild).getPropertyValue('--nami-progress-value').trim()};
   await stage('selected-hide-details');
   const selectedFolderRow = await stage('selected-activate');
   const itemCard = review.querySelector('.nami-inventory-review__detail');

@@ -68,7 +68,9 @@ async function turns(count = 12) { for (let index = 0; index < count; index += 1
 const real = await assetModules(process.argv[2]);
 const { taskStatusDigest } = await real.load("task_status.js");
 const { cause, causeCodes } = await real.load("causes.js");
-const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };';
+const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };'
+  // The rail paints its bar with the real painter.
+  + `export { paintProgress } from ${JSON.stringify(real.url("render.js"))};`;
 const overrides = {
   "render.js": renderSource,
   "icons.js": 'export const createIcon = (document) => document.createElement("svg");',

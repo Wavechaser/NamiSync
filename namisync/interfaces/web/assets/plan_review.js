@@ -27,6 +27,7 @@ import {
   terminalStatusLine,
   completionText,
   linkedVerifyOutcome,
+  progressLifecycle,
 } from "./task_status.js";
 import { wording } from "./causes.js";
 
@@ -958,7 +959,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", page)
               : "Wait for the plan before reviewing changes.")]),
         tone: record.drainUnavailable(task) ? digest.state : record.error(task) ? "attention" : digest.state,
-        progress: { value: digest.progress.value, indeterminate: !record.error(task) && digest.progress.indeterminate },
+        progress: digest.progress,
       });
       body.replaceChildren();
       scopeCheckbox.disabled = true;
@@ -1100,7 +1101,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // A run with a warning never reads completed.
     const tone = headlineTone === "completed" && runWarnings.length > 0 ? "attention" : headlineTone;
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
-      lifecycle: executionState ?? "completed", indeterminate: !record.drainUnavailable(task) && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
+      lifecycle: progressLifecycle(control.state, executionState), indeterminate: !record.drainUnavailable(task) && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
       disabled: record.reviewLoading(task) || review.pending !== null || attemptOpen, labels });
     const scopeSelectable = review.summary.scope_selectable_operation_count;
