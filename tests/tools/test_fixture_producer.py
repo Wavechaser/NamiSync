@@ -1,4 +1,4 @@
-"""The v0.1.0 fixture producer refuses unsafe output and contains its children.
+"""The fixture producers refuse unsafe output and contain their children.
 
 No released executable runs here and the live data root is never touched: a
 temporary folder stands in for it, and a stub script stands in for the CLI.
@@ -16,7 +16,9 @@ from typing import Callable
 
 import pytest
 
+from namisync.db import schema
 from tools.fixtures import v0_1_0_pair as producer
+from tools.fixtures import v5_pair
 
 
 STUB = """\
@@ -167,3 +169,33 @@ def test_child_writing_into_the_substitute_localappdata_refuses_the_run(
     with pytest.raises(producer.Refused, match="substitute LOCALAPPDATA"):
         run.invoke("leak", ["--leak"], expected=0)
     assert (run.sandbox / "leak-probe").is_dir()
+
+
+def test_v5_producer_runs_only_at_ledger_5_and_history_9(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    v5_pair.require_schema_versions()
+    for name, value in (("LEDGER_SCHEMA_VERSION", 6), ("HISTORY_SCHEMA_VERSION", 10)):
+        with monkeypatch.context() as patched:
+            patched.setattr(schema, name, value)
+            with pytest.raises(v5_pair.Refused, match="not regenerated from another schema"):
+                v5_pair.require_schema_versions()
+            output = tmp_path / name
+            assert v5_pair.main([str(output)]) == 2
+            assert not output.exists()
+
+
+def test_v5_producer_children_get_the_substitute_environment(tmp_path: Path) -> None:
+    stub = tmp_path / "stub.py"
+    stub.write_text(STUB, encoding="utf-8")
+    output = tmp_path / "output"
+    output.mkdir()
+    run = v5_pair.Run(output, launcher=(sys.executable, str(stub)))
+    run.invoke("probe", ["probe"])
+    received = json.loads((run.cwd / "received.json").read_text(encoding="utf-8"))
+    assert received["LOCALAPPDATA"] == str(run.sandbox)
+    assert received["argv"] == [
+        "probe", "--database", str(run.ledger), "--history-database", str(run.history),
+    ]
+    with pytest.raises(v5_pair.Refused, match="substitute LOCALAPPDATA"):
+        run.invoke("leak", ["--leak"])

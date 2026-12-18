@@ -834,3 +834,25 @@ fresh `build/` folder, review its provenance, then copy its `data/` files and
 `provenance.json` (as `PROVENANCE.json`) over the fixture by hand. A rerun has
 new tokens, timestamps, ids and paths, so tests that depend on fixture values
 must be rechecked.
+
+## Current-schema v5/v9 database fixture
+
+`tests/assets/v5_pair/` holds a ledger schema 5 / History schema 9 pair written
+by this product's own CLI, kept so later schema changes can be tested against
+the files the earlier schema really produced. It is the live `ledger.db` and
+`history.db` with their `-wal` and `-shm` (the product leaves committed ledger
+rows in the `-wal`), the five maintenance backups the scenario left (a ledger and a History
+backup from each of two `namisync backup` runs, and the ledger copy the restore made first), and `PROVENANCE.json`: commit,
+Python and SQLite versions, every command with its exit, and each file's SHA-256.
+The pair holds mapping correspondence rows, a `backup-cut` lineage row and
+History runs stamped under two ledger instances, and contains the producing
+machine's host name, volume serial and absolute scenario paths. Git keeps the
+folder byte-exact (`-text`) and `.gitignore` excepts the six database files.
+`tests/database/test_v5_fixture.py` checks the hashes, that the pair classifies
+as current and passes `check`, its contents, and pins the v5 ledger (32 objects)
+and v9 History (23 objects) schema-topology digests and the v5 format-version
+metadata; a schema change without a version bump fails there. `tests/_v5_fixture.py`
+copies the files, WAL included, into a test's directory; tests never open the
+tracked files. The [producer](TOOLS.md#current-schema-database-fixture) refuses
+to run at any other schema, so regenerating is not possible after a schema
+change; promote by manual copy as for the released pair.

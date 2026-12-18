@@ -1,0 +1,459 @@
+{
+  "producer": "tools/fixtures/v5_pair.py",
+  "produced_utc": "2026-12-18T20:06:05Z",
+  "commit": "eb42234210ed85d14ba4da2adf8ca8bfb3353baa",
+  "product_tree_clean": true,
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+  "sqlite": "3.53.4",
+  "containment": {
+    "LOCALAPPDATA": "<OUTPUT>\\localappdata",
+    "cwd": "<OUTPUT>\\cwd",
+    "database": "<OUTPUT>\\data\\ledger.db",
+    "history_database": "<OUTPUT>\\data\\history.db",
+    "substitute_localappdata_entries": []
+  },
+  "steps": [
+    {
+      "step": "first-sync-plan",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--plan-only",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "first-sync-commit",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--commit",
+        "ns1.2904bc39d0e9201505bfd225f0cae5484b04351465a7cc44206d26f4f5127855.b310ec96fcf5a3d941aad651ecb7aa4cfd3ce2167a58f9a1f041982e0c741566.-.7",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "first-backup",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "backup",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "second-sync-plan",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--plan-only",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "second-sync-commit",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--commit",
+        "ns1.fcf92f206eb2b054ca93368b18b5c58bca78dbdf37660c248b3fe53c329a2f4b.d42f915f8524fb4c102b6d9897a979748fc5a97e1bdfd81bca80946271186a6d.24529061b021cf559248b535364f2dcd.7",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "restore-ledger",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "restore",
+        "ledger",
+        "<OUTPUT>\\data\\ledger.db.backup-20261218T200607008727Z",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "third-sync-plan",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--plan-only",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "third-sync-commit",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--commit",
+        "ns1.5927cf6f21afeb6b10a1088ed3a578b14c8d595f6a70025212001773513b0c89.42e667d2068d4b603c68180973499f7cb9d3746b2a6b1fc183bff13a14255b79.a948bcf17d04e1ef27b72f90bb0eb2fb.8",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "second-backup",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "backup",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "check",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "check",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    }
+  ],
+  "data_folder_entries": [
+    "history.db",
+    "history.db-shm",
+    "history.db-wal",
+    "history.db.backup-20261218T200607008727Z",
+    "history.db.backup-20261218T200610311165Z",
+    "history.db.claim",
+    "ledger.db",
+    "ledger.db-shm",
+    "ledger.db-wal",
+    "ledger.db.backup-20261218T200607008727Z",
+    "ledger.db.backup-20261218T200608657805Z",
+    "ledger.db.backup-20261218T200610311165Z",
+    "ledger.db.claim"
+  ],
+  "files": {
+    "history.db": {
+      "sha256": "312feeb913303f13771eaaff78e9430c2aad7ca4f7b4ccee554fa02b116a8d1c",
+      "size": 86016
+    },
+    "history.db-shm": {
+      "sha256": "a724365c1b87d74091107b17b03575927995fa32da2f2af58ec61d332fd1ef10",
+      "size": 32768
+    },
+    "history.db-wal": {
+      "sha256": "e0118c56d049094435bb25edeca885dc099d52c7794fbccdce6b5786b436a3ee",
+      "size": 222512
+    },
+    "history.db.backup-20261218T200607008727Z": {
+      "sha256": "9615d9e85912754a705acfee7a0a979a90b64d4436154197cb74796e75c40e54",
+      "size": 98304
+    },
+    "history.db.backup-20261218T200610311165Z": {
+      "sha256": "d51cf640d813112f6086c518867b591a99de7b87b8e1bcb63ccba34bbee59138",
+      "size": 122880
+    },
+    "ledger.db": {
+      "sha256": "5bd4364611dd41fa4c8dbebc6fb3b767812b80786caafa87907dbe723924b14f",
+      "size": 143360
+    },
+    "ledger.db-shm": {
+      "sha256": "32e5970df9dbdd0a0190aef398212aea34eacd44ec6bd95332ecf00d0eca9f34",
+      "size": 32768
+    },
+    "ledger.db-wal": {
+      "sha256": "bbf58cc54685784a4e9e3255715e8fcf309467495c354a51f438e5d25b47c926",
+      "size": 379072
+    },
+    "ledger.db.backup-20261218T200607008727Z": {
+      "sha256": "a4ad2300f900262be9f78da95cc45491d49f418ce8005a8cad206b7b7b9d1b39",
+      "size": 143360
+    },
+    "ledger.db.backup-20261218T200608657805Z": {
+      "sha256": "81b7f9c9832bcffb8a7ef4f58993f69c792641374206b98a97f6ab45f8754418",
+      "size": 143360
+    },
+    "ledger.db.backup-20261218T200610311165Z": {
+      "sha256": "153029669e943e2da1d316b3762a7212dfbcb0b7b46c289bdcf72b56a577f260",
+      "size": 143360
+    }
+  },
+  "databases": {
+    "history.db": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.numeric": "1",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "role": "history",
+        "schema_version": "9"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "history_events": 48,
+        "history_phases": 6,
+        "history_runs": 3,
+        "schema_metadata": 6
+      }
+    },
+    "history.db.backup-20261218T200607008727Z": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.numeric": "1",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "role": "history",
+        "schema_version": "9"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "history_events": 19,
+        "history_phases": 2,
+        "history_runs": 1,
+        "schema_metadata": 6
+      }
+    },
+    "history.db.backup-20261218T200610311165Z": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.numeric": "1",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "role": "history",
+        "schema_version": "9"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "history_events": 48,
+        "history_phases": 6,
+        "history_runs": 3,
+        "schema_metadata": 6
+      }
+    },
+    "ledger.db": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.evidence": "2",
+        "format.identity": "1",
+        "format.numeric": "1",
+        "format.path-key": "2",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "instance_id": "a948bcf17d04e1ef27b72f90bb0eb2fb",
+        "role": "ledger",
+        "schema_version": "5"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "annotations": 0,
+        "hosts": 1,
+        "inventory": 17,
+        "ledger_lineage": 1,
+        "locations": 2,
+        "mapping_correspondence": 8,
+        "mappings": 1,
+        "operations": 15,
+        "recording_commands": 7,
+        "runs": 2,
+        "schema_metadata": 10,
+        "sqlite_sequence": 3,
+        "volumes": 1
+      }
+    },
+    "ledger.db.backup-20261218T200607008727Z": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.evidence": "2",
+        "format.identity": "1",
+        "format.numeric": "1",
+        "format.path-key": "2",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "instance_id": "24529061b021cf559248b535364f2dcd",
+        "role": "ledger",
+        "schema_version": "5"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "annotations": 0,
+        "hosts": 1,
+        "inventory": 13,
+        "ledger_lineage": 1,
+        "locations": 2,
+        "mapping_correspondence": 6,
+        "mappings": 1,
+        "operations": 7,
+        "recording_commands": 6,
+        "runs": 1,
+        "schema_metadata": 10,
+        "sqlite_sequence": 3,
+        "volumes": 1
+      }
+    },
+    "ledger.db.backup-20261218T200608657805Z": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.evidence": "2",
+        "format.identity": "1",
+        "format.numeric": "1",
+        "format.path-key": "2",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "instance_id": "24529061b021cf559248b535364f2dcd",
+        "role": "ledger",
+        "schema_version": "5"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "annotations": 0,
+        "hosts": 1,
+        "inventory": 15,
+        "ledger_lineage": 1,
+        "locations": 2,
+        "mapping_correspondence": 7,
+        "mappings": 1,
+        "operations": 14,
+        "recording_commands": 7,
+        "runs": 2,
+        "schema_metadata": 10,
+        "sqlite_sequence": 3,
+        "volumes": 1
+      }
+    },
+    "ledger.db.backup-20261218T200610311165Z": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.evidence": "2",
+        "format.identity": "1",
+        "format.numeric": "1",
+        "format.path-key": "2",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "instance_id": "a948bcf17d04e1ef27b72f90bb0eb2fb",
+        "role": "ledger",
+        "schema_version": "5"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "annotations": 0,
+        "hosts": 1,
+        "inventory": 17,
+        "ledger_lineage": 2,
+        "locations": 2,
+        "mapping_correspondence": 8,
+        "mappings": 1,
+        "operations": 15,
+        "recording_commands": 7,
+        "runs": 2,
+        "schema_metadata": 10,
+        "sqlite_sequence": 3,
+        "volumes": 1
+      }
+    }
+  }
+}

@@ -23,6 +23,12 @@ dist/
 !/tests/assets/v0_1_0/history.db
 !/tests/assets/v0_1_0/history.db-wal
 !/tests/assets/v0_1_0/history.db-shm
+!/tests/assets/v5_pair/ledger.db
+!/tests/assets/v5_pair/ledger.db-wal
+!/tests/assets/v5_pair/ledger.db-shm
+!/tests/assets/v5_pair/history.db
+!/tests/assets/v5_pair/history.db-wal
+!/tests/assets/v5_pair/history.db-shm
 
 .synctrash/
 *.synctmp-*

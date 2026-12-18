@@ -12,7 +12,7 @@ output remains subject to the authority rules below.
 | `tools/packaging/` | [Portable build preparation](#portable-build-preparation) |
 | `tools/repo/` | [Bug log](#bug-log-access), [evidence](#evidence-records) and [icon](#icon-maintenance) upkeep |
 | `tools/desktop/` | The [editable GUI launcher](#editable-gui-launcher) and the [background headed runner](#headed-gui-test-harness) |
-| `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write |
+| `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write, and of the [current-schema pair](#current-schema-database-fixture) |
 | `tools/pages/` | [Project pages](#project-pages): standalone HTML views of the history, the architecture and the M2 plan |
 
 ## Released database fixture
@@ -51,6 +51,32 @@ child containment with a stub executable; it never runs the release.
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.fixtures.v0_1_0_pair dist\v0.1.0\NamiSync-0.1.0-windows-x64.zip build\fixture-run
+```
+
+## Current-schema database fixture
+
+`python -m tools.fixtures.v5_pair OUTPUT` drives this checkout's own CLI
+(`python -m namisync`) to write the [v5 fixture](TESTS.md#current-schema-v5v9-database-fixture):
+`sync --plan-only --json` then `--commit` with the plan's token; `backup`; a
+second sync; `restore ledger` from the first backup; a third sync; `backup`;
+`check`. The pair therefore holds mapping correspondence rows, a `backup-cut`
+lineage row and History runs stamped under two ledger instances.
+
+It refuses, before creating anything, unless the imported product is ledger
+schema 5 and History schema 9, so a later schema can never silently regenerate
+the fixture; the saved pair is the evidence of those schemas. Containment is the
+released producer's: every child gets `LOCALAPPDATA` pointed at an empty folder
+in OUTPUT, a scratch working directory in OUTPUT and explicit `--database` and
+`--history-database` paths in OUTPUT, the run stops if anything appears in the
+substitute folder, and OUTPUT is admitted by the same rules (new or empty, never
+the live data root or `tests/assets`). It writes `OUTPUT/provenance.json`:
+commit, whether `namisync/` was clean, Python and SQLite versions, every command
+with its exit, and each file's size and SHA-256. A rerun never reproduces the
+saved bytes; promotion is a manual copy. `tests/tools/test_fixture_producer.py`
+covers the version refusal and the child environment with a stub launcher.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.fixtures.v5_pair build\v5-fixture-run
 ```
 
 ## Project pages
