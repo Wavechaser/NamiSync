@@ -920,7 +920,10 @@ Checkpoints:
       Recording is advisory, as for execution: always try to record; if
       History is broken at the start, warn or ask for confirmation; if it
       breaks midway, finish and say so ("Purged 5,000 rows; the History
-      record is partial"). Check, backup and restore logging stays with
+      record is partial"). The start warning is a line in the existing
+      counted confirmation, not a second dialog (user, 2026-12-18). If
+      History breaks between review and confirm, the result says so rather
+      than a new prompt. Check, backup and restore logging stays with
       M2-B3b; FEATURES and WORKFLOWS are corrected to say so.
     - First B3a step: test that History accepts a finished run with no
       items under the new kinds. If it needs a schema change, the user
