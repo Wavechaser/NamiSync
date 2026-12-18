@@ -387,53 +387,6 @@ AUTHORED_FLYOUT_VALUES = {
         "--color-control-elevation-border-flat": "#FFFFFF12",
     },
 }
-INTENTS = (
-    "copy",
-    "mkdir",
-    "move",
-    "recase",
-    "update",
-    "move_update",
-    "trash",
-    "delete",
-    "noop",
-    "error",
-    "unsupported",
-    "blocked",
-)
-LIFECYCLES = (
-    "new",
-    "planned",
-    "queued",
-    "executing",
-    "verifying",
-    "pausing",
-    "canceling",
-    "completed",
-    "partial",
-    "degraded",
-    "incomplete",
-    "paused",
-    "interrupted",
-    "canceled",
-    "canceled_after_publish",
-    "canceled_after_mutation",
-    "refused",
-    "errored",
-    "failed",
-)
-INTEGRITY_STATES = (
-    "verified",
-    "baselined",
-    "unverified",
-    "modified",
-    "reappeared",
-    "unsupported",
-    "canceled",
-    "missing",
-    "mismatched",
-    "error",
-)
 SEMANTIC_TOKENS = {
     "--color-main-fill-foreground",
     "--intent-additive-foreground",
@@ -1164,451 +1117,192 @@ def test_sh_g_11_channel_selectors_keep_hue_and_form_semantics_scoped() -> None:
     }
 
 
+def _style_declarations(source: str):
+    """Expand flat authored selectors. The gallery observes the cascade."""
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+    for group, body in re.findall(r"([^{}]+)\{([^{}]*)\}", source):
+        declarations = [(key, " ".join(value.split()))
+                        for key, value in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)]
+        for selector in re.split(r",(?![^()]*\))", group):
+            selector = " ".join(selector.split())
+            selector = re.sub(r"""\[([\w-]+)=['"]?([\w-]+)['"]?\]""", r'[\1="\2"]', selector)
+            # Expand the flat :is lists used for states and operation families.
+            choices = [selector]
+            for match in re.finditer(r":is\(([^()]+)\)", selector):
+                choices = [choice.replace(match[0], option.strip(), 1)
+                           for choice in choices for option in match[1].split(",")]
+            for choice in choices:
+                yield choice, declarations
+
+
+def _context_declarations(source: str):
+    # Read only this context. Nested media and animation rules have their own state.
+    source = re.sub(r"@(?:media|keyframes)[^{]*\{(?:[^{}]|\{[^{}]*\})*\}", "", source)
+    return _style_declarations(source)
+
+
+def _style_rules(source: str) -> dict[str, dict[str, str]]:
+    rules = {}
+    for selector, declarations in _context_declarations(source):
+        rules.setdefault(selector, {}).update(declarations)
+    return rules
+
+
+def _expect_style(rules, selector: str, **properties: str) -> None:
+    for name, expected in properties.items():
+        key = name.replace("_", "-")
+        assert rules[selector].get(key) == expected, (selector, key)
+
+
 def test_sh_g_11_components_cover_controls_states_and_non_color_cues() -> None:
     source = COMPONENTS.read_text(encoding="utf-8")
-    layout = APP_LAYOUT.read_text(encoding="utf-8")
-    controls = {
-        "nami-button",
-        "nami-combobox",
-        "nami-select",
-        "nami-checkbox",
-        "nami-progress",
-        "nami-input",
-        "nami-toggle",
-        "nami-chip",
-        "nami-list-row",
-        "nami-tree-row",
-        "nami-card",
-        "nami-task-card",
-        "nami-dialog",
-        "nami-menu",
-        "nami-segmented",
-        "nami-selector-bar",
-        "nami-badge",
-        "nami-banner",
-        "nami-status-pill",
-    }
-    for control in controls:
-        assert f".{control}" in source
+    selectors = {selector for selector, _ in _style_declarations(source)}
+    normal = _style_rules(source)
+    forced = _style_rules(_block(source, "@media (forced-colors: active)"))
+    hdr = _style_rules(_block(source, "@media (dynamic-range: high)"))
+    layout = _style_rules(APP_LAYOUT.read_text(encoding="utf-8"))
+    assert HEX_LITERAL.search(source) is None and "--palette-" not in source
+    assert "[data-status" not in source and "@supports (backdrop-filter:" not in source
+    for control in ("button", "combobox", "select", "checkbox", "progress", "input", "toggle", "chip",
+                    "list-row", "tree-row", "card", "task-card", "dialog", "menu", "segmented",
+                    "selector-bar", "badge", "banner", "status-pill"):
+        assert any(key.startswith(f".nami-{control}") for key in normal), control
 
-    for state in (":hover", ":active", ":disabled", ":focus-visible"):
-        assert state in source
-    assert '[aria-checked="mixed"]' in source
-    assert ":indeterminate" in source
-    assert '[aria-selected="true"]' in source
-    assert '[aria-disabled="true"]' in source
-    assert """.nami-row:not([aria-disabled="true"]):hover,
-.nami-list-row:not([aria-disabled="true"]):hover,
-.nami-tree-row:not([aria-disabled="true"]):hover {""" in source
-    assert """.nami-row:not([aria-disabled="true"]):active,
-.nami-list-row:not([aria-disabled="true"]):active,
-.nami-tree-row:not([aria-disabled="true"]):active {""" in source
-    assert ".nami-row:hover," not in source
-    assert ".nami-row:active," not in source
     setup = SETUP.read_text(encoding="utf-8")
-    assert setup.count("nami-button--clear") == 1
-    assert "nami-button nami-button--clear nami-button--icon nami-setup__clear" in setup
-    for state in ("", ":disabled", ":not(:disabled):hover", ":not(:disabled):active"):
-        assert f".nami-setup__clear{state}," not in layout
-    forced = _block(source, "@media (forced-colors: active)")
-    declaration = "color: var(--color-accent-fill-foreground);"
-    declaration_at = forced.index(declaration)
-    rule_open = forced.rfind("{", 0, declaration_at)
-    selector_start = forced.rfind("}", 0, rule_open) + 1
-    paired_interactions = {
-        selector.strip()
-        for selector in forced[selector_start:rule_open].split(",")
-    }
-    assert paired_interactions == {
-        ".nami-button:not(:disabled):hover",
-        ".nami-button:not(:disabled):active",
-        ".nami-checkbox:not(:disabled):hover",
-        ".nami-toggle__control:not(:disabled):hover",
-        ".nami-chip:not(:disabled):hover",
-        ".nami-chip:not(:disabled):active",
-        ".nami-icon-button:not(:disabled):hover",
-        ".nami-icon-button:not(:disabled):active",
-        '.nami-row:not([aria-disabled="true"]):hover',
-        '.nami-row:not([aria-disabled="true"]):active',
-        '.nami-list-row:not([aria-disabled="true"]):hover',
-        '.nami-list-row:not([aria-disabled="true"]):active',
-        '.nami-tree-row:not([aria-disabled="true"]):hover',
-        '.nami-tree-row:not([aria-disabled="true"]):active',
-        '.nami-task-card:not([aria-disabled="true"]):hover',
-        '.nami-task-card:not([aria-disabled="true"]):active',
-        '.nami-dialog:not([aria-disabled="true"]):active',
-        ".nami-menu__item:not(:disabled):hover",
-        ".nami-menu__item:not(:disabled):active",
-        ".nami-segmented__item:not(:disabled):hover",
-        ".nami-segmented__item:not(:disabled):active",
-    }
-    selected_interactions = _block(
-        forced,
-        '.nami-task-card[aria-selected="true"]:'
-        'not([aria-disabled="true"]):hover,',
-    )
-    assert "background: var(--color-accent-fill);" in selected_interactions
-    assert "color: var(--color-accent-fill-foreground);" in selected_interactions
-    assert "outline" not in selected_interactions
-    selected_focus = _block(
-        forced,
-        '.nami-task-card[aria-selected="true"]:focus-visible,',
-    )
-    assert "box-shadow: none;" in selected_focus
-    assert "outline: 2px solid var(--color-focus-ring);" in selected_focus
-    selected_forced = _block(
-        forced,
-        '.nami-task-card[aria-selected="true"]:'
-        'not([aria-disabled="true"]),',
-    )
-    selected_start = forced.index(
-        '.nami-task-card[aria-selected="true"]:'
-        'not([aria-disabled="true"]),'
-    )
-    selected_open = forced.index("{", selected_start)
-    assert {
-        selector.strip()
-        for selector in forced[selected_start:selected_open].split(",")
-    } == {
-        '.nami-task-card[aria-selected="true"]:'
-        'not([aria-disabled="true"])',
-        '.nami-task-card[aria-current="true"]:'
-        'not([aria-disabled="true"])',
-        '.nami-task-card[aria-current="page"]:'
-        'not([aria-disabled="true"])',
-    }
-    assert (
-        "background: var(--color-neutral-surface-selected);"
-        in selected_forced
-    )
-    assert "box-shadow: none;" in selected_forced
-    assert "color: var(--color-accent-fill-foreground);" in selected_forced
-    assert "forced-color-adjust: none;" in selected_forced
-    toggle_thumb = _block(
-        forced,
-        ".nami-toggle__control:not(:disabled):hover::after",
-    )
-    assert "background: var(--color-accent-fill-foreground);" in toggle_thumb
-    for selector in (
-        ".nami-input:not(:disabled):hover",
-        ".nami-select:not(:disabled):hover",
-        '.nami-dialog:not([aria-disabled="true"]):hover',
-    ):
-        assert selector in forced
-    assert '.nami-progress:not([aria-disabled="true"]):hover' not in forced
-    assert '.nami-progress:not([aria-disabled="true"]):active' not in forced
-    row_focus = _block(source, ".nami-row:focus-visible")
-    assert "0 0 0 1px var(--color-focus-inner)," in row_focus
-    assert "0 0 0 3px var(--color-focus-ring);" in row_focus
-    assert "outline: none;" in row_focus
+    clear = [set(value.split()) for value in re.findall(r'"([^"]*nami-button--clear[^"]*)"', setup)]
+    assert len(clear) == 1 and {"nami-button", "nami-button--icon", "nami-setup__clear"} <= clear[0]
+    for selector, props in layout.items():
+        if re.search(r"\.nami-setup__clear(?![\w-])", selector):
+            assert not {"background", "background-color", "border", "border-color", "color"} & props.keys()
 
-    for channel, keys in (
-        ("intent", INTENTS),
-        ("lifecycle", LIFECYCLES),
-        ("integrity", INTEGRITY_STATES),
+    accent = "var(--color-accent-fill)"
+    ink = "var(--color-accent-fill-foreground)"
+    enabled = ':not([aria-disabled="true"])'
+    selected = "var(--color-selection-highlight)"
+    pressed = "var(--color-selection-highlight-pressed)"
+    focus = "0 0 0 1px var(--color-focus-inner), 0 0 0 3px var(--color-focus-ring)"
+    ring = "2px solid var(--color-focus-ring)"
+    for control in ("button", "chip", "icon-button", "menu__item", "segmented__item", "checkbox", "toggle__control"):
+        for state in (":hover", ":active"):
+            if state == ":active" and control in ("checkbox", "toggle__control"):
+                continue
+            _expect_style(forced, f".nami-{control}:not(:disabled){state}", color=ink)
+    _expect_style(forced, ".nami-toggle__control:not(:disabled):hover::after", background=ink)
+    _expect_style(forced, ".nami-dialog" + enabled + ":active", color=ink)
+    for selector in (".nami-input:not(:disabled)", ".nami-select:not(:disabled)", ".nami-dialog" + enabled):
+        _expect_style(forced, selector + ":hover", border_color="var(--color-focus-ring)")
+        assert forced[selector + ":hover"].get("color") != ink, selector
+    _expect_style(forced, ".nami-icon", forced_color_adjust="none")
+    tree = '.nami-tree-row[data-active="true"]'
+    _expect_style(forced, tree, color=ink)
+    _expect_style(forced, tree + " .nami-tree-row__disclosure", border_color=ink)
+    for row in (".nami-row", ".nami-list-row", ".nami-tree-row"):
+        _expect_style(normal, row + ":focus-visible", box_shadow=focus, outline="none")
+        for state, fill in ((":hover", "hover"), (":active", "pressed")):
+            assert row + state not in selectors
+            _expect_style(normal, row + enabled + state, background=f"var(--color-neutral-surface-{fill})")
+            _expect_style(forced, row + enabled + state, color=ink)
+
+    _expect_style(layout, ".nami-task-rail", background="var(--color-neutral-subtle-background)")
+    _expect_style(normal, ".nami-card", background="var(--color-card-background)", background_clip="padding-box",
+                  border="1.2px solid var(--color-card-border-solid)", border_color="var(--color-card-border)",
+                  box_shadow="none")
+    card_fills = [value for selector, declarations in _context_declarations(source) if selector == ".nami-card"
+                  for name, value in declarations if name == "background"]
+    assert "var(--color-card-background-solid)" in card_fills
+    assert ".nami-card:hover" not in selectors and ".nami-card:active" not in selectors
+    task = ".nami-task-card"
+    _expect_style(normal, task, background="var(--color-neutral-subtle-background)", border="0", box_shadow="none")
+    _expect_style(normal, task + '[aria-disabled="true"]', color="var(--color-neutral-foreground-disabled)", cursor="default")
+    for attribute in ("", '[aria-selected="true"]', '[aria-current="true"]', '[aria-current="page"]'):
+        card = task + attribute
+        for state, fill in ((":hover", selected), (":active", pressed)):
+            target = card + enabled + state
+            _expect_style(normal, target, background=fill)
+            _expect_style(forced, target, background=accent, color=ink)
+            assert "outline" not in forced[target]
+        if attribute:
+            _expect_style(normal, card, background=selected)
+            assert not {"border", "box-shadow", "color"} & normal[card].keys()
+            _expect_style(normal, card + "::before", background=accent, inline_size="3px", content='""')
+            _expect_style(normal, card + ":focus-visible", box_shadow=focus, outline="none")
+            _expect_style(forced, card + enabled, background="var(--color-neutral-surface-selected)",
+                          color=ink, box_shadow="none", forced_color_adjust="none")
+            _expect_style(forced, card + "::before", background=ink)
+            _expect_style(forced, card + ":focus-visible", box_shadow="none", outline=ring, outline_offset="2px")
+
+    for surface in (".nami-menu", ".nami-dialog", ".nami-combobox__popup"):
+        _expect_style(normal, surface, border="1px solid var(--color-flyout-border-solid)",
+                      border_color="var(--color-flyout-border)")
+        suffix = ":not(:focus-visible)" if surface == ".nami-dialog" else ""
+        _expect_style(hdr, ':root[data-theme="dark"] ' + surface + suffix, box_shadow="none")
+    _expect_style(normal, ".nami-combobox__popup", background="var(--color-flyout-background-solid)",
+                  box_shadow="var(--elevation-16)", border_radius="var(--radius-medium)")
+    trigger = ".nami-combobox__trigger"
+    _expect_style(normal, trigger, background_image="none")
+    assert not {"background-clip", "background-origin"} & normal[trigger].keys()
+    _expect_style(normal, trigger + ":focus-visible", box_shadow=focus)
+    assert trigger + ":focus" not in selectors and trigger + ":focus:not(:focus-visible)" not in selectors
+    for state in ("", ":not(:disabled):active", '[aria-expanded="true"]'):
+        values = normal[trigger + state]
+        fill = "-pressed" if state else ""
+        assert values["--nami-combobox-trigger-background"] == f"var(--color-text-control-fill{fill})"
+        for edge in ("start", "end"):
+            expected = "flat" if state else edge
+            assert values[f"--nami-combobox-trigger-border-{edge}"] == f"var(--color-control-elevation-border-{expected})"
+    option = ".nami-combobox__option"
+    _expect_style(normal, option, background="var(--color-neutral-subtle-background)")
+    _expect_style(normal, option + '[aria-selected="true"] .nami-combobox__selection', background=accent)
+    for state in ("", '[aria-selected="true"]'):
+        for gesture in (":hover", "[data-active]", ":active"):
+            _expect_style(normal, option + state + gesture, background=pressed if gesture == ":active" else selected)
+    _expect_style(normal, option + '[aria-selected="true"]', background=selected)
+
+    for label in (".nami-badge", ".nami-status-pill"):
+        _expect_style(normal, label, background="var(--color-semantic-transparent)", border="0", padding="0")
+        _expect_style(normal, label + '[data-form="fill"]', background="var(--nami-state-background)",
+                      block_size="18px", line_height="var(--font-size-caption)", padding_block_end="1px",
+                      padding_inline="var(--space-3)")
+    file_label = ".nami-file-state-label"
+    _expect_style(layout, file_label, background="var(--color-semantic-transparent)", border_radius="var(--radius-small)")
+    assert "var(--nami-state-foreground" in layout[file_label]["color"]
+    for row, channel, keys in (
+        (".nami-plan-row__intent", "intent", "delete error unsupported blocked"),
+        (".nami-integrity-row__presence", "integrity", "reappeared unsupported missing mismatched error"),
     ):
-        for key in keys:
-            assert f'[data-{channel}="{key}"]' in source
-    assert "[data-status" not in source
-    for channel, foreground in (
-        ("intent", "--intent-neutral-foreground"),
-        ("lifecycle", "--lifecycle-neutral-foreground"),
-        ("integrity", "--integrity-neutral-foreground"),
-    ):
-        declarations = _variables(_block(source, f"[data-{channel}] "))
-        assert declarations == {
-            "--nami-state-foreground": f"var({foreground})",
+        for key in keys.split():
+            _expect_style(layout, f'{row}[data-{channel}="{key}"] {file_label}', background="var(--nami-state-background)",
+                          block_size="18px", line_height="var(--font-size-caption)", padding_block_end="1px",
+                          margin_inline_start="-4px", padding_inline="var(--space-2)")
+
+    cues = {
+        "intent": {"C": "copy", "U": "update", "M": "move", "M+": "move_update", "Aa": "recase",
+                   "+": "mkdir", "T": "trash", "D": "delete", r"\2013": "noop", "!": "error unsupported blocked"},
+        "lifecycle": {r"\2013": "new planned queued", r"\25b6": "executing verifying pausing canceling",
+                      r"\2161": "paused", r"\2713": "completed", r"\00d7": "canceled errored failed",
+                      "!": "partial degraded incomplete interrupted canceled_after_publish canceled_after_mutation refused"},
+        "integrity": {r"\2013": "unverified canceled", "!": "modified reappeared unsupported",
+                      r"\2713": "verified baselined", r"\00d7": "missing error", r"\2260": "mismatched"},
+    }
+    for channel, groups in cues.items():
+        base = f"[data-{channel}]"
+        assert {k: v for k, v in normal[base].items() if k.startswith("--")} == {
+            "--nami-state-foreground": f"var(--{channel}-neutral-foreground)",
             "--nami-state-background": "var(--color-semantic-transparent)",
             "--nami-state-indicator": "var(--nami-state-foreground)",
         }
-    state_labels = _block(source, ".nami-badge,\n.nami-status-pill ")
-    assert "background: var(--color-semantic-transparent);" in state_labels
-    assert "border: 0;" in state_labels
-    assert "padding: 0;" in state_labels
-    filled_label = _block(
-        source,
-        ':is(.nami-badge, .nami-status-pill)[data-form="fill"] ',
-    )
-    assert "background: var(--nami-state-background);" in filled_label
-    assert "block-size: 18px;" in filled_label
-    assert "line-height: var(--font-size-caption);" in filled_label
-    assert "padding-block-end: 1px;" in filled_label
-    assert "padding-inline: var(--space-3);" in filled_label
-    file_label = _block(layout, ".nami-file-state-label ")
-    assert "background: var(--color-semantic-transparent);" in file_label
-    assert "border-radius: var(--radius-small);" in file_label
-    assert "color: var(--nami-state-foreground" in file_label
-    file_fill_selector = """.nami-plan-row__intent:is(
-  [data-intent="delete"],
-  [data-intent="error"],
-  [data-intent="unsupported"],
-  [data-intent="blocked"]
-) .nami-file-state-label,
-.nami-integrity-row__presence:is(
-  [data-integrity="reappeared"],
-  [data-integrity="unsupported"],
-  [data-integrity="missing"],
-  [data-integrity="mismatched"],
-  [data-integrity="error"]
-) .nami-file-state-label {"""
-    assert file_fill_selector in layout
-    file_fills = _block(
-        layout,
-        file_fill_selector.removesuffix("{"),
-    )
-    assert "background: var(--nami-state-background);" in file_fills
-    assert "block-size: 18px;" in file_fills
-    assert "line-height: var(--font-size-caption);" in file_fills
-    assert "padding-block-end: 1px;" in file_fills
-    assert "margin-inline-start: -4px;" in file_fills
-    assert "padding-inline: var(--space-2);" in file_fills
-    inline_progress = _block(source, ".nami-progress--inline ")
-    assert "block-size: var(--space-2);" in inline_progress
-    assert "inline-size: 100%;" in inline_progress
-    assert ".nami-state-cue" in source
-    task_rail = re.search(r"(?ms)^\.nami-task-rail\s*\{([^}]*)\}", layout)
-    assert task_rail is not None
-    assert "background: var(--color-neutral-subtle-background);" in (
-        task_rail.group(1)
-    )
-    card = _block(source, ".nami-card ")
-    assert "background: var(--color-card-background-solid);" in card
-    assert "background: var(--color-card-background);" in card
-    assert "border: 1.2px solid var(--color-card-border-solid);" in card
-    assert "border-color: var(--color-card-border);" in card
-    assert "background-clip: padding-box;" in card
-    assert "box-shadow: none;" in card
-    assert ".nami-card:hover" not in source
-    assert ".nami-card:active" not in source
-    assert """.nami-menu,
-.nami-dialog,
-.nami-combobox__popup {""" in source
-    elevated = _block(source, ".nami-menu,")
-    assert "border: 1px solid var(--color-flyout-border-solid);" in elevated
-    assert "border-color: var(--color-flyout-border);" in elevated
-    combobox_trigger = _block(source, ".nami-combobox__trigger ")
-    assert "var(--color-text-control-fill)" in combobox_trigger
-    assert "var(--color-control-elevation-border-start)" in combobox_trigger
-    assert "var(--color-control-elevation-border-end)" in combobox_trigger
-    # Installed gallery checks the rendered dropdown stroke against peer controls.
-    assert "background-image: none;" in combobox_trigger
-    assert "background-clip:" not in combobox_trigger
-    assert "background-origin:" not in combobox_trigger
-    combobox_open = _block(
-        source,
-        '.nami-combobox__trigger:not(:disabled):active,',
-    )
-    assert "var(--color-control-elevation-border-flat)" in combobox_open
-    assert "var(--color-text-control-fill-pressed)" in combobox_open
-    assert """.nami-combobox__trigger:not(:disabled):active,
-.nami-combobox__trigger[aria-expanded="true"] {""" in source
-    popup = next(
-        block
-        for block in re.findall(
-            r"(?ms)^\.nami-combobox__popup\s*\{(.*?)^\}",
-            source,
-        )
-        if "box-shadow" in block
-    )
-    assert "background: var(--color-flyout-background-solid);" in popup
-    assert "box-shadow: var(--elevation-16);" in popup
-    assert "border-radius: var(--radius-medium);" in popup
-    assert "@supports (backdrop-filter:" not in source
-    option = next(
-        block
-        for block in re.findall(
-            r"(?ms)^\.nami-combobox__option\s*\{(.*?)^\}",
-            source,
-        )
-        if "min-block-size" in block
-    )
-    assert "background: var(--color-neutral-subtle-background);" in option
-    selected_option = _block(
-        source,
-        '.nami-combobox__option[aria-selected="true"] ',
-    )
-    assert "background: var(--color-selection-highlight);" in selected_option
-    option_hover = _block(
-        source,
-        ".nami-combobox__option:is(:hover, [data-active]) ",
-    )
-    option_pressed = _block(source, ".nami-combobox__option:active ")
-    assert "background: var(--color-selection-highlight);" in option_hover
-    assert "background: var(--color-selection-highlight-pressed);" in option_pressed
-    option_marker = _block(
-        source,
-        '.nami-combobox__option[aria-selected="true"] '
-        ".nami-combobox__selection ",
-    )
-    assert "background: var(--color-accent-fill);" in option_marker
-    selected_option_hover = _block(
-        source,
-        '.nami-combobox__option[aria-selected="true"]:'
-        "is(:hover, [data-active]) ",
-    )
-    selected_option_pressed = _block(
-        source,
-        '.nami-combobox__option[aria-selected="true"]:active ',
-    )
-    assert (
-        "background: var(--color-selection-highlight);"
-        in selected_option_hover
-    )
-    assert (
-        "background: var(--color-selection-highlight-pressed);"
-        in selected_option_pressed
-    )
-    hdr_fallback = _block(source, "@media (dynamic-range: high)")
-    assert ':root[data-theme="dark"] .nami-dialog:not(:focus-visible)' in hdr_fallback
-    assert ':root[data-theme="dark"] .nami-menu' in hdr_fallback
-    assert ':root[data-theme="dark"] .nami-combobox__popup' in hdr_fallback
-    assert "box-shadow: none;" in hdr_fallback
-    # The installed gallery checks the computed flyout shadow in advanced color.
-    assert ".nami-combobox__trigger:focus-visible" in source
-    assert ".nami-combobox__trigger:focus:not(:focus-visible)" not in source
-    assert not re.search(r"\.nami-combobox__trigger:focus\s*[,\{]", source)
-    task_card = _block(source, ".nami-task-card ")
-    assert "background: var(--color-neutral-subtle-background);" in task_card
-    assert "border: 0;" in task_card
-    assert "box-shadow: none;" in task_card
-    selected_task = _block(
-        source,
-        '.nami-task-card[aria-selected="true"],',
-    )
-    assert "background: var(--color-selection-highlight);" in selected_task
-    assert "border" not in selected_task
-    assert "box-shadow" not in selected_task
-    assert re.search(r"(?:^|;)\s*color\s*:", selected_task) is None
-    assert '.nami-task-card[aria-current="true"]' in source
-    for paired_current_selectors in (
-        '.nami-task-card[aria-current="true"],\n'
-        '.nami-task-card[aria-current="page"] {',
-        '.nami-task-card[aria-current="true"]::before,\n'
-        '.nami-task-card[aria-current="page"]::before {',
-        '.nami-task-card[aria-current="true"]:'
-        'not([aria-disabled="true"]):hover,\n'
-        '.nami-task-card[aria-current="page"]:'
-        'not([aria-disabled="true"]):hover {',
-        '.nami-task-card[aria-current="true"]:'
-        'not([aria-disabled="true"]):active,\n'
-        '.nami-task-card[aria-current="page"]:'
-        'not([aria-disabled="true"]):active {',
-        '.nami-task-card[aria-current="true"]:focus-visible,\n'
-        '.nami-task-card[aria-current="page"]:focus-visible {',
-        '  .nami-task-card[aria-current="true"]:'
-        'not([aria-disabled="true"]),\n'
-        '  .nami-task-card[aria-current="page"]:'
-        'not([aria-disabled="true"]) {',
-        '  .nami-task-card[aria-current="true"]::before,\n'
-        '  .nami-task-card[aria-current="page"]::before {',
-        '  .nami-task-card[aria-current="true"]:'
-        'not([aria-disabled="true"]):active,\n'
-        '  .nami-task-card[aria-current="page"]:'
-        'not([aria-disabled="true"]):hover,\n'
-        '  .nami-task-card[aria-current="page"]:'
-        'not([aria-disabled="true"]):active {',
-        '  .nami-task-card[aria-current="true"]:focus-visible,\n'
-        '  .nami-task-card[aria-current="page"]:focus-visible {',
-    ):
-        assert paired_current_selectors in source
-    marker = _block(
-        source,
-        '.nami-task-card[aria-selected="true"]::before,',
-    )
-    assert "background: var(--color-accent-fill);" in marker
-    assert "inline-size: 3px;" in marker
-    assert ".nami-task-card:not([aria-disabled=\"true\"]):hover" in source
-    assert ".nami-task-card:not([aria-disabled=\"true\"]):active" in source
-    task_hover = _block(
-        source,
-        '.nami-task-card:not([aria-disabled="true"]):hover ',
-    )
-    task_pressed = _block(
-        source,
-        '.nami-task-card:not([aria-disabled="true"]):active ',
-    )
-    assert "background: var(--color-selection-highlight);" in task_hover
-    assert "background: var(--color-selection-highlight-pressed);" in task_pressed
-    assert (
-        '.nami-task-card[aria-selected="true"]:'
-        'not([aria-disabled="true"]):hover'
-    ) in source
-    assert (
-        '.nami-task-card[aria-current="true"]:'
-        'not([aria-disabled="true"]):active'
-    ) in source
-    selected_hover = _block(
-        source,
-        '.nami-task-card[aria-selected="true"]:'
-        'not([aria-disabled="true"]):hover,',
-    )
-    assert "background: var(--color-selection-highlight);" in selected_hover
-    selected_pressed = _block(
-        source,
-        '.nami-task-card[aria-selected="true"]:'
-        'not([aria-disabled="true"]):active,',
-    )
-    assert "background: var(--color-selection-highlight-pressed);" in selected_pressed
-    disabled_task = _block(source, '.nami-task-card[aria-disabled="true"] ')
-    assert "color: var(--color-neutral-foreground-disabled);" in disabled_task
-    assert "cursor: default;" in disabled_task
-    selected_focus = _block(
-        source,
-        '.nami-task-card[aria-selected="true"]:focus-visible,',
-    )
-    assert "0 0 0 1px var(--color-focus-inner)," in selected_focus
-    assert "0 0 0 3px var(--color-focus-ring);" in selected_focus
-    assert "outline: none;" in selected_focus
-    cue_start = source.index('[data-intent="copy"] .nami-state-cue::before')
-    cue_source = source[cue_start : source.index(".nami-progress {", cue_start)]
-    for channel, keys in (
-        ("intent", INTENTS),
-        ("lifecycle", LIFECYCLES),
-        ("integrity", INTEGRITY_STATES),
-    ):
-        for key in keys:
-            assert f'[data-{channel}="{key}"]' in cue_source
-    assert set(re.findall(r'content:\s*("[^";]+")', cue_source)) >= {
-        '"C"',
-        '"U"',
-        '"M"',
-        '"M+"',
-        '"Aa"',
-        '"+"',
-        '"T"',
-        '"D"',
-        '"!"',
-        '"\\2013"',
-        '"\\25b6"',
-        '"\\2161"',
-        '"\\00d7"',
-        '"\\2260"',
-    }
-
-    assert HEX_LITERAL.search(source) is None
-    assert "--palette-" not in source
-    checked_checkbox = _block(source, ".nami-checkbox:checked::after ")
-    assert 'url("./icons/checkmark_16_regular.svg")' in checked_checkbox
-    assert "drop-shadow" in checked_checkbox
-    glyph_styles = source[source.index(".nami-checkbox:checked::after "):]
-    mixed_checkbox = _block(glyph_styles, '.nami-checkbox[aria-checked="mixed"]::after')
-    assert 'url("./icons/subtract_16_regular.svg")' in mixed_checkbox
-    assert 'content: "\\2212";' not in source
-
-    forced = _block(source, "@media (forced-colors: active)")
-    assert "outline: 2px solid var(--color-focus-ring);" in forced
-    assert "outline-offset: 2px;" in forced
-    active_tree = _block(forced, '.nami-tree-row[data-active="true"] ')
-    assert "color: var(--color-accent-fill-foreground);" in active_tree
-    active_disclosure = _block(
-        forced,
-        '.nami-tree-row[data-active="true"] .nami-tree-row__disclosure ',
-    )
-    assert "border-color: var(--color-accent-fill-foreground);" in active_disclosure
-    assert re.search(
-        r"\.nami-icon\s*\{\s*forced-color-adjust:\s*none;\s*\}",
-        forced,
-    )
+        for glyph, keys in groups.items():
+            for key in keys.split():
+                cue = f'[data-{channel}="{key}"] .nami-state-cue::before'
+                values = normal.get(base + cue, normal.get(cue, {}))
+                assert values.get("content") == f'"{glyph}"', (channel, key)
+    for state in (":checked", ":indeterminate", '[aria-checked="mixed"]'):
+        glyph = normal[".nami-checkbox" + state + "::after"]
+        icon = "checkmark" if state == ":checked" else "subtract"
+        assert f'url("./icons/{icon}_16_regular.svg")' in glyph["mask"]
+        if state == ":checked":
+            assert "drop-shadow" in glyph["filter"]
+    assert r'content: "\2212";' not in source
 
 
 def test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states() -> None:
@@ -1692,376 +1386,113 @@ def test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states() -> N
             ),
         ) >= 4.5
 
-    shared_controls = _block(
-        source,
-        ".nami-button,\n.nami-chip,\n.nami-icon-button,\n.nami-segmented__item ",
-    )
-    assert "background:" not in shared_controls
-    assert "border:" not in shared_controls
-    ordinary_controls = _block(
-        source,
-        ".nami-button,\n.nami-icon-button ",
-    )
-    assert "background: var(--color-button-fill);" in ordinary_controls
-    assert "background-clip: padding-box;" in ordinary_controls
-    # Retain the reviewed 1.2px authored stroke; headed evidence owns device snapping.
-    assert (
-        "border: 1.2px solid var(--color-button-edge-start);"
-        in ordinary_controls
-    )
-    assert "border-block-end-color: var(--color-button-edge-end);" in ordinary_controls
-    assert "color: var(--color-neutral-foreground);" in ordinary_controls
-    # Each button must carry its own state, whether grouped or styled separately.
-    plain = re.sub(r"/\*.*?\*/", "", source.split("@media (forced-colors: active)")[0], flags=re.S)
-    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", plain)
-    states = {}
-    for selectors, body in rules:
-        for selector in selectors.split(","):
-            states.setdefault(selector.strip(), {}).update(
-                re.findall(r"([\w-]+)\s*:\s*([^;]+);", body)
-            )
+    selectors = {selector for selector, _ in _style_declarations(source)}
+    normal = _style_rules(source)
+    forced = _style_rules(_block(source, "@media (forced-colors: active)"))
+    transparent = "var(--color-semantic-transparent)"
+    ink = "var(--color-accent-fill-foreground)"
+    stroke = "var(--color-control-strong-stroke)"
+    primary = ".nami-button--primary"
+    segment = '.nami-segmented__item[aria-checked="true"]'
+    checkbox = ".nami-checkbox"
+    toggle = ".nami-toggle__control"
+    # The gallery measures device snapping. Check authored strokes and each state independently.
     for button in (".nami-button", ".nami-icon-button"):
-        assert states[button + ":hover"]["background"] == "var(--color-button-fill-hover)"
+        _expect_style(normal, button, background="var(--color-button-fill)", background_clip="padding-box",
+                      border="1.2px solid var(--color-button-edge-start)",
+                      border_block_end_color="var(--color-button-edge-end)", color="var(--color-neutral-foreground)")
+        _expect_style(normal, button + ":hover", background="var(--color-button-fill-hover)")
         for state in (":active", ":disabled", ":disabled:hover", ":disabled:active"):
             fill = "pressed" if state == ":active" else "disabled"
-            assert states[button + state]["background"] == f"var(--color-button-fill-{fill})"
-            assert states[button + state]["border-color"] == "var(--color-button-edge-flat)"
-
-    primary_boundary = _block(source, ".nami-button--primary ")
-    assert (
-        "border: 1.2px solid var(--color-accent-button-edge-start);"
-        in primary_boundary
-    )
-    assert (
-        "border-block-end-color: var(--color-accent-button-edge-end);"
-        in primary_boundary
-    )
-    assert "background-clip: border-box;" in primary_boundary
-    primary = _block(source, ".nami-button--primary:not(:disabled) ")
-    assert "background: var(--color-accent-fill);" in primary
-    assert "color: var(--color-accent-fill-foreground);" in primary
-    primary_hover = _block(
-        source,
-        ".nami-button--primary:not(:disabled):hover ",
-    )
-    primary_active = _block(
-        source,
-        ".nami-button--primary:not(:disabled):active ",
-    )
-    for interaction in (primary_hover, primary_active):
-        assert "color: var(--color-accent-fill-foreground);" in interaction
-    assert "background: var(--color-accent-fill-hover);" in primary_hover
-    assert "background: var(--color-accent-fill-pressed);" in primary_active
-    assert "border-color: var(--color-accent-button-edge-flat);" in primary_active
-    disabled_primary = _block(source, ".nami-button--primary:disabled,")
-    assert "border-color: var(--color-accent-button-edge-flat);" in disabled_primary
-    assert "filter:" not in primary_hover
-    assert "filter:" not in primary_active
-    forced = _block(source, "@media (forced-colors: active)")
-    forced_primary_active = _block(
-        forced,
-        ".nami-button--primary:not(:disabled):active,",
-    )
-    assert "filter: none;" in forced_primary_active
+            _expect_style(normal, button + state, background=f"var(--color-button-fill-{fill})",
+                          border_color="var(--color-button-edge-flat)")
+    for state in ("", ":disabled", ":disabled:hover", ":disabled:active"):
+        _expect_style(normal, ".nami-button--clear" + state, background=transparent, border_color=transparent)
+    _expect_style(normal, primary, border="1.2px solid var(--color-accent-button-edge-start)",
+                  border_block_end_color="var(--color-accent-button-edge-end)", background_clip="border-box")
+    for state in (":not(:disabled):active", ":disabled"):
+        _expect_style(normal, primary + state, border_color="var(--color-accent-button-edge-flat)")
+    _expect_style(forced, primary + ":not(:disabled):active", filter="none")
     assert ".nami-button--danger" not in source
+    _expect_style(normal, ".nami-segmented", border="0", background="var(--color-neutral-surface-selected)")
+    _expect_style(normal, ".nami-segmented__item", border="0", background="var(--color-neutral-subtle-background)")
+    for gesture, suffix in (("", ""), (":hover", "-hover"), (":active", "-pressed")):
+        accent = f"var(--color-accent-fill{suffix})"
+        for button in (primary, segment):
+            target = button + (":not(:disabled)" if gesture or button == primary else "") + gesture
+            _expect_style(normal, target, background=accent, color=ink)
+            assert "filter" not in normal[target]
+        for control, family in ((checkbox, "checkbox"), (toggle, "toggle")):
+            _expect_style(normal, control + gesture, background=f"var(--color-{family}-fill-off{suffix})")
+            _expect_style(normal, control + ":checked" + gesture, background=accent)
+        for mixed in (":indeterminate", '[aria-checked="mixed"]'):
+            _expect_style(normal, checkbox + mixed + gesture, background=accent)
 
-    input_border = _block(source, ".nami-input,\n.nami-select ")
-    assert "border: 1.2px solid var(--color-textbox-border);" in input_border
-    assert "border-block-end-color: var(--color-semantic-transparent);" in input_border
-    assert "background-clip: border-box, padding-box;" in input_border
-    assert "background-origin: border-box, padding-box;" in input_border
-    assert "background-position: bottom, center;" in input_border
-    assert "background-size: 100% 2px, 100% 100%;" in input_border
-    assert "var(--color-semantic-transparent)" in input_border
-    input_surface = next(
-        block
-        for block in re.findall(
-            r"(?ms)^\.nami-input,\n\.nami-select\s*\{(.*?)^\}",
-            source,
-        )
-        if "background-color:" in block
-    )
-    assert "box-shadow: inset 0 -2px 0 var(--color-textbox-underline);" not in input_surface
-    assert "background-color: var(--color-text-control-fill);" in input_border
-    input_focus = _block(source, ".nami-input:focus,\n.nami-select:focus ")
-    assert "background-color: var(--color-text-control-fill-focused);" in input_focus
-    assert "--nami-textbox-underline: var(--color-accent-fill);" in input_focus
-    assert '.nami-input:focus-visible:not([data-nami-focus-origin="pointer"])' in source
-    assert '.nami-select:focus-visible:not([data-nami-focus-origin="pointer"])' in source
-    assert ".nami-input:focus-visible:not(:disabled)," in forced
-    assert ".nami-select:focus-visible:not(:disabled)," in forced
-    assert "data-nami-focus-origin" not in forced
-    input_active = _block(source, ".nami-input:active,\n.nami-select:active ")
-    assert "border-color:" not in input_active
-    disabled_input_fill = _block(
-        source,
-        ".nami-input:disabled,\n.nami-select:disabled,\n.nami-combobox__trigger:disabled,\n"
-        '.nami-combobox[aria-disabled="true"] .nami-combobox__trigger ',
-    )
-    assert (
-        "background: var(--color-text-control-fill-disabled);"
-        in disabled_input_fill
-    )
-    disabled_input = _block(source, ".nami-input:disabled,\n.nami-select:disabled ")
-    assert "background-image: none;" in disabled_input
-    assert "border-color: var(--color-textbox-disabled-border);" in disabled_input
-    assert "border-block-end-color:" not in disabled_input
+    for control in (".nami-input", ".nami-select"):
+        _expect_style(normal, control, border="1.2px solid var(--color-textbox-border)",
+                      border_block_end_color=transparent, background_clip="border-box, padding-box",
+                      background_origin="border-box, padding-box", background_position="bottom, center",
+                      background_size="100% 2px, 100% 100%", background_color="var(--color-text-control-fill)")
+        assert transparent in normal[control]["background-image"]
+        assert normal[control].get("box-shadow") != "inset 0 -2px 0 var(--color-textbox-underline)"
+        _expect_style(normal, control + ":focus", background_color="var(--color-text-control-fill-focused)")
+        assert normal[control + ":focus"]["--nami-textbox-underline"] == "var(--color-accent-fill)"
+        assert control + ':focus-visible:not([data-nami-focus-origin="pointer"])' in normal
+        _expect_style(forced, control + ":focus-visible:not(:disabled)", outline="2px solid var(--color-focus-ring)")
+        assert "border-color" not in normal[control + ":active"]
+        _expect_style(normal, control + ":disabled", background_image="none", border_color="var(--color-textbox-disabled-border)")
+        assert "border-block-end-color" not in normal[control + ":disabled"]
+    assert not any("data-nami-focus-origin" in selector for selector in forced)
+    for control in (".nami-input:disabled", ".nami-select:disabled", ".nami-combobox__trigger:disabled",
+                    '.nami-combobox[aria-disabled="true"] .nami-combobox__trigger'):
+        _expect_style(normal, control, background="var(--color-text-control-fill-disabled)")
 
-    checkbox = _block(source, ".nami-checkbox ")
-    assert "background: var(--color-checkbox-fill-off);" in checkbox
-    assert "border: 1.2px solid var(--color-control-strong-stroke);" in checkbox
-    assert "color: var(--color-accent-fill-foreground);" in checkbox
-    checkbox_hover = _block(source, ".nami-checkbox:hover ")
-    assert "background: var(--color-checkbox-fill-off-hover);" in checkbox_hover
-    unchecked_checkbox_pressed = _block(source, ".nami-checkbox:active ")
-    assert (
-        "background: var(--color-checkbox-fill-off-pressed);"
-        in unchecked_checkbox_pressed
-    )
-    assert (
-        "border-color: var(--color-control-strong-stroke);"
-        in unchecked_checkbox_pressed
-    )
-    checked_checkbox = _block(source, ".nami-checkbox:checked,")
-    checked_checkbox_hover = _block(
-        source,
-        ".nami-checkbox:is(:checked, :indeterminate, "
-        '[aria-checked="mixed"]):hover ',
-    )
-    checked_checkbox_pressed = _block(
-        source,
-        ".nami-checkbox:is(:checked, :indeterminate, "
-        '[aria-checked="mixed"]):active ',
-    )
-    assert "background: var(--color-accent-fill);" in checked_checkbox
-    assert "border-color: var(--color-accent-fill);" in checked_checkbox
-    assert "background: var(--color-accent-fill-hover);" in checked_checkbox_hover
-    assert (
-        "background: var(--color-accent-fill-pressed);"
-        in checked_checkbox_pressed
-    )
+    _expect_style(normal, checkbox, border=f"1.2px solid {stroke}", color=ink)
+    _expect_style(normal, checkbox + ":active", border_color=stroke)
+    _expect_style(normal, checkbox + ":checked", border_color="var(--color-accent-fill)")
+    _expect_style(normal, toggle, border=f"1.2px solid {stroke}")
+    _expect_style(normal, toggle + ":checked", border_color=transparent)
+    _expect_style(normal, toggle + ":checked::after", background=ink)
+    _expect_style(normal, toggle + ":disabled", background="var(--color-toggle-fill-disabled-off)", border_color=stroke)
+    _expect_style(normal, toggle + ":disabled:checked", background="var(--color-toggle-fill-disabled-on)", border_color=transparent)
+    # The installed gallery measures thumb size, centering and travel in each state.
+    assert "inset-inline-start var(--motion-duration-fast)" in normal[toggle + "::after"]["transition"]
 
-    toggle = _block(source, ".nami-toggle__control:checked ")
-    toggle_hover = _block(source, ".nami-toggle__control:checked:hover ")
-    toggle_pressed = _block(source, ".nami-toggle__control:checked:active ")
-    assert "background: var(--color-accent-fill);" in toggle
-    assert "background: var(--color-accent-fill-hover);" in toggle_hover
-    assert "background: var(--color-accent-fill-pressed);" in toggle_pressed
-    toggle_thumb = _block(source, ".nami-toggle__control:checked::after ")
-    assert "background: var(--color-accent-fill-foreground);" in toggle_thumb
-    toggle_control = _block(source, ".nami-toggle__control ")
-    assert "background: var(--color-toggle-fill-off);" in toggle_control
-    # This deliberate 1.2px value shares the ordinary-button rendering adjustment.
-    assert "border: 1.2px solid var(--color-control-strong-stroke);" in toggle_control
-    assert "inline-size: 2.5rem;" in toggle_control
-    assert "block-size: 1.25rem;" in toggle_control
-    assert "position: relative;" in toggle_control
-    toggle_off_thumb = _block(source, ".nami-toggle__control::after ")
-    assert "inline-size: 0.75rem;" in toggle_off_thumb
-    assert "block-size: 0.75rem;" in toggle_off_thumb
-    assert "inset-block-start: 50%;" in toggle_off_thumb
-    assert "inset-inline-start: 0.1875rem;" in toggle_off_thumb
-    toggle_thumb_hover = _block(source, ".nami-toggle__control:hover::after ")
-    assert "inline-size: 0.875rem;" in toggle_thumb_hover
-    assert "block-size: 0.875rem;" in toggle_thumb_hover
-    assert "inset-inline-start: 0.125rem;" in toggle_thumb_hover
-    toggle_off_hover = _block(source, ".nami-toggle__control:hover ")
-    assert "background: var(--color-toggle-fill-off-hover);" in toggle_off_hover
-    toggle_thumb_pressed = _block(source, ".nami-toggle__control:active::after ")
-    assert "inline-size: 1.0625rem;" in toggle_thumb_pressed
-    assert "block-size: 0.875rem;" in toggle_thumb_pressed
-    assert "inset-inline-start: 0.1875rem;" in toggle_thumb_pressed
-    toggle_off_pressed = _block(source, ".nami-toggle__control:active ")
-    assert "background: var(--color-toggle-fill-off-pressed);" in toggle_off_pressed
-    assert "border-color: var(--color-semantic-transparent);" in toggle
-    toggle_disabled = _block(source, ".nami-toggle__control:disabled ")
-    assert "background: var(--color-toggle-fill-disabled-off);" in toggle_disabled
-    assert "border-color: var(--color-control-strong-stroke);" in toggle_disabled
-    toggle_disabled_checked = _block(source, ".nami-toggle__control:disabled:checked ")
-    assert "background: var(--color-toggle-fill-disabled-on);" in toggle_disabled_checked
-    assert "border-color: var(--color-semantic-transparent);" in toggle_disabled_checked
+    chip = ".nami-chip"
+    _expect_style(normal, chip, background="var(--color-neutral-foreground-secondary)", border="0")
+    assert normal[chip]["--nami-chip-active-background"] == "var(--color-accent-fill)"
+    assert normal[chip + "[data-operation]"]["--nami-chip-active-foreground"] == "var(--filter-active-foreground)"
+    for gesture, suffix in ((":hover", "hover"), (":active", "pressed")):
+        _expect_style(normal, chip + '[aria-pressed="true"]' + gesture, color="var(--nami-chip-active-foreground)")
+        active = chip + '[data-operation][aria-pressed="true"]:not(:disabled)' + gesture
+        _expect_style(normal, active, background=f"var(--nami-chip-active-background-{suffix})")
+        assert not {"opacity", "transform"} & normal[active].keys()
+    for operation, family in (filter_backgrounds | {"noop": "noop"}).items():
+        selector = f'.nami-chip[data-operation="{operation.replace("-", "_")}"]'
+        props = normal[selector]
+        assert props["--nami-chip-active-background"] == f"var(--filter-{operation}-background)"
+        for state in ("hover", "pressed"):
+            assert props[f"--nami-chip-active-background-{state}"] == f"var(--filter-{family}-background-{state})"
+        if family == "purple":
+            assert props["--nami-chip-active-foreground"] == "var(--filter-purple-active-foreground)"
+    delete = chip + '[data-operation="delete"]'
+    _expect_style(normal, delete, color="var(--filter-delete-foreground)")
+    assert normal[delete]["--nami-chip-active-foreground"] == "var(--filter-delete-active-foreground)"
+    assert delete + ':not([aria-pressed="true"]):not(:disabled):hover' not in selectors
 
-    clear = _block(source, ".nami-button--clear,")
-    assert "background: var(--color-semantic-transparent);" in clear
-    assert "border-color: var(--color-semantic-transparent);" in clear
-    assert ".nami-button--clear:disabled:hover" in source
-    assert ".nami-button--clear:disabled:active" in source
-
-    chip = next(
-        block
-        for block in re.findall(r"(?ms)^\.nami-chip\s*\{(.*?)^\}", source)
-        if "--nami-chip-active-background" in block
-    )
-    assert "--nami-chip-active-background: var(--color-accent-fill);" in chip
-    operation_chip = _block(source, ".nami-chip[data-operation] ")
-    assert (
-        "--nami-chip-active-foreground: var(--filter-active-foreground);"
-        in operation_chip
-    )
-    for interaction in (
-        _block(source, '.nami-chip[aria-pressed="true"]:hover '),
-        _block(source, '.nami-chip[aria-pressed="true"]:active '),
-    ):
-        assert "color: var(--nami-chip-active-foreground);" in interaction
-    active_operation_hover = _block(
-        source,
-        '.nami-chip[data-operation][aria-pressed="true"]:'
-        "not(:disabled):hover ",
-    )
-    active_operation_pressed = _block(
-        source,
-        '.nami-chip[data-operation][aria-pressed="true"]:'
-        "not(:disabled):active ",
-    )
-    assert "opacity:" not in active_operation_hover
-    assert "opacity:" not in active_operation_pressed
-    assert "transform:" not in active_operation_hover
-    assert "transform:" not in active_operation_pressed
-    assert (
-        "background: var(--nami-chip-active-background-hover);"
-        in active_operation_hover
-    )
-    assert (
-        "background: var(--nami-chip-active-background-pressed);"
-        in active_operation_pressed
-    )
-    for operation in filter_backgrounds:
-        selector_operation = operation.replace("-", "_")
-        operation_filter = _block(
-            source,
-            f'.nami-chip[data-operation="{selector_operation}"] ',
-        )
-        assert (
-            f"--nami-chip-active-background: "
-            f"var(--filter-{operation}-background);"
-            in operation_filter
-        )
-        family = filter_backgrounds[operation]
-        assert (
-            "--nami-chip-active-background-hover: "
-            f"var(--filter-{family}-background-hover);"
-            in operation_filter
-        )
-        assert (
-            "--nami-chip-active-background-pressed: "
-            f"var(--filter-{family}-background-pressed);"
-            in operation_filter
-        )
-    purple_selector = """.nami-chip:is(
-  [data-operation="move"],
-  [data-operation="recase"]
-) {"""
-    assert purple_selector in source
-    purple_filters = _block(source, purple_selector.removesuffix("{"))
-    assert (
-        "--nami-chip-active-foreground: "
-        "var(--filter-purple-active-foreground);"
-        in purple_filters
-    )
-    delete_chip = _block(source, '.nami-chip[data-operation="delete"] ')
-    assert "color: var(--filter-delete-foreground);" in delete_chip
-    assert (
-        "--nami-chip-active-foreground: "
-        "var(--filter-delete-active-foreground);"
-        in delete_chip
-    )
-    assert (
-        '.nami-chip[data-operation="delete"]:'
-        'not([aria-pressed="true"]):not(:disabled):hover'
-        not in source
-    )
-
-    badges = _block(source, ".nami-badge,\n.nami-status-pill ")
-    assert "border: 0;" in badges
-    progress_at = source.index(
-        ".nami-progress {",
-        source.index('[data-integrity="mismatched"]'),
-    )
-    progress = _block(source[progress_at:], ".nami-progress ")
-    assert "--nami-progress-fill: var(--progress-active-fill);" in progress
-    assert "background: var(--progress-track-background);" in progress
-    assert "border: 0;" in progress
-    progress_bar = _block(source, ".nami-progress__bar ")
-    assert "background: var(--nami-progress-fill);" in progress_bar
-    # The rail's bar is a span inside its button; only a block sizes it.
-    assert "display: block;" in progress_bar
-    active_progress_selector = """.nami-progress:is(
-  [data-lifecycle="executing"],
-  [data-lifecycle="verifying"],
-  [data-lifecycle="pausing"],
-  [data-lifecycle="canceling"]
-) {"""
-    assert active_progress_selector in source
-    active_progress = _block(
-        source,
-        active_progress_selector.removesuffix("{"),
-    )
-    assert "--nami-progress-fill: var(--progress-active-fill);" in active_progress
-    paused_progress = _block(
-        source, '.nami-progress[data-lifecycle="paused"] '
-    )
-    canceled_progress = _block(
-        source, '.nami-progress[data-lifecycle="canceled"] '
-    )
-    assert "--nami-progress-fill: var(--progress-paused-fill);" in paused_progress
-    assert (
-        "--nami-progress-fill: var(--progress-canceled-fill);"
-        in canceled_progress
-    )
-    frozen_progress_selector = """.nami-progress--indeterminate:is(
-  [data-lifecycle="paused"],
-  [data-lifecycle="canceled"]
-) .nami-progress__bar {"""
-    assert frozen_progress_selector in source
-    frozen_progress = _block(
-        source,
-        frozen_progress_selector.removesuffix("{"),
-    )
-    assert "animation-play-state: paused;" in frozen_progress
-    assert ".nami-progress:hover" not in source
-    assert ".nami-progress:active" not in source
-
-    segmented_match = re.search(
-        r"(?ms)^\.nami-segmented\s*\{\s*background:\s*"
-        r"var\(--color-neutral-surface-selected\);(?P<body>.*?)^\}",
-        source,
-    )
-    assert segmented_match is not None
-    segmented = segmented_match.group("body")
-    assert "border: 0;" in segmented
-    assert (
-        "background: var(--color-neutral-surface-selected);"
-        in segmented_match.group(0)
-    )
-    segmented_item = next(
-        block
-        for block in re.findall(
-            r"(?ms)^\.nami-segmented__item\s*\{(.*?)^\}",
-            source,
-        )
-        if "background:" in block
-    )
-    assert "border: 0;" in segmented_item
-    selected_segment = _block(
-        source,
-        '.nami-segmented__item[aria-checked="true"] ',
-    )
-    assert "background: var(--color-accent-fill);" in selected_segment
-    assert "color: var(--color-accent-fill-foreground);" in selected_segment
-    segment_hover = _block(
-        source,
-        '.nami-segmented__item[aria-checked="true"]:not(:disabled):hover ',
-    )
-    segment_pressed = _block(
-        source,
-        '.nami-segmented__item[aria-checked="true"]:not(:disabled):active ',
-    )
-    assert "background: var(--color-accent-fill-hover);" in segment_hover
-    assert "background: var(--color-accent-fill-pressed);" in segment_pressed
-    for interaction in (segment_hover, segment_pressed):
-        assert "color: var(--color-accent-fill-foreground);" in interaction
-    assert "inset-inline-start: calc(100% - 0.1875rem - 0.75rem);" in toggle_thumb
-    assert "inset-inline-start var(--motion-duration-fast)" in toggle_off_thumb
+    _expect_style(normal, ".nami-progress", background="var(--progress-track-background)", border="0")
+    _expect_style(normal, ".nami-progress--inline", block_size="var(--space-2)", inline_size="100%")
+    _expect_style(normal, ".nami-progress__bar", display="block", background="var(--nami-progress-fill)")
+    for state in ("", "executing", "verifying", "pausing", "canceling", "paused", "canceled"):
+        selector = f'[data-lifecycle="{state}"]' if state else ""
+        fill = state if state in ("paused", "canceled") else "active"
+        assert normal[".nami-progress" + selector]["--nami-progress-fill"] == f"var(--progress-{fill}-fill)"
+        if fill != "active":
+            _expect_style(normal, ".nami-progress--indeterminate" + selector + " .nami-progress__bar",
+                          animation_play_state="paused")
+    for state in (":hover", ":active"):
+        assert ".nami-progress" + state not in selectors
+        assert '.nami-progress:not([aria-disabled="true"])' + state not in forced
 
 
 def test_title_selector_marks_its_current_option_in_every_color_mode() -> None:

@@ -23,12 +23,16 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
-#### Reopen S18 for test consolidation (2026-12-18)
+#### Consolidate desktop tests (2026-12-18)
 
-- Proposed [S19–S22](docs/M2_PLAN.md#test-consolidation) before
-  B6 History. Share browser and installed journey setup, consolidate
-  repeated status and CLI cases, bring forward two design-token checks
-  and verify the integrated reduction at S18. The first closure record stands.
+- [S19–S22](docs/M2_PLAN.md#test-consolidation) share browser setup and
+  installed journey handling. A failed journey stops queued page input.
+  Verify's headline and warning combinations now have one exhaustive
+  test, with separate checks for the rail, Inventory and Plan. Five CLI
+  cases use named parameters.
+- The SH-G-11 checks allow equivalent CSS grouping and test each state's
+  colors and non-color cues. The installed gallery checks rendered switch
+  geometry. Product code is unchanged. Renewed S18 closeout remains open.
 
 #### Admit setup folders once per start (2026-12-18)
 

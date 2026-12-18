@@ -16,11 +16,10 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-18).** B7 and B8 are complete. Pause Segment B
-before B6 History. The user
-reopened [Segment S](#segment-s--simplify-the-desktop) for
+before B6 History. The user reopened [Segment S](#segment-s--simplify-the-desktop) for
 [test consolidation and renewed closeout](#test-consolidation).
-S19–S22 are authorized in order. Propose renewed S18 closeout next
-before resuming B with B6.
+S19–S22 are complete. Renewed S18 closeout is the
+next proposal before resuming B with B6.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -2054,7 +2053,7 @@ open-ended S16 row. The speed changes landed before retirement and closure.
   the web tests and the six harmless edits pass. Ordinary suite: 9,089
   passed with 12 workers. Headed tests not run. The two large
   design-token tests were deferred to the next restyle.
-  [S22](#test-consolidation) brings them forward.
+  [S22](#test-consolidation) brought them forward.
 
 #### Test consolidation
 
@@ -2079,23 +2078,15 @@ test code. Product behavior, public contracts and required gates stay fixed.
   helpers and relocated code. Set any estimate from the actual duplication
   at entry. No per-file quota or credit for formatting or lost coverage.
 
-- **M2-S19 Browser probe setup** (complete, 2026-12-18). Make an ordinary
-  page test able to mount the application, supply bridge replies, advance
-  observation and inspect a render without rebuilding the shell.
-  - **Scope.** Start with `task_shell_probe.mjs` and `bulk_controls_probe.mjs`.
-    Share document slots, window listeners and snapshot defaults through
-    the existing shell, task and fixture helpers. Keep revisions local to
-    each app and capability differences explicit. Compare the Plan window
-    and execution detail bridge probes against `_event_target.mjs` and
-    `asset_modules.mjs`. Share basic Plan and Inventory review DOM behavior
-    only where it agrees with [the existing doubles](TESTS.md#browser-witnesses).
-    Keep specialized focus, capture, scrolling and clocks local.
-  - **Result.** The bulk app uses shared slots, observed rail and turns.
-    Two revision streams give 1, 2 and 1. Bridge probes load the supplied
-    module, including the timing variant. Plan and Inventory share tree
-    operations. The 435 entry checks passed again with 146 additional
-    consumers (581 total). Fresh review exercised eight checks including
-    the forced mismatch and settlement. Tests −111, product and tools 0.
+- **M2-S19 Browser probe setup** (complete, 2026-12-18, `cd11e77a`).
+  The bulk app shows how to supply replies, advance observation and inspect
+  the rail through shared slots and task helpers. Two revision streams
+  give 1, 2 and 1. Both bridge probes use the shared event target and
+  load the supplied module, including the timing variant. Plan and
+  Inventory share tree operations. Focus, capture, scroll and clocks
+  stay local. All 435 entry checks passed again with 146 additional
+  consumers (581 total), including stale replies, fault injection, wire
+  rejection and travel. Fresh review exercised eight checks. Tests −111.
   - **Recurrence pause.** Two missing imports in the first rerun, both
     before their witnesses. Unlike the A/B state lifetime and S9 input
     failures, these come from incomplete copies of test modules. Independent
@@ -2107,20 +2098,10 @@ test code. Product behavior, public contracts and required gates stay fixed.
     | Forced identity error never reached | Frontend static | Stage the flat test module directory before appending the mismatch |
     | Bridge timing check never reached | Table loading | Same staging, load the exact transformed module argument |
 
-  - **Gate.** Run the affected Node probes through pytest and their direct
-    consumers. Check independent app instances, delayed or stale replies,
-    wire rejection and the affected focus and travel cases. Demonstrate
-    ordinary page setup with an existing consumer. No B6 prototype.
-
-- **M2-S20 Installed journey setup** (complete, 2026-12-18). Consolidate
-  the shared lifecycle of the Presets and bulk rail parent/child pairs,
-  then apply the same parts to Inventory and execution review.
-  - **Scope.** Reuse the existing native, CDP and evidence helpers for
-    process launch, runtime identity, page attachment, single settlement,
-    shutdown and cleanup. Keep scenario arguments, real inputs, restart
-    boundaries, screenshots and verdicts with the journey. Keep the
-    parent independent of the child's claims. Leave exceptional window,
-    security and transport journeys alone.
+- **M2-S20 Installed journey setup** (complete, 2026-12-18, `1ab2d0d7`).
+  Presets, bulk rail, Inventory and execution review share launch, page
+  attachment, settlement and cleanup. Each retains its inputs, captures
+  and verdicts. Inventory keeps its JSON correction (`512c2210`).
   - **Result.** The four pairs share `_page_journey.py`. The parent
     checks interpreter and package paths against the installation and
     final evidence against process exit. Queued page callbacks stop on
@@ -2128,17 +2109,13 @@ test code. Product behavior, public contracts and required gates stay fixed.
     work can finish. Presets still calls the production host directly.
     All 13 private-desktop checks passed at entry and after review,
     including the five affected cases (seven launches). Ordinary checks
-    rose from 105 to 109 passing. Tests −114
-    including helpers, product and tools 0. Unrelated History tooling
+    rose from 105 to 109 passing. Tests −114 including helpers. Unrelated History tooling
     (`45b74a5b`, +12) is outside the row.
-  - **Gate.** Run changed helper checks and every affected installed
-    journey. Preserve [headed evidence](TESTS.md#headed-witnesses),
-    installed identity, isolation, deadlines and tree cleanup. Confirm a
-    child failure stops further input and missing or contradictory final
-    evidence cannot pass. Keep Presets on production commands and retain
-    Inventory's JSON evidence correction (`512c2210`).
 
-- **M2-S21 Repeated decisions and near-copy tests** (complete, 2026-12-18).
+- **M2-S21 Repeated decisions and near-copy tests** (complete, 2026-12-18, `cf449939`).
+  `endedRunStatement` owns the Verify matrix. Rail text and tooltip,
+  Inventory card and Details, linked Verify, dated results across sessions
+  and live-to-terminal warnings retain independent surface checks.
   - **Result.** `review_status_probe.mjs` checks 20 Verify combinations
     and their error variants. Separate render cases include clearing both
     warnings and Details. Omitting recording when both axes degraded failed
@@ -2148,27 +2125,8 @@ test code. Product behavior, public contracts and required gates stay fixed.
     separate. All 739 checks passed before and after, including all eleven
     CLI files. The three affected checks and fault trials passed again
     after moving the clean render last. Tests −18, product and tools 0.
-  - **B7.** Test the full shared headline, recording and audit combinations
-    once against `endedRunStatement` from `task_status.js`. Use independently
-    authored expected values. Exercise representative results through the
-    task shell, Inventory and Plan review probes.
-    Keep each surface's distinct failures covered, including rail text and tooltip,
-    card and Details, linked Verify, retained results across sessions and
-    live warnings giving way to terminal truth. Preserve the workflows
-    owner's distinction between a dated observation and current evidence.
-  - **CLI.** Inspect only `tests/interfaces/test_cli*.py` for cases that
-    repeat setup, action and assertion with different data. Begin with
-    partial-exit precedence and cleanup failures in `test_cli.py`. Use
-    named parameters where they shorten the family and preserve focused
-    selection and diagnostics. Keep distinct admission, effect, failure
-    timing and output checks separate.
-  - **Gate.** Run the status and affected page probes and the interface
-    CLI files. Reconcile the input combinations and independent verdicts
-    before and after. Check that a wrong shared interpretation and a
-    surface dropping a warning are each detectable.
 
-- **M2-S22 Design-token checks** (proposed, after S21). Bring forward
-  only `test_sh_g_11_components_cover_controls_states_and_non_color_cues`
+- **M2-S22 Design-token checks** (complete, 2026-12-18). Changed only `test_sh_g_11_components_cover_controls_states_and_non_color_cues`
   and `test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states`
   in `test_design_tokens.py` and their directly used helpers.
   - **Scope.** Replace incidental selector spelling, grouping and
@@ -2176,9 +2134,21 @@ test code. Product behavior, public contracts and required gates stay fixed.
     state distinctions, focus and non-color cues. Use existing rendered
     gallery checks where they catch the same failure. Keep independent
     token provenance and forced-color coverage. No restyle or B14 work.
-  - **Gate.** Run the design-token suite and affected gallery journeys.
-    Show that equivalent selector regrouping passes and an incorrect
-    state fill or lost non-color cue still fails. Preserve SH-G-11.
+  - **Trials.** Separate hover rules, regrouped filter and task selectors,
+    and reordered segment declarations passed. A pressed fill on icon hover
+    failed even with the right rule in a comment. So did an empty mismatch
+    cue, forced HighlightText on an input's border-only hover and a
+    solid card fallback moved into forced colors alone. The gallery
+    measures thumb centering, size and edge offsets for both toggle
+    positions in five states.
+  - **Result.** All 13 design-token tests passed before and after.
+    The 13 private-desktop cases passed, including the four gallery
+    cases. Tests −575, product and tools 0.
+
+**Round size.** The [S9 count](#test-simplification-and-exit) includes
+all shared support. Compared with `72960b0f`, tests went from 239,936
+to 239,118 (−818). Product stayed at 100,357. The unrelated +12 in
+tools brings the checkout total from 365,754 to 364,948.
 
 #### Renewed segment close
 

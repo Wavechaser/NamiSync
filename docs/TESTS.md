@@ -441,6 +441,11 @@ event-body certifier; retained core guards pin prior, future, and coercive
 version rejection through the public validator/decoder and require the exact
 persisted shape. Private helper names are not test authority.
 
+For SH-G-11, check authored token references and non-color cues by
+control and state in `test_design_tokens.py`. Grouping equivalent selectors
+and moving independent declarations must leave these checks unchanged.
+Use the installed component gallery for computed styles and geometry.
+
 ### Headed witnesses
 
 The shell tree's native Tab witness mounts its production-rendered fixture in

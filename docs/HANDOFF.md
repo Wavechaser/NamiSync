@@ -5,25 +5,24 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment S reopened — 2026-12-18, against `ea8f787c`
+## S19–S22 test consolidation — 2026-12-18, against `cf449939`
 
-**Next** — [S19](M2_PLAN.md#test-consolidation) is the next proposal.
-Wait for the GUI polish to settle and the user to start the row before
-freezing the comparison revision. B7 and B8 are complete. B6 History
-waits for the [renewed S18 close](M2_PLAN.md#renewed-segment-close).
+**Next** — [Renewed S18 closeout](M2_PLAN.md#renewed-segment-close)
+is the next proposal. The user authorized S19–S22. B6 History waits
+for S18. The original S18 close and B7/B8 decisions stand.
 
-**Done** — Added four independent rows, S19–S22. S18 is incomplete again
-and retains its [first closure record](M2_PLAN.md#original-s18-close).
-The [B7 and B8 decisions](M2_PLAN.md#segment-b--see-and-act-on-what-happened)
-stand. Recheck `endedRunStatement`, the retained Inventory result and
-the wire v7 snapshot fixtures against the final GUI changes.
+**Done** — [S19–S22](M2_PLAN.md#test-consolidation) shipped directly
+on `milestone2`. Entry is `72960b0f`. Tests fell by 818 nonblank lines
+including support. Product code did not change. Count the separate
+History tooling commit `45b74a5b` outside this round.
 
-**Verified** — The rendered board has 84 rows. S19 alone is next, then
-S20, S21, S22 and S18. B is paused. Checked links and diff.
+**Verified** — S19 passed 581 checks, S20 passed 109 ordinary checks,
+S21 passed 739 checks and S22 passed 13 token tests. The final
+private-desktop run passed all 13 cases. The register records fault
+controls and independent reviews. The board shows 84 rows and S18 next.
 
-**In flight** — Another session is polishing the GUI and its probes.
-The history page files under `tools/pages/` also have unrelated edits.
-This planning change leaves both sets of work untouched.
+**In flight** — None.
 
-**Not verified** — Documentation only. No tests or headed journeys
-ran here. The new round's entry counts and verification remain open.
+**Not verified** — The renewed S18 serial suite, import contracts,
+maintenance trials and performance evidence reconciliation remain open.
+No input-desktop run.
