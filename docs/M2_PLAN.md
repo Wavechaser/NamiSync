@@ -999,7 +999,14 @@ Checkpoints:
     meanwhile. O3 restore across the step: older maintenance and
     v5-or-later migration backups migrated in the private image; refusals;
     the widened `pair-older`. O4 scale evidence, an older binary's message
-    pinned, v6 pinned, docs and close. Each outcome has a witness failing on
+    pinned, v6 pinned, docs and close. O1 delivered `53e45ede`; its review
+    left to O2: the 0.1.0 imports' statements and metadata rows both still
+    come from the current sources, so O2 pins both to v5 and v9; a chained
+    v4 to v6 witness in one transaction; a later-step witness for the
+    caller's final foreign key check; the runner's repeated counts and the
+    0.1.0 import's second foreign key check inside the measured phases; and
+    a step dropping a table is refused as changing row counts (wording
+    only). Each outcome has a witness failing on
     its base and an independent review; O2 and O3 land back to back.
   - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
     wrote: typed row equality for every v5 table; instance, lineage and
