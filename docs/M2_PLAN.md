@@ -1054,7 +1054,11 @@ Checkpoints:
     then. O3 delivered `738efc96`, closing O2's interim dead end; a restore
     beside an `ok` History still pays one cold read of the ledger for the
     widened `pair-older` rule (about 1 s at 400 MiB, rough), not the full
-    integrity pass its first form added. Each outcome has a witness failing on
+    integrity pass its first form added. O2b-1's review recorded, not
+    changed: a refusal whose page never loads leaves a blank window that
+    vetoes closing (the class of today's never-loading page); the close
+    button gives no feedback during the work until O2b-3, so O2b-1 does not
+    ship without O2b-2 and O2b-3. Each outcome has a witness failing on
     its base and an independent review; O2 and O3 land back to back.
   - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
     wrote: typed row equality for every v5 table; instance, lineage and
