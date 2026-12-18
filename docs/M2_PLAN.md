@@ -806,6 +806,15 @@ Checkpoints:
     Then the interfaces and dispatcher departments at 12 workers,
     `lint-imports`, one unattended headed pass and a black-box checkpoint
     review.
+  - **Recorded behaviour** (O1 and O2 reviews, 2026-12-18; display only):
+    - The rail line drops percent and puts time remaining before rate.
+    - With both axes degraded, the rail cuts off the second warning; the
+      tooltip keeps it.
+    - The card stops stating an ended run's warning after a later Refresh
+      starts a new session, or while a task error or release message is
+      shown. The run's rows and Details keep its overlay.
+    - A sync execution's title still says "Recording degraded", while
+      linked Verify says "Item recording degraded".
   - **Assumptions.** Ordinary integrity sessions report byte totals, so rate
     and ETA are present. `terminal_result.audit` is truthful after finalize.
     The facts slot is not a live region. An item whose recording degraded is
