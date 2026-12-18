@@ -1300,8 +1300,10 @@ answers `run-changed`, a terminal state the page ends its traversal on.
 `HistoryUnreadable` says what to do next and carries no diagnostic text or
 path: `busy` (another reader, writer or maintenance holds the database; wait
 and retry), `damaged` (keep the files for inspection), `admission-refused`
-(the pair needs migration, restore or reset) or `unavailable` (the files could
-not be read; check access). Any other failure is `internal_error`. An
+(only a schema refusal that migration, restore or reset answers) or
+`unavailable` (the files could not be read, including any other admission
+refusal such as a file another process holds locked; check access, then
+Refresh). Any other failure is `internal_error`. An
 unreadable ledger leaves the list readable with membership `unknown`. A run
 list or summary can take seconds on a large History
 ([PERFORMANCE](PERFORMANCE.md)), and every History read waits behind the

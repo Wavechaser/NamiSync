@@ -26,6 +26,7 @@ from namisync.db.schema import (
     DatabaseAdmissionError,
     DatabaseMigrationRequired,
     DatabaseNewerVersion,
+    DatabaseRoleMismatch,
     LedgerIsBackup,
     SchemaResetRequired,
     initialize_history,
@@ -386,7 +387,10 @@ def test_an_unexpected_failure_stays_internal_error() -> None:
     (DatabaseNewerVersion("x"), "admission-refused"),
     (SchemaResetRequired("x"), "admission-refused"),
     (LedgerIsBackup("x"), "admission-refused"),
-    (DatabaseAdmissionError("x"), "admission-refused"),
+    (DatabaseRoleMismatch("x"), "admission-refused"),
+    # Any other refusal, a file another process holds locked among them, is
+    # never worded as needing repair (B6 checkpoint review).
+    (DatabaseAdmissionError("x"), "unavailable"),
     (sqlite3.OperationalError("disk I/O error"), "unavailable"),
     (PermissionError("denied"), "unavailable"),
 ])

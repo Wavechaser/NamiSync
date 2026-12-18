@@ -2417,6 +2417,12 @@ _HISTORY_UNREADABLE_BY_TYPE = {
     "namisync.db.claims.DatabaseClaimRefused": "busy",
     "namisync.db.contracts.DatabaseDamagedError": "damaged",
     "namisync.db.history.HistoryIntegrityError": "damaged",
+    # Only these refusals are answered by migrate, restore or reset.
+    "namisync.db.schema.SchemaResetRequired": "admission-refused",
+    "namisync.db.schema.DatabaseMigrationRequired": "admission-refused",
+    "namisync.db.schema.DatabaseNewerVersion": "admission-refused",
+    "namisync.db.schema.DatabaseRoleMismatch": "admission-refused",
+    "namisync.db.schema.LedgerIsBackup": "admission-refused",
 }
 
 
@@ -2495,15 +2501,16 @@ def _history_unreadable_reason(error: Exception) -> str | None:
 
     Each code says what to do next: ``busy`` wait and retry, ``damaged`` keep
     the files, ``admission-refused`` repair the database pair (migrate,
-    restore or reset), ``unavailable`` check access to the files.
+    restore or reset), ``unavailable`` check access to the files. Any other
+    admission refusal (a file held locked by another process among them) is
+    ``unavailable``, as the database pair's own admission words it: nothing
+    there says the files need repair.
     """
 
     for cls in type(error).__mro__:
         reason = _HISTORY_UNREADABLE_BY_TYPE.get(f"{cls.__module__}.{cls.__qualname__}")
         if reason is not None:
             return reason
-    if isinstance(error, DatabaseAdmissionError):
-        return "admission-refused"
     if isinstance(error, (sqlite3.Error, OSError)):
         return "unavailable"
     return None
