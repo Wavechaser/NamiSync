@@ -1006,7 +1006,17 @@ Checkpoints:
     caller's final foreign key check; the runner's repeated counts and the
     0.1.0 import's second foreign key check inside the measured phases; and
     a step dropping a table is refused as changing row counts (wording
-    only). Each outcome has a witness failing on
+    only). O2 delivered `94a55751`, closing those carry-overs. Measured
+    startup upgrade (warm, NVMe): 11.5 s at 423 MiB and 40.3 s at 1.41 GiB;
+    the step is about 1%, the backup's verification and the result's
+    integrity and foreign-key checks about 60%, and each cold pair
+    classification hashes every file, so a ready start with no upgrade
+    already takes about 1.8 s and 6.3 s (PERFORMANCE §Startup ledger
+    migration). Left to O3: the copied-backup refusal directs to restore,
+    which refuses a v5 backup until O3. Recorded, not changed (existing
+    policy, v4 alike): an upgrade failing after its backup is published adds
+    a permanent backup on every start, and a full disk gets no space advice
+    then. Each outcome has a witness failing on
     its base and an independent review; O2 and O3 land back to back.
   - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
     wrote: typed row equality for every v5 table; instance, lineage and
