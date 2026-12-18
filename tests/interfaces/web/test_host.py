@@ -47,6 +47,7 @@ from namisync.interfaces.web.paths import AppPaths
 from namisync.interfaces.web.readiness import (
     CommandPhase,
     DesktopReadinessGate,
+    DesktopStartupError,
     ReadinessContext,
 )
 from namisync.workflows import (
@@ -616,6 +617,20 @@ def test_shared_headed_composition_refuses_collision_before_dispatch() -> None:
     assert dispatched == []
 
 
+_DATABASE_STEPS = frozenset({
+    "validate_databases",
+    "initialize_databases",
+    "upgrade_databases",
+    "path_lease.bind_databases",
+})
+
+
+def _database_steps(labels: list[object]) -> list[object]:
+    """The startup database worker's steps, in their order."""
+
+    return [label for label in labels if label in _DATABASE_STEPS]
+
+
 def _patch_primary(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -894,7 +909,20 @@ def test_host_prepares_before_create_and_starts_only_edge(
     assert reports == []
     assert document.is_attached
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
-    assert labels == [
+    # The database worker starts just before the webview and overlaps its
+    # initialization, so its steps are checked apart from the host's order.
+    assert _database_steps(labels) == [
+        "validate_databases",
+        "initialize_databases",
+        "path_lease.bind_databases",
+        "validate_databases",
+    ]
+    database_indexes = [
+        index for index, label in enumerate(labels) if label in _DATABASE_STEPS
+    ]
+    assert labels.index("bind_picker") < database_indexes[0]
+    assert database_indexes[-1] < labels.index("reject_dispatch")
+    assert [label for label in labels if label not in _DATABASE_STEPS] == [
         "acquire",
         "path_lease.acquire",
         "configure_logging",
@@ -902,10 +930,6 @@ def test_host_prepares_before_create_and_starts_only_edge(
         "log_dependencies",
         "prepare_webview",
         "create_service",
-        "validate_databases",
-        "initialize_databases",
-        "path_lease.bind_databases",
-        "validate_databases",
         "task_registry",
         "ui_state_owner",
         "read_initial_appearance",
@@ -1725,15 +1749,46 @@ def test_losing_instance_exits_before_logging_or_webview_import(
     assert not paths.root.exists()
 
 
+def _record_window_destroy(webview: _Webview, order: list[object]) -> None:
+    window = webview.window
+    destroy = window.destroy
+
+    def recorded() -> None:
+        order.append("window.destroy")
+        destroy()
+
+    window.destroy = recorded
+
+
+def _loading_start(order: list[object]):
+    """A webview start whose one document loads, then waits for its close."""
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        order.append("start")
+        on_initialized()
+        webview.window.events.before_load.emit()
+        webview.window.events.loaded.emit()
+        assert webview.window.destroyed.wait(5.0)
+
+    return start
+
+
 def test_database_refusal_finalizes_before_visible_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    paths, order, _webview, _document, _reports = _patch_primary(
+    # Re-authored for B21 O2b-1: the window now opens before any database
+    # work, so a refusal creates it, closes it through the startup refusal
+    # path, finalizes the pair and only then shows the unchanged dialog text.
+    # The UI state owner now exists at refusal and closes with the rest.
+    paths, order, webview, _document, _reports = _patch_primary(
         monkeypatch,
         tmp_path,
         database_state="refused",
     )
+    monkeypatch.setattr(host, "_start_webview", _loading_start(order))
+    _record_window_destroy(webview, order)
 
     def report(message: str) -> None:
         order.append(("report", message))
@@ -1742,16 +1797,369 @@ def test_database_refusal_finalizes_before_visible_error(
 
     assert result == 1
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
-    assert "create_window" not in labels
-    assert labels[-5:] == [
+    assert labels.index("create_window") < labels.index("validate_databases")
+    assert labels.index("validate_databases") < labels.index("window.destroy")
+    assert labels.index("window.destroy") < labels.index("service.close")
+    assert labels.count("window.destroy") == 1
+    assert labels[-6:] == [
         "service.close",
+        "cosmetics.close",
         "shutdown_logging",
         "path_lease.close",
         "lease.close",
         "report",
     ]
-    assert "history-contract" in order[-1][1]
-    assert "both database files together" in order[-1][1]
+    assert order[-1][1] == (
+        "NamiSync database pair refused (history-contract). "
+        "Reset both database files together."
+    )
+
+
+class _BlockedUpgradeService(_Service):
+    """A service whose startup upgrade waits until the test releases it."""
+
+    def __init__(self, order: list[object], *, refused: bool = False) -> None:
+        super().__init__(order, state="migration-required")
+        self.entered = Event()
+        self.release = Event()
+        self.refused = refused
+
+    def upgrade_database_contracts(self, *, create: bool):
+        assert create
+        self.order.append("upgrade_databases")
+        self.entered.set()
+        # Bounded, so the pre-O2b host (which upgrades before its window)
+        # fails the order assertions instead of hanging.
+        if not self.release.wait(2.0):
+            self.order.append("upgrade_timed_out")
+        self.order.append("upgrade_returned")
+        self.state = "refused" if self.refused else "ready"
+        contract = SimpleNamespace(
+            state=self.state,
+            reason="history-contract" if self.refused else None,
+            reset_direction=(
+                "Reset both database files together." if self.refused else None
+            ),
+            guidance=None,
+        )
+        return contract, (), ()
+
+
+def _blocked_upgrade(
+    monkeypatch: pytest.MonkeyPatch,
+    order: list[object],
+    *,
+    refused: bool = False,
+) -> _BlockedUpgradeService:
+    service = _BlockedUpgradeService(order, refused=refused)
+    monkeypatch.setattr(
+        host,
+        "_create_service",
+        lambda actual: order.append(("create_service", actual)) or service,
+    )
+    original = DesktopReadinessGate.native_loaded
+
+    def native_loaded(gate: DesktopReadinessGate) -> None:
+        order.append("native_loaded")
+        original(gate)
+
+    monkeypatch.setattr(DesktopReadinessGate, "native_loaded", native_loaded)
+    return service
+
+
+def test_startup_database_work_is_ready_only_when_it_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    class Interrupted(BaseException):
+        pass
+
+    def interrupted() -> None:
+        raise Interrupted
+
+    refused = DesktopStartupError("refused")
+
+    def refuse() -> None:
+        raise refused
+
+    escaped: list[type[BaseException]] = []
+    monkeypatch.setattr(
+        threading, "excepthook", lambda arguments: escaped.append(arguments.exc_type),
+    )
+    outcomes = []
+    for work in (lambda: None, refuse, interrupted):
+        databases = host._StartupDatabases(work)
+        databases.start()
+        databases.join()
+        outcomes.append(databases.wait())
+
+    assert outcomes[0] is None
+    assert outcomes[1] is refused
+    assert type(outcomes[2]) is DesktopStartupError
+    assert escaped == [Interrupted]
+
+
+@pytest.mark.parametrize("close_during_work", (False, True))
+def test_window_and_webview_start_before_a_blocked_upgrade_returns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    close_during_work: bool,
+) -> None:
+    deadlines: list[object] = []
+
+    def schedule(_delay: float, callback: object) -> object:
+        order.append("deadline_scheduled")
+        deadlines.append(callback)
+        return lambda: None
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        order.append("start")
+        assert service.entered.wait(5.0)
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        gate = window.startup_gate
+        generation = gate.command_context().generation
+        gate.acknowledge_shell(generation)
+        loaded = Thread(target=window.events.loaded.emit, name="test-loaded")
+        loaded.start()
+        loaded.join(0.3)
+        # The page has loaded, but readiness waits for the databases.
+        assert loaded.is_alive()
+        assert "native_loaded" not in order and deadlines == []
+        assert gate.command_context().phase is CommandPhase.BOOTSTRAP
+        if close_during_work:
+            assert window.events.closing.emit() == [False]
+            assert not window.destroyed.wait(0.1)
+        service.release.set()
+        loaded.join(5.0)
+        assert not loaded.is_alive()
+        challenge = window._startup_test_channel.take()["challenge"]
+        if close_during_work:
+            # The vetoed close is honoured only once the work has finished.
+            assert not gate.acknowledge_echo(generation, challenge)
+        else:
+            assert gate.acknowledge_echo(generation, challenge)
+            assert window.events.closing.emit() == [False]
+        assert window.destroyed.wait(5.0)
+
+    paths, order, _webview, _document, reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    service = _blocked_upgrade(monkeypatch, order)
+
+    result = run_desktop(
+        paths,
+        _identity(),
+        startup_error=reports.append,
+        startup_deadline_scheduler=schedule,
+    )
+
+    assert (result, reports) == (0, [])
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert "upgrade_timed_out" not in labels
+    assert labels.index("create_window") < labels.index("upgrade_returned")
+    assert labels.index("start") < labels.index("upgrade_returned")
+    assert _database_steps(labels) == [
+        "validate_databases",
+        "upgrade_databases",
+        "path_lease.bind_databases",
+        "validate_databases",
+    ]
+    last_database_step = max(
+        index for index, label in enumerate(labels) if label in _DATABASE_STEPS
+    )
+    assert last_database_step < labels.index("native_loaded")
+    assert labels.index("native_loaded") < labels.index("deadline_scheduled")
+    assert labels.count("native_loaded") == 1
+    assert labels.index("native_loaded") < labels.index("service.close")
+    assert labels.count("service.close") == 1
+
+
+def test_a_database_refusal_after_a_delay_closes_the_window_then_shows_the_dialog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        order.append("start")
+        assert service.entered.wait(5.0)
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        loaded = Thread(target=window.events.loaded.emit, name="test-loaded")
+        loaded.start()
+        # A close during the work is vetoed; the refusal still closes.
+        assert window.events.closing.emit() == [False]
+        service.release.set()
+        loaded.join(5.0)
+        assert not loaded.is_alive()
+        assert window.destroyed.wait(5.0)
+
+    paths, order, webview, _document, _reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    service = _blocked_upgrade(monkeypatch, order, refused=True)
+    _record_window_destroy(webview, order)
+    logged: list[object] = []
+    monkeypatch.setattr(host, "_log_startup_failure", logged.append)
+
+    def report(message: str) -> None:
+        order.append(("report", message))
+
+    result = run_desktop(paths, _identity(), startup_error=report)
+
+    assert result == 1
+    # The reported database refusal is logged once, not again as outranked.
+    assert len(logged) == 1 and str(logged[0]) == order[-1][1]
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert "upgrade_timed_out" not in labels
+    assert labels.index("start") < labels.index("upgrade_returned")
+    assert labels.index("upgrade_returned") < labels.index("window.destroy")
+    assert labels.index("window.destroy") < labels.index("service.close")
+    assert "native_loaded" not in labels
+    assert "path_lease.bind_databases" not in labels
+    assert labels.count("service.close") == 1
+    assert labels[-6:] == [
+        "service.close",
+        "cosmetics.close",
+        "shutdown_logging",
+        "path_lease.close",
+        "lease.close",
+        "report",
+    ]
+    assert order[-1][1] == (
+        "NamiSync database pair refused (history-contract). "
+        "Reset both database files together."
+    )
+
+
+def test_finalization_waits_for_the_database_worker_after_a_failed_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from threading import Timer
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del webview, on_initialized, storage_path
+        order.append("start")
+        assert service.entered.wait(5.0)
+        release = Timer(0.2, service.release.set)
+        release.daemon = True
+        release.start()
+        raise RuntimeError("WebView2 did not start")
+
+    paths, order, _webview, _document, _reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    service = _blocked_upgrade(monkeypatch, order)
+
+    def report(message: str) -> None:
+        order.append(("report", message))
+
+    result = run_desktop(paths, _identity(), startup_error=report)
+
+    assert result == 1
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert "upgrade_timed_out" not in labels
+    assert labels.index("start") < labels.index("upgrade_returned")
+    # The service is closed and the mutex released only after the worker.
+    last_database_step = max(
+        index for index, label in enumerate(labels) if label in _DATABASE_STEPS
+    )
+    assert last_database_step < labels.index("service.close")
+    assert labels.index("service.close") < labels.index("lease.close")
+    assert order[-1] == ("report", "WebView2 did not start")
+
+
+def test_an_outranked_database_refusal_is_still_logged_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from threading import Timer
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del webview, on_initialized, storage_path
+        order.append("start")
+        assert service.entered.wait(5.0)
+        release = Timer(0.2, service.release.set)
+        release.daemon = True
+        release.start()
+        raise RuntimeError("WebView2 did not start")
+
+    paths, order, _webview, _document, _reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    service = _blocked_upgrade(monkeypatch, order, refused=True)
+    monkeypatch.setattr(
+        host,
+        "_log_startup_failure",
+        lambda error: order.append(("startup.failed", str(error))),
+    )
+
+    def report(message: str) -> None:
+        order.append(("report", message))
+
+    result = run_desktop(paths, _identity(), startup_error=report)
+
+    assert result == 1
+    assert order[-1] == ("report", "WebView2 did not start")
+    logged = [entry[1] for entry in order if entry[0] == "startup.failed"]
+    assert logged == [
+        "WebView2 did not start",
+        "NamiSync database pair refused (history-contract). "
+        "Reset both database files together.",
+    ]
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    last_logged = max(
+        index for index, label in enumerate(labels) if label == "startup.failed"
+    )
+    assert labels.index("upgrade_returned") < last_logged
+    assert last_logged < labels.index("shutdown_logging")
+
+
+def test_a_replaced_document_close_waits_for_the_database_worker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        order.append("start")
+        assert service.entered.wait(5.0)
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        document.emit_replacement()
+        window.events.before_load.emit()
+        window.events.loaded.emit()
+        assert status.text == host._RELOADED_WINDOW_MESSAGE
+        # The replacement ends the startup veto, but close waits for the work.
+        assert window.events.closing.emit() == [False]
+        assert not window.destroyed.wait(0.3)
+        assert "service.close" not in order
+        service.release.set()
+        assert window.destroyed.wait(5.0)
+
+    paths, order, webview, document, reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    status = SimpleNamespace(text="Starting...", attributes={})
+    webview.window.dom = SimpleNamespace(get_element=lambda _selector: status)
+    service = _blocked_upgrade(monkeypatch, order)
+
+    result = run_desktop(paths, _identity(), startup_error=reports.append)
+
+    assert (result, reports) == (0, [])
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert "upgrade_timed_out" not in labels
+    assert labels.index("start") < labels.index("upgrade_returned")
+    last_database_step = max(
+        index for index, label in enumerate(labels) if label in _DATABASE_STEPS
+    )
+    assert last_database_step < labels.index("service.close")
+    assert labels.count("service.close") == 1
 
 
 class _RecordedService:
@@ -1801,9 +2209,7 @@ def test_startup_migrates_a_released_pair_before_binding_it(
 
     assert (result, reports) == (0, [])
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
-    start = labels.index("create_service")
-    assert labels[start:start + 5] == [
-        "create_service",
+    assert _database_steps(labels) == [
         "validate_databases",
         "upgrade_databases",
         "path_lease.bind_databases",
@@ -1836,9 +2242,8 @@ def test_startup_migrates_a_v5_ledger_alone_before_binding_it(
 
     assert (result, reports) == (0, [])
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
-    start = labels.index("create_service")
-    assert labels[start:start + 4] == [
-        "create_service", "validate_databases", "upgrade_databases", "path_lease.bind_databases",
+    assert _database_steps(labels)[:3] == [
+        "validate_databases", "upgrade_databases", "path_lease.bind_databases",
     ]
     # Only the ledger migrates; the current History is neither updated nor backed up.
     backups = [path.name for path in paths.root.glob("*.backup-*")]
@@ -1870,9 +2275,7 @@ def test_startup_completes_a_one_present_pair_before_binding_it(
 
     assert (result, reports) == (0, [])
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
-    start = labels.index("create_service")
-    assert labels[start:start + 5] == [
-        "create_service",
+    assert _database_steps(labels) == [
         "validate_databases",
         "upgrade_databases",
         "path_lease.bind_databases",
@@ -1923,7 +2326,8 @@ def test_startup_surfaces_a_migration_or_newer_refusal_before_binding(
     assert result == 1
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
     assert "path_lease.bind_databases" not in labels
-    assert "create_window" not in labels
+    # The window opens before any database work (B21 O2b-1).
+    assert labels.index("create_window") < labels.index("validate_databases")
     assert len(reports) == 1
     if refusal == "in-use":
         assert "upgrade_databases" in labels
@@ -1966,7 +2370,8 @@ def test_startup_refuses_a_ledger_backup_copied_into_place_before_binding(
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
     assert "upgrade_databases" not in labels
     assert "path_lease.bind_databases" not in labels
-    assert "create_window" not in labels
+    # The window opens before any database work (B21 O2b-1).
+    assert labels.index("create_window") < labels.index("validate_databases")
     assert len(reports) == 1
     assert "NamiSync database pair refused (ledger-is-backup)" in reports[0]
     assert "namisync restore ledger <backup file>" in reports[0]

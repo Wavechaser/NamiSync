@@ -221,7 +221,9 @@ witness it; no generated HTML or extra Python policy constant replaces them.
 default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
 ```
 
-Readiness has a fixed five-second deadline from native `loaded`. The page installs
+Readiness has a fixed five-second deadline from native `loaded`, counted once the
+host's startup database work is also ready
+([INTERFACES](INTERFACES.md#logging-and-host-startup)). The page installs
 its neutral receiver before appearance/shell construction, then calls `shell_ready`.
 Once the native surface is confirmed safe, the host posts exactly
 `{challenge:HexId,kind:"namisync.readiness.v1"}`. Only a completed current-generation

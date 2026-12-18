@@ -425,6 +425,58 @@ class _StartupState:
         return True
 
 
+class _StartupDatabases:
+    """Run startup database work on one non-daemon worker the host joins."""
+
+    def __init__(self, work: Callable[[], None]) -> None:
+        self._work = work
+        self._done = Event()
+        self._failure: Exception | None = None
+        self._thread: Thread | None = None
+
+    def start(self) -> None:
+        thread = Thread(
+            target=self._run,
+            name="namisync-startup-databases",
+            daemon=False,
+        )
+        thread.start()
+        self._thread = thread
+
+    def _run(self) -> None:
+        # Ready only when the work returns; anything else keeps readiness shut.
+        failure: Exception | None = DesktopStartupError(
+            "NamiSync could not finish preparing its databases"
+        )
+        try:
+            self._work()
+            failure = None
+        except Exception as error:
+            failure = error
+        finally:
+            self._failure = failure
+            self._done.set()
+
+    def wait(self) -> Exception | None:
+        """Wait for the work to end; return its failure, or None when ready."""
+
+        self._done.wait()
+        return self._failure
+
+    @property
+    def failure(self) -> Exception | None:
+        """The ended work's failure, without waiting; None until it ends."""
+
+        if not self._done.is_set():
+            return None
+        return self._failure
+
+    def join(self) -> None:
+        thread = self._thread
+        if thread is not None:
+            thread.join()
+
+
 def _post_native_window_close(window: object) -> None:
     """Request the normal Win32 close path after public destruction fails."""
 
@@ -808,6 +860,7 @@ def run_desktop(
     appearance_controller = None
     document_channel = None
     startup_gate: DesktopReadinessGate | None = None
+    startup_databases: _StartupDatabases | None = None
     logging_configured = False
     failure: Exception | None = None
 
@@ -846,33 +899,9 @@ def run_desktop(
         _log_startup_dependencies()
         _prepare_webview_host(webview_module)
 
+        # The service opens nothing until asked, so the registry, UI state,
+        # commands and window are composed before any database work.
         service = _create_service(paths)
-        contract = service.validate_database_contracts()
-        if contract.state == "fresh":
-            contract = service.initialize_database_contracts()
-        elif contract.state in ("migration-required", "incomplete"):
-            contract, migrated, created = service.upgrade_database_contracts(create=True)
-            if migrated:
-                # Roles and source versions only: GUI logs record no paths.
-                logging.getLogger("namisync").info(
-                    "startup.databases_migrated %s",
-                    " ".join(f"{role}=v{version}" for role, version, _ in migrated),
-                )
-            for role, _path in created:
-                logging.getLogger("namisync").info(
-                    "startup.database_created role=%s reason=missing", role,
-                )
-        if contract.state == "ready":
-            path_lease.bind_databases()
-            contract = service.validate_database_contracts()
-        if contract.state != "ready":
-            direction = contract.guidance or contract.reset_direction or (
-                "Close NamiSync and correct the local database pair, then retry."
-            )
-            reason = contract.reason or contract.state
-            raise DesktopStartupError(
-                f"NamiSync database pair refused ({reason}). {direction}"
-            )
         registry = _task_registry(service)
         cosmetics = _ui_state_owner(paths.ui_state)
         initial_appearance = _read_initial_appearance(cosmetics)
@@ -936,10 +965,60 @@ def run_desktop(
 
         state = _StartupState()
 
+        def prepare_databases() -> None:
+            try:
+                contract = service.validate_database_contracts()
+                if contract.state == "fresh":
+                    contract = service.initialize_database_contracts()
+                elif contract.state in ("migration-required", "incomplete"):
+                    contract, migrated, created = service.upgrade_database_contracts(
+                        create=True,
+                    )
+                    if migrated:
+                        # Roles and source versions only: GUI logs record no paths.
+                        logging.getLogger("namisync").info(
+                            "startup.databases_migrated %s",
+                            " ".join(
+                                f"{role}=v{version}" for role, version, _ in migrated
+                            ),
+                        )
+                    for role, _path in created:
+                        logging.getLogger("namisync").info(
+                            "startup.database_created role=%s reason=missing", role,
+                        )
+                if contract.state == "ready":
+                    path_lease.bind_databases()
+                    contract = service.validate_database_contracts()
+                if contract.state != "ready":
+                    direction = contract.guidance or contract.reset_direction or (
+                        "Close NamiSync and correct the local database pair, then retry."
+                    )
+                    reason = contract.reason or contract.state
+                    raise DesktopStartupError(
+                        f"NamiSync database pair refused ({reason}). {direction}"
+                    )
+            except Exception as error:
+                # Kept for the dialog even when no page load can deliver it.
+                state.refuse(error)
+                raise
+
+        startup_databases = _StartupDatabases(prepare_databases)
+        close_hooks = _desktop_close_hooks(dispatcher, registry)
+
+        def wait_for_handlers_and_databases() -> None:
+            close_hooks.wait_for_handlers()
+            # A replaced document opens close before the databases are
+            # ready; the service never closes under their work.
+            startup_databases.join()
+
         close_controller = _DesktopCloseController(
             window,
             service,
-            _desktop_close_hooks(dispatcher, registry),
+            _DesktopCloseHooks(
+                reject_dispatch=close_hooks.reject_dispatch,
+                wake_waiters=close_hooks.wake_waiters,
+                wait_for_handlers=wait_for_handlers_and_databases,
+            ),
             window_title=identity.window_title,
             close_appearance=close_appearance,
         )
@@ -1183,7 +1262,14 @@ def run_desktop(
                 return
             attachment_error = document.attachment_error
             if document.is_attached and attachment_error is None:
-                startup_gate.native_loaded()
+                # The readiness deadline starts only once the page has loaded
+                # and the databases are ready; pywebview runs this handler on
+                # its own thread, which waits here for the database worker.
+                database_failure = startup_databases.wait()
+                if database_failure is None:
+                    startup_gate.native_loaded()
+                else:
+                    startup_gate.refuse(database_failure)
                 return
             if attachment_error is None:
                 error = DesktopStartupError(
@@ -1204,11 +1290,15 @@ def run_desktop(
             return result
 
         window.events.closing += on_closing
+        # Database work overlaps WebView2 initialization; the page shows its
+        # starting line and the readiness gate holds commands meanwhile.
+        startup_databases.start()
         _start_webview(
             webview_module,
             on_initialized=initialize_security,
             storage_path=str(paths.webview2),
         )
+        startup_databases.join()
         if state.failure is not None:
             raise state.failure
     except Exception as error:
@@ -1223,6 +1313,21 @@ def run_desktop(
             startup_gate.cancel()
         if close_controller is not None:
             close_controller._wait_for_attempt()
+        if startup_databases is not None:
+            # Never close the service or release the mutex under a migration.
+            startup_databases.join()
+            database_failure = startup_databases.failure
+            if (
+                logging_configured
+                and database_failure is not None
+                and database_failure is not failure
+            ):
+                # A database failure that another failure outranked for the
+                # dialog is still recorded, once, before logging closes.
+                try:
+                    _log_startup_failure(database_failure)
+                except BaseException:
+                    pass
         cleanup_failure = _finalize_primary(
             service,
             dispatcher=dispatcher,

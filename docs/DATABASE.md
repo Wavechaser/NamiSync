@@ -394,7 +394,7 @@ The M1 desktop shell service composes these per-file checks into one
 read-only `validate_database_contracts()` preflight returning a
 `fresh`/`ready`/`migration-required`/`incomplete`/`refused` pair state — including the
 orphaned-sidecar refusals — enforced by the CLI mutation paths and ready for
-the Slice 1 product host to consume before window creation, so history cannot
+the product host to consume on its startup database worker, after window creation and before any command is admitted, so history cannot
 be initialized without the ledger. Cold validation uses the shared immutable or
 private-WAL path above, never source SHM recovery authority. Already-owned roles
 use current SQLite snapshot validation as described above.
