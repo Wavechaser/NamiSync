@@ -759,11 +759,15 @@ Checkpoints:
       titled by that cause, not "incomplete". Details gain the axes Plan has.
     - **O3.** An ended run keeps on the row any item it could not record,
       marked as not recorded, instead of the ledger's older state.
-  - **Inherited items.** Item 1's terminal half is O2; its live half is
-    proposed as B7b (awaiting the user). Item 2 is O1. Item 3's mismatch is
-    O3; its CLI-restore half is proposed for B3b (awaiting the user). Both
-    halves of item 3 are planned instances of the carried "fact kept in
-    several places" line. An unlisted sibling goes to the user.
+    - **O4.** A live audit signal: a running or paused session whose audit
+      degraded says so before its terminal result. The user kept it in B7
+      (2026-12-18). It crosses layers, so its design goes to the user before
+      it is built.
+  - **Inherited items.** Item 1's terminal half is O2 and its live half O4.
+    Item 2 is O1. Item 3's mismatch is O3. Its CLI-restore half moved to
+    M2-B3b (user, 2026-12-18). Both halves of item 3 are planned instances
+    of the carried "fact kept in several places" line. An unlisted sibling
+    goes to the user.
   - **Gate.** Per outcome, a probe assertion that fails on its base and an
     adversarial review. Then the interfaces department at 12 workers,
     `test_task_snapshot.py` unchanged, `lint-imports`, one unattended
@@ -782,18 +786,20 @@ Checkpoints:
   FEATURES' Queue Launch Policy and WORKFLOWS' queue-replay rule. Depends on A5.
   Closes on: the contract accepted by the user and recorded in its owners, with
   any in-process change tested.
-  - **Inherited from M2-A4** (user decisions, 2026-11-20 and 2026-11-24; no
-    consequence accepted, since neither exists yet): stored plans and stored
-    paused continuations record the ledger instance when they first exist, as
-    plans held in memory do (Database maintenance gate, Waiting work, in the
-    [feature specification](#feature-specification)).
+  - **Inherited from M2-A4.** Stored plans and paused continuations record
+    the ledger instance. B8 records the clause. M2-C1 and M2-C2 build it
+    (user, 2026-12-18).
   - **Expansion** (2026-12-18, at `e0080200`). Documentation only. No path
     today starts a held entry, submits outside a user admission or replays
     a commitment: `Dispatcher.submit` has one production caller, and only
     Resume and Resume all release a hold. B9, B10 and B3b need no queue
     change from B8. Nothing durable exists yet, so an owner lock would guard
     nothing before C4.
-  - **Draft contract** (awaiting the user). The dispatcher owns the queue.
+  - **Draft contract** (accepted by the user, 2026-12-18, with three
+    qualifications: user holds stay distinct from other waits; one
+    commitment authorizes at most one execution attempt, which recovery may
+    continue but never repeat; a cross-process wait is explicit on both
+    sides). The dispatcher owns the queue.
     The desktop alone owns a durable queue, under one owner lock keyed to the
     recovery store and separate from the window-instance mutex; C4 builds it.
     CLI runs stay foreground runs outside it. Volume custody and database
@@ -841,6 +847,10 @@ Checkpoints:
       [feature specification](#feature-specification)).
     - Inventory acknowledge and restore by row id are not plans, so the
       plan's instance check does not cover them.
+    - **From M2-B7** (user, 2026-12-18; consequence unchanged until this
+      row): Inventory rows keep a paused integrity run's labels after a CLI
+      restore until the run is resumed or canceled, or until Refresh. The
+      page cannot see the restore without reading the ledger instance.
     - The same gap for location ids (found at M2-B12b's review, 2026-12-14;
       inferred, not reproduced): `verify --location-id ID` and `verify --run`
       read an id from the ledger, and no claim or instance check spans that
@@ -2142,6 +2152,10 @@ Checkpoints:
   (user decision, 2026-11-24). Depends on A3 and A5;
   B3's restore refusal extends to stored plans here. Closes on: restore after restart, a corrupt or mismatched store losing only
   tabs, and a used plan returning as needing attention.
+  - **From M2-B8** (user, 2026-12-18): a stored plan records the ledger
+    instance it was planned against, and loading it refuses a mismatch. C2
+    does the same for paused continuations. No consequence is accepted,
+    since neither store exists yet.
   - **Inherited from the Segment A consolidation review** (user direction,
     2026-12-03; design inputs for C1 and C2, no consequence accepted):
     - Adding a session kind edits about six places (runtime constants and
@@ -2161,6 +2175,9 @@ Checkpoints:
   once at pause and marked resuming before filesystem work; launch reads the
   most specific evidence first; interrupted runs offer Retry. Depends on C1 and
   B9. Closes on: process-kill tests at each mark, with no resumed run behind the files.
+  - **From M2-B8** (user, 2026-12-18): a stored paused continuation
+    records the ledger instance, including one bound only at its first
+    recorder, and resume refuses a mismatch.
   - **Inherited from M2-A5** (deferred 2026-11-27, orchestrator decision):
     Resume all releases only `PAUSED` sessions, while single resume and the
     task snapshot's can resume also accept `INTERRUPTED`. When `INTERRUPTED`
