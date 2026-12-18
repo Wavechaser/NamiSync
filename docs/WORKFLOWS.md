@@ -393,14 +393,11 @@ The default execution path still ends after step 6, preserving M0 behavior.
 Human review occurs between sessions with nothing running. Commitment is the
 durable preauthorization and has no time expiry, but binds exactly one plan,
 dependency-closed selection, approval, and frozen linked-verification choice.
-One commitment authorizes at most one execution run: one run id, admitted once.
-Pause, resume and recovery may continue that run; nothing creates another run
-from the same commitment, and a queue release clears the existing entry without
-committing again. A commit token is not a commitment: `sync --commit` plans
-afresh, and a token that still matches the plan made now yields a new
-commitment and a new run ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). A retry
-is a new plan, review and commitment. No API plans and executes in one
-unreviewed breath or supplies a later linked-verification choice.
+One commitment authorizes at most one execution run; pause, resume and recovery
+may continue that run, and nothing creates another from the same commitment
+([situations](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)). No API
+plans and executes in one unreviewed breath or supplies a later
+linked-verification choice.
 
 The implemented Stage 5.5 selection substrate keeps safety exclusions and
 direct user deselection distinct. Effective exclusion closes downward over

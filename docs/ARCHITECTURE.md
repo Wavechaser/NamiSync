@@ -369,9 +369,8 @@ The same split supports queues and resume: a queued job is a committed
 execution set, created when the user commits, awaiting admission, and a paused
 job is that set plus explicit continuation state. Every start, queue wakeup, and
 resume freshly observes and preflights the remaining selection. One commitment
-authorizes at most one execution run (one run id, admitted once); pause, resume
-and recovery continue that run and never create another from the same
-commitment ([M2 queue contract](#m2--durable-sessions-and-queue-ownership)).
+authorizes at most one execution run
+([M2 queue contract](#m2--durable-sessions-and-queue-ownership)).
 
 ### 2.5 Workflow continuation
 
@@ -1226,16 +1225,31 @@ and C4 unless marked current):
   wait is explicit on both sides ([DISPATCHER](DISPATCHER.md#holds-and-waits)).
 - An entry exists only because a user admission created it (current). The
   scheduler, launch, a wakeup and a release never create one.
-- One commitment authorizes at most one execution run (current). A queue
-  release clears the existing entry and never commits again. A stored
-  commitment is marked used before its run's first effect. A retry is a new
-  plan, review and commitment.
+- One commitment authorizes at most one execution run: one run id, admitted
+  once. Recovery may continue that run but never creates another from the same
+  commitment. The table below applies the rule to each situation.
 - User holds are distinct from waits and end only by the user's release
   ([DISPATCHER](DISPATCHER.md#holds-and-waits)). Nothing runs at launch:
   queued or held executions, Verify and Baseline come back held.
 - Stored plans and paused continuations record the ledger instance they were
   planned against, including one bound only at the run's first recorder;
   loading or resuming refuses a mismatch.
+
+One commitment, one run (user, 2026-12-18). "Today" says where the row is
+enforced now; a row named for a later checkpoint is built there.
+
+| Situation | Expected behavior | Today |
+| --- | --- | --- |
+| User commits a reviewed plan | One run is created and admitted, then queued or started. | Current |
+| A start for an already committed plan, or a repeated command id after a lost reply | Answers with the existing run; never admits a second. | Current |
+| User resumes a held execution | Continues the original admitted run after fresh preflight. A hold that never started starts that run for the first time. | Current |
+| User resumes a paused execution | Continues the same run from its continuation after fresh preflight. | Current in process; across a restart, M2-C2 |
+| Queued or held execution survives a restart | Restored held, keeping its original commitment and run id; starts only on the user's Resume. | M2-C4 |
+| Execution interrupted after effects may have begun | Recovered only through the continuation contract. A run saved as paused, and still marked paused, may continue after fresh preflight. A run that was running, or marked resuming, comes back interrupted with an unknown outcome and never restarts from its commitment; Retry plans afresh. | M2-C2 |
+| Execution refused at preflight, canceled or discarded before it started, or ended | The commitment is consumed. Running again needs a new plan, review and commitment. | Current |
+| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current by run id; stored plans, M2-C1 |
+| A CLI commit token is presented again | A token is not a commitment: the CLI plans afresh, and a match mints a new commitment and run under fresh preflight ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). | Current |
+| Same-task retry or Edit setup | A new plan, review, commitment and run. | M2-B9 |
 
 ### M3+ — scale and new workflows
 

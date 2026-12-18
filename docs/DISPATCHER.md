@@ -704,9 +704,10 @@ does not convert them into synthetic lifecycle truth.
 Queued execution carries the exact core `Commitment` defined by
 [BRIDGE.md](BRIDGE.md). Workflow admission validates it and freshly
 preflights; dispatcher neither reconstructs nor reinterprets the commitment.
-A queue release clears the existing entry and never commits again: one
-commitment authorizes at most one execution run. Replanning after wakeup is a
-new plan, review and commitment; it is not a silent replacement.
+A queue release clears the existing entry and never commits again
+([one commitment, one run](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)).
+Replanning after wakeup is a new plan, review and commitment; it is not a
+silent replacement.
 Contending committed sets start in commit order on every declared resource,
 even when the earlier set is also waiting on another resource; disjoint-volume
 sets may start as soon as their volumes are free. A queued session discarded before running
