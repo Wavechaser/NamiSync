@@ -75,3 +75,37 @@ export class ElementFake {
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { if (name === "aria-valuenow") this.ariaValueNow = null; else delete this[name]; }
 }
+
+export function installTaskShell() {
+  globalThis.HTMLElement = ElementFake;
+  globalThis.HTMLSelectElement = ElementFake;
+  const app = new ElementFake("main");
+  const status = new ElementFake("p", "Starting...");
+  // index.html marks the status line while the page starts.
+  status.dataset = { state: "starting" };
+
+  const settings = new ElementFake("div");
+  const themeOptions = new ElementFake("div");
+  // index.html's title strip slot for the task function selector.
+  const titleSelector = new ElementFake("div");
+  titleSelector.hidden = true;
+  const body = new ElementFake("body");
+  const slots = new Map([
+    ["#app", app], ["#host-status", status], ["#settings-view", settings],
+    ["#title-selector", titleSelector], ["#theme-options", themeOptions],
+    ["#theme-mode", new ElementFake("div")], ["#theme-refresh", new ElementFake("button")],
+    ["#theme-outcome-status", new ElementFake("div")],
+  ]);
+  globalThis.document = {
+    documentElement: new ElementFake("html"), body,
+    createElement(tagName) { return new ElementFake(tagName); },
+    querySelector(selector) { return slots.get(selector) ?? null; },
+  };
+  globalThis.window = { chrome: { webview: {} }, listeners: new Map(),
+    addEventListener: ElementFake.prototype.addEventListener };
+  return { app, status, settings, titleSelector };
+}
+
+export function walk(root) {
+  return [root, ...root.children.flatMap(walk)];
+}

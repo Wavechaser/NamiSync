@@ -1074,17 +1074,7 @@ def test_fake_dom_identity_failure_keeps_bounded_diagnostics(
     assert node is not None, "Node.js is required for the fake-DOM failure control"
     source = (PROJECT_ROOT / "tests" / "assets" / probe_name).read_text(encoding="utf-8")
     probe = tmp_path / probe_name
-    (tmp_path / "fake_dom_assertions.mjs").write_bytes(
-        (PROJECT_ROOT / "tests" / "assets" / "fake_dom_assertions.mjs").read_bytes()
-    )
-    (tmp_path / "fake_recovery_handle.mjs").write_bytes(
-        (PROJECT_ROOT / "tests" / "assets" / "fake_recovery_handle.mjs").read_bytes()
-    )
-    for name in (
-        "asset_modules.mjs", "task_shell_dom.mjs", "task_shell_bridge.mjs", "task_probe.mjs",
-        "viewport_bridge.mjs", "task_fixture.mjs", "cause_holders.mjs",
-    ):
-        (tmp_path / name).write_bytes((PROJECT_ROOT / "tests/assets" / name).read_bytes())
+    frontend_support.copy_probe_modules(tmp_path)
     if probe_name == "task_shell_probe.mjs":
         graph, label = "app", "ElementFake<MAIN>"
         mismatch = (

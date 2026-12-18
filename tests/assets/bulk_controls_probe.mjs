@@ -1,70 +1,13 @@
 import assert from "node:assert/strict";
 import { assetModules } from "./asset_modules.mjs";
-import { ElementFake } from "./task_shell_dom.mjs";
+import { installTaskShell, walk } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { taskFixture, taskWith } from "./task_fixture.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
-globalThis.HTMLElement = ElementFake;
-globalThis.HTMLSelectElement = ElementFake;
-const app = new ElementFake("main");
-const status = new ElementFake("p", "Starting...");
-// index.html marks the status line while the page starts.
-status.dataset = { state: "starting" };
-const theme = new ElementFake("div");
-const settings = new ElementFake("div");
-const themeOptions = new ElementFake("div");
-const body = new ElementFake("body");
-globalThis.document = {
-  documentElement: new ElementFake("html"),
-  body,
-  createElement(tagName) { return new ElementFake(tagName); },
-  querySelector(selector) {
-    return selector === "#app" ? app
-      : selector === "#host-status" ? status
-        : selector === "#settings-view" ? settings
-          : selector === "#theme-options" ? themeOptions : theme;
-  },
-};
+import { observedRail, pageSnapshots, taskProbe, turns } from "./task_probe.mjs";
 
-const windowListeners = new Map();
-globalThis.window = {
-  chrome: { webview: {} },
-  addEventListener(name, callback) {
-    const callbacks = windowListeners.get(name) ?? [];
-    callbacks.push(callback);
-    windowListeners.set(name, callbacks);
-  },
-};
-
-const snapshotRevisions = new Map();
-const pageSnapshot = (taskId, sessionId, facts = {}) => {
-  const key = `${taskId}:${sessionId}`;
-  const revision = (snapshotRevisions.get(key) ?? 0) + 1;
-  snapshotRevisions.set(key, revision);
-  const live = (facts.session_state ?? "active") === "active";
-  // Capabilities follow the server matrix for the named lifecycle: a session
-  // that left pending has run; this running kind cannot pause unless told.
-  const lifecycle = live ? facts.lifecycle_state ?? "pending" : facts.session_state;
-  const capabilities = !live || lifecycle === "pending" ? {}
-    : ["paused", "interrupted"].includes(lifecycle) ? { session_progress: "continuation", can_resume: true }
-      : lifecycle === "canceling" ? { session_progress: "continuation", can_stop: false }
-        : { session_progress: "continuation" };
-  return {
-    wire_version: 7, task_id: taskId, session_id: sessionId, revision,
-    session_state: "active", lifecycle_state: lifecycle, phase: null,
-    progress_inconsistent: false, live_audit_degraded: false, active_item: null, last_settled_operation_id: null,
-    last_settled_integrity_item_id: null,
-    presentation: { item_percent: null,
-      items_done: null, items_total: null, throughput_bytes_per_second: null,
-      eta_seconds: null, value: 0, determinate: false, indeterminate: true },
-    gap_first_missed_seq: null, terminal_result: null, started_at: null, ended_at: null,
-    session_progress: live ? "none" : null, can_pause: false, can_resume: false, can_stop: live,
-    ...capabilities,
-    ...facts,
-  };
-};
-function walk(root) { return [root, ...root.children.flatMap(walk)]; }
-async function turns(count = 12) { for (let index = 0; index < count; index += 1) await Promise.resolve(); }
+const { app } = installTaskShell();
+const pageSnapshot = pageSnapshots();
 const real = await assetModules(process.argv[2]);
 const { taskStatusDigest } = await real.load("task_status.js");
 const { cause, causeCodes } = await real.load("causes.js");
@@ -167,6 +110,7 @@ if (process.argv[3] === "rail") {
 }
 } else {
   const calls = [], bulkControls = [];
+  globalThis.probe = taskProbe();
   globalThis.taskHarness = {
     listTasks: () => Promise.resolve({tasks: [{task_id: "task-"+"1".repeat(32), session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null}]}),
     readSetup: () => Promise.resolve({snapshot: {setup_state:"default", task_kind:null,source:null,target:null,root:null,options:{filters:[],deletion_policy:"trash",trash_on_update:false,preservation:{preserve_ads:false,preserve_created:true,preserve_acl:false},propagate_source_casing:false,verify_after_execute:false},plan_again:null},recents:{sources:[],targets:[],pairs:[]}}),
@@ -180,11 +124,7 @@ if (process.argv[3] === "rail") {
   installCauseHolderCheck(causeCodes());
   Object.assign(overrides, {
     "bridge.js": taskShellBridgeSource,
-    "rail.js": `import { createTaskRail as createRail } from ${JSON.stringify(railModules.url("rail.js"))};
-      export function createTaskRail(callbacks) {
-        const rail = createRail(callbacks);
-        return { ...rail, render(...args) { globalThis.causeHolderCheck(args); rail.render(...args); } };
-      }`,
+    "rail.js": observedRail(railModules),
     "panels.js": 'export const createWorkPanel = () => ({element: new HTMLElement("div"),render(){},renderSettings(){}});',
     "view_selector.js": 'export const createViewSelector = () => ({element: new HTMLElement("div"),render(){}});',
     "readiness.js": 'export const installReadinessReceiver = () => ({revision: () => 0,whenReceivedAfter: () => Promise.resolve("0".repeat(32))});',

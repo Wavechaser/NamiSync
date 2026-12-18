@@ -1,3 +1,4 @@
+import { ReviewElement } from "./fake_dom.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -35,7 +36,7 @@ class Style {
   set blockSize(value) { this.setProperty("block-size", value); }
 }
 
-class ElementFake {
+class ElementFake extends ReviewElement {
   [Symbol.for("nodejs.util.inspect.custom")]() {
     return `ElementFake<${this.tagName.slice(0, 24)}>`;
   }
@@ -47,6 +48,7 @@ class ElementFake {
     this.children = [];
   }
   constructor(tagName, ownerDocument) {
+    super();
     this.tagName = tagName.toUpperCase();
     this.ownerDocument = ownerDocument;
     this.children = [];
@@ -80,13 +82,6 @@ class ElementFake {
     }
   }
 
-  insertBefore(value, reference) {
-    value.remove();
-    const index = reference === null ? this.children.length : this.children.indexOf(reference);
-    assert.ok(index >= 0);
-    this.children.splice(index, 0, value);
-    value.parentElement = this;
-  }
 
   focus(options) {
     this.ownerDocument.activeElement = this;
@@ -95,17 +90,6 @@ class ElementFake {
     if (this.ownerDocument.focusScrollRoot && !options?.preventScroll) {
       this.ownerDocument.focusScrollRoot.scrollTop = 0;
     }
-  }
-  closest(selector) {
-    for (let value = this; value !== null; value = value.parentElement) {
-      if (value.classList.contains(selector.slice(1))) return value;
-    }
-    return null;
-  }
-  contains(value) { return value === this || this.children.some((child) => child.contains(value)); }
-  checkVisibility() {
-    for (let value = this; value !== null; value = value.parentElement) if (value.hidden) return false;
-    return true;
   }
 
   replaceChildren(...values) {

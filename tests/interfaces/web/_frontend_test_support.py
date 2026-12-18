@@ -118,6 +118,12 @@ _NODE_JOB_MEMORY_BYTES = 512 * 1024 * 1024
 _NODE_OUTPUT_BYTES = 1024 * 1024
 
 
+def copy_probe_modules(destination: Path) -> None:
+    """Stage the sibling imports of a probe before a test amends it."""
+    for module in (Path(__file__).parents[2] / "assets").glob("*.mjs"):
+        shutil.copyfile(module, destination / module.name)
+
+
 def run_node_probe(
     command: Sequence[str | os.PathLike[str]], *, timeout: float,
 ) -> subprocess.CompletedProcess[str]:

@@ -2,42 +2,16 @@ import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import { assertSameNode, assertSameNodes } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
-import { ElementFake } from "./task_shell_dom.mjs";
+import { ElementFake, installTaskShell, walk } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { liveSnapshot, taskFixture, taskWith } from "./task_fixture.mjs";
-import { assertReviewProjection, taskProbe } from "./task_probe.mjs";
+import { assertReviewProjection, observedRail, pageSnapshots, taskProbe, turns } from "./task_probe.mjs";
 
 const probe = globalThis.probe = taskProbe();
 
-globalThis.HTMLElement = ElementFake;
-globalThis.HTMLSelectElement = ElementFake;
-const app = new ElementFake("main");
-const status = new ElementFake("p", "Starting...");
-// index.html marks the status line while the page starts.
-status.dataset = { state: "starting" };
-const theme = new ElementFake("div");
-const settings = new ElementFake("div");
-const themeOptions = new ElementFake("div");
-// index.html's title strip slot for the task function selector.
-const titleSelector = new ElementFake("div");
-titleSelector.hidden = true;
-const body = new ElementFake("body");
-globalThis.document = {
-  documentElement: new ElementFake("html"),
-  body,
-  createElement(tagName) { return new ElementFake(tagName); },
-  querySelector(selector) {
-    return selector === "#app" ? app
-      : selector === "#host-status" ? status
-        : selector === "#settings-view" ? settings
-          : selector === "#title-selector" ? titleSelector
-            : selector === "#theme-options" ? themeOptions : theme;
-  },
-};
-
-const windowListeners = new Map();
+const { app, status, settings, titleSelector } = installTaskShell();
 const executionPaints = new Set();
 let clock = 0;
 const paintDue = new Map();
@@ -53,7 +27,7 @@ const advanceClock = async (milliseconds) => {
   await turns();
 };
 globalThis.performance = {now: () => clock};
-globalThis.window = {
+Object.assign(window, {
   setTimeout(callback, delay) {
     assert.ok(delay >= 0 && delay <= 500);
     const due = clock + delay;
@@ -65,13 +39,7 @@ globalThis.window = {
     return paint;
   },
   clearTimeout(callback) { executionPaints.delete(callback); paintDue.delete(callback); },
-  chrome: { webview: {} },
-  addEventListener(name, callback) {
-    const callbacks = windowListeners.get(name) ?? [];
-    callbacks.push(callback);
-    windowListeners.set(name, callbacks);
-  },
-};
+});
 
 const TASK_A = `task-${"a".repeat(32)}`;
 const TASK_B = `task-${"db".repeat(16)}`;
@@ -82,34 +50,12 @@ const TASK_F = `task-${"f".repeat(32)}`;
 const SESSION_E = "5".repeat(32);
 const SESSION_G = "7".repeat(32);
 const TASK_G = `task-${"7".repeat(32)}`;
-const snapshotRevisions = new Map();
-const pageSnapshot = (taskId, sessionId, facts = {}) => {
-  const key = `${taskId}:${sessionId}`;
-  const revision = (snapshotRevisions.get(key) ?? 0) + 1;
-  snapshotRevisions.set(key, revision);
-  const live = (facts.session_state ?? "active") === "active";
-  // Capabilities follow the server matrix for the named lifecycle: a session
-  // that left pending has run; this running kind cannot pause unless told.
-  const lifecycle = live ? facts.lifecycle_state ?? "pending" : facts.session_state;
-  const capabilities = !live || lifecycle === "pending" ? {}
-    : ["paused", "interrupted"].includes(lifecycle) ? { session_progress: "continuation", can_resume: true }
-      : lifecycle === "canceling" ? { session_progress: "continuation", can_stop: false }
-        : { session_progress: "continuation" };
-  return {
-    wire_version: 7, task_id: taskId, session_id: sessionId, revision,
-    session_state: "active", lifecycle_state: lifecycle, phase: null,
-    verify_entered: facts.phase === "verify" || facts.last_settled_integrity_item_id != null, loss_count: 0, lifecycle_changes: 0,
-    progress_inconsistent: false, live_audit_degraded: false, active_item: null, last_settled_operation_id: null,
-    last_settled_integrity_item_id: null,
-    presentation: { item_percent: null,
-      items_done: null, items_total: null, throughput_bytes_per_second: null,
-      eta_seconds: null, value: 0, determinate: false, indeterminate: true },
-    gap_first_missed_seq: null, terminal_result: null, started_at: null, ended_at: null,
-    session_progress: live ? "none" : null, can_pause: false, can_resume: false, can_stop: live,
-    ...capabilities,
-    ...facts,
-  };
-};
+const pageSnapshot = pageSnapshots();
+{
+  const other = pageSnapshots();
+  const first = pageSnapshots();
+  assert.deepEqual([first, first, other].map(make => make(TASK_G, SESSION_G).revision), [1, 2, 1]);
+}
 const calls = [];
 const creates = [];
 const closes = [];
@@ -893,12 +839,7 @@ const appModules = await assetModules(assetRoot, {
   "task_status.js": `export * from ${JSON.stringify(taskStatusUrl)};`,
   "icons.js": iconsSource, "render.js": renderSource,
   // The app's rail, recording the render views app.js derives for each task.
-  "rail.js": `import { createTaskRail as createRail } from ${JSON.stringify(railModules.url("rail.js"))};
-    export function createTaskRail(callbacks) {
-      globalThis.probe.rail(callbacks);
-      const rail = createRail(callbacks);
-      return { ...rail, render(...args) { globalThis.probe.render(...args); globalThis.causeHolderCheck(args); rail.render(...args); } };
-    }`,
+  "rail.js": observedRail(railModules),
   "panels.js": `import { createWorkPanel as createPanel } from ${JSON.stringify(panelModules.url("panels.js"))};
     export function createWorkPanel(...args) {
       globalThis.probe.panels(...args);
@@ -928,10 +869,6 @@ async function showListed(summary, ...others) {
   return probe.task(summary.task_id);
 }
 
-function walk(root) {
-  return [root, ...root.children.flatMap(walk)];
-}
-
 function byText(text) {
   if (/^Task \d+$/.test(text)) return taskButton(text);
   return walk(app).find((element) => element.textContent === text);
@@ -959,10 +896,6 @@ function settingsButton() {
   return walk(app).find(
     (element) => element.classList.values.has("nami-task-rail__settings"),
   );
-}
-
-async function turns(count = 12) {
-  for (let index = 0; index < count; index += 1) await Promise.resolve();
 }
 
 async function until(predicate, message = "task-shell probe condition timed out") {

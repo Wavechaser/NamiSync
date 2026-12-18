@@ -1,28 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { linkedAssetSource } from "./asset_modules.mjs";
+import { pathToFileURL } from "node:url";
+import { TestEventTarget } from "./_event_target.mjs";
 
-const listeners = new Map();
-globalThis.window = {
-  addEventListener(name, callback, options = {}) {
-    const entries = listeners.get(name) ?? [];
-    entries.push({ callback, once: options.once === true });
-    listeners.set(name, entries);
-  },
-  removeEventListener(name, callback) {
-    listeners.set(name, (listeners.get(name) ?? []).filter((entry) => entry.callback !== callback));
-  },
-  pywebview: { api: null },
-};
+globalThis.window = new TestEventTarget();
+window.pywebview = { api: null };
+const bridge = await import(pathToFileURL(process.argv[2]).href);
 
-function dispatch(name) {
-  const entries = listeners.get(name) ?? [];
-  listeners.set(name, entries.filter((entry) => !entry.once));
-  for (const entry of entries) entry.callback();
-}
-
-const bridge = await import(`data:text/javascript;base64,${Buffer.from(
-  linkedAssetSource(await readFile(process.argv[2], "utf8"), process.argv[2]),
-).toString("base64")}`);
 const taskId = `task-${"1".repeat(32)}`;
 const operationId = "2".repeat(32);
 const fullDetail = {
@@ -88,7 +70,7 @@ window.pywebview.api = {
     };
   },
 };
-dispatch("pywebviewready");
+window.emit("pywebviewready");
 bridge.markBridgeOperational();
 
 const accepted = await bridge.getExecutionDetail(taskId, operationId, 7);

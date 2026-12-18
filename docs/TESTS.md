@@ -342,6 +342,11 @@ including failure and timeout. Shared fake DOM behavior belongs in
 `fake_dom.mjs` only when focus, event and timer semantics agree; specialized
 models remain local. Keep scenario setup and expected values visible, and
 reconcile assertions when extracting another independently runnable family.
+Use `copy_probe_modules` before amending a probe in an isolated directory.
+For a task page, install the slots with `installTaskShell` from
+`task_shell_dom.mjs`, use a fresh `pageSnapshots()` per app and supply
+bridge replies as in the bulk app scenario. Use `task_probe.mjs` for
+the observed rail and microtask turns. Keep capability overrides explicit.
 Probes that run `app.js` check every rail render with `cause_holders.mjs`: each
 message holder in the task records, per-render views, bulk control and create
 attempt, and every key of a task's `causes` part, is null or a frozen cause from

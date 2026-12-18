@@ -1,4 +1,4 @@
-// Tests-only listener mechanics shared by the four bridge probes.
+// Tests-only listener mechanics shared by bridge probes.
 export class TestEventTarget {
   constructor() {
     this.listeners = new Map();

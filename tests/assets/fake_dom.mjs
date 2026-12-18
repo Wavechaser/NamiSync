@@ -1,5 +1,6 @@
 // Shared basic DOM semantics. Probes with measured focus, capture, scrolling
 // or clock behavior retain their specialized doubles.
+import assert from "node:assert/strict";
 import { assetModules } from "./asset_modules.mjs";
 
 class Style {
@@ -180,5 +181,27 @@ const graphKey = Symbol("asset graph");
 export async function importAsset(assetRoot, name, cache = new Map()) {
   if (!cache.has(graphKey)) cache.set(graphKey, assetModules(assetRoot));
   return (await cache.get(graphKey)).load(name);
+}
+
+// The review probes give focus, removal and event delivery different semantics.
+export class ReviewElement {
+  insertBefore(value, reference) {
+    value.remove();
+    const index = reference === null ? this.children.length : this.children.indexOf(reference);
+    assert.ok(index >= 0);
+    this.children.splice(index, 0, value);
+    value.parentElement = this;
+  }
+  closest(selector) {
+    for (let value = this; value !== null; value = value.parentElement) {
+      if (value.classList.contains(selector.slice(1))) return value;
+    }
+    return null;
+  }
+  contains(value) { return value === this || this.children.some((child) => child.contains(value)); }
+  checkVisibility() {
+    for (let value = this; value !== null; value = value.parentElement) if (value.hidden) return false;
+    return true;
+  }
 }
 

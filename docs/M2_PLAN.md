@@ -16,10 +16,10 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-18).** B7 and B8 are complete. Pause Segment B
-before B6 History. Finish the GUI polish already in flight. The user
+before B6 History. The user
 reopened [Segment S](#segment-s--simplify-the-desktop) for
 [test consolidation and renewed closeout](#test-consolidation).
-S19 is the next proposal. Work through S22, then close S18 again
+S19–S22 are authorized in order. Propose renewed S18 closeout next
 before resuming B with B6.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1575,8 +1575,9 @@ the gaps accepted at B13 closeout.
 | --- | --- | --- | --- | --- | --- |
 | carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | A13b closed in S4. A13c closed in S5 |
 | 2026-12-17 | S9 | Native steps continue after the child reports failure | headed tests | BUG-0423 and BUG-0425 | Reviewed after the pause. A child failure during enumeration stops both picker steps |
+| 2026-12-18 | S19 | Isolated test drivers stage incomplete module graphs | browser tests | S19 below | Reviewed shared staging before correction. Require the forced mismatch and instrumented settlement. |
 
-The third harness finding triggered the recurrence pause. The user
+The third S9 harness finding triggered the recurrence pause. The user
 authorized the transport correction after independent design review.
 
 | Consequence | Owner | Correction boundary |
@@ -2060,8 +2061,7 @@ open-ended S16 row. The speed changes landed before retirement and closure.
 S19–S22 reduce the work needed to test another page and remove repeated
 test code. Product behavior, public contracts and required gates stay fixed.
 
-- **Entry.** Use the first integrated revision after the current GUI
-  polish settles as the comparison point. Before editing each family,
+- **Entry.** Compare with `72960b0f` after GUI polish. Before editing each family,
   fix its exact cases, consumers and independent guarantees within the
   populations below. Check them before and after the change.
   Follow [TESTS](TESTS.md#revising-tests) and update the owning guidance
@@ -2079,7 +2079,7 @@ test code. Product behavior, public contracts and required gates stay fixed.
   helpers and relocated code. Set any estimate from the actual duplication
   at entry. No per-file quota or credit for formatting or lost coverage.
 
-- **M2-S19 Browser probe setup** (proposed, after B7). Make an ordinary
+- **M2-S19 Browser probe setup** (complete, 2026-12-18). Make an ordinary
   page test able to mount the application, supply bridge replies, advance
   observation and inspect a render without rebuilding the shell.
   - **Scope.** Start with `task_shell_probe.mjs` and `bulk_controls_probe.mjs`.
@@ -2090,6 +2090,23 @@ test code. Product behavior, public contracts and required gates stay fixed.
     `asset_modules.mjs`. Share basic Plan and Inventory review DOM behavior
     only where it agrees with [the existing doubles](TESTS.md#browser-witnesses).
     Keep specialized focus, capture, scrolling and clocks local.
+  - **Result.** The bulk app uses shared slots, observed rail and turns.
+    Two revision streams give 1, 2 and 1. Bridge probes load the supplied
+    module, including the timing variant. Plan and Inventory share tree
+    operations. The 435 entry checks passed again with 146 additional
+    consumers (581 total). Fresh review exercised eight checks including
+    the forced mismatch and settlement. Tests −111, product and tools 0.
+  - **Recurrence pause.** Two missing imports in the first rerun, both
+    before their witnesses. Unlike the A/B state lifetime and S9 input
+    failures, these come from incomplete copies of test modules. Independent
+    design review selected one sibling copy in `_frontend_test_support.py`.
+    No runner or containment change.
+
+    | Consequence | Driver | Common correction |
+    | --- | --- | --- |
+    | Forced identity error never reached | Frontend static | Stage the flat test module directory before appending the mismatch |
+    | Bridge timing check never reached | Table loading | Same staging, load the exact transformed module argument |
+
   - **Gate.** Run the affected Node probes through pytest and their direct
     consumers. Check independent app instances, delayed or stale replies,
     wire rejection and the affected focus and travel cases. Demonstrate

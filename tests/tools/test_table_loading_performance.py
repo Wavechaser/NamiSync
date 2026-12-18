@@ -137,18 +137,17 @@ def test_table_loading_instrumented_modules_parse(tmp_path):
 
 
 def test_table_loading_observes_current_bridge_window_settlement(tmp_path):
-    from _frontend_test_support import _node_executable, run_node_probe
+    from _frontend_test_support import _node_executable, copy_probe_modules, run_node_probe
 
     node = _node_executable()
     assert node is not None, "Node.js is required for the measurement method controls"
     bridge = tmp_path / "bridge.mjs"
     bridge.write_text(loading.transform_asset("bridge.js", (ASSETS / "bridge.js").read_text(encoding="utf-8")), encoding="utf-8")
-    # The bridge imports its error table; the probe links it through its helper.
+    # The bridge imports its error table; keep it beside the transformed module.
     (tmp_path / "package.json").write_text('{"type":"module"}', encoding="utf-8")
     (tmp_path / "causes.js").write_text((ASSETS / "causes.js").read_text(encoding="utf-8"), encoding="utf-8")
-    (tmp_path / "asset_modules.mjs").write_text(
-        (Path(__file__).parents[1] / "assets/asset_modules.mjs").read_text(encoding="utf-8"), encoding="utf-8")
-    source = (Path(__file__).parents[1] / "assets/plan_window_bridge_probe.mjs").read_text(encoding="utf-8")
+    copy_probe_modules(tmp_path)
+    source = (tmp_path / "plan_window_bridge_probe.mjs").read_text(encoding="utf-8")
     source = "globalThis.__tableLoadingApp = {snapshot() { return {}; }};\n" + source
     source += """
 const trace = globalThis.__tableLoading;

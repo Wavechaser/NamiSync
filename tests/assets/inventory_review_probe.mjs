@@ -1,3 +1,4 @@
+import { ReviewElement } from "./fake_dom.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
@@ -14,9 +15,10 @@ class Style {
   set blockSize(value) { this.setProperty("block-size", value); }
   get blockSize() { return this.values.get("block-size"); }
 }
-class ElementFake {
+class ElementFake extends ReviewElement {
   get parentNode() { return this.parentElement; }
   constructor(tag, ownerDocument) {
+    super();
     this.tagName = tag.toUpperCase(); this.ownerDocument = ownerDocument;
     this.children = []; this.parentElement = null; this.listeners = new Map(); this.captureListeners = new Map();
     this.dataset = {}; this.attributes = new Map(); this.style = new Style();
@@ -43,25 +45,6 @@ class ElementFake {
       child.parentElement = null;
     }
     this.children = []; this.append(...values);
-  }
-  insertBefore(value, reference) {
-    value.remove();
-    const index = reference === null ? this.children.length : this.children.indexOf(reference);
-    assert.ok(index >= 0);
-    this.children.splice(index, 0, value);
-    value.parentElement = this;
-  }
-  closest(selector) {
-    for (let value = this; value !== null; value = value.parentElement) {
-      if (value.classList.contains(selector.slice(1))) return value;
-    }
-    return null;
-  }
-  contains(value) { return value === this || this.children.some((child) => child.contains(value)); }
-  // The fake has no document tree, so only a hidden element or ancestor hides it.
-  checkVisibility() {
-    for (let value = this; value !== null; value = value.parentElement) if (value.hidden) return false;
-    return true;
   }
   getBoundingClientRect() { return { left: 16, right: 176, height: 32, top: 200, bottom: 232, width: 160 }; }
   querySelector(selector) {
