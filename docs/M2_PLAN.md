@@ -585,7 +585,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-15 | B15 | A mark that the user scrolled ends at the first scroll event, not with the user's gesture | shared table | BUG-0380, BUG-0390, BUG-0392 | not met: outcome A's second review (2026-12-15) found an explicit write ending a gesture the user still holds, and a kept Follow update outliving Follow's off or a view change; parked on `claude/wip-20261215-1247-b15a`; akin to the carried line. The user approved (2026-12-15) a narrowed fix with one further review round: an explicit write keeps the gesture, and the controller keeps no Follow update (the page re-follows at gesture end). Met (2026-12-15, `32da37da`): the final round found no triggerable instance; accepted limit, a focus change that scrolls during a wheel, touch or released press counts as the user's, so in-list focus moves use `preventScroll` |
 | 2026-12-15 | B15 checkpoint review | Further instances of the B5 line and the receipt line: a run's end, Reload view or recovery rebuilds Plan's list without its active row; a keyboard step whose lookup meets a server highlight ahead of the painted one stops with no message | review pages and highlight runs | checkpoint review F1, F2, F4 | met (2026-12-15): proposals E and F approved by the user (2026-12-15), one build and one final review each. E met (2026-12-15, `a5ccb2f2`): a keyboard step's lookup reads only row identity, safe steps are resent on a strictly newer refusal, no exit is silent; the final review found no further instance. F met (2026-12-15, `15c38c21`): a reread of the same publication carries the active item and position through one shared helper, and Plan's reads anchor through one reader; the final review found no further instance |
 | 2026-12-15 | B13 checkpoint review | A presets card's status line outlives the task, form, type or file state it was said for, and a change's failure is described by a cause other than the one that happened | presets cards (`presets.js`) | the review's F1 (Setup's status carried to other tasks and states) and F5 (a save, rename or delete rejected by the desktop read as a generic failure), fixed by instance; the builder's second instances: Settings' status is never cleared, and a rejected recovery says "Could not confirm" | parked for the user (2026-12-15): the owner design (`createStatus`, `failureText`, `FAILURE`) was applied once and its fresh review found further instances writable through the owner's own API (`say` takes any key at any time, so an answer said with the current key after `await` reaches another task) and past its static scan (`catch {`, `.catch`, `.then` rejections, codes held in constants); Setup's key also omits the form revision, so guidance about the form outlives an edit. State on `claude/wip-20261215-b13b-status-owner` (`c61219e2`); B13b's flag display waits on it. User decision, 2026-12-15: build one action runner in `presets.js` through which every preset action runs; it captures the context at start, including Setup's form revision, and takes every result, refusal and failure text from a table, so cards write no status text; fresh review. Refined by the user: should that review find the mechanism again, commit the runner anyway if it covers more than `c61219e2`, recording the gaps; fall back to `c61219e2` with its gaps recorded only if the runner does not plug the hole better. Closed 2026-12-16 under that rule: the runner's review found further instances writable without touching it and one live one, but the runner closes every route the earlier review found (cards cannot choose context or text, catch or await; Setup's context includes the form revision) and catches all 22 adapted seeds that `c61219e2` let through, so the runner was committed and its gaps recorded as BUG-0403 and BUG-0404 |
-| 2026-12-18 | B7 checkpoint review | A run's outcome is held by the views of its current session, so a later session or a sibling view drops it while it is still true: after Refresh an unrecorded mismatch reads "Verified", and Plan's ended run omits the History warning its live view showed | integrity page, Plan review, rail | checkpoint review F1, F2 (F3, a degraded "Baseline created" card losing its explanation, joins them); earlier in the row, the O2 review's card warning ending at Refresh or a task error | parked for the user (2026-12-18); akin to the carried line. B7's four outcomes are committed (`c271212f`, `494c6fda`, `ec84f122`, `75561c7d`, `f0f1a47b`) |
+| 2026-12-18 | B7 checkpoint review | A run's outcome is held by the views of its current session, so a later session or a sibling view drops it while it is still true: after Refresh an unrecorded mismatch reads "Verified", and Plan's ended run omits the History warning its live view showed | integrity page, Plan review, rail | checkpoint review F1, F2 (F3, a degraded "Baseline created" card losing its explanation, joins them); earlier in the row, the O2 review's card warning ending at Refresh or a task error | akin to the carried line. B7's four outcomes are committed (`c271212f`, `494c6fda`, `ec84f122`, `75561c7d`, `f0f1a47b`). The user approved (2026-12-18) one reorganization, B7 O5: the workflows layer's retained run is the one source of what an ended run says, and one statement words it for every surface; one fresh review, and a further instance stops B7 for the user. Pending O5 |
 | 2026-12-15 | B15 | A retired highlight receipt counts as a run's base only in named cases, so input after an accepted but unpainted gesture is refused as a conflict | review highlight runs | BUG-0386 (M2-B5), BUG-0395 (B2 build, pre-existing; joined click step and Escape) | met (2026-12-15, `d48ba096`, outcome B2): any newer receipt for the same publication and view that is not a conflict is the base; the B2 review found no further instance and confirmed conflict receipts carry the current state |
 
 Checkpoints:
@@ -801,6 +801,30 @@ Checkpoints:
         failure during finalization shows in the terminal result even
         without a live warning. A cancel after degradation shows both. A
         new run on the same task starts without the old warning.
+    - **O5.** One source for what an ended run says (user, 2026-12-18,
+      after the checkpoint review's recurrence pause). The workflows
+      layer's retained run is the source, and its lifetime is unchanged:
+      until the next run of that kind on the task, or task close. The
+      adapter forwards that run's result axes with its kept items in the
+      window payload, as one new key; the snapshot version is unchanged. A
+      kept item is hidden when its row now names a different path, so
+      B3b's staleness does not widen.
+      - One statement in `task_status.js` gives an ended run's title,
+        tone, warnings and the baseline sentence. Every surface reads it:
+        integrity card, rows, Details, rail, and Plan in every terminal
+        view. No surface gates warnings on kind or view.
+      - A kept result is internally the run's dated observation, never the
+        file's current state. The page need not say so, but nothing may
+        treat it as current evidence.
+      - Included: an inventory scan's degraded History recording is worded
+        through the same statement (user, 2026-12-18; predates B7).
+      - Included if the shared statement already settles the precedence: a
+        mismatch run's rail line names the mismatch as well as the
+        degradation. Included if page only: a paused run's progress drops
+        the redundant activity label. Otherwise each is filed as a bug.
+      - Two commits: source (adapter, bridge, Python tests), then
+        statement (page, probes, DESKTOP_UI). One fresh review; a further
+        instance it finds stops B7 for the user.
   - **Inherited items.** Item 1's terminal half is O2 and its live half O4.
     Item 2 is O1. Item 3's mismatch is O3. Its CLI-restore half moved to
     M2-B3b (user, 2026-12-18). Both halves of item 3 are planned instances
@@ -816,9 +840,9 @@ Checkpoints:
     - The rail line drops percent and puts time remaining before rate.
     - With both axes degraded, the rail cuts off the second warning; the
       tooltip keeps it.
-    - The card stops stating an ended run's warning after a later Refresh
-      starts a new session, or while a task error or release message is
-      shown. The run's rows and Details keep its overlay.
+    - While a task error or release message is shown, it outranks the
+      ended run's warnings in the digest. (The Refresh half of this item
+      was false and is O5's.)
     - A sync execution's title still says "Recording degraded", while
       linked Verify says "Item recording degraded".
   - **Assumptions.** Ordinary integrity sessions report byte totals, so rate
