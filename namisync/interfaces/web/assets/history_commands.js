@@ -6,14 +6,16 @@ import { lease, slot } from "./read_token.js";
 // returns to the first page.
 export const NEWER_PAGES = 64;
 
-// The History page's one owner (M2-B6): the activity filter, the run page it
-// shows with its place and the way back to newer pages, and the selected run's
-// summary, its item page and the traversal's watermark. The selected run itself
-// is navigation's (location.run). It holds one run page and one item page at a
-// time, each replaced by the next reply, never accumulated. Every read leases
-// "history-read", renewed by each list read, each new traversal of a run, Back
-// and each entry, so a filter change, a list place, another run, Refresh or a
-// later visit drops an older reply; a reply arriving while another page shows
+// The History page's one owner (M2-B6): the activity filter and time range,
+// the run page it shows with its place and the way back to newer pages, and
+// the selected run's summary, its item page and the traversal's watermark. The
+// selected run itself is navigation's (location.run); the days the range was
+// chosen as are the page's (history.js). It holds one run page and one item
+// page at a time, each replaced by the next reply, never accumulated. Every
+// read leases "history-read", renewed by each list read, each new traversal of
+// a run, Back and each entry, so a filter or range change, a list place,
+// another run, Refresh or a later visit drops an older reply; a reply arriving
+// while another page shows
 // is dropped too. The view token is not leased: the automatic fallback when the
 // selected task is dropped renews it without leaving History. A later item page
 // renews nothing: the page controls wait for the page shown, so it never
@@ -29,6 +31,10 @@ export function createHistoryCommands({ nav, render }) {
   }
   const reads = slot("history-read");
   let filter = null;
+  // The run list's time range: UTC instants, since inclusive and until
+  // exclusive, each null for no bound; null while the page's chosen days name
+  // no range, when the list reads nothing and shows no runs.
+  let range = Object.freeze({ since: null, until: null });
   // after: the cursor of the page shown or asked for (null: the first page);
   // newer: the cursors of the newer pages Older left, nearest last.
   const list = { after: null, newer: [], page: null, state: "idle", reason: null, delayed: false };
@@ -53,6 +59,7 @@ export function createHistoryCommands({ nav, render }) {
     const itemsListed = shown.itemState === "listed";
     render(Object.freeze({
       filter,
+      range,
       run,
       delayed: run === null ? list.delayed : shown.summaryDelayed || shown.itemDelayed,
       list: Object.freeze({
@@ -90,12 +97,18 @@ export function createHistoryCommands({ nav, render }) {
   // or place clears it at once (clear).
   async function readList(clear = false) {
     const live = renewed();
+    if (range === null) {
+      // No range to read: an older reply drops, and nothing is sent.
+      Object.assign(list, { page: null, state: "idle", reason: null, delayed: false });
+      publish();
+      return;
+    }
     Object.assign(list, { state: "reading", reason: null, delayed: false });
     if (clear) list.page = null;
     publish();
     let reply;
     try {
-      reply = await bridge.listHistoryRuns(filter, list.after, () => {
+      reply = await bridge.listHistoryRuns({ activityKind: filter, ...range }, list.after, () => {
         if (!live()) return;
         list.delayed = true;
         publish();
@@ -201,6 +214,16 @@ export function createHistoryCommands({ nav, render }) {
     void readList(true);
   }
 
+  // next: {since, until} as UTC instants or null for no bound, or null when the
+  // chosen days name no range. A change starts again from the first page.
+  function setRange(next) {
+    if (nav.location.run !== null || (next === null ? range === null
+      : range !== null && next.since === range.since && next.until === range.until)) return;
+    range = next === null ? null : Object.freeze({ since: next.since, until: next.until });
+    Object.assign(list, { after: null, newer: [] });
+    void readList(true);
+  }
+
   function older() {
     if (nav.location.run !== null || list.state !== "listed" || list.page.next_cursor === null) return;
     list.newer.push(list.after);
@@ -246,5 +269,5 @@ export function createHistoryCommands({ nav, render }) {
   }
 
   publish();
-  return Object.freeze({ enter, refresh, setFilter, older, newer, newest, openRun, back, itemPage });
+  return Object.freeze({ enter, refresh, setFilter, setRange, older, newer, newest, openRun, back, itemPage });
 }

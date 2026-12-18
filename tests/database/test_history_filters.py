@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -93,6 +93,54 @@ def test_pages_filter_by_kind_and_since_and_resume_by_cursor(tmp_path: Path) -> 
         assert repository.list_summaries(50) == repository.list_summary_page(50).summaries
 
 
+def test_since_and_until_bound_a_half_open_range_that_pages_without_gaps(
+    tmp_path: Path,
+) -> None:
+    """Runs exactly at either midnight, a microsecond either side, and two at
+    one time straddling a page boundary: ``since`` keeps its own instant,
+    ``until`` does not, and every page size walks the range once."""
+
+    midnight = datetime(2026, 3, 8, 8, tzinfo=UTC)  # a local midnight, in UTC
+    next_midnight = datetime(2026, 3, 9, 7, tzinfo=UTC)  # 23 hours later (DST)
+    tick = timedelta(microseconds=1)
+    runs = (
+        ("before", midnight - tick),
+        ("at-since", midnight),
+        ("noon-a", midnight + timedelta(hours=4)),
+        ("noon-b", midnight + timedelta(hours=4)),
+        ("last", next_midnight - tick),
+        ("at-until", next_midnight),
+        ("after", next_midnight + tick),
+    )
+    path = tmp_path / "history.db"
+    clock = FakeClock()
+    with HistoryStore(path, clock=clock) as store:
+        for index, (token, at) in enumerate(runs, start=1):
+            clock.value = at
+            _add_run(store, clock, index, token, "sync")
+
+    inside = ["last", "noon-b", "noon-a", "at-since"]
+    with HistoryRepository(path) as repository:
+        whole = repository.list_summary_page(50, since=midnight, until=next_midnight)
+        assert (_tokens(whole), whole.next_cursor) == (inside, None)
+        assert _tokens(repository.list_summary_page(50, until=next_midnight)) == [
+            "last", "noon-b", "noon-a", "at-since", "before"]
+        assert _tokens(repository.list_summary_page(
+            50, activity_kind="inventory", since=midnight, until=next_midnight)) == []
+        for size in (1, 2, 3, 4):
+            walked: list[str] = []
+            after = None
+            while True:
+                page = repository.list_summary_page(
+                    size, since=midnight, until=next_midnight, after=after,
+                )
+                walked.extend(_tokens(page))
+                if page.next_cursor is None:
+                    break
+                after = page.next_cursor
+            assert walked == inside, size
+
+
 def test_a_cursor_is_stable_while_newer_runs_arrive(tmp_path: Path) -> None:
     path = tmp_path / "history.db"
     _history(path)
@@ -137,9 +185,23 @@ def test_the_time_bounds_read_the_start_time_index(tmp_path: Path) -> None:
                 ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 3""",
             ("sync", "2026-01-02T03:04:05.123456Z", cursor.occurred_at, cursor.run_id),
         ).fetchall()
+        # Both bounds, as list_summary_page writes them: one index range.
+        bounded = connection.execute(
+            """EXPLAIN QUERY PLAN
+               SELECT * FROM history_runs
+                WHERE activity_kind = ? AND COALESCE(started_at, created_at) >= ?
+                  AND COALESCE(started_at, created_at) < ?
+                  AND (COALESCE(started_at, created_at), id) < (?, ?)
+                ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 3""",
+            ("sync", "2026-01-02T03:04:05.123456Z", "2026-01-02T03:08:05.123456Z",
+             cursor.occurred_at, cursor.run_id),
+        ).fetchall()
     details = " ".join(str(row[-1]) for row in plan)
     assert "history_runs_started_idx" in details
     assert "TEMP B-TREE" not in details
+    bounded_details = " ".join(str(row[-1]) for row in bounded)
+    assert "history_runs_started_idx (<expr>>? AND <expr><?)" in bounded_details
+    assert "TEMP B-TREE" not in bounded_details
 
 
 def test_bad_filters_are_refused(tmp_path: Path) -> None:
@@ -154,5 +216,10 @@ def test_bad_filters_are_refused(tmp_path: Path) -> None:
             repository.list_summary_page(1, activity_kind="")
         with pytest.raises(TypeError):
             repository.list_summary_page(1, since="2026-01-01")
+        with pytest.raises(TypeError):
+            repository.list_summary_page(1, until="2026-01-01")
+        for until in (NOW, NOW - timedelta(microseconds=1)):
+            with pytest.raises(ValueError):
+                repository.list_summary_page(1, since=NOW, until=until)
         with pytest.raises(TypeError):
             repository.list_summary_page(1, after="7@2026-01-02T03:04:05.123456Z")

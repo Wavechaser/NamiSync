@@ -1234,13 +1234,13 @@ first fully visible row. A new review, Plan again's included, opens as before.
 
 ### History page
 
-M2-B6. `history_commands.js` is the page's one owner: the activity filter, the
-run page shown with its place, the selected run's summary, its item page and
-the traversal's watermark; `history.js` renders what it publishes. The selected
-run itself is navigation's. The page reads History through the three History
-commands ([BRIDGE](BRIDGE.md) "History values"); it sends only a run token,
-an item place, a watermark, a kind and an opaque cursor, never a location id,
-subject id or displayed text.
+M2-B6. `history_commands.js` is the page's one owner: the activity filter and
+time range, the run page shown with its place, the selected run's summary, its
+item page and the traversal's watermark; `history.js` renders what it
+publishes. The selected run itself is navigation's. The page reads History
+through the three History commands ([BRIDGE](BRIDGE.md) "History values"); it
+sends only a run token, an item place, a watermark, a kind, a time range and an
+opaque cursor, never a location id, subject id or displayed text.
 
 The run list is a flat table of row-action rows (Started, Activity, Outcome,
 Folders, Items); a click or Enter on a row opens its run. Activity filters by
@@ -1254,10 +1254,37 @@ pages (`NEWER_PAGES`); beyond that the oldest is forgotten and Newest still
 reaches the first page. The page size is the adapter's; the browser never sends
 one.
 
+Since and Until (M2-B6 O2b) filter by whole local days. Until a calendar picker
+exists each is three of the same comboboxes, each captioned above its box and
+named by bound and caption ("Since Year 2026"): Year (Any, then this year and
+the nine before it, as of the page's first showing), Month (Any, 01–12) and Day
+(Any, 01–31). Month waits for a year and Day for a month, choosing the value
+already chosen changes nothing, and choosing Any
+clears the parts after it. A long list scrolls inside its popup and keeps the
+active option in view. `historyDateRange` (`history.js`) turns the choice into
+UTC instants in the user's time zone: Since from local midnight of the first
+day it covers, Until to the local midnight after the last (a year or month
+covers its days), so a day across a daylight-saving change is 23 or 25 hours,
+and where a midnight does not exist the day starts at its first instant. The
+owner reads with since inclusive and until exclusive
+([BRIDGE](BRIDGE.md#history-values)). A day the calendar lacks ("There is no
+2026-02-30. Choose a day from 01 to 28 for Since.") or Since after Until
+("Since is after Until. Choose a Since date on or before the Until date.") is
+said in the list's place, as a status, and nothing is read (a read still
+pending is dropped): the list shows no
+runs, the pagers wait, and Refresh or a new Activity sends nothing until the
+days name a range again. Any change of a bound, like a change of Activity,
+drops an older reply and reads the first page without a cursor. The page owns
+the chosen days; the owner holds the instants and keeps them across visits.
+An empty listing under a range reads "History holds no runs in the chosen
+dates." (or "no Sync runs"). The CLI keeps `--since` only.
+
 As on the review pages, the page fills the work panel, which does not scroll:
 each table takes the page's remaining height and scrolls inside its own body,
-and a new page of rows starts at its top. The header (Activity, Refresh), Back
-to runs, the summary card and both pagers stay in view down to the window's
+and a new page of rows starts at its top. The header (Activity and Refresh,
+with Since and Until on a second row of their own, each bound wrapping as a
+whole inside it; run detail hides the filters), Back to runs, the summary
+card and both pagers stay in view down to the window's
 minimum size; a long summary scrolls inside its card, which is capped and, like
 Plan's summary row, shrinks before the item table goes below its minimum. Items are a flat list; a folder tree like Plan's and Inventory's is
 deferred.

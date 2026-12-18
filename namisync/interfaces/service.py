@@ -2496,6 +2496,7 @@ class NamiSyncService:
         *,
         activity_kind: str | None = None,
         since: datetime | None = None,
+        until: datetime | None = None,
         after: str | None = None,
         read_ledger: bool = True,
     ) -> HistoryRunPageView:
@@ -2503,7 +2504,7 @@ class NamiSyncService:
 
         self._require_open()
         return self._runtime.list_history_page(
-            limit, activity_kind=activity_kind, since=since, after=after,
+            limit, activity_kind=activity_kind, since=since, until=until, after=after,
             read_ledger=read_ledger,
         )
 

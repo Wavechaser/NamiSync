@@ -6,6 +6,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Protocol
@@ -297,7 +298,13 @@ class TaskAuthority(Protocol):
     def apply_preset(self, name: str) -> PresetApplicationView: ...
 
     def list_history_page(
-        self, limit: int, *, activity_kind: str | None, after: str | None,
+        self,
+        limit: int,
+        *,
+        activity_kind: str | None,
+        since: datetime | None,
+        until: datetime | None,
+        after: str | None,
     ) -> HistoryRunPageView: ...
 
     def get_history_summary(self, run_token: str) -> HistoryRunSummaryView: ...
@@ -753,6 +760,8 @@ class _SavePresetPayload:
 @dataclass(frozen=True, slots=True)
 class _ListHistoryRunsPayload:
     activity_kind: str | None
+    since: datetime | None
+    until: datetime | None
     after: str | None
 
 
@@ -1076,6 +1085,8 @@ def production_command_specs(
                 page = registry.list_history_page(
                     _HISTORY_RUN_PAGE_SIZE,
                     activity_kind=payload.activity_kind,
+                    since=payload.since,
+                    until=payload.until,
                     after=payload.after,
                 )
             except HistoryCursorError:
@@ -2391,6 +2402,12 @@ _HISTORY_CURSOR = re.compile(
     r"[1-9][0-9]{0,15}@[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]{6})?(?:Z|\+00:00)"
 )
+# A run list's time bound: a UTC instant as the browser's toISOString() writes
+# it, to the millisecond. The page sends local midnights; the payload's
+# validator also refuses a day the calendar lacks and an empty range.
+_HISTORY_INSTANT = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
+)
 # Why History could not be read; the browser words each. The database
 # failures are named as cli_errors names them: interfaces never import the
 # database layer.
@@ -2411,9 +2428,25 @@ def _history_run_token(value: object, command: str) -> str:
     return value
 
 
+def _history_instant(value: object, command: str) -> datetime | None:
+    if value is None:
+        return None
+    if type(value) is not str or _HISTORY_INSTANT.fullmatch(value) is None:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError:
+        instant = None
+    # Only the form toISOString() writes back: no day or time the calendar
+    # lacks (2026-02-30, year 0), and no 24:00 for the next midnight.
+    if instant is None or instant.isoformat(timespec="milliseconds") != value[:-1] + "+00:00":
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return instant
+
+
 def _validate_list_history_runs(value: object) -> _ListHistoryRunsPayload:
     command = "list_history_runs"
-    if type(value) is not dict or set(value) != {"activity_kind", "after"}:
+    if type(value) is not dict or set(value) != {"activity_kind", "since", "until", "after"}:
         raise CommandPayloadError(f"{command} payload is invalid")
     kind = value["activity_kind"]
     after = value["after"]
@@ -2424,7 +2457,11 @@ def _validate_list_history_runs(value: object) -> _ListHistoryRunsPayload:
         ))
     ):
         raise CommandPayloadError(f"{command} payload is invalid")
-    return _ListHistoryRunsPayload(kind, after)
+    since = _history_instant(value["since"], command)
+    until = _history_instant(value["until"], command)
+    if since is not None and until is not None and since >= until:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return _ListHistoryRunsPayload(kind, since, until, after)
 
 
 def _validate_read_history_run(value: object) -> _ReadHistoryRunPayload:

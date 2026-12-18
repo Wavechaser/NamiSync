@@ -18,11 +18,11 @@ export function installThemeCombobox(root) {
   return installCombobox(root, popupId === null ? null : document.getElementById(popupId), THEME_LABELS, "Theme combobox");
 }
 
-// The single-choice combobox (Settings' Theme, History's Activity): a trigger
-// in root whose value span shows the chosen label, and a listbox popup of
-// options whose data-value is a key of labels, the first the default. Arrow
-// keys move the active option, Enter or Space chooses it, Escape and Tab close;
-// a choice dispatches "change" on root. name words its structural errors.
+// The single-choice combobox (Settings' Theme, History's Activity and dates):
+// a trigger in root whose value span shows the chosen label, and a listbox
+// popup of options whose data-value is a key of labels, the first the default.
+// Arrow keys move the active option, Enter or Space chooses it, Escape and Tab
+// close; a choice dispatches "change" on root. name words its structural errors.
 export function installCombobox(root, popup, labels, name = "Combobox") {
   const values = Object.keys(labels);
   const isValue = (value) => typeof value === "string" && values.includes(value);
@@ -54,6 +54,16 @@ export function installCombobox(root, popup, labels, name = "Combobox") {
   const setActiveDescendant = (option) => {
     trigger.setAttribute("aria-activedescendant", option.id);
   };
+  // A list taller than the window scrolls: keep the active option in view.
+  const reveal = (option) => {
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < popup.scrollTop) {
+      popup.scrollTop = top;
+    } else if (bottom > popup.scrollTop + popup.clientHeight) {
+      popup.scrollTop = bottom - popup.clientHeight;
+    }
+  };
 
   const renderValue = (key) => {
     const selected = optionFor(key);
@@ -81,6 +91,9 @@ export function installCombobox(root, popup, labels, name = "Combobox") {
     const active = optionFor(key);
     if (active !== undefined) {
       setActiveDescendant(active);
+      if (visible) {
+        reveal(active);
+      }
     }
   };
 
@@ -125,6 +138,7 @@ export function installCombobox(root, popup, labels, name = "Combobox") {
     popup.hidden = false;
     trigger.ariaExpanded = "true";
     positionPopup();
+    reveal(optionFor(value));
     popup.style.removeProperty("visibility");
   };
 

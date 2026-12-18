@@ -189,6 +189,9 @@ const HISTORY_RUN_PAGE_SIZE = 25;
 export const HISTORY_ITEM_PAGE_SIZE = 32;
 const HISTORY_CURSOR_PATTERN =
   /^[1-9][0-9]{0,15}@[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?(?:Z|\+00:00)$/;
+// A run list's time bound: a UTC instant as toISOString() writes it.
+const HISTORY_INSTANT_PATTERN =
+  /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
 const COSMETIC_DISPOSITIONS = Object.freeze(["applied", "noop", "conflict"]);
 const APPEARANCE_SECTION = "appearance";
 const APPEARANCE_VALUE_VERSION = 1;
@@ -1529,15 +1532,20 @@ function isPresetSetAside(value) {
 // History reads (M2-B6), read-only. Each reply says in band what History
 // holds now; "unreadable" carries only a bounded reason. A run list or run
 // summary can take seconds on a large History: no deadline, a delayed notice.
-export function listHistoryRuns(activityKind = null, after = null, onDelayed = null) {
+// The filter keeps runs of one kind, started at or after since and before
+// until (UTC instants), each null for no bound.
+export function listHistoryRuns({ activityKind = null, since = null, until = null } = {}, after = null,
+  onDelayed = null) {
   if (!(activityKind === null || isOneOf(activityKind, HISTORY_ACTIVITY_KINDS))
+      || !(since === null || isHistoryInstant(since)) || !(until === null || isHistoryInstant(until))
+      || (since !== null && until !== null && Date.parse(since) >= Date.parse(until))
       || !(after === null || isHistoryCursor(after))) {
-    throw new TypeError("listHistoryRuns requires a run kind or null, and a cursor or null");
+    throw new TypeError("listHistoryRuns requires a run kind, a range of UTC instants and a cursor, each or null");
   }
   return dispatchAttempt(
-    "list_history_runs", Object.freeze({ activity_kind: activityKind, after }),
+    "list_history_runs", Object.freeze({ activity_kind: activityKind, since, until, after }),
     (value) => validateHistoryReply(value, "page", ["listed", "cursor-invalid"],
-      (page) => validateHistoryRunPage(page, activityKind)),
+      (page) => validateHistoryRunPage(page, activityKind, since, until)),
     TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.list_history_runs.response_policy], false, onDelayed,
   );
 }
@@ -1591,18 +1599,32 @@ function isHistoryCursor(value) {
   return typeof value === "string" && HISTORY_CURSOR_PATTERN.test(value);
 }
 
+// Only what toISOString() writes back: no day the calendar lacks, no 24:00, no year 0.
+function isHistoryInstant(value) {
+  if (typeof value !== "string" || !HISTORY_INSTANT_PATTERN.test(value) || value.startsWith("0000")) return false;
+  // A month or day V8 cannot parse (13, 32) is an invalid Date, whose toISOString() throws.
+  const instant = new Date(value);
+  return !Number.isNaN(instant.getTime()) && instant.toISOString() === value;
+}
+
 // History's own inert text: nonempty, valid Unicode, at most `units` UTF-16 units.
 function isHistoryText(value, units) {
   return typeof value === "string" && value.length > 0 && value.length <= units
     && isValidUnicode(value);
 }
 
-// A cursor follows only a full page; every run once, of the kind asked for.
-function validateHistoryRunPage(value, activityKind) {
+// A cursor follows only a full page; every run once, of the kind asked for and
+// started inside the range asked for. A stored time's microseconds truncate to
+// the millisecond, and the bounds have none, so the comparison is exact.
+function validateHistoryRunPage(value, activityKind, since = null, until = null) {
+  const inRange = (run) => {
+    const started = Date.parse(run.started_at ?? run.created_at);
+    return (since === null || started >= Date.parse(since)) && (until === null || started < Date.parse(until));
+  };
   return isExactObject(value, ["runs", "next_cursor"]) && Array.isArray(value.runs)
     && value.runs.length <= HISTORY_RUN_PAGE_SIZE
     && value.runs.every((run) => validateHistoryRunSummary(run)
-      && (activityKind === null || run.activity_kind === activityKind))
+      && (activityKind === null || run.activity_kind === activityKind) && inRange(run))
     && new Set(value.runs.map((run) => run.run_token)).size === value.runs.length
     && (value.next_cursor === null
       || (isHistoryCursor(value.next_cursor) && value.runs.length === HISTORY_RUN_PAGE_SIZE));

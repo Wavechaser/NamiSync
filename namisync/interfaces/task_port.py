@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
@@ -405,7 +406,13 @@ class TaskLifecyclePort(Protocol):
     def apply_preset(self, name: str) -> PresetApplicationView: ...
 
     def list_history_page(
-        self, limit: int, *, activity_kind: str | None, after: str | None,
+        self,
+        limit: int,
+        *,
+        activity_kind: str | None,
+        since: datetime | None,
+        until: datetime | None,
+        after: str | None,
     ) -> HistoryRunPageView: ...
 
     def get_history_summary(self, run_token: str) -> HistoryRunSummaryView: ...

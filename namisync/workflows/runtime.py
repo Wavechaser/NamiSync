@@ -2174,20 +2174,24 @@ class LocalWorkflowRuntime:
         *,
         activity_kind: str | None = None,
         since: datetime | None = None,
+        until: datetime | None = None,
         after: str | None = None,
         read_ledger: bool = True,
     ) -> HistoryRunPageView:
         """One page of run summaries, newest first, filtered by kind and start time.
 
         ``after`` is a page's ``next_cursor``, or ``HistoryCursorError``; ``since``
-        must be aware UTC. Like ``list_history``, writes nothing and reads the
-        ledger only to mark membership.
+        (inclusive) and ``until`` (exclusive) must be aware UTC, ``since``
+        earlier. Like ``list_history``, writes nothing and reads the ledger
+        only to mark membership.
         """
 
         if activity_kind is not None and activity_kind not in HISTORY_ACTIVITY_KINDS:
             raise ValueError(f"unknown history activity kind: {activity_kind}")
         if since is not None:
             _require_utc(since, "history lower time bound")
+        if until is not None:
+            _require_utc(until, "history upper time bound")
         cursor = None
         if after is not None:
             try:
@@ -2198,7 +2202,7 @@ class LocalWorkflowRuntime:
             if repository is None:
                 return HistoryRunPageView((), None)
             page = repository.list_summary_page(
-                limit, activity_kind=activity_kind, since=since, after=cursor,
+                limit, activity_kind=activity_kind, since=since, until=until, after=cursor,
             )
             ledger = (
                 self._history_ledger(page.summaries) if read_ledger and page.summaries else None

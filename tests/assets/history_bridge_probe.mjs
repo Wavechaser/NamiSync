@@ -90,7 +90,7 @@ const unreadable = (field, reason) => ({ state: "unreadable", reason, [field]: n
 // list_history_runs: the real listing, every kind filter, each in-band state.
 let sent = await accepts(() => bridge.listHistoryRuns(), replies.list);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]),
-  [["list_history_runs", { activity_kind: null, after: null }]]);
+  [["list_history_runs", { activity_kind: null, since: null, until: null, after: null }]]);
 // Every run a migrated v0.1.0 History holds, and each one's first item page.
 await accepts(() => bridge.listHistoryRuns(), replies.released.list);
 for (const [index, run] of replies.released.list.page.runs.entries()) {
@@ -126,19 +126,19 @@ for (const [label, reply] of Object.entries({
   sent = await refuses(() => bridge.listHistoryRuns(), [reply], `list refuses ${label}`);
   assert.equal(sent.length, 1, label);
 }
-sent = await accepts(() => bridge.listHistoryRuns("verify"), replies.verify_list);
-assert.deepEqual(sent[0].payload, { activity_kind: "verify", after: null });
+sent = await accepts(() => bridge.listHistoryRuns({ activityKind: "verify" }), replies.verify_list);
+assert.deepEqual(sent[0].payload, { activity_kind: "verify", since: null, until: null, after: null });
 const cursor = "12@2026-01-02T03:04:05.123456Z";
 const full = { state: "listed", reason: null, page: {
   runs: Array.from({ length: 25 }, (_, index) => ({
     ...clone(replies.runs[whole].run), run_token: index.toString(16).padStart(32, "0") })),
   next_cursor: cursor,
 } };
-sent = await accepts(() => bridge.listHistoryRuns(null, cursor), full);
-assert.deepEqual(sent[0].payload, { activity_kind: null, after: cursor });
+sent = await accepts(() => bridge.listHistoryRuns({}, cursor), full);
+assert.deepEqual(sent[0].payload, { activity_kind: null, since: null, until: null, after: cursor });
 await accepts(() => bridge.listHistoryRuns(), { state: "listed", reason: null,
   page: { runs: [], next_cursor: null } });
-await accepts(() => bridge.listHistoryRuns(null, cursor), { state: "cursor-invalid", reason: null, page: null });
+await accepts(() => bridge.listHistoryRuns({}, cursor), { state: "cursor-invalid", reason: null, page: null });
 for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
   await accepts(() => bridge.listHistoryRuns(), unreadable("page", reason));
 }
@@ -186,7 +186,23 @@ for (const [label, reply] of Object.entries(invalidLists)) {
   sent = await refuses(() => bridge.listHistoryRuns(), [reply], `list refuses ${label}`);
   assert.equal(sent.length, 1, label);
 }
-await refuses(() => bridge.listHistoryRuns("verify"), [replies.list], "list refuses a run of another kind");
+await refuses(() => bridge.listHistoryRuns({ activityKind: "verify" }), [replies.list], "list refuses a run of another kind");
+
+// A time range: the real bounded listing, sent as given; a run outside it is refused.
+const range = replies.bounded.range;
+sent = await accepts(() => bridge.listHistoryRuns(range), replies.bounded.list);
+assert.deepEqual(sent[0].payload, { activity_kind: null, since: range.since, until: range.until, after: null });
+assert.ok(replies.bounded.list.page.runs.length > 0);
+for (const [label, filter] of Object.entries({
+  "a run at until": { until: range.until.replace(".124Z", ".123Z") },
+  "a run before since": { since: range.until },
+  "a run outside the whole range": { since: "2026-03-08T08:00:00.000Z", until: "2026-03-09T07:00:00.000Z" },
+})) {
+  sent = await refuses(() => bridge.listHistoryRuns(filter), [replies.bounded.list], `list refuses ${label}`);
+  assert.equal(sent.length, 1, label);
+}
+await accepts(() => bridge.listHistoryRuns({ since: range.since }), replies.bounded.list);
+await accepts(() => bridge.listHistoryRuns({ until: range.until }), replies.bounded.list);
 
 // read_history_run: what History holds, by the run-scope rule.
 const holds = Object.fromEntries([whole, prefix, open, verify].map((token) => [token,
@@ -212,7 +228,7 @@ for (const [label, reply] of Object.entries({
 
 // A slow list or summary has no deadline; it reports its delay and settles.
 for (const [call, reply] of [
-  [(onDelayed) => bridge.listHistoryRuns(null, null, onDelayed), replies.list],
+  [(onDelayed) => bridge.listHistoryRuns({}, null, onDelayed), replies.list],
   [(onDelayed) => bridge.readHistoryRun(whole, onDelayed), replies.runs[whole]],
   // A page can wait behind a list or summary on the one History reader.
   [(onDelayed) => bridge.readHistoryItems(whole, 0, null, onDelayed), replies.items[whole]],
@@ -298,10 +314,24 @@ for (const [label, args, reply] of invalidPages) {
 
 // Payloads are built only from valid arguments.
 for (const [label, call] of Object.entries({
-  "an unknown kind": () => bridge.listHistoryRuns("plan"),
-  "a kind that is not text": () => bridge.listHistoryRuns(1),
-  "a malformed cursor": () => bridge.listHistoryRuns(null, "12@2026"),
-  "a zero cursor id": () => bridge.listHistoryRuns(null, "0@2026-01-02T03:04:05Z"),
+  "an unknown kind": () => bridge.listHistoryRuns({ activityKind: "plan" }),
+  "a kind that is not text": () => bridge.listHistoryRuns({ activityKind: 1 }),
+  "a malformed cursor": () => bridge.listHistoryRuns({}, "12@2026"),
+  "a zero cursor id": () => bridge.listHistoryRuns({}, "0@2026-01-02T03:04:05Z"),
+  "a date without a time": () => bridge.listHistoryRuns({ since: "2026-03-08" }),
+  "microseconds": () => bridge.listHistoryRuns({ since: "2026-03-08T08:00:00.000000Z" }),
+  "an offset": () => bridge.listHistoryRuns({ until: "2026-03-08T08:00:00.000+00:00" }),
+  "a day February lacks": () => bridge.listHistoryRuns({ since: "2026-02-30T00:00:00.000Z" }),
+  "24:00": () => bridge.listHistoryRuns({ until: "2026-03-08T24:00:00.000Z" }),
+  "month 13": () => bridge.listHistoryRuns({ since: "2026-13-01T00:00:00.000Z" }),
+  "day 32": () => bridge.listHistoryRuns({ until: "2026-02-32T00:00:00.000Z" }),
+  "a leap second": () => bridge.listHistoryRuns({ since: "2026-12-31T23:59:60.000Z" }),
+  "year zero": () => bridge.listHistoryRuns({ since: "0000-01-01T00:00:00.000Z" }),
+  "a Date": () => bridge.listHistoryRuns({ since: new Date(0) }),
+  "an empty range": () => bridge.listHistoryRuns({ since: "2026-03-08T08:00:00.000Z",
+    until: "2026-03-08T08:00:00.000Z" }),
+  "a reversed range": () => bridge.listHistoryRuns({ since: "2026-03-09T07:00:00.000Z",
+    until: "2026-03-08T08:00:00.000Z" }),
   "a run token of another shape": () => bridge.readHistoryRun("run-1"),
   "an uppercase run token": () => bridge.readHistoryRun("A".repeat(32)),
   "no run token": () => bridge.readHistoryItems(),

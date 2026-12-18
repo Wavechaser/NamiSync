@@ -812,9 +812,9 @@ class TaskRegistry:
 
     # History reads (M2-B6) are not task-bound either: read-only plain passes.
 
-    def list_history_page(self, limit, *, activity_kind, after):
+    def list_history_page(self, limit, *, activity_kind, since, until, after):
         return self._lifecycle.list_history_page(
-            limit, activity_kind=activity_kind, after=after,
+            limit, activity_kind=activity_kind, since=since, until=until, after=after,
         )
 
     def get_history_summary(self, run_token):

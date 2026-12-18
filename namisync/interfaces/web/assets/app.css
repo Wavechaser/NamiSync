@@ -476,6 +476,43 @@ body {
   gap: var(--space-3);
 }
 
+/* Since and Until take a row of their own under Activity and Refresh, so the
+   header is two rows at any width; each bound wraps as a whole inside it. */
+.nami-history__dates {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  justify-content: flex-end;
+}
+
+/* Each part's caption sits above its box; the bound's name lines up with the boxes. */
+.nami-history__date {
+  align-items: flex-end;
+  display: inline-flex;
+  gap: var(--space-2);
+}
+
+.nami-history__date > .nami-field__label {
+  line-height: 2rem;
+  margin-inline-end: var(--space-1);
+}
+
+.nami-history__date-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.nami-history__date-caption {
+  color: var(--color-neutral-foreground-secondary);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+.nami-history__date .nami-combobox__trigger {
+  min-inline-size: 4.5rem;
+}
+
 .nami-history__status,
 .nami-history__message {
   margin: 0;

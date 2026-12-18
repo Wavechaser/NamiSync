@@ -368,8 +368,8 @@ delete_preset(name) -> PresetChangeView
 recover_presets() -> PresetChangeView
 apply_preset(name) -> PresetApplicationView
 list_history(limit=50, *, read_ledger=True) -> tuple[HistoryRunSummaryView, ...]
-list_history_page(limit=50, *, activity_kind=None, since=None, after=None,
-    read_ledger=True) -> HistoryRunPageView
+list_history_page(limit=50, *, activity_kind=None, since=None, until=None,
+    after=None, read_ledger=True) -> HistoryRunPageView
 get_history_summary(run_token, *, read_ledger=True) -> HistoryRunSummaryView
 get_history_items(run_token, *, after_order=0, through_order=None, limit=256)
     -> HistoryItemPageView

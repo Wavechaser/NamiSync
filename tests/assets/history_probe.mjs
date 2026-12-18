@@ -26,8 +26,17 @@ const deferred = () => {
 globalThis.historyProbe = {
   call(name, args) {
     const answer = deferred();
-    everySent.push(...args);
-    calls.push({ name, args, ...answer });
+    // A run list read is recorded as its kind and cursor, then its range only
+    // when it has a bound: {since, until} as UTC instants.
+    let recorded = args;
+    if (name === "list") {
+      const [filter, after, ...rest] = args;
+      assert.deepEqual(Object.keys(filter).sort(), ["activityKind", "since", "until"], "the list filter is exact");
+      const { activityKind, since, until } = filter;
+      recorded = [activityKind, after, ...(since === null && until === null ? [] : [{ since, until }]), ...rest];
+    }
+    everySent.push(...recorded);
+    calls.push({ name, args, recorded, ...answer });
     return answer.promise;
   },
 };
@@ -43,14 +52,14 @@ const modules = await assetModules(process.argv[2], {
 });
 const { createNavigation } = await modules.load("navigation.js");
 const { createHistoryCommands, NEWER_PAGES } = await modules.load("history_commands.js");
-const { createHistoryPage, historyRunStatement } = await modules.load("history.js");
+const { createHistoryPage, historyRunStatement, historyDateRange, HISTORY_DATE_YEARS } = await modules.load("history.js");
 const { resultWarnings } = await modules.load("task_status.js");
 
 const flush = async () => { for (let count = 0; count < 20; count += 1) await Promise.resolve(); };
 const walk = (root) => [root, ...root.children.flatMap(walk)];
 const byClass = (root, name) => walk(root).find((value) => value.classList.contains(name)) ?? null;
 const allByClass = (root, name) => walk(root).filter((value) => value.classList.contains(name));
-const sent = () => calls.map(({ name, args }) => [name, ...args.filter((value) => typeof value !== "function")]);
+const sent = () => calls.map(({ name, recorded }) => [name, ...recorded.filter((value) => typeof value !== "function")]);
 
 function take(name) {
   const index = calls.findIndex((item) => item.name === name);
@@ -133,7 +142,9 @@ function historyApp() {
     rows: (part) => allByClass(part, "nami-data-table__row"),
     button: (text) => walk(root.value).find((value) => value.tagName === "BUTTON" && value.textContent === text),
     status: () => byClass(root.value, "nami-history__status"),
-    listMessage: () => byClass(view.list(), "nami-history__message"),
+    listMessage: () => view.list().children.find((value) => value.classList.contains("nami-history__message")
+      && !value.classList.contains("nami-history__range-message")),
+    rangeMessage: () => byClass(view.list(), "nami-history__range-message"),
     summaryMessage: () => byClass(byClass(root.value, "nami-history__summary"), "nami-history__message"),
     itemMessage: () => view.detail().children.find((value) => value.classList.contains("nami-history__message")),
     position: () => byClass(root.value, "nami-history__position").textContent,
@@ -149,6 +160,16 @@ function historyApp() {
       assert.equal(view.filterTrigger().ariaExpanded, "false", "a choice closes the Activity list");
     },
     filterTrigger: () => byClass(root.value, "nami-combobox__trigger"),
+    byId: (id) => walk(root.value).find((value) => value.id === id) ?? null,
+    // A date part's trigger, as "since-year".
+    dateTrigger: (part) => view.byId(`history-${part}-trigger`),
+    // Chooses a date part's option ("any", "y2026", "m3", "d8") through its combobox.
+    date(part, key) {
+      view.dateTrigger(part).click();
+      assert.equal(view.dateTrigger(part).ariaExpanded, "true", `the ${part} list opens`);
+      view.byId(`history-${part}-option-${key}`).click();
+      assert.equal(view.dateTrigger(part).ariaExpanded, "false", `a choice closes the ${part} list`);
+    },
     holds: () => byClass(root.value, "nami-history__holds"),
     async open(index = 0) {
       view.rows(view.list())[index].dispatch("click");
@@ -230,7 +251,7 @@ const cases = {
     // Activity is the shared combobox, with its keyboard model.
     const trigger = view.filterTrigger();
     assert.equal(trigger.getAttribute("role"), "combobox");
-    assert.deepEqual(allByClass(view.root, "nami-combobox__option").map((option) => option.textContent),
+    assert.deepEqual(allByClass(view.byId("history-filter-options"), "nami-combobox__option").map((option) => option.textContent),
       ["All activity", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline"]);
     assert.equal(trigger.textContent, "All activity");
     trigger.dispatch("keydown", { key: "ArrowDown" });
@@ -761,7 +782,198 @@ const cases = {
       assert.equal(view.model.detail.items.length, 32, "one item page is held");
     }
     assert.equal(view.position(), `Items ${through - 31}–${through} of ${through}`);
-    assert.equal(walk(view.root).length < 600, true, `the page's elements stay bounded: ${walk(view.root).length}`);
+    // About 360 of them are the date dropdowns' fixed options (O2b).
+    assert.equal(walk(view.root).length < 700, true, `the page's elements stay bounded: ${walk(view.root).length}`);
+  },
+
+  // The date filter (O2b): whole local days as UTC bounds, since inclusive and
+  // until exclusive; a day the calendar lacks and a reversed range are said in
+  // the page and send nothing; a change reads again from the first page.
+  async dates() {
+    const on = (year, month = null, day = null) => ({ year, month, day });
+    const any = on(null);
+    const reversed = "Since is after Until. Choose a Since date on or before the Until date.";
+    // A zone with daylight saving: spring forward is a 23-hour day, fall back 25.
+    process.env.TZ = "America/New_York";
+    assert.deepEqual(historyDateRange(on(2026, 3, 8), on(2026, 3, 8)), { problem: null,
+      range: { since: "2026-03-08T05:00:00.000Z", until: "2026-03-09T04:00:00.000Z" } });
+    assert.deepEqual(historyDateRange(on(2026, 11, 1), on(2026, 11, 1)).range,
+      { since: "2026-11-01T04:00:00.000Z", until: "2026-11-02T05:00:00.000Z" });
+    // A month and a year cover their days; Any is no bound.
+    assert.deepEqual(historyDateRange(on(2026, 3), on(2026)).range,
+      { since: "2026-03-01T05:00:00.000Z", until: "2027-01-01T05:00:00.000Z" });
+    assert.deepEqual(historyDateRange(any, on(2026, 12)).range, { since: null, until: "2027-01-01T05:00:00.000Z" });
+    assert.deepEqual(historyDateRange(any, any), { range: { since: null, until: null }, problem: null });
+    assert.equal(historyDateRange(on(2028, 2, 29), any).range.since, "2028-02-29T05:00:00.000Z");
+    assert.deepEqual(historyDateRange(on(2026, 2, 29), any),
+      { range: null, problem: "There is no 2026-02-29. Choose a day from 01 to 28 for Since." });
+    assert.equal(historyDateRange(any, on(2026, 4, 31)).problem,
+      "There is no 2026-04-31. Choose a day from 01 to 30 for Until.");
+    assert.deepEqual(historyDateRange(on(2026, 3, 9), on(2026, 3, 8)), { range: null, problem: reversed });
+    assert.equal(historyDateRange(on(2027), on(2026, 12)).problem, reversed, "an empty range is refused too");
+    // Where midnight does not exist (Chile springs forward at 24:00) the day starts at 01:00.
+    process.env.TZ = "America/Santiago";
+    assert.deepEqual(historyDateRange(on(2026, 9, 6), on(2026, 9, 6)).range,
+      { since: "2026-09-06T04:00:00.000Z", until: "2026-09-07T03:00:00.000Z" });
+    process.env.TZ = "Asia/Kathmandu";
+    assert.equal(historyDateRange(on(2026, 1, 1), any).range.since, "2025-12-31T18:15:00.000Z");
+
+    // The page, in the New York zone.
+    process.env.TZ = "America/New_York";
+    calls.length = 0;
+    const view = historyApp();
+    await view.enter();
+    await answer("list", fullPage(1, cursor(100)));
+    const year = new Date().getFullYear();
+    const at = (...parts) => new Date(...parts).toISOString();
+    const options = (part) => view.byId(`history-${part}-options`).children.map((option) => option.textContent);
+    const parts = ["since-year", "since-month", "since-day", "until-year", "until-month", "until-day"];
+    const disabled = () => parts.map((part) => view.dateTrigger(part).disabled);
+    const twoDigit = (count) => Array.from({ length: count }, (_, index) => String(index + 1).padStart(2, "0"));
+    assert.deepEqual(options("since-year"),
+      ["Any", ...Array.from({ length: HISTORY_DATE_YEARS }, (_, index) => String(year - index))]);
+    assert.deepEqual(options("until-month"), ["Any", ...twoDigit(12)]);
+    assert.deepEqual(options("since-day"), ["Any", ...twoDigit(31)]);
+    assert.deepEqual(parts.map((part) => view.dateTrigger(part).textContent), Array(6).fill("Any"));
+    assert.deepEqual(disabled(), [false, true, true, false, true, true], "a month waits for a year, a day for a month");
+    const yearTrigger = view.dateTrigger("since-year");
+    assert.equal(yearTrigger.getAttribute("role"), "combobox");
+    assert.equal(yearTrigger.getAttribute("aria-labelledby"),
+      "history-since-label history-since-year-label history-since-year-value");
+    assert.equal(view.byId("history-since-label").textContent, "Since");
+    // Each part is captioned where it shows, and named by its bound and caption.
+    assert.deepEqual(parts.map((part) => view.byId(`history-${part}-label`)).map((label) =>
+      [label.textContent, label.hidden]), Array(2).fill([["Year", false], ["Month", false], ["Day", false]]).flat());
+
+    // A bound starts again from the first page and clears the shown one.
+    view.button("Older").click();
+    await answer("list", fullPage(26, cursor(200)));
+    view.date("since-year", `y${year}`);
+    assert.deepEqual(sent(), [["list", null, null, { since: at(year, 0, 1), until: null }]],
+      "a year reads from its first day, from the first page");
+    assert.equal(view.rows(view.list()).length, 0, "a new range clears the shown page");
+    assert.deepEqual(disabled(), [false, false, true, false, true, true]);
+    const superseded = take("list");
+    view.date("since-month", "m3");
+    superseded.resolve(listed([summary({ run_token: token(90) })]));
+    await flush();
+    assert.equal(view.rows(view.list()).length, 0, "a superseded range's reply is dropped");
+    assert.deepEqual(sent(), [["list", null, null, { since: at(year, 2, 1), until: null }]]);
+    await answer("list", listed([]));
+    assert.equal(view.listMessage().textContent, "History holds no runs in the chosen dates.");
+    view.date("since-day", "d8");
+    await answer("list", listed([]));
+    view.date("until-year", `y${year}`);
+    assert.deepEqual(sent(), [["list", null, null, { since: at(year, 2, 8), until: at(year + 1, 0, 1) }]],
+      "until runs through the end of its last day");
+    await answer("list", listed([]));
+    view.date("until-month", "m3");
+    await answer("list", listed([]));
+    view.date("until-day", "d8");
+    const day = { since: at(year, 2, 8), until: at(year, 2, 9) };
+    assert.deepEqual(sent(), [["list", null, null, day]], "one day: its midnight to the next");
+    await answer("list", fullPage(1, cursor(100)));
+    view.button("Older").click();
+    assert.deepEqual(sent(), [["list", null, cursor(100), day]], "Older keeps the range");
+    await answer("list", fullPage(26, cursor(200)));
+    // Choosing the value already chosen is no change: the place stays, nothing is read.
+    for (const [part, key] of [["since-year", `y${year}`], ["since-month", "m3"], ["until-day", "d8"]]) {
+      view.date(part, key);
+      assert.deepEqual(sent(), [], `${part} chosen again reads nothing`);
+      assert.equal(view.rows(view.list()).length, 25, `${part} chosen again keeps the page`);
+      assert.deepEqual(["Newest", "Newer"].map((text) => view.button(text).disabled), [false, false],
+        `${part} chosen again keeps the way back`);
+    }
+    view.filter("sync");
+    assert.deepEqual(sent(), [["list", "sync", null, day]], "a kind keeps the range, from the first page");
+    await answer("list", listed([]));
+    assert.equal(view.listMessage().textContent, "History holds no Sync runs in the chosen dates.");
+
+    // A range that stops naming a range while its read is pending: the reply is dropped.
+    view.date("until-day", "d9");
+    const pending = take("list");
+    assert.deepEqual(pending.recorded.filter((value) => typeof value !== "function"), ["sync", null, { since: at(year, 2, 8), until: at(year, 2, 10) }]);
+    // Since after Until, and a day the calendar lacks: said in the page; nothing is sent.
+    view.date("until-month", "m2");
+    pending.resolve(fullPage(1, cursor(100)));
+    await flush();
+    assert.equal(view.rows(view.list()).length, 0, "the pending read's reply is not shown");
+    assert.equal(view.model.list.state, "idle");
+    assert.deepEqual(sent(), [], "a reversed range sends nothing");
+    assert.equal(view.rangeMessage().textContent, reversed);
+    assert.equal(view.rangeMessage().hidden, false);
+    assert.equal(view.rangeMessage().getAttribute("role"), "status");
+    assert.equal(view.listMessage().hidden, true);
+    assert.equal(view.rows(view.list()).length, 0);
+    assert.deepEqual(["Newest", "Newer", "Older"].map((text) => view.button(text).disabled), [true, true, true]);
+    view.date("until-day", "d30");
+    const february = new Date(year, 2, 0).getDate();
+    assert.equal(view.rangeMessage().textContent,
+      `There is no ${year}-02-30. Choose a day from 01 to ${february} for Until.`);
+    view.button("Refresh").click();
+    view.filter("");
+    await flush();
+    assert.deepEqual(sent(), [], "neither Refresh nor a kind reads without a range");
+    assert.equal(view.model.list.state, "idle");
+    view.date("until-month", "m12");
+    const december = { since: at(year, 2, 8), until: at(year, 11, 31) };
+    assert.deepEqual(sent(), [["list", null, null, december]], "a range again reads from the first page");
+    assert.equal(view.rangeMessage().hidden, true);
+    await answer("list", listed([]));
+
+    // A year of Any clears its month and day.
+    view.date("until-year", "any");
+    assert.deepEqual(disabled(), [false, false, false, false, true, true]);
+    assert.deepEqual(["until-month", "until-day"].map((part) => view.dateTrigger(part).textContent), ["Any", "Any"]);
+    assert.deepEqual(sent(), [["list", null, null, { since: at(year, 2, 8), until: null }]]);
+    await answer("list", listed([]));
+    view.date("since-month", "any");
+    assert.equal(view.dateTrigger("since-day").textContent, "Any", "a month of Any clears its day");
+    assert.deepEqual(disabled(), [false, false, true, false, true, true]);
+    await answer("list", listed([]));
+    view.date("since-year", "any");
+    assert.deepEqual(sent(), [["list", null, null]], "no bound at all");
+    await answer("list", listed([]));
+    assert.equal(view.listMessage().textContent, "History holds no runs yet.");
+
+    // A list taller than its popup keeps the active option in view (laid out
+    // here by hand: 32 px options 36 px apart in a 100 px popup).
+    const yearPopup = view.byId("history-since-year-options");
+    yearPopup.children.forEach((option, index) => Object.assign(option, { offsetTop: index * 36, offsetHeight: 32 }));
+    yearPopup.clientHeight = 100;
+    yearTrigger.dispatch("keydown", { key: "ArrowDown" });
+    for (let count = 0; count < 5; count += 1) yearTrigger.dispatch("keydown", { key: "ArrowDown" });
+    assert.equal(yearPopup.scrollTop, 5 * 36 + 32 - 100, "moving down scrolls the active option into view");
+    for (let count = 0; count < 5; count += 1) yearTrigger.dispatch("keydown", { key: "ArrowUp" });
+    assert.equal(yearPopup.scrollTop, 0, "moving up scrolls back to it");
+    yearTrigger.dispatch("keydown", { key: "Escape" });
+    assert.deepEqual(sent(), []);
+
+    // Each part is the shared combobox, with its keyboard model.
+    yearTrigger.dispatch("keydown", { key: "ArrowDown" });
+    assert.equal(yearTrigger.ariaExpanded, "true");
+    yearTrigger.dispatch("keydown", { key: "ArrowDown" });
+    yearTrigger.dispatch("keydown", { key: "Enter" });
+    assert.equal(yearTrigger.textContent, String(year));
+    assert.deepEqual(sent(), [["list", null, null, { since: at(year, 0, 1), until: null }]]);
+    await answer("list", listed([summary()]));
+
+    // Run detail hides the filters; Back shows them and the listed page unread.
+    const dates = byClass(view.root, "nami-history__dates");
+    assert.equal(dates.hidden, false);
+    await view.open();
+    assert.equal(dates.hidden, true, "a run's detail hides the date filter");
+    await answer("run", found(summary()));
+    await answer("items", items(token(1), 0, 3));
+    view.button("Back to runs").click();
+    assert.equal(dates.hidden, false);
+    assert.deepEqual(sent(), []);
+    // The chosen days stay for a later visit, which reads under them.
+    view.nav.go({ page: "task" });
+    await view.enter();
+    assert.deepEqual(sent(), [["list", null, null, { since: at(year, 0, 1), until: null }]]);
+    await answer("list", listed([]));
+    assert.equal(yearTrigger.textContent, String(year));
   },
 };
 

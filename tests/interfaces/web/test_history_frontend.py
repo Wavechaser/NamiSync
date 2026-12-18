@@ -9,7 +9,7 @@ import pytest
 from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
 
 PROJECT_ROOT = Path(__file__).parents[3]
-HISTORY_SCENARIOS = ("list", "stale", "detail", "states", "wording", "hostile", "delayed", "focus", "bounded")
+HISTORY_SCENARIOS = ("list", "stale", "detail", "states", "wording", "hostile", "delayed", "focus", "bounded", "dates")
 
 
 def _history_probe(scenario: str) -> str:

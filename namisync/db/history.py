@@ -1780,16 +1780,19 @@ class HistoryRepository:
         *,
         activity_kind: str | None = None,
         since: datetime | None = None,
+        until: datetime | None = None,
         after: HistorySummaryCursor | None = None,
     ) -> HistorySummaryPage:
         """At most ``limit`` run summaries, newest first, filtered and resumable.
 
         ``activity_kind`` keeps runs of that kind; ``since`` keeps runs that
         started (or, before starting, were created) at or after that UTC
-        time; ``after`` continues past a page's ``next_cursor``. Runs are read
-        in ``history_runs_started_idx`` order: ``since`` bounds that read as an
-        index range, while ``after`` and the kind are checked on each run the
-        read passes, so a deeper page walks the newer runs before it.
+        time, and ``until`` those that started before it, so the two bound a
+        half-open range and ``since`` must be earlier than ``until``;
+        ``after`` continues past a page's ``next_cursor``. Runs are read in
+        ``history_runs_started_idx`` order: the time bounds bound that read as
+        an index range, while ``after`` and the kind are checked on each run
+        the read passes, so a deeper page walks the newer runs before it.
         """
 
         _validate_summary_limit(limit)
@@ -1805,6 +1808,13 @@ class HistoryRepository:
                 raise TypeError("history lower time bound must be a datetime")
             clauses.append("COALESCE(started_at, created_at) >= ?")
             parameters.append(encode_utc(since))
+        if until is not None:
+            if type(until) is not datetime:
+                raise TypeError("history upper time bound must be a datetime")
+            if since is not None and since >= until:
+                raise ValueError("history lower time bound must be before its upper bound")
+            clauses.append("COALESCE(started_at, created_at) < ?")
+            parameters.append(encode_utc(until))
         if after is not None:
             if type(after) is not HistorySummaryCursor:
                 raise TypeError("history cursor must be HistorySummaryCursor")

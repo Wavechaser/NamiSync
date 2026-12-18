@@ -608,7 +608,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `rename_preset` | `{name:PresetName,new_name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `delete_preset` | `{name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `recover_presets` | `{}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
-| `list_history_runs` | `{activity_kind:null\|ActivityKind,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
+| `list_history_runs` | `{activity_kind:null\|ActivityKind,since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1252,9 +1252,17 @@ The History reads (M2-B6) expose the existing readers
 `baseline`, `verify`, `rebaseline`). `HistoryCursor` is the reader's opaque
 `next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
 UTC time `YYYY-MM-DDTHH:MM:SS[.ffffff]` ending in `Z` or `+00:00`; one the
-reader cannot place answers `cursor-invalid`. A run token is a `HexId`, the
-form every producer writes (a sync run's id, an inventory or integrity
-request id). Ingress requires exact keys, and an item page's
+reader cannot place answers `cursor-invalid`. `since` and `until` (M2-B6 O2b)
+bound the run list to runs started at or after `since` and before `until`;
+each `HistoryInstant` is a UTC instant exactly as `Date.toISOString()` writes
+it, `YYYY-MM-DDTHH:MM:SS.sssZ`, that parses back to itself: a day the calendar
+lacks, year 0, `24:00` or a leap second is `invalid_payload`, as is a `since`
+not earlier than `until`. The page sends local midnights
+([DESKTOP_UI](DESKTOP_UI.md#history-page)); the CLI's `--since` does not
+pass through here. A cursor is a position only: the page never carries one
+across a changed kind or range, and starts again without one. A run token is
+a `HexId`, the form every producer writes (a sync run's id, an inventory or
+integrity request id). Ingress requires exact keys, and an item page's
 `through_order` is null exactly on a traversal's first page (whose
 `after_order` is 0) and otherwise at least `after_order`. Page sizes are
 adapter constants, never browser input: 25 runs, whose largest summaries
@@ -1297,7 +1305,9 @@ others on the runtime's one History reader, so all three reads have a delayed
 notice and no deadline or automatic retry.
 The packaged wrapper builds each payload itself (`listHistoryRuns`,
 `readHistoryRun`, `readHistoryItems`) and admits only an exact reply: a cursor
-only after a full page, each run once and of the kind asked, coherent
+only after a full page, each run once, of the kind asked and started inside
+the range asked (a stored time's microseconds truncate to the bound's
+milliseconds, which cannot move it across a millisecond bound), coherent
 completion and `history_holds`, a location matching the subject's id and the
 run's membership, and items continuing exactly from the place
 asked, inside the watermark, more only after a full page.

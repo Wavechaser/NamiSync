@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 from dataclasses import replace
+from datetime import UTC, datetime
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -164,8 +165,9 @@ def _call(dispatcher: BridgeDispatcher, command: str, payload: object) -> dict[s
     return response["result"]
 
 
-def _list(dispatcher, kind=None, after=None):
-    return _call(dispatcher, "list_history_runs", {"activity_kind": kind, "after": after})
+def _list(dispatcher, kind=None, after=None, since=None, until=None):
+    return _call(dispatcher, "list_history_runs",
+                 {"activity_kind": kind, "since": since, "until": until, "after": after})
 
 
 def _items(dispatcher, token, after=0, through=None):
@@ -193,6 +195,19 @@ def test_history_reads_compose_over_a_real_history(
         assert second["page"]["next_cursor"] is None
         verify = _list(dispatcher, kind="verify")["page"]
         assert [run["run_token"] for run in verify["runs"]] == [VERIFY_RUN]
+        # Every run started at NOW (03:04:05.123456): since keeps its own
+        # millisecond, until is exclusive, and the cursor pages inside both.
+        tokens = lambda reply: [run["run_token"] for run in reply["page"]["runs"]]
+        bounded = _list(dispatcher, since="2026-01-02T03:04:05.123Z",
+                        until="2026-01-02T03:04:05.124Z")
+        assert tokens(bounded) == [VERIFY_RUN, OPEN_RUN]
+        assert tokens(_list(dispatcher, after=bounded["page"]["next_cursor"],
+                            since="2026-01-02T03:04:05.123Z",
+                            until="2026-01-02T03:04:05.124Z")) == [PREFIX, WHOLE]
+        assert tokens(_list(dispatcher, kind="verify", until="2026-01-02T03:04:05.124Z")) == [
+            VERIFY_RUN]
+        assert tokens(_list(dispatcher, until="2026-01-02T03:04:05.123Z")) == []
+        assert tokens(_list(dispatcher, since="2026-01-02T03:04:05.124Z")) == []
 
         # What History holds of each run: the run-scope rule, on the summary.
         holds = {}
@@ -321,8 +336,8 @@ class _Registry:
             raise self.error
         return value
 
-    def list_history_page(self, limit, *, activity_kind, after):
-        self.calls.append(("list", limit, activity_kind, after))
+    def list_history_page(self, limit, *, activity_kind, since, until, after):
+        self.calls.append(("list", limit, activity_kind, since, until, after))
         return self._answer(HistoryRunPageView((), None))
 
     def get_history_summary(self, run_token):
@@ -338,10 +353,14 @@ def test_page_sizes_are_the_adapters_never_the_browsers() -> None:
     registry = _Registry()
     dispatcher = _dispatcher(registry)
     _list(dispatcher, "sync", "1@2026-01-02T03:04:05.123456Z")
+    _list(dispatcher, since="2026-03-08T08:00:00.000Z", until="2026-03-09T07:00:00.000Z")
     _items(dispatcher, WHOLE)
     _items(dispatcher, WHOLE, 32, 70)
     assert registry.calls == [
-        ("list", 25, "sync", "1@2026-01-02T03:04:05.123456Z"),
+        ("list", 25, "sync", None, None, "1@2026-01-02T03:04:05.123456Z"),
+        # The bounds reach the reader as aware UTC instants.
+        ("list", 25, None, datetime(2026, 3, 8, 8, tzinfo=UTC),
+         datetime(2026, 3, 9, 7, tzinfo=UTC), None),
         ("items", WHOLE, 0, None, 32),
         ("items", WHOLE, 32, 70, 32),
     ]
@@ -350,7 +369,7 @@ def test_page_sizes_are_the_adapters_never_the_browsers() -> None:
 def test_an_unexpected_failure_stays_internal_error() -> None:
     dispatcher = _dispatcher(_Registry(RuntimeError("closed")))
     for command, payload in (
-        ("list_history_runs", {"activity_kind": None, "after": None}),
+        ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None}),
         ("read_history_run", {"run_token": WHOLE}),
         ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": None}),
     ):
@@ -375,7 +394,7 @@ def test_each_unreadable_reason_says_what_to_do_next(error: Exception, reason: s
     assert reason in commands.HISTORY_UNREADABLE_REASONS
     dispatcher = _dispatcher(_Registry(error))
     for command, payload, field in (
-        ("list_history_runs", {"activity_kind": None, "after": None}, "page"),
+        ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None}, "page"),
         ("read_history_run", {"run_token": WHOLE}, "run"),
         ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": 3}, "page"),
     ):
@@ -401,25 +420,44 @@ def test_a_refused_watermark_history_still_holds_is_not_a_run_change() -> None:
 
 TOKEN = "a" * 32
 CURSOR = "12@2026-01-02T03:04:05.123456Z"
+BAD_BOUNDS = (
+    "", 0, 1767323045123, True, [], "2026-03-08", "2026-03-08T08:00:00Z",
+    "2026-03-08T08:00:00.000000Z", "2026-03-08T08:00:00.000+00:00", "2026-03-08T08:00:00.000",
+    "2026-03-08T08:00:00.000z", "2026-03-08 08:00:00.000Z", "+002026-03-08T08:00:00.000Z",
+    "2026-02-30T00:00:00.000Z", "2026-13-01T00:00:00.000Z", "0000-01-01T00:00:00.000Z",
+    "2026-03-08T24:00:00.000Z", "2026-03-08T23:59:60.000Z", "２026-03-08T08:00:00.000Z",
+    "2026-03-08T08:00:00.000Z\n", "2026-03-08T08:00:00.000Z" + "x" * 64,
+)
 
 
 @pytest.mark.parametrize(("command", "payload"), [
     ("list_history_runs", {}),
     ("list_history_runs", {"activity_kind": None}),
-    ("list_history_runs", {"activity_kind": None, "after": None, "limit": 5}),
-    ("list_history_runs", {"activity_kind": "plan", "after": None}),
-    ("list_history_runs", {"activity_kind": "SYNC", "after": None}),
-    ("list_history_runs", {"activity_kind": 1, "after": None}),
-    ("list_history_runs", {"activity_kind": None, "after": ""}),
-    ("list_history_runs", {"activity_kind": None, "after": 12}),
-    ("list_history_runs", {"activity_kind": None, "after": "0@2026-01-02T03:04:05.123456Z"}),
-    ("list_history_runs", {"activity_kind": None, "after": "012@2026-01-02T03:04:05.123456Z"}),
-    ("list_history_runs", {"activity_kind": None, "after": "12@2026-01-02"}),
-    ("list_history_runs", {"activity_kind": None, "after": "12@2026-01-02T03:04:05.123Z"}),
-    ("list_history_runs", {"activity_kind": None, "after": "１2@2026-01-02T03:04:05.123456Z"}),
-    ("list_history_runs", {"activity_kind": None, "after": "1" * 17 + "@2026-01-02T03:04:05Z"}),
-    ("list_history_runs", {"activity_kind": None, "after": CURSOR + "\n"}),
-    ("list_history_runs", {"activity_kind": None, "after": CURSOR + "x" * 64}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None, "limit": 5}),
+    ("list_history_runs", {"activity_kind": "plan", "since": None, "until": None, "after": None}),
+    ("list_history_runs", {"activity_kind": "SYNC", "since": None, "until": None, "after": None}),
+    ("list_history_runs", {"activity_kind": 1, "since": None, "until": None, "after": None}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": ""}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": 12}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": "0@2026-01-02T03:04:05.123456Z"}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": "012@2026-01-02T03:04:05.123456Z"}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": "12@2026-01-02"}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": "12@2026-01-02T03:04:05.123Z"}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": "１2@2026-01-02T03:04:05.123456Z"}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": "1" * 17 + "@2026-01-02T03:04:05Z"}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": CURSOR + "\n"}),
+    ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": CURSOR + "x" * 64}),
+    # A time bound: only toISOString()'s UTC form, a real instant, a nonempty range.
+    ("list_history_runs", {"activity_kind": None, "after": None, "since": None}),
+    ("list_history_runs", {"activity_kind": None, "after": None, "until": None}),
+    *(("list_history_runs", {"activity_kind": None, "after": None, "since": bound, "until": None})
+      for bound in BAD_BOUNDS),
+    *(("list_history_runs", {"activity_kind": None, "after": None, "since": None, "until": bound})
+      for bound in BAD_BOUNDS),
+    ("list_history_runs", {"activity_kind": None, "after": None,
+                           "since": "2026-03-09T07:00:00.000Z", "until": "2026-03-09T07:00:00.000Z"}),
+    ("list_history_runs", {"activity_kind": None, "after": None,
+                           "since": "2026-03-09T07:00:00.001Z", "until": "2026-03-09T07:00:00.000Z"}),
     ("read_history_run", {}),
     ("read_history_run", {"run_token": TOKEN, "read_ledger": False}),
     ("read_history_run", {"run_token": TOKEN.upper()}),
@@ -489,7 +527,7 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
     )
     cursor = f"{MAX_SAFE_INTEGER}@2026-01-02T03:04:05.123456Z"
     pages = tuple(
-        ("list_history_runs", {"activity_kind": None, "after": None},
+        ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None},
          HistoryRunPageView((run,) * 25, cursor))
         for run in (summary, unidentified, located)
     ) + (
@@ -566,6 +604,9 @@ def _located_replies(directory: Path) -> dict[str, object]:
     return {"list": listed, "unreadable_ledger": unreadable}
 
 
+RANGE = {"since": "2026-01-02T03:04:05.123Z", "until": "2026-01-02T03:04:05.124Z"}
+
+
 def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Path) -> None:
     node = _node_executable()
     assert node is not None, "Node.js is required for the History bridge witness"
@@ -577,6 +618,8 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
         replies = {
             "list": _list(dispatcher),
             "verify_list": _list(dispatcher, kind="verify"),
+            # Every seeded run starts at NOW, 03:04:05.123456.
+            "bounded": {"range": RANGE, "list": _list(dispatcher, **RANGE)},
             "runs": {token: _call(dispatcher, "read_history_run", {"run_token": token})
                      for token in (WHOLE, PREFIX, OPEN_RUN, VERIFY_RUN)},
             "items": {token: _items(dispatcher, token) for token in (WHOLE, OPEN_RUN, VERIFY_RUN)},
@@ -623,3 +666,4 @@ def test_history_reply_vocabularies_and_bounds_match_python_owners() -> None:
     assert re.findall(r"const HISTORY_ITEM_PAGE_SIZE = (\d+);", source) == [
         str(commands._HISTORY_ITEM_PAGE_SIZE)]
     assert f"/^{commands._HISTORY_CURSOR.pattern}$/;" in source.replace("\n  /^", "/^")
+    assert f"/^{commands._HISTORY_INSTANT.pattern}$/;" in source.replace("\n  /^", "/^")
