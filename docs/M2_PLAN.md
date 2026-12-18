@@ -777,6 +777,13 @@ Checkpoints:
     candidates: the two fake-DOM families; the page-driving script, step
     runner and click sender each journey child copies; a missing
     window-resize helper.
+  - **Assumptions the checkpoint review named** (2026-12-19). The desktop's
+    History reader is long-lived, holds no maintenance claim and is admitted
+    once, so backup, restore and check run beside an open desktop and a later
+    change of the files is seen only when a read fails. The desktop refuses
+    to start on a damaged, newer or unavailable pair, so History's damaged
+    and needs-repair wordings are reached only if the files change after
+    startup.
   - **Outcomes.** O1 History read commands (three bridge commands, in-band
     reader states, the shared whole-run rule as `history_holds`, the
     location display lookup). O2 the page, entrance and navigation. O2b the
@@ -1049,6 +1056,15 @@ Checkpoints:
       between could bind the id to another location. Fix direction: hold a
       shared ledger claim from the read through admission, or carry the
       instance into the request and check it at admission as commit tokens do.
+    - **From M2-B6's checkpoint review** (user, 2026-12-19; pre-existing,
+      reproduced): ledger ids are reused after `restore ledger`, because the
+      restored file brings back its own `sqlite_sequence`; a new inventory
+      after the restore received an id a location of the replaced ledger
+      had held. Every consumer that keeps a ledger id across a restore must
+      pair it with the ledger instance. History's location lookup is guarded
+      by its lineage check, which could misplace a run only if the clock
+      stepped backwards across the restore (inferred). B3a's purge and
+      forget already carry the instance in their confirmation.
 - **M2-B3c History pruning and archive-and-reset** (proposed). History
   pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
   counted confirmations and pruned runs shown as what History holds. Since
@@ -2639,6 +2655,16 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   active node, so a restored node not rendered in that window can carry
   another node's index until its row renders; Plan's `activeIndexIn` checks
   it. Pre-existing; not shown reachable.
+- **Setup shows a raw OS error for a missing folder** (M2-B6 checkpoint
+  review, 2026-12-19; pre-existing, surfaced by Open in Setup). A recorded
+  source deleted since reads "Source: [WinError 2] The system cannot find the
+  file specified: 'C:\\\\…'", with doubled backslashes and no next step.
+- **A locked database is worded as an access problem** (M2-B6 checkpoint
+  review, 2026-12-19; pre-existing). Admission raises its generic refusal,
+  "could not be safely read… check access permissions", when another process
+  holds the file exclusively, so the CLI and the desktop say to check access
+  where waiting would do. The owner is database admission's lock
+  classification. History's page no longer calls it "needs repair".
 - **History's capacity refusal can go stale** (M2-B6 O3 review,
   2026-12-19). When Open in Setup is refused because every task slot is in
   use and a slot is then freed through the rail while History shows, the
