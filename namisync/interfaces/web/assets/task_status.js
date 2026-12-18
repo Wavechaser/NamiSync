@@ -111,6 +111,10 @@ export function resultWarnings(result) {
   return full.length === 0 ? NO_WARNINGS : Object.freeze({ full: Object.freeze(full), short: Object.freeze(short) });
 }
 
+// The marker beside a run-sourced row label whose item recording was degraded:
+// the ledger does not hold that result, so the label is not ledger evidence.
+export const NOT_RECORDED = "Not recorded";
+
 // The Details lines for the same two axes: the axis states, then the
 // task-wide recording issues and the degraded-item count.
 export function recordingAxes(result) {

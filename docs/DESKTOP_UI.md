@@ -1471,7 +1471,12 @@ ordinary results, then ledger state; a newer successful scan adopts current ledg
 facts. A run that ended failed, canceled or refused keeps only error/canceled
 results in Presence, also while a later Refresh is pending or failed; its other
 results account for the run, not current attestation (the ledger may have been
-replaced), so rows show ledger state and Details mark the run outcome. The
+replaced), so rows show ledger state and Details mark the run outcome. A result the
+run could not record (recording not ok) is the exception, in a completed run too:
+the ledger never received it, so its row shows the run's result marked Not recorded
+(the shared `NOT_RECORDED` in `task_status.js`) rather than older ledger evidence.
+It is still the run's view: a replaced ledger can make it stale until the run is
+resumed, canceled or Refreshed (M2-B3b). A running item is not yet marked. The
 released context's outcome decides; before release, the run's own terminal state.
 Mismatch wins over Reappeared, then Verified/Modified/Unverified; Reappeared
 alone proves no verification. Missing/unsupported/error stay explicit, ordinary

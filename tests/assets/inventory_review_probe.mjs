@@ -2532,6 +2532,87 @@ presentationReview.detail = savedFreshnessDetail;
       }
     }
   }
+  // An item the ended run could not record (recording not ok) is not in the
+  // ledger, so the row keeps the run's result marked Not recorded instead of
+  // showing the older ledger state (here Verified); a recorded result still drops.
+  {
+    const verifiedRow = {...ledgerRow, verification_state:"verified"};
+    const unrecordedItem = {...overlayItem, result:"mismatched", reason:"recording-stale",
+      recording:"degraded", record_disposition:"stale"};
+    const showVerified = (integrity) => {
+      show(integrity, integrity.request_id);
+      presentationReview.window = {...presentationReview.window, rows:[verifiedRow]};
+      presentationReview.detail = {...presentationReview.detail, row:verifiedRow};
+    };
+    const ran = {...overlay, mode:"verify", revision:8, complete:false, gap:false, outcome:null, items:[unrecordedItem]};
+    showVerified(ran);
+    runTask(ran, "active");
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch", "a running session shows the run's result without a marker");
+    const mounted = rowState();
+    for (const sessionState of ["failed", "canceled", "refused"]) {
+      runTask(ran, sessionState);
+      presentationPane.render(presentationTask);
+      assert.equal(rowLabel(), "Mismatch · Not recorded",
+        `a ${sessionState} run keeps the mismatch it could not record, marked, over the ledger's Verified`);
+      assert.equal(rowState().dataset.integrityState, "mismatched");
+      assert.equal(rowState().dataset.integrity, "mismatched");
+      assert.equal(rowState().title, "Verification · Mismatch · recording-stale · degraded · stale",
+        "the tooltip keeps the recording and its disposition");
+      assert.equal(detailHeader().querySelector(".nami-file-state-label").textContent, "Present · Mismatch · Not recorded");
+      assert.ok(detailText().includes(`Verification result (run ${sessionState}) Mismatch`));
+      runTask(ran, "active");
+      presentationPane.render(presentationTask);
+      assert.equal(rowLabel(), "Mismatch", "the marker leaves with the ended state");
+    }
+    assertSameNode(rowState(), mounted, "the marker repaints the mounted cell");
+    // The released payload and a later Refresh keep the marker.
+    showVerified({...ran, revision:9, complete:true, outcome:"canceled"});
+    for (const owner of [() => runTask(ran, "canceled"), () => refreshTask("active"), () => refreshTask("failed")]) {
+      owner();
+      presentationPane.render(presentationTask);
+      assert.equal(rowLabel(), "Mismatch · Not recorded", "the marker survives release and a later Refresh");
+    }
+    // The marker follows the window: a recorded item of the same ended run drops to the ledger state.
+    runTask(ran, "canceled");
+    showVerified({...ran, revision:10, complete:true, outcome:"canceled", items:[{...unrecordedItem,
+      recording:"ok", record_disposition:null, reason:null}]});
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Verified", "a recorded mismatch of an ended run shows the ledger state");
+    assert.equal(rowState().title, "Present · Verified");
+    assert.equal(Object.hasOwn(rowState().dataset, "integrityState"), false);
+    showVerified({...ran, revision:11, complete:true, outcome:"canceled"});
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch · Not recorded", "a window change to an unrecorded item restores the marker");
+    // Error and canceled items stay unmarked; a completed run marks an unrecorded item too.
+    for (const [result, expected] of [["error", "Error"], ["canceled", "Canceled"]]) {
+      showVerified({...ran, revision:12, complete:true, outcome:"canceled", items:[{...unrecordedItem, result}]});
+      presentationPane.render(presentationTask);
+      assert.equal(rowLabel(), expected, `a degraded ${result} item of an ended run is not marked`);
+    }
+    // An item still reported by the running session is not marked until the run settles,
+    // then the same mounted cell gains the marker, also when the run completed.
+    showVerified({...ran, revision:13, complete:false, outcome:null});
+    runTask(ran, "active");
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch", "a running session's unrecorded item is not marked yet");
+    // The terminal state alone (before release reloads the rows) already marks the mounted cell.
+    const settling = rowState();
+    runTask(ran, "completed");
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch · Not recorded", "a completed run marks an item the ledger never received");
+    assert.equal(rowState().title, "Verification · Mismatch · recording-stale · degraded · stale");
+    assertSameNode(rowState(), settling, "the marker repaints the mounted cell");
+    assert.ok(detailText().includes("Verification result Mismatch"), "a completed run has no run-outcome suffix");
+    showVerified({...ran, revision:14, complete:true, outcome:"completed"});
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch · Not recorded", "release keeps the marker");
+    // A recorded item of a completed run keeps its label unmarked.
+    showVerified({...ran, revision:15, complete:true, outcome:"completed", items:[{...unrecordedItem,
+      recording:"ok", record_disposition:null, reason:null}]});
+    presentationPane.render(presentationTask);
+    assert.equal(rowLabel(), "Mismatch", "a recorded item of a completed run is not marked");
+  }
   runTask(overlay, "active");
   presentationReview.summary = savedFreshnessSummary;
   presentationReview.window = savedFreshnessWindow;

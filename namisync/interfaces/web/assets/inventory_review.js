@@ -1,7 +1,7 @@
 import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
 import {
-  activityLabel as sessionActivity, progressFacts, recordingAxes, recordingIssues, taskControls, taskStatusDigest,
+  activityLabel as sessionActivity, NOT_RECORDED, progressFacts, recordingAxes, recordingIssues, taskControls, taskStatusDigest,
 } from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
@@ -280,9 +280,17 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }, reuse = false) {
     // A run that did not complete (for example a resume refused because the
     // ledger was replaced) reports what it did, not what the ledger now attests:
-    // only its error/canceled items stay on the row; Details keep the rest.
-    const ordinaryItem = ordinary.item !== null && runEnded(ordinary.sessionId, ordinary.outcome)
-      && !["error", "canceled"].includes(ordinary.item.result) ? null : ordinary.item;
+    // only its error/canceled items stay on the row; Details keep the rest. A
+    // result the run could not record never reached the ledger, so a finished
+    // run's row shows it as the run's result, marked not recorded. It is still
+    // the run's view: a replaced ledger can make it stale until the run is
+    // resumed, canceled or Refreshed (M2-B3b).
+    const result = ordinary.item?.result;
+    const accounts = ordinary.item !== null && !["error", "canceled"].includes(result);
+    const unrecorded = accounts && ordinary.item.recording !== "ok"
+      && runOutcome(ordinary.sessionId, ordinary.outcome) !== null;
+    const ordinaryItem = accounts && !unrecorded && runEnded(ordinary.sessionId, ordinary.outcome)
+      ? null : ordinary.item;
     const presentation = record.progressPresentation(task);
     const active = presentation?.activeItem;
     const live = !row.is_container && row.warning === null && row.row_id !== null
@@ -301,7 +309,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // live holds only for baseline, verify and rebaseline sessions, so this is never an inventory scan's "Scanning".
     const liveLabel = sessionActivity(record.sessionKind(task));
     const percent = live && Number.isFinite(presentation.itemPercent) ? presentation.itemPercent : undefined;
-    const stateText = live ? liveLabel : ordinaryItem !== null ? integrityLabel(ordinaryItem.result)
+    const stateText = live ? liveLabel : ordinaryItem !== null
+      ? `${integrityLabel(ordinaryItem.result)}${unrecorded ? ` · ${NOT_RECORDED}` : ""}`
       : row.warning !== null ? "Notice" : integrityLabel(stateKey);
     const title = live ? stateText : ordinaryItem !== null
       ? [owner, integrityLabel(ordinaryItem.result), ordinaryItem.reason, ordinaryItem.recording,
@@ -948,7 +957,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const progressKey = JSON.stringify([record.sessionId(value), record.sessionKind(value), record.sessionState(value),
       record.snapshot(value)?.session_id, record.snapshot(value)?.session_state, active?.item_type,
       active?.item_id, record.progressPresentation(value)?.itemPercent]);
-    const ended = runEnded(rowOrdinarySessionId, rowOrdinaryOutcome);
+    // A finished run (also a completed one) may add or drop a row's not-recorded marker.
+    const ended = runOutcome(rowOrdinarySessionId, rowOrdinaryOutcome) !== null;
     if (!replacingRows && renderedProgress?.key !== progressKey) {
       for (const row of review.window.rows) {
         const itemId = `${review.summary.location_id}:${row.row_id}`;
