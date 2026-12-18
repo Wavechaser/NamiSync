@@ -965,6 +965,26 @@ Checkpoints:
       being updated. Earlier measurements (an `integrity_check` alone took
       3.4 s at 421 MiB and 12.7 s at 1.4 GiB) put large ledgers past that,
       so the notice is in scope as outcome O2b.
+    - O2's measurement (user, 2026-12-19), at both ledger sizes, by phase:
+      source admission and counts (existing overhead), backup copy (storage
+      throughput), backup verification (integrity and content checks), the
+      migration transaction (the schema transformation itself), final
+      verification (integrity and the step's post-conditions), flush and
+      publication (storage-dependent completion), and total elapsed time
+      (what the user experiences). The index DDL alone (0.19 s, 0.67 s)
+      suggests most of the time is elsewhere.
+    - O2b's notice (user, 2026-12-19), either of two forms, chosen at O2b's
+      design: a small native startup window, or the WebView window opened
+      before migration showing the same. It says the databases are being
+      upgraded, shows a status line and an indeterminate progress bar, and
+      advises that NamiSync opens when the update finishes. The status line
+      follows the actual phases, for example "Creating a backup…",
+      "Checking the backup…", "Updating the ledger…", "Checking the updated
+      ledger…", "Opening NamiSync…". O2b's design checks whether progress
+      can be determined, and keeps the bar indeterminate unless it can be
+      cheaply and honestly: a copy's bytes are known in advance, but
+      `integrity_check` and `CREATE INDEX` report no total (inferred; a
+      progress handler counts steps without one).
   - **Outcomes.** O0 a saved v5 pair produced by the product at
     `eb422342`, with provenance and the v5 and v9 topology pins. O1 the step
     contract and runner, behaviour-preserving at v5: steps run inside the
