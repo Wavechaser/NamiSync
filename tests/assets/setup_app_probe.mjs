@@ -264,8 +264,9 @@ async function loadScenario({
       harness.callbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
-        render(task, view) { harness.task = task; harness.model = task?.attempts.start.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; },
+        render(task, view) { harness.task = task; harness.model = task?.attempts.start.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; harness.historyVisible = false; },
         renderSettings() { harness.settingsVisible = true; },
+        renderHistory() { harness.historyVisible = true; },
       };
     }
     // scenario ${scenarioId}
@@ -334,7 +335,9 @@ async function loadScenario({
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
-    "history.js": 'export const createHistoryPage = () => ({element:new HTMLElement("section",document),enter(){}});',
+    "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){}}; };',
+    // History's owner as app.js composes it: the probe acts as History's Open in Setup.
+    "history_commands.js": 'export function createHistoryCommands(deps) { globalThis.setupAppHarness.history = deps; return {enter(){}}; }',
     "about.js": 'export const installAboutNotices = () => ({element:new HTMLElement("div",document)});',
     "view_selector.js": 'export const createViewSelector = () => ({element:new HTMLElement("div",document),render(){}});',
     "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,
@@ -2396,6 +2399,106 @@ cases.set("lapsed-choice-other-refusal", async () => {
   assert.equal(harness.model.source.location.choice_id, CHOICE("5"));
   assert.equal(harness.model.target.location.choice_id, CHOICE("6"));
   assert.equal(wording(harness.model.actionMessage), "That task could not be started. Review the setup and try again.");
+});
+
+// History's Open in Setup (M2-B6 O3) through New task's own attempt: one new
+// task, its Setup the run's folders as typed text checked by ordinary
+// admission, the current default options, and a note that says so.
+const HISTORY_ENTRY = Object.freeze({
+  source: "C:\\recorded\u202Esource", target: "D:\\recorded target", started: "2026-12-01 10:00",
+});
+
+cases.set("history-open-in-setup", async () => {
+  const harness = await loadScenario();
+  harness.railCallbacks.onHistory();
+  assert.equal(harness.historyVisible, true);
+  const creation = deferred();
+  harness.createTask = () => { harness.calls.push(["create"]); return creation.promise; };
+  const reports = [];
+  const open = () => harness.history.openInSetup(HISTORY_ENTRY, (value) => reports.push(value));
+  const first = open();
+  // A second request while the first runs creates nothing and says why.
+  assert.equal(await open(), false);
+  assert.deepEqual(reports.map((value) => wording(value)),
+    ["Another task is being created. Wait for it, then select Open in Setup again."]);
+  creation.resolve({ task_id: TASK_B });
+  assert.equal(await first, true);
+  await until(() => harness.task?.id === TASK_B && harness.model?.origin != null, "the new task's Setup");
+  assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1, "one task is created");
+  assert.equal(harness.historyVisible, false, "the new task's Setup replaces History");
+  assert.equal(harness.railTasks.length, 2, "a new task; the existing one is untouched");
+  const form = harness.model;
+  assert.equal(form.mode, "sync-plan");
+  assert.deepEqual(form.options, DEFAULT_OPTIONS, "the options are the current defaults");
+  for (const purpose of ["source", "target"]) {
+    const typed = { kind: "literal_path", path: HISTORY_ENTRY[purpose], selected_mount: null };
+    assert.deepEqual(form[purpose].candidate, typed, `${purpose} is typed text`);
+    assert.deepEqual(harness.calls.filter((call) => call[0] === "admit" && call[1] === purpose),
+      [["admit", purpose, typed]], `${purpose} is checked once by ordinary admission`);
+  }
+  assert.equal(wording(form.origin.message),
+    "Folders from the Sync run started 2026-12-01 10:00. Settings are the current defaults, not that run's.");
+  assert.equal(form.origin.revision, form.revision, "the note shows");
+  assert.equal(reports.length, 1, "a created task reports nothing more");
+  harness.callbacks.onOption("verify_after_execute", true);
+  assert.notEqual(form.origin.revision, form.revision, "a change ends the note");
+  // Create plan sends the admitted choices and the options shown.
+  harness.callbacks.onStartPlan();
+  await until(() => harness.calls.some((call) => call[0] === "start-plan"), "Create plan");
+  const start = harness.calls.find((call) => call[0] === "start-plan");
+  assert.deepEqual(start.slice(1, 4), [TASK_B, CHOICE("1"), CHOICE("2")]);
+  assert.deepEqual(start[4], { ...DEFAULT_OPTIONS, verify_after_execute: true });
+});
+
+// A list read can adopt the new task, and the user change its Setup, before the
+// create answers (here the task is listed already). The run's folders then go
+// nowhere: the user's change stays, with no note, and nothing is admitted.
+for (const [name, change, kept] of [
+  ["history-open-in-setup-edited", (callbacks) => callbacks.onEdit("source", "E:\\mine"),
+    (form) => assert.equal(form.source.text, "E:\\mine")],
+  ["history-open-in-setup-mode-switched", (callbacks) => callbacks.onMode("inventory"),
+    (form) => assert.equal(form.mode, "inventory")],
+]) {
+  cases.set(name, async () => {
+    const harness = await loadScenario({ extra: [summary(TASK_B)] });
+    harness.railCallbacks.onSelect(TASK_B);
+    await until(() => harness.task?.id === TASK_B && harness.model?.editable === true, "the listed task's Setup");
+    change(harness.callbacks);
+    const form = harness.model;
+    const revision = form.revision;
+    harness.railCallbacks.onHistory();
+    const reports = [];
+    assert.equal(await harness.history.openInSetup(HISTORY_ENTRY, (value) => reports.push(value)), true);
+    await until(() => harness.task?.id === TASK_B && !harness.historyVisible, "the task's Setup");
+    await turns();
+    assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
+    assert.equal(harness.model, form, "the user's form is kept");
+    kept(form);
+    assert.equal(form.revision, revision, "the run's folders are not entered");
+    assert.equal(form.origin, null, "no note");
+    assert.equal(form.target.text, "");
+    assert.deepEqual(harness.calls.filter((call) => call[0] === "admit"), [], "nothing is admitted");
+    assert.deepEqual(reports, []);
+  });
+}
+
+cases.set("history-open-in-setup-refused", async () => {
+  const harness = await loadScenario();
+  harness.railCallbacks.onHistory();
+  const hostStatus = globalThis.document.querySelector("#host-status").textContent;
+  harness.createTask = () => {
+    harness.calls.push(["create"]);
+    return Promise.reject(Object.assign(new Error("refused"), { code: "internal_error" }));
+  };
+  const reports = [];
+  assert.equal(await harness.history.openInSetup(HISTORY_ENTRY, (value) => reports.push(value)), false);
+  await turns();
+  assert.deepEqual(reports.map((value) => wording(value)),
+    ["A task could not be created. Close an unused task or wait, then try again."], "History says why");
+  assert.equal(globalThis.document.querySelector("#host-status").textContent, hostStatus, "the host line is not used");
+  assert.deepEqual(harness.railTasks.map((task) => task.id), [TASK_A], "no task is left behind");
+  assert.equal(harness.historyVisible, true, "History stays");
+  assert.equal(harness.calls.filter((call) => call[0] === "admit").length, 0);
 });
 
 const scenario = process.argv[3];

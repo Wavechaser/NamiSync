@@ -1,3 +1,4 @@
+import { wording } from "./causes.js";
 import { createIcon } from "./icons.js";
 import { createTree } from "./data_table.js";
 import { formatLocalDateTime } from "./format.js";
@@ -300,6 +301,18 @@ export function createHistoryPage(createCommands) {
     const counts = element("p", "nami-history__counts");
     const summaryMessage = element("p", "nami-history__message");
     summary.append(summaryHeading, summaryTimes, outcome, notes, holds, folders, counts, summaryMessage);
+    // Open in Setup (M2-B6 O3), a sync run's only action, beside Back so a long
+    // summary never scrolls it away. While it runs it keeps focus aria-disabled,
+    // as a paging button does; what it reports shows under the bar.
+    const openSetup = button("Open in Setup", "nami-button nami-history__open-setup");
+    openSetup.addEventListener("click", () => {
+      if (openSetup.ariaDisabled === "true") return;
+      commands.openInSetup();
+    });
+    const detailBar = element("div", "nami-history__detail-bar");
+    detailBar.append(backButton, openSetup);
+    const setupMessage = element("p", "nami-history__setup-message");
+    setupMessage.setAttribute("role", "status");
     const itemHeading = element("h3", "nami-history__items-heading", "Items");
     const itemMessage = element("p", "nami-history__message");
     const itemTable = historyTable("Items", ["#", "Path", "Action", "Result", "Reason"], "nami-history__table--items");
@@ -313,14 +326,15 @@ export function createHistoryPage(createCommands) {
     const next = pagerButton("Next", () => commands.itemPage((model?.detail?.index ?? 0) + 1));
     const last = pagerButton("Last", () => commands.itemPage((model?.detail?.pages ?? 0) - 1));
     itemPager.append(first, previous, position, next, last);
-    detailView.append(backButton, summary, itemHeading, itemMessage, itemTable.viewport, itemPager);
+    detailView.append(detailBar, setupMessage, summary, itemHeading, itemMessage, itemTable.viewport, itemPager);
 
     root.append(header, status, listView, detailView, filterPopup, ...datePopups);
     view = {
       root, filter, filterTrigger, filterGroup, dates, rangeMessage, refresh, status, listView, listMessage,
       runViewport: runs.viewport,
       runBody: runs.body, runRows, newest, newer, older, backButton, detailView, summary, summaryHeading,
-      summaryTimes, outcome, notes, holds, folders, counts, summaryMessage, itemMessage, itemViewport: itemTable.viewport,
+      summaryTimes, outcome, notes, holds, folders, openSetup, setupMessage, counts, summaryMessage,
+      itemMessage, itemViewport: itemTable.viewport,
       itemBody: itemTable.body,
       itemRows, first, previous, position, next, last,
       listPager: [newest, newer, older], itemPager: [first, previous, next, last],
@@ -483,6 +497,12 @@ export function createHistoryPage(createCommands) {
       : readerMessage(detail.summaryState, detail.summaryReason, "");
     renderText(v.summaryMessage, message);
     v.summaryMessage.hidden = message === "";
+    const setup = detail.setup;
+    v.openSetup.hidden = !setup.offered;
+    v.openSetup.ariaDisabled = setup.running ? "true" : null;
+    const setupText = setup.offered ? wording(setup.message) ?? "" : "";
+    renderText(v.setupMessage, setupText);
+    v.setupMessage.hidden = setupText === "";
     if (run === null) return;
     const statement = historyRunStatement(run);
     renderText(v.summaryHeading, `${kindLabel(run.activity_kind)} run`);

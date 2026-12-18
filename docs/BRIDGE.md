@@ -1287,7 +1287,11 @@ the subject's decimal `location_id`. `subject_id`, `location_id` and `text`
 are display only and grant no authority
 ([HISTORY](HISTORY.md#incomplete-runs)): the page never passes them to
 `admit_location` or any other command, and a location id is not stable across
-a ledger restore. `HistoryItemPage` is exactly
+a ledger restore. A sync run's `source_context` and `target_context` are
+recorded path text, no more: Open in Setup (M2-B6 O3) re-enters them in a new
+task's Setup as typed text, so they reach `admit_location` only as the
+`literal_path` candidate any typed path sends, under the same admission, and
+never as a choice, slot or id. `HistoryItemPage` is exactly
 `{run_token,through_order,next_after_order,has_more,items:[{item_order,event_seq,item}]}`
 with dense item orders. An absent History lists no runs and knows no run.
 `unknown-run` names a token History does not hold on a first page; a held

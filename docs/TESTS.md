@@ -459,8 +459,8 @@ Its waits are test containment, not a product latency criterion; cancellation,
 completion identity, event ordering and post-cancellation transport assertions
 remain required.
 
-Presets, rail bulk, Inventory and execution review use `_page_journey.py`
-for installed launch, page attachment, first settlement and shutdown.
+Presets, rail bulk, History, Inventory and execution review use
+`_page_journey.py` for installed launch, page attachment, first settlement and shutdown.
 Keep inputs and verdicts in the journey. Check runtime paths against the
 installed fixture and final evidence against process exit. A failed driver
 must stop new gestures, including from queued completions.

@@ -296,12 +296,22 @@ export function createTaskCommands(commands) {
       && !closeHoldsReview(task);
   }
 
-  async function createBlankTask() {
+  // New task, and History's Open in Setup (M2-B6 O3) through the same attempt:
+  // entry is that run's folders for the new task's Setup (setup_commands.js
+  // enterFolders), or null for a blank one. report words the attempt's delays
+  // and refusals, on the host status line unless History gives its own place.
+  // Answers whether the task was created and handed its entry.
+  async function createBlankTask(entry = null, report = renderHostCause) {
     if (createAttempt?.running) {
-      if (checkableOutcome(createAttempt.recovery)) await createAttempt.recovery.check();
-      return;
+      // Another creation runs: Open in Setup waits for it and never checks its outcome.
+      if (entry !== null) report(cause("task_create_wait"));
+      else if (checkableOutcome(createAttempt.recovery)) await createAttempt.recovery.check();
+      return false;
     }
-    if (fixedOutcome(createAttempt?.recovery)) return;
+    if (fixedOutcome(createAttempt?.recovery)) {
+      if (entry !== null) report(UNKNOWN_OUTCOME_GUIDANCE);
+      return false;
+    }
     const selectionBaseline = nav.userMove;
     const attempt = {
       running: true,
@@ -318,25 +328,27 @@ export function createTaskCommands(commands) {
           const message = recovery.message;
           if (message !== null) {
             delayed = true;
-            renderHostCause(message);
-          } else if (delayed && recovery.state === "settled") renderHostCause(cause("host_ready"));
+            report(message);
+          } else if (delayed && recovery.state === "settled") report(cause("host_ready"));
           renderTasks();
         }
       });
-      if (!currentBlankTask(task)) return;
+      if (!currentBlankTask(task)) return false;
       if (nav.userMove === selectionBaseline) nav.go({ page: "task", taskId: task.id });
-      void commands.setup.loadTaskSetup(task);
+      void (entry === null ? commands.setup.loadTaskSetup(task) : commands.setup.enterFolders(task, entry));
       void commands.setup.loadDefaultSetup();
       if (createAttempt === attempt) createAttempt = null;
+      return true;
     } catch (error) {
-      if (createAttempt !== attempt) return;
+      if (createAttempt !== attempt) return false;
       if (error instanceof TaskCreateUncertainError) {
         attempt.running = false;
-        renderHostCause(attempt.recovery?.message ?? UNKNOWN_OUTCOME_GUIDANCE);
-        return;
+        report(attempt.recovery?.message ?? UNKNOWN_OUTCOME_GUIDANCE);
+        return false;
       }
       createAttempt = null;
-      renderHostCause(capacityRefusal(error, attempt.capacityToken, cause("task_create_refused")));
+      report(capacityRefusal(error, attempt.capacityToken, cause("task_create_refused")));
+      return false;
     } finally {
       if (createAttempt === attempt && !fixedOutcome(attempt.recovery)) createAttempt = null;
       renderTasks();

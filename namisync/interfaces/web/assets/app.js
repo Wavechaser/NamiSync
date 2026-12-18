@@ -96,7 +96,11 @@ installAppearanceReceiver(
 const tasks = new Map();
 const nav = createNavigation((from, to) => leaveLocation(from, to));
 // History's page and its one owner; the page builds its elements when first shown.
-const historyPage = createHistoryPage((render) => createHistoryCommands({ nav, render }));
+// Open in Setup creates a new task through New task's own attempt, its Setup
+// given the run's folders as typed text (M2-B6 O3).
+const historyPage = createHistoryPage((render) => createHistoryCommands({
+  nav, render, openInSetup: (entry, report) => taskCommands.createBlankTask(entry, report),
+}));
 const {
   leaveLocation, switchTaskPane, taskFunctionOptions,
   resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,

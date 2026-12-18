@@ -122,12 +122,19 @@ function historyApp() {
   const moves = [];
   const nav = createNavigation((from, to) => moves.push([from.page, from.run, to.page, to.run]));
   let model = null;
+  // Each Open in Setup the page asks for: its entry, its report and its answer.
+  const setups = [];
   const page = createHistoryPage((render) => createHistoryCommands({
     nav, render: (value) => { model = value; render(value); },
+    openInSetup(entry, report) {
+      const answer = deferred();
+      setups.push({ entry, report, ...answer });
+      return answer.promise;
+    },
   }));
   const root = { value: null };
   const view = {
-    nav, moves,
+    nav, moves, setups,
     get model() { return model; },
     async enter() {
       nav.go({ page: "history" });
@@ -743,6 +750,85 @@ const cases = {
     assertSameNode(focused(), view.filterTrigger(), "with no rows yet, Back focuses the filter");
     await answer("list", listed([summary({ run_token: token(7) })]));
     assertSameNode(focused(), view.filterTrigger(), "a later reply does not move focus");
+  },
+
+  // Open in Setup (M2-B6 O3): offered in run detail for a sync run with both
+  // folders only; it hands those folders as their text and when the run
+  // started, nothing else, one attempt at a time, and shows what it reports.
+  async setup() {
+    calls.length = 0;
+    const { cause } = await modules.load("causes.js");
+    const view = historyApp();
+    const action = () => view.button("Open in Setup");
+    const offered = () => action() !== undefined && action().hidden === false && view.detail().hidden === false;
+    const message = () => byClass(view.root, "nami-history__setup-message");
+    const hostile = "C:\\a\u202Eevil<img src=x>\nnext";
+    const sync = summary({ source_context: hostile });
+    await view.enter();
+    await answer("list", listed([sync]));
+    assert.equal(offered(), false, "the run list offers nothing");
+    await view.open();
+    assert.equal(offered(), false, "nothing is offered before the summary is read");
+    await answer("run", found(sync));
+    await answer("items", items(sync.run_token, 0, 3));
+    assert.equal(offered(), true, "a sync run with both folders offers Open in Setup");
+
+    // One click hands the folders' text, as recorded, and the start time; a
+    // second click while it runs sends nothing, and the button keeps focus.
+    action().focus();
+    action().click();
+    action().click();
+    assert.equal(view.setups.length, 1, "a double click asks once");
+    assert.deepEqual({ ...view.setups[0].entry }, { source: hostile, target: "D:\\Target", started: "2026-12-01 10:00" });
+    assert.equal(action().ariaDisabled, "true");
+    assertSameNode(globalThis.document.activeElement, action(), "the running button keeps focus");
+    // A delay notice shows under the bar until the route says it ended.
+    view.setups[0].report(cause("outcome_delayed"));
+    assert.equal(message().hidden, false);
+    view.setups[0].report(cause("host_ready"));
+    assert.equal(message().hidden, true, "the route's idle cause clears the notice");
+    // A refusal shows its reason here and the button is usable again.
+    view.setups[0].report(cause("task_create_refused"));
+    view.setups[0].resolve(false);
+    await flush();
+    assert.equal(message().textContent, "A task could not be created. Close an unused task or wait, then try again.");
+    assert.equal(action().ariaDisabled, null);
+    action().click();
+    assert.equal(view.setups.length, 2, "a refused attempt can be asked again");
+    view.setups[1].resolve(true);
+    await flush();
+    assert.equal(message().hidden, true, "a new attempt starts without the old reason");
+    assert.deepEqual(sent(), [], "Open in Setup reads nothing from History");
+
+    // Not offered for another kind (even one carrying folder text), a sync run
+    // missing either folder, or a run History no longer holds; an unfinished
+    // sync run is offered.
+    const cases = [
+      [located({ state: "resolved", location_id: "4", text: "E:\\Photos", reason: null },
+        { run_token: token(2), source_context: "C:\\Source", target_context: "D:\\Target" }), false],
+      [summary({ run_token: token(3), source_context: null }), false],
+      [summary({ run_token: token(4), target_context: null }), false],
+      [unfinished({ run_token: token(5) }), true],
+    ];
+    for (const [run, expected] of cases) {
+      view.button("Back to runs").click();
+      view.button("Refresh").click();
+      await answer("list", listed([run]));
+      await view.open();
+      await answer("run", found(run));
+      await answer("items", items(run.run_token, 0, 1));
+      assert.equal(offered(), expected, `${run.activity_kind} ${run.source_context} ${run.target_context}`);
+      if (expected) {
+        action().click();
+        assert.equal(view.setups.length, 3);
+        view.setups[2].resolve(false);
+        await flush();
+      }
+    }
+    view.button("Refresh").click();
+    await answer("run", { state: "unknown-run", reason: null, run: null });
+    await answer("items", { state: "unknown-run", reason: null, page: null });
+    assert.equal(offered(), false, "a run History no longer holds offers nothing");
   },
 
   // The page holds one run page and one item page whatever the moves: rows are

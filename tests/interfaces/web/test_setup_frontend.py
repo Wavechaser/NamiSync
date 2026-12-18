@@ -38,6 +38,7 @@ SETUP_FORM_SCENARIOS = (
     "presets-card-placement",
     "presets-card-availability",
     "presets-card-damaged",
+    "history-origin",
 )
 SETUP_APP_SCENARIOS = (
     "navigation-retains-draft",
@@ -145,6 +146,10 @@ SETUP_APP_SCENARIOS = (
     "lapsed-second-create-preset-both",
     "lapsed-second-create-inventory",
     "lapsed-choice-other-refusal",
+    "history-open-in-setup",
+    "history-open-in-setup-edited",
+    "history-open-in-setup-mode-switched",
+    "history-open-in-setup-refused",
 )
 
 

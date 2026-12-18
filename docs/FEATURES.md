@@ -2,8 +2,8 @@
 
 The headless sync/inventory/integrity/history/CLI capabilities and secured
 desktop host/transport/presentation foundation are active. Desktop Setup, Plan
-review, execution, Inventory review and integrity controls are active; desktop
-History remains unrealized. Each feature
+review, execution, Inventory review, integrity controls and desktop History are
+active. Each feature
 owns its behavior/status; M2_PLAN owns delivery, and BRIDGE,
 PRESENTATION and INTERFACES own protocol, projection and host contracts.
 
@@ -280,14 +280,14 @@ provision.
 - **Blocked And Deferred Audit**. Safe-subset runs retain every direct blocker as the sixth `BLOCKED` outcome and retain quarantined or incomplete-scan-withheld work as `DEFERRED` with typed reasons and itemized paths. The history schema stores a blocked summary count without multiplying quarantine/withholding into new top-level categories.
 - **History Idempotency**. Repeating a recorded run token or the same sequence/payload is idempotent. A new sequence carrying an exact semantic item duplicate remains a visible non-counting receipt; changing that item's payload is producer corruption.
 - **History Retention**. Summary and detail retention will preserve the run envelope while pruning eligible old detail, but it is deferred beyond M1 until a maintenance session can coordinate cross-process custody with every audit writer. M1 exposes no retention setting, command, or GUI action.
-- **History Browsing**. Retained runs and their details can be inspected through the CLI; the desktop History dialog remains unrealized.
+- **History Browsing**. Retained runs and their details can be inspected through the CLI and the desktop History page.
 - **Database-Paged History**. Summary listing uses fixed-query primitive aggregates without decoding event JSON. Item and reliable-event readback use keyset pages of at most 256 rows through a captured immutable watermark, so an active writer can append later windows without changing the reader's selected prefix.
 - **Incomplete History Views**. A provisional run exposes current lifecycle/phase, durable sequence/item watermarks, counts, and commit time with nullable terminal axes. Restart shows that prefix as `incomplete`; it never infers interruption or filesystem-execution resumability before M2 process/session custody exists.
 - **Generic History**. The independent store consumes the dispatcher's reliable preterminal observer/flush protocol and incrementally persists idempotent sync/inventory/integrity envelopes, axis-separated summaries, ordered operation/integrity details, and compound phase summaries. Retained summary/item/event views expose the same finalized classification as live results and bounded recovery data for incomplete runs.
 
 - **Task-Grouped History**. GUI activities will be grouped under durable task records while CLI and service activities remain valid without a task parent.
 - **Task Annotations**. Users will be able to add a trimmed plain-text task annotation of up to 256 characters.
-- **Restorable Task Setup**. Opening history will restore a task's saved inputs and options while requiring a fresh plan before execution.
+- **Restorable Task Setup**. A sync run in desktop History offers Open in Setup, which restores its folders only: it creates a new Sync task whose Setup takes the run's recorded source and target as typed paths under ordinary admission, starts every option at the current defaults and says so. It revives no plan, selection, execution, authorization or historical setting, so a fresh plan is required before execution. Other activity kinds, and a sync run missing either folder, offer nothing.
 - **History Replay**. A retained run will be replayable by rebuilding the planner's scope from its recorded file set and planning fresh against a newly selected target; plan review will diff current content against recorded evidence and surface any drift instead of assuming the files are unchanged. Replay stays available only while a run's detail remains unpruned.
 - **Queue Discard Audit**. A queued session discarded before it ran will still be recorded as a discarded, unrun history entry — typed as a canceled terminal carrying the `unrun` disposition, never inferred from a zero-length operation list or a parsed string — so the browsable timeline accounts for planned-but-abandoned work alongside completed runs.
 - **History Export**. Retained runs and their detail will be exportable to CSV or JSON for external audit trails.
@@ -323,8 +323,8 @@ location activities through the shared service.
 ## DESKTOP UI
 
 The appearance, bridge, shell, generic presentation, task lifecycle, frozen
-Setup, Plan review, execution, Inventory review and integrity controls are
-active. Desktop History remains unrealized.
+Setup, Plan review, execution, Inventory review, integrity controls and the
+History page are active.
 
 - **Desktop Presentation Foundation Realignment**. One pure tree-agnostic
   `visible_sequence.py` consumes workflow-owned pre-order arrays directly and owns literal
@@ -377,7 +377,8 @@ active. Desktop History remains unrealized.
   navigation, rail retention, explicit close and Plan review/control content are
   process-live; execution review is active in the retained Plan pane and inventory
   has its own bounded review and ordinary integrity controls. Same-task Plan/Verify
-  navigation is implemented; history content remains pending.
+  navigation is implemented. Retained runs show on the rail's separate History
+  page, not in the task page; grouping them under tasks is Task-Grouped History.
 - **Frozen Setup**. Source, target, and standalone-inventory rows accept typed, picked, or remembered local folders through one admission path. Inputs are treated literally—never as shell, URI, environment, or current-directory expressions—and unsupported, remote, ambiguous, unavailable, file, reparse, placeholder, or overlong choices receive distinct guidance. Accepted choices are process-local, expire, and are freshly checked when real work starts; editing invalidates the prior choice. `BRIDGE.md` owns the exact grammar, supported-volume matrix, bounds, and slot policy.
 - **Explicit Setup Options**. Setup exposes trash/additive deletion, update-to-trash, filters, creation-time and ACL preservation, source-casing propagation, and linked verification. Mirror remains unavailable and alternate data streams remain visibly unsupported. Defaults only prepopulate the row: planning freezes the complete approved options, and execution cannot resupply or silently change them.
 - **Serial Multi-Pair Creation**. One gesture can create several plan tasks serially from one frozen option snapshot. Each row succeeds or fails independently with no rollback; navigation preserves already admitted tasks, while replacing the document may leave unsent rows for the user to resubmit.
@@ -544,7 +545,7 @@ active. Desktop History remains unrealized.
   sizes and components own alignment/states. Remote loading, runtime
   registration, icon fonts, generated SVG, and data-derived asset paths are
   absent. Later surfaces add only the glyphs their real controls need.
-- **History Dialog**. The unrealized desktop History dialog will list runs and retained activity detail. Retention controls remain out of scope until coordinated maintenance exists.
+- **History Page**. The desktop History page lists runs by activity kind and local days and pages one run's retained items under the watermark its first page captured; a sync run offers Open in Setup (Restorable Task Setup). Retention controls remain out of scope until coordinated maintenance exists.
 - **Desktop Resource Acceptance**. Release requires cold-start resource budgets and repeated/long-workload leak and growth checks on declared supported profiles. The M1 release candidate's schedule was accepted on 2026-11-10. Application-owned requests and populations retain independently enforced runtime bounds. This is scoped acceptance, not universal whole-runtime memory containment; DEFENSE section 7 owns the claim policy and INTERFACES SH-G-15 owns the acceptance requirements.
 - **Bridge Responsiveness Envelope**. The desktop bridge has bounded scale, paging, latency, and retained-memory contracts. Execute/control feedback is immediate, progress may be late but never incorrect. `BRIDGE.md` / `PRESENTATION.md` own scoped criteria; `PERFORMANCE.md` owns measurement methods and recorded results.
 

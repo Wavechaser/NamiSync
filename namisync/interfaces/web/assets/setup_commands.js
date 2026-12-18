@@ -137,6 +137,8 @@ export function createSetupCommands({
       revision: 0,
       attempt: null,
       actionMessage: null,
+      // Open in Setup's note: { message, revision }, shown while the form is at that revision.
+      origin: null,
       artifactReady: snapshot.setup_state === "frozen" && snapshot.task_kind === "sync-plan"
         && snapshot.plan_again !== null,
       canPlanAgain: snapshot.plan_again !== null,
@@ -165,6 +167,7 @@ export function createSetupCommands({
           defaultSetup?.recents ?? { sources: [], targets: [], pairs: [] },
         );
       }
+      applyEntry(task);
       renderTasks();
     } catch (_error) {
       if (tasks.get(task.id) === task && task.attempts.start.setupRead.token === revision) {
@@ -497,17 +500,50 @@ export function createSetupCommands({
     renderTasks();
   }
 
-  function editLocation(purpose, text) {
-    const form = currentForm();
-    if (!formIsEditable(form)) return;
-    const row = form[purpose];
+  // Typed text: a literal path to check, never a choice.
+  function typeLocation(row, text) {
     row.text = text;
     clearLocationChoice(row);
     row.candidate = text ? { kind: "literal_path", path: text, selected_mount: null } : null;
     row.revision += 1;
+  }
+
+  function editLocation(purpose, text) {
+    const form = currentForm();
+    if (!formIsEditable(form)) return;
+    typeLocation(form[purpose], text);
     form.revision += 1;
     form.actionMessage = null;
     renderTasks();
+  }
+
+  // History's Open in Setup (M2-B6 O3): a sync run's recorded folders for a new
+  // task, held until its default Setup is read. They are entered as typed text
+  // and checked as a paste is, so ordinary admission alone decides them; the
+  // options stay the defaults that read gave. Nothing else of the run is used.
+  const entries = new WeakMap();
+
+  function enterFolders(task, entry) {
+    entries.set(task, entry);
+    return loadTaskSetup(task);
+  }
+
+  // An untouched editable form takes the entry once, with a note saying where
+  // its folders came from (form.origin, shown until the form changes). Such a
+  // form is Sync: a mode switch is a change. A form the user already changed
+  // (a list read can show the task before the create answers) keeps the
+  // user's work, and the run's folders go nowhere, silently.
+  function applyEntry(task) {
+    const entry = entries.get(task);
+    const form = task.attempts.start.form;
+    if (entry === undefined || form === null) return;
+    entries.delete(task);
+    if (!formIsEditable(form) || form.revision !== 0) return;
+    typeLocation(form.source, entry.source);
+    typeLocation(form.target, entry.target);
+    form.revision += 1;
+    form.origin = { message: cause("setup_from_history", { started: entry.started }), revision: form.revision };
+    for (const rowName of ["source", "target"]) admitRow(task, form, rowName)?.catch(() => {});
   }
 
   function acceptLocation(row, result) {
@@ -1016,7 +1052,7 @@ export function createSetupCommands({
   }
 
   return {
-    setupView, loadDefaultSetup, loadTaskSetup, prepareBatchClose, removeBatchOrigin,
+    setupView, loadDefaultSetup, loadTaskSetup, enterFolders, prepareBatchClose, removeBatchOrigin,
     batchTaskBlockReason, canStartPlanAgain, planAgainFromReview,
     setupCallbacks: {
       onEdit: editLocation,

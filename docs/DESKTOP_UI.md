@@ -2,7 +2,7 @@
 
 This is the visual and interaction contract for M1's Windows desktop: process-live
 Setup/tasks, Plan/execution review, Inventory/integrity, ordinary copied-file Verify
-and Settings. Desktop History and durable task/restart recovery remain deferred.
+and Settings, plus M2's History page. Durable task/restart recovery remains deferred.
 UI presentation never decides sync policy, computes plans, writes SQLite, mutates
 files or creates a second domain lifecycle.
 
@@ -1283,8 +1283,8 @@ As on the review pages, the page fills the work panel, which does not scroll:
 each table takes the page's remaining height and scrolls inside its own body,
 and a new page of rows starts at its top. The header (Activity and Refresh,
 with Since and Until on a second row of their own, each bound wrapping as a
-whole inside it; run detail hides the filters), Back to runs, the summary
-card and both pagers stay in view down to the window's
+whole inside it; run detail hides the filters), Back to runs with Open in
+Setup, the summary card and both pagers stay in view down to the window's
 minimum size; a long summary scrolls inside its card, which is capped and, like
 Plan's summary row, shrinks before the item table goes below its minimum. Items are a flat list; a folder tree like Plan's and Inventory's is
 deferred.
@@ -1311,7 +1311,7 @@ available one in its group, else Refresh.
 
 An ended run is worded by `endedRunStatement` (`task_status.js`), as the
 task surfaces word it, from a result built from the summary, with `actions:
-false` because History offers no action on a run (a Sync that did not start
+false` because History offers no action that continues a run (a Sync that did not start
 then reads its error, not "Plan again is available"). The run list shows the
 statement's title and line; the summary its title and its notes, which the
 statement composes for a surface without actions: the headline's sentence, the
@@ -1339,6 +1339,37 @@ the bridge's delay notice shows a quiet "Still reading History…". Nothing poll
 each entry reads the first run page under the kept filter, or the open run from
 a new traversal, and the desktop's own live run shows as History holds it,
 without an end, until the user reads again.
+
+Open in Setup (M2-B6 O3) sits beside Back to runs in a sync run's detail, so a
+long summary never scrolls it away. It is offered only once the run's summary
+is read and holds both a source and a target; another kind, a sync run missing
+either folder, the run list and a run History no longer holds offer nothing (no
+disabled button: the summary's Folders already show "-" for a missing one). It
+creates a new Sync task through New task's own attempt
+(`createBlankTask` in `task_commands.js`), never reusing or reviving one, and
+enters the run's recorded source and target in its Setup as typed text, checked
+as a paste is (`enterFolders` in `setup_commands.js`): the paths are display
+text re-entered as input, never a choice, slot or id, and ordinary admission
+alone decides them, so hostile or unusable text is refused as typed text would
+be. Every option starts at the current defaults, and Setup's status line says
+so: "Folders from the Sync run started 2026-12-01 10:00. Settings are the
+current defaults, not that run's.", until the user changes a folder or an
+option. Nothing else of the run is revived: no plan, selection, execution,
+authorization or setting. On success the new task's Setup shows through
+`navigation.js` and becomes the selected task, unless the user moved elsewhere
+while it was created, as New task does; History keeps its filter, place and
+open run for a return. Setup's heading takes the focus History dropped, the
+first time that Setup shows, unless focus is held elsewhere. While the attempt
+runs the button keeps focus `aria-disabled` and a second activation sends
+nothing; another task's creation still running, a delay, a refusal (capacity
+included) and an outcome that cannot be confirmed are said under the bar, not
+on the host status line, and a refusal leaves no task. An outcome left to
+check is checked with the rail's Check outcome, as for New task; a task it
+finds is then given the folders, unless the outcome was fixed-unknown, when a
+task the next list shows is blank. If a list read shows the new task and the user
+changes its Setup (a folder, an option or the mode) before the create answers,
+the user's Setup stays as it is and the run's folders are not entered, silently;
+the run is still in History to open again.
 
 The page holds one run page and one item page; each reply replaces the last, and
 the hidden table keeps no rows. History's text (paths, contexts, errors) renders
@@ -1794,8 +1825,9 @@ and focus/scroll ownership. Gallery-only/source-only/DOM-only evidence does not
 prove native input, compositor pixels or the unresolved physical-wheel/label-blur
 reports. TESTS owns exact scenario mechanics; performance observations remain separate.
 
-History stays deferred; future activity-aware retained details are neither replay,
-resume nor fallback for missing task artifacts. No task review depends on that page.
+History's retained details are neither replay, resume nor fallback for missing task
+artifacts; Open in Setup re-enters only a sync run's folders. No task review
+depends on that page.
 
 ## Acceptance criteria
 

@@ -268,6 +268,7 @@ export function createSetupPanel(callbacks) {
   const recentParts = new WeakMap();
   let locationContext = null;
   let renderedModel = null;
+  const originsShown = new WeakSet();
   let moreExpanded = false;
 
   root.classList.add("nami-work-panel__setup", "nami-setup");
@@ -693,9 +694,20 @@ export function createSetupPanel(callbacks) {
           : "This inventory's reviewed root is frozen.",
       );
       guidance.hidden = false;
+    } else if (model.origin != null && model.origin.revision === model.revision) {
+      // Opened from History: where the folders came from, until the form changes.
+      renderText(guidance, wording(model.origin.message));
+      guidance.hidden = false;
     } else {
       renderText(guidance, "");
       guidance.hidden = true;
+    }
+    // The first showing of a Setup opened from History takes the focus that
+    // History, gone with its button, dropped; focus held elsewhere stays.
+    if (model.origin != null && !originsShown.has(model.origin)) {
+      originsShown.add(model.origin);
+      const active = document.activeElement;
+      if (active == null || active === document.body) heading.focus();
     }
     const editable = model.editable;
     const locked = model.attempt !== null;

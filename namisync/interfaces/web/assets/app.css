@@ -514,7 +514,8 @@ body {
 }
 
 .nami-history__status,
-.nami-history__message {
+.nami-history__message,
+.nami-history__setup-message {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -526,8 +527,11 @@ body {
   color: var(--color-neutral-foreground-secondary);
 }
 
-.nami-history__back {
-  align-self: flex-start;
+.nami-history__detail-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 /* A long summary scrolls inside its card, as Plan's summary does, so the item
@@ -573,11 +577,15 @@ body {
   gap: var(--space-2);
 }
 
-/* The paging button whose read runs keeps focus, so it is aria-disabled, not
-   :disabled; it looks disabled however the pointer meets it. */
+/* The paging button whose read runs, and Open in Setup while it runs, keep
+   focus, so they are aria-disabled, not :disabled; they look disabled however
+   the pointer meets them. */
 .nami-history__pager .nami-button[aria-disabled="true"],
 .nami-history__pager .nami-button[aria-disabled="true"]:hover,
-.nami-history__pager .nami-button[aria-disabled="true"]:active {
+.nami-history__pager .nami-button[aria-disabled="true"]:active,
+.nami-history__open-setup[aria-disabled="true"],
+.nami-history__open-setup[aria-disabled="true"]:hover,
+.nami-history__open-setup[aria-disabled="true"]:active {
   background: var(--color-button-fill-disabled);
   border-color: var(--color-button-edge-flat);
   color: var(--color-neutral-foreground-disabled);

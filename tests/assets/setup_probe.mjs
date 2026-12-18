@@ -703,6 +703,36 @@ async function presetsDamaged() {
   assert.deepEqual(events.at(-1), ["start-plan"]);
 }
 
+// A Setup opened from History (M2-B6 O3): its note shows while the form is at
+// the note's revision, and its first showing takes focus only when none is held.
+function historyOrigin(harness) {
+  const { panel, model, firstSource } = harness;
+  const heading = panel.element.children[0].children[0];
+  const feedback = byClass(panel.element, "nami-setup__action-status");
+  const note = "Folders from the Sync run started 2026-12-01 10:00. Settings are the current defaults, not that run's.";
+  model.source.location = null;
+  model.revision = 1;
+  model.origin = { message: cause("setup_from_history", { started: "2026-12-01 10:00" }), revision: 1 };
+  globalThis.document.activeElement = null;
+  panel.render(model);
+  assert.equal(feedback.hidden, false);
+  assert.equal(feedback.children.at(-1).textContent, note);
+  assert.equal(feedback.children.at(-1).hidden, false);
+  assert.equal(globalThis.document.activeElement, heading, "dropped focus goes to the Setup heading");
+  firstSource.focus();
+  globalThis.document.activeElement = null;
+  panel.render(model);
+  assert.equal(globalThis.document.activeElement, null, "only the first showing takes focus");
+  model.revision = 2;
+  panel.render(model);
+  assert.equal(feedback.children.at(-1).hidden, true, "a changed form ends the note");
+  firstSource.focus();
+  model.origin = { ...model.origin, revision: 2 };
+  panel.render(model);
+  assert.equal(feedback.children.at(-1).textContent, note);
+  assert.equal(globalThis.document.activeElement, firstSource, "focus held in the page stays");
+}
+
 const cases = {
   "feedback-and-mount": feedbackAndMount,
   "recent-pairs": (harness) => { recentPairs(harness); recentAvailability(harness); recentPairKeys(harness); },
@@ -730,6 +760,7 @@ const cases = {
   "presets-card-placement": presetsPlacement,
   "presets-card-availability": presetsAvailability,
   "presets-card-damaged": presetsDamaged,
+  "history-origin": historyOrigin,
 };
 const scenario = process.argv[3];
 if (scenario === "--list") {

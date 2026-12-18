@@ -1,5 +1,18 @@
 import * as bridge from "./bridge.js";
+import { formatLocalDateTime } from "./format.js";
 import { lease, slot } from "./read_token.js";
+
+// What Open in Setup enters for a run (M2-B6 O3): a sync run's recorded source
+// and target, display text re-entered as typed input, and when the run started;
+// null for another kind or a sync run History holds no folder for on either
+// side. Nothing else of the run goes to Setup: no id, option or plan.
+export function setupEntry(run) {
+  if (run?.activity_kind !== "sync" || run.source_context === null || run.target_context === null) return null;
+  return Object.freeze({
+    source: run.source_context, target: run.target_context,
+    started: formatLocalDateTime(run.started_at ?? run.created_at),
+  });
+}
 
 // How far back Newer can go: the cursors of the newer pages left behind by
 // Older, at most this many. Beyond it the oldest is dropped, and Newest still
@@ -25,9 +38,12 @@ export const NEWER_PAGES = 64;
 // another. Run detail shows the committed prefix under the watermark its first
 // page captured, stops where a page reports no more, and Refresh starts a new
 // traversal without one. render(model) receives a frozen model of what to show.
-export function createHistoryCommands({ nav, render }) {
-  if (typeof render !== "function" || typeof nav?.go !== "function") {
-    throw new TypeError("History commands need navigation and a render callback");
+// openInSetup(entry, report) creates a new task whose Setup takes a sync run's
+// recorded folders as typed text (app.js), reports its delays and refusals and
+// answers when it ends.
+export function createHistoryCommands({ nav, render, openInSetup }) {
+  if (typeof render !== "function" || typeof nav?.go !== "function" || typeof openInSetup !== "function") {
+    throw new TypeError("History commands need navigation, a render callback and Open in Setup");
   }
   const reads = slot("history-read");
   let filter = null;
@@ -39,6 +55,9 @@ export function createHistoryCommands({ nav, render }) {
   // newer: the cursors of the newer pages Older left, nearest last.
   const list = { after: null, newer: [], page: null, state: "idle", reason: null, delayed: false };
   let detail = emptyDetail(null);
+  // Open in Setup's attempt: the run it was asked from, whether it still runs
+  // (one at a time) and the last cause it reported, shown with that run only.
+  let opening = null;
 
   // wanted: the item page the user last asked for, which Refresh returns to.
   function emptyDetail(token, wanted = 0) {
@@ -77,6 +96,11 @@ export function createHistoryCommands({ nav, render }) {
         previous: itemsListed && shown.index > 0,
         next: itemsListed && shown.page.has_more,
         last: itemsListed && pages !== null && shown.index < pages - 1,
+        setup: Object.freeze({
+          offered: shown.summaryState === "found" && setupEntry(shown.summary) !== null,
+          running: opening?.running === true,
+          message: opening?.run === run ? opening.message : null,
+        }),
       }),
     }));
   }
@@ -187,6 +211,7 @@ export function createHistoryCommands({ nav, render }) {
   // the page the user wants (target) when it is a later one.
   function readRun(target = 0) {
     const live = renewed();
+    if (opening?.running === false) opening = null;
     detail = emptyDetail(nav.location.run, target);
     publish();
     void readSummary(live);
@@ -261,6 +286,29 @@ export function createHistoryCommands({ nav, render }) {
     else void readList();
   }
 
+  // Open in Setup for the shown sync run: one attempt at a time, whose reports
+  // show with this run until a new read of it. On success the new task's Setup
+  // shows and History keeps its place for a return.
+  function openRunInSetup() {
+    const run = nav.location.run;
+    const entry = detail.token === run && detail.summaryState === "found" ? setupEntry(detail.summary) : null;
+    if (nav.location.page !== "history" || entry === null || opening?.running) return;
+    const attempt = { run, running: true, message: null };
+    opening = attempt;
+    publish();
+    const report = (value) => {
+      if (opening !== attempt) return;
+      // The route's idle cause ends a delay notice.
+      attempt.message = value.code === "host_ready" ? null : value;
+      publish();
+    };
+    void openInSetup(entry, report).finally(() => {
+      if (opening !== attempt) return;
+      attempt.running = false;
+      publish();
+    });
+  }
+
   function itemPage(index) {
     const pages = detail.through === null ? 0 : Math.ceil(detail.through / pageSize());
     if (nav.location.run === null || detail.itemState !== "listed" || !Number.isSafeInteger(index)
@@ -269,5 +317,7 @@ export function createHistoryCommands({ nav, render }) {
   }
 
   publish();
-  return Object.freeze({ enter, refresh, setFilter, setRange, older, newer, newest, openRun, back, itemPage });
+  return Object.freeze({
+    enter, refresh, setFilter, setRange, older, newer, newest, openRun, back, itemPage, openInSetup: openRunInSetup,
+  });
 }
