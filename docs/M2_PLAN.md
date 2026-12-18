@@ -2138,7 +2138,16 @@ test code. Product behavior, public contracts and required gates stay fixed.
     evidence cannot pass. Keep Presets on production commands and retain
     Inventory's JSON evidence correction (`512c2210`).
 
-- **M2-S21 Repeated decisions and near-copy tests** (proposed, after S20).
+- **M2-S21 Repeated decisions and near-copy tests** (complete, 2026-12-18).
+  - **Result.** `review_status_probe.mjs` checks 20 Verify combinations
+    and their error variants. Separate render cases include clearing both
+    warnings and Details. Omitting recording when both axes degraded failed
+    the direct case. Dropping card warnings alone passed that case and
+    failed Inventory. The three partial exits and two terminal close
+    exceptions have named IDs. Final-service reports and exceptions stay
+    separate. All 739 checks passed before and after, including all eleven
+    CLI files. The three affected checks and fault trials passed again
+    after moving the clean render last. Tests −18, product and tools 0.
   - **B7.** Test the full shared headline, recording and audit combinations
     once against `endedRunStatement` from `task_status.js`. Use independently
     authored expected values. Exercise representative results through the

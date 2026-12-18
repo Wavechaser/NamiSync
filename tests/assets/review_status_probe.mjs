@@ -191,4 +191,42 @@ assert.deepEqual([status.loadingFacts(inconsistent("s"), { done: 3, total: 10 })
   status.loadingFacts(inconsistent("s"), null), status.loadingFacts(inconsistent("other"), null)],
 ["3 of 10 items. Some progress updates were inconsistent.", "Some progress updates were inconsistent.", null],
 "the session's inconsistent-progress note stays; another session's does not apply");
+
+// Judge Verify's shared statement before any surface chooses what to show.
+{
+  const { endedRunStatement } = await importAsset(assetRoot, "task_status.js");
+  const item = "Item recording degraded: some item results may not be saved. This does not affect your files.";
+  const history = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+  const recording = {recording:"degraded", recording_degraded_items:2};
+  const axes = [
+    ["clean", {}, [], []],
+    ["recording", recording, [item], ["Item recording degraded"]],
+    ["audit", {audit:"degraded"}, [history], ["History recording degraded"]],
+    ["both", {...recording, audit:"degraded"}, [item, history], ["Item recording degraded", "History recording degraded"]],
+  ];
+  for (const [headline, lifecycle, facts, title, tone] of [
+    ["degraded", "completed", {integrity:"verified"}, "Verification completed", "completed"],
+    ["mismatch", "completed", {integrity:"mismatch"}, "Verification needs review", "error"],
+    ["canceled", "canceled", {canceled:true}, "Verification canceled", "canceled"],
+    ["failed", "failed", {filesystem:"failed"}, "Verification needs review", "error"],
+    ["verification-incomplete", "completed", {integrity:"incomplete"}, "Verification incomplete", "degraded"],
+  ]) {
+    for (const [name, patch, full, short] of axes) {
+      const label = `${headline} / ${name}`;
+      const result = {headline, disposition:"ran", filesystem:"completed", integrity:"baselined",
+        recording:"ok", audit:"ok", canceled:false, error:null, ...facts, ...patch};
+      const plain = tone === "completed" && short.length > 0;
+      const line = short.length ? [...(plain ? [] : [title]), ...short].join(" · ") + "." : null;
+      const statement = endedRunStatement(result, "verify", lifecycle);
+      assert.equal(statement.title, title, label);
+      assert.equal(statement.state, plain ? "degraded" : tone, label);
+      assert.deepEqual(statement.warnings, {full, short}, label);
+      assert.equal(statement.detail, [...(plain ? [] : [title + "."]), ...full].join(" "), label);
+      assert.equal(statement.line, line, label);
+      const failed = endedRunStatement({...result, error:"read failed"}, "verify", lifecycle);
+      assert.equal(failed.line, line, label);
+      assert.equal(failed.advice.at(-1), "read failed", label);
+    }
+  }
+}
 process.stdout.write("ok\n");

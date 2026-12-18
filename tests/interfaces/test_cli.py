@@ -798,45 +798,17 @@ def test_execution_rendering_preserves_interleaved_typed_item_order() -> None:
     )
 
 
-def test_final_partial_exit_precedes_refusal() -> None:
-    record = _record_for_result(
-        OperationResult(
-            SessionState.REFUSED,
-            disposition=Disposition.UNRUN,
-            items=_exception_items(),
-        )
-    )
-
-    assert _exit_for_record(record) == EXIT_PARTIAL
-
-
-def test_final_partial_exit_precedes_cancellation() -> None:
-    record = _record_for_result(
-        OperationResult(
-            SessionState.CANCELED,
-            canceled=True,
-            items=_exception_items(),
-        )
-    )
-
-    assert _exit_for_record(record) == EXIT_PARTIAL
-
-
-def test_final_partial_exit_precedes_degradation() -> None:
-    record = _record_for_result(
-        OperationResult(
-            SessionState.COMPLETED,
-            recording=RecordingStatus.DEGRADED,
-            items=_exception_items(),
-            recording_issues=(
-                TaskRecordingIssue(
-                    TaskRecordingIssueReason.FINAL_FLUSH_FAILED,
-                ),
-            ),
-        )
-    )
-
-    assert _exit_for_record(record) == EXIT_PARTIAL
+@pytest.mark.parametrize("state,fields", [
+    pytest.param(SessionState.REFUSED, {"disposition": Disposition.UNRUN}, id="refusal"),
+    pytest.param(SessionState.CANCELED, {"canceled": True}, id="cancellation"),
+    pytest.param(SessionState.COMPLETED, {
+        "recording": RecordingStatus.DEGRADED,
+        "recording_issues": (TaskRecordingIssue(TaskRecordingIssueReason.FINAL_FLUSH_FAILED),),
+    }, id="degradation"),
+])
+def test_final_partial_exit_precedes_other_outcomes(state, fields) -> None:
+    result = OperationResult(state, items=_exception_items(), **fields)
+    assert _exit_for_record(_record_for_result(result)) == EXIT_PARTIAL
 
 
 @pytest.mark.parametrize(
@@ -1323,7 +1295,13 @@ def test_history_detail_streams_fixed_watermark_item_pages(
     assert stderr.getvalue() == ""
 
 
-def test_terminal_cleanup_timeout_is_visible_without_raising() -> None:
+@pytest.mark.parametrize("failure,guidance,detail", [
+    pytest.param(TimeoutError("only audit cleanup remains pending"), "final shutdown will retry",
+                 "only audit cleanup remains pending", id="timeout"),
+    pytest.param(RuntimeError("store drop failed"), "failed unexpectedly",
+                 "RuntimeError: store drop failed", id="unexpected"),
+])
+def test_terminal_cleanup_failure_is_visible_without_raising(failure, guidance, detail) -> None:
     class Service:
         def get_session(self, session_id: str):
             assert session_id == "settled"
@@ -1331,34 +1309,14 @@ def test_terminal_cleanup_timeout_is_visible_without_raising() -> None:
 
         def close_session(self, session_id: str) -> None:
             assert session_id == "settled"
-            raise TimeoutError("only audit cleanup remains pending")
+            raise failure
 
     stderr = io.StringIO()
-
     cli_module._close_terminal(Service(), "settled", stderr)
-
     warning = stderr.getvalue()
     assert "terminal result and history outcome are already settled" in warning
-    assert "final shutdown will retry" in warning
-    assert "only audit cleanup remains pending" in warning
-
-
-def test_unexpected_terminal_cleanup_failure_is_visible_without_raising() -> None:
-    class Service:
-        def get_session(self, session_id: str):
-            return SimpleNamespace(result=object())
-
-        def close_session(self, session_id: str) -> None:
-            raise RuntimeError("store drop failed")
-
-    stderr = io.StringIO()
-
-    cli_module._close_terminal(Service(), "settled", stderr)
-
-    warning = stderr.getvalue()
-    assert "terminal result and history outcome are already settled" in warning
-    assert "failed unexpectedly" in warning
-    assert "RuntimeError: store drop failed" in warning
+    assert guidance in warning
+    assert detail in warning
 
 
 def test_incomplete_final_service_cleanup_is_reported_without_raising() -> None:

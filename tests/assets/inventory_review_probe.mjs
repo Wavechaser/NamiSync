@@ -2280,41 +2280,32 @@ assert.match(presentationPane.element.querySelector('.nami-plan-review__status')
   const RECORDING = "Item recording degraded: some item results may not be saved. This does not affect your files.";
   const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
   const issue = {reason:"final-flush-failed", detail:"ledger-sentinel"};
-  const degradations = [
-    ["recording", {recording:"degraded", recording_degraded_items:2, recording_issues:[issue]}, [RECORDING],
-      "Item recording: Degraded · Audit: OK", "Recording Final flush failed: ledger-sentinel · 2 items have degraded recording"],
-    ["audit", {audit:"degraded"}, [AUDIT], "Item recording: OK · Audit: Degraded", ""],
-    ["both", {recording:"degraded", recording_degraded_items:2, recording_issues:[issue], audit:"degraded"}, [RECORDING, AUDIT],
-      "Item recording: Degraded · Audit: Degraded", "Recording Final flush failed: ledger-sentinel · 2 items have degraded recording"],
-  ];
-  const headlines = [
-    ["degraded", "completed", {headline:"degraded", integrity:"verified"}, "Verification completed", "degraded"],
-    ["mismatch", "completed", {headline:"mismatch", integrity:"mismatch"}, "Verification needs review", "error"],
-    ["canceled", "canceled", {headline:"canceled", canceled:true}, "Verification canceled", "canceled"],
-    ["failed", "failed", {headline:"failed", filesystem:"failed"}, "Verification needs review", "error"],
-    ["verification-incomplete", "completed", {headline:"verification-incomplete", integrity:"incomplete"},
-      "Verification incomplete", "degraded"],
-  ];
-  for (const [headline, sessionState, facts, title, tone] of headlines) {
-    for (const [axes, degradation, warnings, axesText, issuesText] of degradations) {
-      const label = `${headline} with ${axes} degraded`;
-      presentationPane.render(taskWith(presentationTask, {sessionState, inventoryError:null, snapshot:{...presentationTask.snapshot.snapshot,
-        session_state:sessionState, terminal_result:endedResult({...facts, ...degradation})}}));
-      assert.equal(titleOf(), title, label);
-      assert.equal(card.dataset.status, tone, label);
-      for (const warning of warnings) assert.ok(statusOf().includes(warning), `${label}: the card states ${warning}`);
-      if (headline === "degraded") assert.doesNotMatch(titleOf() + statusOf(), /Verification incomplete/, `${label}: named by what happened`);
-      assert.equal(axesOf().textContent, axesText, label);
-      assert.equal(axesOf().hidden, false, label);
-      assert.equal(issuesOf().textContent, issuesText, label);
-      assert.equal(issuesOf().hidden, issuesText === "", label);
-    }
-    // No degradation: no warning, and the axes read OK.
+  const recording = {recording:"degraded", recording_degraded_items:2, recording_issues:[issue]};
+  const issues = "Recording Final flush failed: ledger-sentinel · 2 items have degraded recording";
+  for (const [sessionState, facts, title, tone, warnings, axesText, issuesText] of [
+    ["completed", {headline:"mismatch", integrity:"mismatch", audit:"degraded"}, "Verification needs review",
+      "error", [AUDIT], "Item recording: OK · Audit: Degraded", ""],
+    ["failed", {headline:"failed", filesystem:"failed", ...recording}, "Verification needs review",
+      "error", [RECORDING], "Item recording: Degraded · Audit: OK", issues],
+    ["completed", {headline:"degraded", audit:"degraded"}, "Verification completed",
+      "degraded", [AUDIT], "Item recording: OK · Audit: Degraded", ""],
+    ["canceled", {headline:"canceled", canceled:true, ...recording, audit:"degraded"}, "Verification canceled",
+      "canceled", [RECORDING, AUDIT], "Item recording: Degraded · Audit: Degraded", issues],
+    ["completed", {headline:"verification-incomplete", integrity:"incomplete"}, "Verification incomplete",
+      "degraded", [], "Item recording: OK · Audit: OK", ""],
+  ]) {
+    const label = facts.headline;
     presentationPane.render(taskWith(presentationTask, {sessionState, inventoryError:null, snapshot:{...presentationTask.snapshot.snapshot,
       session_state:sessionState, terminal_result:endedResult(facts)}}));
-    assert.doesNotMatch(statusOf(), /degraded/i, `${headline}: a clean run states no warning`);
-    assert.equal(axesOf().textContent, "Item recording: OK · Audit: OK", headline);
-    assert.equal(issuesOf().hidden, true, headline);
+    assert.equal(titleOf(), title, label);
+    assert.equal(card.dataset.status, tone, label);
+    for (const warning of warnings) assert.ok(statusOf().includes(warning), `${label}: card states ${warning}`);
+    if (!warnings.length) assert.doesNotMatch(statusOf(), /degraded/i, label);
+    if (label === "degraded") assert.doesNotMatch(statusOf(), /Verification incomplete/, label);
+    assert.equal(axesOf().textContent, axesText, label);
+    assert.equal(axesOf().hidden, false, label);
+    assert.equal(issuesOf().textContent, issuesText, label);
+    assert.equal(issuesOf().hidden, issuesText === "", label);
   }
   // A created baseline keeps its title when an axis degraded; the warning follows and the card is not the clean kind.
   presentationPane.render(taskWith(presentationTask, {sessionState:"completed", inventoryError:null,

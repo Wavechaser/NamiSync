@@ -183,6 +183,11 @@ interactive bridge wrappers and production observation recovery. Node.js must be
 precedence. A missing or unusable executable fails these gates rather than
 silently reducing the ordinary suite to source-text inspection.
 
+Exercise the complete Verify headline and warning combinations directly
+against `endedRunStatement` in `review_status_probe.mjs`. Keep independent
+examples of each surface's output, including the rail tooltip and the
+Inventory card and Details.
+
 For browser task observations and commands, use the shared
 [`task_probe.mjs`](../tests/assets/task_probe.mjs) driver. Supply host
 lists and snapshot callbacks through the bridge double, act through the

@@ -496,51 +496,32 @@ for (const [patch, expected, view = {}] of [
   // degraded only there reads completed; a verification that was incomplete stays so.
   const RECORDING = "Item recording degraded: some item results may not be saved. This does not affect your files.";
   const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
-  const recordingFacts = {recording: "degraded", recording_degraded_items: 2};
-  const degradations = [
-    ["recording", recordingFacts, [RECORDING], "Item recording degraded"],
-    ["audit", {audit: "degraded"}, [AUDIT], "History recording degraded"],
-    ["both", {...recordingFacts, audit: "degraded"}, [RECORDING, AUDIT], "Item recording degraded · History recording degraded"],
-  ];
-  const headlines = [
-    ["degraded", "completed", {headline: "degraded", integrity: "verified"}, "Verification completed", "degraded"],
-    ["mismatch", "completed", {headline: "mismatch", integrity: "mismatch"}, "Verification needs review", "error"],
-    ["canceled", "canceled", {headline: "canceled", canceled: true}, "Verification canceled", "canceled"],
-    ["failed", "failed", {headline: "failed", filesystem: "failed"}, "Verification needs review", "error"],
-    ["verification-incomplete", "completed", {headline: "verification-incomplete", integrity: "incomplete"},
-      "Verification incomplete", "degraded"],
-  ];
   const railOf = (task) => {
     headlineRail.render([task], task.id, null);
     return walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
   };
-  for (const [headline, sessionState, facts, title, state] of headlines) {
-    for (const [axes, degradation, full, short] of degradations) {
-      const label = `${headline} with ${axes} degraded`;
-      const result = {...baselineVerifyResult, ...facts, ...degradation};
-      const digest = ordinaryVerifyDigest(result, sessionState);
-      assert.equal(digest.title, title, label);
-      assert.equal(digest.state, state, label);
-      assert.deepEqual([...digest.warnings.full], full, label);
-      assert.ok(digest.detail.endsWith(full.join(" ")), `${label}: the detail ends with the warnings`);
-      if (headline === "degraded") {
-        assert.equal(digest.detail, full.join(" "), `${label}: the detail names the degradation alone`);
-        assert.doesNotMatch(digest.title + digest.detail, /incomplete/i, label);
-      }
-      // The rail line follows the statement's order: a headline that is not a
-      // plain completion, then the warnings (endedRunStatement).
-      const line = `${headline === "degraded" ? "" : `${title} · `}${short}.`;
-      const rail = railOf(ordinaryVerifyTask(result, sessionState));
-      assert.equal(rail.textContent, line, `${label}: the rail line names the headline and the warning`);
-      assert.equal(rail.title, digest.detail, `${label}: the tooltip carries the full text`);
-      // With a result error, the rail still names the warning before directing to the task.
-      assert.equal(railOf(ordinaryVerifyTask({...result, error: "read failed"}, sessionState)).textContent,
-        `${line} Select task to review issues.`, label);
+  const recording = {recording:"degraded", recording_degraded_items:2};
+  for (const [state, facts, line, tooltip] of [
+    ["completed", {headline:"success", integrity:"verified"}, "Verification completed.", "Verification completed."],
+    ["completed", {headline:"degraded", integrity:"verified", audit:"degraded"}, "History recording degraded.", AUDIT],
+    ["completed", {headline:"verification-incomplete", integrity:"incomplete", ...recording},
+      "Verification incomplete · Item recording degraded.", `Verification incomplete. ${RECORDING}`],
+    ["failed", {headline:"failed", filesystem:"failed", audit:"degraded"},
+      "Verification needs review · History recording degraded.", `Verification needs review. ${AUDIT}`],
+    ["canceled", {headline:"canceled", canceled:true, ...recording},
+      "Verification canceled · Item recording degraded.", `Verification canceled. ${RECORDING}`],
+    ["completed", {headline:"mismatch", integrity:"mismatch", ...recording, audit:"degraded"},
+      "Verification needs review · Item recording degraded · History recording degraded.",
+      `Verification needs review. ${RECORDING} ${AUDIT}`],
+  ]) {
+    const result = {...baselineVerifyResult, ...facts};
+    const rail = railOf(ordinaryVerifyTask(result, state));
+    assert.equal(rail.textContent, line, facts.headline);
+    assert.equal(rail.title, tooltip, facts.headline);
+    if (facts.headline !== "success") {
+      assert.equal(railOf(ordinaryVerifyTask({...result, error:"read failed"}, state)).textContent,
+        `${line} Select task to review issues.`, facts.headline);
     }
-    // No degradation: no warning anywhere on the digest.
-    const clean = ordinaryVerifyDigest({...baselineVerifyResult, ...facts}, sessionState);
-    assert.deepEqual([...clean.warnings.full], [], headline);
-    assert.doesNotMatch(clean.detail, /degraded/i, headline);
   }
   // The sentence carries no count, which only counts per-item degradation; Details' issues line has it.
   for (const items of [0, 1, 5]) {
