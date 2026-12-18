@@ -84,7 +84,7 @@ export function taskWith(task, fields = {}) {
   }, fields);
 }
 
-// A wire v6 snapshot of sessionId while it is live, whose lifecycle the task's
+// A wire v7 snapshot of sessionId while it is live, whose lifecycle the task's
 // controls word as state (task_record.js controlState): "held" is a session
 // paused before it started, and "pending" one not yet started. Capabilities
 // follow the server's control matrix for that lifecycle, for a session kind
@@ -93,11 +93,11 @@ export function liveSnapshot(sessionId, state, fields = {}) {
   const lifecycle = state === "held" ? "paused" : state;
   const progress = state === "held" || state === "pending" ? "none" : "continuation";
   return {
-    wire_version: 6, task_id: `task-${sessionId}`, session_id: sessionId, revision: 1,
+    wire_version: 7, task_id: `task-${sessionId}`, session_id: sessionId, revision: 1,
     verify_entered: false, loss_count: 0, lifecycle_changes: 0,
     session_state: "active", lifecycle_state: lifecycle, session_progress: progress,
     phase: null, active_item: null, last_settled_operation_id: null, last_settled_integrity_item_id: null,
-    progress_inconsistent: false, gap_first_missed_seq: null,
+    progress_inconsistent: false, live_audit_degraded: false, gap_first_missed_seq: null,
     terminal_result: null, started_at: null, ended_at: null,
     can_pause: lifecycle === "running" && progress === "continuation",
     can_resume: lifecycle === "paused" || lifecycle === "interrupted",

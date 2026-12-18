@@ -293,7 +293,19 @@ class _TaskState:
                     self.ordinary_integrity.revision += 1
                 self.condition.notify_all()
 
-        return TaskObservationSink(lambda update: self._offer(generation, update), recover, fail)
+        def audit_degraded(session_id: str) -> None:
+            with self.condition:
+                if self.closing or generation != self.generation or self.terminal_record is not None:
+                    return
+                state = self._presentation(session_id)
+                latched = state.note_audit_degraded()
+                self.presentation_state = latched
+                if latched.revision != state.revision:
+                    self.condition.notify_all()
+
+        return TaskObservationSink(
+            lambda update: self._offer(generation, update), recover, fail, audit_degraded,
+        )
 
     def _presentation(self, session_id: str) -> TaskPresentationState:
         # Setup and Plan again can emit before publication. Neither supports pause.

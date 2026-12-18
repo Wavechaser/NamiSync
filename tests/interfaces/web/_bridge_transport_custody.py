@@ -769,7 +769,7 @@ class _ReductionTrace:
 
 def _snapshot(registry, start):
     snapshot = registry.read_task_snapshot(start.task_id, start.session_id, after_revision=None)
-    if (snapshot["wire_version"] != 6 or snapshot["task_id"] != start.task_id
+    if (snapshot["wire_version"] != 7 or snapshot["task_id"] != start.task_id
             or snapshot["session_id"] != start.session_id or snapshot["loss_count"] != 0
             or snapshot["gap_first_missed_seq"] is not None or snapshot["progress_inconsistent"]):
         raise AssertionError("unexpected snapshot identity, loss or inconsistent progress")

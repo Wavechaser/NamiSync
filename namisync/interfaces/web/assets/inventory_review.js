@@ -811,7 +811,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const page = currentAuxiliary ? { ...toggleModel, details: available } : { bulkResume: view?.bulkResumeAvailable === true, details: available };
     const controlAdvice = record.sessionState(value) === "active"
       ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
-    const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([
+    // A live run's audit warning leads, beside the lifecycle wording, until the
+    // run's terminal state; its result's warnings then take over (liveWarnings).
+    const liveAdvice = currentAuxiliary ? digest.liveWarnings.full.join(" ") : "";
+    const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([liveAdvice, joinDistinctText([
       publicationAdvice, activityAdvice, warningAdvice, controlAdvice,
       guidance, actionNotice,
       reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,
@@ -826,7 +829,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     ]) || (record.sessionState(value) === "active"
       ? lifecycleGuidance(control.state, lifecycleSubject, page)
       : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, page, true)
-        : "Review items or select files for integrity checks.");
+        : "Review items or select files for integrity checks.")]);
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({

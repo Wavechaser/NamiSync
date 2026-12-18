@@ -14,7 +14,7 @@ Identifiers are opaque. `HexId` is 32 lowercase hexadecimal characters; current 
 
 Core v5 events remain ordered on the backend. Each desktop task reduces
 them as its observer receives them, even when the page is absent. The
-page receives only a v6 snapshot inside the v1 bridge response. Plan
+page receives only a v7 snapshot inside the v1 bridge response. Plan
 and Inventory scans cannot pause. Execution and integrity sessions can.
 
 For a row-limit refusal, the event-v5 and browser result validators recognize
@@ -99,7 +99,7 @@ existing event fields. PRESENTATION and DESKTOP_UI own view/interaction semantic
 The Python desktop adapter owns task presentation reduction and progress
 estimation. `web/task_snapshot.py` owns the state under the task lock.
 Each publication carries exact task/session identity and a safe revision.
-The browser validates identity, v6 shape, revision, lifecycle and result
+The browser validates identity, v7 shape, revision, lifecycle and result
 before invoking task code once per changed observation. The page reads
 display facts, active and latest settled operation and integrity IDs,
 and progress and control capabilities. No raw Progress or outcome map
@@ -134,6 +134,15 @@ lifecycle. Desktop pages and the rail take control availability from the
 capability fields
 ([DESKTOP_UI](DESKTOP_UI.md#live-execution-controls)). Unknown progress is
 indeterminate only while the lifecycle is running, pausing or canceling.
+
+`live_audit_degraded` is true while the session's audit has degraded and no
+terminal lifecycle state, Terminal event or terminal record has been reduced.
+The reducer latches the stream's audit fact
+([DISPATCHER](DISPATCHER.md#events-and-subscription)) for the session and
+publishes a revision only when this field changes; Gap and lifecycle recovery
+keep the latch, and a new session starts without it. The field is advisory:
+the terminal result's `audit` alone states the final audit status, and the
+browser refuses the field outside a live, result-free snapshot.
 
 A failed response cannot spend evidence or authorize release. Late
 responses from retired reads cannot replace a newer observation.
@@ -628,7 +637,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `start_execution` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,destructive_acknowledged:boolean}` | task/session start or `{disposition:"in-flight"\|"frozen"\|"conflict"\|"confirmation-required",revision:SafeInt,state:"reviewing"\|"committing"\|"committed",session:null\|{request_id:HexId,session_id:HexId}}` | observed original result; 5 s feedback; no mutation replay |
 | `control_execution` | `{task_id:TaskId,session_id:HexId,action:"pause"\|"resume"\|"cancel"}` | `{code:string,session_id:HexId,before:null\|string,after:null\|string,detail:string,accepted:boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `control_all_tasks` | `{action:"pause"\|"resume"}` | `{paused:SafeInt,held:SafeInt,already_pausing:SafeInt,still_running:SafeInt,resumed:SafeInt}`; Pause all reports `resumed:0`, Resume all only `resumed` | async-small; observed original result; 5 s feedback; no mutation replay |
-| `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v6 | 30 s client / 25 s server, repeatable read |
+| `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v7 | 30 s client / 25 s server, repeatable read |
 | `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `close_task` | `{task_id:TaskId,session_id:null\|HexId}` | `{task_id:TaskId,session_id:null\|HexId,disposition:"pending"\|"closed"}` | observed original result; 5 s feedback; no mutation replay |
 | `read_cosmetic_section` | `{section:"appearance",value_version:1,applied_presentation_revision:SafeInt\|null}` | `{section:"appearance",value_version:1,revision:SafeInt,dirty:boolean,value:{theme:Theme}}` | 5 s; one identical-payload retry |

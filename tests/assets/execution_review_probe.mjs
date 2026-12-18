@@ -113,7 +113,7 @@ for (const [patch, retryVisible, expected] of [
   assert.equal(taskStatusDigest(task).detail, recovery.message, "lost-observation pages take the rail's recovery decision");
 }
 const activeSnapshot = {
-  wire_version: 6,
+  wire_version: 7,
   session_id: digestSession,
   session_state: "active",
   lifecycle_state: "running",
@@ -493,7 +493,7 @@ assert.deepEqual(
   },
 );
 const terminalSnapshot = (terminalResult, sessionId = railCapacityExecution.session_id) => ({
-  wire_version: 6, session_id: sessionId, session_state: "failed",
+  wire_version: 7, session_id: sessionId, session_state: "failed",
   lifecycle_state: "failed", session_progress: null, terminal_result: terminalResult,
   progress_inconsistent: false, phase: null, started_at: null, ended_at: null,
   presentation: { value: 0, determinate: false, indeterminate: false,

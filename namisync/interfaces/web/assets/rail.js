@@ -204,19 +204,24 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       // An ended integrity run's recording and audit warnings come first on the
       // line; the tooltip below carries the full text (resultWarnings).
       const runWarning = digest.warnings.short.join(" · ");
+      // A live run's audit warning leads its line ahead of its progress; the
+      // tooltip below states it in full (liveWarnings).
+      const liveWarning = digest.liveWarnings.short.join(" · ");
+      const liveDetail = liveWarning === "" ? digest.detail : `${liveWarning}. ${digest.detail}`;
       const detail = recovery.message ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
           : record.executionExists(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
             : runWarning !== "" ? `${runWarning}.${result?.error ? " Select task to review issues." : ""}`
             : result?.error ? "Select task to review issues."
-              : digest.kind === "baseline_created" ? "Review baseline details." : digest.detail);
+              : digest.kind === "baseline_created" ? "Review baseline details." : liveDetail);
       const closeStatus = record.closePending(task)
         ? recovery.message
         : closeReason ?? detail;
       renderText(entry.status, closeStatus);
       entry.status.title = record.closePending(task)
         ? wording(record.closeRecovery(task)?.message ?? record.closeMessage(task)) ?? closeStatus
-        : closeReason ?? wording(record.releaseRecovery(task)?.message) ?? errorText ?? inventoryErrorText ?? digest.detail;
+        : closeReason ?? wording(record.releaseRecovery(task)?.message) ?? errorText ?? inventoryErrorText
+          ?? (liveWarning === "" ? digest.detail : [...digest.liveWarnings.full, digest.detail].join(" "));
       renderFilesystemText(entry.source, digest.sourcePath);
       renderFilesystemText(entry.target, digest.targetPath);
       entry.source.title = digest.sourcePath;

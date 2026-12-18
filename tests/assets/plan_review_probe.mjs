@@ -2104,7 +2104,7 @@ const liveTerminalReview = { ...executionReviewState, window: {
     started_at: null, ended_at: null },
 } };
 const terminalPageSnapshot = (result, patch = {}) => ({
-  wire_version: 6, session_id: executionSummary.session_id, session_state: "failed",
+  wire_version: 7, session_id: executionSummary.session_id, session_state: "failed",
   terminal_result: result, started_at: "2026-09-23T01:00:00+00:00",
   ended_at: "2026-09-23T01:01:05+00:00",
   progress_inconsistent: false, phase: null, gap_first_missed_seq: null,
@@ -3016,6 +3016,39 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   assert.equal(toggle.dataset.action, toggleAction, `${lifecycle} toggle`);
   assert.equal(findByClass(livePanel.element, "nami-plan-review__progress").classList
     .contains("nami-progress--indeterminate"), animates, `${lifecycle} progress`);
+}
+{
+  // A live execution's degraded audit leads the status line in the shared
+  // words (task_status.js liveWarnings) and changes no title, tone or control;
+  // the reducer drops it at the terminal state, and the result's axes follow.
+  const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+  const statusOf = () => findByClass(livePanel.element, "nami-plan-review__status").textContent;
+  const cardOf = () => [findByClass(livePanel.element, "nami-plan-review__status-title").textContent,
+    findByClass(livePanel.element, "nami-plan-review__summary").dataset.status,
+    findByDataset(livePanel.element, "control", "pause-resume").dataset.action,
+    findByDataset(livePanel.element, "control", "pause-resume").parentElement.hidden];
+  for (const lifecycle of ["running", "paused"]) {
+    const render = (live) => {
+      const value = withControl(taskWith(liveTask, { review: {...liveReview, message: null}}), lifecycle);
+      value.snapshot.snapshot = {...value.snapshot.snapshot, live_audit_degraded: live};
+      livePanel.render(value);
+    };
+    render(false);
+    const [card, status] = [cardOf(), statusOf()];
+    assert.doesNotMatch(status, /History recording degraded/, lifecycle);
+    render(true);
+    assert.deepEqual(cardOf(), card, `${lifecycle}: the live warning changes no title, tone or control`);
+    assert.equal(statusOf(), `${AUDIT} ${status}`, `${lifecycle}: the live warning leads the status line`);
+  }
+  livePanel.render(withControl(taskWith(liveTask, { review: null, error: null, sessionKind: "sync-execution",
+    sessionState: "active", snapshot: { live_audit_degraded: true }}), "running"));
+  assert.equal(statusOf(), `${AUDIT} Execution is in progress.`, "also while the review loads");
+  // Finishing: the snapshot no longer carries the warning, so none shows.
+  const finishing = withControl(taskWith(liveTask, { review: {...liveReview, message: null}}), "completed");
+  Object.assign(finishing.snapshot.snapshot, {session_progress: null, can_pause: false, can_resume: false,
+    can_stop: false, live_audit_degraded: false});
+  livePanel.render(finishing);
+  assert.doesNotMatch(statusOf(), /History recording degraded/, "no live warning once the terminal state is seen");
 }
 // A pending lost control reply keeps Resume refused (review.pending), so the
 // paused status names Check outcome, not Resume.

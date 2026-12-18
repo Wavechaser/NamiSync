@@ -96,10 +96,10 @@ const pageSnapshot = (taskId, sessionId, facts = {}) => {
       : lifecycle === "canceling" ? { session_progress: "continuation", can_stop: false }
         : { session_progress: "continuation" };
   return {
-    wire_version: 6, task_id: taskId, session_id: sessionId, revision,
+    wire_version: 7, task_id: taskId, session_id: sessionId, revision,
     session_state: "active", lifecycle_state: lifecycle, phase: null,
     verify_entered: facts.phase === "verify" || facts.last_settled_integrity_item_id != null, loss_count: 0, lifecycle_changes: 0,
-    progress_inconsistent: false, active_item: null, last_settled_operation_id: null,
+    progress_inconsistent: false, live_audit_degraded: false, active_item: null, last_settled_operation_id: null,
     last_settled_integrity_item_id: null,
     presentation: { item_percent: null,
       items_done: null, items_total: null, throughput_bytes_per_second: null,
@@ -352,7 +352,7 @@ assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", execu
   sessionId: "8".repeat(32), snapshot: liveSnapshot("8".repeat(32), "paused") })).title, "Execution paused");
 assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
   sessionId: "8".repeat(32),
-  snapshot: { wire_version: 6, session_id: "8".repeat(32),
+  snapshot: { wire_version: 7, session_id: "8".repeat(32),
     session_state: "active", progress_inconsistent: false, phase: "verify", presentation: {
     value: 50, determinate: true, indeterminate: false,
     items_done: 2, items_total: 4,
@@ -438,7 +438,7 @@ assert.equal(taskStatusDigest(taskFixture({
 })).title, "Execution failed", "the page owns capacity detail");
 assert.equal(taskStatusDigest(taskFixture({
   sessionKind: "sync-execution", executionExists: true, sessionId: "8".repeat(32), sessionState: "failed",
-  snapshot: { wire_version: 6, session_id: "8".repeat(32), session_state: "failed",
+  snapshot: { wire_version: 7, session_id: "8".repeat(32), session_state: "failed",
     terminal_result: { ...capacityRailResult, integrity: "mismatch" },
     presentation: { value: 0, determinate: false, indeterminate: false,
       items_done: null, items_total: null, throughput_bytes_per_second: null,
@@ -652,6 +652,32 @@ for (const [patch, expected, view = {}] of [
   assert.equal(progressFacts({determinate: false, value: 0}, "Executing"), "Executing");
   assert.equal(railProgressFacts(progress), "3 of 10 items · 1 hour 1 minute remaining · 2.00 KiB/s");
   assert.equal(railProgressFacts({determinate: true, value: 50}), null);
+  // A live run's degraded audit leads its rail line in the short words and the
+  // tooltip in full (task_status.js liveWarnings), for a sync execution and an
+  // integrity run alike; title and state are unchanged. The reducer drops the
+  // field at the terminal state, so a finishing session shows none.
+  const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
+  const liveRail = (patch, degraded, lifecycle = "running") => {
+    const value = taskFixture({taskId: "progress", label: "Progress", sessionId, sessionState: "active", error: null,
+      ...patch, snapshot: {...counted({eta_seconds: 65}), lifecycle_state: lifecycle,
+        can_resume: lifecycle === "paused", live_audit_degraded: degraded}});
+    headlineRail.render([value], value.id, null);
+    const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+    const digest = taskStatusDigest(value);
+    return [status.textContent, status.title, digest.title, digest.state, digest.detail];
+  };
+  for (const [name, patch] of kinds) {
+    for (const lifecycle of ["running", "paused"]) {
+      const [line, tooltip, title, state, detail] = liveRail(patch, true, lifecycle);
+      const quiet = liveRail(patch, false, lifecycle);
+      assert.deepEqual([title, state], quiet.slice(2, 4), `${name} ${lifecycle}: no title or state change`);
+      assert.equal(line, `History recording degraded. ${quiet[0]}`, `${name} ${lifecycle}: the warning leads the line`);
+      assert.equal(tooltip, `${AUDIT} ${detail}`, `${name} ${lifecycle}: the tooltip states it in full`);
+    }
+    assert.equal(liveRail(patch, true)[0], "History recording degraded. 3 of 10 items · 1 minute 5 seconds remaining.", name);
+    const finishing = liveRail({...patch}, false, "completed");
+    assert.doesNotMatch(finishing[0] + finishing[1], /History recording degraded/, `${name}: none once finishing`);
+  }
 }
 {
   // The rail words an unread Plan and a failed first read by whether the card is current.

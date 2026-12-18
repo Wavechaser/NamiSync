@@ -32,6 +32,9 @@ _OBSERVER_JOIN_TIMEOUT = "session observers did not stop"
 _OBSERVER_FAILURE_ORDINARY = "ordinary"
 _OBSERVER_FAILURE_TIMEOUT = "timeout"
 _OBSERVER_FAILURE_INTERRUPTED = "interrupted"
+# How often a desktop task observer re-checks an undetected audit-degraded
+# fact while no event arrives; an intended interval, not a latency bound.
+_AUDIT_DETECTION_SECONDS = 1.0
 
 
 def _classify_observer_join_failure(error: BaseException) -> str:
@@ -282,13 +285,37 @@ class SessionObserver:
         if close_failed:
             _raise_observer_cleanup_failure(_OBSERVER_FAILURE_ORDINARY)
 
+    @staticmethod
+    def _audit_watched(subscription: SessionSubscription, stream: EventStream) -> bool:
+        """Report a degraded audit once to a desktop task sink; True while unseen."""
+
+        sink = subscription.sink
+        if not isinstance(sink, TaskObservationSink):
+            return False
+        if not stream.audit_degraded:
+            return True
+        sink.audit_degraded(subscription.session_id)
+        return False
+
     def _run(self, subscription: SessionSubscription) -> None:
         stream = subscription.stream
         next_sequence = subscription.from_sequence
         try:
+            # Only a desktop task sink watches the stream's audit fact. Until it
+            # is seen, waits time out after the detection interval to re-check
+            # it; then, and for every other sink, the wait blocks.
+            watch_audit = self._audit_watched(subscription, stream)
             while not subscription.stop.is_set():
                 try:
-                    envelope = stream.next()
+                    envelope = (
+                        stream.next(_AUDIT_DETECTION_SECONDS) if watch_audit
+                        else stream.next()
+                    )
+                except TimeoutError:
+                    # Raised only by an open, empty stream past the interval;
+                    # it consumes and closes nothing.
+                    watch_audit = self._audit_watched(subscription, stream)
+                    continue
                 except StopIteration:
                     if subscription.stop.is_set():
                         return
@@ -334,6 +361,8 @@ class SessionObserver:
                         )
                     )
                     return
+                if watch_audit:
+                    watch_audit = self._audit_watched(subscription, stream)
         except BaseException as error:
             retire_exception_graph(error)
             subscription.failed = True

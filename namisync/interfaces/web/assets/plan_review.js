@@ -947,13 +947,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         title: record.drainUnavailable(task) ? digest.title : record.error(task) ? "Plan unavailable" : digest.title,
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
           : wording(record.error(task)) ?? (recovery?.message && !command ? "Waiting for the original start outcome." : digest.detail),
-        status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([
+        // A live execution's audit warning leads here too while its review loads (liveWarnings).
+        status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([...digest.liveWarnings.full, joinDistinctText([
           recoveryNotice(command?.recovery ?? recovery, checkEnabled), controlNotice(record.executionControlAttempt(task), checkEnabled),
           reloadPlan ? wording(record.error(task), reloadUsable ? null : "reload-busy") : null,
         ]) || (record.error(task) ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", page)
-              : "Wait for the plan before reviewing changes."),
+              : "Wait for the plan before reviewing changes.")]),
         tone: record.drainUnavailable(task) ? digest.state : record.error(task) ? "attention" : digest.state,
         progress: { value: digest.progress.value, indeterminate: !record.error(task) && digest.progress.indeterminate },
       });
@@ -1158,7 +1159,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       reloadOutcome && !outcomeDisabled && !reviewReading ? wording(review.reload?.message) : null,
       controlNotice(controlAttempt, checkEnabled),
     ];
-    const actionMessage = record.drainUnavailable(task) ? digest.detail : joinDistinctText([...controlMessages,
+    // A live run's audit warning leads, beside the lifecycle wording, until the
+    // run's terminal state; its result's warnings then take over (liveWarnings).
+    const actionMessage = record.drainUnavailable(task) ? digest.detail : joinDistinctText([
+      ...digest.liveWarnings.full, joinDistinctText([...controlMessages,
       linkedWarnings,
       linkedVerify ? verifyPhase?.error : null,
       linkedVerify ? displayExecution.result?.error : null,
@@ -1169,7 +1173,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         : record.executionExists(task) ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
         : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance
           : review.summary.selection_state === "committed" ? "This selection was committed outside this task."
-          : "Review the selected changes before executing.");
+          : "Review the selected changes before executing.")]);
     updateText(globalStatus, [factsText, actionMessage].filter(Boolean).join(" · "));
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.

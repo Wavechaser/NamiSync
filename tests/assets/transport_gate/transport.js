@@ -114,7 +114,7 @@ function readSnapshot(plan, revision) {
     "read_task_snapshot",
     Object.freeze({task_id: plan.task_id, session_id: plan.session_id, after_revision: revision}),
     value => value.task_id === plan.task_id && value.session_id === plan.session_id
-      && value.wire_version === 6 && Number.isSafeInteger(value.revision),
+      && value.wire_version === 7 && Number.isSafeInteger(value.revision),
   );
 }
 

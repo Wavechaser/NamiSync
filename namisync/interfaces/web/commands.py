@@ -1470,7 +1470,7 @@ def production_command_specs(
         )
         if (
             type(result) is not dict
-            or type(result.get("wire_version")) is not int or result["wire_version"] != 6
+            or type(result.get("wire_version")) is not int or result["wire_version"] != 7
             or type(result.get("task_id")) is not str or result["task_id"] != payload.task_id
             or type(result.get("session_id")) is not str or result["session_id"] != payload.session_id
             or not _is_javascript_safe_integer(result.get("revision"))

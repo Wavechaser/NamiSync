@@ -425,7 +425,7 @@ wrong-version, noncanonical `Scalar64`, Boolean-as-integer, exact-shape, and
 cross-field corruption before returning a stored value. Producer tests pin the
 exact reliable-envelope maximum and first excess before `EventHub` mutation;
 the host reduces the maximum event without forwarding it to the browser.
-The browser accepts only v6 presentation snapshots. History pages cannot carry
+The browser accepts only v7 presentation snapshots. History pages cannot carry
 a prior event version. The consolidation closeout search found no downstream
 event-body certifier; retained core guards pin prior, future, and coercive
 version rejection through the public validator/decoder and require the exact

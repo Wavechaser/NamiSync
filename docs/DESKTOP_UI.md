@@ -1459,6 +1459,16 @@ Global Details add the run's recording and audit axes and task-wide recording
 issues beside the scan facts, worded by `recordingAxes` and `recordingIssues`,
 the same owners as Plan's execution Details.
 
+Before its result, a running or paused integrity run or sync execution whose
+audit degraded says so in the same audit words: the integrity status card and
+Plan's status line lead with the full sentence, and the rail line with the
+short form ahead of its progress (the tooltip keeps the full text). All three
+read the snapshot's `live_audit_degraded` through the digest's `liveWarnings`
+in `task_status.js`; [BRIDGE](BRIDGE.md#authoritative-task-snapshots) owns
+when it is set. The warning is advisory and changes no title, tone or control.
+Once the terminal state is seen it is gone, and the result's own warnings above
+take over. The CLI states the degraded audit only in its result.
+
 ### Inventory review and stored evidence
 
 Inventory is a separate bounded projection, not a Plan mode. Frozen Setup/status/

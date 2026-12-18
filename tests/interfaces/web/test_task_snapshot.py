@@ -425,7 +425,7 @@ def test_capabilities_agree_with_the_dispatcher_control_matrix(
     ).advance(_event(1, StateChanged(state)), 0)
     snapshot = reduced.snapshot()
 
-    assert snapshot["wire_version"] == 6
+    assert snapshot["wire_version"] == 7
     assert "control_state" not in snapshot
     assert snapshot["lifecycle_state"] == state.value
     assert snapshot["can_pause"] is accepted(ControlAction.PAUSE)
@@ -534,3 +534,75 @@ def test_unknown_progress_animates_only_while_the_lifecycle_works(
 ) -> None:
     state = _state().advance(_event(1, StateChanged(SessionState(value))), 0)
     assert state.snapshot()["presentation"]["indeterminate"] is indeterminate
+
+
+def _terminal_event(sequence: int) -> SessionEventView:
+    # The reducer reads only the body type of a Terminal event.
+    return SessionEventView(
+        SESSION, sequence, "2026-01-01T00:00:02+00:00",
+        CORE_EVENT_SCHEMA_VERSION, "Terminal", {},
+    )
+
+
+def test_live_audit_latch_publishes_one_revision_and_survives_loss() -> None:
+    running = _state().advance(_event(1, StateChanged(SessionState.RUNNING)), 0)
+    assert running.snapshot()["live_audit_degraded"] is False
+
+    latched = running.note_audit_degraded()
+    assert latched.snapshot()["live_audit_degraded"] is True
+    assert (latched.revision, latched.urgent_revision) == (running.revision + 1, running.revision + 1)
+    assert latched.note_audit_degraded() is latched
+
+    lost = latched.lose_history(2).advance(_event(3, Gap(2)), 0)
+    lost = lost.advance(_event(4, _progress(done=10)), 1)
+    lost = lost.advance(_event(5, PhaseChanged("verify")), 2)
+    assert lost.snapshot()["live_audit_degraded"] is True
+    assert lost.recover_lifecycle("running", True).snapshot()["live_audit_degraded"] is True
+    paused = lost.advance(_event(6, StateChanged(SessionState.PAUSED)), 3)
+    assert paused.snapshot()["live_audit_degraded"] is True
+
+
+@pytest.mark.parametrize("end", ("lifecycle", "recovered", "terminal-event", "record"))
+def test_live_audit_warning_ends_with_any_terminal_fact(end: str) -> None:
+    latched = _state().advance(
+        _event(1, StateChanged(SessionState.RUNNING)), 0,
+    ).note_audit_degraded()
+    if end == "lifecycle":
+        ended = latched.advance(_event(2, StateChanged(SessionState.COMPLETED)), 0)
+    elif end == "recovered":
+        ended = latched.recover_lifecycle("canceled", True)
+    elif end == "terminal-event":
+        # A Terminal replayed past a Gap that swallowed the terminal state.
+        ended = latched.advance(_event(2, Gap(2)), 0).advance(_terminal_event(3), 0)
+        assert ended.lifecycle_state == "running"
+    else:
+        ended = latched.advance(_record(), 0)
+    assert ended.snapshot()["live_audit_degraded"] is False
+    if end in ("lifecycle", "recovered"):
+        # The tail may replay an older non-terminal state over a terminal one.
+        replayed = ended.advance(_event(3, StateChanged(SessionState.PAUSED)), 0)
+        assert replayed.lifecycle_state == "paused"
+        assert replayed.snapshot()["live_audit_degraded"] is False
+    if end == "record":
+        assert ended.snapshot()["terminal_result"]["audit"] == "degraded"
+        # Once the result arrives the page reads only its audit axis.
+        healthy = replace(_record(), result=replace(_record().result, audit="ok"))
+        assert latched.advance(healthy, 0).snapshot()["terminal_result"]["audit"] == "ok"
+        assert latched.advance(healthy, 0).snapshot()["live_audit_degraded"] is False
+
+
+def test_live_audit_fact_after_a_terminal_state_latches_without_a_revision() -> None:
+    finishing = _state().advance(_event(1, StateChanged(SessionState.COMPLETED)), 0)
+    latched = finishing.note_audit_degraded()
+    assert latched.audit_degraded
+    assert latched.revision == finishing.revision
+    assert latched.snapshot() == finishing.snapshot()
+    observed = _state().advance(_terminal_event(1), 0)
+    assert observed.note_audit_degraded().revision == observed.revision
+    ended = _state().advance(_record(), 0)
+    assert ended.note_audit_degraded().snapshot() == ended.snapshot()
+
+
+def test_new_session_presentation_starts_without_the_live_audit_warning() -> None:
+    _state().note_audit_degraded()
+    assert _state().snapshot()["live_audit_degraded"] is False

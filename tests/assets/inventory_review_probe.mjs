@@ -2336,6 +2336,24 @@ assert.match(presentationPane.element.querySelector('.nami-plan-review__status')
   presentationPane.render(taskWith(presentationTask, {sessionState:"active", snapshot:{...presentationTask.snapshot.snapshot,
     session_state:"active", terminal_result:null}}));
   assert.equal(axesOf().hidden, true, "a running session has no run axes");
+  // A live run's degraded audit leads the card's status in the same words
+  // (task_status.js liveWarnings) and changes no title or tone; the reducer
+  // drops it at the terminal state, and the result's own warning follows.
+  for (const lifecycle of ["running", "paused"]) {
+    const live = (degraded) => taskWith(presentationTask, {sessionState:"active", inventoryError:null,
+      snapshot:{...presentationTask.snapshot.snapshot, session_state:"active", lifecycle_state:lifecycle,
+        terminal_result:null, live_audit_degraded:degraded}});
+    presentationPane.render(live(false));
+    const [title, tone, status] = [titleOf(), card.dataset.status, statusOf()];
+    assert.doesNotMatch(status, /History recording degraded/, lifecycle);
+    presentationPane.render(live(true));
+    assert.deepEqual([titleOf(), card.dataset.status], [title, tone], `${lifecycle}: the live warning changes no title or tone`);
+    assert.equal(statusOf(), `${AUDIT} ${status}`, `${lifecycle}: the live warning leads the status`);
+  }
+  presentationPane.render(taskWith(presentationTask, {sessionState:"completed", inventoryError:null,
+    snapshot:{...presentationTask.snapshot.snapshot, session_state:"completed", lifecycle_state:"completed",
+      live_audit_degraded:false, terminal_result:endedResult({headline:"degraded", integrity:"verified", audit:"degraded"})}}));
+  assert.equal(statusOf().split(AUDIT).length - 1, 1, "the ended run states the result's warning once");
 }
 presentationPane.render(presentationTask);
 presentationReview.window = {...presentationReview.window,

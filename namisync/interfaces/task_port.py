@@ -60,6 +60,9 @@ class TaskObservationSink:
     offer: TaskDeliverySink
     recover: Callable[[SessionRecordView], None]
     fail: Callable[[str], None]
+    # The observed session's stream reported its audit degraded: advisory,
+    # monotonic, and given precedence by the terminal result.
+    audit_degraded: Callable[[str], None]
 
     def __call__(self, update: TaskDeliveryUpdate) -> None:
         self.offer(update)

@@ -70,6 +70,7 @@ from namisync.interfaces.task_port import (
     TaskTerminalDelivery,
     TaskCapacityError,
     TaskIntentConflictError,
+    TaskObservationSink,
     TaskUnavailableError,
 )
 from namisync.workflows import (
@@ -246,6 +247,8 @@ def _publish_task_plan(
 
 
 class _SequenceStream:
+    audit_degraded = False
+
     def __init__(self, *items: Envelope) -> None:
         self._items = deque(items)
         self.closed = False
@@ -262,6 +265,8 @@ class _SequenceStream:
 
 
 class _BlockingStream:
+    audit_degraded = False
+
     def __init__(
         self,
         name: str,
@@ -909,6 +914,61 @@ def test_release_closes_stream_and_waits_for_worker_without_poll_timeout() -> No
     assert subscription.done.is_set()
     assert subscription.thread is not None
     assert not subscription.thread.is_alive()
+    assert observer._subscriptions == {}
+    observer.close()
+
+
+class _AuditPollingStream:
+    """Times out each bounded wait; blocks an unbounded one until closed."""
+
+    def __init__(self, degraded_at: int) -> None:
+        self.audit_degraded = degraded_at == 0
+        self.next_arguments: list[tuple[object, ...]] = []
+        self.blocking = Event()
+        self.closed = Event()
+        self._degraded_at = degraded_at
+
+    def next(self, *args) -> Envelope:
+        self.next_arguments.append(args)
+        if args:
+            if len(self.next_arguments) == self._degraded_at:
+                self.audit_degraded = True
+            raise TimeoutError("event stream timed out")
+        self.blocking.set()
+        self.closed.wait(2.0)
+        raise StopIteration
+
+    def close(self) -> None:
+        self.closed.set()
+
+
+@pytest.mark.parametrize("degraded_at", (0, 2))
+def test_task_observer_polls_audit_until_seen_then_blocks(degraded_at: int) -> None:
+    stream = _AuditPollingStream(degraded_at)
+
+    class Dispatcher:
+        def get(self, session_id: str) -> SessionRecord:
+            return _record(session_id)
+
+        def subscribe(self, session_id: str, from_seq=None):
+            return stream
+
+    notices: list[str] = []
+    failures: list[str] = []
+    sink = TaskObservationSink(
+        lambda _update: None, lambda _record: None, failures.append, notices.append,
+    )
+    observer = SessionObserver(Dispatcher())
+    observer.observe("live", sink)
+    assert stream.blocking.wait(5)
+
+    observer.release("live")
+
+    # A timeout re-checks only: one notice, then the unbounded wait, and the
+    # release still ends the subscription through StopIteration.
+    assert notices == ["live"]
+    assert stream.next_arguments == [(1.0,)] * degraded_at + [()]
+    assert failures == []
     assert observer._subscriptions == {}
     observer.close()
 

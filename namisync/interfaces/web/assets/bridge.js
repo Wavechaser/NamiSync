@@ -2652,10 +2652,10 @@ function validateTaskSnapshot(snapshot, task) {
     "wire_version", "task_id", "session_id", "revision", "session_state",
     "verify_entered", "lifecycle_changes", "loss_count",
     "lifecycle_state", "phase", "active_item", "last_settled_operation_id",
-    "last_settled_integrity_item_id", "progress_inconsistent",
+    "last_settled_integrity_item_id", "progress_inconsistent", "live_audit_degraded",
     "presentation", "gap_first_missed_seq", "terminal_result", "started_at", "ended_at",
     "session_progress", "can_pause", "can_resume", "can_stop",
-  ]) || snapshot.wire_version !== 6 || typeof snapshot.verify_entered !== "boolean"
+  ]) || snapshot.wire_version !== 7 || typeof snapshot.verify_entered !== "boolean"
     || !isNonnegativeInteger(snapshot.lifecycle_changes) || !isNonnegativeInteger(snapshot.loss_count)
     || snapshot.task_id !== task.taskId
     || snapshot.session_id !== task.sessionId || !isNonnegativeInteger(snapshot.revision)
@@ -2688,6 +2688,9 @@ function validateTaskSnapshot(snapshot, task) {
     || snapshot.can_stop !== (live && lifecycle !== "canceling")
     || (snapshot.can_pause && (lifecycle !== "running"
       || snapshot.session_progress !== "continuation"))) return false;
+  // The live audit warning is advisory and never outlives the live session.
+  if (typeof snapshot.live_audit_degraded !== "boolean"
+    || (snapshot.live_audit_degraded && (!live || snapshot.terminal_result !== null))) return false;
   if (snapshot.session_state === "active" && snapshot.ended_at !== null) return false;
   if (snapshot.session_state !== "active" && (snapshot.ended_at === null
     || snapshot.phase !== null || snapshot.active_item !== null)) return false;

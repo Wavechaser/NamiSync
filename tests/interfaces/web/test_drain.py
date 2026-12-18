@@ -2843,3 +2843,31 @@ def test_recovery_adopts_the_session_record_beneath_the_replayed_tail(
     assert recovered["gap_first_missed_seq"] == len(states) + 1
     assert recovered["lifecycle_state"] == lifecycle
     assert _capabilities(recovered) == expected
+
+
+def test_live_audit_report_is_guarded_like_recovery() -> None:
+    registry, _ = _registry()
+    start = _start(registry)
+    task = registry._tasks[start.task_id]
+    retired = task.sink(task.generation)
+    retired(_event(1))
+    read = lambda: registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    running = read()
+    with task.condition:
+        task.generation += 1
+    # A late report from a retired observer cannot mark the current one.
+    retired.audit_degraded(SESSION)
+    assert read() == running
+    current = task.sink(task.generation)
+    current.audit_degraded(SESSION)
+    warned = read()
+    assert warned["live_audit_degraded"] is True
+    assert warned["revision"] == running["revision"] + 1
+    current.audit_degraded(SESSION)
+    assert read() == warned
+    # The terminal record decides; a later report changes nothing.
+    current(replace(_record(), session_id=SESSION))
+    ended = read()
+    assert ended["live_audit_degraded"] is False
+    current.audit_degraded(SESSION)
+    assert read() == ended

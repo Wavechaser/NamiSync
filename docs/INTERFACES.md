@@ -281,7 +281,7 @@ remains page-bounded. Every current event view requires nested schema version 5;
 byte/size/nanosecond fields in public views are canonical `Scalar64` strings,
 while counts, cursors, and revisions remain exact JavaScript-safe integers.
 The host checks terminal records and reduces ordered v5 events before any
-page read. The browser validates the complete v6 snapshot before adoption,
+page read. The browser validates the complete v7 snapshot before adoption,
 including result consistency, lifecycle, identity and timestamps. Python
 snapshot tests cover progress and attempts. Node tests cover snapshot
 admission, stale sessions and terminal presentation. A rejected response
@@ -811,7 +811,14 @@ the service, lifecycle aggregate and `SessionObserver`.
 
 `SessionObserver` reports the current lifecycle through `TaskObservationSink`
 when resubscribing after stream exhaustion. It does so before reducing the
-available tail. An observer failure before the terminal record signals loss, wakes
+available tail. For that sink alone it also reports the stream's audit-degraded
+fact once: at subscription and after each delivered event. Until it sees
+the fact, its wait for the next event times out
+after 1 s, an intended detection interval rather than a latency bound, only to
+check it again; it then waits without a timeout. Other observers, the CLI's
+included, always wait without one. The task generation guard of `recover`
+also discards a late report, and [BRIDGE](BRIDGE.md#authoritative-task-snapshots)
+owns the displayed field. An observer failure before the terminal record signals loss, wakes
 readers and leaves
 a failed subscription eligible for one reattachment attempt per later read.
 Only that host failure triggers reattachment. Losing a browser reply

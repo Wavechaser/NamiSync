@@ -96,6 +96,10 @@ export const executionLabel = (value) => Object.prototype.hasOwnProperty.call(EX
 // full: a sentence per warning for the status cards; short: the rail's words.
 // Both are empty when neither axis degraded, and for a result without the axes.
 const NO_WARNINGS = Object.freeze({ full: Object.freeze([]), short: Object.freeze([]) });
+const AUDIT_WARNING = Object.freeze({
+  full: "History recording degraded: some or all of this run may be missing from History. This does not affect your files.",
+  short: "History recording degraded",
+});
 
 export function resultWarnings(result) {
   const full = [];
@@ -105,10 +109,23 @@ export function resultWarnings(result) {
     short.push("Item recording degraded");
   }
   if (result?.audit === "degraded") {
-    full.push("History recording degraded: some or all of this run may be missing from History. This does not affect your files.");
-    short.push("History recording degraded");
+    full.push(AUDIT_WARNING.full);
+    short.push(AUDIT_WARNING.short);
   }
   return full.length === 0 ? NO_WARNINGS : Object.freeze({ full: Object.freeze(full), short: Object.freeze(short) });
+}
+
+// The same audit warning while a run is live, in the same shape: the
+// snapshot's live_audit_degraded, which the reducer clears once it sees a
+// terminal state or result, so the terminal result's own axes (above) take
+// over. Advisory; it words no title, tone or control. Pages read it through
+// taskStatusDigest's liveWarnings.
+const LIVE_AUDIT_WARNINGS = Object.freeze({
+  full: Object.freeze([AUDIT_WARNING.full]), short: Object.freeze([AUDIT_WARNING.short]),
+});
+
+function liveWarnings(snapshot) {
+  return snapshot?.live_audit_degraded === true ? LIVE_AUDIT_WARNINGS : NO_WARNINGS;
 }
 
 // The marker beside a run-sourced row label whose item recording was degraded:
@@ -443,7 +460,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   const currentExecution = record.sessionKind(task) === "sync-execution" || planOutlivedByExecution;
   const currentOrdinary = ["baseline", "verify", "rebaseline"].includes(record.sessionKind(task))
     ? record.sessionKind(task) : null;
-  const execution = currentExecution ? selectTaskExecution(task).execution : EMPTY_EXECUTION;
+  const selectedExecution = currentExecution ? selectTaskExecution(task) : null;
+  const execution = selectedExecution?.execution ?? EMPTY_EXECUTION;
   const attempt = ["sync-plan", "inventory"].includes(form?.attempt?.kind) ? form.attempt : null;
   const checkingFolders = attempt?.running === true && !attempt.dispatched;
   const scanning = !TERMINAL_STATES.has(executionState) && record.inventoryError(task) == null && (record.sessionKind(task) === "inventory"
@@ -494,6 +512,10 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   // The recording and audit warnings of an ended integrity run, while its
   // result words the digest (resultWarnings).
   let warnings = NO_WARNINGS;
+  // The live audit warning of the execution or integrity run the digest
+  // words, until its terminal state (liveWarnings).
+  let live = liveWarnings(selectedExecution !== null ? selectedExecution.snapshot
+    : currentOrdinary !== null ? snapshot : null);
   if (releaseMessage !== null || record.error(task) != null) {
     [title, state] = ["Error", "error"];
   }
@@ -562,6 +584,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";
     kind = null;
     warnings = NO_WARNINGS;
+    live = NO_WARNINGS;
     state = recovery.closeUnavailable ? "unavailable" : "error";
     detail = recovery.message;
   }
@@ -569,7 +592,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     detail = `${detail} Some progress updates were inconsistent.`;
   }
   return Object.freeze({
-    title, state, kind, warnings, detail,
+    title, state, kind, warnings, liveWarnings: live, detail,
     sourcePath: pathValue(summary?.source_path ?? form?.source?.text),
     targetPath: pathValue(summary?.target_path ?? form?.target?.text),
     progress,

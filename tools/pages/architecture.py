@@ -72,7 +72,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("host.commands", "Command table", "CommandSpec per command: validator, handler, access, retry, phase.", [W + "commands.py"], "host", W + "commands.py")
     node("host.drain", "Task registry and drain", "Per-task delivery state, read_task_snapshot, review state owners.", [W + "drain.py"], "host", W + "drain.py",
          desc="TaskRegistry implements TaskAuthority. It owns command receipts, snapshot reduction, delivery generations and the Plan and Inventory review states. An import contract forbids it from reaching the dispatcher, service or lifecycle aggregate.")
-    node("host.snapshot", "Task snapshot", "Reduces observer updates into snapshot v6 with ETA.", [W + "task_snapshot.py"], "host", W + "task_snapshot.py")
+    node("host.snapshot", "Task snapshot", "Reduces observer updates into snapshot v7 with ETA.", [W + "task_snapshot.py"], "host", W + "task_snapshot.py")
     node("host.review", "Review windows", "Plan and Inventory review state, visible sequence, 256-row windows.", [W + f for f in ["plan_review.py", "inventory_review.py", "review_view.py", "visible_sequence.py", "row_highlight.py"]], "host", states=["planfilters", "invfilters"])
     node("host.channel", "Document channel", "Sole host-to-page sink; 64 KiB posts, 64 queued.", [W + "document_channel.py"], "host", W + "document_channel.py")
     node("host.ready", "Readiness gate", "Bilateral document liveness before commands open.", [W + "readiness.py"], "host", W + "readiness.py", states=["readiness"])
@@ -178,7 +178,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("task", "host.commands", "host.drain", "call", "TaskAuthority", ["snapshot"], "Task, review-window and drain commands land on the TaskRegistry.")
     edge("cos", "host.commands", "app.ui", "call", "cosmetic sections", ["uistate"], "read_cosmetic_section and replace_cosmetic_section, guarded by revision.")
     edge("port", "host.drain", "app.service", "call", "TaskLifecyclePort", ["taskport"], "The only door from the desktop into application effects: starts, control, projections, reads and close.")
-    edge("drainout", "host.drain", "page.rail", "event", "snapshot v6", ["snapshot"], "The page reads current state and acknowledges the terminal revision after presentation.")
+    edge("drainout", "host.drain", "page.rail", "event", "snapshot v7", ["snapshot"], "The page reads current state and acknowledges the terminal revision after presentation.")
     edge("win", "host.review", "page.plan", "call", "256-row windows", ["visible"], "Plan and Inventory windows are server-derived slices of the visible sequence, with expected revisions.")
     edge("chan", "host.channel", "page.look", "event", "readiness · appearance", ["docchan"], "Host-to-page posts: the readiness challenge (v1) and OS appearance (v3).")
     edge("readyadm", "host.ready", "host.bridge", "call", "admit(command)", [], "Commands open only after native load, shell ack, a readable surface and the echoed challenge.")
@@ -234,7 +234,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
         ["request ≤ 64 KiB UTF-8", "command: snake_case ≤ 64 chars, allowlisted", "response {schema_version: 1, request_id, ok, result}", "response ≤ 8 MiB canonical JSON"])
     con("cmdspec", G1, "CommandSpec", "host.commands", ["host.bridge"], "interfaces/web/commands.py", "The immutable row for each of about 45 commands: how it is validated, who handles it and how it may be retried.",
         ["validate_payload, handler", "access: read-only | mutating", "command_id, revision: forbidden | required", "retry: none | same-payload-once", "phase: bootstrap | open; work: direct | async-small"])
-    con("snapshot", G1, "Task snapshot v6", "host.snapshot", ["page.bridge", "page.rail"], "interfaces/web/task_snapshot.py", "The host reduces ordered events continuously. Repeated reads consume nothing.",
+    con("snapshot", G1, "Task snapshot v7", "host.snapshot", ["page.bridge", "page.rail"], "interfaces/web/task_snapshot.py", "The host reduces ordered events continuously. Repeated reads consume nothing.",
         ["task_id, session_id, revision", "session_state, lifecycle_state, phase", "presentation, active_item, verify_entered", "gap_first_missed_seq, loss_count, lifecycle_changes", "terminal_result, can_pause, can_resume, can_stop"], ["session"])
     con("visible", G1, "Visible sequence and windows", "host.review", ["page.plan", "page.inv"], "interfaces/web/visible_sequence.py", "Compact visibility indexes over a projection; collapse and search never reinterpret membership or selection.",
         ["collapsed_node_ids, search_query ≤ 64 KiB", "VisibleWindow ≤ 256 rows", "expected_revision → current | conflict"])

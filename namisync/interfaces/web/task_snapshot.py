@@ -112,11 +112,40 @@ class TaskPresentationState:
     ended_at: str | None = None
     lifecycle_state: str = "pending"
     started: bool = False
+    # The session's audit-degraded latch and whether a terminal lifecycle
+    # state or Terminal event was reduced (sticky, so a replayed older state
+    # cannot revive the warning); see ``live_audit_degraded``.
+    audit_degraded: bool = False
+    terminal_observed: bool = False
     supports_pause: bool = field(kw_only=True)
 
     def __post_init__(self) -> None:
         if type(self.supports_pause) is not bool:
             raise TypeError("task presentation pause support must be a Boolean")
+
+    @property
+    def live_audit_degraded(self) -> bool:
+        """Advisory: the terminal result alone decides the final audit status."""
+
+        return (
+            self.audit_degraded and self.session_state == "active"
+            and self.lifecycle_state not in _TERMINAL_STATES
+            and not self.terminal_observed and self.terminal_result is None
+        )
+
+    def note_audit_degraded(self) -> TaskPresentationState:
+        """Latch the session's audit-degraded fact; idempotent.
+
+        A revision is published only when the displayed value changes, so a
+        fact first seen after a terminal lifecycle latches silently.
+        """
+
+        if self.audit_degraded:
+            return self
+        latched = replace(self, audit_degraded=True)
+        if latched.live_audit_degraded == self.live_audit_degraded:
+            return latched
+        return replace(latched, revision=self.revision + 1, urgent_revision=self.revision + 1)
 
     def _clear_progress(self, *, phase: str | None = None, authority: str = "unknown") -> TaskPresentationState:
         return replace(
@@ -137,7 +166,8 @@ class TaskPresentationState:
             raise ValueError("recovered task lifecycle is invalid")
         if self.session_state != "active":
             return self
-        recovered = replace(self, lifecycle_state=state, started=self.started or started)
+        recovered = replace(self, lifecycle_state=state, started=self.started or started,
+                            terminal_observed=self.terminal_observed or state in _TERMINAL_STATES)
         if recovered == self:
             return self
         return replace(recovered, revision=self.revision + 1, urgent_revision=self.revision + 1,
@@ -232,6 +262,7 @@ class TaskPresentationState:
                 state, lifecycle_state=value,
                 lifecycle_changes=self.lifecycle_changes + int(value != self.lifecycle_state),
                 started=state.started or value in _STARTED_STATES,
+                terminal_observed=state.terminal_observed or value in _TERMINAL_STATES,
             )
             if value in {"running", "pausing", "paused", "canceling"}:
                 state = replace(
@@ -240,7 +271,7 @@ class TaskPresentationState:
                     throughput_bytes_per_second=None, eta_seconds=None,
                 )
         elif kind == "Terminal":
-            state = state._clear_progress()
+            state = replace(state._clear_progress(), terminal_observed=True)
         return replace(state, revision=self.revision + 1,
                        urgent_revision=self.urgent_revision if kind in _BATCHED_EVENTS else self.revision + 1,
                        verify_entered=self.verify_entered or state.phase == "verify"
@@ -345,7 +376,7 @@ class TaskPresentationState:
         lifecycle = self.lifecycle_state
         live = self.session_state == "active" and lifecycle not in _TERMINAL_STATES
         return {
-            "wire_version": 6,
+            "wire_version": 7,
             "verify_entered": self.verify_entered,
             "loss_count": self.loss_count,
             "lifecycle_changes": self.lifecycle_changes,
@@ -372,6 +403,7 @@ class TaskPresentationState:
             },
             "gap_first_missed_seq": self.gap_first_missed_seq,
             "progress_inconsistent": self.progress_inconsistent,
+            "live_audit_degraded": self.live_audit_degraded,
             "terminal_result": None if self.terminal_result is None else deepcopy(self.terminal_result),
             "started_at": self.started_at,
             "ended_at": self.ended_at,
