@@ -993,6 +993,31 @@ Checkpoints:
       Reducing the startup and maintenance checks themselves (repeated cold
       classifications hashing every file, the integrity passes) is preferred
       as outcome O2c, but optional once the notice exists.
+    - O2b and O2c design (user, 2026-12-19; design consult at `9a943599`).
+      The window is created before any database work, which runs on a
+      non-daemon worker joined before the pair is finalized; the readiness
+      gate holds page commands, and its deadline starts only once the page
+      has loaded and the databases are ready. Phases come from the database
+      layer through a reporter that cannot change an outcome, and the host
+      writes fixed status text into static markup, so no command or ingress
+      is added. The notice shows for all database work, however brief: no
+      reveal delay, since a flash costs nothing and every user sees
+      something. Before the window exists (WebView2 import and probe) and
+      while WebView2 starts there is no page to show anything in; O2b-4
+      measures that gap. Refusals and failed upgrades keep today's path for
+      B21: the window closes and the existing dialog shows the same text; an
+      in-window rendering is a later outcome. A second launch foregrounds the
+      starting window; a close request during the work says NamiSync closes
+      when it finishes. The bar stays indeterminate: the copy is about 5% of
+      an upgrade and the integrity checks report no total. Outcomes: O2b-1
+      window first; O2b-2 phases and notice; O2b-3 second launch and close
+      wording; O2b-4 headed timing of launch to window, notice, open and
+      first database read at both sizes. O2c: after bind, adopt both owners
+      and validate the pair live instead of the second cold classification
+      (about 0.9 s and 3.1 s per start, plus the post-open passes); the
+      smaller cuts are skipped, and checking the backup with `quick_check`
+      is deferred to B3c, since a bad source would then fail after its
+      backup is published.
   - **Outcomes.** O0 a saved v5 pair produced by the product at
     `eb422342`, with provenance and the v5 and v9 topology pins. O1 the step
     contract and runner, behaviour-preserving at v5: steps run inside the
