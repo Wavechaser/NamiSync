@@ -16,7 +16,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-18).** B7, B8 and the [renewed Segment S close](#renewed-segment-close)
-are complete. B6 History is the next proposal. No checkpoint is active.
+are complete. B6 History is active (user, 2026-12-18); B3a follows it.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -714,20 +714,58 @@ Checkpoints:
     click.
   - **Deferred** (user, 2026-12-14): the forced-colors backplate (M2-B14), the
     Follow mark findings, the Space reveal and the travel origin (M2-B15). **Found, pre-existing:** BUG-0390 to BUG-0392.
-- **M2-B6 History page** (proposed, after S18). Run list, paged run detail and an
-  activity-kind filter over the existing readers, entered from the rail
-  bottom's one entrance shared with Data, which ships with this page, and
-  switched by the title strip's selector (M2-B4's model), with Open in Setup
-  carrying paths only.
+- **M2-B6 History page** (active; started by the user 2026-12-18). Run list,
+  paged run detail and an activity-kind filter over the existing readers,
+  entered from the rail bottom's one entrance shared with Data, which ships
+  with this page, and switched by the title strip's selector (M2-B4's model),
+  with Open in Setup carrying paths only.
   Reconciles FEATURES' Restorable Task Setup. Depends on B4 and B5.
-  Closes on: [INTERFACES](INTERFACES.md) SH-G-9, and pruned or degraded runs
-  shown as what History holds.
-  - **First new page after S.** Reuse S19's page setup and any applicable
-    installed journey helpers from S20. B12e supplied the cursor and filters
+  Closes on: [INTERFACES](INTERFACES.md) SH-G-9 over item pages, and degraded
+  runs shown as what History holds.
+  - **First new page after S.** B12e supplied the cursor and filters
     ([HISTORY](HISTORY.md), `list_history_page`). Use bounded reads keyed
     to the selected run and filter. Share B12b's eligibility decisions
     without materializing the verify file set to display a page. The staged
     migration design stays with M2-B3c, B's first schema change.
+  - **Decisions** (user, 2026-12-18).
+    - SH-G-9 is reworded for item pages: run detail shows the committed
+      prefix under the watermark its first page captured, stops when a page
+      reports no more, sends nothing further until the user asks, and
+      Refresh starts a new read. Event pages are not shown.
+    - Pruned runs cannot exist before M2-B3c, so B6 closes on degraded runs;
+      "pruned shown as what History holds" stays in B3c's gate.
+    - Non-sync runs (inventory, baseline, verify, rebaseline) name their
+      location by a ledger lookup, made only against the run's own ledger
+      lineage (`current` membership). A replaced, unreadable or otherwise
+      unresolvable location shows "Location unavailable (ID n)", or the bare
+      id where space is tight. Never guess or force a resolution. A lookup is
+      display only and confers no authority to operate on the location.
+    - Open in Setup, for sync runs only, keeps the existing decision: it
+      creates a new task, enters the recorded paths as typed paths under
+      ordinary admission, starts settings at the current defaults and says
+      so, and revives no execution, selection or authorization.
+    - No schema change, automatic polling, reconstructed plan or historical
+      settings. At delivery, review that bounded database paging also bounds
+      browser memory: the page holds one item page, never every item.
+  - **Recorded choices** (orchestrator, from the design consult). Run detail
+    pages items, with the summary; it does not call the run-scope resolver
+    but shares its whole-run rule. The tables use the shared table's flat
+    mode one page at a time, so B5's tree travel does not apply. The selected
+    run lives in `navigation.js`'s location. The entrance reads "History"
+    with no selector until M2-B3a adds Data. Planned instances of the ledger's
+    carried line: an ended run is worded through `endedRunStatement`, and
+    the selected run has one owner.
+  - **Outcomes.** O1 History read commands (three bridge commands, in-band
+    reader states, the shared whole-run rule as `history_holds`, the
+    location display lookup). O2 the page, entrance and navigation. O3 Open
+    in Setup and the FEATURES reconciliation. Each has a witness failing on
+    its base and an adversarial review; one black-box checkpoint review
+    follows O3.
+  - **Non-goals.** Retry, Plan again or Verify from History; notes (B11);
+    pruning, export, retention; the `--since` filter in the page; sort or
+    search over runs or items; event pages; the forgotten-location wording
+    (B3a); the Data page; the "Previous run" link (B9); selector restyling;
+    BUG-0372 and BUG-0320.
 - **M2-B7 Integrity run status** (complete, 2026-12-18; started by the user
   the same day). The integrity page and the task rail show a run's status as
   Sync's review does. Moved out of M2-B3 (user direction, 2026-12-13).
@@ -817,6 +855,51 @@ Checkpoints:
     first. A stale confirmation must never act on a replacement ledger.
   - **From M2-B12** (user decision, 2026-12-14): the CLI's purge and forget
     ship with their workflows here.
+  - **Decisions** (user, 2026-12-18, approved with qualifications still to
+    come from the user; B3a starts after B6):
+    - Purge takes the ledger's shared claim and the location's volume
+      custody, not the exclusive claim.
+    - A counted confirmation carries the ledger instance and the location,
+      and every delete transaction checks them, so a restore between review
+      and confirm deletes nothing. A changed count refuses. This applies to
+      purge and forget; acknowledge, restore by row id, `verify
+      --location-id` and `verify --run` keep their gap until M2-B3b.
+    - Forget refuses while a desktop task references the location, naming it.
+    - Forget removes the sync pairings that use the location, counted in the
+      confirmation; FEATURES' Soft-Deleted Mappings is rewritten to match.
+      The ledger's run rows keep their other side, with the forgotten
+      reference cleared.
+    - Accepted loss: History's inventory and integrity runs of a forgotten
+      location show it as forgotten with no path, since keeping the path
+      needs a schema change.
+    - "Stale" means Inventory's states, with no age rule. A CLI `namisync
+      locations` listing is added.
+  - **Revised decisions** (user, 2026-12-18, after the user's review of the
+    first design). These supersede the matching items above.
+    - A confirmation authorizes a population, not a count. Purge's review
+      digests the eligible rows' `(id, missing_since, acknowledged_at)` in id
+      order; admission under custody recomputes it and refuses a mismatch,
+      then freezes the set; each batch deletes only rows of that set still
+      unchanged, and reports what it kept. Forget's digest covers every
+      inventory row's state, the location's pairings and the run rows to
+      clear, so any change since review refuses. The modal still shows a
+      count.
+    - Forget holds the ledger's claim exclusively and History's shared, for
+      forget only, so it records itself in History. Its first step hides the
+      location's pairings in one transaction, so an interrupted forget
+      leaves them refused until a rerun completes it.
+    - Purge and forget are History runs of their own kinds, `purge` and
+      `forget`, in the ordinary list and filter, with the path at the time,
+      so a forgotten location shows as forgotten with its last path.
+      Recording is advisory, as for execution: always try to record; if
+      History is broken at the start, warn or ask for confirmation; if it
+      breaks midway, finish and say so ("Purged 5,000 rows; the History
+      record is partial"). Check, backup and restore logging stays with
+      M2-B3b; FEATURES and WORKFLOWS are corrected to say so.
+    - First B3a step: test that History accepts a finished run with no
+      items under the new kinds. If it needs a schema change, the user
+      decides between pulling B3c's first schema change forward and another
+      record.
 - **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
   sessions in the GUI, including restore. Depends on B3a. Closes on: restore
   refusing while the desktop's reviewed or queued work exists and naming it
