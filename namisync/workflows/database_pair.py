@@ -11,6 +11,7 @@ import sqlite3
 import stat
 from typing import Iterator
 
+from namisync.core.database_work import DatabaseWorkPhase, DatabaseWorkReporter
 from namisync.core.place_identity import file_set_member, same_place
 from namisync.core.session import SessionAdmissionRefused
 from namisync.db.claims import (
@@ -609,6 +610,7 @@ def ensure_database_pair(
 
 def upgrade_database_pair(
     ledger_path: str | Path, history_path: str | Path, *, create: bool,
+    report: DatabaseWorkReporter | None = None,
 ) -> DatabasePairUpgrade:
     """Migrate an older pair, or create the missing database of an incomplete one.
 
@@ -628,10 +630,17 @@ def upgrade_database_pair(
     verified rename, so an interruption leaves a lone current database or a
     complete pair. A refusal leaves both databases as they were, apart from a
     database that had already migrated.
+
+    ``report`` is told each phase as it starts: ``CHECKING`` before every
+    classification, ``CREATING`` before a missing database is created, and
+    each migrating database's own phases. It only observes: whatever it
+    raises is dropped here, so it never changes an outcome or a file.
     """
 
+    observe = _observer(report)
     ledger = Path(ledger_path).resolve()
     history = Path(history_path).resolve()
+    observe(DatabaseWorkPhase.CHECKING, None)
     contract = validate_database_pair(ledger, history)
     if not (
         contract.state is DatabasePairState.MIGRATION_REQUIRED
@@ -654,6 +663,7 @@ def upgrade_database_pair(
                 (history if contract.reason == "history-missing" else ledger).parent, folders,
             )
         with hold_maintenance_claims(ledger, history) as claims:
+            observe(DatabaseWorkPhase.CHECKING, None)
             contract = validate_database_pair(ledger, history)
             if contract.state is DatabasePairState.MIGRATION_REQUIRED:
                 unavailable = "migration-unavailable"
@@ -661,7 +671,9 @@ def upgrade_database_pair(
                 # let the ledger migrate and leave the pair half done.
                 require_no_open_handles(ledger)
                 require_no_open_handles(history)
-                ledger_result = migrate_database(ledger, history=False, claim=claims.ledger)
+                ledger_result = migrate_database(
+                    ledger, history=False, claim=claims.ledger, report=observe,
+                )
                 _record_migrated(migrated, "ledger", ledger_result)
                 # The stamp decision, one fact of this call: a 0.1.0 History
                 # joins a ledger only when this call migrated that ledger from
@@ -673,6 +685,7 @@ def upgrade_database_pair(
                 )
                 _record_migrated(migrated, "history", migrate_database(
                     history, history=True, claim=claims.history, ledger_instance_id=stamp,
+                    report=observe,
                 ))
             elif contract.state is DatabasePairState.INCOMPLETE and create:
                 unavailable = "completion-unavailable"
@@ -693,8 +706,14 @@ def upgrade_database_pair(
                     # History gets no instance id: no ledger migrated with it.
                     _record_migrated(
                         migrated, "ledger" if create_history else "history",
-                        migrate_database(present, history=not create_history, claim=present_claim),
+                        migrate_database(
+                            present, history=not create_history, claim=present_claim,
+                            report=observe,
+                        ),
                     )
+                observe(
+                    DatabaseWorkPhase.CREATING, "history" if create_history else "ledger",
+                )
                 created.append(CreatedDatabase(
                     "history" if create_history else "ledger",
                     create_database(
@@ -706,6 +725,7 @@ def upgrade_database_pair(
                 # Including an incomplete pair without permission to create:
                 # the surviving database is left as found, not migrated.
                 return DatabasePairUpgrade(contract)
+            observe(DatabaseWorkPhase.CHECKING, None)
             contract = validate_database_pair(ledger, history)
     except DatabaseClaimRefused as error:
         contract = _refused("database-in-use", guidance=str(error))
@@ -725,6 +745,21 @@ def upgrade_database_pair(
         if not created:
             _remove_empty_folders(folders)
     return DatabasePairUpgrade(contract, tuple(migrated), tuple(created))
+
+
+def _observer(report: DatabaseWorkReporter | None) -> DatabaseWorkReporter:
+    """The one wrapper through which a reporter is called: it cannot raise."""
+
+    def observe(phase: DatabaseWorkPhase, role: str | None) -> None:
+        if report is None:
+            return
+        try:
+            report(phase, role)
+        except Exception:
+            # A reporter observes; its failure is never the operation's.
+            pass
+
+    return observe
 
 
 def _make_folders(folder: Path, made: list[Path]) -> None:

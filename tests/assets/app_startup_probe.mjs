@@ -29,6 +29,10 @@ const themeOptions = new HTMLElementFake();
 const themeOutcomeStatus = new HTMLElementFake();
 const themeRefresh = new HTMLElementFake();
 const titleSelector = new HTMLElementFake();
+// The host's startup notice (M2-B21 O2b): the page removes it once the bridge opens.
+const startupNotice = new HTMLElementFake();
+let noticeRemovals = 0;
+startupNotice.remove = () => { noticeRemovals += 1; };
 themeRefresh.addEventListener = () => {};
 const body = new HTMLElementFake();
 globalThis.document = {
@@ -46,7 +50,8 @@ globalThis.document = {
             : selector === "#theme-options" ? themeOptions
               : selector === "#theme-outcome-status" ? themeOutcomeStatus
                 : selector === "#theme-refresh" ? themeRefresh
-                  : selector === "#title-selector" ? titleSelector : null;
+                  : selector === "#title-selector" ? titleSelector
+                    : selector === "#startup-notice" ? startupNotice : null;
   },
 };
 
@@ -224,6 +229,7 @@ if (scenario === "unconfirmed") {
   assert.equal(operationalMarks, 0, "an unconfirmed echo never opens the bridge");
   assert.equal(taskCreates, 0);
   assert.equal(status.textContent, "Starting...", "the page never claims Ready");
+  assert.equal(noticeRemovals, 0, "the notice stays until the bridge opens");
   process.stdout.write("ok");
   process.exit(0);
 }
@@ -232,8 +238,10 @@ if (scenario === "full") {
   globalThis.startupHarness.createTask = () => Promise.reject(
     Object.assign(new BridgeCommandError("full"), { code: "task_capacity" }));
 }
+assert.equal(noticeRemovals, 0, "the notice stays until the bridge opens");
 echoAttempts[1].resolve({ acknowledged: true });
 for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+assert.equal(noticeRemovals, 1, "the bridge's opening removes the notice once");
 if (scenario === "full") {
   assert.equal(operationalMarks, 1);
   assert.match(status.textContent, /task slots are in use/);

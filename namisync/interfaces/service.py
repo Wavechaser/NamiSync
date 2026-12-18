@@ -511,6 +511,7 @@ class NamiSyncService:
 
     def upgrade_database_contracts(
         self, *, create: bool,
+        report: Callable[[str, str | None], None] | None = None,
     ) -> tuple[
         DatabaseContractView,
         tuple[tuple[str, int, str], ...],
@@ -524,11 +525,18 @@ class NamiSyncService:
         (in-process callers only; no bridge shape carries them). Any other
         pair is returned unchanged. Without ``create`` a missing database is
         never created: an incomplete pair is returned as ``incomplete`` with
-        nothing changed.
+        nothing changed. ``report`` is told each phase as it starts, as the
+        phase's value (such as ``"backing-up"``) and its role or None; what it
+        raises is dropped and never changes the outcome.
         """
 
         self._require_open()
-        upgrade = self._runtime.upgrade_database_contracts(create=create)
+        upgrade = self._runtime.upgrade_database_contracts(
+            create=create,
+            report=None if report is None else (
+                lambda phase, role: report(phase.value, role)
+            ),
+        )
         return (
             _database_contract_view(upgrade.contract),
             tuple(

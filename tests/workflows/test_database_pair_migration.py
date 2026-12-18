@@ -945,3 +945,79 @@ def test_a_released_history_beside_a_later_ledger_migration_stays_unstamped(
     with closing(sqlite3.connect(history.as_uri() + "?mode=ro", uri=True)) as connection:
         stamps = [row[0] for row in connection.execute("SELECT ledger_instance_id FROM history_runs")]
     assert stamps and set(stamps) == {None}
+
+
+# B21 O2b: the phases a startup upgrade reports, for the desktop's notice.
+_CHECKING = ("checking", None)
+
+
+def _phases(role: str) -> list[tuple[str, str | None]]:
+    return [
+        ("backing-up", role), ("checking-backup", role),
+        ("updating", role), ("checking-update", role),
+    ]
+
+
+def _recorded(reported: list[tuple[str, str | None]]):
+    return lambda phase, role: reported.append((phase.value, role))
+
+
+def test_the_saved_v5_pair_reports_each_phase_of_its_upgrade_in_order(tmp_path: Path) -> None:
+    ledger, history = copy_v5_pair(tmp_path / "data")
+    reported: list[tuple[str, str | None]] = []
+
+    result = upgrade_database_pair(ledger, history, create=True, report=_recorded(reported))
+
+    assert result.contract.state is DatabasePairState.READY
+    # A classification cold, one under the claims, the ledger's own phases,
+    # nothing for the current History, and the final classification.
+    assert reported == [_CHECKING, _CHECKING, *_phases("ledger"), _CHECKING]
+    reported.clear()
+    upgrade_database_pair(ledger, history, create=True, report=_recorded(reported))
+    assert reported == [_CHECKING]
+
+
+def test_a_released_pair_reports_both_databases_phases_in_order(tmp_path: Path) -> None:
+    ledger, history = copy_released_pair(tmp_path / "data")
+    reported: list[tuple[str, str | None]] = []
+
+    result = upgrade_database_pair(ledger, history, create=True, report=_recorded(reported))
+
+    assert result.contract.state is DatabasePairState.READY
+    assert reported == [
+        _CHECKING, _CHECKING, *_phases("ledger"), *_phases("history"), _CHECKING,
+    ]
+
+
+def test_a_raising_reporter_changes_neither_the_result_nor_any_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime, timezone
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+
+    # The backup's name and cut carry the time; freeze it so both runs match.
+    monkeypatch.setattr(migration, "datetime", Frozen)
+    calls: list[str] = []
+
+    def raising(phase, _role) -> None:
+        calls.append(phase.value)
+        raise RuntimeError("reporter failure")
+
+    outcomes = []
+    for name, report in (("quiet", None), ("raising", raising)):
+        ledger, history = copy_v5_pair(tmp_path / name)
+        result = upgrade_database_pair(ledger, history, create=True, report=report)
+        outcomes.append((
+            result.contract,
+            [(item.role, item.source_version, item.backup.name) for item in result.migrated],
+            result.created,
+            _entries(ledger.parent),
+        ))
+
+    assert len(calls) == 7
+    assert outcomes[1] == outcomes[0]
+    assert outcomes[0][0].state is DatabasePairState.READY

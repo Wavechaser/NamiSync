@@ -25,6 +25,7 @@ from namisync.core.execution import (
     RecordingSpec,
     TaskRecordingIssue,
 )
+from namisync.core.database_work import DatabaseWorkReporter
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import Envelope
 from namisync.core.integrity import (
@@ -615,17 +616,22 @@ class LocalWorkflowRuntime:
                 history_database=self._history_database,
             )
 
-    def upgrade_database_contracts(self, *, create: bool) -> DatabasePairUpgrade:
+    def upgrade_database_contracts(
+        self, *, create: bool, report: DatabaseWorkReporter | None = None,
+    ) -> DatabasePairUpgrade:
         """Migrate an older pair or complete an incomplete one; a no-op otherwise.
 
         ``create`` is the caller's permission to create a missing database.
+        ``report`` observes each phase as ``upgrade_database_pair`` documents.
         Call it before this runtime opens either database: migration refuses
         while any connection, this process's included, has one open.
         """
 
         self._require_open()
         with self._database_pair_lock:
-            return upgrade_database_pair(self.ledger_path, self.history_path, create=create)
+            return upgrade_database_pair(
+                self.ledger_path, self.history_path, create=create, report=report,
+            )
 
     def validate_database_paths(self) -> None:
         """Refuse a database path that cannot name a local file, with ``ValueError``.

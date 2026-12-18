@@ -99,6 +99,50 @@ body {
   color: var(--color-neutral-foreground-secondary);
 }
 
+/* The startup notice (M2-B21 O2b): the host reveals it with fixed text while
+   the startup database work runs, and the page's startup removes it. While it
+   shows, the shell beneath the header is hidden, so nothing there can be
+   clicked or focused; the header stays the window's drag strip, its starting
+   line hidden while the notice says more. */
+.nami-startup-notice {
+  align-content: center;
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--space-4);
+  inset: var(--caption-strip-block-size) 0 0;
+  justify-items: center;
+  padding: var(--space-6);
+  position: fixed;
+  text-align: center;
+}
+
+.nami-startup-notice[hidden] {
+  display: none;
+}
+
+.nami-startup-notice > :is(h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nami-startup-notice > h2 {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.nami-startup-notice__progress {
+  inline-size: min(20rem, 100%);
+}
+
+.nami-startup-notice__advisory {
+  color: var(--color-neutral-foreground-secondary);
+}
+
+body:has(> .nami-startup-notice:not([hidden])) #app > :not(.nami-shell__header),
+body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting"] {
+  visibility: hidden;
+}
+
 .nami-task-rail,
 .nami-work-panel {
   min-inline-size: 0;

@@ -1203,6 +1203,20 @@ before any claim is taken. `ensure_database_pair` creates a fresh pair but
 never migrates or completes; it refuses an older pair with the migration
 direction and an incomplete one with the completion direction.
 
+`upgrade_database_pair` also takes an optional reporter (`report`,
+`DatabaseWorkReporter` in `core/database_work.py`), which it tells each phase
+as it starts: `CHECKING` before each of its classifications, `CREATING` with
+the role before it creates a missing database, and, from `migrate_database`,
+for each database that migrates, with its role, `BACKING_UP` before step 2's
+copy, `CHECKING_BACKUP` before the copy is checked, `UPDATING` before step 3's
+transaction and `CHECKING_UPDATE` before step 4's checks. A database that is
+already current reports nothing. The saved v5 pair therefore reports checking
+twice, the ledger's four phases and checking once more; a 0.1.0 pair reports
+History's four phases after the ledger's. The reporter only observes: the pair
+operation wraps it once, and whatever it raises is dropped, so it changes no
+outcome and no file (`test_a_raising_reporter_changes_neither_the_result_nor_any_file`).
+The desktop shows the phases in its startup notice; the CLI passes none.
+
 For each database that needs it, ledger first:
 
 1. **Exclusive access.** `migrate_database` takes the database's held
@@ -1329,8 +1343,9 @@ limit is enforced; these are diagnostic statements under
 The desktop announces a migration only in its log, as
 `startup.databases_migrated ledger=v4 history=v8` (or `ledger=v5`) with roles and source
 versions and no paths, since an ordinary startup logs no filenames or paths. The
-backups sit beside the databases under the name in step 2. An in-window
-notice would need a bridge addition and is not built. The CLI prints one line
+backups sit beside the databases under the name in step 2. Its startup
+notice shows each phase as it starts and never a path
+([INTERFACES](INTERFACES.md#logging-and-host-startup)). The CLI prints one line
 naming the databases that migrated and their backups.
 
 #### Path keys of a v0.1.0 ledger
@@ -1509,8 +1524,8 @@ cases in `tests/workflows/test_database_maintenance.py`.
   created database, after the migration line when the present one migrated
   ([COMMANDLINE](COMMANDLINE.md)). The desktop completes before binding and
   logs `startup.database_created role=<role> reason=missing` with no path,
-  beside `startup.databases_migrated`; an in-window notice would need a bridge
-  addition and is not built. The read-only `history` command never completes
+  beside `startup.databases_migrated`; its startup notice says "Creating
+  History…" or "Creating the ledger…" meanwhile. The read-only `history` command never completes
   a pair.
 - **Maintenance.** `check` reports each role in any pair state; `backup`
   needs a ready pair and returns `incomplete` with its guidance otherwise;

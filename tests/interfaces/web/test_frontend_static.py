@@ -1385,6 +1385,51 @@ def test_development_badge_is_a_named_icon_shown_only_by_the_hosts_root_attribut
     assert host.count('"data-instance"') == 1
 
 
+def test_startup_notice_is_static_markup_that_hides_the_shell_while_shown() -> None:
+    # M2-B21 O2b: the host reveals the notice and writes its fixed text; the
+    # page only removes it once the bridge opens. While it shows, the shell
+    # below the header is hidden, so none of it can be clicked or focused.
+    assets = _source_assets()
+    index = (PROJECT_ROOT / ASSET_ROOT / "index.html").read_text(encoding="utf-8")
+    notice = re.search(
+        r'<section class="nami-startup-notice" id="startup-notice"'
+        r' aria-labelledby="startup-notice-heading" hidden>(?P<body>.*?)</section>',
+        index,
+        re.S,
+    )
+    assert notice is not None
+    assert index.index("</main>") < notice.start()
+    assert re.findall(r"<(?:h2|p|div)\b[^>]*>", notice.group("body")) == [
+        '<h2 id="startup-notice-heading">',
+        '<p id="startup-notice-status" role="status" aria-live="polite">',
+        '<div class="nami-progress nami-progress--indeterminate'
+        ' nami-startup-notice__progress" aria-hidden="true">',
+        '<div class="nami-progress__bar">',
+        '<p class="nami-startup-notice__advisory" id="startup-notice-advisory" hidden>',
+    ]
+    css = re.sub(
+        r"/\*.*?\*/", "",
+        (PROJECT_ROOT / ASSET_ROOT / "app.css").read_text(encoding="utf-8"),
+        flags=re.S,
+    )
+    rules = {
+        " ".join(selector.split()): body
+        for selector, body in re.findall(r"^([^{}@\n][^{}]*?)\s*\{([^}]*)\}", css, re.M)
+        if "startup-notice" in selector
+    }
+    assert "display: none;" in rules[".nami-startup-notice[hidden]"]
+    assert "visibility: hidden;" in rules[
+        "body:has(> .nami-startup-notice:not([hidden])) #app > :not(.nami-shell__header),"
+        ' body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting"]'
+    ]
+    # The page never writes the notice; it only removes it, once.
+    for name, source in assets.items():
+        if name.endswith(".js"):
+            expected = 1 if name == "app.js" else 0
+            assert source.count("startup-notice") == expected, name
+    assert 'document.querySelector("#startup-notice")?.remove();' in assets["app.js"]
+
+
 def test_title_selector_keeps_one_tab_stop_and_a_keyboard_reachable_reason() -> None:
     node = _node_executable()
     assert node is not None, "Node.js is required for the title selector witness"

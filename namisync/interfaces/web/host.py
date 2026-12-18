@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sys
+import time
 from ctypes import wintypes
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -42,6 +43,11 @@ _MB_RETRYCANCEL = 0x00000005
 _MB_ICONWARNING = 0x00000030
 _MB_SETFOREGROUND = 0x00010000
 _WM_CLOSE = 0x0010
+_ACTIVATION_WAIT_SECONDS = 2.0
+_ACTIVATION_POLL_SECONDS = 0.1
+_INSTANCE_BUSY_MESSAGE = (
+    "Another NamiSync is starting or closing. Wait for it to finish, then try again."
+)
 _CLOSE_INCOMPLETE_CAPTION = "NamiSync - Close Incomplete"
 _CLOSE_INCOMPLETE_MESSAGE = (
     "NamiSync could not finish closing safely.\n\n"
@@ -326,12 +332,27 @@ def acquire_desktop_instance(
 
     adapter.close_handle(handle)
     try:
+        # The holder takes the mutex before it creates its window, so a
+        # launch in that gap waits briefly for the window to appear.
+        deadline = time.monotonic() + _ACTIVATION_WAIT_SECONDS
         window = adapter.find_window(identity.window_title)
+        while window is None and time.monotonic() < deadline:
+            time.sleep(_ACTIVATION_POLL_SECONDS)
+            window = adapter.find_window(identity.window_title)
         if window is None:
+            # The holder may have exited during the wait: take its place.
+            handle, already_exists = adapter.create_mutex(identity.mutex_name)
+            if not already_exists:
+                return DesktopInstanceAdmission(
+                    lease=DesktopInstanceLease(handle, adapter),
+                    activated=False,
+                    activation_error=None,
+                )
+            adapter.close_handle(handle)
             return DesktopInstanceAdmission(
                 lease=None,
                 activated=False,
-                activation_error="The existing NamiSync window could not be found.",
+                activation_error=_INSTANCE_BUSY_MESSAGE,
             )
         if not adapter.window_belongs_to_current_executable(window):
             return DesktopInstanceAdmission(
@@ -477,6 +498,207 @@ class _StartupDatabases:
             thread.join()
 
 
+# The startup notice's wording, all of it: the host writes only these fixed
+# strings, chosen by phase and role, never a path or other data. pywebview
+# writes text inside single quotes, so none may contain a quote or backslash.
+_NOTICE_STARTING_HEADING = "Starting NamiSync"
+_NOTICE_UPDATING_HEADING = "Updating the databases"
+_NOTICE_STATUS = MappingProxyType({
+    ("checking", None): "Checking the databases…",
+    ("backing-up", "ledger"): "Creating a backup of the ledger…",
+    ("backing-up", "history"): "Creating a backup of History…",
+    ("checking-backup", "ledger"): "Checking the backup…",
+    ("checking-backup", "history"): "Checking the backup…",
+    ("updating", "ledger"): "Updating the ledger…",
+    ("updating", "history"): "Updating History…",
+    ("checking-update", "ledger"): "Checking the updated ledger…",
+    ("checking-update", "history"): "Checking the updated History…",
+    ("creating", None): "Creating the databases…",
+    ("creating", "ledger"): "Creating the ledger…",
+    ("creating", "history"): "Creating History…",
+})
+_NOTICE_OPENING = "Opening NamiSync…"
+_NOTICE_UPDATE_PHASES = frozenset({
+    "backing-up", "checking-backup", "updating", "checking-update",
+})
+_NOTICE_UPDATE_ADVISORY = "NamiSync opens when the update finishes."
+_NOTICE_CLOSE_AFTER_UPDATE = "NamiSync closes when the update finishes."
+_NOTICE_CLOSE_AFTER_START = "NamiSync closes when startup finishes."
+_NOTICE_CLOSING_HEADING = "Closing NamiSync"
+_NOTICE_SELECTORS = (
+    "#startup-notice",
+    "#startup-notice-heading",
+    "#startup-notice-status",
+    "#startup-notice-advisory",
+)
+_UNSHOWN = object()
+
+
+class _StartupNotice:
+    """Show the startup database work in the page's static notice (B21 O2b).
+
+    Every start shows it from its first loaded document until the page's
+    startup removes it. Reports only record the latest state; a short-lived
+    worker writes it, so neither the database worker nor the window's thread
+    ever waits on the page, and a failed write changes nothing but the notice.
+    """
+
+    def __init__(self, window: object) -> None:
+        self._window = window
+        self._lock = Lock()
+        self._presentation_lock = Lock()
+        self._status: str | None = None
+        self._updating = False
+        self._opening = False
+        self._closing = False
+        self._close_status: str | None = None
+        self._loaded = False
+        self._retired = False
+        self._elements: tuple[object, ...] | None = None
+        self._shown: dict[str, object] = {}
+
+    def report(self, phase: str, role: str | None) -> None:
+        """Record the database phase now starting; unknown phases are ignored."""
+
+        status = _NOTICE_STATUS.get((phase, role))
+        if status is None:
+            return
+        with self._lock:
+            if self._opening:
+                return
+            self._status = status
+            if phase in _NOTICE_UPDATE_PHASES:
+                self._updating = True
+            shown = self._shows()
+        if shown:
+            self._start_render()
+
+    def open(self) -> None:
+        """The databases are ready; the page finishes opening."""
+
+        with self._lock:
+            self._opening = True
+            self._status = _NOTICE_OPENING
+            shown = self._shows()
+        if shown:
+            self._start_render()
+
+    def request_close(self) -> None:
+        """A close was requested and is held until startup finishes."""
+
+        with self._lock:
+            if self._closing:
+                return
+            self._closing = True
+            shown = self._shows()
+        if shown:
+            self._start_render()
+
+    def show_close_status(self, status: str) -> None:
+        """A close held while starting is under way: say what it is doing."""
+
+        with self._lock:
+            self._close_status = status
+            shown = self._shows()
+        if shown:
+            self._start_render()
+
+    def loaded(self) -> None:
+        """The first document has loaded: show the notice from now on."""
+
+        with self._lock:
+            if self._loaded or self._retired:
+                return
+            self._loaded = True
+        self._start_render()
+
+    def retire(self) -> None:
+        """A replaced or opened document has no notice to write."""
+
+        with self._lock:
+            self._retired = True
+
+    def _shows(self) -> bool:
+        # Before the first load there is nothing to write; loading renders.
+        return self._loaded and not self._retired
+
+    def _view(self) -> tuple[str, str, str | None] | None:
+        if self._close_status is not None:
+            return _NOTICE_CLOSING_HEADING, self._close_status, None
+        if self._status is None:
+            return None
+        updating = self._updating and not self._opening
+        if self._closing:
+            advisory = (
+                _NOTICE_CLOSE_AFTER_UPDATE if updating else _NOTICE_CLOSE_AFTER_START
+            )
+        else:
+            advisory = _NOTICE_UPDATE_ADVISORY if updating else None
+        heading = _NOTICE_UPDATING_HEADING if updating else _NOTICE_STARTING_HEADING
+        return heading, self._status, advisory
+
+    def _start_render(self) -> None:
+        try:
+            Thread(
+                target=self._render,
+                name="namisync-startup-notice",
+                daemon=True,
+            ).start()
+        except Exception as error:
+            _log_presentation_failure("startup.notice_worker_start_failed", error)
+
+    def _render(self) -> None:
+        with self._presentation_lock:
+            with self._lock:
+                if not self._loaded or self._retired:
+                    return
+                view = self._view()
+            if view is None:
+                return
+            try:
+                self._write(*view)
+            except _RendererExitedError:
+                return
+            except Exception as error:
+                _log_presentation_failure("startup.notice_render_failed", error)
+
+    def _write(self, heading: str, status: str, advisory: str | None) -> None:
+        elements = self._elements
+        if elements is None:
+            elements = tuple(
+                self._window.dom.get_element(selector)
+                for selector in _NOTICE_SELECTORS
+            )
+            if any(element is None for element in elements):
+                with self._lock:
+                    opening = self._opening
+                if opening:
+                    # The databases were ready first, and the page has opened
+                    # and removed its notice: nothing is left to show.
+                    return
+                raise RuntimeError("startup notice elements are unavailable")
+            self._elements = elements
+        notice, heading_element, status_element, advisory_element = elements
+        shown = self._shown
+        if shown.get("heading", _UNSHOWN) != heading:
+            heading_element.text = heading
+            shown["heading"] = heading
+        if shown.get("status", _UNSHOWN) != status:
+            status_element.text = status
+            shown["status"] = status
+        if advisory is not None and shown.get("advisory", _UNSHOWN) != advisory:
+            advisory_element.text = advisory
+            shown["advisory"] = advisory
+        advised = advisory is not None
+        if shown.get("advised", _UNSHOWN) != advised:
+            advisory_element.attributes["hidden"] = None if advised else ""
+            shown["advised"] = advised
+        # Revealed last, so it never shows the markup's placeholder text.
+        if not shown.get("revealed", False):
+            notice.attributes["hidden"] = None
+            shown["revealed"] = True
+
+
 def _post_native_window_close(window: object) -> None:
     """Request the normal Win32 close path after public destruction fails."""
 
@@ -555,11 +777,17 @@ class _DesktopCloseController:
         close_appearance: Callable[[], None] | None = None,
         render_status: Callable[[object, _ClosePhase], None] | None = None,
         retry_prompt: Callable[[], bool] | None = None,
+        startup_close_requested: Callable[[], None] | None = None,
+        close_status: Callable[[str], None] | None = None,
     ) -> None:
         self._window = window
         self._service = service
         self._hooks = hooks
         self._close_appearance = close_appearance or (lambda: None)
+        # Told, on the closing thread, of each close vetoed while starting.
+        self._on_startup_close = startup_close_requested or (lambda: None)
+        # Told each close status as it starts, beside the page's status line.
+        self._on_close_status = close_status or (lambda _status: None)
         self._window_title = window_title
         self._render_status = (
             _render_close_status if render_status is None else render_status
@@ -620,6 +848,7 @@ class _DesktopCloseController:
     def _on_closing(self) -> bool | None:
         start_attempt = False
         start_prompt = False
+        starting = False
         with self._lock:
             if self._phase in {
                 _ClosePhase.PROGRAMMATIC_CLOSE,
@@ -628,6 +857,7 @@ class _DesktopCloseController:
                 return None
             if self._phase is _ClosePhase.STARTING:
                 self._startup_close_requested = True
+                starting = True
             elif self._phase is _ClosePhase.OPEN:
                 self._phase = _ClosePhase.CLOSING
                 self._attempt_done.clear()
@@ -642,6 +872,11 @@ class _DesktopCloseController:
             self._start_attempt()
         elif start_prompt:
             self._start_prompt()
+        elif starting:
+            try:
+                self._on_startup_close()
+            except Exception as error:
+                _log_presentation_failure("startup.close_notice_failed", error)
         return False
 
     def _mark_loaded(self) -> bool:
@@ -745,6 +980,10 @@ class _DesktopCloseController:
             self._start_prompt()
 
     def _start_status(self, phase: _ClosePhase) -> None:
+        try:
+            self._on_close_status(_CLOSE_STATUS_MESSAGES[phase])
+        except Exception as error:
+            _log_presentation_failure("shutdown.close_notice_failed", error)
         try:
             Thread(
                 target=self._show_status,
@@ -964,15 +1203,19 @@ def run_desktop(
         picker.bind(window)
 
         state = _StartupState()
+        notice = _StartupNotice(window)
 
         def prepare_databases() -> None:
             try:
+                notice.report("checking", None)
                 contract = service.validate_database_contracts()
                 if contract.state == "fresh":
+                    notice.report("creating", None)
                     contract = service.initialize_database_contracts()
                 elif contract.state in ("migration-required", "incomplete"):
                     contract, migrated, created = service.upgrade_database_contracts(
                         create=True,
+                        report=notice.report,
                     )
                     if migrated:
                         # Roles and source versions only: GUI logs record no paths.
@@ -988,6 +1231,7 @@ def run_desktop(
                         )
                 if contract.state == "ready":
                     path_lease.bind_databases()
+                    notice.report("checking", None)
                     contract = service.validate_database_contracts()
                 if contract.state != "ready":
                     direction = contract.guidance or contract.reset_direction or (
@@ -997,6 +1241,7 @@ def run_desktop(
                     raise DesktopStartupError(
                         f"NamiSync database pair refused ({reason}). {direction}"
                     )
+                notice.open()
             except Exception as error:
                 # Kept for the dialog even when no page load can deliver it.
                 state.refuse(error)
@@ -1021,6 +1266,8 @@ def run_desktop(
             ),
             window_title=identity.window_title,
             close_appearance=close_appearance,
+            startup_close_requested=notice.request_close,
+            close_status=notice.show_close_status,
         )
 
         replacement_retired = False
@@ -1031,6 +1278,7 @@ def run_desktop(
             first_replacement = not replacement_retired
             if first_replacement:
                 replacement_retired = True
+                notice.retire()
                 generation = startup_gate.retire_document()
             dispatcher._retire_document_responses()
             if first_replacement:
@@ -1218,6 +1466,8 @@ def run_desktop(
                 opened = close_controller._mark_loaded()
                 if not opened:
                     return False
+                # The page removes its notice once open; nothing more to write.
+                notice.retire()
                 controller = appearance_controller
                 open_publication = getattr(
                     controller,
@@ -1262,6 +1512,8 @@ def run_desktop(
                 return
             attachment_error = document.attachment_error
             if document.is_attached and attachment_error is None:
+                # The page shows the database work from now until it opens.
+                notice.loaded()
                 # The readiness deadline starts only once the page has loaded
                 # and the databases are ready; pywebview runs this handler on
                 # its own thread, which waits here for the database worker.
@@ -1290,8 +1542,8 @@ def run_desktop(
             return result
 
         window.events.closing += on_closing
-        # Database work overlaps WebView2 initialization; the page shows its
-        # starting line and the readiness gate holds commands meanwhile.
+        # Database work overlaps WebView2 initialization; once loaded, the
+        # page shows its startup notice and the readiness gate holds commands.
         startup_databases.start()
         _start_webview(
             webview_module,
@@ -1785,15 +2037,17 @@ def _render_reloaded_window_status(window: object) -> None:
         _log_presentation_failure("readiness.reloaded_status_failed", error)
 
 
+_CLOSE_STATUS_MESSAGES = MappingProxyType({
+    _ClosePhase.CLOSING: "Closing safely…",
+    _ClosePhase.RETRYABLE: (
+        "Close did not finish. Choose Retry in the close dialog to try again."
+    ),
+})
+
+
 def _render_close_status_target(status: object, phase: _ClosePhase) -> None:
-    messages = {
-        _ClosePhase.CLOSING: "Closing safely…",
-        _ClosePhase.RETRYABLE: (
-            "Close did not finish. Choose Retry in the close dialog to try again."
-        ),
-    }
     try:
-        message = messages[phase]
+        message = _CLOSE_STATUS_MESSAGES[phase]
     except KeyError as error:
         raise ValueError("unsupported desktop close presentation state") from error
     _end_page_starting_state(status)

@@ -1824,9 +1824,13 @@ class _BlockedUpgradeService(_Service):
         self.release = Event()
         self.refused = refused
 
-    def upgrade_database_contracts(self, *, create: bool):
+    def upgrade_database_contracts(self, *, create: bool, report=None):
         assert create
         self.order.append("upgrade_databases")
+        if report is not None:
+            # As the real upgrade reports its first phases before it works.
+            report("checking", None)
+            report("backing-up", "ledger")
         self.entered.set()
         # Bounded, so the pre-O2b host (which upgrades before its window)
         # fails the order assertions instead of hanging.
@@ -2175,10 +2179,10 @@ class _RecordedService:
         self._order.append("validate_databases")
         return self._service.validate_database_contracts()
 
-    def upgrade_database_contracts(self, *, create):
+    def upgrade_database_contracts(self, *, create, report=None):
         assert create  # Desktop startup may create a missing database.
         self._order.append("upgrade_databases")
-        return self._service.upgrade_database_contracts(create=create)
+        return self._service.upgrade_database_contracts(create=create, report=report)
 
     def close(self):
         self._order.append("service.close")
@@ -2250,6 +2254,373 @@ def test_startup_migrates_a_v5_ledger_alone_before_binding_it(
     assert len(backups) == 1 and backups[0].startswith("ledger.db.backup-v5-")
     logged = [record.getMessage() for record in caplog.records]
     assert "startup.databases_migrated ledger=v5" in logged
+
+
+# B21 O2b-2 and O2b-3: the startup notice the host writes into the page.
+
+_NOTICE = "#startup-notice"
+_NOTICE_HEADING = "#startup-notice-heading"
+_NOTICE_STATUS = "#startup-notice-status"
+_NOTICE_ADVISORY = "#startup-notice-advisory"
+_NOTICE_SELECTORS = (_NOTICE, _NOTICE_HEADING, _NOTICE_STATUS, _NOTICE_ADVISORY)
+
+
+class _NoticePage:
+    """A loaded page whose elements record every host write, in order."""
+
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.writes: list[tuple[str, str, object]] = []
+        self.revealed = Event()
+        self.changed = Condition(self.lock)
+
+    def get_element(self, selector: str) -> object:
+        page = self
+
+        class Attributes:
+            def __setitem__(self, key: str, value: object) -> None:
+                page.record(selector, key, value)
+
+        class Element:
+            attributes = Attributes()
+
+            @property
+            def text(self) -> str:
+                raise AssertionError("the host never reads page text")
+
+            @text.setter
+            def text(self, value: str) -> None:
+                page.record(selector, "text", value)
+
+        return Element()
+
+    def record(self, selector: str, key: str, value: object) -> None:
+        with self.changed:
+            self.writes.append((selector, key, value))
+            self.changed.notify_all()
+        if (selector, key, value) == (_NOTICE, "hidden", None):
+            self.revealed.set()
+
+    def texts(self, selector: str) -> list[object]:
+        with self.lock:
+            return [
+                value for actual, key, value in self.writes
+                if actual == selector and key == "text"
+            ]
+
+    def wait_for_text(self, selector: str, text: str) -> None:
+        with self.changed:
+            assert self.changed.wait_for(
+                lambda: (selector, "text", text) in self.writes, 5.0,
+            ), (selector, text, self.writes)
+
+
+def _synchronous_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Production renders on a short-lived worker; rendering in the reporting
+    # thread makes every report's write observable in order.
+    monkeypatch.setattr(
+        host._StartupNotice, "_start_render", lambda notice: notice._render(),
+    )
+
+
+def test_the_notice_wording_is_fixed_text_for_every_database_phase() -> None:
+    from namisync.core.database_work import DatabaseWorkPhase
+
+    phases = {phase for phase, _role in host._NOTICE_STATUS}
+    assert phases == {phase.value for phase in DatabaseWorkPhase}
+    assert set(host._NOTICE_UPDATE_PHASES) < phases
+    texts = (
+        *host._NOTICE_STATUS.values(),
+        host._NOTICE_STARTING_HEADING, host._NOTICE_UPDATING_HEADING,
+        host._NOTICE_OPENING, host._NOTICE_UPDATE_ADVISORY,
+        host._NOTICE_CLOSE_AFTER_UPDATE, host._NOTICE_CLOSE_AFTER_START,
+        host._NOTICE_CLOSING_HEADING, *host._CLOSE_STATUS_MESSAGES.values(),
+    )
+    # pywebview writes text inside single quotes.
+    assert all("'" not in text and "\\" not in text for text in texts)
+
+
+def test_the_notice_shows_only_once_loaded_and_follows_each_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _synchronous_notice(monkeypatch)
+    page = _NoticePage()
+    notice = host._StartupNotice(SimpleNamespace(dom=page))
+
+    notice.report("checking", None)
+    notice.report("backing-up", "ledger")
+    notice.report("no-such-phase", None)
+    notice.report("checking", "ledger")
+    assert page.writes == []
+    notice.loaded()
+    # Text first, the notice revealed last, so no placeholder ever shows.
+    assert page.writes == [
+        (_NOTICE_HEADING, "text", "Updating the databases"),
+        (_NOTICE_STATUS, "text", "Creating a backup of the ledger…"),
+        (_NOTICE_ADVISORY, "text", "NamiSync opens when the update finishes."),
+        (_NOTICE_ADVISORY, "hidden", None),
+        (_NOTICE, "hidden", None),
+    ]
+    del page.writes[:]
+    notice.request_close()
+    notice.request_close()
+    notice.report("checking", None)
+    notice.open()
+    notice.report("updating", "history")
+    assert page.writes == [
+        (_NOTICE_ADVISORY, "text", "NamiSync closes when the update finishes."),
+        (_NOTICE_STATUS, "text", "Checking the databases…"),
+        (_NOTICE_HEADING, "text", "Starting NamiSync"),
+        (_NOTICE_STATUS, "text", "Opening NamiSync…"),
+        (_NOTICE_ADVISORY, "text", "NamiSync closes when startup finishes."),
+    ]
+    notice.show_close_status("Closing safely…")
+    assert page.writes[-3:] == [
+        (_NOTICE_HEADING, "text", "Closing NamiSync"),
+        (_NOTICE_STATUS, "text", "Closing safely…"),
+        (_NOTICE_ADVISORY, "hidden", ""),
+    ]
+    del page.writes[:]
+    notice.retire()
+    notice.request_close()
+    notice.open()
+    notice.show_close_status("Closing safely…")
+    assert page.writes == []
+
+
+def test_a_failed_notice_write_is_logged_without_detail_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    _synchronous_notice(monkeypatch)
+
+    def missing(_selector: str) -> None:
+        raise RuntimeError("C:\\private\\path")
+
+    notice = host._StartupNotice(SimpleNamespace(dom=SimpleNamespace(get_element=missing)))
+    notice.loaded()
+    with caplog.at_level("ERROR", logger="namisync"):
+        notice.report("checking", None)
+
+    assert "startup.notice_render_failed exception_type=RuntimeError" in caplog.text
+    assert "private" not in caplog.text
+
+
+def test_a_notice_the_opened_page_already_removed_is_left_quietly(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    # When the databases are ready before the page loads, the page opens and
+    # removes its notice before the first write looks for it.
+    _synchronous_notice(monkeypatch)
+    removed = SimpleNamespace(dom=SimpleNamespace(get_element=lambda _selector: None))
+    opened = host._StartupNotice(removed)
+    opened.report("checking", None)
+    opened.open()
+    with caplog.at_level("ERROR", logger="namisync"):
+        opened.loaded()
+    assert caplog.records == []
+
+    # Before opening, a missing notice is still a failure worth logging.
+    starting = host._StartupNotice(removed)
+    starting.report("checking", None)
+    with caplog.at_level("ERROR", logger="namisync"):
+        starting.loaded()
+    assert "startup.notice_render_failed exception_type=RuntimeError" in caplog.text
+
+
+class _GatedService:
+    """Holds the first classification until the page has shown its notice."""
+
+    def __init__(self, inner: object, release: Event) -> None:
+        self._inner = inner
+        self._release = release
+
+    def validate_database_contracts(self):
+        assert self._release.wait(5.0), "the notice never showed"
+        return self._inner.validate_database_contracts()
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
+
+
+@pytest.mark.parametrize("scenario", ("ready", "fresh", "v5"))
+def test_every_start_shows_its_database_work_in_the_notice_until_it_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str,
+) -> None:
+    _synchronous_notice(monkeypatch)
+    page = _NoticePage()
+    release = Event()
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        gate = window.startup_gate
+        generation = gate.command_context().generation
+        gate.acknowledge_shell(generation)
+        loaded = Thread(target=window.events.loaded.emit, name="test-loaded")
+        loaded.start()
+        assert page.revealed.wait(5.0)
+        release.set()
+        loaded.join(30.0)
+        assert not loaded.is_alive()
+        challenge = window._startup_test_channel.take()["challenge"]
+        assert gate.acknowledge_echo(generation, challenge)
+        assert window.events.closing.emit() == [False]
+        assert window.destroyed.wait(5.0)
+
+    paths, order, webview, _document, reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+        database_state="fresh" if scenario == "fresh" else "ready",
+    )
+    webview.window.dom = page
+    if scenario == "v5":
+        from _v5_fixture import copy_v5_pair
+
+        copy_v5_pair(paths.root)
+        monkeypatch.setattr(
+            host, "_create_service",
+            lambda actual: _GatedService(_RecordedService(actual, order), release),
+        )
+    else:
+        create_service = host._create_service
+        monkeypatch.setattr(
+            host, "_create_service",
+            lambda actual: _GatedService(create_service(actual), release),
+        )
+
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 0
+    assert reports == []
+
+    checking, opening = "Checking the databases…", "Opening NamiSync…"
+    assert page.texts(_NOTICE_STATUS) == {
+        "ready": [checking, opening],
+        "fresh": [checking, "Creating the databases…", checking, opening],
+        "v5": [
+            checking,
+            "Creating a backup of the ledger…",
+            "Checking the backup…",
+            "Updating the ledger…",
+            "Checking the updated ledger…",
+            checking,
+            opening,
+        ],
+    }[scenario]
+    upgraded = scenario == "v5"
+    assert page.texts(_NOTICE_HEADING) == (
+        ["Starting NamiSync", "Updating the databases", "Starting NamiSync"]
+        if upgraded else ["Starting NamiSync"]
+    )
+    assert page.texts(_NOTICE_ADVISORY) == (
+        ["NamiSync opens when the update finishes."] if upgraded else []
+    )
+    assert [entry for entry in page.writes if entry[0] == _NOTICE] == [
+        (_NOTICE, "hidden", None),
+    ]
+    # Only fixed text reaches the page: never a path.
+    assert not any(str(tmp_path) in str(value) for *_rest, value in page.writes)
+
+
+def test_a_close_during_the_upgrade_says_when_it_closes_and_is_honoured_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _synchronous_notice(monkeypatch)
+    page = _NoticePage()
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        assert service.entered.wait(5.0)
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        gate = window.startup_gate
+        generation = gate.command_context().generation
+        gate.acknowledge_shell(generation)
+        loaded = Thread(target=window.events.loaded.emit, name="test-loaded")
+        loaded.start()
+        page.wait_for_text(_NOTICE_STATUS, "Creating a backup of the ledger…")
+        # Vetoed while the databases update, and the notice says so.
+        assert window.events.closing.emit() == [False]
+        page.wait_for_text(_NOTICE_ADVISORY, "NamiSync closes when the update finishes.")
+        assert not window.destroyed.wait(0.1)
+        assert "service.close" not in order
+        service.release.set()
+        loaded.join(5.0)
+        assert not loaded.is_alive()
+        challenge = window._startup_test_channel.take()["challenge"]
+        # The held close is honoured once the work has finished.
+        assert not gate.acknowledge_echo(generation, challenge)
+        assert window.destroyed.wait(5.0)
+
+    paths, order, webview, _document, reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    webview.window.dom = page
+    service = _blocked_upgrade(monkeypatch, order)
+
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 0
+    assert reports == []
+    assert page.texts(_NOTICE_ADVISORY) == [
+        "NamiSync opens when the update finishes.",
+        "NamiSync closes when the update finishes.",
+        "NamiSync closes when startup finishes.",
+    ]
+    # Once the held close runs, the notice says so instead of promising more.
+    assert page.texts(_NOTICE_STATUS)[-2:] == ["Opening NamiSync…", "Closing safely…"]
+    notice_writes = [entry for entry in page.writes if entry[0] in _NOTICE_SELECTORS]
+    assert notice_writes[-3:] == [
+        (_NOTICE_HEADING, "text", "Closing NamiSync"),
+        (_NOTICE_STATUS, "text", "Closing safely…"),
+        (_NOTICE_ADVISORY, "hidden", ""),
+    ]
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert labels.index("upgrade_returned") < labels.index("service.close")
+    assert labels.count("service.close") == 1
+
+
+def test_a_replaced_document_gets_no_more_notice_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _synchronous_notice(monkeypatch)
+    page = _NoticePage()
+    marks: list[int] = []
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        assert service.entered.wait(5.0)
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        window.startup_gate.acknowledge_shell(
+            window.startup_gate.command_context().generation,
+        )
+        loaded = Thread(target=window.events.loaded.emit, name="test-loaded")
+        loaded.start()
+        assert page.revealed.wait(5.0)
+        document.emit_replacement()
+        window.events.before_load.emit()
+        with page.lock:
+            marks.append(len(page.writes))
+        # The successor has no notice: neither the close held while the work
+        # runs, the work finishing, nor the close itself writes one.
+        assert window.events.closing.emit() == [False]
+        service.release.set()
+        loaded.join(5.0)
+        assert not loaded.is_alive()
+        assert window.destroyed.wait(5.0)
+
+    paths, order, webview, document, reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    webview.window.dom = page
+    service = _blocked_upgrade(monkeypatch, order)
+
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 0
+    assert reports == []
+    assert marks and page.writes[:marks[0]]
+    assert [
+        entry for entry in page.writes[marks[0]:] if entry[0] in _NOTICE_SELECTORS
+    ] == []
 
 
 @pytest.mark.parametrize("present", ("current-ledger", "released-history"))

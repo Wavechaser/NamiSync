@@ -186,6 +186,68 @@ print(json.dumps({"path": str(path), "is_file": path.is_file()}))
         deadline=deadline,
     )
     assert "startup.renderer browser_version=" in log_text
+    # A fast start opens the page before the notice is ever written.
+    assert "startup.notice_render_failed" not in log_text
+
+
+def test_b21_startup_notice_shows_while_the_database_work_runs(
+    headed_installed_wheel: HeadedInstalledWheel,
+    tmp_path: Path,
+) -> None:
+    # M2-B21 O2b-2: the window opens first, and while the (injected slow)
+    # first classification runs, the page answers UI Automation with the
+    # notice's fixed status; once the databases are ready the page opens.
+    deadline = scenario_deadline()
+    token = uuid4().hex
+    title = f"NamiSync Test {token}"
+    data_root = require_absolute_local_test_root(tmp_path / "isolated")
+    process = start_headed_process(
+        [
+            str(headed_installed_wheel.python),
+            str(HOST_CHILD),
+            "--data-dir",
+            str(data_root),
+            "--mutex",
+            rf"Local\NamiSync.Test.{token}",
+            "--title",
+            title,
+            "--expose-ready-status",
+            "--slow-database-seconds",
+            "12",
+        ],
+        cwd=headed_installed_wheel.root,
+        environment=clean_child_environment(),
+        deadline=deadline,
+    )
+    try:
+        handle = wait_for_window(process, title, deadline=deadline)
+        wait_for_accessible_text(
+            handle,
+            "Checking the databases…",
+            python=headed_installed_wheel.python,
+            deadline=deadline,
+        )
+        wait_for_accessible_text(
+            handle,
+            "Starting NamiSync",
+            python=headed_installed_wheel.python,
+            deadline=deadline,
+        )
+        wait_for_accessible_text(
+            handle,
+            "Ready",
+            python=headed_installed_wheel.python,
+            deadline=deadline,
+        )
+        close_window(handle)
+        completed = wait_for_process(process, deadline=deadline)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+    finally:
+        if process.poll() is None:
+            terminate_process_tree(process, deadline=deadline)
+    log_text = read_text(data_root / "logs" / "namisync.log", deadline=deadline)
+    assert "startup.notice_render_failed" not in log_text
+    assert str(data_root) not in log_text
 
 
 def _running_desktops() -> list[str]:
@@ -278,6 +340,8 @@ def test_sh_g_2_headed_data_root_is_physically_isolated(
     assert (data_root / "ledger.db").is_file()
     assert (data_root / "history.db").is_file()
     assert (data_root / "logs" / "namisync.log").is_file()
+    log_text = read_text(data_root / "logs" / "namisync.log", deadline=deadline)
+    assert "startup.notice_render_failed" not in log_text
 
     paths_probe = """
 import json

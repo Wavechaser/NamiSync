@@ -435,6 +435,7 @@ such as the session states, outcome vocabulary, or observation/judgment split.
 | Deeply read-only preflight subjects, observations, refusals, and verdicts | `namisync/core/preflight.py` |
 | Outcomes, recording status, provenance, content evidence, attestation, and hashing protocols | `namisync/core/evidence.py` |
 | Clock protocol for injected wall time | `namisync/core/clock.py` |
+| Database work phases and the reporter that observes them | `namisync/core/database_work.py` |
 | Commitments and the commit-token codec, mutable execution state/evidence, reduced execution authority, immutable execution-review and recording projections, scoped recording reasons/issues, failure decisions, copy/recorder/filesystem protocols | `namisync/core/execution.py` |
 | Integrity state, selections, outcomes, commands, and verifier/recorder protocols | `namisync/core/integrity.py` |
 | Ledger-bound host, volume, location, mapping, run, and inventory commands | `namisync/core/recording.py` |

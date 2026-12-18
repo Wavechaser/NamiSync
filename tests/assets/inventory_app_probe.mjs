@@ -13,6 +13,7 @@ class ElementFake {
   }
   append(...values) { this.children.push(...values); }
   addEventListener(key, value) { this.listeners.set(key, value); }
+  remove() {}
 }
 globalThis.HTMLElement = ElementFake;
 globalThis.Element = ElementFake;

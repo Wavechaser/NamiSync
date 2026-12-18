@@ -288,6 +288,9 @@ function currentTask() {
 
 async function finishStartup() {
   await startBridge(readiness);
+  // The host's startup notice, shown while the databases were prepared, ends
+  // when the bridge opens; a host write that arrives later finds nothing.
+  document.querySelector("#startup-notice")?.remove();
   await openTasks();
   void theme.open(appliedPresentationRevision);
   if (status.dataset.state === "starting") {

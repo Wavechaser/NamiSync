@@ -29,6 +29,7 @@ import secrets
 import sqlite3
 from typing import Callable, Mapping
 
+from namisync.core.database_work import DatabaseWorkPhase, DatabaseWorkReporter
 from namisync.core.pathing import fold_validated_path, to_extended_length_path
 
 from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
@@ -486,6 +487,7 @@ def migrate_database(
     history: bool,
     claim: DatabaseClaim,
     ledger_instance_id: str | None = None,
+    report: DatabaseWorkReporter | None = None,
 ) -> DatabaseMigration:
     """Migrate one supported older database in place, or confirm it is current.
 
@@ -499,6 +501,11 @@ def migrate_database(
     recorded with. No other step reads it. A ledger from v5 on whose lineage
     names its own instance, a backup copied into place, is refused with
     ``LedgerIsBackup`` before any backup.
+
+    ``report`` is told each phase as it starts (backup, its check, the
+    update, the final check), with this database's role. It must not raise;
+    ``upgrade_database_pair`` passes one that cannot. A current database
+    reports nothing.
     """
 
     resolved = validate_database_path(path)
@@ -521,8 +528,14 @@ def migrate_database(
             # A backup copied over the live ledger is refused before any backup.
             _refuse_live_backup(connection)
         counts = _row_counts(connection, _tables(connection))
+        if report is None:
+            report = _report_nothing
+        report(DatabaseWorkPhase.BACKING_UP, role)
         try:
-            backup = _publish_backup(connection, resolved, role, version, counts)
+            backup = _publish_backup(
+                connection, resolved, role, version, counts,
+                checking=lambda: report(DatabaseWorkPhase.CHECKING_BACKUP, role),
+            )
         except (_BackupVerificationFailed, OSError, sqlite3.Error) as error:
             verification = isinstance(error, _BackupVerificationFailed)
             if verification or (
@@ -553,9 +566,11 @@ def migrate_database(
                 "again.",
                 resolved,
             ) from error
+        report(DatabaseWorkPhase.UPDATING, role)
         try:
             instance_id = _migrate(
                 connection, role, version, current, MigrationContext(ledger_instance_id),
+                checking=lambda: report(DatabaseWorkPhase.CHECKING_UPDATE, role),
             )
         except _CommitUnconfirmed as error:
             cause = error.__cause__
@@ -583,6 +598,10 @@ def migrate_database(
         return DatabaseMigration(version, backup, instance_id)
     finally:
         connection.close()
+
+
+def _report_nothing(_phase: DatabaseWorkPhase, _role: str | None) -> None:
+    pass
 
 
 def _in_use(path: Path) -> DatabaseInUse:
@@ -681,6 +700,7 @@ def _tables(connection: sqlite3.Connection) -> list[str]:
 
 def _publish_backup(
     connection: sqlite3.Connection, path: Path, role: str, version: int, counts: dict[str, int],
+    *, checking: Callable[[], None],
 ) -> Path:
     """Copy, verify, flush and publish a backup that never replaces a file.
 
@@ -688,6 +708,7 @@ def _publish_backup(
     copy, and only the copy, records a ``backup-cut`` naming its own instance,
     so it restores like a maintenance backup and is never taken for a live
     ledger. A 0.1.0 ledger has no lineage, and its backup stays as it was.
+    ``checking`` is called once the copy is written, before it is verified.
     """
 
     now = datetime.now(timezone.utc)
@@ -700,6 +721,7 @@ def _publish_backup(
         expected["ledger_lineage"] += 1
 
     def verify(target: sqlite3.Connection) -> None:
+        checking()
         if cut:
             record_backup_cut(target, at)
         if target.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
@@ -780,15 +802,19 @@ def _migrate(
     source: int,
     target: int,
     context: MigrationContext,
+    *,
+    checking: Callable[[], None],
 ) -> str | None:
     """Run every step in one transaction, verify the result and commit it.
 
-    Returns the instance id a ledger stores, None for History.
+    Returns the instance id a ledger stores, None for History. ``checking``
+    is called after the steps, before the result is verified.
     """
 
     connection.execute("BEGIN IMMEDIATE")
     try:
         run_steps(connection, role, source, target, context)
+        checking()
         _verify(connection, history=role == "history")
         instance_id = None if role == "history" else _stored_instance_id(connection)
         try:

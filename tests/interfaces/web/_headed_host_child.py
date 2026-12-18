@@ -60,6 +60,27 @@ def _run_installed_host(argv: list[str]) -> int:
     identity = DesktopInstanceIdentity(
         arguments.mutex, arguments.title, arguments.development
     )
+    if arguments.slow_database_seconds > 0:
+        # M2-B21 O2b: hold the first classification, the phase the startup
+        # notice shows first, so a parent can observe the notice meanwhile.
+        create_service = host._create_service
+        seconds = arguments.slow_database_seconds
+
+        class SlowService:
+            def __init__(self, inner: object) -> None:
+                self._inner = inner
+                self._slowed = False
+
+            def validate_database_contracts(self):
+                if not self._slowed:
+                    self._slowed = True
+                    time.sleep(seconds)
+                return self._inner.validate_database_contracts()
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(self._inner, name)
+
+        host._create_service = lambda paths: SlowService(create_service(paths))
     if not arguments.expose_ready_status:
         return host.run_desktop(
             AppPaths.from_root(arguments.data_dir),
@@ -89,6 +110,7 @@ def _parse_installed_host_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--expose-ready-status", action="store_true")
     # gui.ps1's shell is the development instance, so its page shows the badge.
     parser.add_argument("--development", action="store_true")
+    parser.add_argument("--slow-database-seconds", type=float, default=0.0)
     return parser.parse_args(argv)
 
 

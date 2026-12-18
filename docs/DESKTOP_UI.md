@@ -521,6 +521,21 @@ writes remove the marker, the host's before its text, and startup shows the idle
 cause only while the marker remains. If the host removes the marker and its text
 write then fails, the line stays "Starting...".
 
+The startup notice (M2-B21 O2b) is `index.html`'s hidden
+`.nami-startup-notice` section after `#app`: a heading, a `role="status"` line,
+the indeterminate progress component (`aria-hidden`; reduced motion stills it
+as it does every bar) and a secondary advisory line. The host
+reveals it and writes its fixed text on every start
+([INTERFACES](INTERFACES.md#logging-and-host-startup) owns the wording and the
+phases); no page script writes it. It sits below the caption strip, centered.
+While it shows, `app.css` hides everything in `#app` but the header, so the
+shell cannot be clicked or focused and the header stays the drag strip, and
+hides the header's "Starting..." line while that line still carries the
+starting marker; a host close write clears the marker, so "Closing safely…"
+still shows, and a close held until startup finishes also shows it in the
+notice. `finishStartup` removes the notice once the bridge opens, before
+the task list is read.
+
 Automatic post-copy Verify opens once when observed, then respects manual return
 to Plan. Before original release it uses bounded execution review/operation identity
 and that run's controls, without creating/mutating an Inventory publication. Release

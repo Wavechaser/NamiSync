@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from time import monotonic
 from uuid import uuid4
 
 import pytest
 
 from namisync.interfaces import launcher
+import namisync.interfaces.web.host as host_module
 from namisync.interfaces.web.host import (
     DesktopInstanceIdentity,
     WindowsInstanceNative,
@@ -239,16 +241,92 @@ def test_losing_instance_activates_using_the_same_injected_identity() -> None:
     assert native.restored == [native.window]
 
 
-def test_activation_failure_is_typed_and_still_a_losing_admission() -> None:
-    native = FakeNative(already_exists=True, window=None)
+class _LateWindowNative(FakeNative):
+    """The holder's window appears only after ``misses`` searches."""
 
-    admission = acquire_desktop_instance(_test_identity(), native=native)
+    def __init__(self, misses: int | None) -> None:
+        super().__init__(already_exists=True)
+        self.misses = misses
 
+    def find_window(self, title: str) -> object | None:
+        super().find_window(title)
+        if self.misses is None or len(self.found) <= self.misses:
+            return None
+        return self.window
+
+
+def test_a_launch_while_the_holder_starts_foregrounds_its_window_once_it_appears(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # B21 O2b-3: the holder takes the mutex before it creates its window, so a
+    # second launch in that gap waits for the window instead of giving up.
+    monkeypatch.setattr(host_module, "_ACTIVATION_POLL_SECONDS", 0.01, raising=False)
+    native = _LateWindowNative(misses=3)
+    identity = _test_identity()
+
+    admission = acquire_desktop_instance(identity, native=native)
+
+    assert (admission.is_primary, admission.activated) == (False, True)
+    assert admission.activation_error is None
+    assert native.found == [identity.window_title] * 4
+    assert native.restored == [native.window]
+
+
+def test_activation_failure_is_typed_and_still_a_losing_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(host_module, "_ACTIVATION_WAIT_SECONDS", 0.2, raising=False)
+    monkeypatch.setattr(host_module, "_ACTIVATION_POLL_SECONDS", 0.01, raising=False)
+    native = _LateWindowNative(misses=None)
+    identity = _test_identity()
+
+    started = monotonic()
+    admission = acquire_desktop_instance(identity, native=native)
+
+    assert monotonic() - started >= 0.2
+    assert len(native.found) > 1
     assert not admission.is_primary
     assert not admission.activated
     assert admission.activation_error == (
-        "The existing NamiSync window could not be found."
+        "Another NamiSync is starting or closing. Wait for it to finish, then try again."
     )
+    assert native.restored == []
+    # The mutex was asked for once more after the wait and released again.
+    assert native.created == [identity.mutex_name] * 2
+    assert native.closed == ["mutex-handle"] * 2
+
+
+def test_a_launch_takes_the_mutex_when_the_holder_exits_during_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # B21 O2b-3: a holder that was closing, or whose window went away, may
+    # release the mutex while a second launch waits; that launch then starts.
+    monkeypatch.setattr(host_module, "_ACTIVATION_WAIT_SECONDS", 0.05, raising=False)
+    monkeypatch.setattr(host_module, "_ACTIVATION_POLL_SECONDS", 0.01, raising=False)
+
+    class ReleasedNative(_LateWindowNative):
+        def create_mutex(self, name: str) -> tuple[object, bool]:
+            super().create_mutex(name)
+            return "mutex-handle", len(self.created) == 1
+
+    native = ReleasedNative(misses=None)
+    identity = _test_identity()
+
+    admission = acquire_desktop_instance(identity, native=native)
+
+    assert admission.is_primary
+    assert admission.activation_error is None
+    assert native.created == [identity.mutex_name] * 2
+    assert native.closed == ["mutex-handle"]
+    assert native.restored == []
+    assert admission.lease is not None
+    admission.lease.close()
+    assert native.closed == ["mutex-handle"] * 2
+
+
+def test_the_activation_wait_is_about_two_seconds() -> None:
+    assert host_module._ACTIVATION_WAIT_SECONDS == 2.0
+    assert 0 < host_module._ACTIVATION_POLL_SECONDS <= 0.1
 
 
 def test_losing_instance_refuses_a_title_only_spoof_window() -> None:
