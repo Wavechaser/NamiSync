@@ -63,7 +63,7 @@ so review that input when the history or architecture changes.
 
 | Page | Generated from the checkout | Curated in `tools/pages/` |
 | --- | --- | --- |
-| `namisync-history.html` | CHANGELOG tasks, commits per day, line growth every four days, commit activity by owning area | `history.json`: prototype commits, key decisions, era summaries, Git events and the lede |
+| `namisync-history.html` | CHANGELOG tasks, commits per day, daily line growth, commit activity by owning area | `history.json`: prototype commits, key decisions, era summaries, Git events and the lede |
 | `namisync-architecture.html` | Line counts per block, format versions, import-contract and test counts | `architecture.py`: blocks, wires, contracts, states, traces and the status line |
 | `namisync-m2-plan.html` | [M2_PLAN](M2_PLAN.md)'s rows, segments and work order, and its full text | Nothing; the reading rules are in `plan.py` |
 
@@ -71,6 +71,10 @@ so review that input when the history or architecture changes.
   machine's transcripts for the checkout, leaving out side chats. Only the
   sessions that key decisions name are kept in `history.json`. Use
   `--transcripts DIR` for another folder or `--no-sessions` for none.
+- The history page caches each sampled commit's line counts in
+  `build/pages/cache/growth.json`, so a rebuild counts only new days. The cache
+  is keyed by commit, follows rewritten history on its own, and is safe to
+  delete; the next build counts everything again.
 - The architecture page's test figure comes from a `pytest --collect-only` run
   of the default suite, which adds a few seconds. `--no-test-count` leaves it
   out. The page says the figure is a collection count, not a run.

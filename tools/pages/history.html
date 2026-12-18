@@ -125,7 +125,7 @@ h3{font-size:30px;line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;font-weig
 
 <section class="band alt"><div class="wrap">
   <h3>Tests grew faster than the product</h3>
-  <p class="sub-h">Lines in tracked files at each four-day mark on the current branch's history, and at its latest commit. Hover over the chart, or focus it and use the arrow keys, to read the size on any of those dates.</p>
+  <p class="sub-h">Lines in tracked files on the current branch's history, day by day. Hover over the chart, or focus it and use the arrow keys, to read the size on any date.</p>
   <div class="gw">
     <div class="fig" id="gfig"><svg id="g"></svg></div>
     <div class="gnote" id="gnote"></div>
@@ -481,7 +481,7 @@ function gdraw() {
   // Stacked bottom-up, so keep each label at least one line above the one below it.
   labels.forEach((z, i) => { if (i) z[0] = Math.min(z[0], labels[i - 1][0] - 16); });
   for (const [y, s] of labels) o += `<text x="${W - r + 6}" y="${y}" style="fill:var(--ink)">${esc(s)}</text>`;
-  G.forEach((g, i) => { if (g.date.slice(8) <= '04' && g.date.slice(5, 7) !== '07' || i === 0) o += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${MON[+g.date.slice(5, 7) - 1]}</text>`; });
+  G.forEach((g, i) => { if (i === 0 || g.date.slice(5, 7) !== G[i - 1].date.slice(5, 7)) o += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${MON[+g.date.slice(5, 7) - 1]}</text>`; });
   const hx = X(hi), right = hx > (l + W - r) / 2;
   o += `<line x1="${hx}" x2="${hx}" y1="${t - 6}" y2="${H - b}" stroke="var(--ink)" stroke-width="1.5"${gi === null ? ' stroke-dasharray="3 3"' : ''}/>`;
   o += `<circle cx="${hx}" cy="${Y(gtotal(G[hi]))}" r="4" fill="var(--ink)"/>`;
@@ -501,9 +501,11 @@ gs.addEventListener('keydown', e => {
   gdraw(); });
 gs.addEventListener('blur', () => { gi = null; gdraw(); });
 const L0 = G.find(g => g.date === '2026-07-19'), Lz = G[G.length - 1];
+const S0 = G.find(g => g.date === '2026-12-16'), S1 = G.find(g => g.date === '2026-12-17');
+const sS = S0 && S1 ? `<p>Segment S's simplification broke December's climb on the 17th, removing a net ${nf(S0.namisync - S1.namisync)} product and ${nf(S0.tests - S1.tests)} test lines in a day.</p>` : '';
 const ratio = g => (g.tests / g.namisync).toFixed(1);
 $('#gnote').innerHTML = `<p>By 19 July, M0 had ${Math.round(L0.namisync / 1000)}k product lines against ${Math.round(L0.tests / 1000)}k of tests. Today the product is ${Math.round(Lz.namisync / 1000)}k and the tests ${Math.round(Lz.tests / 1000)}k, ${ratio(Lz)} lines of test for every product line.</p>
-  <p>The product line flattened through October and November as consolidation and performance work replaced new features; the one visible drop, near 1 September, is the M1 consolidation pass.</p>
+  <p>The product line flattened through October and November as consolidation and performance work replaced new features; the one visible drop, near 1 September, is the M1 consolidation pass.</p>${sS}
   <p>The tools jump around 12 August is almost all one file: the 62,539-line executor settlement baseline, frozen as the witness for the settlement audit, plus the 8,000-line audit itself.</p>`;
 
 const ro = new ResizeObserver(() => { draw(); gdraw(); }); ro.observe(sc); ro.observe(gs);

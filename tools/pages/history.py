@@ -10,7 +10,7 @@ Code transcripts; they never enter the repository.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 from pathlib import Path
 import re
@@ -19,7 +19,7 @@ from ._common import HERE, PageError, git
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 GROWTH_START = date(2026, 7, 15)
-GROWTH_STEP = 4
+GROWTH_CACHE = Path("build/pages/cache/growth.json")
 GROWTH_PATHS = ("namisync", "tests", "docs", "tools")
 _NUMBERS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
             "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
@@ -89,28 +89,39 @@ def commits_per_day(root: Path) -> dict[str, int]:
 
 
 def growth(root: Path) -> list[dict]:
-    """Inserted lines per top-level folder at every fourth day of HEAD's history."""
+    """Inserted lines per top-level folder for each day of HEAD's history.
 
+    Sizes are cached by commit in ``build/pages/cache/growth.json``: a commit's
+    tree never changes, so only days with new commits are counted again.
+    """
+
+    cache_file = root / GROWTH_CACHE
+    try:
+        cache = json.loads(cache_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
     end = date.fromisoformat(git(root, "log", "-1", "--format=%cs").strip())
-    rows, d = [], GROWTH_START
+    # One log read instead of a rev-list per day: a day's commit is the first in
+    # log order committed by 23:59 local time, as ``rev-list -1 --before`` picks.
+    log = [(int(t), h) for h, t in (line.split() for line in git(root, "log", "--format=%H %ct", "HEAD").splitlines())]
+    rows, used, d = [], {}, GROWTH_START
     while d <= end:
-        commit = git(root, "rev-list", "-1", f"--before={d.isoformat()} 23:59", "HEAD").strip()
+        cutoff = datetime(d.year, d.month, d.day, 23, 59).timestamp()
+        commit = next((h for t, h in log if t <= cutoff), None)
         if commit:
-            row = {"date": d.isoformat()}
-            for path in GROWTH_PATHS:
-                stat = git(root, "diff", "--shortstat", EMPTY_TREE, commit, "--", path)
-                m = re.search(r"(\d+) insertion", stat)
-                row[path] = int(m.group(1)) if m else 0
-            rows.append(row)
-        d += timedelta(days=GROWTH_STEP)
-    if rows and rows[-1]["date"] != end.isoformat():
-        # Close on HEAD itself so the last point is today's size, not up to three days old.
-        row = {"date": end.isoformat()}
-        for path in GROWTH_PATHS:
-            stat = git(root, "diff", "--shortstat", EMPTY_TREE, "HEAD", "--", path)
-            m = re.search(r"(\d+) insertion", stat)
-            row[path] = int(m.group(1)) if m else 0
-        rows.append(row)
+            sizes = cache.get(commit)
+            if not isinstance(sizes, dict) or set(sizes) != set(GROWTH_PATHS):
+                sizes = {}
+                for path in GROWTH_PATHS:
+                    stat = git(root, "diff", "--shortstat", EMPTY_TREE, commit, "--", path)
+                    m = re.search(r"(\d+) insertion", stat)
+                    sizes[path] = int(m.group(1)) if m else 0
+            used[commit] = sizes
+            rows.append({"date": d.isoformat(), **sizes})
+        d += timedelta(days=1)
+    if used != cache:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(json.dumps(used, indent=0), encoding="utf-8")
     return rows
 
 
