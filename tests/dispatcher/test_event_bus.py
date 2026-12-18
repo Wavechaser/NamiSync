@@ -1056,6 +1056,95 @@ def test_audit_failure_retires_traceback_and_cause_before_public_degradation(
             gc.enable()
 
 
+def _wait_for_audit_degradation(hub: EventHub) -> None:
+    deadline = monotonic() + 2
+    while not hub.audit_degraded:
+        assert monotonic() < deadline, "audit never degraded"
+        sleep(0.005)
+
+
+def test_stream_audit_degraded_is_false_on_a_healthy_hub() -> None:
+    hub = make_hub()
+    stream = hub.subscribe()
+    hub.emit(PhaseChanged("healthy"))
+    assert not stream.audit_degraded
+    result = OperationResult(SessionState.COMPLETED)
+    assert hub.finalize_audit(result) is RecordingStatus.OK
+    hub.emit(Terminal(TerminalSummary.from_result(result)))
+    assert not stream.audit_degraded
+    assert hub.close(0.5)
+
+
+def test_stream_audit_degraded_turns_true_without_reading_any_event() -> None:
+    class FailingEventObserver(Observer):
+        def on_event(self, envelope) -> RecordingStatus:
+            raise RuntimeError("audit event failed")
+
+    hub = make_hub(observer=FailingEventObserver())
+    stream = hub.subscribe()
+    assert not stream.audit_degraded
+    hub.emit(PhaseChanged("fails the audit"))
+    _wait_for_audit_degradation(hub)
+    # The reader never called next(): the fact does not travel as an event.
+    assert stream.audit_degraded
+    assert [type(item.body) for item in stream._items] == [PhaseChanged]
+    assert hub.close(0.5)
+
+
+def test_stream_audit_degraded_without_breaking_the_audit_prefix() -> None:
+    class DegradingObserver(Observer):
+        def on_event(self, envelope) -> RecordingStatus:
+            super().on_event(envelope)
+            return RecordingStatus.DEGRADED
+
+    hub = make_hub(observer=DegradingObserver())
+    stream = hub.subscribe()
+    hub.emit(PhaseChanged("degrades without raising"))
+    _wait_for_audit_degradation(hub)
+    assert stream.audit_degraded
+    assert not hub._audit._prefix_broken.is_set()
+    assert hub.close(0.5)
+
+
+def test_stream_audit_degraded_survives_late_subscription_and_replacement() -> None:
+    class FailingEventObserver(Observer):
+        def on_event(self, envelope) -> RecordingStatus:
+            raise RuntimeError("audit event failed")
+
+    hub = make_hub(observer=FailingEventObserver())
+    first = hub.subscribe()
+    hub.emit(PhaseChanged("fails the audit"))
+    _wait_for_audit_degradation(hub)
+
+    late = hub.subscribe()
+    assert late.audit_degraded
+
+    first.close()
+    replacement = hub.subscribe(from_seq=1)
+    assert replacement.audit_degraded
+    assert hub.close(0.5)
+
+
+def test_stream_audit_degraded_stays_true_after_the_terminal() -> None:
+    class FailingEventObserver(Observer):
+        def on_event(self, envelope) -> RecordingStatus:
+            raise RuntimeError("audit event failed")
+
+    hub = make_hub(observer=FailingEventObserver())
+    stream = hub.subscribe()
+    hub.emit(PhaseChanged("fails the audit"))
+    _wait_for_audit_degradation(hub)
+    result = OperationResult(SessionState.COMPLETED)
+    final = OperationResult(
+        SessionState.COMPLETED, audit=hub.finalize_audit(result)
+    )
+    assert final.audit is RecordingStatus.DEGRADED
+    hub.emit(Terminal(TerminalSummary.from_result(final)))
+    assert stream.audit_degraded
+    assert hub.close(0.5)
+    assert stream.audit_degraded
+
+
 @pytest.mark.parametrize("accepted_before_failure", (False, True))
 def test_audit_thread_start_failure_preserves_actual_start_ownership(
     monkeypatch,

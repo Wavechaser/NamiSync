@@ -56,6 +56,7 @@ class EventStream:
         current_state: SessionState,
         initial: tuple[Envelope, ...] = (),
         on_close: Callable[[EventStream], None] | None = None,
+        audit_degraded: Callable[[], bool] | None = None,
     ) -> None:
         if capacity < 1:
             raise ValueError("subscriber capacity must be positive")
@@ -67,6 +68,13 @@ class EventStream:
         self._closed = False
         self._ejected = False
         self._on_close = on_close
+        self._audit_degraded = audit_degraded
+
+    @property
+    def audit_degraded(self) -> bool:
+        """The owning hub's monotonic audit-degraded fact, read lock-free."""
+
+        return self._audit_degraded is not None and self._audit_degraded()
 
     @property
     def ejected(self) -> bool:
@@ -640,6 +648,7 @@ class EventHub:
                 self._state,
                 tuple(initial),
                 self._unsubscribe,
+                self._audit._degraded.is_set,
             )
             self._subscribers.append(stream)
             return stream

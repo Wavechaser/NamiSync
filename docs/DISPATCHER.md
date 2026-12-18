@@ -470,6 +470,14 @@ is longer than one subscriber's bound, the truncation itself is what creates
 that gap, so the leading `Gap` occupies a slot inside the bound: a new stream
 never starts with more buffered envelopes than its capacity.
 
+Every stream also exposes the hub's audit-degraded fact read-only, without a
+lock or an event. The fact is monotonic and survives resubscription, so an
+adapter can show it before the terminal. The terminal result stays the
+authority on the session's `audit` axis: a failing observer close after a
+successful finalization (see the close semantics below) also sets the fact
+without changing the terminal's `audit`, so adapters give the terminal result
+precedence once it arrives.
+
 Core event v5 is active under the coordinated cutover defined by
 [BRIDGE.md](BRIDGE.md). Dispatcher accepts only that exact event version;
 it does not version-dispatch a mixed live stream. The hub wraps one supported
