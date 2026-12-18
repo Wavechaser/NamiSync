@@ -937,18 +937,34 @@ Checkpoints:
     - A ledger backup copied by hand into place at an older version is
       refused before any backup, as a backup copied into place, and `check`
       reports it so.
-    - A migration backup taken from a v5 or later source carries the backup
-      identity a maintenance backup does, so restore accepts it as an older
-      maintenance backup and migrates it in its private image. A 0.1.0
-      migration backup stays refused. Ordinary backup rotation is unchanged;
-      migration backups are still never rotated.
+    - Pre-update recovery means either returning to the previous NamiSync
+      with its format or recovering the pre-update content with the current
+      version; a migration backup serves both, so no ordinary backup is
+      spared from rotation (which backup after skipped versions, none when
+      the user never ran `backup`, how rotation would tell them apart, two
+      near-identical large copies). For a ledger at v5 or later, a migration
+      backup is written in the maintenance backup format, `backup-cut`
+      included, keeping its migration-specific file name and retention
+      (never rotated); restore accepts it as an older maintenance backup and
+      migrates it in its private image. A 0.1.0 migration backup stays
+      refused. Because it is stamped, the previous version refuses it if
+      copied into place as a live ledger; that is intended from v5 on.
+      Returning to an older version means that version's restore into a
+      compatible destination, and those downgrade recovery procedures are
+      verified after B3 (Unowned, "Downgrade recovery").
     - The frozen 0.1.0 step's v5 statements are derived from the current
       statements minus the step's additions, guarded by the pinned v5
       digest; the first later step that alters an existing object snapshots
       v5 once.
-    - Startup migration time is measured at 421 MiB and 1.4 GiB in O2; if a
-      start takes more than a few seconds, a visible-notice proposal comes
-      to the user before B21 closes.
+    - Startup migration time is measured at 421 MiB and 1.4 GiB in O2, but
+      the response is settled now (user, 2026-12-19): the desktop migrates
+      before its window opens, so a slow migration looks like a failed or
+      hung launch, and a user may kill and relaunch it while nothing is
+      wrong. When a normal start upgrades the databases and it takes longer
+      than two or three seconds, something visible says the databases are
+      being updated. Earlier measurements (an `integrity_check` alone took
+      3.4 s at 421 MiB and 12.7 s at 1.4 GiB) put large ledgers past that,
+      so the notice is in scope as outcome O2b.
   - **Outcomes.** O0 a saved v5 pair produced by the product at
     `eb422342`, with provenance and the v5 and v9 topology pins. O1 the step
     contract and runner, behaviour-preserving at v5: steps run inside the
@@ -956,8 +972,11 @@ Checkpoints:
     minted only by the 0.1.0 step and History stamped only from a v4
     source. O2 ledger v6 with the two indexes, the frozen v5 classification,
     startup migration with one backup per migrating database, the copied
-    backup refusal, upgrade wording no longer calling v5 "0.1.0", and the
-    startup measurement. O3 restore across the step: older maintenance and
+    backup refusal, v5-or-later migration backups in the maintenance format,
+    upgrade wording no longer calling v5 "0.1.0", and the startup
+    measurement. O2b the desktop's visible notice while a start upgrades the
+    databases past two or three seconds, and what a second launch says
+    meanwhile. O3 restore across the step: older maintenance and
     v5-or-later migration backups migrated in the private image; refusals;
     the widened `pair-older`. O4 scale evidence, an older binary's message
     pinned, v6 pinned, docs and close. Each outcome has a witness failing on
@@ -2689,6 +2708,11 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   active node, so a restored node not rendered in that window can carry
   another node's index until its row renders; Plan's `activeIndexIn` checks
   it. Pre-existing; not shown reachable.
+- **Downgrade recovery** (M2-B21, user, 2026-12-19; after B3). Verify the
+  procedure for returning to an older NamiSync: from v5 on, its migration
+  backup is stamped, so the older version refuses it copied into place and
+  recovery goes through that version's restore into a compatible
+  destination.
 - **Setup shows a raw OS error for a missing folder** (M2-B6 checkpoint
   review, 2026-12-19; pre-existing, surfaced by Open in Setup). A recorded
   source deleted since reads "Source: [WinError 2] The system cannot find the
