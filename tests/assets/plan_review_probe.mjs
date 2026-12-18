@@ -2832,6 +2832,14 @@ for (const [phaseStatus, integrity, title] of [
   const linkedAdvice = findByClass(livePanel.element, "nami-plan-review__status").textContent;
   assert.equal(linkedAdvice.includes("verification-error-sentinel"), true);
   assert.equal(linkedAdvice.includes("Execution running."), false);
+  // The ended run's time line closes linked Verify's facts, as it does the execution's own.
+  liveTask.snapshot.snapshot = {...liveTask.snapshot.snapshot,
+    started_at:"2026-09-22T02:00:00Z", ended_at:"2026-09-22T02:01:05Z"};
+  livePanel.render(liveTask);
+  assert.match(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
+    new RegExp(`^1 of 3 verification items · ${phaseStatus === "completed" ? ""
+      : `${phaseStatus[0].toUpperCase()}${phaseStatus.slice(1)} · `}Completed \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · 1m 5s elapsed$`),
+    "linked Verify's terminal facts end with the run's completion and elapsed time");
 }
 liveTask.snapshot.snapshot = {session_id:liveTask.snapshot.sessionId, session_state:"completed", phase:null,
   presentation:{value:0, determinate:false, indeterminate:false},
@@ -2976,6 +2984,12 @@ livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution completed");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
   "2 of 2 execution items · Completed", "Plan uses terminal execute-phase counters");
+liveTask.snapshot.snapshot = {...liveTask.snapshot.snapshot,
+  started_at:"2026-09-22T02:00:00Z", ended_at:"2026-09-22T02:01:05Z"};
+livePanel.render(liveTask);
+assert.match(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
+  /^2 of 2 execution items · Completed \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 1m 5s elapsed$/,
+  "the settled Execute view ends with the run's completion and elapsed time, without repeating Completed");
 {
   // M2-B7 O5 (F2): the settled Execute view states the ended run's warnings
   // (endedRunStatement) and does not read completed while it has any.

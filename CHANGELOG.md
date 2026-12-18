@@ -224,6 +224,19 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Task rail and ended-run status fixes (2026-12-18)
+
+- The task rail's progress bar draws again. It is a span inside the rail's
+  button, and the shared bar rule never made it a block, so it had drawn
+  nothing since it was added in M1.
+- The rail's progress line is shorter: "3 of 10 · 1min 5s · 1.50 KiB/s",
+  with time remaining as 20s, 1min 10s or 2h 30m.
+- Ended runs state "Completed yyyy-MM-DD HH:mm · 1m 5s elapsed" again on
+  Plan's settled Execute and linked Verify views. Integrity status facts now
+  state it too, for any ended session that started.
+- The Integrity pane titles a sync execution's linked verification by its
+  outcome, such as "Verification completed", instead of "Current ledger".
+
 #### Integrity run status (2026-12-18)
 
 - The integrity card and task rail show rate and time remaining while a

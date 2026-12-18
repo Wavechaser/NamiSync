@@ -1,8 +1,8 @@
 import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
 import {
-  activityLabel as sessionActivity, endedRunStatement, lastRunLabel, NOT_RECORDED, progressFacts, recordingAxes, recordingIssues,
-  taskControls, taskStatusDigest,
+  activityLabel as sessionActivity, completionText, endedRunStatement, lastRunLabel, linkedVerifyOutcome, NOT_RECORDED,
+  progressFacts, recordingAxes, recordingIssues, selectTaskExecution, taskControls, taskStatusDigest,
 } from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
@@ -797,7 +797,16 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && !["baseline", "verify", "rebaseline"].includes(activityKind);
     const ledgerOnly = syncTask && record.sessionKind(value) === "sync-execution" && record.sessionReleased(value)
       && available && review.summary.scan_request_id === null;
-    const statusTitle = record.drainUnavailable(value) ? digest.title : ledgerOnly ? "Current ledger"
+    // An ended session's own record: a sync execution's from its retained
+    // execution, any other from its snapshot. Its linked verification titles
+    // the pane as Plan's linked Verify view does; its times close the facts.
+    const endedRecord = record.sessionState(value) === "active" ? null
+      : record.sessionKind(value) === "sync-execution" ? selectTaskExecution(value).execution
+        : record.currentSnapshot(value);
+    const linkedVerifyTitle = ledgerOnly ? linkedVerifyOutcome(endedRecord?.result)?.title ?? null : null;
+    // A session that never started has no completion to state.
+    const completion = endedRecord?.started_at == null ? null : completionText(endedRecord.started_at, endedRecord.ended_at);
+    const statusTitle = record.drainUnavailable(value) ? digest.title : ledgerOnly ? linkedVerifyTitle ?? "Current ledger"
       : currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(record.sessionKind(value)))
       : auxiliarySession || ordinaryScan ? digest.title
       : startAttempt !== null || record.sessionState(value) === "active" ? digest.title
@@ -881,6 +890,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           // A paused run's title already names it, and the run is not doing it.
           currentAuxiliary && !record.drainUnavailable(value) && progressFacts(digest.progress) !== null
             ? progressFacts(digest.progress, control.state === "paused" ? null : sessionActivity(record.sessionKind(value))) : null,
+          completion,
           rollupText(review.summary.rollup),
         ].filter(Boolean).join(" · ")
         : record.sessionState(value) === "active" && !record.inventoryError(value) ? loadingFacts(value, digest.progress) : null,

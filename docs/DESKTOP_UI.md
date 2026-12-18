@@ -1393,7 +1393,11 @@ No ordinary operation ID, sticky shaded title, per-row Details/Close or reserved
 empty diagnostics strip. Fold keeps view/selection/highlight/scroll and essential
 issue/Gap/degradation guidance. Terminal time is matching-session local completion
 plus nonnegative full-precision elapsed; invalid/null timing is omitted, overlapping
-errors never summed. UI dates use local `yyyy-MM-DD HH:mm` consistently for rows,
+errors never summed. Every ended view states it (`completionText` in
+`task_status.js`): the execution's terminal line, Plan's settled Execute and linked
+Verify facts, and the Integrity status facts of an ended session that started. A
+sync execution's linked verification titles the Integrity pane with its outcome
+(`linkedVerifyOutcome`), as on Plan's linked Verify view. UI dates use local `yyyy-MM-DD HH:mm` consistently for rows,
 hover, completion and detail, without changing machine/diagnostic values.
 
 On review-publication-protocol-failed, retain prior settled truth, clear faulting

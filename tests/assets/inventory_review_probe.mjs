@@ -2809,6 +2809,26 @@ presentationTask.snapshot.originalExecutionFact = retainedCopiedFact;
 presentationPane.render(presentationTask);
 assert.equal(walk(presentationPane.element).find(value => value.classList.contains("nami-plan-review__status-title")).textContent,
   "Current ledger", "copied files also do not turn a ledger publication into a scan");
+{
+  // A sync execution with linked verification titles the pane with that
+  // verification's outcome, as Plan's linked Verify view does, and its facts
+  // carry the run's time line.
+  const statusPart = name => walk(presentationPane.element).find(value => value.classList.contains(name)).textContent;
+  for (const [integrity, title] of [["verified", "Verification completed"], ["mismatch", "Verification mismatch"]]) {
+    presentationTask.snapshot.originalExecutionFact = {...retainedCopiedFact, execution:{...retainedCopiedFact.execution,
+      started_at:"2026-09-22T02:00:00Z", ended_at:"2026-09-22T02:01:05Z",
+      result:{headline:"completed", integrity, phases:[{phase:"execute", status:"completed", items_done:2, items_total:2, error:null},
+        {phase:"verify", status:"completed", items_done:2, items_total:2, error:null}]}}};
+    presentationPane.render(presentationTask);
+    assert.equal(statusPart("nami-plan-review__status-title"), title, `a linked verification reads ${title}`);
+    assert.match(statusPart("nami-plan-review__status-summary"), /^Completed \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 1m 5s elapsed · /,
+      "the ended execution's time line leads the facts");
+  }
+  presentationTask.snapshot.originalExecutionFact.execution.started_at = null;
+  presentationPane.render(presentationTask);
+  assert.doesNotMatch(statusPart("nami-plan-review__status-summary"), /Completed/, "a run that never started states no completion");
+  presentationTask.snapshot.originalExecutionFact = retainedCopiedFact;
+}
 presentationReview.summary = copiedSummary;
 for (const unknown of [null,
   {...retainedCopiedFact, execution:{...retainedCopiedFact.execution, has_successful_copied_files:null}},

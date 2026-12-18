@@ -488,17 +488,40 @@ export function terminalStatusLine(execution, sessionState = null) {
           : result.recording === "degraded" ? "Recording degraded"
             : result.headline === "success" || result.headline === "all-noop" ? "Execution OK"
               : "Execution needs review";
-  const ended = Date.parse(execution.ended_at);
+  return [outcome, completionText(execution.started_at, execution.ended_at)].filter(Boolean).join(" · ");
+}
+
+// An ended session's time line, "Completed yyyy-MM-DD HH:mm · 1m 5s elapsed",
+// from its record's start and end; null without an end, and no elapsed time
+// without a valid start.
+export function completionText(startedAt, endedAt) {
+  const ended = Date.parse(endedAt);
   const completionTime = formatLocalDateTime(ended);
-  const completed = completionTime === null ? null : `Completed ${completionTime}`;
-  const started = Date.parse(execution.started_at);
+  if (completionTime === null) return null;
+  const started = Date.parse(startedAt);
   const elapsed = Number.isFinite(started) && Number.isFinite(ended) && ended >= started
     ? Math.floor((ended - started) / 1000) : null;
   const duration = elapsed === null ? null
     : [elapsed >= 3600 ? `${Math.floor(elapsed / 3600)}h` : null,
       elapsed >= 60 ? `${Math.floor(elapsed % 3600 / 60)}m` : null,
       `${elapsed % 60}s`].filter(Boolean).join(" ") + " elapsed";
-  return [outcome, completed, duration].filter(Boolean).join(" · ");
+  return [`Completed ${completionTime}`, duration].filter(Boolean).join(" · ");
+}
+
+// A sync execution's linked verification as a title: its verify phase's
+// outcome read with the run's integrity. Plan's linked Verify view and the
+// Integrity pane both read it; null when the run had no verify phase.
+export function linkedVerifyOutcome(result) {
+  const verifyPhase = result?.phases?.find(phase => phase.phase === "verify");
+  if (verifyPhase == null) return null;
+  const outcome = verifyPhase.status === "completed"
+    ? result.integrity === "mismatch" ? "mismatch"
+      : ["verified", "baselined"].includes(result.integrity) ? "completed" : "incomplete"
+    : verifyPhase.status ?? "incomplete";
+  const title = ({completed: "Verification completed", failed: "Verification failed",
+    canceled: "Verification canceled", incomplete: "Verification incomplete", mismatch: "Verification mismatch"})[outcome]
+    ?? "Verification needs review";
+  return {outcome, title, phase: verifyPhase};
 }
 
 // A task error as the rail words it. A failed first read of the selected task's

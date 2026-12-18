@@ -157,9 +157,9 @@
     "field": "text",
     "scenario": ["terminal"],
     "plan": "Execution OK · Completed #-#-# #:# · #m #s elapsed",
-    "inventory": "# items · # files · #.# KiB",
+    "inventory": "Completed #-#-# #:# · #m #s elapsed · # items · # files · #.# KiB",
     "kind": "allowed",
-    "reason": "Status facts are page-supplied facts."
+    "reason": "Status facts are page-supplied facts; both pages close an ended session with its time line."
   },
   {
     "part": "control-cluster",

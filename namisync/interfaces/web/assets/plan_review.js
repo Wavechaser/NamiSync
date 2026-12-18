@@ -25,6 +25,8 @@ import {
   taskControls,
   taskStatusDigest,
   terminalStatusLine,
+  completionText,
+  linkedVerifyOutcome,
 } from "./task_status.js";
 import { wording } from "./causes.js";
 
@@ -1038,14 +1040,19 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       && isTerminalState(executionState);
     const settledExecute = record.linkedVerificationStarted(task) && !linkedVerify;
     const executePhase = displayExecution.result?.phases?.find(phase => phase.phase === "execute");
-    const verifyPhase = displayExecution.result?.phases?.find(phase => phase.phase === "verify");
-    const verifyOutcome = verifyPhase?.status === "completed"
-      ? displayExecution.result?.integrity === "mismatch" ? "mismatch"
-        : ["verified", "baselined"].includes(displayExecution.result?.integrity) ? "completed" : "incomplete"
-      : verifyPhase?.status ?? "incomplete";
-    const verifyTitle = ({completed: "Verification completed", failed: "Verification failed",
-      canceled: "Verification canceled", incomplete: "Verification incomplete", mismatch: "Verification mismatch"})[verifyOutcome]
-      ?? "Verification needs review";
+    const linkedOutcome = linkedVerifyOutcome(displayExecution.result);
+    const verifyPhase = linkedOutcome?.phase;
+    const verifyOutcome = linkedOutcome?.outcome ?? "incomplete";
+    const verifyTitle = linkedOutcome?.title ?? "Verification incomplete";
+    // The run's time line closes the settled phase views, as it does the
+    // execution's own terminal line.
+    const runCompletion = completionText(displayExecution.started_at, displayExecution.ended_at);
+    // A phase's counters, then its status unless the time line already says Completed.
+    const phaseFacts = (phase, noun, completion) => [
+      `${phase.items_done}${phase.items_total == null ? "" : ` of ${phase.items_total}`} ${noun} items`,
+      completion !== null && phase.status === "completed" ? null : executionLabel(phase.status),
+      completion,
+    ].filter(Boolean).join(" · ");
     const displaySnapshot = settledExecute ? null : snapshot;
     const executionPresentation = renderExecution(displayExecution, terminalState,
       record.executionExists(task) ? snapshot : null);
@@ -1074,9 +1081,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         : displaySnapshot.phase === "verify" ? "Verifying" : "Executing")
       : null;
     const statusFacts = settledExecute ? executePhase == null ? "Execution phase finished. Final counts follow verification."
-      : `${executePhase.items_done}${executePhase.items_total == null ? "" : ` of ${executePhase.items_total}`} execution items · ${executionLabel(executePhase.status)}`
+      : phaseFacts(executePhase, "execution", terminalState ? runCompletion : null)
       : terminalState && linkedVerify ? verifyPhase == null ? "Verification results are unavailable."
-        : `${verifyPhase.items_done}${verifyPhase.items_total == null ? "" : ` of ${verifyPhase.items_total}`} verification items · ${executionLabel(verifyPhase.status)}`
+        : phaseFacts(verifyPhase, "verification", runCompletion)
       : terminalState ? terminalStatusLine(displayExecution, executionState)
       : executionPresentation.title === null ? planFacts
         : executionFacts ?? (lifecycleActive ? planFacts : digest.detail);
