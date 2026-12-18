@@ -845,6 +845,11 @@ Checkpoints:
       was false and is O5's.)
     - A sync execution's title still says "Recording degraded", while
       linked Verify says "Item recording degraded".
+    - Time remaining is weighted by bytes (BUG-0434, open; user,
+      2026-12-18).
+    - Observed at the checkpoint review, cause not traced (predates B7):
+      with History locked, Pause took about 5–6 s, and the live warning
+      arrived with "paused".
   - **Assumptions.** Ordinary integrity sessions report byte totals, so rate
     and ETA are present. `terminal_result.audit` is truthful after finalize.
     The facts slot is not a live region. An item whose recording degraded is

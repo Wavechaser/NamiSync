@@ -1360,6 +1360,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Live execution rendering
 
+<a id="bug-0434"></a>
+
+- MINOR - OPEN (2026-12-18). Small-file time remaining projection. On an
+  integrity run over many small files, the integrity card and rail read "99% ·
+  1 second remaining" for about 10 s, then climbed to "1 minute 33 seconds
+  remaining" halfway through the items (20,004 files; 3,003 files held "100% ·
+  1 second" for about 6 s). Found by M2-B7's checkpoint review in a real
+  process. Cause: the task presentation reducer derives percent, rate and
+  time remaining from bytes, so per-file cost that does not scale with size
+  is invisible to the estimate; M2-B7 O1 brought these facts to the
+  integrity surfaces. No mutation or evidence consequence.
+
 <a id="bug-0342"></a>
 
 - MODERATE - FIXED (2026-12-03). Execution acceptance projection split. When
