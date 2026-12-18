@@ -14,13 +14,10 @@ import pytest
 
 import _headed_cdp as cdp
 import _task_execution_review_headed_child as child
-from _headed_evidence import EvidencePaths, EvidenceReader, require_host_final
-from _headed_native import (
-    clean_child_environment, close_window, require_absolute_local_test_root,
-    scenario_deadline, start_headed_process, terminate_process_tree,
-    wait_for_accessible_text, wait_for_initial_evidence, wait_for_process,
-    wait_for_window,
-)
+import _page_journey as journey
+from _headed_evidence import EvidencePaths, EvidenceProtocolError, EvidenceReader
+from _page_journey import installed_page
+from _headed_native import require_absolute_local_test_root, scenario_deadline, wait_for_accessible_text
 from tests.conftest import HeadedInstalledWheel
 
 
@@ -68,6 +65,22 @@ class _Core:
     def CallDevToolsProtocolMethodAsync(self, method: str, payload: str) -> _Task:
         self.calls.append((method, payload))
         return _Task(next(self.results))
+
+
+def test_failed_page_stops_queued_input_before_diagnostics_settle(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "System", SimpleNamespace(Action=lambda fn: fn))
+    native = _Native()
+    core = _Core([{"exceptionDetails": {}}, {"result": {"value": True}}, {}])
+    native.browser = SimpleNamespace(webview=SimpleNamespace(CoreWebView2=core))
+    failures = []
+    recorder = journey.PageRecorder(EvidencePaths(tmp_path))
+    page = journey.PageCdp(SimpleNamespace(native=native), [], recorder,
+                           lambda error, task, step, method: failures.append(step))
+    page.evaluate("throw Error()", lambda _: pytest.fail("failure expected"), "first")
+    page.evaluate("true", lambda _: page.call("Input.dispatchKeyEvent", {}, lambda _: None, "late"), "queued")
+    native.drain()
+    assert failures == ["first"] and not recorder.settled
+    assert [method for method, _ in core.calls] == ["Runtime.evaluate", "Runtime.evaluate"]
 
 
 def test_native_cdp_consumes_real_method_envelopes_and_persists_capture(
@@ -955,6 +968,9 @@ def _execution_review_paths(root: Path) -> tuple[Path, Path, Path]:
     ("close", "terminate"),
     ("process", "terminate"),
     ("final", "terminate"),
+    ("missing-final", None),
+    ("wrong-exit", None),
+    ("host-failed", None),
     ("initial", None),
     (None, "terminate"),
 ])
@@ -962,7 +978,7 @@ def test_execution_review_cleanup_preserves_primary_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     primary_stage: str | None, cleanup_stage: str | None,
 ) -> None:
-    module = sys.modules[__name__]
+    module = journey
     primary = TimeoutError("journey sentinel") if primary_stage == "accessible" else AssertionError("journey sentinel")
     cleanup = OSError("cleanup sentinel")
     calls: list[str] = []
@@ -989,36 +1005,47 @@ def test_execution_review_cleanup_preserves_primary_failure(
         if cleanup_stage == "terminate":
             raise cleanup
 
+    final = None if primary_stage == "missing-final" else {
+        "host_returned": primary_stage != "host-failed",
+        "exit_code": 1 if primary_stage == "wrong-exit" else 0,
+    }
     reader = SimpleNamespace(
-        read_final=lambda: step("final", {"host_returned": True, "exit_code": 0}),
-        assert_consistent=lambda **_kwargs: None,
+        read_final=lambda: step("final", final),
+        assert_consistent=lambda **_kwargs: calls.append("consistent"),
     )
     monkeypatch.setattr(module, "EvidenceReader", lambda _paths: reader)
     monkeypatch.setattr(module, "start_headed_process", lambda *_args, **_kwargs: process)
     monkeypatch.setattr(module, "wait_for_window", lambda *_args, **_kwargs: step("window", window))
-    initial = ("failure", {"stage": "child sentinel"}) if primary_stage == "child" else ("ready", {})
+    initial = ("failure", {"stage": "child sentinel"}) if primary_stage == "child" else ("ready", {
+        "runtime": {"executable": sys.executable, "namisync_file": str(tmp_path / "Lib/site-packages/namisync/__init__.py")},
+    })
     monkeypatch.setattr(module, "wait_for_initial_evidence", lambda *_args, **_kwargs: step("initial", initial))
-    monkeypatch.setattr(module, "wait_for_accessible_text", lambda *_args, **_kwargs: step("accessible", None))
+    monkeypatch.setattr(sys.modules[__name__], "wait_for_accessible_text", lambda *_args, **_kwargs: step("accessible", None))
     monkeypatch.setattr(module, "wait_for_process", lambda *_args, **_kwargs: step("process", SimpleNamespace(returncode=0)))
     monkeypatch.setattr(module, "close_window", close)
     monkeypatch.setattr(module, "terminate_process_tree", terminate)
     installed = HeadedInstalledWheel(tmp_path / "wheel", tmp_path, Path(sys.executable), tmp_path)
     expected = primary if primary_stage is not None else cleanup
+    if primary_stage == "wrong-exit":
+        expected = EvidenceProtocolError()
     try:
         raise ValueError("caller sentinel")
     except ValueError:
         with pytest.raises(type(expected)) as caught:
             _run_execution_review(installed, tmp_path / "scenario", large_window=False)
     if primary_stage == "child":
+        assert "accessible" not in calls
         assert "child sentinel" in str(caught.value)
         assert caught.value.__cause__ is cleanup
+    elif primary_stage in {"missing-final", "wrong-exit", "host-failed"}:
+        assert calls[-2] == "final"
     else:
         assert caught.value is expected
     assert calls[-1] == "terminate"
     assert calls.count("terminate") == 1
     assert calls.count("close") == (0 if primary_stage == "window" else 2 if primary_stage in {"close", "child"} else 1)
     if primary_stage is not None and cleanup_stage is not None:
-        assert caught.value.__notes__ == ["Execution review cleanup also failed: OSError"]
+        assert caught.value.__notes__ == ["Page journey cleanup also failed: OSError"]
 
 
 def _run_execution_review(
@@ -1037,62 +1064,19 @@ def _run_execution_review(
     screenshot.unlink(missing_ok=True)
     driver.unlink(missing_ok=True)
     token = uuid4().hex
+    title = f"NamiSync Execution Review {token}"
     args: tuple[object, ...] = (
         installed.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
         "--source", source, "--target", target, "--screenshot", screenshot,
         "--blocked-source", blocked_source, "--blocked-target", blocked_target,
         "--driver", driver,
         "--mutex", rf"Local\NamiSync.ExecutionReview.{token}",
-        "--title", f"NamiSync Execution Review {token}",
+        "--title", title,
     )
     if large_window:
         args += ("--large-window",)
-    reader = EvidenceReader(EvidencePaths(evidence))
-    process = start_headed_process(args, cwd=installed.root, environment=clean_child_environment(), deadline=deadline)
-    window = None
-    initial: dict[str, object] | None = None
-    milestone: str | None = None
-    closed = False
-    primary_error: BaseException | None = None
-    try:
-        window = wait_for_window(process, f"NamiSync Execution Review {token}", deadline=deadline)
-        milestone, initial = wait_for_initial_evidence(reader, process, deadline=deadline)
-        if milestone == "failure":
-            primary_error = AssertionError(f"execution review child failed: {initial}")
-        if milestone == "ready":
-            wait_for_accessible_text(
-                window, "No task selected.", python=installed.python, deadline=deadline,
-            )
-        close_window(window)
-        closed = True
-        completed = wait_for_process(process, deadline=deadline)
-        final = reader.read_final()
-        assert final is not None
-        host_returned = require_host_final(final, exit_code=completed.returncode)
-        reader.assert_consistent(require_final=True)
-        assert host_returned is True
-        assert completed.returncode == 0
-    except BaseException as error:
-        if primary_error is not None:
-            raise primary_error from error
-        primary_error = error
-        raise
-    finally:
-        try:
-            try:
-                if window is not None and not closed and process.poll() is None:
-                    close_window(window)
-            finally:
-                terminate_process_tree(process, deadline=deadline)
-        except BaseException as cleanup_error:
-            if primary_error is None:
-                raise
-            primary_error.add_note(
-                f"Execution review cleanup also failed: {type(cleanup_error).__name__}",
-            )
-    if primary_error is not None:
-        raise primary_error
-    assert milestone == "ready" and initial is not None
+    with installed_page(installed, args, title, evidence, deadline) as (window, initial):
+        wait_for_accessible_text(window, "No task selected.", python=installed.python, deadline=deadline)
     assert screenshot.is_file()
     expected = {
         f"file-{index:02d}.txt": child._BYTES + f"{index:02d}\r\n".encode("ascii")

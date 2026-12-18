@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import json
 import re
-import sys
 import threading
 from contextlib import ExitStack
 from copy import deepcopy
@@ -15,8 +13,9 @@ from pathlib import Path
 from typing import Callable
 from unittest.mock import patch
 
-from _headed_cdp import NativeCdp, on_background_page_loaded, decode_png, failure_site
-from _headed_evidence import EvidencePaths, EvidencePublisher
+from _headed_cdp import decode_png, failure_site
+from _headed_evidence import EvidencePaths
+from _page_journey import PageCdp, PageRecorder
 from _startup_test_support import headed_command_extension
 
 
@@ -916,53 +915,36 @@ def _validate_empty(value: object) -> None:
     return None
 
 
-class _Recorder:
+class _Recorder(PageRecorder):
     def __init__(self, paths: EvidencePaths, driver: Path) -> None:
-        self.publisher = EvidencePublisher(paths)
+        super().__init__(paths)
         self.driver = driver
-        self.lock = threading.Lock()
-        self.settled = False
         self.phase: _ExecutionReviewPhase | _ExecutionReviewJourney | None = None
-
-    def complete(self, report: dict[str, object]) -> None:
-        with self.lock:
-            if self.settled:
-                return
-            self.publisher.publish_ready({"report": report, "runtime": _runtime_identity()})
-            self.settled = True
 
     def fail(
         self, stage: str, reason: str,
         diagnostic: dict[str, bool] | None = None,
     ) -> None:
-        with self.lock:
-            if self.settled:
-                return
-            payload = {"stage": stage, "reason": reason,
-                       "identity": self.phase.failure_identity() if self.phase else {}}
-            if diagnostic is not None:
-                diagnostic_kind = set(diagnostic)
-                if diagnostic_kind not in {
-                    _WAIT_REVIEW_DIAGNOSTIC, _CAPTURE_READINESS_DIAGNOSTIC,
-                    _PRECLICK_DIAGNOSTIC, _RETENTION,
-                } or any(
-                    type(value) is not bool for value in diagnostic.values()
-                ):
-                    raise RuntimeError("execution review diagnostic is invalid")
-                payload["diagnostic"] = dict(diagnostic)
-                if diagnostic_kind == _WAIT_REVIEW_DIAGNOSTIC and self.phase is not None:
-                    payload["trace"] = self.phase.diagnostic_trace()
-                if diagnostic_kind == _CAPTURE_READINESS_DIAGNOSTIC and self.phase is not None:
-                    payload["phase_failure"] = self.phase.phase_failure_trace()
-            self.publisher.publish_failure(payload)
-            self.driver.write_text(
-                json.dumps(payload, sort_keys=True),
-                encoding="utf-8",
-            )
-            self.settled = True
-
-    def finish(self, code: int, returned: bool) -> None:
-        self.publisher.publish_final({"exit_code": code, "host_returned": returned})
+        if self.settled:
+            return
+        payload = {"stage": stage, "reason": reason,
+                   "identity": self.phase.failure_identity() if self.phase else {}}
+        if diagnostic is not None:
+            diagnostic_kind = set(diagnostic)
+            if diagnostic_kind not in {
+                _WAIT_REVIEW_DIAGNOSTIC, _CAPTURE_READINESS_DIAGNOSTIC,
+                _PRECLICK_DIAGNOSTIC, _RETENTION,
+            } or any(
+                type(value) is not bool for value in diagnostic.values()
+            ):
+                raise RuntimeError("execution review diagnostic is invalid")
+            payload["diagnostic"] = dict(diagnostic)
+            if diagnostic_kind == _WAIT_REVIEW_DIAGNOSTIC and self.phase is not None:
+                payload["trace"] = self.phase.diagnostic_trace()
+            if diagnostic_kind == _CAPTURE_READINESS_DIAGNOSTIC and self.phase is not None:
+                payload["phase_failure"] = self.phase.phase_failure_trace()
+        if self.failure(payload):
+            self.driver.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
 
 
 _PAGE = r"""
@@ -1484,21 +1466,14 @@ def _require_completion(driver: Path, branches: tuple[_ExecutionReviewPhase, ...
 
 
 def _drive(window: object, phase: _ExecutionReviewJourney, recorder: _Recorder, retained: list[object], screenshot: Path) -> None:
-    native = window.native
-    core = native.browser.webview.CoreWebView2
-    failed = False
 
     def fail(error: BaseException, _task: object | None, step: str, _method: str) -> None:
-        nonlocal failed
-        if failed:
-            return
-        failed = True
         recorder.fail(step, type(error).__name__)
         recorder.driver.with_name("runtime-failure-site.json").write_text(
             json.dumps(failure_site(_task), sort_keys=True), encoding="utf-8",
         )
 
-    cdp = NativeCdp(native, core, retained, fail)
+    cdp = PageCdp(window, retained, recorder, fail)
     decoded_dimensions: tuple[int, int] | None = None
     page_result: object = None
 
@@ -1758,10 +1733,8 @@ def _drive(window: object, phase: _ExecutionReviewJourney, recorder: _Recorder, 
         )
 
     def select_fallback(point: object) -> None:
-        nonlocal failed
         if type(point) is dict and point.get("timeout") is True:
             write_selection_timeout(point)
-            failed = True
             recorder.fail("wait-selection", "RuntimeError")
             return
         cdp.evaluate("window.__executionReviewSelectionTarget()", dispatch_fallback, "selection-target")
@@ -1847,11 +1820,6 @@ def _drive(window: object, phase: _ExecutionReviewJourney, recorder: _Recorder, 
     cdp.evaluate(wait_execute, execute, "wait-execute")
 
 
-def _runtime_identity() -> dict[str, object]:
-    import namisync
-    return {"executable": str(Path(sys.executable).resolve()), "namisync_file": str(Path(namisync.__file__).resolve()), "versions": {name: importlib.metadata.version(name) for name in ("namisync", "pywebview", "pythonnet")}}
-
-
 def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     from namisync.interfaces.web import host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
@@ -1863,7 +1831,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     )
     recorder.phase = phase
     retained: list[object] = []
-    original = host._configure_window_appearance
     original_commands = host._production_commands
     from namisync.workflows.runtime import LocalWorkflowRuntime
     original_verify = LocalWorkflowRuntime.open_verify
@@ -1889,26 +1856,19 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         phase.bind(registry)
         return {"execution_review_test_control": _test_spec(lambda _payload: phase.snapshot())}
 
-    def configure(window: object, *args: object, **kwargs: object) -> object:
-        controller = original(window, *args, **kwargs)
-        def begin() -> None:
-            if arguments.large_window:
-                scale = window.native.DeviceDpi / 96
-                window.native.Width += int(160 * scale)
-                window.native.Height += int(100 * scale)
-            _drive(window, phase, recorder, retained, arguments.screenshot)
-        on_background_page_loaded(window, retained, begin,
-                                  lambda error: recorder.fail("startup", type(error).__name__))
-        return controller
+    def begin(window: object) -> None:
+        if arguments.large_window:
+            scale = window.native.DeviceDpi / 96
+            window.native.Width += int(160 * scale)
+            window.native.Height += int(100 * scale)
+        _drive(window, phase, recorder, retained, arguments.screenshot)
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(host, "_production_commands", commands))
         stack.enter_context(headed_command_extension(host, extension))
-        stack.enter_context(patch.object(host, "_configure_window_appearance", configure))
+        stack.enter_context(recorder.attach(host, retained, begin))
         stack.enter_context(patch.object(LocalWorkflowRuntime, "open_verify", open_verify))
         code = host.run_desktop(AppPaths.from_root(arguments.data_dir), DesktopInstanceIdentity(arguments.mutex, arguments.title), startup_error=lambda _message: recorder.fail("startup", "DesktopStartupError"))
-    if not recorder.settled:
-        recorder.fail("child", "HostReturned")
     recorder.finish(code, True)
     return code
 

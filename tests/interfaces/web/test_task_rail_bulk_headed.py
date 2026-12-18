@@ -8,12 +8,8 @@ from uuid import uuid4
 import pytest
 
 import _task_rail_bulk_headed_child as child
-from _headed_evidence import EvidencePaths, EvidenceReader, require_host_final
-from _headed_native import (
-    clean_child_environment, close_window, require_absolute_local_test_root,
-    scenario_deadline, start_headed_process, terminate_process_tree,
-    wait_for_initial_evidence, wait_for_process, wait_for_window,
-)
+from _page_journey import installed_page
+from _headed_native import require_absolute_local_test_root, scenario_deadline
 from tests.conftest import HeadedInstalledWheel
 
 
@@ -40,19 +36,7 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         "--evidence-dir", evidence, "--source", source, "--screenshot", screenshot,
         "--mutex", rf"Local\NamiSync.RailBulk.{token}", "--title", title,
     )
-    reader = EvidenceReader(EvidencePaths(evidence))
-    process = start_headed_process(
-        args, cwd=headed_installed_wheel.root,
-        environment=clean_child_environment(), deadline=deadline,
-    )
-    window = None
-    closed = False
-    try:
-        window = wait_for_window(process, title, deadline=deadline)
-        milestone, initial = wait_for_initial_evidence(reader, process, deadline=deadline)
-        if milestone == "failure":
-            pytest.fail(f"rail bulk journey child failed: {initial}")
-        assert milestone == "ready"
+    with installed_page(headed_installed_wheel, args, title, evidence, deadline) as (_, initial):
         report = initial["report"]
 
         # One scan runs behind a gate; two same-volume scans queue behind it.
@@ -89,17 +73,3 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         ]
         assert report["queue"]["scanner_calls"] == 3
         assert len(report["queue"]["sessions"]) == 3
-
-        close_window(window)
-        closed = True
-        completed_process = wait_for_process(process, deadline=deadline)
-        final = reader.read_final()
-        assert final is not None and require_host_final(final, exit_code=completed_process.returncode)
-        reader.assert_consistent(require_final=True)
-        assert completed_process.returncode == 0
-    finally:
-        try:
-            if window is not None and not closed and process.poll() is None:
-                close_window(window)
-        finally:
-            terminate_process_tree(process, deadline=deadline)

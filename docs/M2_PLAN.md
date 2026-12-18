@@ -2112,7 +2112,7 @@ test code. Product behavior, public contracts and required gates stay fixed.
     wire rejection and the affected focus and travel cases. Demonstrate
     ordinary page setup with an existing consumer. No B6 prototype.
 
-- **M2-S20 Installed journey setup** (proposed, after S19). Consolidate
+- **M2-S20 Installed journey setup** (complete, 2026-12-18). Consolidate
   the shared lifecycle of the Presets and bulk rail parent/child pairs,
   then apply the same parts to Inventory and execution review.
   - **Scope.** Reuse the existing native, CDP and evidence helpers for
@@ -2121,6 +2121,16 @@ test code. Product behavior, public contracts and required gates stay fixed.
     boundaries, screenshots and verdicts with the journey. Keep the
     parent independent of the child's claims. Leave exceptional window,
     security and transport journeys alone.
+  - **Result.** The four pairs share `_page_journey.py`. The parent
+    checks interpreter and package paths against the installation and
+    final evidence against process exit. Queued page callbacks stop on
+    failure, including during Inventory diagnostics. Previously admitted
+    work can finish. Presets still calls the production host directly.
+    All 13 private-desktop checks passed at entry and after review,
+    including the five affected cases (seven launches). Ordinary checks
+    rose from 105 to 109 passing. Tests −114
+    including helpers, product and tools 0. Unrelated History tooling
+    (`45b74a5b`, +12) is outside the row.
   - **Gate.** Run changed helper checks and every affected installed
     journey. Preserve [headed evidence](TESTS.md#headed-witnesses),
     installed identity, isolation, deadlines and tree cleanup. Confirm a

@@ -8,12 +8,8 @@ from uuid import uuid4
 import pytest
 
 import _task_inventory_headed_child as child
-from _headed_evidence import EvidencePaths, EvidenceReader, require_host_final
-from _headed_native import (
-    clean_child_environment, close_window, require_absolute_local_test_root,
-    scenario_deadline, start_headed_process, terminate_process_tree,
-    wait_for_initial_evidence, wait_for_process, wait_for_window,
-)
+from _page_journey import installed_page
+from _headed_native import require_absolute_local_test_root, scenario_deadline
 from tests.conftest import HeadedInstalledWheel
 
 
@@ -130,19 +126,7 @@ def test_installed_inventory_refresh_acknowledge_restore_and_close(
         "--screenshot", screenshot, "--mutex", rf"Local\NamiSync.InventoryActions.{token}",
         "--title", title,
     )
-    reader = EvidenceReader(EvidencePaths(evidence))
-    process = start_headed_process(
-        args, cwd=headed_installed_wheel.root,
-        environment=clean_child_environment(), deadline=deadline,
-    )
-    window = None
-    closed = False
-    try:
-        window = wait_for_window(process, title, deadline=deadline)
-        milestone, initial = wait_for_initial_evidence(reader, process, deadline=deadline)
-        if milestone == "failure":
-            pytest.fail(f"inventory journey child failed: {initial}")
-        assert milestone == "ready"
+    with installed_page(headed_installed_wheel, args, title, evidence, deadline) as (_, initial):
         assert initial["report"]["native_clicks"] == {
             "refresh": True, "filter-open": True, "filter-present": True,
             "filter-escape": True, "filter-reopen": True, "filter-all": True,
@@ -326,16 +310,3 @@ def test_installed_inventory_refresh_acknowledge_restore_and_close(
         }
         assert initial["report"]["task_closed"] is True
         assert screenshot.is_file()
-        close_window(window)
-        closed = True
-        completed = wait_for_process(process, deadline=deadline)
-        final = reader.read_final()
-        assert final is not None and require_host_final(final, exit_code=completed.returncode)
-        reader.assert_consistent(require_final=True)
-        assert completed.returncode == 0
-    finally:
-        try:
-            if window is not None and not closed and process.poll() is None:
-                close_window(window)
-        finally:
-            terminate_process_tree(process, deadline=deadline)

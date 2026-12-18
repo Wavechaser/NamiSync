@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import json
 from math import isfinite
-import sys
 import threading
 from time import monotonic
 from contextlib import ExitStack
@@ -15,8 +13,9 @@ from pathlib import Path
 from typing import Callable
 from unittest.mock import patch
 
-from _headed_cdp import NativeCdp, on_background_page_loaded, decode_png, failure_site, runtime_value
-from _headed_evidence import EvidencePaths, EvidencePublisher
+from _headed_cdp import decode_png, failure_site, runtime_value
+from _headed_evidence import EvidencePaths
+from _page_journey import PageCdp, PageRecorder
 from _startup_test_support import headed_command_extension
 
 
@@ -528,36 +527,6 @@ class _InventoryPhase:
             raise RuntimeError("inventory integrity state remained after Close")
         if registry._start_responses or registry._lifecycle._visibility_receipts:
             raise RuntimeError("inventory command receipts remained after Close")
-
-
-class _Recorder:
-    def __init__(self, paths: EvidencePaths) -> None:
-        self.publisher = EvidencePublisher(paths)
-        self.lock = threading.Lock()
-        self.settled = False
-
-    def ready(self, report: dict[str, object]) -> None:
-        with self.lock:
-            if self.settled:
-                return
-            import namisync
-            self.publisher.publish_ready({"report": report, "runtime": {
-                "executable": str(Path(sys.executable).resolve()),
-                "namisync_file": str(Path(namisync.__file__).resolve()),
-                "versions": {name: importlib.metadata.version(name)
-                             for name in ("namisync", "pywebview", "pythonnet")},
-            }})
-            self.settled = True
-
-    def fail(self, stage: str, reason: str) -> None:
-        with self.lock:
-            if self.settled:
-                return
-            self.publisher.publish_failure({"stage": stage, "reason": reason})
-            self.settled = True
-
-    def finish(self, code: int, returned: bool) -> None:
-        self.publisher.publish_final({"exit_code": code, "host_returned": returned})
 
 
 _PAGE = r"""
@@ -1203,20 +1172,15 @@ _PAGE = r"""
 """
 
 
-def _drive(window: object, phase: _InventoryPhase, recorder: _Recorder,
+def _drive(window: object, phase: _InventoryPhase, recorder: PageRecorder,
            retained: list[object], screenshot: Path) -> None:
     native = window.native
     core = native.browser.webview.CoreWebView2
-    failed = False
     checkpoint = "page-pending"
     page_result: dict[str, object] | None = None
     click_target: dict[str, object] | None = None
 
     def fail(error: BaseException, task: object | None, step: str, _method: str) -> None:
-        nonlocal failed
-        if failed:
-            return
-        failed = True
         phase.initial_scan_release.set()
         phase.verify_release.set()
         diagnostic = failure_site(task)
@@ -1278,7 +1242,7 @@ def _drive(window: object, phase: _InventoryPhase, recorder: _Recorder,
         except BaseException:
             publish()
 
-    cdp = NativeCdp(native, core, retained, fail)
+    cdp = PageCdp(window, retained, recorder, fail)
     stage_names = ("refresh", "filter-open", "filter-present", "filter-escape", "filter-reopen", "filter-all", "details", "acknowledge", "restore", "context-open", "context-escape", "context-keyboard", "context-keyboard-escape", "context-menu", "context-acknowledge", "context-restore", "selected-hide-details", "selected-activate", "selected-arrow-first", "selected-arrow-second", "selected-context-menu", "selected-refresh", *_RANGE_STAGES, *_INTEGRITY_STAGES)
 
     def next_stage(index: int) -> None:
@@ -1397,7 +1361,7 @@ def _drive(window: object, phase: _InventoryPhase, recorder: _Recorder,
             raise RuntimeError("explicit inventory Close was not observed")
         phase.verify_closed()
         report["task_closed"] = True
-        recorder.ready(report)
+        recorder.complete(report)
 
     def initial_loading(value: object) -> None:
         if value is not True or not phase.initial_scan_entered.is_set():
@@ -1417,14 +1381,13 @@ def _drive(window: object, phase: _InventoryPhase, recorder: _Recorder,
     cdp.evaluate(loading, initial_loading, "initial-loading")
 
 
-def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
+def _run(arguments: argparse.Namespace, recorder: PageRecorder) -> int:
     from namisync.interfaces.web import host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
 
     phase = _InventoryPhase(arguments.source)
     retained: list[object] = []
-    original_appearance = host._configure_window_appearance
     original_commands = host._production_commands
 
     def commands(**kwargs: object) -> object:
@@ -1434,18 +1397,12 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         phase.bind(registry)
         return {}
 
-    def configure(window: object, *args: object, **kwargs: object) -> object:
-        controller = original_appearance(window, *args, **kwargs)
-        on_background_page_loaded(
-            window, retained, lambda: _drive(window, phase, recorder, retained, arguments.screenshot),
-            lambda error: recorder.fail("startup", type(error).__name__),
-        )
-        return controller
-
     with ExitStack() as stack:
         stack.enter_context(patch.object(host, "_production_commands", commands))
         stack.enter_context(headed_command_extension(host, extension))
-        stack.enter_context(patch.object(host, "_configure_window_appearance", configure))
+        stack.enter_context(recorder.attach(
+            host, retained, lambda window: _drive(window, phase, recorder, retained, arguments.screenshot),
+        ))
         try:
             code = host.run_desktop(
                 AppPaths.from_root(arguments.data_dir),
@@ -1455,8 +1412,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         finally:
             phase.initial_scan_release.set()
             phase.verify_release.set()
-    if not recorder.settled:
-        recorder.fail("child", "HostReturned")
     recorder.finish(code, True)
     return code
 
@@ -1470,7 +1425,7 @@ def main() -> int:
     parser.add_argument("--mutex", required=True)
     parser.add_argument("--title", required=True)
     arguments = parser.parse_args()
-    recorder = _Recorder(EvidencePaths(arguments.evidence_dir.resolve()))
+    recorder = PageRecorder(EvidencePaths(arguments.evidence_dir.resolve()))
     try:
         return _run(arguments, recorder)
     except BaseException as error:

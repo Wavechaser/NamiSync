@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import json
-import sys
 import threading
 from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import patch
 
-from _headed_cdp import NativeCdp, decode_png, on_background_page_loaded
-from _headed_evidence import EvidencePaths, EvidencePublisher
+from _headed_cdp import decode_png
+from _headed_evidence import EvidencePaths
+from _page_journey import PageCdp, PageRecorder
 from _startup_test_support import headed_command_extension
 
 
@@ -95,28 +93,9 @@ class _Queue:
                     "controls": list(self.controls), "released": self.release.is_set()}
 
 
-class _Recorder:
-    def __init__(self, paths: EvidencePaths) -> None:
-        self.publisher = EvidencePublisher(paths)
-        self.lock = threading.Lock()
-        self.settled = False
-
-    def complete(self, report: dict[str, object]) -> None:
-        with self.lock:
-            if self.settled:
-                return
-            self.publisher.publish_ready({"report": report, "runtime": _runtime_identity()})
-            self.settled = True
-
+class _Recorder(PageRecorder):
     def fail(self, stage: str, reason: str) -> None:
-        with self.lock:
-            if self.settled:
-                return
-            self.publisher.publish_failure({"failure": {"stage": stage, "type": reason}})
-            self.settled = True
-
-    def finish(self, code: int, returned: bool) -> None:
-        self.publisher.publish_final({"exit_code": code, "host_returned": returned})
+        self.failure({"failure": {"stage": stage, "type": reason}})
 
 
 # The rail facts every wait reads: card titles in rail order, the two bulk
@@ -161,16 +140,11 @@ def _wait(condition: str) -> str:
 
 def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[object],
            screenshot: Path) -> None:
-    native = window.native
-    failed = False
 
     def fail(error: BaseException, _task: object | None, step: str, _method: str) -> None:
-        nonlocal failed
-        if not failed:
-            failed = True
-            recorder.fail(step, type(error).__name__)
+        recorder.fail(step, type(error).__name__)
 
-    cdp = NativeCdp(native, native.browser.webview.CoreWebView2, retained, fail)
+    cdp = PageCdp(window, retained, recorder, fail)
     report: dict[str, object] = {}
 
     def checked(step: str, then: object) -> object:
@@ -234,14 +208,6 @@ def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, 
     )
 
 
-def _runtime_identity() -> dict[str, object]:
-    import namisync
-    return {"executable": str(Path(sys.executable).resolve()),
-            "namisync_file": str(Path(namisync.__file__).resolve()),
-            "versions": {name: importlib.metadata.version(name)
-                         for name in ("namisync", "pywebview", "pythonnet")}}
-
-
 def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     from namisync.interfaces.web import host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
@@ -249,24 +215,17 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
 
     queue = _Queue(arguments.source)
     retained: list[object] = []
-    original = host._configure_window_appearance
 
     def extension(_document: object, registry: object) -> dict[str, object]:
         queue.bind(registry)
         return {}
 
-    def configure(window: object, *args: object, **kwargs: object) -> object:
-        controller = original(window, *args, **kwargs)
-        on_background_page_loaded(
-            window, retained,
-            lambda: _drive(window, queue, recorder, retained, arguments.screenshot),
-            lambda error: recorder.fail("startup", type(error).__name__))
-        return controller
-
     try:
         with ExitStack() as stack:
             stack.enter_context(headed_command_extension(host, extension))
-            stack.enter_context(patch.object(host, "_configure_window_appearance", configure))
+            stack.enter_context(recorder.attach(
+                host, retained, lambda window: _drive(window, queue, recorder, retained, arguments.screenshot),
+            ))
             code = host.run_desktop(
                 AppPaths.from_root(arguments.data_dir),
                 DesktopInstanceIdentity(arguments.mutex, arguments.title),
@@ -274,8 +233,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             )
     finally:
         queue.release.set()
-    if not recorder.settled:
-        recorder.fail("child", "HostReturned")
     recorder.finish(code, True)
     return code
 

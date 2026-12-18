@@ -9,12 +9,8 @@ from uuid import uuid4
 import pytest
 
 import _presets_headed_child as child
-from _headed_evidence import EvidencePaths, EvidenceReader, require_host_final
-from _headed_native import (
-    clean_child_environment, close_window, require_absolute_local_test_root,
-    scenario_deadline, start_headed_process, terminate_process_tree,
-    wait_for_initial_evidence, wait_for_process, wait_for_window,
-)
+from _page_journey import installed_page
+from _headed_native import require_absolute_local_test_root, scenario_deadline
 from tests.conftest import HeadedInstalledWheel
 
 
@@ -24,9 +20,10 @@ _CHILD = Path(__file__).with_name("_presets_headed_child.py")
 def test_presets_child_keeps_the_production_host_and_never_reads_the_presets_file() -> None:
     source = _CHILD.read_text(encoding="utf-8")
     assert "host.run_desktop(" in source
-    assert "_production_commands" not in source and "headed_command_extension" not in source
     # Frozen Setup is read through the bridge; the presets file is the test's alone.
     assert "bridge.readSetup(" in source
+    source += _CHILD.with_name("_page_journey.py").read_text(encoding="utf-8")
+    assert "_production_commands" not in source and "headed_command_extension" not in source
     assert "presets.json" not in source
     assert "evaluate_js" not in source and "ExecuteScriptAsync" not in source
 
@@ -40,38 +37,17 @@ def _launch(installed: HeadedInstalledWheel, root: Path, data: Path, phase: str,
         directory.mkdir(parents=True, exist_ok=True)
     token = uuid4().hex
     title = f"NamiSync Presets {phase} {token}"
-    reader = EvidenceReader(EvidencePaths(evidence))
-    process = start_headed_process(
-        (installed.python, _CHILD, "--phase", phase, "--data-dir", data,
-         "--evidence-dir", evidence, "--screenshot-dir", screenshots,
-         "--paths", json.dumps(paths), "--mutex", rf"Local\NamiSync.Presets.{token}", "--title", title),
-        cwd=installed.root, environment=clean_child_environment(), deadline=deadline,
+    args = (
+        installed.python, _CHILD, "--phase", phase, "--data-dir", data,
+        "--evidence-dir", evidence, "--screenshot-dir", screenshots,
+        "--paths", json.dumps(paths), "--mutex", rf"Local\NamiSync.Presets.{token}", "--title", title,
     )
-    window = None
-    closed = False
-    try:
-        window = wait_for_window(process, title, deadline=deadline)
-        milestone, initial = wait_for_initial_evidence(reader, process, deadline=deadline)
-        if milestone == "failure":
-            pytest.fail(f"presets launch {phase} failed: {initial}")
-        assert milestone == "ready"
-        close_window(window)
-        closed = True
-        completed = wait_for_process(process, deadline=deadline)
-        final = reader.read_final()
-        assert final is not None and require_host_final(final, exit_code=completed.returncode)
-        reader.assert_consistent(require_final=True)
-        assert completed.returncode == 0
-    finally:
-        try:
-            if window is not None and not closed and process.poll() is None:
-                close_window(window)
-        finally:
-            terminate_process_tree(process, deadline=deadline)
+    with installed_page(installed, args, title, evidence, deadline) as (_, initial):
+        report = initial["report"]
     for name in child.SCREENSHOTS.get(phase, ()):
         assert (screenshots / f"{name}.png").is_file(), name
-        assert initial["report"]["screenshots"][name][0] > 0, name
-    return initial["report"]
+        assert report["screenshots"][name][0] > 0, name
+    return report
 
 
 def _online(row: dict[str, object]) -> bool:
