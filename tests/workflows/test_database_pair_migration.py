@@ -19,6 +19,7 @@ from time import monotonic, sleep
 import pytest
 
 import namisync.db.history as history_module
+import namisync.db.migration as migration
 from namisync.core.planning import OperationKind, selection_digest
 from namisync.core.recording import SyncRunCommand
 from namisync.db.contracts import DatabaseConnectionOwner, probe_database_file_contract
@@ -27,6 +28,8 @@ from namisync.db.recorder import LedgerRecorder
 from namisync.db.schema import (
     HISTORY_FORMATS,
     LEDGER_FORMATS,
+    LEDGER_SCHEMA_VERSION,
+    RELEASED_HISTORY_SCHEMA_VERSION,
     DatabaseMigrationRequired,
     initialize_history,
     initialize_ledger,
@@ -52,6 +55,7 @@ from _released_fixture import (
     copy_released_role,
     released_columns,
 )
+from _v5_fixture import copy_v5_pair
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -746,3 +750,46 @@ def test_a_released_pair_stamps_its_history_with_the_ledger_migrated_beside_it(
     # The decision is a fact of that call; the ledger keeps no record of it.
     with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as connection:
         assert connection.execute("SELECT count(*) FROM ledger_lineage").fetchone() == (0,)
+
+
+def test_a_released_history_beside_a_later_ledger_migration_stays_unstamped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A synthetic step from the current ledger version stands in for a later
+    # release's; this build's reader contract knows no later ledger version,
+    # so only that check is skipped, for the ledger only.
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    history = copy_released_role(tmp_path / "data", history=True)
+    instance_id = _metadata(ledger)["instance_id"]
+    current = LEDGER_SCHEMA_VERSION
+
+    def apply(connection: sqlite3.Connection, context: migration.MigrationContext) -> None:
+        connection.execute(
+            "CREATE INDEX later_step_idx ON mapping_correspondence(source_inventory_id)"
+        )
+        connection.execute(
+            "UPDATE schema_metadata SET value = ? WHERE key = 'schema_version'", (str(current + 1),),
+        )
+
+    contract = migration._validate_reader_contract
+    monkeypatch.setitem(
+        migration.MIGRATION_STEPS, ("ledger", current),
+        migration.MigrationStep("ledger", current, current + 1, apply),
+    )
+    monkeypatch.setattr(migration, "LEDGER_SCHEMA_VERSION", current + 1)
+    monkeypatch.setattr(
+        migration, "_validate_reader_contract",
+        lambda connection, *, history: contract(connection, history=True) if history else None,
+    )
+
+    result = upgrade_database_pair(ledger, history, create=True)
+
+    # The final classification then refuses the ledger this build cannot read.
+    assert [(database.role, database.source_version) for database in result.migrated] == [
+        ("ledger", current), ("history", RELEASED_HISTORY_SCHEMA_VERSION),
+    ]
+    assert _metadata(ledger)["instance_id"] == instance_id
+    assert _classify(history, history=True) == "current"
+    with closing(sqlite3.connect(history.as_uri() + "?mode=ro", uri=True)) as connection:
+        stamps = [row[0] for row in connection.execute("SELECT ledger_instance_id FROM history_runs")]
+    assert stamps and set(stamps) == {None}

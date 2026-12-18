@@ -858,6 +858,27 @@ later version adds a registered step, a format row or schema version, and a
 saved fixture of the version it migrates from; it reads and writes only its
 own database, and the pair operation supplies anything that needs both.
 
+Steps transform; callers own policy (M2-B21, user decision 2026-12-19). A
+step changes one database from version N to its target inside a transaction
+its caller opened, and `run_steps` applies the registered steps from a
+database's version to the one the caller asks for. The caller owns claims,
+backups, temporaries, the instance and lineage, verification against the
+current contract, publication and recovery, and passes what it decided in a
+`MigrationContext`. The two 0.1.0 imports (`ReleasedImport`, ledger v4 and
+History v8) each name a fixed target version (ledger 5, History 9), their
+schema statements and their metadata rows, rebuild the schema and check their
+own result ([below](#migration)). The statements and metadata rows still come
+from the current schema and format sources, which equal ledger v5 and
+History v9 only while those are current; the first version step pins them
+to v5 and v9. The ledger import is the only step that
+creates an instance id, which v4 lacks; the History import stamps runs only
+with the id the caller passes. Every later step (`MigrationStep`) changes the
+schema in place, and the runner requires that it leaves `schema_version` at
+its target and keeps the ledger's instance id, `ledger_lineage` rows and
+`sqlite_sequence`, History's run stamps, and every table's row count, with
+any table it adds empty. A step that breaks one raises inside the caller's
+transaction, which rolls back.
+
 ### Formats and metadata
 
 - Core owns one version constant for each shared format a database persists,
@@ -1189,27 +1210,37 @@ For each database that needs it, ledger first:
    publish says to check write access and free space (updating needs roughly
    three times the database's size beside it). A temporary left by a crash is never read,
    reused or removed, and is not a backup.
-3. **One transaction.** Foreign keys are off on this connection (they cannot
-   change inside a transaction), so renaming and dropping cascade nothing. Old
-   triggers and explicit indexes are dropped and every old table renamed to
-   `_migration_old_<name>`; the tables and indexes are created by the shipped
-   statements, so a table with no source, such as `ledger_lineage`, starts
+3. **One transaction.** Every step from the database's version to the
+   current one runs in one transaction (`run_steps`), verified once at the
+   end. Foreign keys are off on this connection (they cannot
+   change inside a transaction), so renaming and dropping cascade nothing. The
+   0.1.0 import drops the old
+   triggers and explicit indexes and renames every old table to
+   `_migration_old_<name>`; the tables and indexes are created by its target
+   version's statements, so a table with no source, such as `ledger_lineage`, starts
    empty; rows are copied with explicit column lists, keeping every id
    (History runs gain the instance id the pair upgrade passes, that of the
-   ledger it just migrated, and otherwise, given none, stay unstamped); the
+   ledger it just migrated from 0.1.0, and otherwise, given none, stay unstamped); the
    ledger's path keys are rebuilt ([below](#path-keys-of-a-v010-ledger)); the
    old tables are dropped; the
-   shipped triggers are created; metadata is written. Triggers come after the
+   target version's triggers are created; its metadata is written, with a new
+   instance id for the ledger. Triggers come after the
    copy: the rows were admitted under identical triggers, and History's append
    guards would refuse events of an already finalized run. Copying explicit
-   ids into `AUTOINCREMENT` tables sets `sqlite_sequence` to the highest. The
-   result has exactly a fresh database's topology.
-4. **Verification before commit.** `integrity_check`, `foreign_key_check`, the
-   full current reader contract (role, version, formats, instance id and the
-   exact topology), per-table row counts, every ledger path key against its
-   spelling, and the ledger's stamp on every History run (none on any when
-   unstamped) all pass, or the transaction rolls back and
-   `DatabaseMigrationFailed` names the backup. Each table keeps every source
+   ids into `AUTOINCREMENT` tables sets `sqlite_sequence` to the highest, so
+   no later step may rebuild a table this way. The result has exactly a fresh
+   database's topology at the import's target version. A later step changes
+   the schema in place under the runner's post-conditions
+   ([Schema Evolution](#schema-evolution)).
+4. **Verification before commit.** The 0.1.0 import checks its own result
+   (`foreign_key_check`, per-table row counts, every ledger path key against
+   its spelling, and the ledger's stamp on every History run, none on any when
+   unstamped), each later step is held to the runner's post-conditions, and
+   the caller then checks the whole result once: `integrity_check`,
+   `foreign_key_check` and the full current reader contract (role, version,
+   formats, instance id and the exact topology). All pass, or the transaction
+   rolls back and `DatabaseMigrationFailed` names the backup. The import's
+   table counts: each table keeps every source
    row, except the ledger tables the path-key rebuild may thin. Their counts
    are derived from the source rows still set aside, not reported by the
    rebuild: one location per volume and folded path, one inventory row per kept

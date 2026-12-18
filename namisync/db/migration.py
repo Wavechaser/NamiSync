@@ -1,11 +1,19 @@
-"""Forward migration of a NamiSync 0.1.0 database to the current schema.
+"""Forward migration of an older NamiSync database to the current schema.
 
 One database at a time, under its held exclusive maintenance claim: prove
 through the files that no other process has it open, hold SQLite's exclusive
-locking mode, publish a verified backup, then rebuild the schema with the
-shipped statements and copy every row in one transaction that is verified
-before COMMIT; a step's own operations may then rewrite rows, or remove rows
-the new schema cannot hold. Any failure rolls back and leaves the old database.
+locking mode, publish a verified backup, then run every step from the
+database's version to the current one in one transaction, verified against
+the current contract before COMMIT. Any failure rolls back and leaves the old
+database.
+
+A step transforms; its caller owns policy. ``run_steps`` applies the
+registered steps inside a transaction its caller opened and checks each
+step's post-conditions. The frozen import of a NamiSync 0.1.0 database
+(``ReleasedImport``) rebuilds the schema, may remove rows the new schema
+cannot hold, and for the ledger creates the instance id v4 lacks; every later
+step (``MigrationStep``) keeps the instance id, lineage, row counts,
+``sqlite_sequence`` and History's run stamps.
 """
 
 from __future__ import annotations
@@ -14,6 +22,7 @@ import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 import os
 from pathlib import Path
 import secrets
@@ -48,15 +57,51 @@ _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
 @dataclass(frozen=True, slots=True)
+class MigrationContext:
+    """What a step's caller decided for this database; steps never decide it."""
+
+    # The ledger instance a NamiSync 0.1.0 History's runs are stamped with, or
+    # None to leave them unstamped. Only the frozen History v8 import reads it.
+    stamp: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class MigrationStep:
-    """Copy one source schema version's tables, column by column, into the current one."""
+    """One schema step after 0.1.0, applied in place by ``run_steps``.
+
+    ``apply`` runs inside its caller's transaction and must leave
+    ``schema_version`` at ``target_version``. The runner then requires that it
+    kept a ledger's instance id, lineage rows and ``sqlite_sequence``, a
+    History's run stamps, and every table's row count, with any new table
+    empty; a step that breaks one fails and its caller rolls back.
+    """
+
+    role: str
+    source_version: int
+    target_version: int
+    apply: Callable[[sqlite3.Connection, MigrationContext], None]
+
+
+@dataclass(frozen=True, slots=True)
+class ReleasedImport:
+    """The frozen import of one NamiSync 0.1.0 database into its first M2 schema.
+
+    It rebuilds the schema from ``statements`` and ``metadata``, copies each
+    listed column unchanged, ids included, then runs its own operations and
+    checks its own result. It is the only step that may remove rows, and the
+    ledger's is the only step that creates an instance id, which v4 lacks.
+    """
 
     role: str
     source_version: int
     target_version: int
     # Each source table with the columns copied unchanged, ids included.
     tables: tuple[tuple[str, tuple[str, ...]], ...]
-    # A legacy step's own operations, given the instance id of the ledger the
+    # The target version's schema statements and its metadata rows, given the
+    # ledger's instance id (None for History).
+    statements: tuple[str, ...]
+    metadata: Callable[[str | None], tuple[tuple[str, str], ...]]
+    # The import's own operations, given the instance id of the ledger the
     # database belongs to: ``transform`` runs after the copy, before the
     # triggers; ``verify`` checks its result before COMMIT.
     transform: Callable[[sqlite3.Connection, str | None], None] | None = None
@@ -65,6 +110,33 @@ class MigrationStep:
     # hold, derived from the source rows still set aside, not from what the
     # transform reports. Every other table keeps each source row.
     expected: Callable[[sqlite3.Connection], Mapping[str, int]] | None = None
+
+    def apply(self, connection: sqlite3.Connection, context: MigrationContext) -> None:
+        # v4 has no instance id, so its import creates one; a 0.1.0 History's
+        # runs take the stamp the caller decided, or none.
+        ledger = self.role == "ledger"
+        instance_id = new_instance_id() if ledger else context.stamp
+        counts = _row_counts(connection, (table for table, _ in self.tables))
+        _rename_aside(connection, self)
+        _create_tables(connection, self.statements)
+        _copy_rows(connection, self)
+        if self.transform is not None:
+            self.transform(connection, instance_id)
+        expected = dict(counts)
+        if self.expected is not None:
+            expected.update(self.expected(connection))
+        _drop_aside(connection, self)
+        _create_triggers(connection, self.statements)
+        _write_metadata(connection, self.metadata(instance_id if ledger else None))
+        # The kept counts are proven only together with the foreign key check.
+        # It runs here, before the path-key and stamp checks, so a dangling
+        # reference is refused for what it is; the caller checks again.
+        if connection.execute("PRAGMA foreign_key_check").fetchall():
+            raise sqlite3.DatabaseError("migrated database failed its foreign key check")
+        if _row_counts(connection, expected) != expected:
+            raise sqlite3.DatabaseError("migrated row counts differ from the source")
+        if self.verify is not None:
+            self.verify(connection, instance_id)
 
 
 # v0.1.0 keyed paths with Python's ``upper()``; path-key v2 folds with the NTFS
@@ -239,7 +311,11 @@ def _verify_v4_path_keys(connection: sqlite3.Connection, instance_id: str | None
                 )
 
 
-_LEDGER_V4 = MigrationStep("ledger", RELEASED_LEDGER_SCHEMA_VERSION, LEDGER_SCHEMA_VERSION, (
+# Targets fixed at ledger v5 and History v9; ``run_steps`` checks each leaves
+# exactly that version. The statements and metadata rows below still come from
+# the current sources, which equal v5 and v9 only while those are current: the
+# first version step must pin both to v5 and v9 (M2-B21 O2).
+_LEDGER_V4 = ReleasedImport("ledger", RELEASED_LEDGER_SCHEMA_VERSION, 5, (
     ("hosts", ("id", "host_key", "display_name", "first_seen_at", "last_seen_at")),
     ("volumes", (
         "id", "serial", "fs_type", "label", "device_id", "first_seen_at",
@@ -287,11 +363,13 @@ _LEDGER_V4 = MigrationStep("ledger", RELEASED_LEDGER_SCHEMA_VERSION, LEDGER_SCHE
     ("annotations", (
         "id", "entity_kind", "entity_id", "key", "value", "created_at", "updated_at",
     )),
-), transform=_rekey_v4_paths, verify=_verify_v4_path_keys, expected=_kept_v4_rows)
+), _schema_statements(False), partial(_metadata_rows, False),
+    transform=_rekey_v4_paths, verify=_verify_v4_path_keys, expected=_kept_v4_rows)
 
 
 # v0.1.0 recorded no ledger on its runs: they take the instance id the pair
-# upgrade passes, that of the ledger it migrated in the same call, or none.
+# upgrade passes, that of the ledger it migrated from 0.1.0 in the same call,
+# or none.
 def _stamp_v8_runs(connection: sqlite3.Connection, instance_id: str | None) -> None:
     if instance_id is not None:
         connection.execute("UPDATE history_runs SET ledger_instance_id = ?", (instance_id,))
@@ -304,7 +382,7 @@ def _verify_v8_stamps(connection: sqlite3.Connection, instance_id: str | None) -
         raise sqlite3.DatabaseError("migrated history run stamps do not match their ledger")
 
 
-_HISTORY_V8 = MigrationStep("history", RELEASED_HISTORY_SCHEMA_VERSION, HISTORY_SCHEMA_VERSION, (
+_HISTORY_V8 = ReleasedImport("history", RELEASED_HISTORY_SCHEMA_VERSION, 9, (
     ("history_runs", (
         "id", "run_token", "session_id", "activity_kind", "host_key", "subject_kind",
         "subject_id", "source_context", "target_context", "created_at", "started_at",
@@ -331,10 +409,11 @@ _HISTORY_V8 = MigrationStep("history", RELEASED_HISTORY_SCHEMA_VERSION, HISTORY_
         "run_id", "phase_order", "phase", "status", "items_done", "items_total",
         "bytes_done", "bytes_total", "error",
     )),
-), transform=_stamp_v8_runs, verify=_verify_v8_stamps)
+), _schema_statements(True), partial(_metadata_rows, True),
+    transform=_stamp_v8_runs, verify=_verify_v8_stamps)
 # (role, source schema version) -> the step from it. Every version from the
 # oldest supported source to the current one must have an entry (tested).
-MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep] = {
+MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep | ReleasedImport] = {
     ("ledger", _LEDGER_V4.source_version): _LEDGER_V4,
     ("history", _HISTORY_V8.source_version): _HISTORY_V8,
 }
@@ -384,11 +463,13 @@ def migrate_database(
     """Migrate one supported older database in place, or confirm it is current.
 
     ``claim`` must be this database's held exclusive maintenance claim. A
-    ledger receives a new instance id. ``ledger_instance_id``, which the pair
-    operation passes only for the ledger it migrated in the same call, reaches
-    only a step's own operations: the v0.1.0 History step stamps every run with
-    it, and with none leaves them unstamped so they never join a ledger they
-    were not recorded with.
+    ledger migrating from 0.1.0 receives a new instance id; every later step
+    keeps the one it has. The result carries the instance id the ledger
+    stores. ``ledger_instance_id`` is the caller's stamp decision, which the
+    pair operation passes only for the ledger it migrated from 0.1.0 in the
+    same call: the 0.1.0 History import stamps every run with it, and with
+    none leaves them unstamped so they never join a ledger they were not
+    recorded with. No other step reads it.
     """
 
     resolved = validate_database_path(path)
@@ -399,16 +480,17 @@ def migrate_database(
     connection = _open_exclusive(resolved)
     try:
         version = classify_database(connection, history=history)
-        if version == (HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION):
+        current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
+        if version == current:
             # Already current: close as any ordinary last connection does.
             connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, False)
             return DatabaseMigration(
                 None, None, None if history else _stored_instance_id(connection),
             )
-        step = MIGRATION_STEPS[("history" if history else "ledger", version)]
-        counts = _row_counts(connection, (table for table, _ in step.tables))
+        role = "history" if history else "ledger"
+        counts = _row_counts(connection, _tables(connection))
         try:
-            backup = _publish_backup(connection, resolved, step, counts)
+            backup = _publish_backup(connection, resolved, role, version, counts)
         except (_BackupVerificationFailed, OSError, sqlite3.Error) as error:
             verification = isinstance(error, _BackupVerificationFailed)
             if verification or (
@@ -418,7 +500,7 @@ def migrate_database(
                 # damaged source; space or permissions advice cannot help.
                 detail = str(error) if verification else f"{type(error).__name__}: {error}"
                 raise DatabaseBackupFailed(
-                    f"The {step.role} database {resolved} failed SQLite's "
+                    f"The {role} database {resolved} failed SQLite's "
                     f"integrity check ({detail}) while "
                     "NamiSync was backing it up before updating it, so nothing "
                     "was changed. Keep the database files and their -wal and "
@@ -426,20 +508,21 @@ def migrate_database(
                     resolved,
                 ) from error
             raise DatabaseBackupFailed(
-                f"NamiSync could not write a verified backup of the {step.role} "
+                f"NamiSync could not write a verified backup of the {role} "
                 f"database {resolved} ({type(error).__name__}: {error}), so it "
                 "changed nothing. Check write access to that folder and its free "
                 "space (updating needs roughly three times the database's size "
                 "beside it), then start NamiSync again.",
                 resolved,
             ) from error
-        instance_id = ledger_instance_id if history else new_instance_id()
         try:
-            _migrate(connection, step, counts, history=history, instance_id=instance_id)
+            instance_id = _migrate(
+                connection, role, version, current, MigrationContext(ledger_instance_id),
+            )
         except _CommitUnconfirmed as error:
             cause = error.__cause__
             raise DatabaseMigrationFailed(
-                f"Updating the {step.role} database {resolved} could not be "
+                f"Updating the {role} database {resolved} could not be "
                 f"confirmed: its final commit reported {type(cause).__name__}: "
                 f"{cause}. It may already be updated; NamiSync checks the databases "
                 f"again at the next start. Its backup is {backup}.",
@@ -448,7 +531,7 @@ def migrate_database(
             ) from cause
         except Exception as error:
             raise DatabaseMigrationFailed(
-                f"Updating the {step.role} database {resolved} failed and it was "
+                f"Updating the {role} database {resolved} failed and it was "
                 f"left unchanged ({type(error).__name__}: {error}). Its backup is "
                 f"{backup}. Close every other NamiSync window and command, then "
                 "start NamiSync again; if this repeats, keep both files for "
@@ -459,7 +542,7 @@ def migrate_database(
         # Closing now checkpoints the committed WAL into the main file and
         # removes it; v0.1.0's stale -shm is reinitialized by the next opener.
         connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, False)
-        return DatabaseMigration(version, backup, None if history else instance_id)
+        return DatabaseMigration(version, backup, instance_id)
     finally:
         connection.close()
 
@@ -547,8 +630,19 @@ def _row_counts(connection: sqlite3.Connection, tables) -> dict[str, int]:
     }
 
 
+def _tables(connection: sqlite3.Connection) -> list[str]:
+    """Every table of the database, SQLite's own excepted."""
+
+    return [
+        str(row[0]) for row in connection.execute(
+            "SELECT name FROM main.sqlite_schema WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
+    ]
+
+
 def _publish_backup(
-    connection: sqlite3.Connection, path: Path, step: MigrationStep, counts: dict[str, int],
+    connection: sqlite3.Connection, path: Path, role: str, version: int, counts: dict[str, int],
 ) -> Path:
     """Copy, verify, flush and publish a backup that never replaces a file."""
 
@@ -556,19 +650,19 @@ def _publish_backup(
         if target.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise _BackupVerificationFailed("the backup failed its integrity check")
         try:
-            classified = classify_database(target, history=step.role == "history")
+            classified = classify_database(target, history=role == "history")
         except DatabaseAdmissionError as error:
             raise _BackupVerificationFailed(
                 "the backup does not classify as its source"
             ) from error
-        if classified != step.source_version:
+        if classified != version:
             raise _BackupVerificationFailed("the backup does not classify as its source")
         if _row_counts(target, counts) != counts:
             raise _BackupVerificationFailed("the backup row counts differ from the source")
 
     def published() -> Path:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        return path.with_name(f"{path.name}.backup-v{step.source_version}-{stamp}")
+        return path.with_name(f"{path.name}.backup-v{version}-{stamp}")
 
     return publish_verified_copy(
         connection,
@@ -625,26 +719,21 @@ def publish_verified_copy(
 
 def _migrate(
     connection: sqlite3.Connection,
-    step: MigrationStep,
-    counts: dict[str, int],
-    *,
-    history: bool,
-    instance_id: str | None,
-) -> None:
+    role: str,
+    source: int,
+    target: int,
+    context: MigrationContext,
+) -> str | None:
+    """Run every step in one transaction, verify the result and commit it.
+
+    Returns the instance id a ledger stores, None for History.
+    """
+
     connection.execute("BEGIN IMMEDIATE")
     try:
-        _rename_aside(connection, step)
-        _create_tables(connection, history)
-        _copy_rows(connection, step)
-        if step.transform is not None:
-            step.transform(connection, instance_id)
-        expected = dict(counts)
-        if step.expected is not None:
-            expected.update(step.expected(connection))
-        _drop_aside(connection, step)
-        _create_triggers(connection, history)
-        _write_metadata(connection, history, instance_id)
-        _verify(connection, step, expected, history=history, instance_id=instance_id)
+        run_steps(connection, role, source, target, context)
+        _verify(connection, history=role == "history")
+        instance_id = None if role == "history" else _stored_instance_id(connection)
         try:
             _commit(connection)
         except Exception as error:
@@ -653,9 +742,98 @@ def _migrate(
         if connection.in_transaction:
             connection.execute("ROLLBACK")
         raise
+    return instance_id
 
 
-def _rename_aside(connection: sqlite3.Connection, step: MigrationStep) -> None:
+def run_steps(
+    connection: sqlite3.Connection,
+    role: str,
+    source: int,
+    target: int,
+    context: MigrationContext,
+) -> None:
+    """Apply the registered steps of ``role`` from version ``source`` to ``target``.
+
+    Runs inside a transaction the caller opened, with foreign keys off; it
+    never commits. The caller commits or rolls back, and verifies the result
+    (integrity, foreign keys, the contract it requires) before committing.
+    Each step must leave ``schema_version`` at its target. Every step but the
+    0.1.0 import must also keep what ``MigrationStep`` names; a step that
+    fails or breaks a post-condition raises ``sqlite3.DatabaseError`` here.
+    """
+
+    if not connection.in_transaction:
+        raise ValueError("migration steps run inside their caller's transaction")
+    version = source
+    while version < target:
+        step = MIGRATION_STEPS[(role, version)]
+        if isinstance(step, ReleasedImport):
+            # Rebuilds, may remove rows and checks its own result.
+            step.apply(connection, context)
+        else:
+            kept = _kept_state(connection, role)
+            step.apply(connection, context)
+            _require_kept(connection, role, kept, step)
+        stored = connection.execute(
+            "SELECT value FROM schema_metadata WHERE key = 'schema_version'"
+        ).fetchall()
+        if stored != [(str(step.target_version),)]:
+            raise sqlite3.DatabaseError(
+                f"{_step_name(step)} did not leave schema version {step.target_version}"
+            )
+        version = step.target_version
+
+
+def _step_name(step: MigrationStep | ReleasedImport) -> str:
+    return f"the {step.role} step from v{step.source_version} to v{step.target_version}"
+
+
+def _kept_state(connection: sqlite3.Connection, role: str) -> dict[str, object]:
+    """What a step after 0.1.0 must keep, in the order a change is reported."""
+
+    if role == "history":
+        state: dict[str, object] = {
+            "run stamps": connection.execute(
+                "SELECT id, ledger_instance_id FROM history_runs ORDER BY id"
+            ).fetchall(),
+        }
+    else:
+        state = {
+            "instance id": connection.execute(
+                "SELECT value FROM schema_metadata WHERE key = 'instance_id'"
+            ).fetchall(),
+            "lineage": connection.execute(
+                "SELECT id, kind, instance_id, at FROM ledger_lineage ORDER BY id"
+            ).fetchall(),
+            "sqlite_sequence": connection.execute(
+                "SELECT name, seq FROM sqlite_sequence ORDER BY name"
+            ).fetchall(),
+        }
+    # schema_metadata is the step's own to change; the caller verifies it.
+    state["row counts"] = _row_counts(
+        connection, (table for table in _tables(connection) if table != "schema_metadata"),
+    )
+    return state
+
+
+def _require_kept(
+    connection: sqlite3.Connection,
+    role: str,
+    kept: dict[str, object],
+    step: MigrationStep,
+) -> None:
+    after = _kept_state(connection, role)
+    # A table the step added must start empty; every earlier one keeps its count.
+    counts = after["row counts"]
+    after["row counts"] = {
+        table: count for table, count in counts.items() if count or table in kept["row counts"]
+    }
+    for fact, value in kept.items():
+        if after[fact] != value:
+            raise sqlite3.DatabaseError(f"{_step_name(step)} changed its database's {fact}")
+
+
+def _rename_aside(connection: sqlite3.Connection, step: ReleasedImport) -> None:
     """Drop the old triggers and indexes, then move every old table aside."""
 
     for kind in ("trigger", "index"):
@@ -672,15 +850,15 @@ def _rename_aside(connection: sqlite3.Connection, step: MigrationStep) -> None:
         connection.execute(f"ALTER TABLE {table} RENAME TO {_ASIDE_PREFIX}{table}")
 
 
-def _create_tables(connection: sqlite3.Connection, history: bool) -> None:
+def _create_tables(connection: sqlite3.Connection, statements: tuple[str, ...]) -> None:
     # Triggers come after the copy: the rows were admitted under the same
     # guards, and history's append guards would refuse events of finalized runs.
-    for statement in _schema_statements(history):
+    for statement in statements:
         if not statement.startswith("CREATE TRIGGER"):
             connection.execute(statement)
 
 
-def _copy_rows(connection: sqlite3.Connection, step: MigrationStep) -> None:
+def _copy_rows(connection: sqlite3.Connection, step: ReleasedImport) -> None:
     for table, columns in step.tables:
         _copy_table(connection, table, columns)
 
@@ -692,34 +870,26 @@ def _copy_table(connection: sqlite3.Connection, table: str, columns: tuple[str, 
     )
 
 
-def _drop_aside(connection: sqlite3.Connection, step: MigrationStep) -> None:
+def _drop_aside(connection: sqlite3.Connection, step: ReleasedImport) -> None:
     for table in ("schema_metadata", *(table for table, _ in step.tables)):
         connection.execute(f"DROP TABLE {_ASIDE_PREFIX}{table}")
 
 
-def _create_triggers(connection: sqlite3.Connection, history: bool) -> None:
-    for statement in _schema_statements(history):
+def _create_triggers(connection: sqlite3.Connection, statements: tuple[str, ...]) -> None:
+    for statement in statements:
         if statement.startswith("CREATE TRIGGER"):
             connection.execute(statement)
 
 
 def _write_metadata(
-    connection: sqlite3.Connection, history: bool, instance_id: str | None,
+    connection: sqlite3.Connection, rows: tuple[tuple[str, str], ...],
 ) -> None:
-    connection.executemany(
-        "INSERT INTO schema_metadata(key, value) VALUES (?, ?)",
-        _metadata_rows(history, None if history else instance_id),
-    )
+    connection.executemany("INSERT INTO schema_metadata(key, value) VALUES (?, ?)", rows)
 
 
-def _verify(
-    connection: sqlite3.Connection,
-    step: MigrationStep,
-    counts: dict[str, int],
-    *,
-    history: bool,
-    instance_id: str | None,
-) -> None:
+def _verify(connection: sqlite3.Connection, *, history: bool) -> None:
+    """The caller's check of the whole result, once, after every step."""
+
     if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise sqlite3.DatabaseError("migrated database failed its integrity check")
     if connection.execute("PRAGMA foreign_key_check").fetchall():
@@ -727,10 +897,6 @@ def _verify(
     # The full current reader contract: role, version, formats, instance id
     # and the exact topology of a freshly created database.
     _validate_reader_contract(connection, history=history)
-    if _row_counts(connection, counts) != counts:
-        raise sqlite3.DatabaseError("migrated row counts differ from the source")
-    if step.verify is not None:
-        step.verify(connection, instance_id)
 
 
 def _commit(connection: sqlite3.Connection) -> None:

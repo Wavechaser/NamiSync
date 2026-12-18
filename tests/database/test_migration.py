@@ -58,6 +58,7 @@ from _released_fixture import (
     copy_released_role,
     released_columns,
 )
+from _v5_fixture import copy_v5_pair
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -426,42 +427,216 @@ def test_a_released_history_run_with_another_stamp_rolls_back(
     assert carried_rows(backup, tmp_path / "backup", history=True) == old
 
 
-def test_a_step_without_its_own_operations_keeps_every_runs_stamp(tmp_path: Path) -> None:
-    # The engine copies listed columns only: a later History step that lists
-    # the stamp keeps each run's own, mixed or none, whatever id the call has.
-    main = initialize_history(tmp_path / "history.db")
-    insert = (
-        "INSERT INTO history_runs(run_token, session_id, activity_kind, host_key, "
-        "ledger_instance_id, created_at, current_state, context_hash, "
-        "event_chain_hash, prefix_projection_hash) "
-        "VALUES (?, 's', 'sync', 'h', ?, '2026-01-01T00:00:00.000000Z', 'running', "
-        "x'00', x'00', zeroblob(32))"
-    )
-    stamps = {"none": None, "a": "a" * 32, "b": "b" * 32}
-    with closing(connect_history_writer(main)) as connection:
-        connection.executemany(insert, stamps.items())
-    with closing(sqlite3.connect(main)) as connection:
-        tables = tuple(
-            (table, tuple(row[1] for row in connection.execute(f"PRAGMA table_xinfo({table})")))
-            for (table,) in connection.execute(
-                "SELECT name FROM sqlite_schema WHERE type = 'table' "
-                "AND name NOT LIKE 'sqlite_%' AND name <> 'schema_metadata' ORDER BY rowid"
-            ).fetchall()
+_LATER_INDEX = {
+    "ledger": "CREATE INDEX later_step_idx ON mapping_correspondence(source_inventory_id)",
+    "history": "CREATE INDEX later_step_idx ON history_runs(created_at)",
+}
+
+
+@pytest.fixture
+def later_step(monkeypatch: pytest.MonkeyPatch):
+    """Register a synthetic step from the current version, as a later release would.
+
+    Returns the version it reaches. This build's reader contract knows no
+    later version, so the caller's check of it is skipped for that role only;
+    integrity, foreign keys and every step post-condition still run.
+    """
+
+    contract = migration._validate_reader_contract
+
+    def register(role: str, *statements: str, keeps_version: bool = False) -> int:
+        history = role == "history"
+        current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
+
+        def apply(connection: sqlite3.Connection, context: migration.MigrationContext) -> None:
+            for statement in statements:
+                connection.execute(statement)
+            if not keeps_version:
+                connection.execute(
+                    "UPDATE schema_metadata SET value = ? WHERE key = 'schema_version'",
+                    (str(current + 1),),
+                )
+
+        monkeypatch.setitem(
+            MIGRATION_STEPS, (role, current),
+            migration.MigrationStep(role, current, current + 1, apply),
         )
-    assert "ledger_instance_id" in dict(tables)["history_runs"]
-    step = migration.MigrationStep(
-        "history", HISTORY_SCHEMA_VERSION, HISTORY_SCHEMA_VERSION, tables,
+        monkeypatch.setattr(
+            migration, "HISTORY_SCHEMA_VERSION" if history else "LEDGER_SCHEMA_VERSION",
+            current + 1,
+        )
+
+        def current_contract(connection: sqlite3.Connection, *, history: bool) -> None:
+            if history != (role == "history"):
+                contract(connection, history=history)
+
+        monkeypatch.setattr(migration, "_validate_reader_contract", current_contract)
+        return current + 1
+
+    return register
+
+
+def _facts(main: Path, *, history: bool) -> dict[str, object]:
+    """What a step after 0.1.0 keeps, read from the file, with its version."""
+
+    with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+        tables = [
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_schema WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite_%' AND name <> 'schema_metadata' ORDER BY name"
+            )
+        ]
+        facts: dict[str, object] = {
+            "version": connection.execute(
+                "SELECT value FROM schema_metadata WHERE key = 'schema_version'"
+            ).fetchone()[0],
+            "counts": {
+                table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for table in tables
+            },
+        }
+        if history:
+            facts["stamps"] = connection.execute(
+                "SELECT id, ledger_instance_id FROM history_runs ORDER BY id"
+            ).fetchall()
+        else:
+            facts["instance"] = connection.execute(
+                "SELECT value FROM schema_metadata WHERE key = 'instance_id'"
+            ).fetchone()[0]
+            facts["lineage"] = connection.execute(
+                "SELECT * FROM ledger_lineage ORDER BY id"
+            ).fetchall()
+            facts["sequence"] = connection.execute(
+                "SELECT name, seq FROM sqlite_sequence ORDER BY name"
+            ).fetchall()
+            facts["highest inventory id"] = connection.execute(
+                "SELECT max(id) FROM inventory"
+            ).fetchone()[0]
+    return facts
+
+
+def test_a_later_ledger_step_keeps_instance_lineage_sequence_and_counts(
+    tmp_path: Path, later_step,
+) -> None:
+    ledger, history = copy_v5_pair(tmp_path / "data")
+    before = _facts(ledger, history=False)
+    history_files = _bytes(history)
+    # The saved ledger deleted its highest inventory rows: a rebuild would
+    # reset the sequence to the highest id left and issue those ids again.
+    assert dict(before["sequence"])["inventory"] > before["highest inventory id"]
+    assert before["lineage"]
+    target = later_step("ledger", _LATER_INDEX["ledger"])
+
+    result = _migrate_ledger(ledger)
+
+    assert result.source_version == LEDGER_SCHEMA_VERSION
+    assert result.backup is not None
+    assert result.backup.name.startswith(f"ledger.db.backup-v{LEDGER_SCHEMA_VERSION}-")
+    assert result.ledger_instance_id == before["instance"]
+    after = _facts(ledger, history=False)
+    assert after.pop("version") == str(target)
+    before.pop("version")
+    assert after == before
+    with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'later_step_idx'"
+        ).fetchone()[0] == 1
+    assert _bytes(history) == history_files
+
+
+_LATER_LEDGER_BREAKS = {
+    "instance id": (
+        f"UPDATE schema_metadata SET value = '{'0' * 32}' WHERE key = 'instance_id'",
+    ),
+    "lineage": ("UPDATE ledger_lineage SET at = '2000-01-01T00:00:00.000000Z'",),
+    # What a rebuild that copies explicit ids does.
+    "sqlite_sequence": (
+        "UPDATE sqlite_sequence SET seq = (SELECT max(id) FROM inventory) "
+        "WHERE name = 'inventory'",
+    ),
+    "row counts": (
+        "DELETE FROM mapping_correspondence "
+        "WHERE rowid = (SELECT min(rowid) FROM mapping_correspondence)",
+    ),
+    "new table": (
+        "CREATE TABLE later_step_rows(value TEXT) STRICT",
+        "INSERT INTO later_step_rows VALUES ('added')",
+    ),
+}
+
+
+@pytest.mark.parametrize("broken", (*_LATER_LEDGER_BREAKS, "schema version"))
+def test_a_later_ledger_step_breaking_a_post_condition_rolls_back(
+    tmp_path: Path, later_step, broken: str,
+) -> None:
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    before = _facts(ledger, history=False)
+    files = _bytes(ledger)
+    if broken == "schema version":
+        later_step("ledger", _LATER_INDEX["ledger"], keeps_version=True)
+    else:
+        later_step("ledger", _LATER_INDEX["ledger"], *_LATER_LEDGER_BREAKS[broken])
+
+    with pytest.raises(DatabaseMigrationFailed, match="left unchanged") as raised:
+        _migrate_ledger(ledger)
+
+    fact = "row counts" if broken == "new table" else broken
+    assert re.search(
+        f"the ledger step from v{LEDGER_SCHEMA_VERSION} to v{LEDGER_SCHEMA_VERSION + 1} "
+        + ("did not leave schema version" if fact == "schema version"
+           else f"changed its database's {fact}"),
+        str(raised.value),
     )
-    connection = migration._open_exclusive(main)
+    assert raised.value.backup is not None
+    assert _bytes(ledger) == files
+    assert _facts(ledger, history=False) == before
+
+
+@pytest.mark.parametrize("stamps", (False, True), ids=("keeps", "restamps"))
+def test_a_later_history_step_never_writes_the_callers_stamp(
+    tmp_path: Path, later_step, stamps: bool,
+) -> None:
+    # The caller's stamp reaches only the 0.1.0 import; a later step that
+    # writes it, past the write-once trigger, rolls back.
+    _ledger, history = copy_v5_pair(tmp_path / "data")
+    before = _facts(history, history=True)
+    files = _bytes(history)
+    assert {stamp for _id, stamp in before["stamps"]} - {None}
+    restamp = (
+        "DROP TRIGGER history_runs_finalized_update",
+        "DROP TRIGGER history_runs_ledger_instance_immutable",
+        f"UPDATE history_runs SET ledger_instance_id = '{'c' * 32}'",
+    )
+    target = later_step("history", _LATER_INDEX["history"], *(restamp if stamps else ()))
+
+    with acquire_database_claim(history, exclusive=True) as claim:
+        if stamps:
+            with pytest.raises(DatabaseMigrationFailed, match="left unchanged") as raised:
+                migrate_database(history, history=True, claim=claim, ledger_instance_id="c" * 32)
+            assert "changed its database's run stamps" in str(raised.value)
+            assert _bytes(history) == files
+        else:
+            result = migrate_database(
+                history, history=True, claim=claim, ledger_instance_id="c" * 32,
+            )
+            assert (result.source_version, result.ledger_instance_id) == (
+                HISTORY_SCHEMA_VERSION, None,
+            )
+            before["version"] = str(target)
+    assert _facts(history, history=True) == before
+
+
+def test_steps_run_only_inside_their_callers_transaction(tmp_path: Path) -> None:
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    connection = migration._open_exclusive(ledger)
     try:
-        counts = migration._row_counts(connection, dict(tables))
-        migration._migrate(connection, step, counts, history=True, instance_id="c" * 32)
+        with pytest.raises(ValueError, match="caller's transaction"):
+            migration.run_steps(
+                connection, "ledger", RELEASED_LEDGER_SCHEMA_VERSION, LEDGER_SCHEMA_VERSION,
+                migration.MigrationContext(),
+            )
     finally:
         connection.close()
-    with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
-        assert dict(connection.execute(
-            "SELECT run_token, ledger_instance_id FROM history_runs"
-        )) == stamps
 
 
 def test_backup_never_replaces_an_existing_file(

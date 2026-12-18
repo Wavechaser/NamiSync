@@ -41,6 +41,7 @@ from namisync.db.migration import (
     require_no_open_handles,
 )
 from namisync.db.schema import (
+    RELEASED_LEDGER_SCHEMA_VERSION,
     DatabaseAdmissionError,
     DatabaseMigrationRequired,
     DatabaseNewerVersion,
@@ -664,10 +665,11 @@ def upgrade_database_pair(
                 _record_migrated(migrated, "ledger", ledger_result)
                 # The stamp decision, one fact of this call: a 0.1.0 History
                 # joins a ledger only when this call migrated that ledger from
-                # 0.1.0 under the same claims.
+                # 0.1.0 under the same claims, never from a later version.
                 stamp = (
                     ledger_result.ledger_instance_id
-                    if ledger_result.source_version is not None else None
+                    if ledger_result.source_version == RELEASED_LEDGER_SCHEMA_VERSION
+                    else None
                 )
                 _record_migrated(migrated, "history", migrate_database(
                     history, history=True, claim=claims.history, ledger_instance_id=stamp,
