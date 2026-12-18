@@ -55,6 +55,7 @@ from namisync.workflows import (
     LocationCandidate,
     LocationCandidateResult,
     LocationCandidateState,
+    validate_location_candidate_pair,
     LocationBinding,
     LocalWorkflowRuntime,
     MissingRowScope,
@@ -741,10 +742,7 @@ class NamiSyncService:
                     refused,
                 )
             try:
-                self._runtime.admit_plan_locations(
-                    source_result.root_path,
-                    target_result.root_path,
-                )
+                validate_location_candidate_pair(source_result, target_result)
             except ValueError as error:
                 raise SyncPathInputError(str(error)) from error
             assert source_result.root_path is not None

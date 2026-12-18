@@ -1558,9 +1558,6 @@ def test_task_plan_receipt_replay_does_not_recreate_delivery_or_observation(
                 ("C:\\",),
             )
 
-        def admit_plan_locations(self, source_path, target_path):
-            del source_path, target_path
-
         def create_plan_request(
             self,
             request_id: str,
@@ -1631,7 +1628,6 @@ def test_task_plan_receipt_replay_does_not_recreate_delivery_or_observation(
         pytest.fail("a receipted task must replay without candidate admission")
 
     service._runtime.admit_location_candidate = unexpected_candidate_probe
-    service._runtime.admit_plan_locations = unexpected_candidate_probe
     replay = start(replay_factory)
 
     assert replay == first.start
@@ -1663,9 +1659,6 @@ def test_setup_plan_failure_after_claim_restores_the_shell_for_retry(
                 candidate, LocationCandidateState.RESOLVED, binding,
                 candidate.path, ("C:\\",),
             )
-
-        def admit_plan_locations(self, source_path, target_path):
-            del source_path, target_path
 
         def create_plan_request(self, request_id, source_path, target_path, **kwargs):
             if self.fail:
@@ -2214,9 +2207,6 @@ def test_task_receipt_publication_does_not_reread_dispatcher_after_attach(
                 ("C:\\",),
             )
 
-        def admit_plan_locations(self, source_path, target_path):
-            del source_path, target_path
-
         def create_plan_request(
             self,
             request_id: str,
@@ -2265,6 +2255,47 @@ def test_task_receipt_publication_does_not_reread_dispatcher_after_attach(
         task_id=started.task_id,
     )
     assert association.session_id == started.session_id
+
+
+def test_task_setup_start_admits_each_folder_once_and_refuses_nested_folders(
+    tmp_path: Path,
+) -> None:
+    binding = LocationBinding(
+        VolumeId("receipt", "NTFS"), "receipt", "C:\\", ("C:\\",), False
+    )
+    options = SetupOptionsView(
+        (), "additive", True, PreservationSettingsView(False, True, False), False, False,
+    )
+    admitted: list[str] = []
+
+    class Runtime:
+        def prepare_setup_options(self, value):
+            return value
+
+        def admit_location_candidate(self, candidate):
+            admitted.append(candidate.path)
+            return LocationCandidateResult(
+                candidate, LocationCandidateState.RESOLVED, binding,
+                candidate.path, ("C:\\",),
+            )
+
+    service = _service(Runtime(), _Dispatcher())
+    shell = service.create_task_shell(_opaque_id(213), lambda _task_id: None)
+    source = str(tmp_path / "source")
+    nested = str(tmp_path / "source" / "inside")
+
+    with pytest.raises(SyncPathInputError, match="distinct, non-nested"):
+        service.start_task_setup_plan(
+            shell.task_id,
+            LocationCandidate.literal(source),
+            LocationCandidate.literal(nested),
+            options,
+            command_id=_opaque_id(214),
+            signature=("start-plan", shell.task_id, "source", "target"),
+            delivery_factory=lambda _task_id: lambda _update: None,
+        )
+
+    assert admitted == [source, nested]
 
 
 def test_br_g_17_omitted_revision_is_limited_to_pristine_cli_selection() -> None:

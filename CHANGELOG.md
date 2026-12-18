@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Admit setup folders once per start (2026-12-18)
+
+- Starting a plan from setup checked both folders twice. It now checks
+  each once and compares the two results. A start measured about 22 ms
+  instead of 42 ms on a machine with 14 volumes. Nested and identical
+  folders are still refused.
+
 #### Close desktop simplification (2026-12-18)
 
 - Verified the integrated desktop ownership and recovery paths. All
