@@ -16,7 +16,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-18).** B7, B8 and the [renewed Segment S close](#renewed-segment-close)
-are complete. B6 History is active (user, 2026-12-18); B3a follows it.
+are complete. B6 History is active (user, 2026-12-18); B21, then B3a,
+follow it.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -846,8 +847,33 @@ Checkpoints:
 - **M2-B3 Data page** (proposed; split into B3a to B3c by user direction,
   2026-12-13). Reconciles FEATURES' Soft-Deleted Mappings. Depends on A3 and
   A4.
+- **M2-B21 Staged migration and ledger indexes** (proposed 2026-12-18 by user
+  direction; before B3a). The migration machinery and first ledger schema
+  step that B3a's maintenance needs at supported scale, delivered and
+  verified on their own before the Data page lands. Depends on A3 and A4.
+  - **Includes.** The staged migration design (steps N to N+1 instead of one
+    hop from each source, so a new step never re-edits the v0.1.0 step) and
+    the A3 stamp condition narrowed to the 0.1.0 step. One ledger step adding
+    indexes on `mapping_correspondence(source_inventory_id)` and
+    `(target_inventory_id)`. Upgrade verification and compatibility: the
+    v0.1.0 fixture and the current schema both reach the new one; `check`,
+    backup and restore across the step, including what restore does with a
+    backup one step older; the topology validator; what an older binary says
+    when pointed at an upgraded ledger.
+  - **First consumer.** B3a's forget and purge, which keep foreign keys on and
+    delete through the cascades at the 150,000-row ceiling. B21 shows the
+    cascade lookup uses the new indexes and records its duration at that
+    scale.
+  - **Why first** (user, 2026-12-18). A foreign-keys-off delete with a full
+    check afterwards adds an unrelated dependency and proves only link
+    validity, not correct deletion; deferring the indexes would leave a path
+    to build, test, document and later remove. B3c, which pays much of the
+    migration cost, builds on the same design.
+  - **Inherited from the Segment A consolidation review** (user direction,
+    2026-12-03; moved here from B3c via B3a, 2026-12-18; no consequence
+    accepted): the staged design and the stamp condition above.
 - **M2-B3a Data page and locations** (proposed). The page, location counts,
-  purge of acknowledged-missing rows, and forget. Depends on B4 and B6.
+  purge of acknowledged-missing rows, and forget. Depends on B4, B6 and B21.
   Closes on: counted confirmations, and History showing forgotten locations
   as forgotten.
   - Before purge or forget, resolve B3b's ledger-instance question for
@@ -915,15 +941,9 @@ Checkpoints:
       long write under its shared claim would stall other ledger writers.
     - `mapping_correspondence` has no index led by either inventory id, so
       every inventory delete with foreign keys on scans that table
-      (quadratic). B3a adds the two indexes. This makes B3a, not B3c, B's
-      first schema change, so the staged migration design and the A3 stamp
-      condition are decided in B3a before the schema changes.
-  - **Inherited from the Segment A consolidation review** (user direction,
-    2026-12-03; moved from B3c, 2026-12-18; less pressing, no consequence
-    accepted). Consider a staged migration design: steps N to N+1 instead of
-    one hop from each source into the current schema, so a new step does not
-    re-edit the v0.1.0 step. The A3 stamp condition (to be narrowed to the
-    0.1.0 step at the first post-M2 schema step) belongs to the same design.
+      (quadratic). M2-B21 adds the two indexes before B3a, so forget and
+      purge keep foreign keys on and delete through the schema's cascades;
+      no foreign-keys-off connection or after-the-fact full check.
 - **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
   sessions in the GUI, including restore. Depends on B3a. Closes on: restore
   refusing while the desktop's reviewed or queued work exists and naming it
@@ -958,9 +978,9 @@ Checkpoints:
 - **M2-B3c History pruning and archive-and-reset** (proposed). History
   pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
   counted confirmations and pruned runs shown as what History holds. Since
-  the user's decision of 2026-12-18, B3a makes B's first schema change and
-  owns the staged migration design; B3c's schema changes follow it. Design
-  input kept here: History's delete triggers block pruning.
+  the user's decision of 2026-12-18, M2-B21 makes B's first schema change
+  and owns the staged migration design; B3c's schema changes build on it.
+  Design input kept here: History's delete triggers block pruning.
   - **From M2-B12** (user decision, 2026-12-14): the CLI's pruning and
     archive-and-reset ship with their workflows here, and `verify --run`
     gains its pruned refusal (naming the date and the wider command) through
