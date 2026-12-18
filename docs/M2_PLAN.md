@@ -758,9 +758,10 @@ Checkpoints:
     the selected run has one owner.
   - **After the user looked at O2** (user, 2026-12-19). Paging is accepted
     as is; continuous scrolling is preferred but needs a product decision on
-    the scrollbar jumping when older pages load (M2-B20 outcome 2). The
-    tables scroll inside a viewport that scales with the window and leaves
-    the controls exposed, as Plan and Inventory do. The activity filter uses the project's own dropdown. A date filter
+    the scrollbar jumping when older pages load (M2-B20 outcome 2, which
+    also holds the deferred folder nesting of a run's items). Both the run
+    list and a run's item table scroll inside a frame that scales with the
+    window and leaves the controls exposed, as Plan and Inventory do. The activity filter uses the project's own dropdown. A date filter
     (since and until, whole local days, interim year, month and day
     dropdowns until a calendar picker exists) is added as O2b; the CLI keeps
     `--since` only.
@@ -1613,7 +1614,10 @@ Checkpoints:
     2026-12-19). The user prefers one long scrolling list to History's run
     and item pages. Needs more work than paging and a product decision on
     the scrollbar jumping when older pages load; paging is accepted
-    meanwhile. Bounded browser memory (B6's rule) still holds.
+    meanwhile. Bounded browser memory (B6's rule) still holds. Also deferred
+    here (user, 2026-12-19, non-blocking): a run's items nested and organized
+    by folder as Sync's and Integrity's review tables are, which needs the
+    same windowed tree mode.
 - **M2-B19 Folder choice table under applies** (complete, 2026-12-16; accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
