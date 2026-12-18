@@ -2031,6 +2031,8 @@ body {
 .nami-progress__bar {
   background: var(--nami-progress-fill);
   block-size: 100%;
+  /* Sized as a block even when it is a span (the rail's bar sits in a button). */
+  display: block;
   inline-size: var(--nami-progress-value, 0%);
   transition: inline-size var(--motion-duration-normal) var(--motion-easing-decelerate);
 }

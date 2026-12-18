@@ -1983,6 +1983,8 @@ def test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states() -> N
     assert "border: 0;" in progress
     progress_bar = _block(source, ".nami-progress__bar ")
     assert "background: var(--nami-progress-fill);" in progress_bar
+    # The rail's bar is a span inside its button; only a block sizes it.
+    assert "display: block;" in progress_bar
     active_progress_selector = """.nami-progress:is(
   [data-lifecycle="executing"],
   [data-lifecycle="verifying"],
