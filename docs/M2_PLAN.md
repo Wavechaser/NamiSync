@@ -19,7 +19,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 closed after B12/B13 and before further B work, as directed on 2026-12-16.
 See the [first pass](#test-simplification-and-exit) and
 [second pass](#further-simplification). Review effort follows consequence.
-B6 is the next proposal. No implementation row is active.
+The user started B7 and B8 ahead of B6 (2026-12-18). B6 stays proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -548,9 +548,9 @@ copied-fact mechanism too.
 
 ### Segment B — See And Act On What Happened
 
-- **Next** after [Segment S](#segment-s--simplify-the-desktop) is B6.
-  Recheck pending designs against the new owners
-  before accepting them, including B20's runner and estimate.
+- **Next** after [Segment S](#segment-s--simplify-the-desktop): B7 and B8
+  (user direction, 2026-12-18), then B6. Recheck pending designs against
+  the new owners before accepting them, including B20's runner and estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
   or change a task in place, and act on many tasks at once.
 - **Entry:** A3 and A4 for anything that reads or changes the databases in a new
@@ -725,7 +725,7 @@ Checkpoints:
     to the selected run and filter. Share B12b's eligibility decisions
     without materializing the verify file set to display a page. The staged
     migration design stays with M2-B3c, B's first schema change.
-- **M2-B7 Integrity run status** (proposed; the user wants it soon). The
+- **M2-B7 Integrity run status** (active; started by the user, 2026-12-18). The
   integrity page and the task rail show a run's status as sync's review
   already does: degraded recording or audit from the terminal result,
   throughput and ETA. A live audit signal needs a new event and may split
@@ -747,7 +747,33 @@ Checkpoints:
       and the ledger. A canceled or failed verify whose mismatch could not be
       recorded shows it only in Details, and rows keep a run's labels after a
       CLI restore until the run is resumed or canceled, or until Refresh.
-- **M2-B8 Queue ownership and policy** (proposed). Settled in early-mid B, before
+  - **Expansion** (2026-12-18, at `e0080200`). Page only. A snapshot, wire,
+    bridge or Python change stops the outcome for the user. The reducer keeps
+    rate and ETA. `task_status.js` owns the progress-facts text and the
+    result-warning text. One commit per outcome:
+    - **O1.** One progress-facts formatter. Inventory's status card shows
+      rate and ETA in its facts slot, not the live status line. The rail tab
+      shows them for integrity and sync execution. Plan reads the same owner.
+    - **O2.** An ended integrity run states degraded item recording or audit
+      whatever its headline. A run degraded only in recording or audit is
+      titled by that cause, not "incomplete". Details gain the axes Plan has.
+    - **O3.** An ended run keeps on the row any item it could not record,
+      marked as not recorded, instead of the ledger's older state.
+  - **Inherited items.** Item 1's terminal half is O2; its live half is
+    proposed as B7b (awaiting the user). Item 2 is O1. Item 3's mismatch is
+    O3; its CLI-restore half is proposed for B3b (awaiting the user). Both
+    halves of item 3 are planned instances of the carried "fact kept in
+    several places" line. An unlisted sibling goes to the user.
+  - **Gate.** Per outcome, a probe assertion that fails on its base and an
+    adversarial review. Then the interfaces department at 12 workers,
+    `test_task_snapshot.py` unchanged, `lint-imports`, one unattended
+    headed pass and a black-box checkpoint review.
+  - **Assumptions.** Ordinary integrity sessions report byte totals, so rate
+    and ETA are present. `terminal_result.audit` is truthful after finalize.
+    The facts slot is not a live region. An item whose recording degraded is
+    not in the ledger for that run.
+- **M2-B8 Queue ownership and policy** (active; started by the user,
+  2026-12-18; the contract awaits the user). Settled in early-mid B, before
   rail actions and durability build on the queue, so B and C never fight over
   queue policy (user direction, 2026-11-23). Records one contract: the desktop
   process owns the queue under one owner lock; every queue respects holds; the
@@ -761,6 +787,32 @@ Checkpoints:
     paused continuations record the ledger instance when they first exist, as
     plans held in memory do (Database maintenance gate, Waiting work, in the
     [feature specification](#feature-specification)).
+  - **Expansion** (2026-12-18, at `e0080200`). Documentation only. No path
+    today starts a held entry, submits outside a user admission or replays
+    a commitment: `Dispatcher.submit` has one production caller, and only
+    Resume and Resume all release a hold. B9, B10 and B3b need no queue
+    change from B8. Nothing durable exists yet, so an owner lock would guard
+    nothing before C4.
+  - **Draft contract** (awaiting the user). The dispatcher owns the queue.
+    The desktop alone owns a durable queue, under one owner lock keyed to the
+    recovery store and separate from the window-instance mutex; C4 builds it.
+    CLI runs stay foreground runs outside it. Volume custody and database
+    claims are their only interlocks. A CLI run waits on a volume the desktop
+    holds. Each side says it is waiting for another NamiSync process (C4).
+    An entry exists only because a user admission created it. The scheduler,
+    launch, wakeups and releases never create one, and a commitment is
+    cleared once, never replayed. Holds are per entry and point in time,
+    hold no reservation or custody, and are released only by the release
+    their reason names. Nothing runs at launch. Queued or held executions,
+    Verify and Baseline come back held, and no CLI flag releases the queue.
+    The ledger-instance item stays a clause, built by C1 (plans) and C2
+    (continuations). Owners: ARCHITECTURE's M2 section, DISPATCHER,
+    FEATURES, WORKFLOWS, COMMANDLINE and INTERFACES, whose current queue
+    wording contradicts the accepted decisions.
+  - **Gate.** The user accepts the contract. The owners record it with no
+    remaining contradiction, checked by search for the superseded wording,
+    plus link and diff checks. No product tests, since nothing executable
+    changes.
 - **M2-B3 Data page** (proposed; split into B3a to B3c by user direction,
   2026-12-13). Reconciles FEATURES' Soft-Deleted Mappings. Depends on A3 and
   A4.
