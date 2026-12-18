@@ -1051,7 +1051,10 @@ Checkpoints:
     which refuses a v5 backup until O3. Recorded, not changed (existing
     policy, v4 alike): an upgrade failing after its backup is published adds
     a permanent backup on every start, and a full disk gets no space advice
-    then. Each outcome has a witness failing on
+    then. O3 delivered `738efc96`, closing O2's interim dead end; a restore
+    beside an `ok` History still pays one cold read of the ledger for the
+    widened `pair-older` rule (about 1 s at 400 MiB, rough), not the full
+    integrity pass its first form added. Each outcome has a witness failing on
     its base and an independent review; O2 and O3 land back to back.
   - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
     wrote: typed row equality for every v5 table; instance, lineage and
