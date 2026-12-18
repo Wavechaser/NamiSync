@@ -733,13 +733,17 @@ class RetainedInventoryIntegrity:
 class HistoryLocationView:
     """Where a run's ledger location was last mounted, for display only.
 
-    ``state`` is "resolved" with ``text`` set, or "unavailable" with
-    ``reason``: "no-id" (the subject is not a ledger id), "ledger-unavailable"
-    (no ledger was read), "earlier-ledger" (the run belongs to another
-    ledger), "not-in-ledger", "location-unreadable" (its ledger row does not
-    decode), or "no-path" (no mount was ever recorded).
-    ``location_id`` is the subject's id, or None for "no-id". Display grants
-    no authority: an operation admits the location afresh.
+    ``state`` is "resolved" with ``text`` set; "recorded" with ``text`` the
+    root-relative path and volume serial read from a volume-key subject (not a
+    ledger id), from the subject alone whatever the ledger, and never a claim
+    the folder exists now; or "unavailable" with
+    ``reason``: "no-id" (the subject is neither a ledger id nor a decodable
+    volume key and path), "ledger-unavailable" (no ledger was read),
+    "earlier-ledger" (the run belongs to another ledger), "not-in-ledger",
+    "location-unreadable" (its ledger row does not decode), or "no-path" (no
+    mount was ever recorded). ``location_id`` is the subject's id, or None for
+    "recorded" and "no-id". Display grants no authority: an operation admits
+    the location afresh.
     """
 
     state: str

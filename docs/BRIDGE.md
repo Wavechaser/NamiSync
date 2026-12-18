@@ -1279,12 +1279,18 @@ whole-run test ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)); an unfinished 
 never called interrupted. Its `subject_location` is null unless the subject is
 a location, otherwise exactly `{state,location_id,text,reason}`: `resolved`
 with `text`, where the location was last mounted (worded as such, not as
-where it is now), only for a run of the current ledger; or `unavailable` with
-`reason` `no-id` (a subject that is not a ledger id; `location_id` null),
-`ledger-unavailable`, `earlier-ledger`, `not-in-ledger`,
-`location-unreadable` (its ledger row does not decode) or `no-path`, each with
-the subject's decimal `location_id`. `subject_id`, `location_id` and `text`
-are display only and grant no authority
+where it is now), only for a run of the current ledger; `recorded` with
+`text` and a null `location_id` and `reason`, for a subject that is not a
+ledger id but a volume key and root-relative path (a run started from a
+folder path records one): the path and volume serial it names, under the
+32,767-unit path bound, decoded by the runtime beside that subject's encoder
+from the subject alone, whatever the membership, and worded as the place the
+run recorded, never as where a folder is now nor as a ledger location; or
+`unavailable` with `reason` `no-id` (a subject that is neither a ledger id nor
+a decodable volume key and path; `location_id` null), `ledger-unavailable`,
+`earlier-ledger`, `not-in-ledger`, `location-unreadable` (its ledger row does
+not decode) or `no-path`, each with the subject's decimal `location_id`.
+`subject_id`, `location_id` and `text` are display only and grant no authority
 ([HISTORY](HISTORY.md#incomplete-runs)): the page never passes them to
 `admit_location` or any other command, and a location id is not stable across
 a ledger restore. A sync run's `source_context` and `target_context` are

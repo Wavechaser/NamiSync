@@ -524,6 +524,12 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
         unidentified, subject_id=str(2**63 - 1),
         subject_location=HistoryLocationView("resolved", str(2**63 - 1), path, None),
     )
+    # A recorded place carries its subject's path and its own bounded text.
+    volume_text = "\u4e00" * 260
+    recorded = replace(
+        unidentified, subject_id=f"{volume_text}:{volume_text}:{path}",
+        subject_location=HistoryLocationView("recorded", None, path, None),
+    )
     item = OperationItemView(
         "operation", "execute", TOKEN, "move_update", path, "failed", "io-error",
         {"prior_path": path, "message": text}, "degraded", "record-write-failed", text,
@@ -533,7 +539,7 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
     pages = tuple(
         ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None},
          HistoryRunPageView((run,) * 25, cursor))
-        for run in (summary, unidentified, located)
+        for run in (summary, unidentified, located, recorded)
     ) + (
         ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None},
          HistoryItemPageView(TOKEN, MAX_SAFE_INTEGER, 32, True, tuple(
@@ -589,22 +595,28 @@ def _located_replies(directory: Path) -> dict[str, object]:
     _record_location_run(history, "7" * 32, photos, instance)
     _record_location_run(history, "8" * 32, "999", instance)
     _record_location_run(history, "9" * 32, _ledger_location(ledger, "Archive", None), instance)
-    _record_location_run(history, "a" * 32, "AC4C5542:NTFS:Photos", instance)
+    # A volume key and path, as a run started from a folder path records it.
+    _record_location_run(history, "a" * 32, r"5E36F328:NTFS:Users\me\loc4", instance)
     _record_location_run(history, "b" * 32, _ledger_location(ledger, "Bad", "G:\\", ""), instance)
+    _record_location_run(history, "c" * 32, "Photos", instance)
     with NamiSyncService(ledger, history) as service:
         listed = _list(_dispatcher(TaskRegistry(service)))
     locations = {run["run_token"][0]: run["subject_location"] for run in listed["page"]["runs"]}
     assert {key: (value["state"], value["reason"]) for key, value in locations.items()} == {
         "6": ("unavailable", "earlier-ledger"), "7": ("resolved", None),
         "8": ("unavailable", "not-in-ledger"), "9": ("unavailable", "no-path"),
-        "a": ("unavailable", "no-id"), "b": ("unavailable", "location-unreadable"),
+        "a": ("recorded", None), "b": ("unavailable", "location-unreadable"),
+        "c": ("unavailable", "no-id"),
     }
     assert locations["7"]["text"] == r"E:\Photos"
+    assert locations["a"] == {"state": "recorded", "location_id": None,
+                              "text": r"Users\me\loc4 on volume 5E36F328", "reason": None}
     ledger.write_bytes(b"not a database" * 100)
     with NamiSyncService(ledger, history) as service:
         unreadable = _list(_dispatcher(TaskRegistry(service)))
-    assert {run["subject_location"]["reason"] for run in unreadable["page"]["runs"]} == {
-        "ledger-unavailable", "no-id"}
+    assert {(run["subject_location"]["state"], run["subject_location"]["reason"])
+            for run in unreadable["page"]["runs"]} == {
+        ("unavailable", "ledger-unavailable"), ("unavailable", "no-id"), ("recorded", None)}
     return {"list": listed, "unreadable_ledger": unreadable}
 
 

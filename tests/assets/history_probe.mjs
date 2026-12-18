@@ -623,6 +623,18 @@ const cases = {
         { ledger_membership: { "ledger-unavailable": "unknown", "earlier-ledger": "earlier" }[reason] ?? "current" }));
       assert.deepEqual(view.folders(), ["Location:Location unavailable (ID 4242)"], reason);
     }
+    // A run started from a folder path: the place it recorded, never where a
+    // folder is now nor a ledger location, whatever the ledger.
+    const recorded = "Users\\me\\loc4 on volume 5E36F328";
+    view = await openedRun(located({ state: "recorded", location_id: null, text: recorded, reason: null },
+      { subject_id: "5E36F328:NTFS:Users\\me\\loc4", ledger_membership: "earlier" }));
+    assert.deepEqual(view.folders(), [`Recorded at:${recorded}`]);
+    view.button("Back to runs").click();
+    const recordedCell = view.rows(view.list())[0].children[3];
+    assert.equal(recordedCell.textContent, `Recorded at ${recorded}`);
+    assert.equal(recordedCell.title, `Recorded at ${recorded}`);
+    assert.match(byClass(view.rows(view.list())[0], "nami-history__open").ariaLabel,
+      /\. Recorded at Users\\me\\loc4 on volume 5E36F328$/);
     view = await openedRun(located({ state: "unavailable", location_id: null, text: null, reason: "no-id" }));
     assert.deepEqual(view.folders(), ["Location:Location unavailable"]);
     view.button("Next").click();
@@ -630,8 +642,8 @@ const cases = {
     await flush();
     // The display values are never sent: every read names only a run token and a place.
     assert.ok(everySent.length > 20);
-    assert.ok(everySent.every((value) => !["4242", "E:\\Photos", "volume:path"].includes(value)),
-      "a location is display only");
+    assert.ok(everySent.every((value) => !["4242", "E:\\Photos", "volume:path", recorded,
+      "5E36F328:NTFS:Users\\me\\loc4"].includes(value)), "a location is display only");
     assert.deepEqual(sent().map(([name]) => name), ["run", "items"]);
     calls.length = 0;
   },
@@ -655,6 +667,22 @@ const cases = {
       "C:\\a⟦U+202E⟧evil<img src=x onerror=alert(1)>⟦U+000A⟧next");
     assert.ok(walk(view.root).every((value) => value.tagName !== "IMG" && !Object.hasOwn(value, "innerHTML")),
       "no markup is parsed");
+
+    // A recorded place is filesystem text too.
+    const recordedText = "a\u202Eevil<img src=x onerror=alert(1)>\\\u200Bnext on volume 5E\u2066";
+    const shown = "a⟦U+202E⟧evil<img src=x onerror=alert(1)>\\⟦U+200B⟧next on volume 5E⟦U+2066⟧";
+    const recorded = await openedRun(summary({ activity_kind: "verify", subject_kind: "location",
+      subject_id: "5E\u2066:NTFS:a\u202Eevil<img src=x onerror=alert(1)>\\\u200Bnext",
+      source_context: null, target_context: null,
+      subject_location: { state: "recorded", location_id: null, text: recordedText, reason: null } }));
+    assert.deepEqual(recorded.folders(), [`Recorded at:${shown}`]);
+    recorded.button("Back to runs").click();
+    const cell = recorded.rows(recorded.list())[0].children[3];
+    assert.equal(cell.textContent, `Recorded at ${shown}`);
+    assert.equal(cell.title, `Recorded at ${shown}`);
+    assert.ok(byClass(recorded.rows(recorded.list())[0], "nami-history__open").ariaLabel.endsWith(`Recorded at ${shown}`));
+    assert.ok(walk(recorded.root).every((value) => value.tagName !== "IMG" && !Object.hasOwn(value, "innerHTML")),
+      "no recorded markup is parsed");
   },
 
   // A read that takes long says so quietly; a dropped read's notice says nothing.

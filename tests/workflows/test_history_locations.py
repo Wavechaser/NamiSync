@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -12,9 +13,14 @@ from namisync.core.session import OperationResult, SessionId, SessionRecord, Ses
 from namisync.db.history import HistoryContext, HistoryStore
 from namisync.db.repositories import LedgerRepository
 from namisync.db.schema import initialize_history, initialize_ledger
+from namisync.dispatcher import Dispatcher, InProcessResourceLockProvider
+from namisync.interfaces.service import _workflow_registry
 from namisync.workflows import HistoryLocationView, LocalWorkflowRuntime
+from namisync.workflows.inventory import InventoryRequest
+from namisync.workflows.runtime import INVENTORY_KIND
 
 from _db_fixtures import NOW, FakeClock, replace_ledger_instance, stored_ledger_instance
+from _inventory_fixtures import _wait_for
 
 
 def _databases(tmp_path: Path) -> tuple[Path, Path]:
@@ -82,7 +88,7 @@ def test_a_current_run_shows_where_its_location_was_last_mounted(tmp_path: Path)
     _record(history, _token(2), str(root), instance=instance)
     _record(history, _token(3), str(unmounted), instance=instance)
     _record(history, _token(4), "999", instance=instance)
-    _record(history, _token(5), "AC4C5542:NTFS:Photos", instance=instance)
+    _record(history, _token(5), "AC4C5542:NTFS:Photos:2026", instance=instance)
     _record(history, _token(6), f"0{photos}", instance=instance)
     _record(history, _token(7), str(2**63), instance=instance)
     _record(history, _token(8), None, instance=instance, kind="sync")
@@ -108,6 +114,95 @@ def test_a_current_run_shows_where_its_location_was_last_mounted(tmp_path: Path)
         _token(10): ("current",
                      HistoryLocationView("unavailable", str(damaged), None, "location-unreadable")),
     }
+
+
+def _shown_subjects(tmp_path: Path, subjects: list[str], *, ledger_readable: bool = True):
+    ledger, history = _databases(tmp_path)
+    instance = stored_ledger_instance(ledger)
+    for index, subject in enumerate(subjects, start=1):
+        _record(history, _token(index), subject, instance=instance)
+    if not ledger_readable:
+        ledger.write_bytes(b"not a database" * 100)
+    shown = _summaries(ledger, history)
+    return [shown[_token(index)][1] for index in range(1, len(subjects) + 1)]
+
+
+def test_a_volume_key_subject_shows_the_place_the_run_recorded(tmp_path: Path) -> None:
+    recorded = _shown_subjects(tmp_path, [
+        "AC4C5542:NTFS:Photos",
+        r"5E36F328:NTFS:Users\me\loc4",
+        "5E36F328:REFS:.",
+        "5e36f328:UNKNOWN:Caf\u00e9\\\u202eevil<b>",
+    ])
+
+    # Display only, from the subject alone: no ledger id and no lookup.
+    assert recorded == [
+        HistoryLocationView("recorded", None, "Photos on volume AC4C5542", None),
+        HistoryLocationView("recorded", None, r"Users\me\loc4 on volume 5E36F328", None),
+        HistoryLocationView("recorded", None, "the root of volume 5E36F328", None),
+        HistoryLocationView("recorded", None, "Caf\u00e9\\\u202eevil<b> on volume 5e36f328", None),
+    ]
+
+
+def test_a_volume_key_subject_needs_no_ledger(tmp_path: Path) -> None:
+    assert _shown_subjects(tmp_path, ["AC4C5542:NTFS:Photos"], ledger_readable=False) == [
+        HistoryLocationView("recorded", None, "Photos on volume AC4C5542", None),
+    ]
+
+
+@pytest.mark.parametrize("subject", (
+    "Photos",  # no volume key
+    ":NTFS:Photos",  # no serial
+    "AC4C5542::Photos",  # no filesystem
+    "AC4C5542:NTFS:",  # the encoder writes the root as "."
+    "AC:4C5542:NTFS:Photos",  # a colon in the key: which part is the serial?
+    r"AC4C5542:NTFS:..\Photos",
+    r"AC4C5542:NTFS:\Photos",
+    "AC4C5542:NTFS:Photos/2026",  # not the canonical separator
+    r"AC4C5542:NTFS:Photos\\2026",
+    "AC4C5542:NTFS:Photos.",
+    "AC4C5542:NTFS:CON",
+    "AC4C5542:NTFS:a\x00b",
+    "A" * 261 + ":NTFS:Photos",  # a serial past the volume text bound
+    "AC4C5542:NTFS:" + "\\".join(["p" * 200] * 164),  # past the path bound
+    "AC4C5542:NTFS:" + "\\".join(["p" * 254] * 128) + "\\" + "q" * 120,  # text past it
+))
+def test_a_subject_that_does_not_decode_stays_without_an_id(tmp_path: Path, subject: str) -> None:
+    assert _shown_subjects(tmp_path, [subject]) == [
+        HistoryLocationView("unavailable", None, None, "no-id"),
+    ]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native volume identity is Windows-only")
+def test_a_run_started_from_a_folder_path_shows_where_it_recorded(tmp_path: Path) -> None:
+    root = tmp_path / "managed"
+    root.mkdir()
+    (root / "a.txt").write_bytes(b"a")
+    runtime = LocalWorkflowRuntime(
+        tmp_path / "ledger.db", tmp_path / "history.db",
+        clock=FakeClock(), host_key="host", host_name="Host",
+    )
+    dispatcher = Dispatcher(
+        _workflow_registry(runtime), lock_provider=InProcessResourceLockProvider(),
+        clock=FakeClock(), audit_observer_factory=runtime.audit_observer,
+    )
+    try:
+        # A path request, as the CLI sends one, binds no ledger id.
+        request = InventoryRequest("from-a-folder-path", root_path=str(root))
+        binding = runtime.prepare_inventory(request).checkpoint.binding
+        assert binding.location_id is None
+        session_id = dispatcher.submit(INVENTORY_KIND, request)
+        _wait_for(dispatcher, session_id, SessionState.COMPLETED)
+        summary = runtime.get_history_summary("from-a-folder-path")
+    finally:
+        assert dispatcher.shutdown().complete
+        runtime.close()
+
+    volume, relative = binding.volume_id, binding.volume_relative_path
+    assert relative and str(root).endswith(relative)
+    assert summary.subject_id == f"{volume.serial}:{volume.fs_type}:{relative}"
+    assert summary.subject_location == HistoryLocationView(
+        "recorded", None, f"{relative} on volume {volume.serial}", None)
 
 
 def test_a_run_of_another_ledger_is_never_resolved_against_this_one(tmp_path: Path) -> None:

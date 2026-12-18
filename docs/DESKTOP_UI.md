@@ -1323,10 +1323,14 @@ no recorded end for this run. It holds N items.", never interrupted, abandoned
 or resumable. A prefix reads "History
 holds only part of this run: N items recorded, not the whole run." A sync run
 names its source and target; another kind names its location where it was last
-mounted, or "Location unavailable (ID n)", or "Location unavailable" without an
-id. The run list's Folders cell, its tooltip and the row's accessible name read
-"Last mounted at E:\Photos"; the summary labels the path "Last mounted at:".
-That lookup is display only.
+mounted, or the place a run started from a folder path recorded, or "Location
+unavailable (ID n)", or "Location unavailable" when the subject is neither an id
+nor a recorded place. The run list's Folders cell, its tooltip and the row's
+accessible name read "Last mounted at E:\Photos" or "Recorded at Users\me\Photos
+on volume 5E36F328" ("Recorded at the root of volume 5E36F328" for a volume
+root); the summary labels them "Last mounted at:" and "Recorded at:". A recorded
+place claims neither that the folder exists now nor that it is a ledger
+location. Both are display only.
 
 A read that fails ends with words and Refresh, never an automatic retry: History
 in use ("Wait a moment, then select Refresh."), damaged ("Keep the files for

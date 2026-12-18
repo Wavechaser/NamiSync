@@ -112,24 +112,29 @@ const NO_END = "No recorded end";
 export function locationText(run) {
   const location = run.subject_location;
   if (location === null) return null;
-  if (location.state === "resolved") return location.text;
+  if (location.state === "resolved" || location.state === "recorded") return location.text;
   return location.location_id === null ? "Location unavailable" : `Location unavailable (ID ${location.location_id})`;
 }
+
+// What a shown location is: where a ledger location was last mounted, or the
+// place a run recorded (never where a folder is now).
+const LOCATION_LABELS = { resolved: "Last mounted at", recorded: "Recorded at" };
+const locationLabel = (run) => LOCATION_LABELS[run.subject_location?.state] ?? null;
 
 function runFolders(run) {
   if (run.activity_kind === "sync") {
     return [["Source", run.source_context ?? "-"], ["Target", run.target_context ?? "-"]];
   }
-  const resolved = run.subject_location?.state === "resolved";
-  return [[resolved ? "Last mounted at" : "Location", locationText(run) ?? "-"]];
+  return [[locationLabel(run) ?? "Location", locationText(run) ?? "-"]];
 }
 
-// The run list's Folders cell: a sync run's source → target; a resolved
-// location says it is where the location was last mounted.
+// The run list's Folders cell: a sync run's source → target; a shown location
+// says what it is.
 function placeText(run) {
   if (run.activity_kind === "sync") return runFolders(run).map(([, value]) => value).join(" → ");
   const text = locationText(run) ?? "-";
-  return run.subject_location?.state === "resolved" ? `Last mounted at ${text}` : text;
+  const label = locationLabel(run);
+  return label === null ? text : `${label} ${text}`;
 }
 
 function countsText(run) {

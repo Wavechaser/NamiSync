@@ -42,6 +42,7 @@ from namisync.core.pathing import (
     PathValidationError,
     lexical_absolute_path,
     normalize_relative_path,
+    validate_relative_path,
 )
 from namisync.core.place_identity import file_set_member, is_at_or_under, same_place
 from namisync.core.planning import (
@@ -3120,20 +3121,44 @@ def _subject_location_id(value: HistoryRunSummary) -> int | None:
     return location_id if 0 < location_id <= MAX_SIGNED_64 else None
 
 
+def _recorded_location_text(subject: str) -> str | None:
+    """A volume-key subject's root-relative path and volume serial, as text.
+
+    Read from the subject alone, with no ledger or filesystem access; None
+    when it does not decode or the text would pass the UTF-16 path bound.
+    """
+
+    recorded = _recorded_location_subject(subject)
+    if recorded is None:
+        return None
+    volume, relative = recorded
+    text = (f"{relative} on volume {volume.serial}" if relative
+            else f"the root of volume {volume.serial}")
+    try:
+        return require_utf16_path(text, "recorded location text")
+    except ValueError:
+        return None
+
+
 def _history_location(
     value: HistoryRunSummary, ledger: _HistoryLedger | None, membership: str,
 ) -> HistoryLocationView | None:
     """Where a location subject was last mounted, only from the run's own ledger.
 
-    Display only, never authority: the lookup resolves nothing on disk, and an
-    operation on the location admits it afresh.
+    A subject recorded as a volume key and path, not a ledger id, shows that
+    recorded place from the subject alone. Display only, never authority: the
+    lookup resolves nothing on disk, and an operation on the location admits
+    it afresh.
     """
 
     if value.subject_kind != "location" or value.subject_id is None:
         return None
     location_id = _subject_location_id(value)
     if location_id is None:
-        return HistoryLocationView("unavailable", None, None, "no-id")
+        text = _recorded_location_text(value.subject_id)
+        if text is None:
+            return HistoryLocationView("unavailable", None, None, "no-id")
+        return HistoryLocationView("recorded", None, text, None)
     shown = str(location_id)
     if ledger is None:
         return HistoryLocationView("unavailable", shown, None, "ledger-unavailable")
@@ -3476,6 +3501,29 @@ def _location_subject_id(binding: LocationBinding) -> str:
         return str(binding.location_id)
     relative = binding.volume_relative_path or "."
     return f"{_volume_resource_key(binding.volume_id)}:{relative}"
+
+
+def _recorded_location_subject(subject: str) -> tuple[VolumeId, str] | None:
+    """Decode ``_location_subject_id``'s volume-key form; None for other text.
+
+    A relative path holds no colon, so the last one ends the volume key; a
+    key whose serial or filesystem type held one is ambiguous and refused.
+    Only what that encoder can write decodes: its volume and canonical path.
+    """
+
+    key, separator, relative = subject.rpartition(":")
+    if not separator or key.count(":") != 1:
+        return None
+    serial, _, fs_type = key.partition(":")
+    try:
+        volume = VolumeId(serial, fs_type)
+        if relative == ".":
+            return volume, ""
+        if validate_relative_path(relative) != relative:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return volume, relative
 
 
 def _volume_text(volume: VolumeId | None) -> str:

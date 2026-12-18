@@ -308,9 +308,13 @@ snapshot that judged the page's membership: one bounded read per page or
 summary, never one per run. It resolves only a canonical decimal id of a run
 whose membership is `current`, to where the location was last mounted
 (`unavailable` with `no-path` when no mount was recorded). An earlier ledger's
-run, an unread ledger, an id the ledger lacks, a ledger row that does not
-decode and the volume-key form are each `unavailable` with their reason, never
-a guess or a path match; only an unread lineage makes membership `unknown`. The text is
+run, an unread ledger, an id the ledger lacks and a ledger row that does not
+decode are each `unavailable` with their reason, never a guess or a path match;
+only an unread lineage makes membership `unknown`. The volume-key form is
+`recorded`: its root-relative path and volume serial, decoded from the subject
+alone beside its encoder, with no ledger lookup and whatever the membership;
+subject text that does not decode as exactly that form, or whose text would
+pass the path bound, is `unavailable` with `no-id`. The text is
 display only: it grants no authority, and any operation admits the location
 afresh.
 

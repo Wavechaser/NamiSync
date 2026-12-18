@@ -1693,11 +1693,17 @@ function validateHistoryRunSummary(value) {
 
 // A location subject's display, looked up only in the run's own ledger. It
 // names the subject's own id, is resolved only for a current run, and is
-// unavailable exactly as membership says; it grants no authority.
+// unavailable exactly as membership says; a subject recorded as a volume key
+// and path, never an id, shows that recorded place whatever the ledger. It
+// grants no authority.
 function validateHistoryLocation(run) {
   const location = run.subject_location;
   if (run.subject_kind !== "location" || run.subject_id === null) return location === null;
   if (!isExactObject(location, ["state", "location_id", "text", "reason"])) return false;
+  if (location.state === "recorded") {
+    return location.location_id === null && location.reason === null
+      && isBoundedPath(location.text) && !isHistoryLocationId(run.subject_id);
+  }
   if (location.reason === "no-id") {
     return location.state === "unavailable" && location.location_id === null
       && location.text === null && !isHistoryLocationId(run.subject_id);
