@@ -751,6 +751,11 @@ Checkpoints:
     settings. Paging accepted; continuous scrolling and folder nesting of
     items are M2-B20 outcome 2. Ledger id reuse after a restore goes to
     M2-B3b.
+  - **Accepted limitation** (minor, user, 2026-12-19). The summary and first
+    item page are separate reads. A commit between them can leave the summary
+    showing three items while the pager shows four. Refresh reads both again.
+    Counts can still differ while recording advances. Keep the first page's
+    watermark and the existing user-driven refresh behavior.
   - **Segment S reuse** (the user's question). S19's `installTaskShell`
     serves the shell cases only: its DOM lacks `Element`, which the shared
     table needs, so the page probe uses `fake_dom.mjs`; `pageSnapshots` does
