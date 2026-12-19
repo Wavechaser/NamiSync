@@ -218,7 +218,8 @@ absence-to-writer-open race is not an exclusive cross-process creation boundary.
 ### Runtime reader ownership and admission diagnostics
 
 Cold file admission above remains byte-preserving. A runtime adopts a database
-role only when it first needs a SQLite reader or recorder. Adoption owns one
+role when it first needs a SQLite reader or recorder, except that the desktop
+adopts both at startup (below). Adoption owns one
 read-only SQLite connection for that role until runtime close; a standalone
 history read does not require or create a ledger peer. Thereafter role
 admission validates the exact schema in a SQLite read transaction on the owned
@@ -227,6 +228,26 @@ Ordinary SQLite sidecar bookkeeping and committed recording are permitted in
 this live phase. Planning a fresh pair and explicit cold classification do not
 create databases or adopt connections merely to report readiness. Pair checks
 combine live validation of owned roles with cold preflight of unopened roles.
+
+Desktop startup (M2-B21 O2c) adopts both roles once it has bound the files of
+a pair it classified ready: `adopt_database_contracts` constructs the ledger
+owner, then the History owner, and validates the pair live through them, in
+place of a second cold classification. Each construction is the owner's own
+cold file check (snapshot and recheck) followed by its main-file identity and
+live contract validation, so a file replaced or edited after the startup
+classification is admitted afresh, never on that earlier evidence. If either
+owner cannot be adopted or the live check is not ready, the owners adopted by
+that call are closed and the pair is classified as `validate_database_contracts`
+does, so the startup refusal and its text are the cold classification's. A
+ledger adopted before its History is refused keeps the empty sidecars its
+read-only connection made, as after any first read; the changed file and every
+other existing file are unchanged. After it, the first command after opening
+neither classifies the pair cold nor adopts. The CLI and every other runtime
+still adopt on first need. Witnesses:
+`test_a_ready_start_adopts_its_databases_and_the_first_commands_admit_nothing_cold`,
+`test_a_database_changed_before_adoption_is_refused_with_the_cold_classification`,
+`test_adoption_validates_the_pair_live_or_returns_the_cold_result` and
+`test_adoption_whose_live_pair_check_refuses_returns_the_cold_result`.
 
 Live ownership is not a cached pathname verdict: opens require the same role
 and main-file identity, no journal entry, and current SQL contract validation.

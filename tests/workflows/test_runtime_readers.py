@@ -229,6 +229,118 @@ def test_pair_admission_combines_live_owner_with_cold_peer(
         assert calls == [cold_path]
 
 
+def _count_main_reads(monkeypatch: pytest.MonkeyPatch, *mains: Path) -> list[str]:
+    """Record each cold full read of a database main file (sidecars excluded)."""
+
+    names = {path.name for path in mains}
+    reads: list[str] = []
+    original = contracts_module._read_artifact
+
+    def read(path, destination=None, *, expected=None):
+        if Path(path).name in names:
+            reads.append(Path(path).name)
+        return original(path, destination, expected=expected)
+
+    monkeypatch.setattr(contracts_module, "_read_artifact", read)
+    return reads
+
+
+@pytest.mark.parametrize("change", ["none", "ledger-backup-copy", "history-newer"])
+def test_adoption_validates_the_pair_live_or_returns_the_cold_result(
+    runtime: LocalWorkflowRuntime, monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:
+    # B21 O2c: the desktop adopts both owners after binding a ready pair.
+    from _db_fixtures import add_ledger_lineage, stored_ledger_instance
+
+    runtime.initialize_database_contracts()
+    if change == "ledger-backup-copy":
+        add_ledger_lineage(
+            runtime.ledger_path, "backup-cut", stored_ledger_instance(runtime.ledger_path), NOW,
+        )
+    elif change == "history-newer":
+        with closing(sqlite3.connect(runtime.history_path)) as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                )
+    files = {
+        path.name: path.read_bytes() for path in runtime.ledger_path.parent.iterdir()
+        if path.is_file() and path.name.startswith(("ledger.db", "history.db"))
+        and not path.name.endswith(".claim")
+    }
+    cold = runtime.validate_database_contracts()
+    reads = _count_main_reads(monkeypatch, runtime.ledger_path, runtime.history_path)
+
+    assert runtime.adopt_database_contracts() == cold
+    if change == "none":
+        assert cold.state == "ready"
+        # One cold file check per owner (snapshot and recheck), no pair classification.
+        assert sorted(reads) == ["history.db"] * 2 + ["ledger.db"] * 2
+        assert runtime._ledger_database is not None
+        assert runtime._history_database is not None
+        reads.clear()
+        assert runtime.validate_database_contracts() == cold
+        runtime.list_inventory(1)
+        runtime.list_history()
+        assert reads == []
+    else:
+        assert cold.reason == {
+            "ledger-backup-copy": "ledger-is-backup", "history-newer": "history-newer",
+        }[change]
+        # Nothing adopted is kept for a refused pair.
+        assert runtime._ledger_database is None
+        assert runtime._history_database is None
+        after = {
+            path.name: path.read_bytes() for path in runtime.ledger_path.parent.iterdir()
+            if path.is_file() and path.name.startswith(("ledger.db", "history.db"))
+            and not path.name.endswith(".claim")
+        }
+        assert {name: after[name] for name in files} == files
+        # A ledger adopted before its History was refused keeps the empty
+        # sidecars its read-only connection made, as after any first read.
+        created = {name: after[name] for name in after.keys() - files.keys()}
+        assert created == (
+            {"ledger.db-wal": b"", "ledger.db-shm": created.get("ledger.db-shm")}
+            if change == "history-newer" else {}
+        )
+
+
+@pytest.mark.parametrize("change", ["journal", "history-newer"])
+def test_adoption_whose_live_pair_check_refuses_returns_the_cold_result(
+    runtime: LocalWorkflowRuntime, monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:
+    # B21 O2c: both owners adopt, then the pair changes before the live check.
+    from namisync.workflows.database_pair import classify_database_pair
+
+    runtime.initialize_database_contracts()
+    construct = contracts_module.DatabaseConnectionOwner.__init__
+
+    def owner(self, path, *, history):
+        construct(self, path, history=history)
+        if not history:
+            return
+        if change == "journal":
+            Path(f"{runtime.ledger_path}-journal").write_bytes(b"external journal")
+        else:
+            with closing(sqlite3.connect(runtime.history_path)) as connection:
+                with connection:
+                    connection.execute(
+                        "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                    )
+
+    monkeypatch.setattr(contracts_module.DatabaseConnectionOwner, "__init__", owner)
+
+    contract = runtime.adopt_database_contracts()
+
+    assert runtime._ledger_database is None
+    assert runtime._history_database is None
+    # What the desktop's dialog is built from: the cold classification's own.
+    assert contract == classify_database_pair(runtime.ledger_path, runtime.history_path)
+    assert contract.reason == {
+        "journal": "inconsistent-pair", "history-newer": "history-newer",
+    }[change]
+
+
 def test_runtime_cold_classification_and_plan_remain_noncreating(
     runtime: LocalWorkflowRuntime, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

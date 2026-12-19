@@ -605,6 +605,53 @@ class LocalWorkflowRuntime:
                 history_database=self._history_database,
             )
 
+    def adopt_database_contracts(self) -> DatabasePairContract:
+        """Adopt both database owners now and validate the pair live through them.
+
+        For a caller that has pinned a pair it classified ready (the desktop,
+        after binding its files), so later work neither classifies the pair
+        cold again nor adopts on first need. Each adoption is the owner's own
+        cold file check and main-file identity, so a file replaced or edited
+        since the caller's classification is checked afresh. If an owner
+        cannot be adopted or the live check is not ready, the owners adopted
+        here are closed and the pair is classified as
+        ``validate_database_contracts`` does, cold for an owner not held
+        before, so the caller gets that classification's result.
+        """
+
+        with self._database_pair_lock:
+            self._require_open()
+            adopted: list[str] = []
+            contract: DatabasePairContract | None = None
+            try:
+                if self._ledger_database is None:
+                    self._ledger_database = DatabaseConnectionOwner(self.ledger_path, history=False)
+                    adopted.append("ledger")
+                if self._history_database is None:
+                    self._history_database = DatabaseConnectionOwner(self.history_path, history=True)
+                    adopted.append("history")
+                contract = classify_database_pair(
+                    self.ledger_path, self.history_path,
+                    ledger_database=self._ledger_database,
+                    history_database=self._history_database,
+                )
+            except (sqlite3.Error, OSError):
+                pass
+            if contract is not None and contract.state is DatabasePairState.READY:
+                return contract
+            for role in reversed(adopted):
+                if role == "history":
+                    self._history_database.close()
+                    self._history_database = None
+                else:
+                    self._ledger_database.close()
+                    self._ledger_database = None
+            return classify_database_pair(
+                self.ledger_path, self.history_path,
+                ledger_database=self._ledger_database,
+                history_database=self._history_database,
+            )
+
     def initialize_database_contracts(self) -> DatabasePairContract:
         """Coordinately initialize a fresh pair without resetting existing data."""
 

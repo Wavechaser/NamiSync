@@ -481,6 +481,19 @@ class NamiSyncService:
             self._runtime.validate_database_contracts()
         )
 
+    def adopt_database_contracts(self) -> DatabaseContractView:
+        """Adopt both databases now and validate the pair live through them.
+
+        For a host that has pinned the files of a pair it classified ready;
+        work after it neither classifies cold again nor adopts on first need.
+        A pair that cannot be adopted gets the cold classification's result.
+        """
+
+        self._require_open()
+        return _database_contract_view(
+            self._runtime.adopt_database_contracts()
+        )
+
     def initialize_database_contracts(self) -> DatabaseContractView:
         """Publish a fresh pair as one coordinated application operation."""
 

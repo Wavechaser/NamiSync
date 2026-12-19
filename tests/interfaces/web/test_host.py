@@ -332,6 +332,13 @@ class _Service:
 
     def validate_database_contracts(self):
         self.order.append("validate_databases")
+        return self._contract()
+
+    def adopt_database_contracts(self):
+        self.order.append("adopt_databases")
+        return self._contract()
+
+    def _contract(self):
         return SimpleNamespace(
             state=self.state,
             reason="history-contract" if self.state == "refused" else None,
@@ -622,6 +629,7 @@ _DATABASE_STEPS = frozenset({
     "initialize_databases",
     "upgrade_databases",
     "path_lease.bind_databases",
+    "adopt_databases",
 })
 
 
@@ -915,7 +923,7 @@ def test_host_prepares_before_create_and_starts_only_edge(
         "validate_databases",
         "initialize_databases",
         "path_lease.bind_databases",
-        "validate_databases",
+        "adopt_databases",
     ]
     database_indexes = [
         index for index, label in enumerate(labels) if label in _DATABASE_STEPS
@@ -1970,7 +1978,7 @@ def test_window_and_webview_start_before_a_blocked_upgrade_returns(
         "validate_databases",
         "upgrade_databases",
         "path_lease.bind_databases",
-        "validate_databases",
+        "adopt_databases",
     ]
     last_database_step = max(
         index for index, label in enumerate(labels) if label in _DATABASE_STEPS
@@ -2179,6 +2187,10 @@ class _RecordedService:
         self._order.append("validate_databases")
         return self._service.validate_database_contracts()
 
+    def adopt_database_contracts(self):
+        self._order.append("adopt_databases")
+        return self._service.adopt_database_contracts()
+
     def upgrade_database_contracts(self, *, create, report=None):
         assert create  # Desktop startup may create a missing database.
         self._order.append("upgrade_databases")
@@ -2217,7 +2229,7 @@ def test_startup_migrates_a_released_pair_before_binding_it(
         "validate_databases",
         "upgrade_databases",
         "path_lease.bind_databases",
-        "validate_databases",
+        "adopt_databases",
     ]
     backups = sorted(path.name for path in paths.root.glob("*.backup-*"))
     assert [name[:20] for name in backups] == ["history.db.backup-v8", "ledger.db.backup-v4-"]
@@ -2650,7 +2662,7 @@ def test_startup_completes_a_one_present_pair_before_binding_it(
         "validate_databases",
         "upgrade_databases",
         "path_lease.bind_databases",
-        "validate_databases",
+        "adopt_databases",
     ]
     assert paths.ledger.exists() and paths.history.exists()
     logged = [record.getMessage() for record in caplog.records]
@@ -2791,6 +2803,188 @@ def test_startup_directs_discarding_only_an_empty_history_beside_a_healthy_ledge
         if path.is_file() and path.name.startswith(("ledger.db", "history.db"))
         and not path.name.endswith(".claim")
     } == before
+
+
+# B21 O2c: a ready start adopts both databases after binding them.
+
+
+def _count_database_admission(
+    monkeypatch: pytest.MonkeyPatch, paths: AppPaths,
+) -> tuple[list[str], list[str]]:
+    """Record each cold full read of a database main file, and each adoption."""
+
+    from namisync.db import contracts
+
+    names = {paths.ledger.name, paths.history.name}
+    reads: list[str] = []
+    adoptions: list[str] = []
+    read_artifact = contracts._read_artifact
+    adopt = contracts.DatabaseConnectionOwner.__init__
+
+    def read(path, destination=None, *, expected=None):
+        if Path(path).name in names:
+            reads.append(Path(path).name)
+        return read_artifact(path, destination, expected=expected)
+
+    def owner(self, path, *, history):
+        adoptions.append("history" if history else "ledger")
+        adopt(self, path, history=history)
+
+    monkeypatch.setattr(contracts, "_read_artifact", read)
+    monkeypatch.setattr(contracts.DatabaseConnectionOwner, "__init__", owner)
+    return reads, adoptions
+
+
+def _database_files(paths: AppPaths) -> dict[str, bytes]:
+    return {
+        path.name: path.read_bytes() for path in paths.root.iterdir()
+        if path.is_file() and path.name.startswith(("ledger.db", "history.db"))
+        and not path.name.endswith(".claim")
+    }
+
+
+def test_a_ready_start_adopts_its_databases_and_the_first_commands_admit_nothing_cold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from namisync.db.schema import initialize_history, initialize_ledger
+
+    seen: dict[str, tuple[list[str], list[str]]] = {}
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        gate = window.startup_gate
+        generation = gate.command_context().generation
+        gate.acknowledge_shell(generation)
+        window.events.loaded.emit()
+        challenge = window._startup_test_channel.take()["challenge"]
+        assert gate.acknowledge_echo(generation, challenge)
+        assert gate.is_open()
+        seen["start"] = (list(reads), list(adoptions))
+        # The first database-touching commands: a plan's pair check, then
+        # ledger and History reads.
+        inner = services[0]._service
+        assert inner.validate_database_contracts().state == "ready"
+        inner.remembered_locations()
+        inner.list_history(10)
+        seen["commands"] = (
+            reads[len(seen["start"][0]):], adoptions[len(seen["start"][1]):],
+        )
+        assert window.events.closing.emit() == [False]
+        assert window.destroyed.wait(5.0)
+
+    paths, order, webview, _document, reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    _synchronous_notice(monkeypatch)
+    page = _NoticePage()
+    webview.window.dom = page
+    initialize_ledger(paths.ledger)
+    initialize_history(paths.history)
+    services: list[_RecordedService] = []
+    monkeypatch.setattr(
+        host, "_create_service",
+        lambda actual: services.append(_RecordedService(actual, order)) or services[0],
+    )
+    reads, adoptions = _count_database_admission(monkeypatch, paths)
+
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 0
+    assert reports == []
+    # One cold pair classification (snapshot, recheck and pair recheck of
+    # each main), then each owner's own cold check (snapshot and recheck);
+    # the pair is then validated live, with no further full read.
+    start_reads, start_adoptions = seen["start"]
+    assert sorted(start_reads) == ["history.db"] * 5 + ["ledger.db"] * 5
+    assert start_adoptions == ["ledger", "history"]
+    # After opening, the first commands neither classify cold nor adopt.
+    assert seen["commands"] == ([], [])
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert _database_steps(labels) == [
+        "validate_databases", "path_lease.bind_databases", "adopt_databases",
+    ]
+    # The notice still says what each check does.
+    assert page.texts(_NOTICE_STATUS) == ["Checking the databases…", "Opening NamiSync…"]
+
+
+@pytest.mark.parametrize("change", ("ledger-swapped", "history-edited"))
+def test_a_database_changed_before_adoption_is_refused_with_the_cold_classification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:
+    import os
+    import shutil
+    import sqlite3
+    from contextlib import closing
+
+    from _db_fixtures import NOW, add_ledger_lineage, stored_ledger_instance
+    from namisync.db.schema import initialize_history, initialize_ledger
+    from namisync.interfaces.service import NamiSyncService
+
+    paths, order, _webview, _document, reports = _patch_primary(monkeypatch, tmp_path)
+    initialize_ledger(paths.ledger)
+    initialize_history(paths.history)
+    replacement = tmp_path / "replacement-ledger.db"
+    shutil.copyfile(paths.ledger, replacement)
+    add_ledger_lineage(replacement, "backup-cut", stored_ledger_instance(replacement), NOW)
+    monkeypatch.setattr(
+        host, "_create_service",
+        lambda actual: order.append("create_service") or _RecordedService(actual, order),
+    )
+    changed: dict[str, bytes] = {}
+
+    def change_then_bind() -> None:
+        # After the first classification said ready, before the files are
+        # bound and adopted.
+        assert order.count("validate_databases") == 1
+        if change == "ledger-swapped":
+            os.replace(replacement, paths.ledger)
+        else:
+            with closing(sqlite3.connect(paths.history)) as connection:
+                with connection:
+                    connection.execute(
+                        "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                    )
+        changed.update(_database_files(paths))
+        order.append("path_lease.bind_databases")
+
+    monkeypatch.setattr(
+        AppPaths, "acquire_lease",
+        lambda self: order.append("path_lease.acquire") or SimpleNamespace(
+            bind_databases=change_then_bind,
+            close=lambda: order.append("path_lease.close"),
+        ),
+    )
+
+    result = run_desktop(paths, _identity(), startup_error=reports.append)
+
+    assert result == 1
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert _database_steps(labels) == [
+        "validate_databases", "path_lease.bind_databases", "adopt_databases",
+    ]
+    # The dialog is exactly what a cold classification of the changed pair says.
+    probe = NamiSyncService(paths.ledger, paths.history, settings_path=paths.settings)
+    try:
+        cold = probe.validate_database_contracts()
+    finally:
+        probe.close()
+    assert cold.reason == {
+        "ledger-swapped": "ledger-is-backup", "history-edited": "history-newer",
+    }[change]
+    assert reports == [
+        f"NamiSync database pair refused ({cold.reason}). "
+        f"{cold.guidance or cold.reset_direction}"
+    ]
+    after = _database_files(paths)
+    assert {name: after[name] for name in changed} == changed
+    # A ledger adopted before its History was refused keeps the empty
+    # sidecars its read-only connection made, as after any first read.
+    created = {name: after[name] for name in after.keys() - changed.keys()}
+    assert created == (
+        {"ledger.db-wal": b"", "ledger.db-shm": created.get("ledger.db-shm")}
+        if change == "history-edited" else {}
+    )
 
 
 def test_startup_finalizer_quiesces_registry_before_service_close() -> None:

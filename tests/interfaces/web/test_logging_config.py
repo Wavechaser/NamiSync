@@ -189,6 +189,8 @@ class Service:
     def validate_database_contracts(self):
         return SimpleNamespace(state="ready", reason=None, reset_direction=None)
 
+    adopt_database_contracts = validate_database_contracts
+
     def start_plan(self, *_args, **_kwargs):
         raise AssertionError("planning is outside this startup witness")
 

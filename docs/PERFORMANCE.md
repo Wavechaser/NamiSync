@@ -942,6 +942,39 @@ in seconds, total ranges in brackets.
   as warm, and the totals (11.38 s, 39.91 s) match warm. These are warm-cache
   results. The large ledgers were deleted after the runs.
 
+### Ready start with adoption — 2026-12-19
+
+M2-B21 O2c's diagnostic, not acceptance: [DATABASE](DATABASE.md#runtime-reader-ownership-and-admission-diagnostics)
+owns the behaviour. Same profile as above, uncommitted O2c source on
+`86ab959b`. Fixture: the same scratch generator at N = 317,000 and 1,080,000,
+each ledger then migrated once to v6 (430 MiB and 1.43 GiB after the indexes),
+beside a fresh History. A scratch script ran the desktop's ready-start database
+calls through `NamiSyncService` three times per size, warm, with no GUI and no
+file binding: before, on a base worktree at `86ab959b`, the host's two cold
+classifications; after, a cold classification and `adopt_database_contracts`.
+Each run then made the first database-touching commands: a plan's pair check
+(`validate_database_contracts`), a ledger read (`mapping_ids_for_location`)
+and a History read (`list_history`). Each run began with no sidecars. Medians
+in seconds.
+
+| Phase | 430 MiB before | after | 1.43 GiB before | after |
+| --- | ---: | ---: | ---: | ---: |
+| First classification | 0.96 | 0.96 | 3.38 | 3.36 |
+| Second classification, or adoption | 0.96 | 0.65 | 3.39 | 2.14 |
+| Ready start (database work) | 1.93 | 1.61 | 6.77 | 5.50 |
+| First pair check | 0.96 | 0.00 | 3.39 | 0.00 |
+| First ledger read | 0.65 | 0.01 | 2.26 | 0.01 |
+| First History read | 0.01 | 0.01 | 0.01 | 0.01 |
+| First commands | 1.62 | 0.02 | 5.66 | 0.02 |
+
+- Full reads of the database mains (`_read_artifact`), counted by the host
+  witness on an empty ready pair without sidecars: a ready start makes 12
+  before (two classifications of three each per role) and 10 after (one
+  classification, then two per owner); the first commands make 10 before
+  (a classification, then one owner check each) and none after.
+- The start saves less than a classification because each owner still makes
+  its own cold check; most of the saving is the first commands'.
+
 ## Other measurement families
 
 ### Bridge transport custody

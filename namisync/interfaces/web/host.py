@@ -1232,7 +1232,10 @@ def run_desktop(
                 if contract.state == "ready":
                     path_lease.bind_databases()
                     notice.report("checking", None)
-                    contract = service.validate_database_contracts()
+                    # The bound files are adopted and checked live, so the
+                    # first command after opening neither classifies the pair
+                    # cold again nor adopts it (B21 O2c).
+                    contract = service.adopt_database_contracts()
                 if contract.state != "ready":
                     direction = contract.guidance or contract.reset_direction or (
                         "Close NamiSync and correct the local database pair, then retry."
