@@ -195,6 +195,9 @@ class Service:
     def start_plan(self, *_args, **_kwargs):
         raise AssertionError("planning is outside this startup witness")
 
+    def finish_maintenance(self, waiting):
+        pass
+
     def close(self):
         return SimpleNamespace(complete=True, unfinished=(), custody_released=True)
 

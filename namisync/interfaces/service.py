@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from dataclasses import asdict, astuple, dataclass, replace
 from hashlib import sha256
 from json import dumps
+import logging
 from pathlib import Path
 from threading import Lock
 from types import MappingProxyType
-from typing import Callable, Mapping, Never
+from typing import Callable, Iterator, Mapping, Never
 from uuid import uuid4
 
 from namisync.dispatcher import (
@@ -489,8 +490,11 @@ class NamiSyncService:
         self._ledger_epoch = 0
         # Held across a forget, a purge, a leftover listing, a check, a backup
         # and a restore, so none of this window's own refuses another as in
-        # use. Taken before every other lock and under none.
+        # use. Taken before every other lock and under none, only by ``_claims``
+        # and ``finish_maintenance``.
         self._claims_lock = Lock()
+        self._claims_work: str | None = None  # what holds it; written by its holder
+        self._maintenance_finished = False
         self._admitting: list[str] = []
         self._lifecycle = TaskLifecycle()
         self._plan_selections: dict[str, _PlanSelectionState] = {}
@@ -621,6 +625,41 @@ class NamiSyncService:
         self._require_open()
         self._runtime.validate_database_paths()
 
+    @contextmanager
+    def _claims(self, work: str) -> Iterator[None]:
+        """Run one piece of database work alone in this window, under its name."""
+
+        with self._claims_lock:
+            # Named before the check, as ``finish_maintenance`` closes before
+            # it reads the name: one of the two always sees the other.
+            self._claims_work = work
+            try:
+                if self._maintenance_finished:
+                    raise RuntimeError("service is closing")
+                yield
+            finally:
+                self._claims_work = None
+
+    def finish_maintenance(self, waiting: Callable[[str | None], None]) -> None:
+        """Let the database work running here end, and start no more for good.
+
+        For a host closing the service: a check, backup, restore, forget or
+        purge that waits its turn is refused, having done nothing. Waits
+        however long the running one takes, its History record included, and
+        never interrupts it. ``waiting`` is told what it is, such as
+        ``"restore"``, before the wait and ``None`` after it, and nothing when
+        none runs.
+        """
+
+        self._maintenance_finished = True
+        work = self._claims_work
+        if work is not None:
+            waiting(work)
+        with self._claims_lock:
+            pass
+        if work is not None:
+            waiting(None)
+
     def check_databases(self) -> DatabasePairCheck:
         """Check each database as found, open here or not.
 
@@ -630,7 +669,7 @@ class NamiSyncService:
         """
 
         self._require_open()
-        with self._claims_lock:
+        with self._claims("database check"):
             return self._runtime.check_databases()
 
     def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]:
@@ -642,7 +681,7 @@ class NamiSyncService:
         """
 
         self._require_open()
-        with self._claims_lock:
+        with self._claims("database file listing"):
             return self._runtime.list_database_leftovers()
 
     def backup_databases(self) -> DatabasePairBackup:
@@ -653,7 +692,7 @@ class NamiSyncService:
         """
 
         self._require_open()
-        with self._claims_lock:
+        with self._claims("backup"):
             return self._runtime.backup_databases()
 
     def restore_database(self, role: str, backup: str | Path) -> DatabasePairRestore:
@@ -677,18 +716,19 @@ class NamiSyncService:
 
         self._require_open()
         if role != "ledger":
-            with self._claims_lock:
-                return self._with_restore_command(
-                    role, backup, self._runtime.restore_database(role, backup),
-                )
+            with self._claims("restore"):
+                result = self._runtime.restore_database(role, backup)
+                self._log_awaited_restore(result)
+            return self._with_restore_command(role, backup, result)
         with self._forget_gate:
             self._ledger_restores += 1
         replaced = True  # unless the result says the ledger is unchanged
         try:
-            with self._claims_lock:
+            with self._claims("restore"):
                 result = self._runtime.restore_database(
                     role, backup, task_references=self._task_references,
                 )
+                self._log_awaited_restore(result)
             replaced = (
                 result.restore is not None or result.contract.reason == "restore-unconfirmed"
             )
@@ -698,6 +738,14 @@ class NamiSyncService:
                 self._ledger_restores -= 1
                 if replaced:
                     self._ledger_epoch += 1
+
+    def _log_awaited_restore(self, result: DatabasePairRestore) -> None:
+        """Log, without paths, a restore that did not complete while a close waited for it."""
+
+        if self._maintenance_finished and result.restore is None:
+            logging.getLogger("namisync").warning(
+                "shutdown.maintenance_ended work=restore reason=%s", result.contract.reason,
+            )
 
     def _with_restore_command(
         self, role: str, backup: str | Path, result: DatabasePairRestore,
@@ -766,7 +814,7 @@ class NamiSyncService:
         with self._forget_gate:
             self._forgets += 1
         try:
-            with self._claims_lock:
+            with self._claims("forget"):
                 return self._runtime.commit_forget(
                     location_id, token, task_references=self._task_references,
                 )
@@ -793,7 +841,7 @@ class NamiSyncService:
         with self._forget_gate:
             self._purges += 1
         try:
-            with self._claims_lock:
+            with self._claims("purge"):
                 return self._runtime.commit_purge(
                     location_id, token, task_references=self._task_references,
                 )

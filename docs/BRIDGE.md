@@ -252,7 +252,9 @@ separators, valid Unicode, no nonfinite values) before native construction.
 An excess returns `response_too_large` without undoing an admitted action. At most
 144 exchanges are admitted, one long poll for each of 128 tasks plus 16 shared
 calls; saturation is `bridge_busy`. Close waits at most 35 seconds for
-quiescence. These active bounds are independent of retired BR-G-45.
+quiescence, counted once database maintenance in the window has ended
+([INTERFACES](INTERFACES.md#logging-and-host-startup)). These active bounds are
+independent of retired BR-G-45.
 
 `web/bridge.py` captures each hostile response occurrence and charges its exact
 canonical bytes before using the detached value. String admission charges quotes

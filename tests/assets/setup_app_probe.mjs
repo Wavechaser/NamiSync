@@ -1911,6 +1911,50 @@ const fullRailSurfaces = {
     shown: (harness) => wording(harness.setup.batch.at(-1)?.message),
   },
 };
+// Once the host marks the line as closing, no page write replaces its text: not
+// a refusal, a late answer to a command sent before, nor a lapsed notice.
+cases.set("host-closing-line", async () => {
+  const { harness, listed } = await fullRailScenario(TASK_B);
+  const line = globalThis.document.querySelector("#host-status");
+  const hostWrites = (state, text) => {
+    if (state === null) delete line.dataset.state;
+    else line.dataset.state = state;
+    line.textContent = text;
+    line.hidden = false;
+  };
+  const { late, refuse } = fullRailSurfaces.create;
+  const settled = () => until(() => harness.createStates.at(-1) === null, "the create attempt ends");
+  refuse(harness, () => Promise.reject(capacity()));
+  await until(() => line.textContent === RAIL_FULL, "a notice shows before the close");
+  let delayed;
+  const reply = deferred();
+  refuse(harness, (onDelayed) => { delayed = onDelayed; return reply.promise; });
+  await until(() => delayed !== undefined, "a command goes out before the close");
+  const closes = "NamiSync closes when the restore finishes.";
+  hostWrites("closing", closes);
+  const kept = (what) => {
+    assert.deepEqual([line.textContent, line.hidden, line.dataset.state], [closes, false, "closing"], what);
+  };
+  delayed(fakeRecoveryHandle({ state: "unavailable", canCheck: true, message: SETUP_CHECK_SENTINEL }));
+  await turns();
+  kept("a delay notice");
+  reply.reject(new Error("refusal-sentinel"));
+  await settled();
+  kept("a late refusal");
+  refuse(harness, () => Promise.reject(new Error("refusal-sentinel")));
+  await settled();
+  kept("a new refusal");
+  listed.splice(listed.indexOf(TASK_B), 1);
+  harness.railCallbacks.onClose(TASK_B);
+  await until(() => !harness.probe.task(TASK_B), "a close frees a slot");
+  await turns();
+  kept("a lapsed full-rail notice");
+  // The user kept the window after an incomplete close.
+  hostWrites(null, "Close did not finish.");
+  refuse(harness, () => Promise.reject(new Error("refusal-sentinel")));
+  await until(() => line.textContent === late, "the page has its line again");
+});
+
 for (const [surface, { cleared, late, refuse, shown }] of Object.entries(fullRailSurfaces)) {
   for (const free of ["close", "refresh"]) {
     cases.set(`rail-full-${surface}-${free}`, async () => {

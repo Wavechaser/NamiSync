@@ -2307,7 +2307,8 @@ restores killed midway, then the real entry point).
   History writer open and both files pinned.
   - *Locks.* The service's `_claims_lock` runs its window's forget, purge,
     leftover listing, check, backup and restore one at a time, so none refuses
-    another as in use. The runtime's `_database_pair_lock` guards the two
+    another as in use; a closing window waits for its holder
+    ([INTERFACES](INTERFACES.md#logging-and-host-startup)). The runtime's `_database_pair_lock` guards the two
     owners (one adoption per role, classification against them, creation and
     update before they exist, their close) and is not held across a
     maintenance run, so reads and admissions never wait for one.

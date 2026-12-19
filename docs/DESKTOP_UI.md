@@ -519,7 +519,11 @@ line shows one cause; the idle cause (`Ready`) hides it. `index.html` marks the
 line `data-state="starting"`; any page write and the host's close and reload
 writes remove the marker, the host's before its text, and startup shows the idle
 cause only while the marker remains. If the host removes the marker and its text
-write then fails, the line stays "Starting...".
+write then fails, the line stays "Starting...". A close write sets
+`data-state="closing"` instead, and while it is there `renderHostCause`, the
+page's one writer of the line, writes nothing, so neither a later click nor a
+late answer replaces the host's text. The host removes it when the user cancels
+an incomplete close; the line then keeps its text until the page writes again.
 
 The startup notice (M2-B21 O2b) is `index.html`'s hidden
 `.nami-startup-notice` section after `#app`: a heading, a `role="status"` line,
@@ -531,7 +535,7 @@ phases); no page script writes it. It sits below the caption strip, centered.
 While it shows, `app.css` hides everything in `#app` but the header, so the
 shell cannot be clicked or focused and the header stays the drag strip, and
 hides the header's "Starting..." line while that line still carries the
-starting marker; a host close write clears the marker, so "Closing safely…"
+starting marker; a host close write replaces the marker, so "Closing safely…"
 still shows, and a close held until startup finishes also shows it in the
 notice. `finishStartup` removes the notice once the bridge opens, before
 the task list is read.

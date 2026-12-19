@@ -112,6 +112,7 @@ SETUP_APP_SCENARIOS = (
     "batch-start-stale",
     "batch-maintenance-refusal",
     "batch-capacity-refusal",
+    "host-closing-line",
     "rail-full-create-close",
     "rail-full-create-refresh",
     "rail-full-plan-again-close",

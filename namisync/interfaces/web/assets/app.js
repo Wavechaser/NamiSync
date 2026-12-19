@@ -64,8 +64,10 @@ document.addEventListener?.("focusout", (event) => {
 
 // The host status line shows one cause, held in hostStatusCause; the idle cause
 // hides the line. Any page write ends the page's starting state, which index.html
-// marks and the host's own status writes also clear.
+// marks and the host's own status writes also clear. While the host marks the
+// line as closing, it alone writes there.
 function renderHostCause(value) {
+  if (status.dataset.state === "closing") return;
   delete status.dataset.state;
   renderText(status, wording(value));
   status.hidden = value.code === "host_ready";

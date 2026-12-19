@@ -6,24 +6,37 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from itertools import count
+import json
+import logging
 import os
 from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import sys
-from threading import Event, Lock, Thread
+from threading import Event, Lock, Thread, current_thread
+from time import monotonic
+from types import SimpleNamespace
 
 import pytest
 
 import namisync.db.maintenance as maintenance
 import namisync.workflows.database_maintenance as pair_maintenance
 import namisync.workflows.runtime as runtime_module
-from namisync.core.session import SessionAdmissionRefused
+from namisync.core.session import Canceled, SessionAdmissionRefused
 from namisync.db.claims import DatabaseMaintenanceActive, acquire_database_claim
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_port import TaskTerminalDelivery
+from namisync.interfaces.web import host
+from namisync.interfaces.web.bridge import (
+    BRIDGE_SCHEMA_VERSION, AdmissionGranted, BridgeDispatcher,
+)
+from namisync.interfaces.web.commands import (
+    CommandAccess, CommandResponsePolicy, CommandRetry, CommandSpec, FieldRequirement,
+)
+from namisync.interfaces.web.drain import TaskRegistry
 from namisync.interfaces.web.paths import WindowsPathLeaseNative
+from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.workflows import LocationCandidate
 from namisync.workflows.runtime import LocalWorkflowRuntime, default_database_paths
 
@@ -143,9 +156,15 @@ def _tasks(result) -> list[tuple[str | None, str]]:
 
 
 class _HeldRestore:
-    """One real restore held between two copy steps, its transaction open."""
+    """One real restore held between two copy steps, its transaction open.
 
-    def __init__(self, desktop: _Desktop, monkeypatch: pytest.MonkeyPatch, role: str, backup: Path) -> None:
+    ``through`` calls it, as a bridge handler does; ``error`` ends the copy once released.
+    """
+
+    def __init__(
+        self, desktop: _Desktop, monkeypatch: pytest.MonkeyPatch, role: str, backup: Path,
+        *, through=lambda call: call(), error: Exception | None = None,
+    ) -> None:
         self.reached, self.release, self.result = Event(), Event(), None
         checked = maintenance._copy_progress
 
@@ -154,6 +173,8 @@ class _HeldRestore:
             if remaining and not self.reached.is_set():
                 self.reached.set()
                 assert self.release.wait(WAIT_SECONDS)
+                if error is not None:
+                    raise error
 
         monkeypatch.setattr(maintenance, "_COPY_PAGES", 1)
         monkeypatch.setattr(maintenance, "_copy_progress", progress)
@@ -161,7 +182,7 @@ class _HeldRestore:
         def restore() -> None:
             self.result = desktop.service.restore_database(role, backup)
 
-        self._thread = Thread(target=restore)
+        self._thread = Thread(target=through, args=(restore,))
 
     def __enter__(self) -> _HeldRestore:
         self._thread.start()
@@ -423,6 +444,402 @@ def test_closing_the_service_waits_for_a_held_restore(
     assert held.result.contract.state == "ready", held.result.contract
     with pytest.raises(RuntimeError):
         desktop.service.restore_database("ledger", backups["ledger"])
+
+
+# --- closing the window -------------------------------------------------------------
+
+
+# The bridge's bound on a handler at close (35 s), shortened.
+_HANDLER_BOUND = 0.5
+_WAITS_FOR_RESTORE = "NamiSync closes when the restore finishes."
+
+
+class _ClosingWindow:
+    """The host's own close, over a real bridge whose handlers run calls on the service."""
+
+    def __init__(
+        self, desktop: _Desktop, monkeypatch: pytest.MonkeyPatch, *, bound: float = _HANDLER_BOUND,
+    ) -> None:
+        monkeypatch.setattr(BridgeDispatcher.wait_for_handlers, "__defaults__", (bound,))
+        self.destroyed = Event()
+        self.statuses: list[str] = []
+        self.prompts: list[bool] = []  # what each retry prompt answered
+        self.retry = False
+        self.renderer_alive = True
+        self.dom = SimpleNamespace(get_element=lambda _selector: self)
+        self.attributes: dict[str, object] = {}
+        self._calls: dict[int, object] = {}
+        self.registry = TaskRegistry(desktop.service)
+        self.bridge = BridgeDispatcher(
+            document=SimpleNamespace(require_trusted=lambda: None),
+            commands={"work": CommandSpec(
+                validate_payload=lambda payload: payload,
+                handler=lambda payload: self._calls[payload["call"]](),
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            )},
+            admit=lambda _name: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 0)),
+        )
+        self.controller = host._DesktopCloseController(
+            self, desktop.service,
+            host._desktop_close_hooks(self.bridge, self.registry, desktop.service),
+            window_title="NamiSync Test", retry_prompt=self._prompt,
+        )
+        self.controller._bind_status_target()
+        assert self.controller._mark_loaded()
+
+    # The page's status line.
+    @property
+    def text(self) -> str:
+        return self.statuses[-1]
+
+    @text.setter
+    def text(self, value: str) -> None:
+        if not self.renderer_alive:
+            raise host._RendererExitedError("renderer exited")
+        self.statuses.append(value)
+
+    def destroy(self) -> None:
+        assert self.close() is None
+        self.destroyed.set()
+
+    def close(self) -> bool | None:
+        return self.controller._on_closing()
+
+    def _prompt(self) -> bool:
+        self.prompts.append(self.retry)
+        return self.retry
+
+    def handle(self, call) -> dict[str, object]:
+        """Run one call in a bridge handler on this thread."""
+
+        number = next(_COMMANDS)
+
+        def run() -> dict[str, object]:
+            call()
+            return {}
+
+        self._calls[number] = run
+        return self.bridge.dispatch(json.dumps({
+            "schema_version": BRIDGE_SCHEMA_VERSION, "request_id": f"{number:032x}",
+            "command": "work", "payload": {"call": number},
+        }))
+
+
+def _until(condition) -> None:
+    deadline = monotonic() + WAIT_SECONDS
+    while not condition():
+        assert monotonic() < deadline
+        Event().wait(0.005)
+
+
+def _activities(service: NamiSyncService) -> list[str]:
+    return [run.activity_kind for run in service.list_history()]
+
+
+def _reopened(desktop: _Desktop) -> tuple[list[str], list[str], list[str]]:
+    """Each database's check, the locations and the runs, as the next start reads them."""
+
+    with NamiSyncService(desktop.ledger, desktop.history) as service:
+        return (
+            [str(check.state) for check in service.check_databases().checks],
+            [Path(row.volume_relative_path).name for row in service.list_locations().locations],
+            _activities(service),
+        )
+
+
+@pytest.mark.parametrize("role", ("ledger", "history"))
+def test_closing_the_window_waits_for_a_restore_past_the_handler_bound(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, role: str,
+) -> None:
+    backups = desktop.backup()
+    desktop.scan(desktop.other)
+    window = _ClosingWindow(desktop, monkeypatch)
+    with _HeldRestore(desktop, monkeypatch, role, backups[role], through=window.handle) as held:
+        assert window.close() is False
+        assert not window.destroyed.wait(_HANDLER_BOUND * 3)
+        # Nothing new starts, and a second request changes nothing.
+        refused = window.handle(lambda: pytest.fail("admitted while closing"))
+        assert refused["error"]["code"] == "bridge_unavailable"
+        assert window.close() is False
+        assert (window.prompts, window.text) == ([], _WAITS_FOR_RESTORE)
+        assert window.attributes["data-state"] == "closing"
+    assert window.destroyed.wait(WAIT_SECONDS)
+    assert window.controller.service_shutdown_complete
+    assert window.prompts == []
+    assert held.result.contract.state == "ready", held.result.contract
+    assert "maintenance_ended" not in caplog.text
+    assert _reopened(desktop) == (
+        ["ok", "ok"],
+        ["source"] if role == "ledger" else ["source", "other"],
+        ["restore", "inventory", "inventory"] if role == "ledger" else ["restore", "inventory"],
+    )
+
+
+@pytest.mark.parametrize(("runtime", "call", "work"), (
+    ("check_databases", lambda service: service.check_databases(), "database check"),
+    ("list_database_leftovers", lambda service: service.list_database_leftovers(), "database file listing"),
+    ("backup_databases", lambda service: service.backup_databases(), "backup"),
+    ("restore_database", lambda service: service.restore_database("ledger", "backup"), "restore"),
+    ("restore_database", lambda service: service.restore_database("history", "backup"), "restore"),
+    ("commit_forget", lambda service: service.commit_forget(1, "token"), "forget"),
+    ("commit_purge", lambda service: service.commit_purge(1, "token"), "purge"),
+))
+def test_a_close_names_each_kind_of_work_only_while_it_waits_for_it(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch, runtime: str, call, work: str,
+) -> None:
+    service = desktop.service
+    service.check_databases()  # ended work is not waited for
+    reached, release, stuck = Event(), Event(), Event()
+
+    def held(*_args, **_kwargs):
+        reached.set()
+        assert release.wait(WAIT_SECONDS)
+        raise RuntimeError("released")
+
+    monkeypatch.setattr(service._runtime, runtime, held)
+    window = _ClosingWindow(desktop, monkeypatch, bound=WAIT_SECONDS)
+    with ThreadPoolExecutor(2) as pool:
+        try:
+            pool.submit(window.handle, lambda: call(service))
+            pool.submit(window.handle, lambda: stuck.wait(WAIT_SECONDS))
+            assert reached.wait(WAIT_SECONDS)
+            _until(lambda: window.bridge._admitted == 2)
+            assert window.close() is False
+            _until(lambda: window.statuses and window.text == f"NamiSync closes when the {work} finishes.")
+            release.set()
+            # The other handler still holds the close, now under its bound.
+            _until(lambda: window.text == "Closing safely…")
+            assert not window.destroyed.is_set()
+        finally:
+            release.set()
+            stuck.set()
+    assert window.destroyed.wait(WAIT_SECONDS)
+    assert window.prompts == []
+
+
+def test_the_wait_is_untimed_and_names_nothing_when_no_work_runs(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = desktop.service
+    service.check_databases()
+    inner, acquired = service._claims_lock, []
+
+    class Recording:
+        def acquire(self, *args, **kwargs) -> bool:
+            acquired.append((current_thread().name, args, kwargs))
+            return inner.acquire(*args, **kwargs)
+
+        def __enter__(self) -> bool:
+            return self.acquire()
+
+        def __exit__(self, *_error) -> None:
+            inner.release()
+
+        release = inner.release
+
+    service._claims_lock = Recording()
+    window = _ClosingWindow(desktop, monkeypatch)
+    assert window.close() is False
+    assert window.destroyed.wait(WAIT_SECONDS)
+    # The close's own thread takes the lock once, with no timeout to give up on.
+    assert acquired == [("namisync-desktop-close", (), {})]
+    assert not [text for text in window.statuses if text.startswith("NamiSync closes")]
+
+
+@pytest.mark.parametrize("ending", ("refused", "raised"))
+def test_a_restore_that_fails_while_the_window_waits_still_lets_it_close(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, ending: str,
+) -> None:
+    caplog.set_level(logging.INFO, logger="namisync")
+    backup = desktop.backup()["ledger"]
+    # Refused with no close waiting: the caller has the result, and nothing is logged.
+    assert desktop.service.restore_database("history", desktop.data / "absent").restore is None
+    desktop.scan(desktop.other)
+    window = _ClosingWindow(desktop, monkeypatch)
+    error = sqlite3.OperationalError("disk I/O error") if ending == "refused" else None
+    restore = pair_maintenance.restore_database
+
+    def restore_then_raise(*args, **kwargs):
+        restore(*args, **kwargs)
+        raise RuntimeError("ended early")
+
+    if ending == "raised":
+        monkeypatch.setattr(pair_maintenance, "restore_database", restore_then_raise)
+    with _HeldRestore(
+        desktop, monkeypatch, "ledger", backup, through=window.handle, error=error,
+    ) as held:
+        assert window.close() is False
+        assert not window.destroyed.wait(_HANDLER_BOUND * 2)
+        assert (window.prompts, window.text) == ([], _WAITS_FOR_RESTORE)
+    assert window.destroyed.wait(WAIT_SECONDS)
+    assert window.prompts == []
+    assert (held.result is None) == (ending == "raised")
+    logged = [r.getMessage() for r in caplog.records if "maintenance_ended" in r.getMessage()]
+    assert logged == ([] if ending == "raised" else [
+        f"shutdown.maintenance_ended work=restore reason={held.result.contract.reason}",
+    ])
+    # Either whole: the ledger as it was, or the one swapped in before the error.
+    assert _reopened(desktop) == (
+        ["ok", "ok"], ["source", "other"] if ending == "refused" else ["source"],
+        ["inventory", "inventory"],
+    )
+
+
+def test_work_waiting_behind_a_restore_never_starts_once_the_window_closes(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = desktop.service
+    backup = desktop.backup()["history"]
+    desktop.scan(desktop.other)
+    location = service.list_locations().locations[1].location_id
+    token = service.review_forget(location).token
+    files = set(desktop.files())
+    window = _ClosingWindow(desktop, monkeypatch)
+    outcomes: list[str] = []
+
+    def waiting(call) -> None:
+        with pytest.raises(RuntimeError) as refused:
+            call()
+        outcomes.append(str(refused.value))
+
+    queued = [
+        Thread(target=window.handle, args=(lambda call=call: waiting(call),))
+        for call in (service.backup_databases, lambda: service.commit_forget(location, token))
+    ]
+    with _HeldRestore(desktop, monkeypatch, "history", backup, through=window.handle):
+        for thread in queued:
+            thread.start()
+        _until(lambda: window.bridge._admitted == 3)
+        assert window.close() is False
+        assert not window.destroyed.wait(_HANDLER_BOUND * 2)
+        assert (window.prompts, window.text) == ([], _WAITS_FOR_RESTORE)
+    assert window.destroyed.wait(WAIT_SECONDS)
+    assert (window.prompts, outcomes) == ([], ["service is closing"] * 2)
+    # One kept copy of the replaced History, and no backup of the ledger.
+    assert [name for name in set(desktop.files()) - files if name.startswith("ledger")] == []
+    assert _reopened(desktop)[1] == ["source", "other"]
+
+
+def test_the_window_closes_after_a_restore_whose_page_has_died(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup = desktop.backup()["ledger"]
+    window = _ClosingWindow(desktop, monkeypatch)
+    window.renderer_alive = False
+    with _HeldRestore(desktop, monkeypatch, "ledger", backup, through=window.handle) as held:
+        assert window.close() is False
+        assert not window.destroyed.wait(_HANDLER_BOUND * 2)
+        assert window.prompts == []
+    assert window.destroyed.wait(WAIT_SECONDS)
+    assert (window.prompts, window.statuses) == ([], [])
+    assert held.result.contract.state == "ready", held.result.contract
+
+
+def test_another_stuck_handler_is_bounded_only_from_the_end_of_the_restore(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup = desktop.backup()["ledger"]
+    window = _ClosingWindow(desktop, monkeypatch)
+    stuck = Event()
+    other = Thread(target=window.handle, args=(lambda: stuck.wait(WAIT_SECONDS),))
+    other.start()
+    try:
+        with _HeldRestore(desktop, monkeypatch, "ledger", backup, through=window.handle):
+            assert window.close() is False
+            assert not window.destroyed.wait(_HANDLER_BOUND * 2)
+            assert window.prompts == []
+        # Canceled, the prompt keeps the window and gives the page its line back;
+        # the next request asks again.
+        _until(lambda: window.prompts == [False] and not window.controller._prompt_active)
+        _until(lambda: window.text.startswith("Close did not finish.")
+               and window.attributes["data-state"] is None)
+        assert not window.destroyed.is_set()
+    finally:
+        stuck.set()
+    other.join(WAIT_SECONDS)
+    window.retry = True
+    assert window.close() is False
+    assert window.destroyed.wait(WAIT_SECONDS)
+    assert window.prompts == [False, True]
+
+
+class _HeldPlan:
+    """A comparison running beside maintenance: the one work that may."""
+
+    def __init__(self, desktop: _Desktop) -> None:
+        reached, self.canceled = Event(), Event()
+
+        def scanning(_root, _ignores, ctx, *_args, **_kwargs):
+            reached.set()
+            try:
+                _until(ctx.checkpoint)
+            except Canceled:
+                self.canceled.set()
+                raise
+
+        object.__setattr__(desktop.service._runtime._deps, "scanner", scanning)
+        self.session_id = desktop.start_plan(desktop.shell()).session_id
+        assert reached.wait(WAIT_SECONDS)
+
+
+def test_closing_the_window_stops_a_running_comparison_after_the_restore(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup = desktop.backup()["history"]
+    plan = _HeldPlan(desktop)
+    window = _ClosingWindow(desktop, monkeypatch)
+    with _HeldRestore(desktop, monkeypatch, "history", backup, through=window.handle) as held:
+        assert window.close() is False
+        assert not window.destroyed.wait(_HANDLER_BOUND * 2)
+        assert (window.prompts, window.text) == ([], _WAITS_FOR_RESTORE)
+    assert window.destroyed.wait(WAIT_SECONDS)
+    assert window.prompts == []
+    assert held.result.contract.state == "ready", held.result.contract
+    assert plan.canceled.is_set()
+
+
+def test_bulk_and_single_session_controls_leave_a_running_restore_alone(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = desktop.service
+    backup = desktop.backup()["history"]
+    plan = _HeldPlan(desktop)
+    with _HeldRestore(desktop, monkeypatch, "history", backup) as held:
+        counts = _bounded(service.pause_all_task_sessions)
+        assert (counts.paused + counts.held + counts.already_pausing + counts.still_running) == 1
+        assert _bounded(service.resume_all_task_sessions).paused == 0
+        # Every session stopped, as a Stop all would.
+        for record in service._dispatcher.list():
+            service.cancel(str(record.session_id))
+        assert service.wait(plan.session_id).state == "canceled"
+        assert held.result is None
+    assert held.result.contract.state == "ready", held.result.contract
+    assert _activities(service) == ["restore", "inventory"]
+
+
+def test_the_hosts_final_cleanup_waits_for_a_restore_when_the_window_is_gone(
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup = desktop.backup()["ledger"]
+    window = _ClosingWindow(desktop, monkeypatch)
+    with (
+        ThreadPoolExecutor(1) as pool,
+        _HeldRestore(desktop, monkeypatch, "ledger", backup, through=window.handle) as held,
+    ):
+        finished = pool.submit(
+            host._finalize_primary, desktop.service, dispatcher=window.bridge,
+            registry=window.registry, service_shutdown_complete=False,
+            logging_configured=False, log_path=None, lease=None,
+        )
+        Event().wait(_HANDLER_BOUND * 2)
+        assert not finished.done()
+        held.release.set()
+        assert finished.result(WAIT_SECONDS) is None
+    assert held.result.contract.state == "ready", held.result.contract
 
 
 # --- a target that would have to be set aside ---------------------------------------

@@ -357,6 +357,9 @@ class _Service:
         self.state = "ready"
         return SimpleNamespace(state="ready", reason=None, reset_direction=None)
 
+    def finish_maintenance(self, waiting):
+        """No database work runs here."""
+
     def admit_location_candidate(self, candidate):
         root = candidate.path
         assert root is not None
@@ -2198,6 +2201,9 @@ class _RecordedService:
         self._order.append("upgrade_databases")
         return self._service.upgrade_database_contracts(create=create, report=report)
 
+    def finish_maintenance(self, waiting):
+        self._service.finish_maintenance(waiting)
+
     def close(self):
         self._order.append("service.close")
         return self._service.close()
@@ -3965,14 +3971,15 @@ def test_close_hooks_quiesce_tasks_without_retiring_appearance() -> None:
         begin_close=lambda: order.append("wake"),
     )
 
-    hooks = host._desktop_close_hooks(dispatcher, registry)
-    hooks.reject_dispatch()
-    hooks.wake_waiters()
-    hooks.wait_for_handlers()
+    service = SimpleNamespace(finish_maintenance=lambda _waiting: order.append("maintenance"))
+
+    hooks = host._desktop_close_hooks(dispatcher, registry, service)
+    host._quiesce_desktop(hooks)
 
     assert order == [
         "reject",
         "wake",
+        "maintenance",
         "wait",
     ]
 
@@ -4483,6 +4490,7 @@ def _close_hooks(order: list[str]) -> host._DesktopCloseHooks:
     return host._DesktopCloseHooks(
         reject_dispatch=lambda: order.append("reject"),
         wake_waiters=lambda: order.append("wake"),
+        finish_maintenance=lambda _waiting: None,
         wait_for_handlers=lambda: order.append("wait"),
     )
 
@@ -4521,6 +4529,9 @@ class _ControllerService:
         self.release = release
         self.close_threads: list[object] = []
         self.close_count = 0
+
+    def finish_maintenance(self, waiting):
+        """No database work runs here."""
 
     def close(self):
         self.order.append("service.close")
@@ -4595,6 +4606,9 @@ def test_disc_b2_delivery_shutdown_wakes_reader_before_observer_release() -> Non
                 _setup_snapshot(source.path, target.path, options),
             )
 
+        def finish_maintenance(self, waiting):
+            """No database work runs here."""
+
         def close(self):
             order.append("service.close")
             assert reader_finished.wait(1.0)
@@ -4662,7 +4676,7 @@ def test_disc_b2_delivery_shutdown_wakes_reader_before_observer_release() -> Non
     controller = host._DesktopCloseController(
         window,
         lifecycle,
-        host._desktop_close_hooks(dispatcher, registry),
+        host._desktop_close_hooks(dispatcher, registry, lifecycle),
         window_title="NamiSync Test Close",
         render_status=lambda _window, _phase: None,
         retry_prompt=lambda: pytest.fail("complete shutdown requested a retry"),
@@ -4965,6 +4979,7 @@ def test_handler_wait_timeout_keeps_service_open_until_explicit_retry() -> None:
         host._DesktopCloseHooks(
             reject_dispatch=lambda: order.append("reject"),
             wake_waiters=lambda: order.append("wake"),
+            finish_maintenance=lambda _waiting: None,
             wait_for_handlers=wait_for_handlers,
         ),
         window_title="NamiSync Test Close",
@@ -5012,6 +5027,7 @@ def test_bridge_rejection_precedes_a_blocked_close_status_render() -> None:
     hooks = host._DesktopCloseHooks(
         reject_dispatch=lambda: (order.append("reject"), rejected.set()),
         wake_waiters=lambda: order.append("wake"),
+        finish_maintenance=lambda _waiting: None,
         wait_for_handlers=lambda: order.append("wait"),
     )
 
@@ -5053,6 +5069,7 @@ def test_closing_status_can_render_while_an_admitted_handler_is_still_waiting() 
     hooks = host._DesktopCloseHooks(
         reject_dispatch=lambda: order.append("reject"),
         wake_waiters=lambda: order.append("wake"),
+        finish_maintenance=lambda _waiting: None,
         wait_for_handlers=lambda: (
             waiting.set(),
             release_wait.wait(1.0),
@@ -5335,10 +5352,11 @@ def test_close_status_uses_only_fixed_page_text() -> None:
     assert element.attributes["hidden"] is None
 
 
-def test_host_status_writers_clear_the_page_starting_marker_before_text() -> None:
+def test_host_status_writers_end_the_page_starting_marker_before_text() -> None:
     # The page shows its idle status at startup only while index.html's
-    # starting marker remains; a host write clears it first, so the page
-    # cannot replace the host's text.
+    # starting marker remains; a host write ends it first, so the page
+    # cannot replace the host's text. A close write marks the line closing,
+    # which stops every later page write too, until the window is kept.
     events: list[str] = []
 
     class Attributes(dict):
@@ -5359,6 +5377,9 @@ def test_host_status_writers_clear_the_page_starting_marker_before_text() -> Non
             events.append("text")
 
     host._render_close_status_target(Status(), host._ClosePhase.CLOSING)
+    assert events == ["data-state=closing", "text", "hidden=None"]
+    events.clear()
+    host._render_close_status_target(Status(), host._ClosePhase.RETRYABLE, held=False)
     assert events == ["data-state=None", "text", "hidden=None"]
     events.clear()
     status = Status()
@@ -5493,6 +5514,7 @@ def test_close_status_binds_each_loaded_document_before_async_render() -> None:
         host._DesktopCloseHooks(
             reject_dispatch=lambda: None,
             wake_waiters=lambda: None,
+            finish_maintenance=lambda _waiting: None,
             wait_for_handlers=lambda: None,
         ),
         window_title="NamiSync Test",
@@ -5547,6 +5569,7 @@ def test_close_status_write_failure_is_sanitized_and_does_not_change_truth(
         host._DesktopCloseHooks(
             reject_dispatch=lambda: None,
             wake_waiters=lambda: None,
+            finish_maintenance=lambda _waiting: None,
             wait_for_handlers=lambda: None,
         ),
         window_title="NamiSync Test",
@@ -5584,6 +5607,7 @@ def test_missing_bound_close_status_does_not_block_loaded_state(
         host._DesktopCloseHooks(
             reject_dispatch=lambda: None,
             wake_waiters=lambda: None,
+            finish_maintenance=lambda _waiting: None,
             wait_for_handlers=lambda: None,
         ),
         window_title="NamiSync Test",

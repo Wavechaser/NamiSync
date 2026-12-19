@@ -1161,6 +1161,36 @@ restart the shell or its observation machinery.
 
 Window close is host-owned. It rejects new dispatch while waiting boundedly for admitted calls, closes adapter delivery and wakes waiters, then invokes service close. Incomplete or exceptional closure leaves the window open with one owned Retry/Cancel interaction; only a completed shutdown closes appearance and permits programmatic destroy. A repeated load replaces the cached status target, so a late worker never queries a destroyed document.
 
+**Database work at close (M2-B3b).** A check, backup, restore, forget or purge
+running in the window ends before the bounded wait for handlers starts, however
+long it takes; nothing stops a restore partway. The order is: refuse new
+commands, wake the waiting readers, finish maintenance, wait at most 35 seconds
+for handlers, close the service (which cancels every session and waits for it),
+then destroy the window. The service owns the fact: its one window-wide claims
+lock is held across each of these calls, a restore's History record included,
+and names its holder. `finish_maintenance` refuses, for good, whatever has not
+started under that lock and waits for what has. Meanwhile the status line reads
+"NamiSync closes when the restore finishes." (or "database check", "backup",
+"forget", "purge", "database file listing"), then "Closing safely…" again. A
+second close request changes nothing, and nothing more is asked of the user. A
+call that fails ends the wait like one that succeeds. Final cleanup takes the
+same steps when the window is already gone. A restore that did not complete
+while a close waited for it leaves one log line with its reason and no path
+(`shutdown.maintenance_ended`). There is no timeout: if a disk never answers,
+the window can still be moved or minimized, and only ending the process ends
+the wait. A live page keeps drawing with that line shown, and no page text
+replaces it ([DESKTOP_UI](DESKTOP_UI.md) owns the marker). After the page has
+died there is no line, and a page reloaded meanwhile shows its own
+"Starting..." until the work ends; the window stays in both cases.
+
+Windows sign-out and shutdown reach the same path: the window answers
+`WM_QUERYENDSESSION` with a refusal and starts this close, which then finishes
+even if the user stays signed in. Windows documents that it shows such an app
+as blocking the shutdown and lets the user go on or cancel. If the user goes
+on, the window closes and the process keeps waiting for the restore, but
+Windows may end it at any time. [DATABASE](DATABASE.md#data-protection) owns
+what a killed restore leaves.
+
 Publishing native closing or retry guidance also reveals the status label that
 ordinary Ready hides. Text is written before revealing it, so a failed write
 cannot expose stale Ready as close feedback.

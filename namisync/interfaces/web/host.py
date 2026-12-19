@@ -774,6 +774,9 @@ class _ClosePhase(Enum):
 class _DesktopCloseHooks:
     reject_dispatch: Callable[[], None]
     wake_waiters: Callable[[], None]
+    # Unbounded: database maintenance ends before the bounded wait for its
+    # handler starts. Told what it waits for, then None once that ended.
+    finish_maintenance: Callable[[Callable[[str | None], None]], None]
     wait_for_handlers: Callable[[], None]
 
 
@@ -789,12 +792,14 @@ def _quiesce_desktop(
     hooks: _DesktopCloseHooks,
     *,
     after_waiters_wake: Callable[[], None] | None = None,
+    maintenance_waits: Callable[[str | None], None] = lambda _work: None,
 ) -> None:
     """Run the one fail-closed bridge/task quiescence sequence."""
 
     for step, callback in (
         ("dispatch_rejection", hooks.reject_dispatch),
         ("registry_wake", hooks.wake_waiters),
+        ("maintenance_wait", lambda: hooks.finish_maintenance(maintenance_waits)),
         ("handler_wait", hooks.wait_for_handlers),
     ):
         try:
@@ -850,6 +855,8 @@ class _DesktopCloseController:
         self._attempt_done = Event()
         self._attempt_done.set()
         self._service_shutdown_complete = False
+        # The database work a close waits for, as the service names it.
+        self._maintenance: str | None = None
 
     @property
     def service_shutdown_complete(self) -> bool:
@@ -968,6 +975,7 @@ class _DesktopCloseController:
                 after_waiters_wake=lambda: self._start_status(
                     _ClosePhase.CLOSING
                 ),
+                maintenance_waits=self._show_maintenance,
             )
             shutdown = self._service.close()
         except Exception as error:
@@ -1020,9 +1028,14 @@ class _DesktopCloseController:
         if start_prompt:
             self._start_prompt()
 
+    def _show_maintenance(self, work: str | None) -> None:
+        with self._lock:
+            self._maintenance = work
+        self._start_status(_ClosePhase.CLOSING)
+
     def _start_status(self, phase: _ClosePhase) -> None:
         try:
-            self._on_close_status(_CLOSE_STATUS_MESSAGES[phase])
+            self._on_close_status(_close_status_message(phase, self._maintenance))
         except Exception as error:
             _log_presentation_failure("shutdown.close_notice_failed", error)
         try:
@@ -1063,12 +1076,17 @@ class _DesktopCloseController:
                 start_attempt = True
         if start_attempt:
             self._start_attempt()
+        else:
+            # The user kept the window: the page may use its line again.
+            self._show_status(_ClosePhase.RETRYABLE)
 
     def _show_status(self, phase: _ClosePhase) -> None:
         with self._presentation_lock:
             with self._lock:
                 if self._phase is not phase:
                     return
+                maintenance = self._maintenance
+                held = phase is _ClosePhase.CLOSING or self._prompt_active
             try:
                 if self._uses_bound_status:
                     status = self._status_target
@@ -1077,7 +1095,7 @@ class _DesktopCloseController:
                             "shutdown.status_target_unavailable"
                         )
                         return
-                    _render_close_status_target(status, phase)
+                    _render_close_status_target(status, phase, maintenance, held=held)
                 else:
                     self._render_status(self._window, phase)
             except _RendererExitedError:
@@ -1292,7 +1310,7 @@ def run_desktop(
                 raise
 
         startup_databases = _StartupDatabases(prepare_databases)
-        close_hooks = _desktop_close_hooks(dispatcher, registry)
+        close_hooks = _desktop_close_hooks(dispatcher, registry, service)
 
         def wait_for_handlers_and_databases() -> None:
             close_hooks.wait_for_handlers()
@@ -1306,6 +1324,7 @@ def run_desktop(
             _DesktopCloseHooks(
                 reject_dispatch=close_hooks.reject_dispatch,
                 wake_waiters=close_hooks.wake_waiters,
+                finish_maintenance=close_hooks.finish_maintenance,
                 wait_for_handlers=wait_for_handlers_and_databases,
             ),
             window_title=identity.window_title,
@@ -1882,10 +1901,12 @@ def _required_document_post_kind():
 def _desktop_close_hooks(
     dispatcher: object,
     registry: object,
+    service: object,
 ) -> _DesktopCloseHooks:
     return _DesktopCloseHooks(
         reject_dispatch=dispatcher.begin_close,
         wake_waiters=registry.begin_close,
+        finish_maintenance=service.finish_maintenance,
         wait_for_handlers=dispatcher.wait_for_handlers,
     )
 
@@ -2089,12 +2110,22 @@ _CLOSE_STATUS_MESSAGES = MappingProxyType({
 })
 
 
-def _render_close_status_target(status: object, phase: _ClosePhase) -> None:
+def _close_status_message(phase: _ClosePhase, maintenance: str | None = None) -> str:
+    if phase is _ClosePhase.CLOSING and maintenance is not None:
+        return f"NamiSync closes when the {maintenance} finishes."
     try:
-        message = _CLOSE_STATUS_MESSAGES[phase]
+        return _CLOSE_STATUS_MESSAGES[phase]
     except KeyError as error:
         raise ValueError("unsupported desktop close presentation state") from error
-    _end_page_starting_state(status)
+
+
+def _render_close_status_target(
+    status: object, phase: _ClosePhase, maintenance: str | None = None, *, held: bool = True,
+) -> None:
+    message = _close_status_message(phase, maintenance)
+    # Before the text, in place of any starting marker: while it is there the
+    # page's one writer of this line leaves it alone (app.js renderHostCause).
+    status.attributes["data-state"] = "closing" if held else None
     status.text = message
     status.attributes["hidden"] = None
 
@@ -2146,11 +2177,12 @@ def _finalize_primary(
         quiesced = True
         if dispatcher is not None and registry is not None:
             try:
-                _quiesce_desktop(_desktop_close_hooks(dispatcher, registry))
+                _quiesce_desktop(_desktop_close_hooks(dispatcher, registry, service))
             except _DesktopQuiescenceError as error:
                 events = {
                     "dispatch_rejection": "startup.dispatch_rejection_failed",
                     "registry_wake": "startup.registry_wake_failed",
+                    "maintenance_wait": "startup.maintenance_wait_failed",
                     "handler_wait": "startup.handler_wait_failed",
                 }
                 cause = error.__cause__
