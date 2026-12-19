@@ -7,9 +7,9 @@ interface service. Optional execute-to-verify, final typed result
 classification, explicit location binding, isolated ledger/history overrides,
 `sync` commit tokens (M2-B12a), run-scoped `verify --run` (M2-B12b),
 `--json` machine output (M2-B12c), `sync` operation selection with per-run
-plan options (M2-B12d) and the ledger commands `settings`, `recent`,
-`missing`, `inventory --no-refresh` and filtered `history` (M2-B12e) are
-active. The CLI has no queue commands (M2-B8).
+plan options (M2-B12d), the ledger commands `settings`, `recent`,
+`missing`, `inventory --no-refresh` and filtered `history` (M2-B12e) and
+`locations` (M2-B3a) are active. The CLI has no queue commands (M2-B8).
 
 ## Entry Points
 
@@ -732,6 +732,7 @@ path is still quoted.
 namisync settings show
 namisync settings set KEY [VALUE ...]
 namisync recent
+namisync locations
 namisync inventory --location-id ID --no-refresh [--limit N] [--after ROW]
 namisync missing list --location-id ID [--acknowledged] [--limit N] [--after ROW]
 namisync missing {acknowledge,restore} --location-id ID (--path RELATIVE_PATH ... | --all)
@@ -739,7 +740,8 @@ namisync history [--kind KIND] [--since DATE] [--after CURSOR] [--limit N]
 ```
 
 These bring the desktop's Setup defaults, recent locations, inventory review
-and filtered History to the command line (M2-B12e). Each accepts
+and filtered History to the command line (M2-B12e), and the Data page's
+locations (M2-B3a). Each accepts
 `--database PATH` and `--history-database PATH`, and for `settings` and
 `missing` the options follow the action word. The CLI parses, calls the
 service, renders and maps exits; the owners are the desktop's.
@@ -781,6 +783,26 @@ service, renders and maps exits; the owners are the desktop's.
   and where its volume was mounted when last used; a location id finds the
   volume wherever it is mounted now. With no ledger yet it says so and exits
   `0`, creating nothing.
+- `locations` lists every location the ledger holds, oldest id first, so its
+  id can be given to `--location-id`. Each shows its id, where its volume was
+  mounted when last recorded (display only, as `recent` and History name a
+  location; the root-relative path alone when no mount was recorded), the
+  volume's serial, label and filesystem, when it was last recorded, and its
+  counts: rows in all, by Inventory's states (`verified`, `unverified`,
+  `modified` and `mismatched` add up to the rows), `missing` rows not
+  acknowledged and `acknowledged` missing rows, which overlap those states as
+  Inventory's filters do, and the sync pairings that use it (with `, M
+  removed` when removed pairings also name it). "Stale" has no age rule
+  here: the states are Inventory's. The listing reads 256 locations at a
+  time by id; each location's counts are a separate read of that location's
+  rows plus a scan of the pairings table, which holds one row per pairing
+  ever made, so the command reads every inventory row once and its time grows
+  with the ledger's rows: measured warm on a synthetic ledger, 0.11 to 0.16 s
+  per 150,000-row location and 1.3 s for the whole command at 450,000 rows
+  in three locations. A location removed between its page and its counts
+  (a concurrent forget) prints `location N: no longer in the ledger` and is
+  left out of `--json`. With no ledger yet, or none recorded, it says so and
+  exits `0`, creating nothing.
 - `inventory --location-id ID --no-refresh` prints the rows the ledger holds
   for one location, by path, without scanning it or needing its volume
   mounted, and names where the location was when last recorded. `ROOT`,
@@ -832,8 +854,9 @@ a row of location L`), so start again without `--after`; and one whose path
 key changed meanwhile continues after its new path, so rows can be skipped or
 repeated.
 
-`settings show`, `recent`, the listings and `history` read only, and leave the
-ledger, History and `settings.json` unchanged. An id the ledger does not hold,
+`settings show`, `recent`, `locations`, the listings and `history` read only,
+and leave the ledger, History and `settings.json` unchanged. An id the ledger
+does not hold,
 or no ledger at all, exits `2` (`unknown-location`) without creating one. A
 ledger that cannot be admitted (a 0.1.0 ledger before migration, or one that
 is not a NamiSync ledger) exits `3` with its direction; a read that fails
@@ -1078,6 +1101,14 @@ comes from a session, a failed planning session included. By command:
   `missing`'s.
 - `recent`: `recent` (`sources`, `targets` and `pairs`, each location with its
   id, volume, volume-relative path, mount hint and last use).
+- `locations`: `locations`, one entry per location in id order, each with
+  `location` (`location_id`, `volume_id` with `serial` and `fs_type`,
+  `volume_label`, `volume_relative_path`, `mount_hint`, `recorded_root`, or
+  `null` with no mount recorded, `created_at` and `last_seen_at`) and
+  `counts` (`location_id`, `total`, `verified`, `unverified`, `modified`,
+  `mismatched`, `missing`, `acknowledged`, `mappings`, the active pairings,
+  and `removed_mappings`, the removed ones). The human
+  per-location lines are left out of `messages`.
 - `inventory --no-refresh` and `missing list`: `location_id`,
   `recorded_root` (where the location was last recorded, or `null`), `rows`
   (the inventory row views) and `next_after` (the row to continue after, or
@@ -1215,7 +1246,9 @@ executes unreviewed. What remains below arrives with other rows.
   `history_holds` (`whole`, `prefix` or `unfinished`) comes from the one
   workflows test the resolver uses.
 - **Data commands (M2-B3a, M2-B3c).** The Data page's purge and forget arrive
-  with M2-B3a, pruning and archive-and-reset with M2-B3c.
+  with M2-B3a, pruning and archive-and-reset with M2-B3c. Its `locations`
+  listing, which names the ids they take, is in [Ledger
+  Commands](#ledger-commands).
 
 Not ported: tree browsing, search and sort (query the JSON instead), batches
 (shell loops and exit codes), the folder picker, appearance, Plan Again (run

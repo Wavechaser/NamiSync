@@ -798,6 +798,34 @@ maximum ends empty and must omit its watermark again when it later checks for
 newly committed history. No public repository method materializes all detail
 for a run.
 
+The location read model (M2-B3a: the Data page and `namisync locations`) is
+two ledger reads. `LedgerRepository.list_locations(after_location_id=)`
+returns at most `LOCATION_PAGE_SIZE` (256) locations after an id, in id
+order, each joined to its volume (serial, filesystem, label, mount hint) with
+its `created_at` and `last_seen_at`, and whether more follow: one range of
+the locations' primary key that reads no inventory, so a page costs the same
+however large the ledger. Location ids only grow within a ledger instance, so
+the last id continues the listing.
+`read_location_counts(location_id)` counts one location's rows in one read
+snapshot: `total`, `verified`, `unverified`, `modified` and `mismatched`
+(which add up to `total`), `missing` (not acknowledged) and `acknowledged`
+(purge's population), and the mappings naming the location as source or
+target, active (`mappings`) and soft-deleted (`removed_mappings`) apart. It
+reads that location's inventory rows through an index led by `location_id`
+and materializes none, so it has no population limit; its inventory cost
+grows with that location alone, and the mapping counts scan the whole
+`mappings` table (no index serves `source_location_id = ? OR
+target_location_id = ?`), which holds one row per pairing ever made. An
+all-locations aggregate is not offered, since one took 0.41 s at 450,000
+rows (M2-B3a's expansion). It returns None for a location the ledger does
+not hold, such as one forgotten after a listing named it. The verification
+state in SQL is `INVENTORY_VERIFICATION_STATE_SQL`, written once beside
+`InventorySnapshot.verification_state`; a database test classifies every
+combination of the columns that property reads (presence, entry kind,
+observed size, mtime and identity, baseline kind, size, mtime and identity,
+invalidation and verification time, including combinations the CHECKs
+forbid) both ways and requires the same state.
+
 ## Integrity Constraints
 
 Execution recorder acceptance uses the core planning metadata/link-count

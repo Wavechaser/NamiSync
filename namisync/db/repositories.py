@@ -80,7 +80,42 @@ class InventoryPresence(StrEnum):
 INVENTORY_POPULATION_ROW_LIMIT = MAX_PLAN_REVIEW_ROWS
 # The most rows one inventory page reads, whatever its caller asks for.
 INVENTORY_PAGE_ROW_LIMIT = 10_000
+# The locations one page of the ledger's location listing holds.
+LOCATION_PAGE_SIZE = 256
 RECENT_SYNC_ACTIVITY_LIMIT = 5
+
+# One inventory row's verification state, from the columns
+# ``InventorySnapshot.verification_state`` reads and in its order: a row that
+# is not present, has no complete observation or has no baseline is
+# unverified; a hash mismatch is mismatched; a baseline stat that disagrees
+# with the observation, or any other invalidation, is modified; a baseline
+# never verified is unverified. tests/database proves the two agree on every
+# combination of those columns.
+INVENTORY_VERIFICATION_STATE_SQL = """CASE
+    WHEN presence <> 'present'
+      OR observed_size IS NULL
+      OR observed_mtime_ns IS NULL
+      OR content_algorithm IS NULL
+        THEN 'unverified'
+    WHEN verification_invalidated_at IS NOT NULL
+     AND verification_invalidated_reason = 'hash-mismatch'
+        THEN 'mismatched'
+    WHEN attested_kind IS NOT entry_kind
+      OR attested_size IS NOT observed_size
+      OR attested_mtime_ns IS NOT observed_mtime_ns
+      OR (
+          attested_file_identity_volume_serial IS NOT NULL
+          AND (
+              attested_file_identity_volume_serial IS NOT file_identity_volume_serial
+              OR attested_file_identity_file_index IS NOT file_identity_file_index
+          )
+      )
+      OR verification_invalidated_at IS NOT NULL
+        THEN 'modified'
+    WHEN last_verified_at IS NULL
+        THEN 'unverified'
+    ELSE 'verified'
+END"""
 EXECUTION_EVIDENCE_SUBJECT_LIMIT = 256
 
 
@@ -269,6 +304,49 @@ class RecentSyncActivitySnapshot:
     sources: tuple[RecentLocationSnapshot, ...]
     targets: tuple[RecentLocationSnapshot, ...]
     pairs: tuple[RecentPairSnapshot, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerLocationSnapshot:
+    """One location the ledger holds: when it was first and last recorded."""
+
+    location: LocationSnapshot
+    volume_label: str | None
+    created_at: datetime
+    last_seen_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerLocationPage:
+    """One page of the ledger's locations by id; ``has_more`` when more follow."""
+
+    locations: tuple[LedgerLocationSnapshot, ...]
+    has_more: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LocationCounts:
+    """One location's inventory rows by Inventory's states, and its mappings.
+
+    ``verified``, ``unverified``, ``modified`` and ``mismatched`` partition
+    ``total`` by ``InventorySnapshot.verification_state``. ``missing`` counts
+    the missing rows not acknowledged and ``acknowledged`` the acknowledged
+    ones (purge's population); like Inventory's facets they overlap the
+    states (a missing row is unverified). ``mappings`` counts the active
+    mappings naming the location as source or target, and
+    ``removed_mappings`` the soft-deleted ones (``deleted_at`` set).
+    """
+
+    location_id: int
+    total: int
+    verified: int
+    unverified: int
+    modified: int
+    mismatched: int
+    missing: int
+    acknowledged: int
+    mappings: int
+    removed_mappings: int
 
 
 _RECENT_LOCATION_SQL = """
@@ -1077,6 +1155,110 @@ class LedgerRepository:
             volume_id=VolumeId(row["serial"], row["fs_type"]),
             volume_relative_path=row["volume_relative_path"],
             mount_hint=row["device_id"],
+        )
+
+    def list_locations(
+        self, *, after_location_id: int | None = None,
+    ) -> LedgerLocationPage:
+        """At most ``LOCATION_PAGE_SIZE`` locations in id order, after a location id.
+
+        One range of the locations' primary key, each joined to its volume,
+        so a page costs the same whatever the inventory holds. Location ids
+        only grow within a ledger instance, so a page's last id continues
+        the listing; a location removed between pages is simply absent.
+        """
+
+        if after_location_id is not None:
+            require_safe_int(after_location_id, "location listing cursor")
+        rows = self._connection.execute(
+            """SELECT location.id, location.volume_relative_path,
+                      location.created_at, location.last_seen_at,
+                      volume.serial, volume.fs_type, volume.label, volume.device_id
+                 FROM locations AS location
+                 JOIN volumes AS volume ON volume.id = location.volume_id
+                WHERE location.id > ?
+                ORDER BY location.id
+                LIMIT ?""",
+            (
+                0 if after_location_id is None else after_location_id,
+                LOCATION_PAGE_SIZE + 1,
+            ),
+        ).fetchall()
+        return LedgerLocationPage(
+            tuple(
+                LedgerLocationSnapshot(
+                    LocationSnapshot(
+                        location_id=int(row["id"]),
+                        volume_id=VolumeId(row["serial"], row["fs_type"]),
+                        volume_relative_path=row["volume_relative_path"],
+                        mount_hint=row["device_id"],
+                    ),
+                    row["label"],
+                    decode_utc(row["created_at"]),
+                    decode_utc(row["last_seen_at"]),
+                )
+                for row in rows[:LOCATION_PAGE_SIZE]
+            ),
+            len(rows) > LOCATION_PAGE_SIZE,
+        )
+
+    def read_location_counts(self, location_id: int) -> LocationCounts | None:
+        """One location's rows by Inventory's states and its mappings, in one snapshot.
+
+        Reads every inventory row of the location once, through an index
+        range led by ``location_id``, never another location's; the mapping
+        counts scan the ``mappings`` table, which no index serves for either
+        side and which holds one row per pairing ever made. None for a
+        location the ledger does not hold (or no longer holds).
+        """
+
+        require_safe_int(location_id, "location id")
+        self._connection.execute("BEGIN")
+        try:
+            if self._connection.execute(
+                "SELECT 1 FROM locations WHERE id = ?", (location_id,),
+            ).fetchone() is None:
+                return None
+            counts = self._connection.execute(
+                f"""SELECT count(*) AS total,
+                           count(*) FILTER (WHERE state = 'verified') AS verified,
+                           count(*) FILTER (WHERE state = 'unverified') AS unverified,
+                           count(*) FILTER (WHERE state = 'modified') AS modified,
+                           count(*) FILTER (WHERE state = 'mismatched') AS mismatched,
+                           count(*) FILTER (
+                               WHERE presence = 'missing' AND acknowledged_at IS NULL
+                           ) AS missing,
+                           count(*) FILTER (
+                               WHERE presence = 'missing' AND acknowledged_at IS NOT NULL
+                           ) AS acknowledged
+                      FROM (
+                          SELECT {INVENTORY_VERIFICATION_STATE_SQL} AS state,
+                                 presence, acknowledged_at
+                            FROM inventory
+                           WHERE location_id = ?
+                      )""",
+                (location_id,),
+            ).fetchone()
+            mappings, removed_mappings = self._connection.execute(
+                """SELECT count(*) FILTER (WHERE deleted_at IS NULL),
+                          count(*) FILTER (WHERE deleted_at IS NOT NULL)
+                     FROM mappings
+                    WHERE source_location_id = ? OR target_location_id = ?""",
+                (location_id, location_id),
+            ).fetchone()
+        finally:
+            self._connection.rollback()
+        return LocationCounts(
+            location_id,
+            int(counts["total"]),
+            int(counts["verified"]),
+            int(counts["unverified"]),
+            int(counts["modified"]),
+            int(counts["mismatched"]),
+            int(counts["missing"]),
+            int(counts["acknowledged"]),
+            int(mappings),
+            int(removed_mappings),
         )
 
     def get_recent_sync_activity(self) -> RecentSyncActivitySnapshot:

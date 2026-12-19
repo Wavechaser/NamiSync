@@ -105,7 +105,7 @@ LISTING_DEFAULT_LIMIT = 1_000
 LISTING_MAX_LIMIT = 10_000
 _COMMANDS = frozenset(
     {"sync", "history", "inventory", "baseline", "verify", "rebaseline",
-     "check", "backup", "restore", "settings", "recent", "missing"}
+     "check", "backup", "restore", "settings", "recent", "locations", "missing"}
 )
 # Commands whose action is a second word; --json results name both.
 _GROUPED_COMMANDS = frozenset({"settings", "missing"})
@@ -685,6 +685,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_database_arguments(recent)
 
+    locations = subcommands.add_parser(
+        "locations",
+        help="list every location the ledger holds, with its id and row counts",
+    )
+    _add_database_arguments(locations)
+
     missing = subcommands.add_parser(
         "missing", help="list, acknowledge or restore missing files in the ledger"
     )
@@ -876,6 +882,8 @@ def _main(
         return _run_settings(namespace, output, errors)
     if namespace.command == "recent":
         return _run_recent(namespace, output, errors)
+    if namespace.command == "locations":
+        return _run_locations(namespace, output, errors)
     if namespace.command == "missing":
         return _run_missing(namespace, output, errors)
     if namespace.command == "inventory" and namespace.no_refresh:
@@ -2294,6 +2302,86 @@ def _run_recent(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -
         print(
             "Paths show where each volume was mounted when last used; a location "
             "id finds its volume wherever it is mounted now.",
+            file=stdout,
+        )
+        return EXIT_SUCCESS
+    finally:
+        _close_service(service, stderr)
+
+
+def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
+    """Every location the ledger holds, with its counts; reads only the ledger."""
+
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
+    try:
+        if not ledger.is_file():
+            _record("locations", [])
+            print(
+                f"No locations: no ledger exists at {_safe(ledger)} yet. A sync or "
+                "inventory command creates it.",
+                file=stdout,
+            )
+            return EXIT_SUCCESS
+        listed = []
+        try:
+            after = None
+            while True:
+                page = service.list_locations(after=after)
+                for location in page.locations:
+                    counts = service.read_location_counts(location.location_id)
+                    listed.append({"location": location, "counts": counts})
+                if page.next_after is None:
+                    break
+                after = page.next_after
+        except DatabaseAdmissionError as error:
+            return _ledger_refused(error, namespace, ledger, history, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                return code
+            return _ledger_read_failed(error, "Locations", None, stderr)
+        # A location forgotten between its page and its counts has none.
+        held = [entry for entry in listed if entry["counts"] is not None]
+        _record("locations", held)
+        if not held:
+            print("No locations: this ledger has recorded none.", file=stdout)
+            return EXIT_SUCCESS
+        print("Locations the ledger holds, by id:", file=stdout)
+        for entry in listed if _JSON.get() is None else ():
+            location, counts = entry["location"], entry["counts"]
+            if counts is None:
+                print(
+                    f"  location {location.location_id}: no longer in the ledger",
+                    file=stdout,
+                )
+                continue
+            label = "" if location.volume_label is None else f' "{_safe(location.volume_label)}"'
+            print(
+                f"  location {location.location_id}: {_safe(_location_display(location))}  "
+                f"[volume {_safe(location.volume_id.serial)}{label} "
+                f"{_safe(location.volume_id.fs_type)}; last recorded "
+                f"{location.last_seen_at.isoformat()}]",
+                file=stdout,
+            )
+            print(
+                f"    {counts.total:,} row(s): {counts.verified:,} verified, "
+                f"{counts.unverified:,} unverified, {counts.modified:,} modified, "
+                f"{counts.mismatched:,} mismatched; {counts.missing:,} missing, "
+                f"{counts.acknowledged:,} acknowledged missing; "
+                f"{counts.mappings:,} sync pairing(s)"
+                + (
+                    f", {counts.removed_mappings:,} removed"
+                    if counts.removed_mappings else ""
+                ),
+                file=stdout,
+            )
+        print(f"Locations: {len(held):,}.", file=stdout)
+        print(
+            "Paths show where each volume was mounted when last recorded; a location "
+            "id finds its volume wherever it is mounted now. namisync inventory "
+            "--location-id ID --no-refresh lists a location's rows.",
             file=stdout,
         )
         return EXIT_SUCCESS

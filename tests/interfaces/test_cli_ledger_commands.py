@@ -437,6 +437,179 @@ def test_recent_refuses_a_ledger_it_cannot_admit(tmp_path: Path) -> None:
     assert (tmp_path / "ledger.db").read_bytes() == b"not a database"
 
 
+# locations
+
+
+def test_locations_lists_every_location_with_its_counts_in_a_real_process(
+    tmp_path: Path,
+) -> None:
+    # No ledger: nothing to list, and nothing is created.
+    code, empty = _real(tmp_path, "locations", "--json", *_databases(tmp_path))
+    assert code == EXIT_SUCCESS, empty
+    assert (empty["command"], empty["locations"]) == ("locations", [])
+    assert "no ledger exists" in _texts(empty)
+    assert sorted(path.name for path in tmp_path.iterdir()) == []
+
+    target, target_id, databases = _target_with_missing(tmp_path)
+    code, acknowledged = _json(
+        "missing", "acknowledge", "--location-id", str(target_id), "--path", "Sub\\b.txt",
+        *databases,
+    )
+    assert code == EXIT_SUCCESS, acknowledged
+    before = _state(tmp_path)
+
+    code, listed = _real(tmp_path, "locations", "--json", *databases)
+
+    assert code == EXIT_SUCCESS, listed
+    assert _state(tmp_path) == before
+    source_entry, target_entry = listed["locations"]
+    assert target_entry["location"]["location_id"] == target_id
+    assert source_entry["location"]["location_id"] < target_id
+    assert source_entry["location"]["recorded_root"] == str(tmp_path / "source")
+    assert target_entry["location"]["recorded_root"] == str(target)
+    counts = target_entry["counts"]
+    assert counts["location_id"] == target_id
+    assert (counts["total"], counts["missing"], counts["acknowledged"], counts["mappings"]) == (
+        4, 1, 1, 1,
+    )
+    assert counts["total"] == sum(
+        counts[state] for state in ("verified", "unverified", "modified", "mismatched")
+    )
+    assert source_entry["counts"]["mappings"] == 1
+    assert source_entry["counts"]["missing"] == 0
+
+    code, output, errors = _cli("locations", *databases)
+    assert code == EXIT_SUCCESS, errors
+    assert f"location {target_id}: {target}  [volume " in output
+    assert "4 row(s): " in output and "1 missing, 1 acknowledged missing; 1 sync pairing(s)" in output
+    assert "Locations: 2." in output
+    assert _state(tmp_path) == before
+
+
+def test_locations_on_a_pair_with_no_locations_says_so(tmp_path: Path) -> None:
+    from namisync.db.schema import initialize_history, initialize_ledger
+
+    initialize_ledger(tmp_path / "ledger.db")
+    initialize_history(tmp_path / "history.db")
+    before = _state(tmp_path)
+
+    code, listed = _real(tmp_path, "locations", "--json", *_databases(tmp_path))
+
+    assert code == EXIT_SUCCESS, listed
+    assert listed["locations"] == []
+    assert "No locations: this ledger has recorded none." in _texts(listed)
+    # Opening a WAL database for reading leaves an empty -wal; nothing is written.
+    after = _state(tmp_path)
+    assert after.pop("ledger.db-wal", b"") == b""
+    assert after == before
+
+
+def test_locations_lists_past_one_ledger_page(tmp_path: Path) -> None:
+    _source, _target, databases = _synced(tmp_path)
+    with sqlite3.connect(tmp_path / "ledger.db") as connection:
+        volume_id, = connection.execute("SELECT volume_id FROM locations LIMIT 1").fetchone()
+        connection.executemany(
+            "INSERT INTO locations(volume_id, volume_relative_path, "
+            "volume_relative_path_key, created_at, last_seen_at) "
+            "VALUES (?, ?, ?, '2026-12-19T00:00:00+00:00', '2026-12-19T00:00:00+00:00')",
+            [(volume_id, f"extra-{index}", f"EXTRA-{index}") for index in range(300)],
+        )
+    connection.close()
+
+    code, listed = _json("locations", *databases)
+
+    assert code == EXIT_SUCCESS, listed
+    ids = [entry["location"]["location_id"] for entry in listed["locations"]]
+    assert ids == list(range(1, 303))
+    assert listed["locations"][-1]["counts"] == {
+        "location_id": 302, "total": 0, "verified": 0, "unverified": 0, "modified": 0,
+        "mismatched": 0, "missing": 0, "acknowledged": 0, "mappings": 0,
+        "removed_mappings": 0,
+    }
+
+
+def test_locations_counts_removed_pairings_apart_and_skips_a_location_gone_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _source, _target, databases = _synced(tmp_path)
+    ledger = tmp_path / "ledger.db"
+    with sqlite3.connect(ledger) as connection:
+        volume_id, = connection.execute("SELECT volume_id FROM locations LIMIT 1").fetchone()
+        kept, gone = (
+            connection.execute(
+                "INSERT INTO locations(volume_id, volume_relative_path, "
+                "volume_relative_path_key, created_at, last_seen_at) VALUES (?, ?, ?, "
+                "'2026-12-19T00:00:00+00:00', '2026-12-19T00:00:00+00:00') RETURNING id",
+                (volume_id, name, name.upper()),
+            ).fetchone()[0]
+            for name in ("kept", "gone")
+        )
+        # The source's pairing with "kept" was removed (soft-deleted).
+        connection.execute(
+            "INSERT INTO mappings(source_location_id, target_location_id, created_at, "
+            "deleted_at) VALUES (1, ?, '2026-12-19T00:00:00+00:00', "
+            "'2026-12-19T00:00:00+00:00')",
+            (kept,),
+        )
+    connection.close()
+    listing = repositories.LedgerRepository.list_locations
+
+    def forget_after_listing(self, **kwargs):
+        # A concurrent forget between the listing page and the counts reads.
+        page = listing(self, **kwargs)
+        with sqlite3.connect(ledger) as writer:
+            writer.execute("DELETE FROM locations WHERE id = ?", (gone,))
+        writer.close()
+        return page
+
+    monkeypatch.setattr(repositories.LedgerRepository, "list_locations", forget_after_listing)
+
+    code, output, errors = _cli("locations", *databases)
+
+    assert code == EXIT_SUCCESS, errors
+    assert f"location {gone}: no longer in the ledger" in output
+    assert "1 sync pairing(s), 1 removed" in output
+    assert "Locations: 3." in output
+
+    code, listed = _json("locations", *databases)
+    assert code == EXIT_SUCCESS, listed
+    counts = {
+        entry["location"]["location_id"]: entry["counts"] for entry in listed["locations"]
+    }
+    assert sorted(counts) == [1, 2, kept]
+    assert (counts[1]["mappings"], counts[1]["removed_mappings"]) == (1, 1)
+    assert (counts[kept]["mappings"], counts[kept]["removed_mappings"]) == (0, 1)
+    assert (counts[2]["mappings"], counts[2]["removed_mappings"]) == (1, 0)
+
+
+@pytest.mark.parametrize("ledger", ["newer", "not-a-database"])
+def test_locations_refuses_a_ledger_it_cannot_admit(tmp_path: Path, ledger: str) -> None:
+    _source, _target, databases = _synced(tmp_path)
+    if ledger == "newer":
+        with sqlite3.connect(tmp_path / "ledger.db") as connection:
+            connection.execute(
+                "UPDATE schema_metadata SET value = '99' WHERE key = 'schema_version'"
+            )
+        connection.close()
+    else:
+        for path in tmp_path.glob("ledger.db*"):
+            path.unlink()
+        (tmp_path / "ledger.db").write_bytes(b"not a database")
+    before = _state(tmp_path)
+
+    code, refused = _json("locations", *databases)
+    code_recent, recent = _json("recent", *databases)
+
+    assert code == EXIT_REFUSED, refused
+    assert (refused["reason"], refused["reason_detail"]) == (
+        recent["reason"], recent["reason_detail"],
+    ) == ("ledger-admission-refused", recent["reason_detail"])
+    assert code_recent == EXIT_REFUSED
+    assert "locations" not in refused
+    assert _texts(refused) == _texts(recent)
+    assert _state(tmp_path) == before
+
+
 # inventory --no-refresh
 
 

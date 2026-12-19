@@ -106,6 +106,8 @@ READS = frozenset({
     # M2-B12e's ledger and settings readers.
     "read_setup_options", "remembered_locations", "list_inventory_page",
     "missing_row_scope", "list_history_page",
+    # M2-B3a's location listing and per-location counts.
+    "list_locations", "read_location_counts",
     # _wait_for_result's one control call is cancel on the first Ctrl+C.
     "_wait_for_result", "_terminal_items", "_render_inventory",
 })

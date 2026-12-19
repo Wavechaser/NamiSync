@@ -57,7 +57,9 @@ from namisync.workflows import (
     LocationCandidateState,
     validate_location_candidate_pair,
     LocationBinding,
+    LedgerLocationPageView,
     LocalWorkflowRuntime,
+    LocationCountsView,
     MissingRowScope,
     MissingVisibilityCounts,
     PathValidationError,
@@ -622,6 +624,19 @@ class NamiSyncService:
     def remembered_locations(self) -> RememberedLocations:
         self._require_open()
         return self._runtime.remembered_locations()
+
+    def list_locations(self, *, after: int | None = None) -> LedgerLocationPageView:
+        """One page of the ledger's locations by id; reads no root and writes nothing."""
+
+        self._require_open()
+        return self._runtime.list_locations(after=after)
+
+    def read_location_counts(self, location_id: int) -> LocationCountsView | None:
+        """One location's rows by Inventory's states and its pairings, or None
+        for a location the ledger does not hold; writes nothing."""
+
+        self._require_open()
+        return self._runtime.read_location_counts(location_id)
 
     def read_setup_options(self) -> SetupOptionsView:
         self._require_open()

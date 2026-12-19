@@ -182,7 +182,10 @@ TABLE: dict[str, Entry] = {
     ),
     "namisync.db.repositories.InventoryPopulationLimitError": _LIMIT,
     "namisync.db.schema.DatabaseAdmissionError": Site(
-        ("_run_history", "_run_recent", "_list_rows", "_change_missing_visibility"),
+        (
+            "_run_history", "_run_recent", "_run_locations", "_list_rows",
+            "_change_missing_visibility",
+        ),
         "History's refusal, followed with exactly the database options given; "
         "the ledger readers' refusal, followed with the pair selected",
     ),

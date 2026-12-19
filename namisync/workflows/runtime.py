@@ -224,6 +224,9 @@ from .models import (
     HistoryRunSummaryView,
     CommitMismatch,
     CommitTokenMismatch,
+    LedgerLocationPageView,
+    LedgerLocationView,
+    LocationCountsView,
     MissingRowScope,
     MissingVisibilityCounts,
     PlanArtifact,
@@ -863,6 +866,52 @@ class LocalWorkflowRuntime:
             return project_remembered_locations(
                 repository.get_recent_sync_activity()
             )
+
+    def list_locations(self, *, after: int | None = None) -> LedgerLocationPageView:
+        """One page of the ledger's locations by id, after location ``after``; writes nothing.
+
+        Reads locations and their volumes, never inventory, so a page costs
+        the same however many rows the ledger holds.
+        """
+
+        with self._ledger_read() as repository:
+            page = repository.list_locations(after_location_id=after)
+        locations = tuple(
+            LedgerLocationView(
+                record.location.location_id,
+                record.location.volume_id,
+                record.volume_label,
+                record.location.volume_relative_path,
+                record.location.mount_hint,
+                None if record.location.mount_hint is None else _join_volume_root(
+                    record.location.mount_hint, record.location.volume_relative_path,
+                ),
+                record.created_at,
+                record.last_seen_at,
+            )
+            for record in page.locations
+        )
+        return LedgerLocationPageView(
+            locations, locations[-1].location_id if page.has_more else None,
+        )
+
+    def read_location_counts(self, location_id: int) -> LocationCountsView | None:
+        """One location's rows by Inventory's states and its pairings, in one snapshot.
+
+        Writes nothing and reads only that location's inventory rows, however
+        many, plus the mappings table. None for a location the ledger does
+        not hold, such as one forgotten since a listing named it.
+        """
+
+        with self._ledger_read() as repository:
+            counts = repository.read_location_counts(location_id)
+        if counts is None:
+            return None
+        return LocationCountsView(
+            counts.location_id, counts.total, counts.verified, counts.unverified,
+            counts.modified, counts.mismatched, counts.missing, counts.acknowledged,
+            counts.mappings, counts.removed_mappings,
+        )
 
     def resolve_reviewed_location(
         self,

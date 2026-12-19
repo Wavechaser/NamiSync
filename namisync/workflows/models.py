@@ -21,7 +21,7 @@ from namisync.core.integrity import (
     PostCopySelectionAuthority,
     snapshot_post_copy_selection_authority,
 )
-from namisync.core.models import ScanResult
+from namisync.core.models import ScanResult, VolumeId
 from namisync.core.planning import FilterSet, OperationKind, Plan, SyncOptions
 from namisync.core.preflight import RefusalCode, Verdict
 from namisync.core.scalars import bounded_utf8_text, require_safe_int
@@ -121,6 +121,57 @@ class MissingVisibilityCounts:
     noop: int
     stale: int
     conflict: int
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerLocationView:
+    """One location the ledger holds, as it last recorded it; display grants no authority.
+
+    ``recorded_root`` is the location's root where its volume was mounted
+    when last recorded (``mount_hint`` joined to ``volume_relative_path``),
+    or None when no mount was recorded. An operation finds the volume by its
+    identity, wherever it is mounted now.
+    """
+
+    location_id: int
+    volume_id: VolumeId
+    volume_label: str | None
+    volume_relative_path: str
+    mount_hint: str | None
+    recorded_root: str | None
+    created_at: datetime
+    last_seen_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerLocationPageView:
+    """One page of the ledger's locations in id order; ``next_after`` continues it, None at the end."""
+
+    locations: tuple[LedgerLocationView, ...]
+    next_after: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class LocationCountsView:
+    """One location's inventory rows by Inventory's states, and its mappings.
+
+    ``verified``, ``unverified``, ``modified`` and ``mismatched`` add up to
+    ``total``; ``missing`` (not acknowledged) and ``acknowledged`` (missing
+    rows purge may remove) overlap them, as Inventory's facets do.
+    ``mappings`` counts the active sync pairings naming the location and
+    ``removed_mappings`` the removed (soft-deleted) ones.
+    """
+
+    location_id: int
+    total: int
+    verified: int
+    unverified: int
+    modified: int
+    mismatched: int
+    missing: int
+    acknowledged: int
+    mappings: int
+    removed_mappings: int
 
 
 @dataclass(frozen=True, slots=True)
