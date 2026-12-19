@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import inspect
 import json
+import re
 from pathlib import Path
 from textwrap import dedent
 from threading import Condition, Event, Lock, Thread, current_thread
@@ -262,6 +263,7 @@ class _Window:
         self.destroyed = Event()
         self.exposed_functions: tuple[object, ...] = ()
         self.evaluate_js = lambda *_args, **_kwargs: None
+        self.run_js = lambda *_args, **_kwargs: None
 
     def expose(self, *functions: object) -> None:
         self.exposed_functions = functions
@@ -2277,14 +2279,28 @@ _NOTICE_ADVISORY = "#startup-notice-advisory"
 _NOTICE_SELECTORS = (_NOTICE, _NOTICE_HEADING, _NOTICE_STATUS, _NOTICE_ADVISORY)
 
 
+def _notice_text_pattern() -> re.Pattern[str]:
+    # The script's behavior is the Node probe's; this only reads its values.
+    literal = r'"(?:[^"\\]|\\.)*"'
+    script = host._NOTICE_TEXT_SCRIPT.format(selector="SELECTORSLOT", text="TEXTSLOT")
+    pattern = re.escape(script).replace("SELECTORSLOT", f"(?P<selector>{literal})", 1)
+    pattern = pattern.replace("TEXTSLOT", f"(?P<text>{literal})", 1)
+    return re.compile(pattern.replace("TEXTSLOT", "(?P=text)"))
+
+
 class _NoticePage:
-    """A loaded page whose elements record every host write, in order."""
+    """A loaded page whose elements record every host write, in order.
+
+    Text arrives only as the host's in-place text script; pywebview's text
+    setter replaces the line's text node, which reads empty meanwhile.
+    """
 
     def __init__(self) -> None:
         self.lock = Lock()
         self.writes: list[tuple[str, str, object]] = []
         self.revealed = Event()
         self.changed = Condition(self.lock)
+        self._text_script = _notice_text_pattern()
 
     def get_element(self, selector: str) -> object:
         page = self
@@ -2302,9 +2318,19 @@ class _NoticePage:
 
             @text.setter
             def text(self, value: str) -> None:
-                page.record(selector, "text", value)
+                raise AssertionError("text written by replacing its node")
 
         return Element()
+
+    def run_js(self, script: str) -> None:
+        match = self._text_script.fullmatch(script)
+        assert match is not None, script
+        self.record(json.loads(match["selector"]), "text", json.loads(match["text"]))
+
+    def attach(self, window: object) -> object:
+        window.dom = self
+        window.run_js = self.run_js
+        return window
 
     def record(self, selector: str, key: str, value: object) -> None:
         with self.changed:
@@ -2341,15 +2367,45 @@ def test_the_notice_wording_is_fixed_text_for_every_database_phase() -> None:
     phases = {phase for phase, _role in host._NOTICE_STATUS}
     assert phases == {phase.value for phase in DatabaseWorkPhase}
     assert set(host._NOTICE_UPDATE_PHASES) < phases
-    texts = (
-        *host._NOTICE_STATUS.values(),
-        host._NOTICE_STARTING_HEADING, host._NOTICE_UPDATING_HEADING,
-        host._NOTICE_OPENING, host._NOTICE_UPDATE_ADVISORY,
-        host._NOTICE_CLOSE_AFTER_UPDATE, host._NOTICE_CLOSE_AFTER_START,
-        host._NOTICE_CLOSING_HEADING, *host._CLOSE_STATUS_MESSAGES.values(),
+    # The notice writes any wording as a JSON literal (the Node probe proves
+    # it); the close status also reaches #host-status through pywebview's
+    # text setter, which writes it inside single quotes.
+    assert all(
+        "'" not in text and "\\" not in text
+        for text in host._CLOSE_STATUS_MESSAGES.values()
     )
-    # pywebview writes text inside single quotes.
-    assert all("'" not in text and "\\" not in text for text in texts)
+
+
+def test_the_notice_text_script_changes_the_line_in_place(tmp_path: Path) -> None:
+    # B21 O2b-3 review: the real script, run in Node against a fake DOM.
+    from _frontend_test_support import _node_executable, run_node_probe
+
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the notice text witness"
+    scripts: list[str] = []
+    notice = host._StartupNotice(SimpleNamespace(run_js=scripts.append))
+    texts = (
+        host._NOTICE_UPDATING_HEADING,
+        host._NOTICE_STATUS[("checking", None)],
+        "quote ' double \" backslash \\ newline \n separator \u2028 end </script>",
+    )
+    for text in texts:
+        notice._write_text("#startup-notice-status", text)
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([
+        {"selector": "#startup-notice-status", "text": text, "script": script}
+        for text, script in zip(texts, scripts, strict=True)
+    ]), encoding="utf-8")
+
+    completed = run_node_probe([
+        node,
+        Path(__file__).parents[2] / "assets" / "startup_notice_text_probe.mjs",
+        cases,
+    ], timeout=10)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout == "ok\n"
+    assert completed.stderr == ""
 
 
 def test_the_notice_shows_only_once_loaded_and_follows_each_state(
@@ -2357,7 +2413,7 @@ def test_the_notice_shows_only_once_loaded_and_follows_each_state(
 ) -> None:
     _synchronous_notice(monkeypatch)
     page = _NoticePage()
-    notice = host._StartupNotice(SimpleNamespace(dom=page))
+    notice = host._StartupNotice(page.attach(SimpleNamespace()))
 
     notice.report("checking", None)
     notice.report("backing-up", "ledger")
@@ -2365,10 +2421,11 @@ def test_the_notice_shows_only_once_loaded_and_follows_each_state(
     notice.report("checking", "ledger")
     assert page.writes == []
     notice.loaded()
-    # Text first, the notice revealed last, so no placeholder ever shows.
+    # Text first, the notice revealed last, so no placeholder ever shows;
+    # each status is written no later than its heading.
     assert page.writes == [
-        (_NOTICE_HEADING, "text", "Updating the databases"),
         (_NOTICE_STATUS, "text", "Creating a backup of the ledger…"),
+        (_NOTICE_HEADING, "text", "Updating the databases"),
         (_NOTICE_ADVISORY, "text", "NamiSync opens when the update finishes."),
         (_NOTICE_ADVISORY, "hidden", None),
         (_NOTICE, "hidden", None),
@@ -2382,14 +2439,14 @@ def test_the_notice_shows_only_once_loaded_and_follows_each_state(
     assert page.writes == [
         (_NOTICE_ADVISORY, "text", "NamiSync closes when the update finishes."),
         (_NOTICE_STATUS, "text", "Checking the databases…"),
-        (_NOTICE_HEADING, "text", "Starting NamiSync"),
         (_NOTICE_STATUS, "text", "Opening NamiSync…"),
+        (_NOTICE_HEADING, "text", "Starting NamiSync"),
         (_NOTICE_ADVISORY, "text", "NamiSync closes when startup finishes."),
     ]
     notice.show_close_status("Closing safely…")
     assert page.writes[-3:] == [
-        (_NOTICE_HEADING, "text", "Closing NamiSync"),
         (_NOTICE_STATUS, "text", "Closing safely…"),
+        (_NOTICE_HEADING, "text", "Closing NamiSync"),
         (_NOTICE_ADVISORY, "hidden", ""),
     ]
     del page.writes[:]
@@ -2485,7 +2542,7 @@ def test_every_start_shows_its_database_work_in_the_notice_until_it_opens(
         monkeypatch, tmp_path, start=start,
         database_state="fresh" if scenario == "fresh" else "ready",
     )
-    webview.window.dom = page
+    page.attach(webview.window)
     if scenario == "v5":
         from _v5_fixture import copy_v5_pair
 
@@ -2567,7 +2624,7 @@ def test_a_close_during_the_upgrade_says_when_it_closes_and_is_honoured_after(
     paths, order, webview, _document, reports = _patch_primary(
         monkeypatch, tmp_path, start=start,
     )
-    webview.window.dom = page
+    page.attach(webview.window)
     service = _blocked_upgrade(monkeypatch, order)
 
     assert run_desktop(paths, _identity(), startup_error=reports.append) == 0
@@ -2581,8 +2638,8 @@ def test_a_close_during_the_upgrade_says_when_it_closes_and_is_honoured_after(
     assert page.texts(_NOTICE_STATUS)[-2:] == ["Opening NamiSync…", "Closing safely…"]
     notice_writes = [entry for entry in page.writes if entry[0] in _NOTICE_SELECTORS]
     assert notice_writes[-3:] == [
-        (_NOTICE_HEADING, "text", "Closing NamiSync"),
         (_NOTICE_STATUS, "text", "Closing safely…"),
+        (_NOTICE_HEADING, "text", "Closing NamiSync"),
         (_NOTICE_ADVISORY, "hidden", ""),
     ]
     labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
@@ -2624,7 +2681,7 @@ def test_a_replaced_document_gets_no_more_notice_writes(
     paths, order, webview, document, reports = _patch_primary(
         monkeypatch, tmp_path, start=start,
     )
-    webview.window.dom = page
+    page.attach(webview.window)
     service = _blocked_upgrade(monkeypatch, order)
 
     assert run_desktop(paths, _identity(), startup_error=reports.append) == 0
@@ -2880,7 +2937,7 @@ def test_a_ready_start_adopts_its_databases_and_the_first_commands_admit_nothing
     )
     _synchronous_notice(monkeypatch)
     page = _NoticePage()
-    webview.window.dom = page
+    page.attach(webview.window)
     initialize_ledger(paths.ledger)
     initialize_history(paths.history)
     services: list[_RecordedService] = []

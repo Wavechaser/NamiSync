@@ -626,7 +626,7 @@ def test_br_g_31_foreground_refusal_is_visible_and_nonerror(
     headed_installed_wheel: HeadedInstalledWheel,
     tmp_path: Path,
 ) -> None:
-    """Force only foregrounding to fail after real UUID find/restore calls."""
+    """Force only foregrounding to fail after real UUID find/visibility calls."""
 
     deadline = scenario_deadline()
     token = uuid4().hex
@@ -691,7 +691,8 @@ def test_br_g_31_foreground_refusal_is_visible_and_nonerror(
             "exit_code": 0,
             "mutex_names": [mutex],
             "find_titles": [title],
-            "restore_calls": 1,
+            # The first window is not minimized, so it is only foregrounded.
+            "restore_calls": 0,
             "foreground_calls": 1,
         }
         reader.assert_consistent(require_final=True, allow_final_only=True)
@@ -783,7 +784,7 @@ def test_sh_g_10_installed_launcher_fixed_identity_and_isolated_collision(
                 "activation_error": None,
                 "mutex_names": [r"Local\NamiSync.Desktop"],
                 "find_titles": ["NamiSync"],
-                "restore_calls": 1,
+                "restore_calls": 0,
                 "foreground_boundary_calls": 1,
             }
             second_reader.assert_consistent(

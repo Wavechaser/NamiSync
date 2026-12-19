@@ -28,8 +28,10 @@ class FakeNative:
         window: object | None = object(),
         foregrounded: bool = True,
         authentic_window: bool = True,
+        minimized: bool = False,
     ) -> None:
         self.already_exists = already_exists
+        self.minimized = minimized
         self.window = window
         self.foregrounded = foregrounded
         self.authentic_window = authentic_window
@@ -38,6 +40,7 @@ class FakeNative:
         self.found: list[str] = []
         self.restored: list[object] = []
         self.authenticated: list[object] = []
+        self.foregrounded_windows: list[object] = []
 
     def create_mutex(self, name: str) -> tuple[object, bool]:
         self.created.append(name)
@@ -54,11 +57,22 @@ class FakeNative:
         self.authenticated.append(window)
         return self.authentic_window
 
+    def window_is_visible(self, window: object) -> bool:
+        assert window is self.window
+        return True
+
+    def window_is_minimized(self, window: object) -> bool:
+        assert window is self.window
+        return self.minimized
+
     def restore_window(self, window: object) -> None:
+        # SW_RESTORE would also un-maximize or show a hidden window.
+        assert self.minimized, "restored a window that was not minimized"
         self.restored.append(window)
 
     def foreground_window(self, window: object) -> bool:
         assert window is self.window
+        self.foregrounded_windows.append(window)
         return self.foregrounded
 
 
@@ -238,7 +252,43 @@ def test_losing_instance_activates_using_the_same_injected_identity() -> None:
     assert native.created == [identity.mutex_name]
     assert native.closed == ["mutex-handle"]
     assert native.found == [identity.window_title]
+    # A normal or maximized window is only foregrounded: SW_RESTORE would
+    # un-maximize it.
+    assert native.restored == []
+    assert native.foregrounded_windows == [native.window]
+
+
+def test_a_launch_restores_a_minimized_window_before_foregrounding_it() -> None:
+    native = FakeNative(already_exists=True, minimized=True)
+
+    admission = acquire_desktop_instance(_test_identity(), native=native)
+
+    assert admission.activated
     assert native.restored == [native.window]
+    assert native.foregrounded_windows == [native.window]
+
+
+def test_a_window_hidden_after_the_visibility_check_is_not_restored() -> None:
+    # B21 O2b-3 review: the holder may hide its window for closing between
+    # the check and the activation; restoring would show it again.
+    class HiddenAfterCheck(FakeNative):
+        hidden = False
+
+        def window_is_visible(self, window: object) -> bool:
+            visible = super().window_is_visible(window)
+            self.hidden = True
+            return visible
+
+        def foreground_window(self, window: object) -> bool:
+            assert self.hidden
+            return super().foreground_window(window)
+
+    native = HiddenAfterCheck(already_exists=True)
+
+    admission = acquire_desktop_instance(_test_identity(), native=native)
+
+    assert admission.activated
+    assert native.restored == []
 
 
 class _LateWindowNative(FakeNative):
@@ -269,7 +319,8 @@ def test_a_launch_while_the_holder_starts_foregrounds_its_window_once_it_appears
     assert (admission.is_primary, admission.activated) == (False, True)
     assert admission.activation_error is None
     assert native.found == [identity.window_title] * 4
-    assert native.restored == [native.window]
+    assert native.restored == []
+    assert native.foregrounded_windows == [native.window]
 
 
 def test_activation_failure_is_typed_and_still_a_losing_admission(
@@ -322,6 +373,95 @@ def test_a_launch_takes_the_mutex_when_the_holder_exits_during_the_wait(
     assert admission.lease is not None
     admission.lease.close()
     assert native.closed == ["mutex-handle"] * 2
+
+
+class _HiddenWindowNative(FakeNative):
+    """The holder's window exists but stays hidden for ``hidden_finds`` finds.
+
+    ``None`` keeps it hidden throughout: a window its owner hid to close.
+    ``exits`` frees the mutex once the holder is asked for it again.
+    """
+
+    def __init__(self, hidden_finds: int | None, *, exits: bool = False) -> None:
+        super().__init__(already_exists=True)
+        self.hidden_finds = hidden_finds
+        self.exits = exits
+        self.shown: list[object] = []
+
+    def create_mutex(self, name: str) -> tuple[object, bool]:
+        super().create_mutex(name)
+        return "mutex-handle", not (self.exits and len(self.created) > 1)
+
+    def _visible(self) -> bool:
+        return self.hidden_finds is not None and len(self.found) > self.hidden_finds
+
+    def window_is_visible(self, window: object) -> bool:
+        assert window is self.window
+        return self._visible()
+
+    def restore_window(self, window: object) -> None:
+        # SW_RESTORE shows a hidden window: never allowed on one.
+        assert self._visible(), "restored a window its owner had hidden"
+        super().restore_window(window)
+
+    def foreground_window(self, window: object) -> bool:
+        assert self._visible(), "foregrounded a window its owner had hidden"
+        return super().foreground_window(window)
+
+
+def test_a_launch_never_shows_a_window_hidden_for_closing_and_takes_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # B21 O2b-3 review: a relaunch while the holder closes found its hidden
+    # window, restored it into view, and never took over once the holder left.
+    monkeypatch.setattr(host_module, "_ACTIVATION_WAIT_SECONDS", 0.05, raising=False)
+    monkeypatch.setattr(host_module, "_ACTIVATION_POLL_SECONDS", 0.01, raising=False)
+    native = _HiddenWindowNative(hidden_finds=None, exits=True)
+    identity = _test_identity()
+
+    admission = acquire_desktop_instance(identity, native=native)
+
+    assert admission.is_primary
+    assert admission.activation_error is None
+    assert len(native.found) > 1
+    assert native.restored == []
+    assert native.foregrounded_windows == []
+    assert native.created == [identity.mutex_name] * 2
+    assert admission.lease is not None
+    admission.lease.close()
+
+
+def test_a_launch_reports_busy_while_a_hidden_holder_keeps_its_mutex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(host_module, "_ACTIVATION_WAIT_SECONDS", 0.05, raising=False)
+    monkeypatch.setattr(host_module, "_ACTIVATION_POLL_SECONDS", 0.01, raising=False)
+    native = _HiddenWindowNative(hidden_finds=None)
+
+    admission = acquire_desktop_instance(_test_identity(), native=native)
+
+    assert (admission.is_primary, admission.activated) == (False, False)
+    assert admission.activation_error == (
+        "Another NamiSync is starting or closing. Wait for it to finish, then try again."
+    )
+    assert native.restored == []
+    assert native.foregrounded_windows == []
+
+
+def test_a_starting_window_is_foregrounded_once_it_is_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The holder's form exists briefly before pywebview shows it.
+    monkeypatch.setattr(host_module, "_ACTIVATION_POLL_SECONDS", 0.01, raising=False)
+    native = _HiddenWindowNative(hidden_finds=3)
+    identity = _test_identity()
+
+    admission = acquire_desktop_instance(identity, native=native)
+
+    assert (admission.is_primary, admission.activated) == (False, True)
+    assert native.found == [identity.window_title] * 4
+    assert native.restored == []
+    assert native.foregrounded_windows == [native.window]
 
 
 def test_the_activation_wait_is_about_two_seconds() -> None:

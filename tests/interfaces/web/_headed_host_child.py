@@ -619,6 +619,14 @@ class _BoundaryMappedNative:
         del window
         return True
 
+    def window_is_visible(self, window: object) -> bool:
+        del window
+        return True
+
+    def window_is_minimized(self, window: object) -> bool:
+        del window
+        return False
+
     def restore_window(self, window: object) -> None:
         self.restored += 1
 
@@ -628,7 +636,7 @@ class _BoundaryMappedNative:
 
 
 class _ForcedForegroundFailureNative:
-    """Delegate real UUID window discovery/restore, then refuse foreground."""
+    """Delegate real UUID window discovery/state/restore, then refuse foreground."""
 
     def __init__(self) -> None:
         from namisync.interfaces.web.host import WindowsInstanceNative
@@ -652,6 +660,12 @@ class _ForcedForegroundFailureNative:
 
     def window_belongs_to_current_executable(self, window: object) -> bool:
         return self._native.window_belongs_to_current_executable(window)
+
+    def window_is_visible(self, window: object) -> bool:
+        return self._native.window_is_visible(window)
+
+    def window_is_minimized(self, window: object) -> bool:
+        return self._native.window_is_minimized(window)
 
     def restore_window(self, window: object) -> None:
         self.restore_calls += 1

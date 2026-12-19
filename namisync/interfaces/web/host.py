@@ -180,6 +180,10 @@ class InstanceNative(Protocol):
 
     def window_belongs_to_current_executable(self, window: object) -> bool: ...
 
+    def window_is_visible(self, window: object) -> bool: ...
+
+    def window_is_minimized(self, window: object) -> bool: ...
+
     def restore_window(self, window: object) -> None: ...
 
     def foreground_window(self, window: object) -> bool: ...
@@ -219,6 +223,10 @@ class WindowsInstanceNative:
             ctypes.POINTER(wintypes.DWORD),
         )
         self._user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        self._user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+        self._user32.IsWindowVisible.restype = wintypes.BOOL
+        self._user32.IsIconic.argtypes = (wintypes.HWND,)
+        self._user32.IsIconic.restype = wintypes.BOOL
         self._user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
         self._user32.ShowWindow.restype = wintypes.BOOL
         self._user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
@@ -277,6 +285,12 @@ class WindowsInstanceNative:
         }
         return observed in expected
 
+    def window_is_visible(self, window: object) -> bool:
+        return bool(self._user32.IsWindowVisible(window))
+
+    def window_is_minimized(self, window: object) -> bool:
+        return bool(self._user32.IsIconic(window))
+
     def restore_window(self, window: object) -> None:
         self._user32.ShowWindow(window, _SW_RESTORE)
 
@@ -331,14 +345,23 @@ def acquire_desktop_instance(
         )
 
     adapter.close_handle(handle)
+
+    def shown_window() -> object | None:
+        # A hidden window is not shown yet or is closing; restoring a closing
+        # one would show the dying window again, so either counts as none.
+        window = adapter.find_window(identity.window_title)
+        if window is None or not adapter.window_is_visible(window):
+            return None
+        return window
+
     try:
         # The holder takes the mutex before it creates its window, so a
-        # launch in that gap waits briefly for the window to appear.
+        # launch in that gap waits briefly for the window to be shown.
         deadline = time.monotonic() + _ACTIVATION_WAIT_SECONDS
-        window = adapter.find_window(identity.window_title)
+        window = shown_window()
         while window is None and time.monotonic() < deadline:
             time.sleep(_ACTIVATION_POLL_SECONDS)
-            window = adapter.find_window(identity.window_title)
+            window = shown_window()
         if window is None:
             # The holder may have exited during the wait: take its place.
             handle, already_exists = adapter.create_mutex(identity.mutex_name)
@@ -362,7 +385,11 @@ def acquire_desktop_instance(
                     "The existing NamiSync window could not be authenticated."
                 ),
             )
-        adapter.restore_window(window)
+        # SW_RESTORE also shows a hidden window and un-maximizes a maximized
+        # one, so only a minimized window is restored; any other is only
+        # foregrounded, even if its holder hid it after the check above.
+        if adapter.window_is_minimized(window):
+            adapter.restore_window(window)
         if not adapter.foreground_window(window):
             return DesktopInstanceAdmission(
                 lease=None,
@@ -499,8 +526,7 @@ class _StartupDatabases:
 
 
 # The startup notice's wording, all of it: the host writes only these fixed
-# strings, chosen by phase and role, never a path or other data. pywebview
-# writes text inside single quotes, so none may contain a quote or backslash.
+# strings, chosen by phase and role, never a path or other data.
 _NOTICE_STARTING_HEADING = "Starting NamiSync"
 _NOTICE_UPDATING_HEADING = "Updating the databases"
 _NOTICE_STATUS = MappingProxyType({
@@ -530,6 +556,15 @@ _NOTICE_SELECTORS = (
     "#startup-notice-heading",
     "#startup-notice-status",
     "#startup-notice-advisory",
+)
+# Changes a line's one text node in place. Replacing the node, as pywebview's
+# text setter does with textContent, leaves the accessibility tree without
+# the line's text until the next layout, so the line reads empty meanwhile.
+# Selector and text arrive as JSON string literals, so any wording is safe.
+_NOTICE_TEXT_SCRIPT = (
+    "(function(){{var e=document.querySelector({selector});if(!e)return;"
+    "var t=e.firstChild;if(t&&t.nodeType===3&&!t.nextSibling)t.data={text};"
+    "else e.textContent={text};}})()"
 )
 _UNSHOWN = object()
 
@@ -678,16 +713,17 @@ class _StartupNotice:
                     return
                 raise RuntimeError("startup notice elements are unavailable")
             self._elements = elements
-        notice, heading_element, status_element, advisory_element = elements
+        notice, _heading, _status, advisory_element = elements
         shown = self._shown
-        if shown.get("heading", _UNSHOWN) != heading:
-            heading_element.text = heading
-            shown["heading"] = heading
+        # The status before its heading, so no heading shows ahead of it.
         if shown.get("status", _UNSHOWN) != status:
-            status_element.text = status
+            self._write_text(_NOTICE_SELECTORS[2], status)
             shown["status"] = status
+        if shown.get("heading", _UNSHOWN) != heading:
+            self._write_text(_NOTICE_SELECTORS[1], heading)
+            shown["heading"] = heading
         if advisory is not None and shown.get("advisory", _UNSHOWN) != advisory:
-            advisory_element.text = advisory
+            self._write_text(_NOTICE_SELECTORS[3], advisory)
             shown["advisory"] = advisory
         advised = advisory is not None
         if shown.get("advised", _UNSHOWN) != advised:
@@ -697,6 +733,11 @@ class _StartupNotice:
         if not shown.get("revealed", False):
             notice.attributes["hidden"] = None
             shown["revealed"] = True
+
+    def _write_text(self, selector: str, text: str) -> None:
+        self._window.run_js(_NOTICE_TEXT_SCRIPT.format(
+            selector=json.dumps(selector), text=json.dumps(text),
+        ))
 
 
 def _post_native_window_close(window: object) -> None:
