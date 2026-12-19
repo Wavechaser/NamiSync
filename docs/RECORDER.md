@@ -3,7 +3,8 @@
 Status: sync recording, ledger setup, inventory reconciliation, the shared
 conditional integrity write, atomic copy-identity returns, and one logical
 recorder window across optional linked verification are implemented.
-Maintenance recording remains unrealized.
+Maintenance, purge and forget do not write through it
+([DATABASE](DATABASE.md#connection-rules)).
 
 ## Recording Truth (Event v5 Active)
 
@@ -29,11 +30,11 @@ scope, current stat, attestation, and invalidation at the point of use.
 
 ## Purpose
 
-Recorder is the only write path into the main ledger. Executor, inventory
-reconciliation, verifier, baseline, rebind, and annotations issue typed
-commands; maintenance would use the same seam when implemented. None executes
-SQL directly. Recorder serializes in-process writes, applies conditional
-evidence rules, batches within a bounded durability window, and fails visibly.
+Recorder is the only write path into the main ledger for ordinary work.
+Executor, inventory reconciliation, verifier, baseline, rebind, and annotations
+issue typed commands. None executes SQL directly. Recorder serializes
+in-process writes, applies conditional evidence rules, batches within a bounded
+durability window, and fails visibly.
 
 History is not recorder output. It independently observes session events and
 uses a separate database.
@@ -163,7 +164,7 @@ as target identity. At minimum the protocol covers:
 - conditional baseline, verify, and rebaseline;
 - conditional durable verification invalidation for missing/modified/mismatched
   reads;
-- mapping/location/rebind and soft-delete state;
+- mapping/location/rebind state;
 - namespaced annotations;
 - `flush()` at explicit durability boundaries.
 

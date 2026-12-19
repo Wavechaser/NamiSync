@@ -771,8 +771,11 @@ def test_cascade_deletes_on_a_stepped_ledger_look_correspondence_up_by_both_inde
         assert any(f"USING COVERING INDEX {index} " in step for step in plan), plan
 
 
-# The population wall (``MAX_POPULATION_ROWS``): the most rows one location
-# holds, and so the most correspondence pairs its rows can be part of.
+# The population wall (``MAX_POPULATION_ROWS``) is this test's size, with one
+# pair a row. It caps neither: a location also keeps its missing rows, and each
+# pairing adds its own pairs. ``_FORGET`` is forget's inventory statement.
+# Forget deletes the pairings first, so it finds no pairs left to cascade;
+# purge deletes acknowledged-missing rows whose pairs do cascade.
 _CEILING = 150_000
 _PROGRESS_GRAIN = 64
 _FORGET = "DELETE FROM inventory WHERE location_id = ?"
@@ -860,7 +863,10 @@ def _vm_steps(connection: sqlite3.Connection, statement: str, location: int, lim
 def test_forgetting_a_location_at_the_row_ceiling_on_a_stepped_ledger_is_linear(
     tmp_path: Path,
 ) -> None:
-    """B3a's forget, deleting through the cascades, is linear in what it deletes.
+    """Deleting a location's inventory rows through the cascades is linear in what it deletes.
+
+    Its pairs are still there, as a purge's are; a forget deletes the pairings
+    first, so its own inventory delete has none left to cascade.
 
     The bound is derived from the compiled program, not measured. Every
     lookup in the plan is an index SEARCH, so each loop in the program and in

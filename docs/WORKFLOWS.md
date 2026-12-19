@@ -17,7 +17,7 @@ locations are also implemented; their current behavior is owned by INVENTORY
 and DATABASE, with application entry points in INTERFACES. Desktop Setup now
 freezes complete backend-canonical options and reviewed location bindings.
 Stage 6 desktop wire behavior is owned by `BRIDGE.md`; queue durability,
-maintenance/retention, replay, undo/repair, and ingest remain later work.
+History retention, replay, undo/repair, and ingest remain later work.
 
 ## Stage 6 Second-Half Workflow Contract
 
@@ -878,8 +878,12 @@ for delivery and regression history.
 - History browsing is read-only and runs alongside mutating sessions.
 - Replay reconstructs scope from retained detail and plans fresh.
 - Undo/repair generates an ordinary plan and mandatory review.
-- Database backup/check/export/import are typed maintenance sessions; app-owned
-  mutation remains guarded/history-logged.
+- Database check, backup and restore are direct operations on the pair, not
+  dispatcher sessions ([DATABASE](DATABASE.md#data-protection)). History does
+  not record them yet (M2-B3b). Export and import are unrealized.
+- Purge and forget delete reviewed ledger records, each in one transaction
+  and each recorded as its own advisory History run
+  ([DATABASE](DATABASE.md#forget)).
 - Ingest follows [INGEST.md](INGEST.md) and the same two-session review boundary.
 - Queue wakeup starts only an already reviewed/authorized execution set and
   freshly preflights; silent replan is forbidden. A user hold is never woken

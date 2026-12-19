@@ -392,11 +392,11 @@ state is interface-owned and never shares this file.
 
 ## Implemented Foundation
 
-`schema.py` creates a version-5 ledger, with a random `instance_id` and
+`schema.py` creates a version-6 ledger, with a random `instance_id` and
 `AUTOINCREMENT` ids for locations, mappings and inventory, and a version-9
 history schema. The ledger
 freezes hosts, stable volumes plus mutable evidence, role-free locations,
-soft-deletable mappings, current versus attested inventory state, mapping-scoped
+mappings, current versus attested inventory state, mapping-scoped
 correspondence, run/operation tokens, generic annotations, restore lineage, and
 nullable hardlink group room. Database triggers reject correspondence whose
 rows do not belong to the mapping's source and target locations.
@@ -672,7 +672,8 @@ The initial schema reserves the expensive identity/evidence bones:
 - role-free locations keyed by physical volume plus volume-relative root path;
 - inventory rows keyed by location plus canonical relative path;
 - optional file identity and nullable hardlink-group room;
-- mappings linking distinct source/target locations with soft `deleted_at`;
+- mappings linking distinct source/target locations, with a `deleted_at` that
+  nothing sets ([Integrity Constraints](#integrity-constraints));
 - mapping-scoped correspondence constrained to rows in the mapping's locations;
 - run/op idempotency tokens and actual UTC run window;
 - digest algorithm/value, `ContentEvidence`, attested subject stat, provenance,
@@ -735,8 +736,9 @@ initialization gate and two-process regression before claiming stronger startup
 liveness.
 
 The serialized recorder owns normal writes. Schema creation/migration,
-dedicated maintenance and forget's one delete transaction (`db/forget.py`,
-under the exclusive claim, [Forget](#forget)) are the only other write owners
+dedicated maintenance and the one delete transaction of a forget
+(`db/forget.py`, [Forget](#forget)) or a purge (`db/purge.py`,
+[Purge](#purge)), under the exclusive claim, are the only other write owners
 and do not run inside ordinary sync module code.
 
 ## Repository Rules
@@ -849,8 +851,14 @@ conflicts. DELETE still records its exact reviewed prior payload.
   that marker atomically.
 - Mapping source and target locations are distinct and non-nested validation is
   performed before insertion.
-- Soft-deleted mappings cannot be duplicated silently; matching create offers
-  restore.
+- Nothing soft-deletes a mapping. `mappings.deleted_at` exists, but no
+  NamiSync code sets it: [Forget](#forget) deletes a location's mappings
+  outright and nothing restores them. Code still honors a value found there:
+  `mappings_active_pair_uq` and the planning, guidance and recent-location
+  reads see active mappings only, forget's review and the location counts
+  count the others apart, and the recorder refuses a sync whose newest
+  matching mapping has one (`MappingRestoreRequired`) rather than duplicate
+  it.
 - Run/op tokens are unique.
 - Annotation keys are namespaced and unique per entity/key; orphan/cascade
   policy is explicit despite generic entity references.
@@ -877,6 +885,8 @@ time with an identity tie-break, and applies a five-result SQL limit to each
 collection before materializing values. The three collections share a read
 snapshot. Run outcome does not erase history: failed, canceled, degraded and
 unfinished runs remain eligible, as do offline or remounted locations.
+A [forget](#forget) clears its runs' mapping, so the other side of a forgotten
+pairing also leaves these lists unless another run's mapping names it.
 No write occurs merely from reading, typing, picking or probing. Stored mount
 hints remain non-authoritative labels; workflow activation resolves identity
 again. This adds neither a schema/index migration nor query-time certification.
@@ -895,9 +905,9 @@ change. It stores one for a no-op or stale change only when its command id can
 be sent again (`replayable=True`, the default); the CLI's fresh per-call ids
 and the desktop's per-gesture ids, whose replays the service answers from its
 task-scoped receipt, pass `replayable=False`, so rerunning over rows already
-in the target state leaves the ledger unchanged. Tombstone pruning is
-unrealized and requires an explicit policy with impact
-review; it is not incidental scan cleanup.
+in the target state leaves the ledger unchanged. Missing rows leave the
+ledger only through a reviewed [purge](#purge) or [forget](#forget), never as
+incidental scan cleanup.
 
 Stale-inventory reads include rows with no evidence, no true verification time,
 an age-expired verification, a durable invalidation, or a current/attested stat
@@ -958,7 +968,12 @@ touched.
   binding (its roots resolve only when it runs); a retained plan whose source
   or target volume and path key are the location's; an Inventory view not yet
   settled into its task, or one a task holds, of its id; or a retained
-  integrity result of its id. A plan session takes no ledger claim, so the
+  integrity result of its id. Two of these name no location, so
+  they refuse for every one: a plan while it is being admitted, and a plan
+  session with no binding until it ends. Desktop plans always carry bindings,
+  so only the first, momentary one reaches the desktop; only the command line
+  plans without them, in a process that never forgets or purges. A plan
+  session takes no ledger claim, so the
   exclusive claim does not refuse it: the service itself refuses to admit a
   plan while its forget runs ("A location is being forgotten in this window.
   Plan again when it finishes."), and reads admissions, then sessions, then
@@ -1195,8 +1210,9 @@ transaction, verified once, with one `backup-v4`.
   and only a `current` run's id is shown resolved
   ([HISTORY](HISTORY.md#incomplete-runs)). For a `current` run whose id that
   snapshot lacks, `HistoryRepository.location_forget_runs` then reads History's
-  `forget` runs of those ids (a scan of `history_runs`, which has no index on
-  kind or subject; its cost at scale is not measured), and one that is
+  `forget` runs of those ids (one scan of `history_runs` per page or summary
+  with such an id, since no index serves kind or subject, so it grows with
+  the runs History keeps; its cost at scale is not measured), and one that is
   `current` too and completed, or
   has no recorded end, shows the location as forgotten with the path it
   recorded ([Forget](#forget)); a refused or failed forget deleted nothing and
@@ -1236,7 +1252,7 @@ transaction, verified once, with one `backup-v4`.
   decision, 2026-11-21). A plain `INTEGER PRIMARY KEY` hands a new row the
   highest id plus one, so deleting the highest-numbered location would give its
   id to the next new one, and History would resolve the old runs to the new
-  path. M1 never deletes such rows; forgetting, purging and pruning will. The
+  path. M1 never deletes such rows; forget and purge do. The
   design-time inventory (2026-11-25) found:
   - `locations.id` and `inventory.id` are stored durably outside the ledger:
     History keeps a location id as a run's `subject_id` and both ids inside
@@ -1752,10 +1768,11 @@ restore (`namisync/db/maintenance.py`, [Data Protection](#data-protection)).
 User decisions (2026-11-20, 2026-11-24).
 
 Maintenance (migration, check, backup and restore; later archive-and-reset,
-reclaiming file space, history pruning and purge) must not run while any run's
-records are still being written to either database, in any process. Forget
-(M2-B3a) holds the ledger's claim exclusively for its one transaction and
-History's shared while it records itself ([Forget](#forget)).
+reclaiming file space and history pruning) must not run while any run's
+records are still being written to either database, in any process. Forget and
+purge (M2-B3a) each hold the ledger's claim exclusively for their one
+transaction and History's shared while they record themselves
+([Forget](#forget), [Purge](#purge)).
 
 - **Owner.** The db layer, because only its writers know when a run's last
   write has landed. The dispatcher stays domain-blind.
@@ -1928,8 +1945,9 @@ History's shared while it records itself ([Forget](#forget)).
   them sync commitments check the ledger instance at start and resume, and
   integrity continuations on resume ([above](#ledger-instance-and-ids)), so
   work that straddles a restore is refused rather than resumed against the
-  replacement ledger. Refusing maintenance by naming such waiting work arrives
-  with the Data page (M2-B3).
+  replacement ledger. Forget and purge name the tasks of their own window that
+  use the location ([Forget](#forget)); restore refusing by naming waiting
+  work arrives with the desktop's maintenance (M2-B3b).
 
 ## Data Protection
 
@@ -1937,8 +1955,8 @@ Status: check, backup, restore and count-based rotation implemented by M2-A4
 outcome 4 (2026-11-25) in `namisync/db/maintenance.py`, met for the pair in
 `namisync/workflows/database_maintenance.py`. The CLI commands `namisync check`,
 `namisync backup` and `namisync restore` are their first consumer (M2-A4
-outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the Data page
-follows in M2-B3. Tests:
+outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the desktop's
+follow in M2-B3b. Tests:
 `tests/database/test_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
 child processes: kills per stage, readers, writers, an idle desktop),
 `tests/interfaces/test_cli_maintenance.py` (the commands' output and exit codes, pairs

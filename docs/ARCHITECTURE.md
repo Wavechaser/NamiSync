@@ -703,8 +703,9 @@ From M2-A3, three persistence contracts are shared across checkpoints;
   never handed out again, so a stale reference fails as not-found instead of
   resolving to a different row.
 - **Maintenance claim.** Work that replaces or rewrites a database (migration,
-  restore, pruning, purge) excludes every writer of either database in every
-  process, and writers are refused while it runs. The db layer owns the claim
+  restore, pruning) excludes every writer of either database in every
+  process, and writers are refused while it runs. Purge and forget exclude
+  the ledger's writers the same way. The db layer owns the claim
   because only its writers know when their last write has landed; the
   dispatcher stays domain-blind, and volume custody remains a separate lock.
 
@@ -834,15 +835,17 @@ See `VERIFIER.md` and `INVENTORY.md`.
 
 **Tier:** Core/Capability boundary · **Status:** Active
 
-The recorder is the sole main-ledger writer; repositories own reads; schema
-code owns format identity; settings own semantic defaults; the history observer
-subscribes to events and writes its independent store. Conditional evidence
-writes bind a row and its observed state so stale observations cannot become
-current claims. Serialized writers bound contention, and persistence failures
-surface on their own result axes.
+The recorder is the sole main-ledger writer for ordinary work
+([DATABASE](DATABASE.md#connection-rules) lists the exceptions); repositories own
+reads; schema code owns format identity; settings own semantic defaults; the
+history observer subscribes to events and writes its independent store.
+Conditional evidence writes bind a row and its observed state so stale
+observations cannot become current claims. Serialized writers bound contention,
+and persistence failures surface on their own result axes.
 
-History detail is paged and bounded. Retention and maintenance require their
-own cross-process-coordinated session and remain unrealized.
+History detail is paged and bounded. Database maintenance, purge and forget are
+coordinated across processes by the [maintenance
+claim](DATABASE.md#maintenance-claim); History retention remains unrealized.
 
 See `DATABASE.md`, `RECORDER.md`, and `HISTORY.md`.
 

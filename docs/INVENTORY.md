@@ -468,8 +468,8 @@ inventory itself does not hash in the background.
 
 Shared network inventory requires explicit host authority/merge semantics and
 is deferred. Hardlink grouping uses the nullable schema field without enabling
-move or preservation automatically. Tombstone pruning requires an impact
-summary and policy; missing acknowledgement is not pruning.
+move or preservation automatically. Acknowledging a missing row deletes
+nothing; only a reviewed [purge](DATABASE.md#purge) or
 
 ## PoC Hardening
 

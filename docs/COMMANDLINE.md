@@ -9,7 +9,8 @@ classification, explicit location binding, isolated ledger/history overrides,
 `--json` machine output (M2-B12c), `sync` operation selection with per-run
 plan options (M2-B12d), the ledger commands `settings`, `recent`,
 `missing`, `inventory --no-refresh` and filtered `history` (M2-B12e),
-`locations` and `forget` (M2-B3a) are active. The CLI has no queue commands (M2-B8).
+`locations`, `forget` and `purge` (M2-B3a) are active. The CLI has no queue
+commands (M2-B8).
 
 ## Entry Points
 
@@ -1005,8 +1006,8 @@ cancellation settled ([Machine Output](#machine-output)).
 the [ledger commands](#ledger-commands): `0` for a result or an explicit no-op,
 `2` for a usage, input or settings-file error, `3` for a ledger or settings
 lock that refused admission, and `4` for a read or change that failed;
-`forget` adds `3` for its refusals and `7` when History did not record the
-whole forget.
+`forget` and `purge` add `3` for their refusals and `7` when History did not
+record the whole run.
 
 A typed error from below the command line ends every command the same way,
 with the exit, `reason` and guidance its one entry in
@@ -1193,6 +1194,13 @@ comes from a session, a failed planning session included. By command:
   `forget` (the same counts as deleted, `location_text`, `history`
   (`recorded`, `partial` or `not-recorded`), `history_run` and
   `history_problem`).
+- `purge`: `review` (`location_id`, `volume_id`, `volume_relative_path`,
+  `mount_hint`, `location_text`, `rows`, `correspondence_pairs`,
+  `source_paired_rows`, `paired_warning`, `null` when no row is a pair's
+  source side, `token` and `history_problem`), and after a commit that
+  deleted rows `purge` (`location_id`, `location_text`, `rows` and
+  `correspondence_pairs` as deleted, and `history`, `history_run` and
+  `history_problem` as `forget`'s).
 - `inventory --no-refresh` and `missing list`: `location_id`,
   `recorded_root` (where the location was last recorded, or `null`), `rows`
   (the inventory row views) and `next_after` (the row to continue after, or
@@ -1329,9 +1337,8 @@ executes unreviewed. What remains below arrives with other rows.
   resolver's whole-run rule without walking the run: the run summary's
   `history_holds` (`whole`, `prefix` or `unfinished`) comes from the one
   workflows test the resolver uses.
-- **Data commands (M2-B3a, M2-B3c).** The Data page's purge arrives with
-  M2-B3a, pruning and archive-and-reset with M2-B3c. Its `locations` listing,
-  which names the ids they take, and `forget` are in [Ledger
+- **Data commands (M2-B3c).** Pruning and archive-and-reset arrive with
+  M2-B3c. `locations`, `forget` and `purge` (M2-B3a) are in [Ledger
   Commands](#ledger-commands).
 
 Not ported: tree browsing, search and sort (query the JSON instead), batches
