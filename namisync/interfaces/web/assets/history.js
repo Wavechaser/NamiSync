@@ -10,7 +10,7 @@ import { installCombobox } from "./theme.js";
 // ended-run statement words them (task_status.js).
 const KIND_SESSIONS = Object.freeze({
   sync: "sync-execution", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
-  purge: "purge", forget: "forget",
+  purge: "purge", forget: "forget", restore: "restore",
 });
 // The Activity filter's choices: all activity, then each kind.
 const ALL = "all";
@@ -103,7 +103,7 @@ export function historyHoldsText(run) {
     return `History holds only part of this run: ${items(run.item_count)} recorded, not the whole run.`;
   }
   if (run.history_holds !== "unfinished") return null;
-  // A purge or forget: the workflow's one sentence, as it is.
+  // A purge, forget or restore: the workflow's one sentence, as it is.
   if (run.unfinished !== null) return run.unfinished.text;
   return `History has no recorded end for this run. It holds ${items(run.item_count)}.`;
 }
@@ -127,17 +127,36 @@ export function locationText(run) {
 const LOCATION_LABELS = { resolved: "Last mounted at", recorded: "Recorded at" };
 const locationLabel = (run) => LOCATION_LABELS[run.subject_location?.state] ?? null;
 
+// What a restore run records: its database, the backup file it came from, when
+// that was cut where the backup says so, and the kept file of the one replaced.
+function restoredParts(run) {
+  const [role, cutAt = null] = run.subject_id.split("@");
+  return { database: role === "ledger" ? "Ledger" : "History", backup: run.source_context, cutAt, kept: run.target_context };
+}
+
 function runFolders(run) {
   if (run.activity_kind === "sync") {
     return [["Source", run.source_context ?? "-"], ["Target", run.target_context ?? "-"]];
   }
+  if (run.activity_kind === "restore") {
+    const { database, backup, cutAt, kept } = restoredParts(run);
+    return [
+      ["Restored", database], ["Backup", backup],
+      ...(cutAt === null ? [] : [["Backup cut", formatLocalDateTime(cutAt)]]),
+      ...(kept === null ? [] : [["Replaced database was kept at", kept]]),
+    ];
+  }
   return [[locationLabel(run) ?? "Location", locationText(run) ?? "-"]];
 }
 
-// The run list's Folders cell: a sync run's source → target; a shown location
-// says what it is.
+// The run list's Folders cell: a sync run's source → target; a restored
+// database and its backup file's name; a shown location says what it is.
 function placeText(run) {
   if (run.activity_kind === "sync") return runFolders(run).map(([, value]) => value).join(" → ");
+  if (run.activity_kind === "restore") {
+    const { database, backup } = restoredParts(run);
+    return `${database} restored from ${backup.split(/[\\/]/).at(-1)}`;
+  }
   const text = locationText(run) ?? "-";
   const label = locationLabel(run);
   return label === null ? text : `${label} ${text}`;
@@ -147,6 +166,7 @@ function placeText(run) {
 const ROW_COUNTS = Object.freeze({ purge: "Purged", forget: "Forgot" });
 
 function countsText(run) {
+  if (run.activity_kind === "restore") return "1 database";
   const verb = ROW_COUNTS[run.activity_kind];
   const phase = run.phases.find((value) => value.phase === run.activity_kind);
   if (verb !== undefined && phase !== undefined) {

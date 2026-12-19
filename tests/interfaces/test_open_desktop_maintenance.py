@@ -205,17 +205,18 @@ def test_check_backup_and_both_restores_run_while_the_service_has_both_open(
     assert restored.contract.state == "ready", restored.contract
     assert restored.restore.kept_as == "backup"
     assert restored.restore.instance_id != old
-    # The same readers read the restored content, History untouched.
+    # The same readers read the restored content; History only gained the restore.
     assert desktop.locations() == ["source"]
-    assert len(service.list_history()) == 2
+    assert [run.activity_kind for run in service.list_history()] == [
+        "restore", "inventory", "inventory"]
 
     restored = service.restore_database("history", backups["history"])
     assert restored.contract.state == "ready", restored.contract
-    assert len(service.list_history()) == 1
+    assert [run.activity_kind for run in service.list_history()] == ["restore", "inventory"]
     # And the next work records in both.
     desktop.scan(desktop.other)
     assert desktop.locations() == ["source", "other"]
-    assert len(service.list_history()) == 2
+    assert len(service.list_history()) == 3
 
 
 # --- the window's own ledger references -------------------------------------------
@@ -405,7 +406,7 @@ def test_history_reads_stay_whole_during_a_held_history_restore(
         assert type(refused) is SessionAdmissionRefused
         assert "Database maintenance is in progress" in str(refused)
     assert held.result.contract.state == "ready", held.result.contract
-    assert len(service.list_history()) == 1
+    assert [run.activity_kind for run in service.list_history()] == ["restore", "inventory"]
 
 
 def test_closing_the_service_waits_for_a_held_restore(
@@ -508,7 +509,8 @@ def test_a_restore_that_must_set_the_open_database_aside_gives_the_line_that_doe
     with NamiSyncService(desktop.ledger, desktop.history) as service:
         assert [str(check.state) for check in service.check_databases().checks] == ["ok", "ok"]
         assert (len(service.list_locations().locations), len(service.list_history())) == (
-            (1, 2) if role == "ledger" else (2, 1)
+            # With the restore's own run.
+            (1, 3) if role == "ledger" else (2, 2)
         )
 
 

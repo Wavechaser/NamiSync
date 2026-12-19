@@ -98,6 +98,12 @@ const located = (location, patch = {}) => summary({
   activity_kind: "inventory", subject_kind: "location", subject_id: location.location_id ?? "volume:path",
   source_context: null, target_context: null, subject_location: location, ...patch,
 });
+// A restore of a database, worded from the run's own fields.
+const restoreRun = (patch = {}) => summary({
+  activity_kind: "restore", subject_kind: "database", subject_id: "ledger@2026-11-30T23:15:00.123456+00:00",
+  source_context: "E:\\Keep\\ledger.db.backup-1", target_context: "C:\\Data\\ledger.db.backup-2",
+  item_count: 0, succeeded_count: 0, ...patch,
+});
 const listed = (runs, next = null) => ({ state: "listed", reason: null, page: { runs, next_cursor: next } });
 const fullPage = (first, next) => listed(Array.from({ length: 25 }, (_, index) =>
   summary({ run_token: token(first + index) })), next);
@@ -259,7 +265,8 @@ const cases = {
     const trigger = view.filterTrigger();
     assert.equal(trigger.getAttribute("role"), "combobox");
     assert.deepEqual(allByClass(view.byId("history-filter-options"), "nami-combobox__option").map((option) => option.textContent),
-      ["All activity", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget"]);
+      ["All activity", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget",
+        "Restore"]);
     assert.equal(trigger.textContent, "All activity");
     trigger.dispatch("keydown", { key: "ArrowDown" });
     assert.equal(trigger.ariaExpanded, "true", "ArrowDown opens the list");
@@ -534,6 +541,7 @@ const cases = {
         "Inventory scan did not start"],
       [summary({ activity_kind: "purge", item_count: 0, source_context: null, target_context: null }), "Purge completed"],
       [summary({ activity_kind: "forget", item_count: 0, source_context: null, target_context: null }), "Forget completed"],
+      [restoreRun(), "Restore completed"],
     ];
     for (const [run, title] of kinds) {
       const statement = historyRunStatement(run);
@@ -541,7 +549,7 @@ const cases = {
       assert.ok(!statement.notes.includes(`${title}.`), `${title}: no note restates the title`);
     }
     // A plain success of every kind has nothing to say beyond its title.
-    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget"]) {
+    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore"]) {
       const run = summary({ activity_kind: kind, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
       assert.deepEqual(historyRunStatement(run).notes, [], `${kind}: a plain success has no notes`);
     }
@@ -599,7 +607,7 @@ const cases = {
       error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
     const expectedFailed = {
       sync: [error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
-      purge: [error], forget: [error],
+      purge: [error], forget: [error], restore: [error],
     };
     for (const [kind, notes] of Object.entries(expectedFailed)) {
       assert.deepEqual(historyRunStatement(failed(kind)).notes, notes, `${kind} failed`);
@@ -666,6 +674,34 @@ const cases = {
       assert.equal(view.holds().textContent, text);
       assert.deepEqual(view.folders(), ["Recorded at:E:\\Photos"]);
     }
+    // A restore (M2-B3b) names its database and files from its own fields, never a location.
+    const cut = ["Restored:Ledger", "Backup:E:\\Keep\\ledger.db.backup-1", "Backup cut:2026-11-30 23:15",
+      "Replaced database was kept at:C:\\Data\\ledger.db.backup-2"];
+    for (const [patch, folders, place] of [
+      [{}, cut, "Ledger restored from ledger.db.backup-1"],
+      [{ ledger_membership: "earlier" }, cut, "Ledger restored from ledger.db.backup-1"],
+      [{ subject_id: "history", source_context: "E:/Keep/history.db.backup-1", target_context: null },
+        ["Restored:History", "Backup:E:/Keep/history.db.backup-1"], "History restored from history.db.backup-1"],
+    ]) {
+      view = await openedRun(restoreRun(patch), 0);
+      assert.equal(view.outcome().textContent, "Restore completed");
+      assert.deepEqual(view.folders(), folders);
+      assert.equal(byClass(view.root, "nami-history__counts").textContent, "1 database");
+      assert.equal(view.holds().hidden, true);
+      assert.equal(view.button("Open in Setup")?.hidden ?? true, true, "a restore names no folders to set up");
+      view.button("Back to runs").click();
+      const cells = view.rows(view.list())[0].children;
+      assert.deepEqual([cells[1].textContent, cells[3].textContent, cells[3].title, cells[4].textContent],
+        ["Restore", place, place, "1 database"]);
+    }
+    const had = "The verdict on this restore.";
+    view = await openedRun(unfinished({ ...restoreRun(), completion_status: "incomplete", ended_at: null,
+      filesystem_status: null, recording_status: null, audit_status: null, disposition: null, canceled: null,
+      bytes_done: null, bytes_total: null, recording_degraded_items: null, omitted_detail_count: null,
+      headline: "incomplete", history_holds: "unfinished", unfinished: { outcome: "restored", text: had } }), 0);
+    assert.equal(view.outcome().textContent, "No recorded end");
+    assert.equal(view.holds().textContent, had);
+    assert.deepEqual(view.folders(), cut);
     // A run started from a folder path: the place it recorded, never where a
     // folder is now nor a ledger location, whatever the ledger.
     const recorded = "Users\\me\\loc4 on volume 5E36F328";

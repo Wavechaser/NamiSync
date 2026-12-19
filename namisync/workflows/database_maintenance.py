@@ -29,6 +29,7 @@ from namisync.db.maintenance import (
     check_database,
     database_is_older,
     find_database_leftovers,
+    read_ledger_instance,
     restore_database,
     rotate_backups,
 )
@@ -100,6 +101,21 @@ class DatabasePairBackup:
 
 
 @dataclass(frozen=True, slots=True)
+class RestoreRecord:
+    """What History recorded of a completed restore; the restore stands whatever it says.
+
+    ``state`` is "recorded" (``run`` names the run), "partial" (``run`` has no
+    recorded end) or "not-recorded"; the last two have ``problem`` and the
+    ``direction`` for it.
+    """
+
+    state: str
+    run: str | None
+    problem: str | None
+    direction: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class DatabasePairRestore:
     """The pair's contract after a restore, and the restore when one completed.
 
@@ -110,7 +126,10 @@ class DatabasePairRestore:
     own that a ledger restore refused for (``tasks``); the CLI has none.
     ``command`` is the line that runs a restore refused as ``target-held-open``
     once NamiSync is closed. The interface that owns that syntax fills it; no
-    workflow does.
+    workflow does. ``ledger_instance_id`` is, for a completed restore, the
+    ledger's as both claims were held: the new one of a restored ledger, or
+    that of the ledger beside a restored History (None without a readable one).
+    ``history`` is a completed restore's record, which the runtime fills.
     """
 
     contract: DatabasePairContract
@@ -118,6 +137,8 @@ class DatabasePairRestore:
     kept: Path | None = None
     tasks: tuple[ForgetTaskReference, ...] = ()
     command: str | None = None
+    ledger_instance_id: str | None = None
+    history: RestoreRecord | None = None
 
 
 # History states beside which a ledger is not restored. A restored ledger
@@ -365,6 +386,10 @@ def restore_database_from_backup(
                 held_open=held_open,
             )
             contract = validate_database_pair(ledger, history)
+            instance_id = (
+                restored.instance_id if role == "ledger"
+                else read_ledger_instance(ledger, claim=claims.ledger)
+            )
     except DatabaseClaimRefused as error:
         # DatabaseRestoreInUse carries the pre-restore backup it left.
         kept = getattr(error, "kept", None)
@@ -386,4 +411,4 @@ def restore_database_from_backup(
         # Met before the point of no return: restore_database reports any
         # later failure as unconfirmed.
         return DatabasePairRestore(_unavailable("restore-failed", error))
-    return DatabasePairRestore(contract, restored)
+    return DatabasePairRestore(contract, restored, ledger_instance_id=instance_id)

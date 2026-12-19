@@ -1189,9 +1189,11 @@ transaction, verified once, with one `backup-v4`.
   stored hash is reinterpreted. A trigger makes it write-once, since no hash
   covers it, and a history observer refuses to reopen a run under a different
   stamp ([HISTORY](HISTORY.md)). The column is nullable: the runtime, the only production writer,
-  always supplies it from the ledger it admitted, but direct `HistoryStore`
-  writers in tests and measurement tools have no ledger. The read rule below
-  places a run with no stamp in an earlier ledger.
+  supplies it from the ledger it admitted, except for a History restored
+  beside no readable ledger ([Data Protection](#data-protection)), and direct
+  `HistoryStore` writers in tests and measurement tools have no ledger. The
+  read rule below places a run with no stamp in an earlier ledger, except a
+  restore.
 - **Restore lineage** (M2-A4, user decisions 2026-11-20 and 2026-11-25). Ledger
   v5 holds `ledger_lineage`, added to the unreleased schema in place with no
   new version or migration step. A `backup-cut` row `(X, T)` says that History
@@ -1217,9 +1219,12 @@ transaction, verified once, with one `backup-v4`.
 - **Read rule.** A History run is `current` when its stamp is the ledger's
   instance, or when a `backup-cut` names its stamp and the run started strictly
   before that cut; a run that never started is judged by its creation time.
-  Every other run, one with no stamp included, is `earlier`. When no usable
-  ledger was read (missing, damaged, refused or not named), every run is
-  `unknown`, and History is still listed. `LedgerRepository.ledger_lineage`
+  A `restore` run with no stamp is `unrecorded`, whatever ledger there is now or
+  none: no ledger could be identified when it was recorded, which does not say
+  that another one was there. Every other run, one with no stamp included, is
+  `earlier`. When no usable ledger was read (missing, damaged, refused or not
+  named), every run but an `unrecorded` one is `unknown`, and History is still
+  listed. `LedgerRepository.ledger_lineage`
   reads the instance and its cuts in one snapshot; the runtime reads it once
   after the History read, so these are two snapshots, and a restore between
   them only leaves the view behind. Times are compared as recorded wall-clock
@@ -2274,6 +2279,29 @@ restores killed midway, then the real entry point).
   or only its sidecars are aside, no database once the main is aside, then the
   new one. Missing: none, then the new one. A rerun finishes from every stage;
   a crash's image temporary stays, is never reused, and check reports it.
+- **A completed restore is recorded in History** (M2-B3b outcome 4; user
+  decision) as one `restore` run, from the desktop's service and from
+  `namisync restore` alike. Check and backup are not, nor is a restore that
+  was refused, failed or could not be confirmed.
+  [HISTORY](HISTORY.md#incomplete-runs) owns the run's fields.
+  - The runtime opens and ends the run after the restore was confirmed and its
+    exclusive claims were released, since recording takes History's shared
+    claim. So a run with no recorded end, left by a kill between the two, is
+    still of a restore that happened.
+  - It is advisory, by the same recorder as [forget's](#forget): whatever
+    History does, the restore stands and is reported as completed. The result's
+    `history` says `recorded`, `partial` or `not-recorded`, with the run, the
+    problem and what to do about it. A missing History is not created, and an
+    older, damaged, held or unwritable one is left as it is. The record is two
+    writes, its opening and its end, and each that meets another program's
+    lock can delay the result by History's write retry.
+  - The stamp is the ledger's instance as the restore itself had it, under
+    both exclusive claims, never read again later: the new instance of a
+    restored ledger, or that of the ledger beside a restored History, at any
+    version that has one. A History restored beside a ledger that is missing,
+    0.1.0 or cannot be read, for example while another program is writing it,
+    leaves the run unstamped, and it then reads as `unrecorded`
+    ([Ledger instance and ids](#ledger-instance-and-ids)).
 - **From an open desktop** (M2-B3b outcome 3) the service runs check, backup
   and restore with both connection owners adopted, both readers and the
   History writer open and both files pinned.
@@ -2283,10 +2311,12 @@ restores killed midway, then the real entry point).
     owners (one adoption per role, classification against them, creation and
     update before they exist, their close) and is not held across a
     maintenance run, so reads and admissions never wait for one.
-    `_maintenance_lock` is, and `close` takes it before it closes the owners,
-    so closing waits for a run. A first adoption does not wait for a run and
-    meets it as another process would; the desktop adopts both owners before
-    it accepts a command, and the CLI maintenance commands adopt none.
+    `_maintenance_lock` is, and across a restore's History record; `close`
+    takes it before it ends anything, so closing waits for both. A first
+    adoption does not wait for a run and meets it as another process would;
+    the desktop adopts both owners before it accepts a command, and a CLI
+    maintenance command adopts none before its run ends (a restore's History
+    record then adopts History).
   - *The window's ledger references.* A ledger restore refuses as `tasks`,
     under both claims and before anything is read or written, while the window
     holds anything read from the ledger, whatever the location (user decision,

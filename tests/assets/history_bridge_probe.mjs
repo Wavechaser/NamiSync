@@ -107,6 +107,15 @@ for (const token of [purge, forget, forgetOpen]) {
   await accepts(() => bridge.readHistoryItems(token), replies.counted.items[token]);
 }
 assert.equal(replies.counted.runs[forgetOpen].run.completion_status, "incomplete");
+// Restores of each database, one with no recorded end.
+sent = await accepts(() => bridge.listHistoryRuns({ activityKind: "restore" }), replies.restored.list);
+assert.equal(sent[0].payload.activity_kind, "restore");
+for (const run of replies.restored.list.page.runs) {
+  await accepts(() => bridge.readHistoryRun(run.run_token), { state: "found", reason: null, run });
+}
+await accepts(() => bridge.readHistoryItems(replies.restored.items.page.run_token), replies.restored.items);
+// One whose ledger was not known when it was recorded.
+await accepts(() => bridge.listHistoryRuns(), replies.restored.beside_none);
 // Location subjects in every state, and under a ledger that could not be read.
 await accepts(() => bridge.listHistoryRuns(), replies.located.list);
 await accepts(() => bridge.listHistoryRuns(), replies.located.unreadable_ledger);
@@ -169,6 +178,21 @@ for (const [label, reply] of Object.entries({
       "a run without a verdict field": locatedListing((({ unfinished: _, ...rest }) => rest)(finished)),
     };
   })(),
+  ...(() => {
+    const [unended, ofLedger, ofHistory] = clone(replies.restored.list.page.runs);
+    const changed = (run, change) => locatedListing({ ...run, ...change });
+    return {
+      "a restore of an unknown database": changed(ofLedger, { subject_id: "presets" }),
+      "a restore cut at no time": changed(ofLedger, { subject_id: "ledger@yesterday" }),
+      "a restored History with a cut": changed(ofHistory, { subject_id: ofLedger.subject_id.replace("ledger", "history") }),
+      "a restore of a location": changed(ofLedger, { subject_kind: "location" }),
+      "a restore without its backup": changed(ofLedger, { source_context: null }),
+      "a verdict on a finished restore": changed(ofLedger, { unfinished: unended.unfinished }),
+      "an unfinished restore without a verdict": changed(unended, { unfinished: null }),
+      "an unfinished restore of unknown outcome": changed(unended, { unfinished: { ...unended.unfinished, outcome: "unknown" } }),
+      "a restored verdict on a forget": changed(clone(replies.counted.runs[forgetOpen].run), { unfinished: unended.unfinished }),
+    };
+  })(),
 })) {
   sent = await refuses(() => bridge.listHistoryRuns(), [reply], `list refuses ${label}`);
   assert.equal(sent.length, 1, label);
@@ -222,6 +246,7 @@ const invalidLists = {
   "a finalized run without an end": listing([{ ...run(whole), ended_at: null }]),
   "an unknown activity kind": listing([{ ...run(whole), activity_kind: "plan" }]),
   "an uppercase run token": listing([{ ...run(whole), run_token: "A".repeat(32) }]),
+  "a sync run whose ledger was not recorded": listing([{ ...run(whole), ledger_membership: "unrecorded" }]),
   "an unknown membership": listing([{ ...run(whole), ledger_membership: "maybe" }]),
   "a count as text": listing([{ ...run(whole), item_count: "3" }]),
   "a local time": listing([{ ...run(whole), created_at: "2026-01-02T03:04:05.123456" }]),

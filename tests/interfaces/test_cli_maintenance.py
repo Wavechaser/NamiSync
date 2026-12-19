@@ -446,7 +446,8 @@ def test_a_ready_pair_checks_backs_up_and_restores_each_role(tmp_path: Path) -> 
     assert re.fullmatch(
         r"The replaced history was backed up to .*history\.db\.backup-.*Z\.", lines[1]
     )
-    assert len(lines) == 2
+    assert re.fullmatch("History run: [0-9a-f]{32}", lines[2])
+    assert len(lines) == 3
 
     before = _instance(ledger)
     restored = _main(["restore", "ledger", str(ledger_backup), *flags])
@@ -454,8 +455,9 @@ def test_a_ready_pair_checks_backs_up_and_restores_each_role(tmp_path: Path) -> 
     lines = restored.out.splitlines()
     assert lines[0] == f"Restored the ledger from {ledger_backup}."
     assert re.fullmatch(
-        r"The backup was cut at 20\d\d-\d\d-\d\dT[\d:.]+\+00:00\. History runs recorded "
-        r"after that time are now shown as belonging to an earlier ledger\.",
+        r"The backup was cut at 20\d\d-\d\d-\d\dT[\d:.]+\+00:00\. Any History run "
+        r"recorded against a ledger between then and this restore now belongs to an earlier "
+        r"ledger\.",
         lines[1],
     )
     assert re.fullmatch(

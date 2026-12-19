@@ -1261,7 +1261,8 @@ rejects without replay or observation; its caller reads the presets again.
 The History reads (M2-B6) expose the existing readers
 ([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
 `ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `inventory`,
-`baseline`, `verify`, `rebaseline`). `HistoryCursor` is the reader's opaque
+`baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`).
+`HistoryCursor` is the reader's opaque
 `next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
 UTC time `YYYY-MM-DDTHH:MM:SS[.ffffff]` ending in `Z` or `+00:00`; one the
 reader cannot place answers `cursor-invalid`. `since` and `until` (M2-B6 O2b)
@@ -1312,11 +1313,17 @@ not decode) or `no-path`, each with the subject's decimal `location_id`.
 `subject_id`, `location_id` and `text` are display only and grant no authority
 ([HISTORY](HISTORY.md#incomplete-runs)): the page never passes them to
 `admit_location` or any other command, and a location id is not stable across
-a ledger restore. Its `unfinished` is null except for a `purge` or `forget`
-with no recorded end, then exactly `{outcome,text}`: the workflow's one verdict
-(`still-tracked`, `superseded`, `removed` or `unknown`) and its sentence, at
-most 1,024 characters, which the page shows as it is; only a forget of the
-current ledger can be anything but `unknown`. A sync run's `source_context` and `target_context` are
+a ledger restore. A `restore` run's subject is no location: `subject_kind` is
+`database`, `subject_id` is `ledger`, `history` or `ledger@` and the UTC time
+its backup was cut, `source_context` is the backup file and `target_context`
+the kept file or null ([HISTORY](HISTORY.md#incomplete-runs)); the wrapper
+refuses any other shape. Only a restore's `ledger_membership` can be
+`unrecorded`. Its `unfinished` is null except for a `purge`,
+`forget` or `restore` with no recorded end, then exactly `{outcome,text}`: the
+workflow's one verdict (`still-tracked`, `superseded`, `removed`, `unknown` or
+`restored`) and its sentence, at most 1,024 characters, which the page shows as
+it is; a restore is always `restored` and nothing else is, and of the others
+only a forget of the current ledger can be anything but `unknown`. A sync run's `source_context` and `target_context` are
 recorded path text, no more: Open in Setup (M2-B6 O3) re-enters them in a new
 task's Setup as typed text, so they reach `admit_location` only as the
 `literal_path` candidate any typed path sends, under the same admission, and

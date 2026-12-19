@@ -207,6 +207,8 @@ from .database_maintenance import (
     DatabasePairBackup,
     DatabasePairCheck,
     DatabasePairRestore,
+    DatabaseRestore,
+    RestoreRecord,
     backup_database_pair,
     check_database_pair,
     list_pair_leftovers,
@@ -347,6 +349,7 @@ VERIFY_KIND = "verify"
 REBASELINE_KIND = "rebaseline"
 FORGET_KIND = "forget"
 PURGE_KIND = "purge"
+RESTORE_KIND = "restore"
 
 _INTEGRITY_KINDS = {
     BASELINE_KIND: IntegrityMode.BASELINE,
@@ -356,6 +359,7 @@ _INTEGRITY_KINDS = {
 # The activity kinds History records a run as, in the order a filter offers them.
 HISTORY_ACTIVITY_KINDS = (
     "sync", INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
+    RESTORE_KIND,
 )
 # The most missing rows one page of a visibility change reads before changing them.
 _MISSING_VISIBILITY_PAGE_ROWS = 1_000
@@ -559,9 +563,9 @@ class LocalWorkflowRuntime:
         # classification against them, a pair's creation or update before
         # they exist, and their close. Never held across a maintenance run.
         self._database_pair_lock = Lock()
-        # Held across each maintenance run, so ``close`` waits for it. Taken
-        # before the pair lock and, under a run, before ``_lock``; nothing
-        # else waits for it.
+        # Held across each maintenance run and a restore's History record, so
+        # ``close`` waits for both before it ends anything. Taken before every
+        # other lock here but ``_close_lock``; nothing else waits for it.
         self._maintenance_lock = Lock()
         self._ledger_database: DatabaseConnectionOwner | None = None
         self._history_database: DatabaseConnectionOwner | None = None
@@ -791,16 +795,51 @@ class LocalWorkflowRuntime:
         restored content next. A database that would be renamed aside is
         refused while this runtime holds it. ``task_references`` (the
         desktop's in-process check) names what refuses a ledger restore.
+        A completed restore, and no other, is then recorded in History, with
+        the claims released; the result's ``history`` says how that went.
         """
 
         with self._maintenance_lock:
             self._require_open()
             with self._database_pair_lock:
                 owner = self._ledger_database if role == "ledger" else self._history_database
-            return restore_database_from_backup(
+            result = restore_database_from_backup(
                 self.ledger_path, self.history_path, role, backup, clock=self.clock,
                 held_open=owner is not None, task_references=task_references,
             )
+            if result.restore is None:
+                return result
+            return replace(result, history=self._record_restore(
+                result.restore, result.ledger_instance_id,
+            ))
+
+    def _record_restore(
+        self, restored: DatabaseRestore, ledger_instance_id: str | None,
+    ) -> RestoreRecord:
+        """Record a completed restore as one run whose own fields say what it was.
+
+        Its subject is the database, with the cut a ledger backup records
+        (``ledger@<UTC time>``); its source is the backup file, where it is
+        now; its target is the kept file of the database replaced, if any.
+        """
+
+        moved = restored.source_moved_to
+        recording = _MaintenanceRecording(
+            self, RESTORE_KIND, "database",
+            restored.role if restored.cut_at is None
+            else f"{restored.role}@{restored.cut_at.isoformat()}",
+            str(restored.source if moved is None else moved),
+            # A backup moved from the database's place replaced no other file.
+            None if restored.kept is None or moved is not None else str(restored.kept),
+            ledger_instance=lambda: ledger_instance_id,
+        )
+        try:
+            recording.end(OperationResult(SessionState.COMPLETED))
+        finally:
+            recording.close()
+        return RestoreRecord(
+            recording.state, recording.run_token, recording.problem, recording.direction,
+        )
 
     def _ensure_database_contracts(self) -> DatabasePairContract:
         with self._database_pair_lock:
@@ -1276,7 +1315,10 @@ class LocalWorkflowRuntime:
                         _forget_tasks_text(tasks, location_id, kind), tasks,
                     )
             text = _forget_location_text(location)
-            recording = _MaintenanceRecording(self, kind, location_id, text)
+            recording = _MaintenanceRecording(
+                self, kind, "location", str(location_id), text,
+                ledger_instance=self._ledger_instance_id,
+            )
             commit_began = False
 
             def committing() -> None:
@@ -1325,7 +1367,7 @@ class LocalWorkflowRuntime:
         return None if problem is None else problem.text
 
     def _history_recording_problem(self) -> _HistoryProblem | None:
-        """Why History cannot record a purge or forget now, or None; writes and creates nothing.
+        """Why History cannot record maintenance now, or None; writes and creates nothing.
 
         Sees a missing, unusable, held or unwritable History (its claim, files
         and folder). A disk with no room and a write lock another program
@@ -3014,7 +3056,8 @@ class LocalWorkflowRuntime:
         return True
 
     def close(self) -> None:
-        with self._close_lock:
+        # After any maintenance run still under way, its History record included.
+        with self._close_lock, self._maintenance_lock:
             with self._lock:
                 if self._closed:
                     return
@@ -3032,8 +3075,7 @@ class LocalWorkflowRuntime:
                 if self._history_reader is not None:
                     self._history_reader.close()
                     self._history_reader = None
-            # After any maintenance run still under way.
-            with self._maintenance_lock, self._database_pair_lock:
+            with self._database_pair_lock:
                 if self._history_database is not None:
                     self._history_database.close()
                     self._history_database = None
@@ -3666,12 +3708,16 @@ def _ledger_membership(value: HistoryRunSummary, lineage: LedgerLineage | None) 
 
     A run belongs if it was recorded against this ledger's instance, or against
     an ancestor a backup was cut from and started before that cut. Times are
-    wall-clock UTC; a run that never started is judged by its creation.
+    wall-clock UTC; a run that never started is judged by its creation. A
+    restore with no instance found no ledger it could identify, so it belongs
+    to none, whatever ledger there is now.
     """
 
+    instance_id = value.ledger_instance_id
+    if instance_id is None and value.activity_kind == RESTORE_KIND:
+        return "unrecorded"
     if lineage is None:
         return "unknown"
-    instance_id = value.ledger_instance_id
     if instance_id is None:
         return "earlier"
     if instance_id == lineage.instance_id:
@@ -3747,19 +3793,26 @@ _UNFINISHED = "History has no recorded end for this {}"
 def _unfinished_run(
     value: HistoryRunSummary, ledger: _HistoryLedger | None, membership: str,
 ) -> UnfinishedRunView | None:
-    """The one verdict on a purge or forget whose end History does not hold.
+    """The one verdict on a purge, forget or restore whose end History does not hold.
 
     A forget opens its run only after it found the location under the
     ledger's exclusive claim, and removes the location in one transaction. So
     a location still held was not removed, and a later forget's run proves an
     earlier one removed nothing. Anything the run's own ledger and History's
     forget runs do not settle is unknown, and a purge always is: no row it
-    would have removed is recorded.
+    would have removed is recorded. A restore opens its run only after it was
+    confirmed, so the run alone says it happened.
     """
 
-    if value.finalized or value.activity_kind not in (PURGE_KIND, FORGET_KIND):
+    if value.finalized or value.activity_kind not in (PURGE_KIND, FORGET_KIND, RESTORE_KIND):
         return None
     ended = _UNFINISHED.format(value.activity_kind)
+    if value.activity_kind == RESTORE_KIND:
+        return UnfinishedRunView(
+            "restored",
+            f"{ended}. The database had already been restored: a restore is recorded "
+            "only after it is confirmed.",
+        )
     if value.activity_kind == PURGE_KIND:
         return UnfinishedRunView(
             "unknown",
@@ -4332,18 +4385,28 @@ def _history_access_problem(error: OSError, path: Path) -> _HistoryProblem:
 
 
 class _MaintenanceRecording:
-    """A forget's or purge's History run, advisory: it never fails or undoes the delete.
+    """A forget's, purge's or restore's History run, advisory: it never fails or undoes the work.
 
-    Opened before the ledger transaction under History's own shared claim
-    (the observer's), with its running state flushed so an unfinished run is
-    durable; ``state`` is "partial" from then until its end is recorded
+    Opened before a forget's or purge's ledger transaction, and after a
+    restore is confirmed, under History's own shared claim (the observer's),
+    with its running state flushed so an unfinished run is durable;
+    ``ledger_instance`` gives the ledger the run is stamped with.
+    ``state`` is "partial" from then until its end is recorded
     ("recorded"), and stays "not-recorded" if History could hold none of it.
     A History already known unable to record is not opened for writing, so a
     missing one stays missing and another file there is left as it is.
     """
 
     def __init__(
-        self, runtime: LocalWorkflowRuntime, kind: str, location_id: int, text: str,
+        self,
+        runtime: LocalWorkflowRuntime,
+        kind: str,
+        subject_kind: str,
+        subject_id: str,
+        source_context: str,
+        target_context: str | None = None,
+        *,
+        ledger_instance: Callable[[], str | None],
     ) -> None:
         self.state = "not-recorded"
         self.run_token: str | None = None
@@ -4358,11 +4421,10 @@ class _MaintenanceRecording:
         run_token = uuid4().hex
         session_id = SessionId(uuid4().hex)
         try:
-            # No dispatcher session runs a forget or purge: the record only
-            # frames its History run, and its checkpoint (the location) is
-            # never stored.
+            # No dispatcher session runs these: the record only frames the
+            # History run, and its checkpoint (the subject) is never stored.
             record = SessionRecord(
-                session_id, kind, SessionState.PENDING, (), location_id, False, 1,
+                session_id, kind, SessionState.PENDING, (), subject_id, False, 1,
                 runtime.clock.now(),
             )
             observer = runtime._ensure_history_store(()).observer(
@@ -4371,10 +4433,11 @@ class _MaintenanceRecording:
                     run_token,
                     runtime.host_key,
                     activity_kind=kind,
-                    subject_kind="location",
-                    subject_id=str(location_id),
-                    source_context=text,
-                    ledger_instance_id=runtime._ledger_instance_id(),
+                    subject_kind=subject_kind,
+                    subject_id=subject_id,
+                    source_context=source_context,
+                    target_context=target_context,
+                    ledger_instance_id=ledger_instance(),
                 ),
             )
         except Exception as error:

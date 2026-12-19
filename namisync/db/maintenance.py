@@ -413,6 +413,25 @@ def database_is_older(path: str | Path, *, history: bool, claim: DatabaseClaim) 
     return version != current
 
 
+def read_ledger_instance(path: str | Path, *, claim: DatabaseClaim) -> str | None:
+    """The instance id of the ledger at ``path`` at any supported version.
+
+    Read cold, without writes; None when there is no ledger there, it cannot
+    be read, or it is a 0.1.0 one, which has none.
+    """
+
+    resolved = _require_claim(path, claim)
+
+    def inspect(connection: sqlite3.Connection) -> str:
+        classify_database(connection, history=False)
+        return ledger_instance_id(connection)
+
+    try:
+        return _read_cold(resolved, inspect)
+    except (DatabaseAdmissionError, OSError, sqlite3.Error, ValueError):
+        return None
+
+
 # --- backup ------------------------------------------------------------------
 
 

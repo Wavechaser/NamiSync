@@ -160,3 +160,18 @@ elif stage == "committed":
 service.restore_database("ledger", backup)
 print("finished", flush=True)
 """
+# The real command line stopped between opening and ending its restore's record.
+RECORDING_RESTORE = r"""
+import sys, time
+from namisync.db.history import HistoryObserver
+
+
+def hang(self, result):
+    print("recording", flush=True)
+    time.sleep(120)
+
+
+HistoryObserver.finalize = hang
+from namisync.interfaces.cli import main
+sys.exit(main(sys.argv[1:]))
+"""

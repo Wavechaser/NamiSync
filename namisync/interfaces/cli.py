@@ -71,6 +71,12 @@ _LEDGER_MEMBERSHIP = {
     "current": "current",
     "earlier": "earlier (recorded against an earlier ledger; its ids are not looked up)",
     "unknown": "unknown (no usable ledger)",
+    "unrecorded": (
+        "not recorded (no ledger could be identified when this restore was recorded)"
+    ),
+}
+_LISTED_MEMBERSHIP = {
+    "earlier": "  (earlier ledger)", "unrecorded": "  (ledger not recorded)",
 }
 _LAYOUT_CONTROL = re.compile(
     "[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e-\u200f"
@@ -1904,7 +1910,7 @@ def _run_history(
                 "--history-database.",
                 file=stderr,
             )
-        elif all(run.ledger_membership == "unknown" for run in runs):
+        elif any(run.ledger_membership == "unknown" for run in runs):
             print(
                 f"Ledger membership is unknown: no usable ledger at {_safe(ledger)}.",
                 file=stderr,
@@ -1918,7 +1924,9 @@ def _run_history(
                 f"deferred:{run.deferred_count}"
             )
             context = (
-                f"{_safe(run.subject_kind)}={_safe(run.subject_id)}"
+                f"{_safe(_restored_database(run)[0])} restored from {_safe(run.source_context)}"
+                if run.activity_kind == "restore"
+                else f"{_safe(run.subject_kind)}={_safe(run.subject_id)}"
                 if run.subject_id is not None
                 else f"{_safe(run.source_context)} -> {_safe(run.target_context)}"
             )
@@ -1931,13 +1939,11 @@ def _run_history(
                 f"ledger={run.recording_status} "
                 f"audit={run.audit_status}"
             )
-            earlier = (
-                "  (earlier ledger)" if run.ledger_membership == "earlier" else ""
-            )
+            membership = _LISTED_MEMBERSHIP.get(run.ledger_membership, "")
             print(
                 f"{run.run_token}  {occurred_at.isoformat()}  "
                 f"{run.activity_kind}  {run.headline}  "
-                f"{axes}  {context}{_place_note(run)}{exceptions}{earlier}",
+                f"{axes}  {context}{_place_note(run)}{exceptions}{membership}",
                 file=stdout,
             )
         if page.next_cursor is not None:
@@ -3432,6 +3438,14 @@ def _run_maintenance(
                 service.restore_database(namespace.role, namespace.backup),
                 stdout, stderr, selected=selected,
             )
+        except KeyboardInterrupt:
+            if command != "restore":
+                raise
+            # It can arrive once the database was replaced, with its record unfinished.
+            print("Interrupted before restore finished.", file=stderr)
+            print(changed, file=stderr)
+            _reason("interrupted")
+            return EXIT_FAILED
         except Exception as error:
             # The workflows turn a claim-file OSError into a refusal, so an
             # OSError here (a closed stdout while rendering) may follow a write.
@@ -3905,6 +3919,8 @@ def _render_restore(
     _record("pair", contract)
     _record("restore", restore)
     _record("kept", result.kept)
+    record = result.history
+    _record("history", record)
     if restore is None:
         # Every refusal here is the maintenance workflow's own: its result,
         # not its guidance, says what changed.
@@ -3952,9 +3968,9 @@ def _render_restore(
         )
     if restore.cut_at is not None:
         print(
-            f"The backup was cut at {restore.cut_at.isoformat()}. History runs "
-            "recorded after that time are now shown as belonging to an earlier "
-            "ledger.",
+            f"The backup was cut at {restore.cut_at.isoformat()}. Any History run "
+            "recorded against a ledger between then and this restore now belongs to "
+            "an earlier ledger.",
             file=stdout,
         )
     if restore.kept is None:
@@ -3973,11 +3989,26 @@ def _render_restore(
             "(with any -wal and -shm sidecars beside it).",
             file=stdout,
         )
+    # Advisory: the database was replaced, so the exit stays a success.
+    if record.state == "recorded":
+        print(f"History run: {record.run}", file=stdout)
+    else:
+        print(
+            (
+                f"History run {record.run} has no recorded end"
+                if record.state == "partial"
+                else "History could not record this restore"
+            )
+            + f" ({_safe(record.problem)}). The restore stands. {_safe(record.direction)}",
+            file=stdout,
+        )
     if str(contract.state) != "ready":
         print(f"Note: the database pair is not ready yet ({_safe(contract.reason)}).", file=stdout)
         print(_safe(contract.guidance or contract.reset_direction), file=stdout)
-        if selected is not None:
-            print(selected(stdout), file=stdout)
+    elif record.state == "recorded":
+        return EXIT_SUCCESS
+    if selected is not None:
+        print(selected(stdout), file=stdout)
     return EXIT_SUCCESS
 
 
@@ -4692,10 +4723,25 @@ def _place_note(run) -> str:
     return f"  (forgotten, was {_safe(location.text)})"
 
 
+def _restored_database(run) -> tuple[str, str]:
+    """A restore run's database, and when its backup was cut ("" when not recorded)."""
+
+    role, _, cut_at = run.subject_id.partition("@")
+    return role, cut_at
+
+
 def _render_history_run(run, output: TextIO) -> None:
     print(f"Run: {run.run_token}", file=output)
     print(f"Activity: {run.activity_kind}", file=output)
-    if run.subject_id is not None:
+    if run.activity_kind == "restore":
+        role, cut_at = _restored_database(run)
+        print(f"Restored: {_safe(role)}", file=output)
+        print(f"Backup: {_safe(run.source_context)}", file=output)
+        if cut_at:
+            print(f"Backup cut: {_safe(cut_at)}", file=output)
+        if run.target_context is not None:
+            print(f"Replaced database was kept at: {_safe(run.target_context)}", file=output)
+    elif run.subject_id is not None:
         print(
             f"Subject: {_safe(run.subject_kind)}={_safe(run.subject_id)}"
             f"{_place_note(run)}",

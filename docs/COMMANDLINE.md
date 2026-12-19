@@ -233,12 +233,15 @@ rule in [DATABASE](DATABASE.md#ledger-instance-and-ids), and never refuses or
 blocks History over it. It reads the ledger named by `--database`, or the
 default ledger when neither database is named; with `--history-database`
 alone it opens and probes no ledger. A listed run recorded against an earlier
-ledger ends with `(earlier ledger)`. When membership is unknown, one line on
-standard error precedes the list: `Ledger membership is unknown: no ledger was
+ledger ends with `(earlier ledger)`, and a restore run recorded while no
+ledger could be identified with `(ledger not recorded)`, whatever ledger there
+is now (`ledger_membership` `unrecorded`). When membership is unknown, one line
+on standard error precedes the list: `Ledger membership is unknown: no ledger was
 given, only --history-database.` or `Ledger membership is unknown: no usable
 ledger at <path>.` Run detail adds `Ledger: current`, `Ledger: earlier
-(recorded against an earlier ledger; its ids are not looked up)` or
-`Ledger: unknown (no usable ledger)`.
+(recorded against an earlier ledger; its ids are not looked up)`,
+`Ledger: not recorded (no ledger could be identified when this restore was
+recorded)` or `Ledger: unknown (no usable ledger)`.
 
 History listing reads summary rows without decoding event detail. `history RUN`
 prints terminal axes when finalized or an explicit incomplete state/phase and
@@ -684,15 +687,23 @@ path is still quoted.
   place), the first line says it was restored from the backup that was in its
   place and moved to its `.replaced-` name, and the last line calls that file
   the backup's only copy, to keep, rather than the replaced database's files;
-  for a ledger, the cut time of the backup and that History runs recorded after
-  it are now shown as belonging to an earlier ledger; and where the replaced
+  for a ledger, the cut time of the backup and that any History run recorded
+  against a ledger between then and this restore now belongs to an earlier
+  ledger; and where the replaced
   database went: `was backed up to <path>` when it checked `ok` (restored in
   place, beside an idle window), or `files were kept at <path>` when it had
   foreign key violations, was damaged or was otherwise unusable and was renamed
   aside with its sidecars, which needs it closed in every NamiSync process, or that there was
-  no database to replace. A restored database beside a missing, older or
+  no database to replace. Then one line says what History recorded of the
+  restore ([DATABASE](DATABASE.md#data-protection)): `History run: <token>`,
+  or `History could not record this restore (<problem>). The restore stands.
+  <what to do>`, or `History run <token> has no recorded end (<problem>). The
+  restore stands. <what to do>`. A restored database beside a missing, older or
   refused peer adds a `Note:` that the pair is not ready yet, with its
-  direction. Exit `0` on success.
+  direction. Exit `0` on success, whatever History recorded: unlike `forget`
+  and `purge`, which exit `7`, a restore is how a missing or damaged pair is
+  repaired, so a History that cannot record yet is part of the ordinary way
+  there. Scripts read `history.state` under `--json`.
   Exit `3`, leaving the databases unchanged, for `database-in-use` (an
   in-place restore that meets a lock mid-copy restores nothing but leaves the
   pre-restore backup it made, which the output names), the backup refusals
@@ -721,6 +732,9 @@ path is still quoted.
   exit `3`). A database with foreign key violations, a damaged or an otherwise
   unusable one needs every other process closed and is refused with
   `database-in-use` while any holds it.
+- An interrupt (Ctrl+C) during a restore exits `4` (`interrupted`) and says the
+  databases may have changed, since it can arrive once the database was
+  replaced, and to run `namisync check`.
 - A restore that was started but could not be confirmed (`restore-unconfirmed`)
   may already have replaced the database or moved it only in part. The output
   says the result could not be confirmed, names the file kept, and says to run
@@ -924,9 +938,15 @@ service, renders and maps exits; the owners are the desktop's.
   (recorded at PATH)`, whatever the ledger holds now. One with no recorded end
   also prints a `Forget:` or `Purge:` line saying what is known of it
   ([HISTORY](HISTORY.md#incomplete-runs)).
+- `history` shows a restore run as `ledger restored from BACKUP` (or
+  `history`) in the list. Its detail has, in place of a subject, source and
+  target, `Restored:` with the role, `Backup:` with the file, `Backup cut:`
+  when the backup records that time, and `Replaced database was kept at:` when
+  a file was kept; with no recorded end, also a `Restore:` line saying it had
+  happened.
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
-  `inventory`, `baseline`, `verify`, `rebaseline`, `purge` or `forget`), and
-  `--since DATE` only runs that started at or after a date or time:
+  `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget` or
+  `restore`), and `--since DATE` only runs that started at or after a date or time:
   `2026-12-01` or `2026-12-01T09:30` is local time, and an offset such as
   `+01:00` or `Z` is honored. When more runs match than `--limit` shows, the last line is
   `More runs follow: run the same command with --after <cursor> to list
@@ -1234,7 +1254,9 @@ comes from a session, a failed planning session included. By command:
   `released`, true when read as NamiSync 0.1.0's) and `files` (per role, `temporaries` with `path`,
   `kind` and `size`, and `migration_backups` with `path`, `role`, `version`,
   `at` and `size`; a role whose folder could not be listed has no entry); `backup`: `pair`, `backups`, `removed` and
-  `removal_failures`; `restore`: `pair`, `restore` and `kept`.
+  `removal_failures`; `restore`: `pair`, `restore`, `kept` and `history`
+  (`state`, which is `recorded`, `partial` or `not-recorded`, `run`, `problem`
+  and `direction`; `null` when nothing was restored).
 
 ### Agent review
 

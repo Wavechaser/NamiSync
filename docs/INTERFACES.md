@@ -270,9 +270,9 @@ decode continuations or decide cancellation or failure policy. Retained `History
 exposes primitive lifecycle/watermark fields, filesystem/integrity/recording/
 audit axes, disposition, cancellation, headline, counts, and bounded phases,
 using the same workflow classification source as live result views, plus the
-run's ledger membership (`current`, `earlier` or `unknown`, by the
+run's ledger membership (`current`, `earlier`, `unrecorded` or `unknown`, by the
 [DATABASE](DATABASE.md#ledger-instance-and-ids) read rule; `read_ledger=False`
-reads no ledger and reports `unknown`). Ordered
+reads no ledger and reports `unknown`, or `unrecorded` as always). Ordered
 canonical items and reliable receipts are separate bounded page views; a
 `HistoryEventView` exposes sequence/time/schema/body type,
 disposition/hash/link/rejection metadata, and an optional body rather than
@@ -406,8 +406,8 @@ nothing. The desktop reaches `list_history_page`, `get_history_summary` and
 its commands fix the page sizes and answer reader states in band
 ([BRIDGE](BRIDGE.md#history-values)). A summary's `subject_location` is the
 runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
-resolves a location itself, and none words an unfinished purge or forget: both
-show the summary's `unfinished` sentence. The CLI's human output shows a
+resolves a location itself, and none words an unfinished purge, forget or
+restore: both show the summary's `unfinished` sentence. The CLI's human output shows a
 recorded or forgotten path beside the id; its `--json` summaries hold all of
 them and `history_holds`.
 

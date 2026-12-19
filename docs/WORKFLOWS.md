@@ -879,8 +879,9 @@ for delivery and regression history.
 - Replay reconstructs scope from retained detail and plans fresh.
 - Undo/repair generates an ordinary plan and mandatory review.
 - Database check, backup and restore are direct operations on the pair, not
-  dispatcher sessions ([DATABASE](DATABASE.md#data-protection)). History does
-  not record them yet (M2-B3b). Export and import are unrealized.
+  dispatcher sessions ([DATABASE](DATABASE.md#data-protection)). A completed
+  restore is recorded as its own advisory History run; check and backup are
+  not. Export and import are unrealized.
 - Purge and forget delete reviewed ledger records, each in one transaction
   and each recorded as its own advisory History run
   ([DATABASE](DATABASE.md#forget)).

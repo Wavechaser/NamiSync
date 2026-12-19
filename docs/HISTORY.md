@@ -112,9 +112,11 @@ is a `TokenConflictError` at observer construction and on every write to an
 existing run row. It is nullable for direct `HistoryStore` writers without a
 ledger (tests, measurement tools) and for v0.1.0 runs migrated unstamped.
 History readers mark each run's
-ledger membership (`current`, `earlier` or `unknown`) from it by the
-ancestor-chain read rule in [DATABASE](DATABASE.md#ledger-instance-and-ids);
-a run with no stamp belongs to an earlier ledger.
+ledger membership (`current`, `earlier`, `unrecorded` or `unknown`) from it by
+the ancestor-chain read rule in
+[DATABASE](DATABASE.md#ledger-instance-and-ids); a run with no stamp belongs to
+an earlier ledger, except a restore, whose missing stamp says only that no
+ledger could be identified when it was recorded (`unrecorded`).
 
 `history_events` is the append-only reliable-event receipt journal. Its primary
 key is `(run_id, event_seq)`. Every row retains timestamp, schema/body type,
@@ -333,7 +335,21 @@ restored since. The text is
 display only: it grants no authority, and any operation admits the location
 afresh.
 
-A purge or forget with no recorded end has one verdict, `unfinished`
+A completed restore of either database (M2-B3b,
+[DATABASE](DATABASE.md#data-protection)) records itself as an item-less run of
+kind `restore` with no phase. Check and backup are not recorded. Its subject
+is no location: `subject_kind` is `database` and `subject_id` the role,
+`ledger` or `history`, with `@` and the UTC time the backup was cut when the
+backup itself records it, as only a ledger's does
+(`ledger@2026-12-20T02:49:10.123456+00:00`). `source_context` is the backup
+file, named where the restore left it, and `target_context` the file kept of
+the database replaced, null when none was. The page and the command line word
+the run from these fields alone, never from the databases as they are now, so
+a later restore, forget or lost ledger changes nothing they say of it but
+whose ledger the run belongs to. The run is in whichever History is there
+once the restore ended, so one that restored History is in the restored one.
+
+A purge, forget or restore with no recorded end has one verdict, `unfinished`
 (`{outcome,text}`, null for every other run), made in the workflows layer; the
 desktop and the command line show its `text` as it is. The ledger's present
 state settles only what it can prove, because a forget opens its run after it
@@ -347,6 +363,7 @@ transaction:
 | `removed` | The location is gone and no other recorded forget removed it | Exactly that |
 | `unknown` | Another ledger's run, an unread ledger or unread forget runs | Whether it removed the location is not known |
 | `unknown` | Every purge, since no row it would remove is recorded | Whether it removed its rows is not known |
+| `restored` | Every restore, whatever the ledger: its run is opened only after the restore was confirmed | The database had already been restored |
 
 `namisync purge --location-id ID --review-only` shows what is left to purge.
 

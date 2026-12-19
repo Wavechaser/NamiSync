@@ -94,6 +94,9 @@ ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("_run_forget", "KeyboardInterrupt"): (1, "an interrupt in the commit; says how to find out"),
     ("_run_purge", "KeyboardInterrupt"): (1, "an interrupt in the commit; says how to find out"),
+    ("_run_maintenance", "KeyboardInterrupt"): (
+        1, "an interrupt in a restore; says the databases may have changed",
+    ),
 }
 # (function, try body first line text) -> (count, reason); growing it is a reviewed decision.
 PHASE_ALLOWED: dict[tuple[str, str], tuple[int, str]] = {}
@@ -384,7 +387,7 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
         + "; ".join(f"{f} except {t} (x{n})" for (f, t), n in (broad - allowed).items())
     )
     assert not allowed - broad, f"allowlist entries no longer found: {allowed - broad}"
-    assert sum(allowed.values()) == 26  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 27  # growing it is a reviewed decision
     assert phases == _counted(PHASE_ALLOWED), (
         "a try with a broad handler covers one service effect and nothing else: "
         + "; ".join(f"{f}: {t} (x{n})" for (f, t), n in phases.items())

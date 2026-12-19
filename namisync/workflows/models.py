@@ -1017,9 +1017,10 @@ class HistoryLocationView:
 
 @dataclass(frozen=True, slots=True)
 class UnfinishedRunView:
-    """What is known of a purge or forget whose end History does not hold.
+    """What is known of a purge, forget or restore whose end History does not hold.
 
-    ``outcome`` is "still-tracked" (the ledger still holds the location, so
+    ``outcome`` is "restored" (every restore: it is recorded only after it was
+    confirmed), "still-tracked" (the ledger still holds the location, so
     the forget removed nothing), "superseded" (a later forget still found it,
     so this one removed nothing), "removed" (the ledger no longer holds it
     and no other recorded forget removed it) or "unknown" (every purge; a
@@ -1073,7 +1074,8 @@ class HistoryRunSummaryView:
     phases: tuple[PhaseResultView, ...]
     error: str | None
     # "current", "earlier" (recorded against an earlier ledger; its ids are
-    # not looked up) or "unknown" (no usable ledger was read).
+    # not looked up), "unrecorded" (a restore recorded while no ledger could be
+    # identified) or "unknown" (no usable ledger was read).
     ledger_membership: str
     # How much of the run's items History holds, by the run-scope rule:
     # "whole" (finalized, audit ok), "prefix" (finalized, audit degraded) or
@@ -1082,8 +1084,8 @@ class HistoryRunSummaryView:
     # A location subject's display, looked up in the ledger snapshot that
     # judged membership; None when the run's subject is not a location.
     subject_location: HistoryLocationView | None
-    # What is known of a purge or forget with no recorded end; None for a
-    # finalized run and for every other kind.
+    # What is known of a purge, forget or restore with no recorded end; None
+    # for a finalized run and for every other kind.
     unfinished: UnfinishedRunView | None
 
 

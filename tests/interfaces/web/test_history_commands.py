@@ -28,7 +28,7 @@ from namisync.core.session import (
 )
 from namisync.db.claims import DatabaseInUse, DatabaseMaintenanceActive
 from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
-from namisync.db.history import HistoryContext, HistoryIntegrityError, HistoryStore
+from namisync.db.history import HistoryContext, HistoryIntegrityError, HistoryObserver, HistoryStore
 from namisync.db.schema import (
     DatabaseAdmissionError,
     DatabaseMigrationRequired,
@@ -705,6 +705,60 @@ def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_pat
             assert (items["state"], items["page"]["items"]) == ("listed", [])
 
 
+def _restored_replies(directory: Path) -> dict[str, object]:
+    """Restore runs (M2-B3b) of each role, from real restores: whole, and one with no end."""
+
+    ledger, history = _databases(directory)
+    with NamiSyncService(ledger, history) as service:
+        assert service.adopt_database_contracts().state == "ready"
+        backups = {backup.role: str(backup.path) for backup in service.backup_databases().backups}
+        of_history = service.restore_database("history", backups["history"])
+        of_ledger = service.restore_database("ledger", backups["ledger"])
+        with pytest.MonkeyPatch.context() as patch:
+            def lost(_self, _result):
+                raise OSError("disk gone")
+            patch.setattr(HistoryObserver, "finalize", lost)
+            unended = service.restore_database("ledger", of_ledger.restore.kept)
+        assert [of_history.history.state, of_ledger.history.state, unended.history.state] == [
+            "recorded", "recorded", "partial"]
+        assert unended.contract.state == "ready" and unended.history.problem == (
+            "History could not record (OSError)")
+        dispatcher = _dispatcher(TaskRegistry(service))
+        restores = _list(dispatcher, kind="restore")
+        assert restores == _list(dispatcher)
+        tokens = [result.history.run for result in (unended, of_ledger, of_history)]
+        runs = {run["run_token"]: run for run in restores["page"]["runs"]}
+        assert list(runs) == tokens
+        cut = of_ledger.restore.cut_at.isoformat()
+        assert [(run["subject_kind"], run["subject_id"], run["source_context"], run["target_context"],
+                 run["subject_location"], run["headline"], run["ledger_membership"], run["unfinished"])
+                for run in runs.values()] == [
+            ("database", f"ledger@{unended.restore.cut_at.isoformat()}", str(of_ledger.restore.kept),
+             str(unended.restore.kept), None, "incomplete", "current", {
+                 "outcome": "restored",
+                 "text": "History has no recorded end for this restore. The database had already been "
+                         "restored: a restore is recorded only after it is confirmed."}),
+            ("database", f"ledger@{cut}", backups["ledger"], str(of_ledger.restore.kept),
+             None, "success", "earlier", None),
+            # Recorded beside the ledger the last restore returned to, before that was cut.
+            ("database", "history", backups["history"], str(of_history.restore.kept),
+             None, "success", "current", None),
+        ]
+        for token in tokens:
+            assert _call(dispatcher, "read_history_run", {"run_token": token})["run"] == runs[token]
+        items = _items(dispatcher, tokens[1])
+        assert items["page"]["items"] == []
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{ledger}{suffix}").unlink(missing_ok=True)
+    with NamiSyncService(ledger, history) as service:
+        service.restore_database("history", of_history.restore.kept)
+        service.restore_database("ledger", backups["ledger"])
+        beside_none = _list(_dispatcher(TaskRegistry(service)))
+    assert [run["ledger_membership"] for run in beside_none["page"]["runs"]] == [
+        "current", "unrecorded"]
+    return {"list": restores, "items": items, "beside_none": beside_none}
+
+
 RANGE = {"since": "2026-01-02T03:04:05.123Z", "until": "2026-01-02T03:04:05.124Z"}
 
 
@@ -749,6 +803,7 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
                      for token in COUNT_RUNS},
             "items": {token: _items(dispatcher, token) for token in COUNT_RUNS},
         }
+    replies["restored"] = _restored_replies(tmp_path / "restored")
     fixture = tmp_path / "history_replies.json"
     fixture.write_text(json.dumps({
         "tokens": {"whole": WHOLE, "prefix": PREFIX, "open": OPEN_RUN, "verify": VERIFY_RUN,
