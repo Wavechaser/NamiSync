@@ -259,7 +259,7 @@ const cases = {
     const trigger = view.filterTrigger();
     assert.equal(trigger.getAttribute("role"), "combobox");
     assert.deepEqual(allByClass(view.byId("history-filter-options"), "nami-combobox__option").map((option) => option.textContent),
-      ["All activity", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline"]);
+      ["All activity", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget"]);
     assert.equal(trigger.textContent, "All activity");
     trigger.dispatch("keydown", { key: "ArrowDown" });
     assert.equal(trigger.ariaExpanded, "true", "ArrowDown opens the list");
@@ -532,6 +532,8 @@ const cases = {
         "Rebaseline canceled"],
       [summary({ activity_kind: "inventory", filesystem_status: "refused", disposition: "unrun", headline: "refused" }),
         "Inventory scan did not start"],
+      [summary({ activity_kind: "purge", item_count: 0, source_context: null, target_context: null }), "Purge completed"],
+      [summary({ activity_kind: "forget", item_count: 0, source_context: null, target_context: null }), "Forget completed"],
     ];
     for (const [run, title] of kinds) {
       const statement = historyRunStatement(run);
@@ -539,7 +541,7 @@ const cases = {
       assert.ok(!statement.notes.includes(`${title}.`), `${title}: no note restates the title`);
     }
     // A plain success of every kind has nothing to say beyond its title.
-    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline"]) {
+    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget"]) {
       const run = summary({ activity_kind: kind, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
       assert.deepEqual(historyRunStatement(run).notes, [], `${kind}: a plain success has no notes`);
     }
@@ -597,6 +599,7 @@ const cases = {
       error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
     const expectedFailed = {
       sync: [error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
+      purge: [error], forget: [error],
     };
     for (const [kind, notes] of Object.entries(expectedFailed)) {
       assert.deepEqual(historyRunStatement(failed(kind)).notes, notes, `${kind} failed`);

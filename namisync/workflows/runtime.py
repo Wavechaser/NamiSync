@@ -316,7 +316,9 @@ _INTEGRITY_KINDS = {
     REBASELINE_KIND: IntegrityMode.REBASELINE,
 }
 # The activity kinds History records a run as, in the order a filter offers them.
-HISTORY_ACTIVITY_KINDS = ("sync", INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND)
+HISTORY_ACTIVITY_KINDS = (
+    "sync", INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
+)
 # The most missing rows one page of a visibility change reads before changing them.
 _MISSING_VISIBILITY_PAGE_ROWS = 1_000
 

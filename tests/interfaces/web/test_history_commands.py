@@ -14,11 +14,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome
+from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome, StateChanged
 from namisync.core.evidence import Outcome, RecordingStatus
 from namisync.core.integrity import IntegrityMode, IntegrityOutcome, IntegrityResult
 from namisync.core.scalars import MAX_SAFE_INTEGER
-from namisync.core.session import OperationResult, SessionId, SessionRecord, SessionState
+from namisync.core.session import (
+    OperationResult,
+    PhaseResult,
+    PhaseStatus,
+    SessionId,
+    SessionRecord,
+    SessionState,
+)
 from namisync.db.claims import DatabaseInUse, DatabaseMaintenanceActive
 from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
 from namisync.db.history import HistoryContext, HistoryIntegrityError, HistoryStore
@@ -620,6 +627,61 @@ def _located_replies(directory: Path) -> dict[str, object]:
     return {"list": listed, "unreadable_ledger": unreadable}
 
 
+PURGE_RUN, FORGET_RUN, FORGET_OPEN = ("d" * 32, "e" * 32, "f" * 32)
+COUNT_RUNS = {PURGE_RUN: ("purge", 5000), FORGET_RUN: ("forget", 7), FORGET_OPEN: ("forget", 0)}
+
+
+def _record_count_runs(history: Path, ledger: Path, instance: str) -> None:
+    """Item-less purge and forget runs as the observer writes them: the count is a phase."""
+
+    photos = _ledger_location(ledger, "Photos", "E:\\")
+    for token, (kind, count) in COUNT_RUNS.items():
+        record = SessionRecord(
+            SessionId(token[::-1]), kind, SessionState.PENDING, (), b"payload", True, 1, NOW,
+        )
+        with HistoryStore(history, clock=FakeClock()) as store:
+            observer = store.observer(record, HistoryContext(
+                token, "host", activity_kind=kind, subject_kind="location",
+                subject_id=photos, ledger_instance_id=instance,
+            ))
+            if token == FORGET_OPEN:
+                observer.on_event(Envelope(record.session_id, 1, NOW, CORE_EVENT_SCHEMA_VERSION,
+                                           StateChanged(SessionState.RUNNING)))
+                observer.flush()
+                continue
+            observer.finalize(OperationResult(
+                SessionState.COMPLETED,
+                phases=(PhaseResult(kind, PhaseStatus.COMPLETED, count, count, 0, 0),),
+            ))
+
+
+def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_path: Path) -> None:
+    ledger, history = _databases(tmp_path)
+    _record_count_runs(history, ledger, stored_ledger_instance(ledger))
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        assert {kind for kind, _ in COUNT_RUNS.values()} <= set(HISTORY_ACTIVITY_KINDS)
+        for kind, expected in (("purge", [PURGE_RUN]), ("forget", [FORGET_OPEN, FORGET_RUN])):
+            reply = _list(dispatcher, kind=kind)
+            assert (reply["state"], reply["reason"]) == ("listed", None), kind
+            assert [run["run_token"] for run in reply["page"]["runs"]] == expected
+        assert len(_list(dispatcher)["page"]["runs"]) == 3
+        for token, (kind, count) in COUNT_RUNS.items():
+            run = _call(dispatcher, "read_history_run", {"run_token": token})["run"]
+            assert (run["activity_kind"], run["subject_kind"], run["item_count"]) == (kind, "location", 0)
+            assert run["subject_location"]["state"] == "resolved"
+            if token == FORGET_OPEN:
+                assert (run["completion_status"], run["history_holds"], run["headline"]) == (
+                    "incomplete", "unfinished", "incomplete")
+                assert run["phases"] == []
+            else:
+                assert (run["completion_status"], run["history_holds"]) == ("finalized", "whole")
+                assert [(p["phase"], p["status"], p["items_done"]) for p in run["phases"]] == [
+                    (kind, "completed", count)]
+            items = _items(dispatcher, token)
+            assert (items["state"], items["page"]["items"]) == ("listed", [])
+
+
 RANGE = {"since": "2026-01-02T03:04:05.123Z", "until": "2026-01-02T03:04:05.124Z"}
 
 
@@ -652,9 +714,22 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
             _items(dispatcher, run["run_token"]) for run in released["page"]["runs"]
         ]}
     replies["located"] = _located_replies(tmp_path / "located")
+    counted_ledger, counted_history = _databases(tmp_path / "counted")
+    _record_count_runs(counted_history, counted_ledger, stored_ledger_instance(counted_ledger))
+    with NamiSyncService(counted_ledger, counted_history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        replies["counted"] = {
+            "list": _list(dispatcher),
+            "purge_list": _list(dispatcher, kind="purge"),
+            "forget_list": _list(dispatcher, kind="forget"),
+            "runs": {token: _call(dispatcher, "read_history_run", {"run_token": token})
+                     for token in COUNT_RUNS},
+            "items": {token: _items(dispatcher, token) for token in COUNT_RUNS},
+        }
     fixture = tmp_path / "history_replies.json"
     fixture.write_text(json.dumps({
-        "tokens": {"whole": WHOLE, "prefix": PREFIX, "open": OPEN_RUN, "verify": VERIFY_RUN},
+        "tokens": {"whole": WHOLE, "prefix": PREFIX, "open": OPEN_RUN, "verify": VERIFY_RUN,
+                   "purge": PURGE_RUN, "forget": FORGET_RUN, "forget_open": FORGET_OPEN},
         "replies": replies,
         "work": {command: COMMAND_POLICY[command].work for command in HISTORY_COMMANDS},
     }), encoding="utf-8")

@@ -84,7 +84,7 @@ function refusesArguments(call, label) {
 }
 
 const clone = (value) => structuredClone(value);
-const { whole, prefix, open, verify } = tokens;
+const { whole, prefix, open, verify, purge, forget, forget_open: forgetOpen } = tokens;
 const unreadable = (field, reason) => ({ state: "unreadable", reason, [field]: null });
 
 // list_history_runs: the real listing, every kind filter, each in-band state.
@@ -96,6 +96,17 @@ await accepts(() => bridge.listHistoryRuns(), replies.released.list);
 for (const [index, run] of replies.released.list.page.runs.entries()) {
   await accepts(() => bridge.readHistoryItems(run.run_token), replies.released.items[index]);
 }
+// Item-less purge and forget runs: finished, and one forget never finalized.
+await accepts(() => bridge.listHistoryRuns(), replies.counted.list);
+sent = await accepts(() => bridge.listHistoryRuns({ activityKind: "purge" }), replies.counted.purge_list);
+assert.equal(sent[0].payload.activity_kind, "purge");
+sent = await accepts(() => bridge.listHistoryRuns({ activityKind: "forget" }), replies.counted.forget_list);
+assert.equal(sent[0].payload.activity_kind, "forget");
+for (const token of [purge, forget, forgetOpen]) {
+  await accepts(() => bridge.readHistoryRun(token), replies.counted.runs[token]);
+  await accepts(() => bridge.readHistoryItems(token), replies.counted.items[token]);
+}
+assert.equal(replies.counted.runs[forgetOpen].run.completion_status, "incomplete");
 // Location subjects in every state, and under a ledger that could not be read.
 await accepts(() => bridge.listHistoryRuns(), replies.located.list);
 await accepts(() => bridge.listHistoryRuns(), replies.located.unreadable_ledger);

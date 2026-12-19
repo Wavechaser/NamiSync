@@ -10,6 +10,7 @@ import { installCombobox } from "./theme.js";
 // ended-run statement words them (task_status.js).
 const KIND_SESSIONS = Object.freeze({
   sync: "sync-execution", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
+  purge: "purge", forget: "forget",
 });
 // The Activity filter's choices: all activity, then each kind.
 const ALL = "all";

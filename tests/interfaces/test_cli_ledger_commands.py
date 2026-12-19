@@ -804,3 +804,50 @@ def test_history_filters_by_kind_and_since_and_pages_by_cursor(tmp_path: Path) -
     code, kind = _json("history", "--kind", "bogus", *databases)
     assert code == EXIT_USAGE and kind["reason"] == "usage"
     assert _state(tmp_path) == before
+
+
+def test_history_lists_item_less_purge_and_forget_runs_by_kind(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
+    from namisync.core.session import (
+        OperationResult, PhaseResult, PhaseStatus, SessionId, SessionRecord, SessionState,
+    )
+    from _db_fixtures import FakeClock, stored_ledger_instance
+    from namisync.db.history import HistoryContext, HistoryStore
+
+    _source, target, databases = _synced(tmp_path)
+    code, inventory = _json("inventory", str(target), *databases)
+    location = str(inventory["location"]["location_id"])
+    now = datetime(2026, 12, 19, tzinfo=UTC)
+    instance = stored_ledger_instance(tmp_path / "ledger.db")
+    tokens = {}
+    with HistoryStore(tmp_path / "history.db", clock=FakeClock()) as store:
+        for number, (kind, count, finish) in enumerate(
+                (("purge", 40, True), ("forget", 7, True), ("forget", 0, False)), start=1):
+            token = f"{number}" * 32
+            tokens[(kind, finish)] = token
+            record = SessionRecord(SessionId(token[::-1]), kind, SessionState.PENDING, (),
+                                   b"payload", True, 1, now)
+            observer = store.observer(record, HistoryContext(
+                token, "host", activity_kind=kind, subject_kind="location",
+                subject_id=location, ledger_instance_id=instance))
+            if finish:
+                observer.finalize(OperationResult(SessionState.COMPLETED, phases=(
+                    PhaseResult(kind, PhaseStatus.COMPLETED, count, count, 0, 0),)))
+            else:
+                observer.on_event(Envelope(record.session_id, 1, now, CORE_EVENT_SCHEMA_VERSION,
+                                           StateChanged(SessionState.RUNNING)))
+                observer.flush()
+
+    code, purged = _json("history", "--kind", "purge", *databases)
+    assert code == EXIT_SUCCESS, purged
+    assert [run["run_token"] for run in purged["runs"]] == [tokens[("purge", True)]]
+    code, forgot = _json("history", "--kind", "forget", *databases)
+    assert code == EXIT_SUCCESS, forgot
+    assert {run["run_token"]: run["completion_status"] for run in forgot["runs"]} == {
+        tokens[("forget", True)]: "finalized", tokens[("forget", False)]: "incomplete"}
+    code, detail = _json("history", tokens[("forget", True)], *databases)
+    assert code == EXIT_SUCCESS, detail
+    code, text, errors = _cli("history", tokens[("forget", False)], *databases)
+    assert code == EXIT_SUCCESS and "Activity: forget" in text, (text, errors)

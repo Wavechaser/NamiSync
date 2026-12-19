@@ -5,6 +5,7 @@ import { wording } from "./causes.js";
 const SUBJECTS = Object.freeze({
   "sync-plan": "Planning", inventory: "Inventory scan", "sync-execution": "Execution",
   baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline",
+  purge: "Purge", forget: "Forget",
 });
 const TERMINAL_STATES = new Set(["completed", "failed", "canceled", "refused"]);
 export const isTerminalState = (state) => TERMINAL_STATES.has(state);
