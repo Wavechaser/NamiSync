@@ -1145,8 +1145,13 @@ Checkpoints:
       missing History is not created. This is more lenient than starting a
       sync, which refuses a damaged History (user decision, knowingly).
       Ledger refusals are unchanged.
-    - Purge's warning counts only pairs whose target file the ledger still
-      holds as present.
+    - Purge's warning changes its claim, not its count (user, replacing a
+      count of targets last seen present: Inventory's last observation is not
+      the target's current state). It says the purge removes correspondence
+      records that let a sync recognize renames, so a later sync may copy
+      instead of move. It claims nothing about target files existing now and
+      does not promise that syncing first keeps the move. The correspondence
+      count stays the number of records removed.
     - Directions name a step that addresses the condition.
   - **Assumptions to attack.** Executing a plan reviewed before a forget is
     harmless; an ended desktop task's observer closes soon after it ends;
