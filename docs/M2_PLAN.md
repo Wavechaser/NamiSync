@@ -1071,6 +1071,16 @@ Checkpoints:
     - Purge counts and digests the correspondence pairs its rows cascade.
       Neither forget nor purge has a row ceiling; time and WAL grow
       linearly.
+    - Purging can turn a pending rename into copy and trash (user,
+      2026-12-19, accepted with a warning). The planner finds a source
+      rename through the old row's correspondence pair; purging that
+      acknowledged-missing row before the next sync cascades the pair away,
+      so the sync copies the new name and trashes the old target file
+      instead of one move. Recoverable from the sync trash, the final tree
+      is the same, and the plan review lists the trash. Deleted files and
+      target-side changes plan the same with or without purge. Purge's
+      review says so when any eligible row still has a pair. Forget has
+      the same effect by design.
   - **Proposed outcomes.** O1 kinds `purge` and `forget` readable end to end.
     O2 the locations read model and `namisync locations`. O3 forget: one
     transaction with the instance and digest checks, the in-process task
