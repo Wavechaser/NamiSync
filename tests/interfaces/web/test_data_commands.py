@@ -256,6 +256,7 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
     ledger, history = _databases(tmp_path)
     (tmp_path / f"ledger.db.migration-{HEX}.tmp").write_bytes(b"xx")
     (tmp_path / "history.db.backup-v8-20261125T010203456789Z").write_bytes(b"xxx")
+    (tmp_path / "history.db.backup-20261125T010203456789Z").write_bytes(b"x")  # not on the page yet
     empty = {"temporary_count": 0, "temporaries": [], "update_backup_count": 0, "update_backups": []}
     found = {"databases": [
         {**empty, "role": "ledger", "state": "listed", "folder": str(tmp_path), "temporary_count": 1,

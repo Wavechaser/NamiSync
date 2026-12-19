@@ -387,6 +387,13 @@ def test_maintenance_commands_report_results_and_refusals(tmp_path: Path) -> Non
     code, restored, _events = _json("restore", "ledger", backup, "--json", *databases)
     assert code == EXIT_SUCCESS, restored
     assert restored["restore"]["role"] == "ledger"
+    # The backups themselves are not in check's files.
+    code, checked, _events = _json("check", "--json", *databases)
+    assert code == EXIT_SUCCESS
+    assert checked["files"] == [
+        {"role": role, "temporaries": [], "migration_backups": []}
+        for role in ("ledger", "history")
+    ]
 
     code, usage, _events = _json("check", "--json", "--bogus")
     assert code == EXIT_USAGE and usage["command"] == "check"

@@ -68,6 +68,8 @@ _PROBLEM_LINES = 20
 _COPY_PAGES = 1024
 _SIDECARS = ("-wal", "-shm", "-journal")
 _STAMP = "%Y%m%dT%H%M%S%f"
+# backup_database's published name after its main's: the UTC stamp, ASCII digits only.
+_MAINTENANCE_BACKUP = re.compile(r"\.backup-([0-9]{8}T[0-9]{12})Z")
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 _Result = TypeVar("_Result")
 
@@ -556,14 +558,15 @@ def rotate_backups(
         raise ValueError("rotation keeps at least the new backup")
     resolved = _require_claim(path, claim)
     protected = {os.path.normcase(validate_database_path(kept)) for kept in protect}
-    pattern = re.compile(re.escape(resolved.name) + r"\.backup-([0-9]{8}T[0-9]{12})Z")
     try:
         entries = list(os.scandir(resolved.parent))
     except OSError as error:
         return BackupRotation((), ((resolved.parent, f"{type(error).__name__}: {error}"),))
     others: list[tuple[str, Path]] = []
     for entry in entries:
-        match = pattern.fullmatch(entry.name)
+        if not entry.name.startswith(resolved.name):
+            continue
+        match = _MAINTENANCE_BACKUP.fullmatch(entry.name[len(resolved.name):])
         if match is None or os.path.normcase(resolved.parent / entry.name) in protected:
             continue
         try:
@@ -624,18 +627,31 @@ class MigrationBackup:
 
 
 @dataclass(frozen=True, slots=True)
+class MaintenanceBackup:
+    """A file named as a maintenance backup; only restore's checks prove it is one."""
+
+    path: Path
+    at: datetime
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
 class DatabaseLeftovers:
-    """NamiSync's own temporaries and update backups beside one database."""
+    """NamiSync's own temporaries and backups beside one database.
+
+    ``maintenance_backups`` is newest first.
+    """
 
     role: str
     temporaries: tuple[DatabaseTemporary, ...] = ()
     migration_backups: tuple[MigrationBackup, ...] = ()
+    maintenance_backups: tuple[MaintenanceBackup, ...] = ()
 
 
 def find_database_leftovers(
     path: str | Path, *, history: bool, claim: DatabaseClaim, other: Path,
 ) -> DatabaseLeftovers:
-    """List the temporaries and update backups beside one database, by name alone.
+    """List the temporaries and backups beside one database, by name alone.
 
     ``claim`` must be this database's held claim, shared or exclusive. Every
     writer of such a temporary holds this database's exclusive claim for as
@@ -644,10 +660,10 @@ def find_database_leftovers(
     that was interrupted, for good. A shared claim, which refuses no ordinary
     work, is enough (the Data page); ``check`` lists under the exclusive one
     it already holds. Only regular files named in NamiSync's own grammar for
-    this database's file name are listed, never a link, a
-    directory, ``namisync backup``'s rotated backups or a file of the ``other``
-    database (whose custom name may match); none is opened. A folder that
-    cannot be listed raises its ``OSError``: that is not an empty one.
+    this database's file name are listed, never a link, a directory or a file
+    of the ``other`` database (whose custom name may match). None is opened, so
+    a listed backup is not proven usable. A folder that cannot be listed raises
+    its ``OSError``: that is not an empty one.
     """
 
     resolved = validate_database_path(path)
@@ -661,12 +677,14 @@ def find_database_leftovers(
     }
     temporaries: list[DatabaseTemporary] = []
     backups: list[MigrationBackup] = []
+    maintenance: list[MaintenanceBackup] = []
     for entry in sorted(os.scandir(resolved.parent), key=lambda entry: entry.name):
         if os.path.normcase(entry.name[:len(resolved.name)]) != prefix:
             continue
         rest = entry.name[len(resolved.name):]
         temporary = _TEMPORARY.fullmatch(rest)
-        backup = None if temporary else _MIGRATION_BACKUP.fullmatch(rest)
+        migration = _MIGRATION_BACKUP.fullmatch(rest)
+        backup = migration or _MAINTENANCE_BACKUP.fullmatch(rest)
         found = resolved.parent / entry.name
         if (temporary is None and backup is None) or os.path.normcase(found) in kept:
             continue
@@ -682,13 +700,18 @@ def find_database_leftovers(
             temporaries.append(DatabaseTemporary(found, temporary.group(1), observed.st_size))
             continue
         try:
-            at = datetime.strptime(backup.group(2), _STAMP).replace(tzinfo=timezone.utc)
+            # Either grammar's last group is the stamp.
+            at = datetime.strptime(backup[backup.lastindex], _STAMP).replace(tzinfo=timezone.utc)
         except ValueError:
             continue
+        if migration is None:
+            maintenance.append(MaintenanceBackup(found, at, observed.st_size))
+            continue
         backups.append(MigrationBackup(
-            found, role, int(backup.group(1)), at, observed.st_size,
+            found, role, int(migration.group(1)), at, observed.st_size,
         ))
-    return DatabaseLeftovers(role, tuple(temporaries), tuple(backups))
+    maintenance.sort(key=lambda item: item.at, reverse=True)
+    return DatabaseLeftovers(role, tuple(temporaries), tuple(backups), tuple(maintenance))
 
 
 # --- creation of a missing database --------------------------------------------

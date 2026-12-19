@@ -2073,9 +2073,18 @@ restores killed midway, then the real entry point).
     the version and time read from the name and the size from the entry,
     given as facts only ([Migration limits](#migration-limits)).
 
-  Neither changes a state, the pair contract or the exit code. Rotated
-  maintenance backups, `.replaced-` sets and the other database's own files
-  (a custom path may be named like these) are not listed. A folder that cannot
+  The same listing returns the *maintenance backups* named
+  `<main name>.backup-<UTC stamp>Z`, newest first, with the time read from the
+  name and the size from the entry: those `namisync backup` made and the
+  pre-restore backups restore kept. Their name grammar is the one rotation
+  removes by; the listing also requires a real date and, as for the others,
+  ignores the database name's case. A name does not prove a usable backup: only
+  restore's own validation does. Neither check nor the Data page shows them yet
+  (M2-B3b).
+
+  None of these changes a state, the pair contract or the exit code.
+  `.replaced-` sets and the other database's own files (a custom path may be
+  named like these) are not listed. A folder that cannot
   be listed is never reported as an empty one: check leaves that role out of
   `files` and prints nothing about it, and the Data page says it could not be
   listed. Ownership records and automatic removal are

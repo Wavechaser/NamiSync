@@ -9,13 +9,17 @@ import subprocess
 
 import pytest
 
-from namisync.db.claims import acquire_database_claim
+from namisync.db.claims import acquire_database_claim, hold_maintenance_claims
 from namisync.db.maintenance import (
     DatabaseLeftovers,
     DatabaseTemporary,
+    MaintenanceBackup,
     MigrationBackup,
+    backup_database,
     find_database_leftovers,
+    restore_database,
 )
+from namisync.db.schema import initialize_history, initialize_ledger
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -43,7 +47,7 @@ def _list(
         return find_database_leftovers(main, history=history, claim=claim, other=other)
 
 
-def test_only_namisync_temporaries_and_update_backups_of_this_database_are_listed(
+def test_only_namisync_temporaries_and_backups_of_this_database_are_listed(
     tmp_path: Path,
 ) -> None:
     main, other = tmp_path / "ledger.db", tmp_path / "history.db"
@@ -57,6 +61,8 @@ def test_only_namisync_temporaries_and_update_backups_of_this_database_are_liste
         f"ledger.db.migration-{_HEX}.tmp-journal": 5,
         "ledger.db.backup-v4-20261125T010203456789Z": 6,
         "ledger.db.backup-v5-20261219T235959000001Z": 7,
+        "ledger.db.backup-20261218T010203456789Z": 8,
+        "ledger.db.backup-20261219T010203456789Z": 9,
     }
     ignored = (
         "ledger.db.migration-0123456789abcde.tmp",      # 15 hex digits
@@ -68,7 +74,15 @@ def test_only_namisync_temporaries_and_update_backups_of_this_database_are_liste
         "ledger.db.migration-0123456789abcdef.temp",
         "ledger.db.migration-0123456789abcdef",
         "ledger.db.migration-0123456789abcdef.tmp-old",
-        "ledger.db.backup-20261219T010203456789Z",      # namisync backup's own
+        "ledger.db.backup-20261319T010203456789Z",      # month 13
+        "ledger.db.backup-20261219T01020345678Z",       # short stamp
+        "ledger.db.backup-20261219T010203456789",       # no Z
+        "ledger.db.backup-20261219T010203456789Z.old",
+        "ledger.db.backup-20261219T010203456789Z-wal",
+        "ledger.db.backup-٢٠261219T010203456789Z",  # not ASCII digits
+        "ledger.db.replaced-20261219T010203456789Z",
+        "history.db.backup-20261219T010203456789Z",
+        "ledgex.db.backup-20261219T010203456789Z",      # another name as long
         "ledger.db.backup-v-20261219T010203456789Z",    # no version
         "ledger.db.backup-vx-20261219T010203456789Z",
         "ledger.db.backup-v05-20261219T010203456789Z",
@@ -88,10 +102,12 @@ def test_only_namisync_temporaries_and_update_backups_of_this_database_are_liste
         (tmp_path / name).write_bytes(b"x")
     (tmp_path / f"ledger.db.restore-{'1' * 16}.tmp").mkdir()
     (tmp_path / "ledger.db.backup-v5-20261219T010203456789Z.dir").mkdir()
+    (tmp_path / "ledger.db.backup-20261220T010203456789Z").mkdir()
     target = tmp_path / "elsewhere"
     target.mkdir()
     _junction(tmp_path / f"ledger.db.create-{'2' * 16}.tmp", target)
     _junction(tmp_path / "ledger.db.backup-v5-20261220T010203456789Z", target)
+    _junction(tmp_path / "ledger.db.backup-20261221T010203456789Z", target)
     before = {path.name: path.stat().st_mtime_ns for path in tmp_path.iterdir()}
     before["ledger.db.claim"] = None
 
@@ -118,6 +134,17 @@ def test_only_namisync_temporaries_and_update_backups_of_this_database_are_liste
                 datetime(2026, 12, 19, 23, 59, 59, 1, tzinfo=timezone.utc), 7,
             ),
         ),
+        # Newest first.
+        (
+            MaintenanceBackup(
+                tmp_path / "ledger.db.backup-20261219T010203456789Z",
+                datetime(2026, 12, 19, 1, 2, 3, 456789, tzinfo=timezone.utc), 9,
+            ),
+            MaintenanceBackup(
+                tmp_path / "ledger.db.backup-20261218T010203456789Z",
+                datetime(2026, 12, 18, 1, 2, 3, 456789, tzinfo=timezone.utc), 8,
+            ),
+        ),
     )
     # Never opened or changed.
     after = {path.name: path.stat().st_mtime_ns for path in tmp_path.iterdir()}
@@ -136,12 +163,16 @@ def test_a_file_link_named_like_a_temporary_is_never_listed(tmp_path: Path) -> N
     assert _list(main, other) == DatabaseLeftovers("ledger")
 
 
+@pytest.mark.parametrize(("kind", "other_name"), (
+    ("migration_backups", "ledger.db.backup-v5-20261219T010203456789Z"),
+    ("maintenance_backups", "ledger.db.backup-20261219T010203456789Z"),
+))
 def test_the_other_database_named_like_one_of_this_ones_files_is_never_listed(
-    tmp_path: Path,
+    tmp_path: Path, kind: str, other_name: str,
 ) -> None:
     main = tmp_path / "ledger.db"
     main.write_bytes(b"main")
-    other = tmp_path / "ledger.db.backup-v5-20261219T010203456789Z"
+    other = tmp_path / other_name
     for suffix in ("", "-wal"):
         Path(f"{other}{suffix}").write_bytes(b"history")
     temporary = tmp_path / f"ledger.db.create-{_HEX}.tmp"
@@ -149,13 +180,13 @@ def test_the_other_database_named_like_one_of_this_ones_files_is_never_listed(
         Path(f"{temporary}{suffix}").write_bytes(b"history")
 
     named_like_a_backup = _list(main, other)
-    assert named_like_a_backup.migration_backups == ()
+    assert getattr(named_like_a_backup, kind) == ()
     assert [entry.path for entry in named_like_a_backup.temporaries] == [
         temporary, Path(f"{temporary}-wal"),
     ]
     named_like_a_temporary = _list(main, temporary)
     assert named_like_a_temporary.temporaries == ()
-    assert [entry.path for entry in named_like_a_temporary.migration_backups] == [other]
+    assert [entry.path for entry in getattr(named_like_a_temporary, kind)] == [other]
 
 
 def test_names_spelled_in_another_case_are_this_databases_files(tmp_path: Path) -> None:
@@ -167,11 +198,41 @@ def test_names_spelled_in_another_case_are_this_databases_files(tmp_path: Path) 
     temporary.write_bytes(b"xx")
     backup = tmp_path / "Ledger.Db.backup-v5-20261219T010203456789Z"
     backup.write_bytes(b"xxx")
+    maintenance = tmp_path / "Ledger.Db.backup-20261219T010203456789Z"
+    maintenance.write_bytes(b"xxxx")
 
     found = _list(main, other)
 
     assert found.temporaries == (DatabaseTemporary(temporary, "migration", 2),)
     assert [(entry.path, entry.size) for entry in found.migration_backups] == [(backup, 3)]
+    assert [(entry.path, entry.size) for entry in found.maintenance_backups] == [(maintenance, 4)]
+
+
+@pytest.mark.parametrize("history", (False, True), ids=("ledger", "history"))
+def test_backups_made_by_backup_and_kept_by_restore_are_listed_newest_first(
+    tmp_path: Path, history: bool,
+) -> None:
+    ledger_main, history_main = tmp_path / "ledger.db", tmp_path / "history.db"
+    initialize_ledger(ledger_main)
+    initialize_history(history_main)
+    main, other = (history_main, ledger_main) if history else (ledger_main, history_main)
+    backed_up_at = datetime(2026, 12, 20, 9, 30, 1, 250000, tzinfo=timezone.utc)
+    restored_at = datetime(2026, 12, 20, 10, 0, 0, 1, tzinfo=timezone.utc)
+    with hold_maintenance_claims(ledger_main, history_main) as claims:
+        claim = claims.history if history else claims.ledger
+        backup = backup_database(main, history=history, claim=claim, now=backed_up_at)
+        restored = restore_database(main, backup, history=history, claim=claim, now=restored_at)
+    assert restored.kept_as == "backup"
+
+    found = _list(main, other, history=history)
+
+    assert found.maintenance_backups == (
+        MaintenanceBackup(restored.kept, restored_at, restored.kept.stat().st_size),
+        MaintenanceBackup(backup, backed_up_at, backup.stat().st_size),
+    )
+    assert found.temporaries == () and found.migration_backups == ()
+    # The other database's listing has none of them.
+    assert _list(other, main, history=not history).maintenance_backups == ()
 
 
 def test_a_history_lists_its_own_files_with_its_role(tmp_path: Path) -> None:

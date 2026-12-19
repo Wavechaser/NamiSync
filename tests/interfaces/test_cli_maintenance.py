@@ -677,6 +677,10 @@ def test_a_fresh_pair_says_so_and_nothing_is_created(tmp_path: Path) -> None:
     assert _listing(tmp_path) == {}
     assert not any(path.suffix != ".claim" for path in tmp_path.iterdir())
 
+    # A maintenance backup left beside a missing database prints nothing.
+    (tmp_path / "ledger.db.backup-20261219T010203456789Z").write_bytes(b"x")
+    assert _main(["check", *flags]).out == checked.out
+
 
 def test_a_restore_into_a_fresh_pair_publishes_only_that_database(tmp_path: Path) -> None:
     source_ledger, source_history = _pair(tmp_path / "source")

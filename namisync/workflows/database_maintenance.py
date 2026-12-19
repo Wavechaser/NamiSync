@@ -51,7 +51,7 @@ class DatabasePairCheck:
 
     ``files`` lists, per role, what interrupted operations left (abandoned:
     listed under both exclusive claims, which every writer of one holds) and
-    the backups updates kept; neither changes the contract or a check. A role
+    the backups made beside it; none changes the contract or a check. A role
     whose folder could not be listed has no entry, never an empty one.
     """
 
@@ -215,7 +215,7 @@ def check_database_pair(ledger_path: str | Path, history_path: str | Path) -> Da
 def list_pair_leftovers(
     ledger_path: str | Path, history_path: str | Path,
 ) -> tuple[DatabaseLeftoverListing, ...]:
-    """What interrupted operations and updates left beside each database, ledger first.
+    """The abandoned temporaries and the backups beside each database, ledger first.
 
     Each role is listed under its own shared claim, held only while its folder
     is read. Every writer of a temporary holds that database's exclusive claim

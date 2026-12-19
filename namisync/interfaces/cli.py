@@ -3783,7 +3783,15 @@ def _render_check(
     contract = result.contract
     _record("pair", contract)
     _record("checks", result.checks)
-    _record("files", result.files)
+    # Not the maintenance backups, which check does not report.
+    _record("files", [
+        {
+            "role": entry.role,
+            "temporaries": entry.temporaries,
+            "migration_backups": entry.migration_backups,
+        }
+        for entry in result.files
+    ])
     files = {entry.role: entry for entry in result.files}
     if not result.checks:
         # Refused before it started: the maintenance claims were not taken.
