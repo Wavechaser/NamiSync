@@ -1063,7 +1063,16 @@ Checkpoints:
     otherwise says another NamiSync is starting or closing, which partly
     answers BUG-0362. Left: the heading still says "Updating" during the
     final check after commit; a relaunch just after a close waits the full
-    two seconds. Each outcome has a witness failing on
+    two seconds. O2c delivered `c47de57c`: a ready start adopts the owners
+    and validates live instead of a second cold classification, and the
+    first commands after opening no longer read cold (1.62 s and 5.66 s to
+    0.02 s; the start 1.93 to 1.61 s and 6.77 to 5.50 s, warm, no
+    sidecars). Its review found that a session usually ends with `-wal` and
+    `-shm` present, so a typical restart's cold check also snapshots the
+    whole main file: O2b-4 times that state. When History alone changes
+    between the first check and adoption, the ledger's read-only owner
+    leaves empty sidecars, as any first read does (accepted, orchestrator).
+    Each outcome has a witness failing on
     its base and an independent review; O2 and O3 land back to back.
   - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
     wrote: typed row equality for every v5 table; instance, lineage and
