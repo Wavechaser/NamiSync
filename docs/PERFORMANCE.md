@@ -1055,7 +1055,7 @@ M2-B3a O3's diagnostic, not acceptance: forget has no row ceiling (user
 decision), and [DATABASE](DATABASE.md#forget) owns its transaction. Profile
 as above, product source the O3 working tree on `962252d0` (uncommitted),
 warm cache (each review timed after one untimed review of the same copy);
-the machine was not reserved, and no cold-cache run was made.
+the machine was not reserved. The cold run is below the table.
 
 Fixture: the design consult's `scale_probe.py` builder (fresh v6 ledger, one
 volume, three locations of 150,000 inventory rows each: source rows present
@@ -1077,7 +1077,15 @@ seconds.
 - Commit includes recomputing the digest (about the review's time) inside the
   write transaction; the rest is clearing the runs, the mappings' pair
   cascade, the rows' delete and History. Each run left the other 300,000 rows
-  and no pairs. The scratch script is not kept; not repeated cold.
+  and no pairs. The scratch script is not kept.
+- Cold, 2026-12-19, at `25704ff4`, same fixture on the NVMe profile, the
+  machine otherwise idle, three runs a side: the ledger was evicted from the
+  Windows file cache before each timed step (an unbuffered open; the median
+  random 4 KiB read went from 3 to about 80 µs), and each step ran in a new
+  process. Target: review 1.36–1.38 s, commit 4.40–4.48 s. Source: review
+  1.58–1.60 s, commit 4.93–5.51 s. These include the runtime's History
+  check, so they do not compare exactly with the table. Not measured on a
+  hard disk.
 
 ### Purge review and commit — 2026-12-19
 
