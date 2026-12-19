@@ -628,8 +628,12 @@ def upgrade_database_pair(
     ledger, or none, they stay unstamped and belong to an earlier ledger. A
     missing database is created after the present one is migrated, by
     verified rename, so an interruption leaves a lone current database or a
-    complete pair. A refusal leaves both databases as they were, apart from a
-    database that had already migrated.
+    complete pair. A refusal leaves the contents of both databases as they
+    were, apart from a database that had already migrated; the claims may
+    leave empty claim files, and the exclusive open an empty ``-wal``. A
+    database found damaged under the claims (SQLite reports it corrupt, or
+    the page-for-page copy made before updating it fails verification) is
+    refused as ``database-damaged`` with the damaged direction.
 
     ``report`` is told each phase as it starts: ``CHECKING`` before every
     classification, ``CREATING`` before a missing database is created, and
@@ -729,6 +733,10 @@ def upgrade_database_pair(
             contract = validate_database_pair(ledger, history)
     except DatabaseClaimRefused as error:
         contract = _refused("database-in-use", guidance=str(error))
+    except DatabaseDamagedError as error:
+        # The database to be updated is itself damaged: no retry helps, so the
+        # damaged direction (keep, check, restore) replaces the access advice.
+        contract = _refused("database-damaged", guidance=str(error))
     except DatabaseBackupFailed as error:
         contract = _refused("backup-failed", guidance=str(error))
     except DatabaseMigrationFailed as error:

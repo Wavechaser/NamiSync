@@ -34,6 +34,7 @@ from namisync.core.pathing import fold_validated_path, to_extended_length_path
 
 from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
 from .connections import validate_database_path
+from .contracts import DatabaseDamagedError, database_damaged_direction
 from .schema import (
     HISTORY_SCHEMA_VERSION,
     LEDGER_SCHEMA_VERSION,
@@ -500,7 +501,10 @@ def migrate_database(
     none leaves them unstamped so they never join a ledger they were not
     recorded with. No other step reads it. A ledger from v5 on whose lineage
     names its own instance, a backup copied into place, is refused with
-    ``LedgerIsBackup`` before any backup.
+    ``LedgerIsBackup`` before any backup. A damaged source (SQLite reports it
+    corrupt while its tables are read or copied, or the copy fails its
+    checks, foreign keys included) raises ``DatabaseDamagedError`` and
+    publishes no backup.
 
     ``report`` is told each phase as it starts (backup, its check, the
     update, the final check), with this database's role. It must not raise;
@@ -514,20 +518,30 @@ def migrate_database(
     )
     require_no_open_handles(resolved)
     connection = _open_exclusive(resolved)
+    role = "history" if history else "ledger"
+    version: int | None = None
     try:
-        version = classify_database(connection, history=history)
-        current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
-        if version == current:
-            # Already current: close as any ordinary last connection does.
-            connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, False)
-            return DatabaseMigration(
-                None, None, None if history else _stored_instance_id(connection),
-            )
-        role = "history" if history else "ledger"
-        if not history and version != RELEASED_LEDGER_SCHEMA_VERSION:
-            # A backup copied over the live ledger is refused before any backup.
-            _refuse_live_backup(connection)
-        counts = _row_counts(connection, _tables(connection))
+        try:
+            version = classify_database(connection, history=history)
+            current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
+            if version == current:
+                # Already current: close as any ordinary last connection does.
+                connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, False)
+                return DatabaseMigration(
+                    None, None, None if history else _stored_instance_id(connection),
+                )
+            if not history and version != RELEASED_LEDGER_SCHEMA_VERSION:
+                # A backup copied over the live ledger is refused before any backup.
+                _refuse_live_backup(connection)
+            # Every table is read here, so damage the cold classification never
+            # reached (it reads the schema only) is met before any backup.
+            counts = _row_counts(connection, _tables(connection))
+        except sqlite3.Error as error:
+            if _is_damage(error):
+                raise _source_damaged(
+                    role, resolved, version, f"{type(error).__name__}: {error}",
+                ) from error
+            raise
         if report is None:
             report = _report_nothing
         report(DatabaseWorkPhase.BACKING_UP, role)
@@ -538,19 +552,12 @@ def migrate_database(
             )
         except (_BackupVerificationFailed, OSError, sqlite3.Error) as error:
             verification = isinstance(error, _BackupVerificationFailed)
-            if verification or (
-                getattr(error, "sqlite_errorcode", 0) & 0xFF
-            ) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+            if verification or _is_damage(error):
                 # The backup is a page-for-page copy, so it fails only for a
                 # damaged source; space or permissions advice cannot help.
-                detail = str(error) if verification else f"{type(error).__name__}: {error}"
-                raise DatabaseBackupFailed(
-                    f"The {role} database {resolved} failed SQLite's "
-                    f"integrity check ({detail}) while "
-                    "NamiSync was backing it up before updating it, so nothing "
-                    "was changed. Keep the database files and their -wal and "
-                    "-shm sidecars for inspection.",
-                    resolved,
+                raise _source_damaged(
+                    role, resolved, version,
+                    str(error) if verification else f"{type(error).__name__}: {error}",
                 ) from error
             # The 0.1.0 import rebuilds the database inside the WAL; a later
             # step changes it in place and needs little beyond the backup.
@@ -602,6 +609,29 @@ def migrate_database(
 
 def _report_nothing(_phase: DatabaseWorkPhase, _role: str | None) -> None:
     pass
+
+
+def _is_damage(error: BaseException) -> bool:
+    return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (
+        sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
+    )
+
+
+def _source_damaged(
+    role: str, path: Path, version: int | None, detail: str,
+) -> DatabaseDamagedError:
+    """The database to be updated is itself damaged: the damaged direction, not a retry.
+
+    Restore is not offered for a NamiSync 0.1.0 database, of which no backup
+    made by ``namisync backup`` can exist.
+    """
+
+    restorable = version is None or not _rebuilds(role, version)
+    return DatabaseDamagedError(
+        f"The {role} database {path} is damaged ({detail}), so NamiSync could not "
+        f"update it and left it unchanged. "
+        f"{database_damaged_direction(role, restorable=restorable)}"
+    )
 
 
 def _in_use(path: Path) -> DatabaseInUse:
@@ -725,19 +755,27 @@ def _publish_backup(
         if cut:
             record_backup_cut(target, at)
         if target.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-            raise _BackupVerificationFailed("the backup failed its integrity check")
+            raise _BackupVerificationFailed("its backup copy failed SQLite's integrity check")
+        # Checked on the copy, so a source with dangling references is refused
+        # as damaged before a backup is published, not after the update.
+        if target.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise _BackupVerificationFailed(
+                "some of its rows refer to rows that are not there (foreign key violations)"
+            )
         try:
             classified = classify_database(target, history=role == "history")
         except DatabaseAdmissionError as error:
             raise _BackupVerificationFailed(
-                "the backup does not classify as its source"
+                f"its backup copy does not read as a {role} database at version {version}"
             ) from error
         if classified != version:
-            raise _BackupVerificationFailed("the backup does not classify as its source")
+            raise _BackupVerificationFailed(
+                f"its backup copy does not read as a {role} database at version {version}"
+            )
         if _row_counts(target, expected) != expected:
-            raise _BackupVerificationFailed("the backup row counts differ from the source")
+            raise _BackupVerificationFailed("its backup copy's row counts do not match its own")
         if cut and not has_backup_cut(target, instance_id, at):
-            raise _BackupVerificationFailed("the backup's cut does not name its own instance")
+            raise _BackupVerificationFailed("its backup copy's cut does not name its own instance")
 
     def published() -> Path:
         stamp = now.strftime("%Y%m%dT%H%M%S%fZ")

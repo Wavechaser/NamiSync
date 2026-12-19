@@ -29,7 +29,11 @@ from namisync.db.claims import (
     hold_maintenance_claims,
 )
 from namisync.db.connections import connect_history_writer
-from namisync.db.contracts import probe_database_file_contract
+from namisync.db.contracts import (
+    DatabaseDamagedError,
+    database_damaged_direction,
+    probe_database_file_contract,
+)
 from namisync.db.history import HistoryRepository
 from namisync.db.maintenance import DatabaseCheckState, check_database
 from namisync.db.migration import (
@@ -58,6 +62,7 @@ from namisync.db.schema import (
 from namisync.db.timestamps import decode_utc
 
 from _child_process import WAIT_SECONDS, Child, run_child
+from _db_fixtures import damage_table_pages
 from _released_fixture import (
     carried_rows,
     copy_released_pair,
@@ -1374,10 +1379,15 @@ def test_foreign_key_violation_in_the_source_refuses_and_keeps_the_old_database(
     old = carried_rows(released_ledger, tmp_path / "before", history=False)
 
     with acquire_database_claim(released_ledger, exclusive=True) as claim:
-        with pytest.raises(DatabaseMigrationFailed, match="left unchanged") as raised:
+        with pytest.raises(DatabaseDamagedError, match="left it unchanged") as raised:
             migrate_database(released_ledger, history=False, claim=claim)
 
-    assert "foreign key check" in str(raised.value)
+    # Found on the backup copy, so no backup is published for it (B21 closure).
+    assert "(foreign key violations)" in str(raised.value)
+    # No backup made by namisync backup can exist for a 0.1.0 ledger.
+    assert "namisync check" in str(raised.value)
+    assert "namisync restore" not in str(raised.value)
+    assert not list(released_ledger.parent.glob("*.backup-v*"))
     assert _classify_cold(released_ledger, history=False) == "older"
     assert carried_rows(released_ledger, tmp_path / "after", history=False) == old
 
@@ -1407,20 +1417,78 @@ def test_backup_that_fails_verification_publishes_and_migrates_nothing(
     before = _bytes(main)
 
     with acquire_database_claim(main, exclusive=True) as claim:
-        with pytest.raises(DatabaseBackupFailed) as raised:
+        with pytest.raises(DatabaseDamagedError) as raised:
             migrate_database(main, history=False, claim=claim)
 
     # Damage guidance: the backup is a page copy, so space or access advice
-    # cannot help, and nothing directs the user to discard the files.
+    # cannot help, and nothing directs the user to discard the files; the
+    # damaged direction leads to check and restore.
     text = str(raised.value)
-    assert "failed SQLite's integrity check" in text
-    assert "BackupVerificationFailed" not in text
-    assert "nothing was changed" in text
-    assert "Keep the database files and their -wal and -shm sidecars for inspection" in text
+    assert text == (
+        f"The ledger database {main} is damaged (its backup copy failed SQLite's "
+        "integrity check), so NamiSync could not update it and left it unchanged. "
+        + database_damaged_direction("ledger", restorable=False)
+    )
     assert not re.search(r"free space|three times|write access|delete|archive|reset", text, re.I)
     assert _bytes(main) == before
     assert _classify_cold(main, history=False) == "older"
     assert not list(main.parent.glob("*.backup-*"))
+    assert not list(main.parent.glob("*.tmp*"))
+
+
+@pytest.mark.parametrize("version", ("v4", "v5"))
+def test_table_damage_the_cold_classification_never_reads_refuses_as_damaged(
+    tmp_path: Path, version: str,
+) -> None:
+    # B21 closure: SQLite's own corrupt error from reading the tables, before
+    # any backup, was an access failure; it is the damaged direction now.
+    copy = copy_released_pair if version == "v4" else copy_v5_pair
+    main, _history = copy(tmp_path / "data")
+    damage_table_pages(main)
+    assert _classify_cold(main, history=False) == "older"
+    before = _bytes(main)
+
+    with acquire_database_claim(main, exclusive=True) as claim:
+        with pytest.raises(DatabaseDamagedError) as raised:
+            migrate_database(main, history=False, claim=claim)
+
+    assert str(raised.value) == (
+        f"The ledger database {main} is damaged (DatabaseError: database disk image is "
+        "malformed), so NamiSync could not update it and left it unchanged. "
+        + database_damaged_direction("ledger", restorable=version != "v4")
+    )
+    # Its contents are as they were; the exclusive open may leave an empty -wal.
+    assert _bytes(main) == {**before, "-wal": _bytes(main)["-wal"]}
+    assert _bytes(main)["-wal"] in (None, b"")
+    assert not list(main.parent.glob("*.backup-v*"))
+    assert not list(main.parent.glob("*.tmp*"))
+
+
+def test_a_source_with_dangling_references_refuses_as_damaged_before_any_backup(
+    tmp_path: Path,
+) -> None:
+    # Checked on the backup copy, so no backup is published per attempt and
+    # the update never runs only to fail its own foreign key check.
+    main, _history = copy_v5_pair(tmp_path / "data")
+    with closing(sqlite3.connect(main)) as connection:
+        with connection:
+            connection.execute(
+                "UPDATE operations SET run_id = 999 WHERE id = (SELECT min(id) FROM operations)"
+            )
+    before = _bytes(main)
+
+    with acquire_database_claim(main, exclusive=True) as claim:
+        with pytest.raises(DatabaseDamagedError) as raised:
+            migrate_database(main, history=False, claim=claim)
+
+    assert str(raised.value) == (
+        f"The ledger database {main} is damaged (some of its rows refer to rows that "
+        "are not there (foreign key violations)), so NamiSync could not update it and "
+        "left it unchanged. " + database_damaged_direction("ledger")
+    )
+    assert _bytes(main) == {**before, "-wal": _bytes(main)["-wal"]}
+    assert _bytes(main)["-wal"] in (None, b"")
+    assert not list(main.parent.glob("*.backup-v*"))
     assert not list(main.parent.glob("*.tmp*"))
 
 

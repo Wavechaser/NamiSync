@@ -112,7 +112,13 @@ role and directs you to keep both databases and their sidecars for inspection,
 to run `namisync check` to see which database is affected, and, given a backup
 made by `namisync backup`, to run `namisync restore <role> <backup file>`, which
 replaces it and keeps the damaged files beside it. That text names no path and
-never advises deleting or resetting.
+never advises deleting or resetting. An update that finds the database it is
+about to update damaged (damage the read-only check could not see, in its
+tables or indexes, or rows that refer to rows that are not there) refuses the
+same way, `Database pair refused: database-damaged.` with exit `3`, and its
+text adds the database's path and what SQLite found; for a database NamiSync
+0.1.0 wrote it stops before the restore step, since no backup made by
+`namisync backup` can exist for one.
 
 Before the first sync or location command admission, the CLI calls the shared
 read-only database-pair preflight. A pair written by an earlier version of
@@ -182,16 +188,20 @@ another command is creating them: it prints the claim's wait-and-retry
 message (in use, or maintenance in progress), exits `3` and leaves no
 database file of its own. A refusal at admission or
 because another NamiSync process, of any version, has either database open or
-holds its claim leaves every existing main and sidecar byte unchanged. A migration that fails after its backup was
+holds its claim leaves every existing main and sidecar byte unchanged. Any
+update refusal leaves the databases' contents as they were, but not every
+file: an empty `<database>.claim` may appear beside each database, and a
+refusal met once the update has opened a database (`database-damaged`,
+`backup-failed`) may leave an empty `-wal` where there was none. A migration that fails after its backup was
 published (`migration-failed`) normally leaves the old main file, the published
 backup, and a WAL grown by a discarded tail. When the failure was in the final
 commit itself, the update could not be confirmed and the database may already
 be the new one; the message says so, and the next start checks again.
-`backup-failed` changes nothing: when the backup failed verification, the
-database itself failed SQLite's integrity check and the message says to keep
-its files for inspection (migration's message for a database from NamiSync
-0.1.0 stops there, since no backup made by this version can exist for it);
-otherwise it says to check write access and free space. A ledger
+When the update's backup failed verification, the database itself is
+damaged (the backup is a page-for-page copy) and the refusal is
+`database-damaged`, as above; `backup-failed` means the backup could not be
+written, and says to check write access and free space. Neither publishes a
+backup. A ledger
 that had already migrated when History's own step failed stays migrated, and
 the next command finishes the history, with its runs as an earlier ledger's. A v0.1.0 main file copied without its
 `-wal` migrates as the empty database it is, since v0.1.0 keeps its committed
@@ -601,7 +611,8 @@ path is still quoted.
   cannot be read, the `unsupported` role's line says to deal with the other database first, as its lines say,
   then run `namisync check` again, which then says which database a reset
   discards. A pair with no databases at all prints `No NamiSync databases were
-  found at <ledger> and <history>.` and a note on how they are created. Exit `0` for `ok` and `ok`, and for a pair with no databases; exit
+  found at <ledger> and <history>.` and a note on how they are created, then
+  any files listed beside them (below) under a `ledger:` or `history:` line. Exit `0` for `ok` and `ok`, and for a pair with no databases; exit
   `4` when any role is anything else, `older`, `missing` and
   `foreign-key-violations` included. `4` means check found something that
   needs attention, or could not finish; a state NamiSync still opens
@@ -610,9 +621,37 @@ path is still quoted.
   `foreign-key-violations` it says that `backup` refuses such a database, so
   a copy of it cannot displace a backup that restores, and that with an
   earlier backup `namisync restore <role> <backup file>` replaces it and keeps
-  its files beside it. Exit
+  its files beside it. An `older` role with violations listed says NamiSync
+  cannot update it and gives the same restore step, since an update refuses
+  it as `database-damaged`. As the update's refusal, a `damaged` or such an
+  `older` role that check read as NamiSync 0.1.0's offers no restore step, since
+  `namisync backup` never made a backup of one; it says to keep its files. Exit
   `3`, with the guidance on standard error, when the check was refused before
   it started because another process holds a database.
+
+  After each role's lines, check lists what lies beside that database
+  ([DATABASE](DATABASE.md#data-protection)); with nothing there it prints
+  nothing more, and the list never changes the exit code. A temporary an
+  interrupted NamiSync operation left (`<database>.backup-`, `.create-`,
+  `.restore-` or `.migration-<16 hex digits>.tmp`, with any SQLite sidecar of
+  one) is abandoned for good, because check holds the claim every writer of
+  one holds, so it is listed with the advice to delete it:
+
+  ```text
+    Left by an interrupted NamiSync operation and never used: <path> (<size>). Delete it to reclaim the space; nothing will use it.
+  ```
+
+  Several are one line with their count and total size, then one indented
+  line each. Each backup an update kept (`<database>.backup-v<N>-<stamp>Z`) is
+  listed as a fact, with no advice to delete or keep it, since whether it is
+  the only copy of anything cannot be told; several are summarized the same
+  way:
+
+  ```text
+    Kept from updates, never removed automatically: <path> (version <N>, <yyyy-mm-dd hh:mm:ss> UTC, <size>)
+  ```
+
+  `namisync backup`'s own rotated backups are not listed.
 - `backup` needs a ready pair. It prints `Backed up the ledger to <path>` and
   `Backed up the history to <path>`, then `Removed N older backup(s): <paths>`
   when rotation kept three per database and removed any. A removal that failed
@@ -1047,7 +1086,10 @@ comes from a session, a failed planning session included. By command:
   `location_id`, `rows`, and the `applied`, `noop`, `stale` and `conflict`
   counts; counts only, since a location may hold more rows than one result
   should carry), or `unmatched_paths` when a `--path` matched no row.
-- `check`: `pair` and `checks`; `backup`: `pair`, `backups`, `removed` and
+- `check`: `pair`, `checks` (per role, `role`, `state`, `problems` and
+  `released`, true when read as NamiSync 0.1.0's) and `files` (per role, `temporaries` with `path`,
+  `kind` and `size`, and `migration_backups` with `path`, `role`, `version`,
+  `at` and `size`); `backup`: `pair`, `backups`, `removed` and
   `removal_failures`; `restore`: `pair`, `restore` and `kept`.
 
 ### Agent review

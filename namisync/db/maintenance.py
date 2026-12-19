@@ -14,7 +14,7 @@ published maintenance backup is one restore accepts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import StrEnum
 import os
 from pathlib import Path
@@ -95,6 +95,9 @@ class DatabaseCheck:
     role: str
     state: DatabaseCheckState
     problems: tuple[str, ...] = ()
+    # Classified as NamiSync 0.1.0's version of its role, before any problem
+    # was met: no backup made by namisync backup can exist for it.
+    released: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,9 +313,15 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
 
     resolved = _require_claim(path, claim)
     role = _role(history)
+    released_version = (
+        RELEASED_HISTORY_SCHEMA_VERSION if history else RELEASED_LEDGER_SCHEMA_VERSION
+    )
+    # The version classified before SQLite's checks, kept when they then raise.
+    classified: list[int] = []
 
     def result(state: DatabaseCheckState, *problems: str) -> DatabaseCheck:
-        return DatabaseCheck(role, state, tuple(problems))
+        released = bool(classified) and classified[-1] == released_version
+        return DatabaseCheck(role, state, tuple(problems), released)
 
     try:
         if not _exists(resolved):
@@ -335,7 +344,9 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
     current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
 
     def inspect(connection: sqlite3.Connection) -> tuple[int, list[str], list[str], bool]:
+        classified.clear()
         version = classify_database(connection, history=history)
+        classified.append(version)
         integrity, violations = _problems(connection)
         # From v5 on a ledger records its cuts, so a backup copied into place
         # is one at any supported version; a 0.1.0 ledger has no lineage.
@@ -575,6 +586,107 @@ def rotate_backups(
         else:
             removed.append(candidate)
     return BackupRotation(tuple(removed), tuple(failures))
+
+
+# --- files NamiSync leaves beside a database -----------------------------------
+
+
+# The writers that name a temporary ``<main>.<kind>-<16 lowercase hex>.tmp``
+# beside their database, each under its held exclusive claim: backup_database
+# (also restore's pre-restore backup), create_database, restore_database and
+# migration's _publish_backup. SQLite may leave a journal or WAL beside one.
+_TEMPORARY = re.compile(
+    r"\.(backup|create|restore|migration)-[0-9a-f]{16}\.tmp(?:-journal|-wal|-shm)?"
+)
+# migration._publish_backup's published name: source version and UTC stamp.
+_MIGRATION_BACKUP = re.compile(r"\.backup-v([1-9][0-9]{0,5})-([0-9]{8}T[0-9]{12})Z")
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseTemporary:
+    """A temporary of an interrupted NamiSync operation, never used again."""
+
+    path: Path
+    kind: str
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class MigrationBackup:
+    """A backup an update kept beside its database; nothing removes it."""
+
+    path: Path
+    role: str
+    version: int
+    at: datetime
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseLeftovers:
+    """NamiSync's own temporaries and update backups beside one database."""
+
+    role: str
+    temporaries: tuple[DatabaseTemporary, ...] = ()
+    migration_backups: tuple[MigrationBackup, ...] = ()
+
+
+def find_database_leftovers(
+    path: str | Path, *, history: bool, claim: DatabaseClaim, other: Path,
+) -> DatabaseLeftovers:
+    """List the temporaries and update backups beside one database, by name alone.
+
+    ``claim`` must be this database's held exclusive maintenance claim. Every
+    writer of such a temporary holds that claim for as long as its temporary
+    exists and never reuses a name, so each one listed under it belongs to an
+    operation that was interrupted. Only regular files named in NamiSync's own
+    grammar for this database's file name are listed, never a link, a
+    directory, ``namisync backup``'s rotated backups or a file of the ``other``
+    database (whose custom name may match); none is opened. A folder that
+    cannot be listed lists nothing.
+    """
+
+    resolved = _require_claim(path, claim)
+    role = _role(history)
+    prefix = os.path.normcase(resolved.name)
+    kept = {
+        os.path.normcase(f"{validate_database_path(other)}{suffix}")
+        for suffix in ("", *_SIDECARS, ".claim")
+    }
+    temporaries: list[DatabaseTemporary] = []
+    backups: list[MigrationBackup] = []
+    try:
+        entries = sorted(os.scandir(resolved.parent), key=lambda entry: entry.name)
+    except OSError:
+        return DatabaseLeftovers(role)
+    for entry in entries:
+        if os.path.normcase(entry.name[:len(resolved.name)]) != prefix:
+            continue
+        rest = entry.name[len(resolved.name):]
+        temporary = _TEMPORARY.fullmatch(rest)
+        backup = None if temporary else _MIGRATION_BACKUP.fullmatch(rest)
+        found = resolved.parent / entry.name
+        if (temporary is None and backup is None) or os.path.normcase(found) in kept:
+            continue
+        try:
+            observed = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if not stat.S_ISREG(observed.st_mode) or (
+            getattr(observed, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            continue
+        if temporary is not None:
+            temporaries.append(DatabaseTemporary(found, temporary.group(1), observed.st_size))
+            continue
+        try:
+            at = datetime.strptime(backup.group(2), _STAMP).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        backups.append(MigrationBackup(
+            found, role, int(backup.group(1)), at, observed.st_size,
+        ))
+    return DatabaseLeftovers(role, tuple(temporaries), tuple(backups))
 
 
 # --- creation of a missing database --------------------------------------------

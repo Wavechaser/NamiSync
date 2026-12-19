@@ -8,13 +8,14 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 
 import pytest
 
 import namisync.interfaces.cli as cli_module
 from namisync.db.claims import acquire_database_claim
-from namisync.db.contracts import probe_database_file_contract
+from namisync.db.contracts import database_damaged_direction, probe_database_file_contract
 from namisync.db.migration import migrate_database
 from namisync.db.schema import (
     LEDGER_V6_INDEXES,
@@ -24,8 +25,10 @@ from namisync.db.schema import (
 )
 from namisync.interfaces.cli import EXIT_FAILED, EXIT_REFUSED, EXIT_SUCCESS, main
 
+from _child_process import WAIT_SECONDS
+from _db_fixtures import damage_table_pages
 from _released_fixture import carried_rows, copy_released_pair
-from _v5_fixture import copy_v5_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_pair
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -431,3 +434,122 @@ def test_swapped_database_paths_are_refused_as_swapped_and_change_nothing(
     assert not re.search(r"newer|delete|archive|reset", stderr.getvalue(), re.IGNORECASE)
     assert "Updated" not in stdout.getvalue()
     assert _files(ledger.parent) == before
+
+def _isolated_process(tmp_path: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """The real entry point with its own LOCALAPPDATA and a scratch working folder."""
+
+    cwd = tmp_path / "cwd"
+    cwd.mkdir(exist_ok=True)
+    environment = dict(os.environ, LOCALAPPDATA=str(tmp_path / "localappdata"))
+    return subprocess.run(
+        [sys.executable, "-m", "namisync", *arguments],
+        cwd=cwd, env=environment, capture_output=True, text=True, timeout=WAIT_SECONDS * 3,
+    )
+
+
+@pytest.mark.parametrize("version", ("v4", "v5"))
+def test_a_damaged_older_ledger_is_refused_as_damaged_and_restore_recovers_it(
+    tmp_path: Path, version: str,
+) -> None:
+    # B21 closure: SQLite's corrupt error under the update's claims was
+    # "migration-unavailable" with access advice, retried forever; it is now
+    # the damaged direction check gives, which leads to restore.
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "a.txt").write_text("a", encoding="utf-8")
+    if version == "v4":
+        ledger, history = copy_released_pair(tmp_path / "data")
+    else:
+        ledger, history = copy_v5_pair(tmp_path / "data", backups=True)
+    damage_table_pages(ledger)
+    with pytest.raises(DatabaseMigrationRequired):
+        probe_database_file_contract(ledger, history=False)
+    flags = ["--database", str(ledger), "--history-database", str(history)]
+    main_before = ledger.read_bytes()
+
+    refused = _isolated_process(tmp_path, "inventory", str(root), *flags)
+
+    assert (refused.returncode, refused.stdout) == (EXIT_REFUSED, "")
+    lines = refused.stderr.splitlines()
+    assert lines[:2] == [
+        "Database pair refused: database-damaged.",
+        f"The ledger database {ledger} is damaged (DatabaseError: database disk image "
+        "is malformed), so NamiSync could not update it and left it unchanged. "
+        # No backup made by namisync backup can exist for a 0.1.0 ledger.
+        + database_damaged_direction("ledger", restorable=version != "v4"),
+    ]
+    assert "could not be safely read" not in refused.stderr
+    assert ledger.read_bytes() == main_before
+    assert not list(ledger.parent.glob("*.backup-v*"))
+    assert not list(ledger.parent.glob("*.tmp*"))
+
+    # Followed literally: check names the damaged ledger ...
+    checked = _isolated_process(tmp_path, "check", *flags)
+    assert checked.returncode == EXIT_FAILED
+    meaning = (
+        "  This database is damaged or cannot be read as it stands (details above). "
+        "Keep its files and their -wal and -shm sidecars."
+    )
+    if version != "v4":
+        meaning += (
+            " With a backup made by namisync backup, namisync restore ledger "
+            "<backup file> replaces it and keeps the damaged files beside it."
+        )
+    # As the update's refusal: no restore is offered for a 0.1.0 ledger.
+    assert checked.stdout.splitlines()[:3] == [
+        "ledger: damaged", "  - DatabaseError: database disk image is malformed", meaning,
+    ]
+    if version == "v4":
+        return  # restore takes no 0.1.0 backup, and none of a later version exists
+    # ... and restore from a backup made by namisync backup replaces it.
+    saved = ledger.parent / next(
+        name for name in V5_BACKUPS if name.startswith("ledger.db.backup-")
+    )
+    restored = _isolated_process(tmp_path, "restore", "ledger", str(saved), *flags)
+    assert restored.returncode == EXIT_SUCCESS, restored.stderr
+    assert list(ledger.parent.glob("ledger.db.replaced-*"))
+    again = _isolated_process(tmp_path, "check", *flags)
+    assert (again.returncode, again.stdout) == (EXIT_SUCCESS, "ledger: ok\nhistory: ok\n")
+    assert _isolated_process(tmp_path, "inventory", str(root), *flags).returncode == EXIT_SUCCESS
+
+
+@pytest.mark.parametrize("version", ("v4", "v5"))
+def test_an_older_ledger_with_dangling_references_is_refused_and_check_says_why(
+    tmp_path: Path, version: str,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    if version == "v4":
+        ledger, history = copy_released_pair(tmp_path / "data")
+    else:
+        ledger, history = copy_v5_pair(tmp_path / "data")
+    with closing(sqlite3.connect(ledger)) as connection:
+        with connection:
+            (row,) = connection.execute("SELECT min(id) FROM operations").fetchone()
+            connection.execute("UPDATE operations SET run_id = 999 WHERE id = ?", (row,))
+    flags = ["--database", str(ledger), "--history-database", str(history)]
+    stdout, stderr = io.StringIO(), io.StringIO()
+
+    assert main(["inventory", str(root), *flags], stdout=stdout, stderr=stderr) == EXIT_REFUSED
+    assert stderr.getvalue().splitlines()[0] == "Database pair refused: database-damaged."
+    assert "(foreign key violations)" in stderr.getvalue()
+    assert ("namisync restore" in stderr.getvalue()) is (version != "v4")
+    assert not list(ledger.parent.glob("*.backup-v*"))
+
+    stdout = io.StringIO()
+    assert main(["check", *flags], stdout=stdout, stderr=io.StringIO()) == EXIT_FAILED
+    meaning = (
+        "  Written by an earlier version of NamiSync, but some rows refer to rows that "
+        "are not there (listed above), so NamiSync cannot update it."
+    )
+    # As the update's refusal: no restore is offered for a 0.1.0 ledger.
+    meaning += (
+        " Keep its files and their -wal and -shm sidecars." if version == "v4" else
+        " With a backup made by namisync backup, namisync restore ledger <backup file> "
+        "replaces it and keeps these files beside it."
+    )
+    assert stdout.getvalue().splitlines()[:3] == [
+        "ledger: older",
+        f"  - foreign key violation: operations row {row} references runs",
+        meaning,
+    ]

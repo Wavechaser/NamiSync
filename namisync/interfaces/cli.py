@@ -3032,8 +3032,12 @@ def _maintenance_os_error(label: str, error: OSError, stderr: TextIO) -> int:
 
 def _check_meaning(
     role: str, state: str, has_problems: bool, *, pair_decides: bool,
+    released: bool = False,
 ) -> str | None:
-    """One role's meaning and next step; ``pair_decides`` when a Pair line follows."""
+    """One role's meaning and next step; ``pair_decides`` when a Pair line follows.
+
+    ``released`` when the check classified the database as NamiSync 0.1.0's.
+    """
 
     if state == "foreign-key-violations":
         return (
@@ -3057,12 +3061,31 @@ def _check_meaning(
             f"create a new one, or put a backup back with namisync restore {role} "
             "<backup file>."
         )
+    # No backup made by namisync backup can exist for a NamiSync 0.1.0
+    # database, so restore is not offered for one (as the update's refusal).
     if state == "damaged":
-        return (
+        meaning = (
             "This database is damaged or cannot be read as it stands (details "
-            "above). Keep its files and their -wal and -shm sidecars. With a backup made by "
-            f"namisync backup, namisync restore {role} <backup file> replaces it and "
-            "keeps the damaged files beside it."
+            "above). Keep its files and their -wal and -shm sidecars."
+        )
+        if released:
+            return meaning
+        return (
+            f"{meaning} With a backup made by namisync backup, namisync restore "
+            f"{role} <backup file> replaces it and keeps the damaged files beside it."
+        )
+    if state == "older" and has_problems:
+        # Only foreign key violations are listed beside an older state; the
+        # update refuses such a database as damaged rather than update it.
+        meaning = (
+            "Written by an earlier version of NamiSync, but some rows refer to rows "
+            "that are not there (listed above), so NamiSync cannot update it."
+        )
+        if released:
+            return f"{meaning} Keep its files and their -wal and -shm sidecars."
+        return (
+            f"{meaning} With a backup made by namisync backup, namisync restore "
+            f"{role} <backup file> replaces it and keeps these files beside it."
         )
     if state == "older":
         return (
@@ -3118,6 +3141,72 @@ def _render_no_databases(ledger: Path, history: Path, stdout: TextIO) -> None:
     )
 
 
+def _size_text(size: int) -> str:
+    if size < 1024:
+        return "1 byte" if size == 1 else f"{size} bytes"
+    value = float(size)
+    for unit in ("KB", "MB", "GB"):
+        value /= 1024
+        if round(value, 1) < 1024:  # never "1024.0 KB"
+            break
+    else:
+        unit = "TB"
+        value /= 1024
+    return f"{value:.1f} {unit}"
+
+
+def _render_leftovers(entry, stdout: TextIO) -> None:
+    """One database's leftovers: advice for abandoned temporaries, facts for update backups.
+
+    Listed under both exclusive claims, a temporary is abandoned for good:
+    every writer of one holds that claim and never reuses a name. Whether an
+    update backup is the only copy of anything cannot be told, so it gets no
+    advice.
+    """
+
+    temporaries = entry.temporaries
+    if len(temporaries) == 1:
+        (temporary,) = temporaries
+        print(
+            "  Left by an interrupted NamiSync operation and never used: "
+            f"{_safe(temporary.path)} ({_size_text(temporary.size)}). Delete it to "
+            "reclaim the space; nothing will use it.",
+            file=stdout,
+        )
+    elif temporaries:
+        total = sum(temporary.size for temporary in temporaries)
+        print(
+            f"  Left by interrupted NamiSync operations and never used ({len(temporaries)} "
+            f"files, {_size_text(total)} in all). Delete them to reclaim the space; "
+            "nothing will use them:",
+            file=stdout,
+        )
+        for temporary in temporaries:
+            print(f"    {_safe(temporary.path)} ({_size_text(temporary.size)})", file=stdout)
+    backups = entry.migration_backups
+
+    def described(backup) -> str:
+        return (
+            f"{_safe(backup.path)} (version {backup.version}, "
+            f"{backup.at:%Y-%m-%d %H:%M:%S} UTC, {_size_text(backup.size)})"
+        )
+
+    if len(backups) == 1:
+        print(
+            f"  Kept from updates, never removed automatically: {described(backups[0])}",
+            file=stdout,
+        )
+    elif backups:
+        total = sum(backup.size for backup in backups)
+        print(
+            f"  Kept from updates, never removed automatically ({len(backups)} backups, "
+            f"{_size_text(total)} in all):",
+            file=stdout,
+        )
+        for backup in backups:
+            print(f"    {described(backup)}", file=stdout)
+
+
 def _render_check(
     result, ledger: Path, history: Path, stdout: TextIO, stderr: TextIO,
     *, selected: Callable[[TextIO], str] | None = None,
@@ -3125,6 +3214,8 @@ def _render_check(
     contract = result.contract
     _record("pair", contract)
     _record("checks", result.checks)
+    _record("files", result.files)
+    files = {entry.role: entry for entry in result.files}
     if not result.checks:
         # Refused before it started: the maintenance claims were not taken.
         _print_refusal(contract, stderr, "Nothing was changed.", selected)
@@ -3132,6 +3223,10 @@ def _render_check(
         return EXIT_REFUSED
     if str(contract.state) == "fresh":
         _render_no_databases(ledger, history, stdout)
+        for entry in result.files:
+            if entry.temporaries or entry.migration_backups:
+                print(f"{entry.role}:", file=stdout)
+                _render_leftovers(entry, stdout)
         _reason("no-databases")
         return EXIT_SUCCESS
     states = [str(check.state) for check in result.checks]
@@ -3148,9 +3243,12 @@ def _render_check(
             print(f"  - {_safe(problem)}", file=stdout)
         meaning = _check_meaning(
             check.role, state, bool(check.problems), pair_decides=pair_line,
+            released=check.released,
         )
         if meaning is not None:
             print(f"  {meaning}", file=stdout)
+        if check.role in files:
+            _render_leftovers(files[check.role], stdout)
     if pair_line:
         print(f"Pair: {_safe(contract.reason)}.", file=stdout)
         print(_safe(contract.guidance or contract.reset_direction), file=stdout)

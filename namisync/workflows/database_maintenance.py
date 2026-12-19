@@ -18,12 +18,14 @@ from namisync.db.maintenance import (
     BACKUP_KEEP,
     DatabaseCheck,
     DatabaseCheckState,
+    DatabaseLeftovers,
     DatabaseRestore,
     DatabaseRestoreFailed,
     DatabaseRestoreRefused,
     backup_database,
     check_database,
     database_is_older,
+    find_database_leftovers,
     restore_database,
     rotate_backups,
 )
@@ -43,10 +45,16 @@ ROLES = ("ledger", "history")
 
 @dataclass(frozen=True, slots=True)
 class DatabasePairCheck:
-    """The pair's admission contract and each role's own check."""
+    """The pair's admission contract, each role's own check and the files beside it.
+
+    ``files`` lists, per role, what interrupted operations left (abandoned:
+    listed under both exclusive claims, which every writer of one holds) and
+    the backups updates kept; neither changes the contract or a check.
+    """
 
     contract: DatabasePairContract
     checks: tuple[DatabaseCheck, ...] = ()
+    files: tuple[DatabaseLeftovers, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,9 +178,17 @@ def check_database_pair(ledger_path: str | Path, history_path: str | Path) -> Da
                 check_database(history, history=True, claim=claims.history),
             )
             contract = validate_database_pair(ledger, history)
+            files = (
+                find_database_leftovers(
+                    ledger, history=False, claim=claims.ledger, other=history,
+                ),
+                find_database_leftovers(
+                    history, history=True, claim=claims.history, other=ledger,
+                ),
+            )
     except DatabaseClaimRefused as error:
         return DatabasePairCheck(_in_use(error))
-    return DatabasePairCheck(contract, checks)
+    return DatabasePairCheck(contract, checks, files)
 
 
 def backup_database_pair(

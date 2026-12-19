@@ -119,6 +119,25 @@ def maintenance_file_bytes(directory: Path) -> dict[str, bytes]:
     }
 
 
+def damage_table_pages(main: Path) -> None:
+    """Overwrite the headers of pages 5-7, which the schema read never reaches.
+
+    The WAL is folded in first and the sidecars removed, so every page is in
+    the main file. Cold classification still reads the version; reading the
+    tables then reports SQLITE_CORRUPT.
+    """
+
+    with closing(sqlite3.connect(main)) as connection:
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+    for suffix in ("-wal", "-shm"):
+        Path(f"{main}{suffix}").unlink(missing_ok=True)
+    data = bytearray(main.read_bytes())
+    for page in (5, 6, 7):
+        data[(page - 1) * page_size:(page - 1) * page_size + 12] = b"\xff" * 12
+    main.write_bytes(bytes(data))
+
+
 def stored_ledger_instance(ledger: Path) -> str:
     with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as connection:
         return connection.execute(

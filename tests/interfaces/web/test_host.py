@@ -2823,6 +2823,40 @@ def test_startup_refuses_a_ledger_backup_copied_into_place_before_binding(
     } == before
 
 
+@pytest.mark.parametrize("version", ("v4", "v5"))
+def test_startup_refuses_a_damaged_older_ledger_with_the_damaged_direction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str,
+) -> None:
+    # B21 closure: the update met SQLite's corrupt error under its claims and
+    # the dialog named an access failure; it now gives check's direction.
+    from _db_fixtures import damage_table_pages
+    from _released_fixture import copy_released_pair
+    from _v5_fixture import copy_v5_pair
+    from namisync.db.contracts import database_damaged_direction
+
+    paths, order, _webview, _document, reports = _patch_primary(monkeypatch, tmp_path)
+    (copy_released_pair if version == "v4" else copy_v5_pair)(paths.root)
+    damage_table_pages(paths.ledger)
+    monkeypatch.setattr(
+        host, "_create_service",
+        lambda actual: order.append("create_service") or _RecordedService(actual, order),
+    )
+
+    result = run_desktop(paths, _identity(), startup_error=reports.append)
+
+    assert result == 1
+    labels = [entry[0] if isinstance(entry, tuple) else entry for entry in order]
+    assert "upgrade_databases" in labels
+    assert "path_lease.bind_databases" not in labels
+    assert len(reports) == 1
+    assert "NamiSync database pair refused (database-damaged)" in reports[0]
+    assert reports[0].endswith(
+        database_damaged_direction("ledger", restorable=version != "v4")
+    )
+    assert "could not be safely read" not in reports[0]
+    assert not list(paths.root.glob("*.backup-v*"))
+
+
 def test_startup_directs_discarding_only_an_empty_history_beside_a_healthy_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

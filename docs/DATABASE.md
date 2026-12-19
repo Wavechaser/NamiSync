@@ -1228,10 +1228,24 @@ adapter's migration notice says whether History was stamped: the rule above
 decides it, and History readers show each run's membership. Its refusals
 return a `refused` contract with
 guidance and no reset direction: `database-in-use` (a claim or an open
-handle), `backup-failed` (step 2), `migration-failed` (the rollback below,
-naming the backup) or `migration-unavailable` (an access or stability
-failure). A refusal leaves both databases as they were, apart from a ledger
-that had already migrated when History's own step then failed. A swapped
+handle), `database-damaged` (the database to be updated is itself damaged:
+SQLite reports it corrupt or not a database while step 2 reads its tables or
+copies it, or step 2's check of the copy fails; B21 closure, 2026-12-19),
+`backup-failed` (step 2 could not write its backup), `migration-failed` (the
+rollback below, naming the backup) or `migration-unavailable` (an access or
+stability failure). `database-damaged` carries the same direction as a
+damaged database refused cold (`database_damaged_direction` in
+`db/contracts.py`): keep both databases and their sidecars, run `namisync
+check`, and with a backup made by `namisync backup` run `namisync restore
+<role> <backup file>` (left out for a 0.1.0 database, of which no such
+backup can exist); its text also names the database's path and what SQLite
+found, and never advises retrying, free space, access, a reset or deletion. The cold classification reads the schema and version only, so
+damage in table or index pages is first met here. A refusal leaves the
+contents of both databases as they were, apart from a ledger that had
+already migrated when History's own step then failed; it is not free of file
+changes: the claims leave an empty `<main>.claim` beside each database, and
+a refusal met after step 1's exclusive open (`database-damaged`, a failed
+backup) may leave an empty `-wal` where there was none. A swapped
 pair, or a database of a role this version does not know, is refused with
 reason `ledger-wrong-role` or `history-wrong-role` by the cold classification,
 before any claim is taken. `ensure_database_pair` creates a fresh pair but
@@ -1285,18 +1299,23 @@ For each database that needs it, ledger first:
    A database that does not migrate, such as a current History beside an
    older ledger, is not backed up.
    A Windows rename never replaces an existing file, so a name collision
-   refuses. No backup, no migration: any failure is `DatabaseBackupFailed`
-   (pair reason `backup-failed`) and nothing is changed. Its guidance depends
-   on the cause. A backup that fails verification (its `integrity_check`, its
-   classification or its row counts), or a copy that SQLite reports as corrupt
-   or not a database, means the source itself is damaged, because the backup
-   is a page-for-page copy: the message says the database failed SQLite's
-   integrity check and to keep the files and sidecars for inspection, with no
-   free-space, reset, archive or delete advice. A failure to write, flush or
-   publish says to check write access and free space: updating from 0.1.0,
-   which rebuilds inside the WAL, needs roughly three times the database's
-   size beside it, and a later in-place step a little more than its size. A temporary left by a crash is never read,
-   reused or removed, and is not a backup.
+   refuses. No backup, no migration, and nothing is changed; the cause decides
+   the refusal. A backup that fails verification (its `integrity_check`, its
+   `foreign_key_check`, its classification or its row counts), a copy that
+   SQLite reports as corrupt or not a database, or the same report while the
+   source's tables are counted before the copy, means the source itself is
+   damaged, because the backup is a page-for-page copy: `DatabaseDamagedError`
+   (pair reason `database-damaged`) with the damaged direction above and no
+   free-space, reset, archive or delete advice. The foreign key check runs on
+   the copy, so a source with dangling references is refused before any backup is published
+   rather than after its update failed its own check, which would leave one
+   more backup per attempt. Any other failure to write, flush or publish is
+   `DatabaseBackupFailed` (pair reason `backup-failed`) and says to check
+   write access and free space: updating from 0.1.0, which rebuilds inside the
+   WAL, needs roughly three times the database's size beside it, and a later
+   in-place step a little more than its size. A temporary left by a crash is
+   never read, reused or removed, and is not a backup; `namisync check` reports
+   it ([Data Protection](#data-protection)).
 3. **One transaction.** Every step from the database's version to the
    current one runs in one transaction (`run_steps`), verified once at the
    end. Foreign keys are off on this connection (they cannot
@@ -1450,7 +1469,10 @@ Limits of the v0.1.0 import, left as they are under
   version that wrote them, and restore refuses a 0.1.0 one. Each attempt that fails after publishing its
   backup therefore leaves another full backup until the user removes it, and a
   rolled-back attempt leaves the WAL grown with a discarded tail (148 MB to
-  296 MB at 400,000 ledger rows).
+  296 MB at 400,000 ledger rows). `namisync check` lists every one with its
+  version, time and size, as information only: whether an older-looking one
+  is the only copy of what its database held cannot be told from its name,
+  so it gives no advice to delete or keep any (removal is M2-B3c's question).
 - The stamp decision is a fact of one upgrade call. An interruption after the
   ledger's migration commits and before History's leaves the next call to
   migrate History unstamped, so a genuine pair's 0.1.0 runs show as belonging
@@ -1540,13 +1562,13 @@ cases in `tests/workflows/test_database_maintenance.py`.
   then classified again and is `ready`.
 - **Refusals** return a `refused` contract with no reset direction:
   `database-in-use` (a claim on either path, or a handle on a present v0.1.0
-  database), `backup-failed` and `migration-failed` as in migration,
+  database), `database-damaged`, `backup-failed` and `migration-failed` as in migration,
   `creation-failed` (write access or free space), `completion-unavailable`.
   A History migrated before a creation that then failed stays migrated and
   unstamped, and the next call creates the ledger.
 - **What a kill leaves** (tested at each stage). Before the rename: the
   missing database still missing, an image temporary (with its own
-  `-journal` mid-transaction) never reused or removed, and a lone v0.1.0
+  `-journal` mid-transaction) never reused or removed, which check reports, and a lone v0.1.0
   database either as it was or migrated; the pair is `incomplete` and a rerun
   finishes. After the rename: `ready`. No stage leaves an empty or partial
   main or reset guidance.
@@ -1767,8 +1789,11 @@ follows in M2-B3. Tests:
 `tests/database/test_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
 child processes: kills per stage, readers, writers, an idle desktop),
 `tests/interfaces/test_cli_maintenance.py` (the commands' output and exit codes, pairs
-as found, and the row's closing conditions through the real entry point) and
-the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
+as found, and the row's closing conditions through the real entry point),
+the restored-at-the-prompt case in `tests/interfaces/test_cli.py`, and the
+files beside a database in `tests/database/test_database_leftovers.py` (the
+name grammar) and `tests/interfaces/test_cli_leftovers.py` (real updates and
+restores killed midway, then the real entry point).
 
 - **The CLI** calls the pair operations below through the service, before any
   database is opened, on the pair as found: it never migrates, completes or
@@ -1781,7 +1806,8 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   for any other state, a missing role included; a folder that does not exist
   is an input error (`2`) unless both are missing.
 - **Pointers to the commands.** A damaged database refused at cold admission
-  (`DatabaseDamagedError`) and a backup that fails verification because its
+  or by an update (`DatabaseDamagedError`, one text from
+  `database_damaged_direction`) and a backup that fails verification because its
   source is damaged both keep their direction to keep the files and add: run
   `namisync check` to see which database is affected, and with a backup made by
   `namisync backup`, `namisync restore <role> <backup file>` replaces it and
@@ -1818,9 +1844,38 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   `newer`; `wrong-role`; `unsupported` (reset required, such as an old-shape
   schema-5 ledger); `is-backup` (a backup copied into place, current or, from
   ledger v5 on, older; never reported as `older`); `unavailable`.
-  Violations found beside another state are listed under it. An `unsupported`
+  Violations found beside another state are listed under it; beside `older`
+  they mean an update refuses the database as `database-damaged`, and the CLI
+  says so. Each role's result also says whether it was classified as 0.1.0's
+  version (`released`), kept when SQLite's checks then fail, so the CLI offers
+  restore for a `damaged` or such an `older` role only as the update's refusal
+  does: never for a 0.1.0 database, which no `namisync backup` copied. An `unsupported`
   role's problem says only what was found: which databases a reset discards is
   the pair contract's decision, once the other role is classified.
+- **Files beside each database** (B21 closure, 2026-12-19). Under the same
+  claims check also lists, per role, by name alone (`find_database_leftovers`
+  in `db/maintenance.py`, never opening a file or following a link, regular
+  files only), in the database's own folder, where every writer puts them:
+  - *Temporaries* named `<main name>.<kind>-<16 lowercase hex>.tmp`, kind
+    `backup` (`namisync backup`, and restore's pre-restore backup), `create`
+    (a missing database), `restore` (the restore image) or `migration` (an
+    update's backup copy), with any `-journal`, `-wal` or `-shm` SQLite left
+    beside one. Each writer holds its database's exclusive claim for as long
+    as its temporary exists, removes it on any failure it survives, and never
+    reuses a name; check holds that claim while it lists, so every listed
+    temporary is abandoned for good, by a process that was killed or lost its
+    machine, and the CLI says to delete it to reclaim the space with no
+    condition about other processes. A NamiSync before these writers (0.1.0)
+    never made such a name.
+  - *Update backups* named `<main name>.backup-v<version>-<UTC stamp>Z`, with
+    the version and time read from the name and the size from the entry,
+    given as facts only ([Migration limits](#migration-limits)).
+
+  Neither changes a state, the pair contract or the exit code. Rotated
+  maintenance backups, `.replaced-` sets and the other database's own files
+  (a custom path may be named like these) are not listed, and a folder that
+  cannot be listed lists nothing. Ownership records and automatic removal are
+  not part of this; the desktop shows the list with the Data page (M2-B3).
 - **Backup** needs a ready pair and backs up the ledger, then History, at one
   cut time. A read-only connection copies the source with the SQLite backup
   API into an exclusively created temporary beside it, which is switched to
@@ -1852,8 +1907,8 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   may name like a backup of the other role; it reports each failed removal
   and never raises. Migration backups
   (`.backup-v<N>-…`) are never rotated: they are the only way back to the
-  version that wrote them, and restore refuses a 0.1.0 one. Temporaries, `.replaced-*` sets and every other
-  name are left alone.
+  version that wrote them, and restore refuses a 0.1.0 one; check lists them.
+  Temporaries, `.replaced-*` sets and every other name are left alone.
 - **Restore** replaces the ledger or History, one per call, from a backup at
   the current schema or, for a ledger, at v5 or later but older (user
   decision, 2026-12-19: the backup taken just before an update is the one
@@ -1983,7 +2038,7 @@ the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
   the commit. Set aside: the damaged database while its set is still in place
   or only its sidecars are aside, no database once the main is aside, then the
   new one. Missing: none, then the new one. A rerun finishes from every stage;
-  a crash's image temporary stays and is never reused.
+  a crash's image temporary stays, is never reused, and check reports it.
 - **Limits**, disclosed and not defended under
   [DEFENSE §2.5](DEFENSE.md#25-proportional-defense) and
   [§7](DEFENSE.md#7-quantitative-evidence-and-measurement-authority):

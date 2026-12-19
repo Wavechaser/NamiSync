@@ -59,6 +59,26 @@ class DatabaseDamagedError(DatabaseAdmissionError):
     """Stable SQLite damage requires preservation, not a database-pair reset."""
 
 
+def database_damaged_direction(role: str, *, restorable: bool = True) -> str:
+    """The one next step for a damaged database of ``role``: keep, check, restore.
+
+    Not ``restorable`` for a database known to be NamiSync 0.1.0's: no backup
+    made by ``namisync backup`` can exist for it, so restore is not offered.
+    """
+
+    direction = (
+        "Close every NamiSync process. Keep both database files and all of their "
+        "sidecars for inspection. Run namisync check to see which database is "
+        "affected."
+    )
+    if not restorable:
+        return direction
+    return (
+        f"{direction} With a backup made by namisync backup, namisync restore {role} "
+        "<backup file> replaces it and keeps the damaged files beside it."
+    )
+
+
 def retry_database_validation(operation: Callable[[], _ValidationResult]) -> _ValidationResult:
     """Retry a complete, effect-free validation; never retry failed cleanup."""
 
@@ -321,11 +341,7 @@ def probe_database_file_contract(path: str | Path, *, history: bool) -> Database
             role = "history" if history else "ledger"
             raise DatabaseDamagedError(
                 f"The {role} database is corrupt or is not a SQLite database. "
-                "Close every NamiSync process. Keep both database files and all "
-                "of their sidecars for inspection. Run namisync check to see "
-                "which database is affected. With a backup made by namisync "
-                f"backup, namisync restore {role} <backup file> replaces it and "
-                "keeps the damaged files beside it."
+                f"{database_damaged_direction(role)}"
             ) from error
         raise DatabaseAdmissionError(DATABASE_UNAVAILABLE_DIRECTION) from error
 
