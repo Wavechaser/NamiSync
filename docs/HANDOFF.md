@@ -5,30 +5,32 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-B3a Data page, purge and forget — 2026-12-20, against `fe0a3703`
+## M2-B3b Maintenance in the desktop — 2026-12-20, against `ef494f6e`
 
-**Next** — M2-B3b (check, backup and restore in the desktop), then M2-B3c
-(History pruning, archive-and-reset). The user accepted both on 2026-12-20
-to run in the session that closed B3a. Each row in
-[M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened) holds its
-inherited items and, once designed, its outcomes.
+**Next** — The user's answers, then the rest of M2-B3b and M2-B3c, which the
+user authorized for this session. B3b waits on two: how a restore that fails
+while the window closes is told to the user, and how the guidance mechanism is
+closed (its own row first, recommended; a smaller fix in outcome 5; or
+deferred). B3c waits on its design's questions. Each row in
+[M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened) and Segment B's
+mechanism ledger hold the detail.
 
-**Done** — On `milestone2`, M2-B3a is complete; its row owns the outcomes,
-commits, decisions and limits. The checkpoint review's two causes were
-corrected in `fe0a3703` after two user decisions.
+**Done** — On `milestone2`, B3b's outcomes 1 to 4 and 6, and 7's timings:
+`7cfd797b`, `b154ece8`, `4f616f06`, `23766d43`, `e99cd993`, `ef494f6e`. Outcome
+5, the Data page controls, is not started; no page or bridge command starts
+maintenance yet. B3c has a proposed design only.
 
-**Verified** — Ordinary suite on the final product source: 9755 passed,
-6 skipped. `lint-imports` 13 kept. Headed Data and History journeys
-passed. Independent review of every outcome, a black-box checkpoint review
-with real processes, a fresh review of the correction and a confirmation of
-its last two fixes.
+**Verified** — Ordinary suite at `e99cd993`: 9840 passed, 6 skipped.
+`lint-imports` 13 kept. `headed_background` 16 passed. Each outcome reviewed
+independently, with real interrupts and kills during restores.
 
-**Context** — Purge, forget and their History records have one owner each:
-`db/purge.py`, `db/forget.py`, and the shared commit path and unfinished-run
-verdict in `workflows/runtime.py`. New wording about a past run belongs in
-that verdict, not in the page or the CLI. BUG-0439 is open, minor.
+**Context** — B3b is under a recurrence pause on guidance: fix no instance of
+it singly. The service's `_claims_lock` owns "maintenance is running in this
+window"; a restore's History run opens only after the restore is confirmed.
 
-**In flight** — None. Nothing pushed.
+**In flight** — None uncommitted. Nothing pushed.
 
-**Not verified** — See the B3a row: hard-disk timing, a ceiling-size purge or
-forget through the desktop, closing the window during one, a full disk.
+**Not verified** — `test_sh_g_2_headed_data_root_is_physically_isolated` refuses
+to run while a NamiSync development window is open, and one was. A real sign-out
+or shutdown, a hung disk, a hard disk, B3b's whole-checkpoint review, and a
+restore run seen in the real History page.

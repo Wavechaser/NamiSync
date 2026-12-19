@@ -1147,6 +1147,42 @@ Checkpoints:
     archive-and-reset ship with their workflows here, and `verify --run`
     gains its pruned refusal (naming the date and the wider command) through
     M2-B12b's run-scope resolver.
+  - **Proposed design** (design consult at `e99cd993`, 2026-12-20; not
+    accepted, nothing built; its questions are with the user). Observed on
+    scratch databases unless marked inferred.
+    - *Growth.* About 1 KB a file a run: each sync and verify records one
+      receipt for every file in scope. In a copy of the development History,
+      1,924 of 2,343 item receipts are a sync's unchanged files. Weekly syncs
+      of 100,000 files come to about 5 GiB a year (arithmetic).
+    - *Pruning* removes the file details of finalized runs that ended before a
+      date the user gives, and keeps the run, its headline and its counts by
+      kind, result and reason. Unfinished runs and runs without items are
+      never candidates. At v9 one run without its items makes the whole list
+      unreadable and its headline is computed from those rows, so History needs
+      a v10 step that only adds: a mark per pruned run and its counts.
+    - *The delete triggers* stay for every ordinary connection; the prune
+      deletes on a private connection with triggers off, in batches, each
+      committed with its counts and mark, then compacts. At 1,000 MiB a prune
+      of 82% took 8.7 s and the compaction 3.4 s, leaving 180 MiB; real kills
+      left each batch done or not begun. Compaction needs about the kept size
+      free twice (the temporary folder and beside the database).
+    - *Archive-and-reset* is restore's publication with an empty image, one
+      database a call, with no schema change: a database that checks `ok` is
+      archived as a verified copy that is never rotated and that `restore`
+      accepts; any other is set aside as restore sets it aside, with NamiSync
+      closed. A ledger reset loses the tracked locations, baselines and
+      pairings from the live ledger, and takes restore's blanket block.
+    - *Migration backups*: the consult advises against a control; whether one is
+      safe to delete takes a full check, and even then a 0.1.0 backup may hold
+      the only copy of rows the update removed.
+    - *Order*: v10; prune and its reads; the workflow and its record;
+      `verify --run`'s refusal; the prune command; the History page;
+      archive-and-reset and its command; the Data page controls; documents.
+      The commands' guidance follows B3b's decision on its mechanism ledger
+      line, and the Data page controls follow B3b's outcome 5.
+    - *Assumptions to attack.* Nothing writes to a finalized run after its
+      observer closes; the counts carry everything a headline needs; pruning
+      needs no usable ledger; timings stay linear past 1 GiB (inferred).
 - **M2-B22 Ledger references across a restore** (proposed; split from M2-B3b by
   user decision, 2026-12-20). A desktop action that uses a ledger id read
   before another process restored the ledger refuses instead of reaching
