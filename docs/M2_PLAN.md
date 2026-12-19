@@ -1069,6 +1069,54 @@ Checkpoints:
       by its lineage check, which could misplace a run only if the clock
       stepped backwards across the restore (inferred). B3a's purge and
       forget already carry the instance in their confirmation.
+  - **Expansion** (design consult at `734625de`, 2026-12-20; observed on
+    scratch databases unless marked inferred).
+    - Maintenance runs in-process and in place, with both connection owners
+      kept, through `workflows/database_maintenance.py` under both exclusive
+      claims. With the service's readers and History writer open and both
+      files pinned, check, backup and both restores succeeded, and the same
+      readers then returned the restored content. Releasing the owners, a
+      helper process and a restore at the next start were compared and not
+      chosen.
+    - The three runtime calls hold the pair lock for their whole run, and
+      every admission takes the same lock, so admissions would wait for a
+      restore (inferred). The lock has to come off that run.
+    - Setting a damaged file aside needs every handle closed, so an open
+      desktop cannot replace a database that does not check `ok`.
+    - Ledger ids are reused after an in-process restore: an open view's
+      location id resolved to another folder.
+    - The bridge's close waits 35 s for a handler; a large restore can take
+      longer (inferred), so the close has to wait for maintenance first.
+  - **Open questions** (put to the user, 2026-12-20; recommendation first).
+    1. Split the row: B3b keeps maintenance, the naming refusal and the
+       replaced-ledger cause; a new row takes row-id actions, integrity
+       labels and remembered locations after a restore by another process.
+    2. The desktop restores only a database that checks `ok`, else directs to
+       closing and the command line; a restore at startup becomes Unowned.
+    3. A ledger restore also refuses for open Inventory views and integrity
+       results, not only plans and queued work.
+    4. Set aside the `verify --location-id` and `verify --run` gap.
+    5. History records restores only, from both interfaces, after the swap
+       is confirmed.
+  - **Outcomes.** One commit each; 1 and 2 hold under every answer above and
+    start first.
+    1. The bridge names a plan refused because its ledger was replaced.
+    2. The leftover lister also returns each database's maintenance backups.
+    3. In-process maintenance: no pair lock across the run, the in-place
+       refusal at its owner, and the refusal that names this window's tasks.
+       Waits for questions 2 and 3.
+    4. The restore's History record. Waits for question 5.
+    5. The Data page: commands, the databases block, one confirmation.
+    6. Closing the window waits for maintenance and says so.
+    7. Documents and restore durations.
+  - **Gate.** Each witness fails on its base, with an independent review; the
+    ordinary suite and `lint-imports`; a black-box checkpoint review with
+    real processes, including real kills at each restore stage inside a
+    running service and a close during a slowed restore.
+  - **Assumptions to attack.** No holder caches content across transactions;
+    an ended task's observer closes promptly; a Setup draft holding a
+    location chosen before a restore shows the path it will plan; plan
+    sessions are the only work that can run beside maintenance.
 - **M2-B3c History pruning and archive-and-reset** (accepted by the user,
   2026-12-20, to follow B3b). History
   pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
