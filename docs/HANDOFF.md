@@ -5,40 +5,23 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## B21 staged migration close — 2026-12-19, on `milestone2`
+## History timestamp follow-up — 2026-12-19, against `b96cdf1f`
 
-**Next** — M2-B3a (Data page and locations). Its row in
-[Segment B](M2_PLAN.md#segment-b--see-and-act-on-what-happened) holds the
-user's decisions: population-based authorization rather than a count, atomic
-forget in one ledger transaction, purge possibly batched after measurement,
-advisory History records folded into the existing destructive confirmation,
-and forget's locks and digest. B21 delivered what it depends on: ledger v6
-with both correspondence indexes (forget of a 150,000-row location takes
-about 1 s, EV-0065) and the staged step engine for any schema change B3a
-needs. `check` now lists leftover temporaries and update backups; B3a's Data
-page is their desktop surface. Expand B3a into outcomes from its row, then
-build.
+**Next** — M2-B3a (Data page and locations). B21 is complete. Start from
+the decisions in [Segment B](M2_PLAN.md#segment-b--see-and-act-on-what-happened),
+including the Data page's role in showing leftovers reported by `check`.
 
-**Done** — [B21](M2_PLAN.md#segment-b--see-and-act-on-what-happened)
-complete: O0 `97f6bc57`, O1 `53e45ede`, O2 `94a55751`, O3 `738efc96`, O2b
-`8e829a16` and `612ea630`, O2c `c47de57c`, O4 `d67a8996`, checkpoint fixes
-`aa40affc` and `e75a4d13`. Each outcome had an independent review; a fresh
-black-box checkpoint review (about 70 cells, seven real kills) found no loss,
-corruption or false success, and its two regressions and two user-chosen
-fixes are in. The row records the user's dispositions of the rest.
+**Done** — On `milestone2`, `977bbb09` fixed History and Setup labels for
+runs without a recorded start ([BUG-0435](BUGS.md#bug-0435)). The B6 row
+records the accepted difference between summary and item totals during
+recording (`b96cdf1f`). Paging and refresh behavior are unchanged.
 
-**Verified** — Ordinary suite at `e75a4d13`: 9,411 passed, 6 skipped (the
-sixth skip is the file-symlink leftover case). 13 import contracts kept;
-`evidence check` 65 records, no problems. Headed private-desktop route (10)
-passed after the relaunch and notice fixes. Real launch timings at 425 MiB
-and 1.42 GiB are in PERFORMANCE.
+**Verified** — The null-start regression failed before the fix. History
+frontend, History commands and Setup frontend passed 243 tests. The 18
+History-related frontend cases passed again with the final zero-item
+fixture. Independent review, bug log validation and diff checks passed.
 
-**In flight** — None. Nothing is pushed.
+**In flight** — None. Nothing pushed.
 
-**Not verified** — Cold-cache and spinning-disk timings; a real kill leaving
-a `.create-` temporary; second-launch foregrounding on the input desktop (the
-review used a private desktop); file symlinks among leftover names (this
-account cannot create them; junctions are covered). Recorded, not fixed: one
-permanent backup per killed or failed upgrade start (B3c); `recent`'s
-direction during an upgrade (Unowned); 0.1.0's reset advice for an upgraded
-pair (M2-R1).
+**Not verified** — The full suite and headed desktop were not rerun for
+this display change.

@@ -78,7 +78,7 @@ const cursor = (number) => `${number}@2026-12-01T10:00:00Z`;
 function summary(patch = {}) {
   return {
     run_token: token(1), session_id: token(1), activity_kind: "sync", subject_kind: null, subject_id: null,
-    source_context: "C:\\Source", target_context: "D:\\Target", created_at: "2026-12-01T10:00:00Z",
+    source_context: "C:\\Source", target_context: "D:\\Target", created_at: "2026-12-01T09:59:00Z",
     started_at: "2026-12-01T10:00:00Z", ended_at: "2026-12-01T10:05:00Z", completion_status: "finalized",
     current_state: "completed", current_phase: null, last_committed_seq: 10, item_count: 3, duplicate_item_count: 0,
     rejected_event_count: 0, last_committed_at: "2026-12-01T10:05:00Z", filesystem_status: "completed",
@@ -578,17 +578,17 @@ const cases = {
     }), 0);
     assert.equal(view.outcome().textContent, "Execution did not start");
     assert.equal(byClass(view.detail(), "nami-history__times").textContent,
-      "Created 2026-12-01 10:00 · Ended 2026-12-01 10:05");
+      "Created 2026-12-01 09:59 · Ended 2026-12-01 10:05");
     view.button("Open in Setup").click();
-    assert.equal(view.setups[0].entry.when, "created 2026-12-01 10:00");
+    assert.equal(view.setups[0].entry.when, "created 2026-12-01 09:59");
     view.setups[0].resolve(false);
     assert.deepEqual(view.notes(), ["PreflightError: target is full"]);
     assert.doesNotMatch(view.root.textContent, /Plan again/);
     assert.equal(view.holds().hidden, true, "a whole run says nothing of what History holds");
     view.button("Back to runs").click();
     const unstarted = byClass(view.list(), "nami-history__open");
-    assert.equal(unstarted.title, "Created 2026-12-01 10:00");
-    assert.match(unstarted.ariaLabel, /run created 2026-12-01 10:00/);
+    assert.equal(unstarted.title, "Created 2026-12-01 09:59");
+    assert.match(unstarted.ariaLabel, /run created 2026-12-01 09:59/);
 
     // Notes come composed from the statement, each sentence once: a failed run
     // whose error is both its sentence and its advice, and created baselines.
