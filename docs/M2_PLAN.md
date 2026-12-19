@@ -586,6 +586,8 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-15 | B13 checkpoint review | A presets card's status line outlives the task, form, type or file state it was said for, and a change's failure is described by a cause other than the one that happened | presets cards (`presets.js`) | the review's F1 (Setup's status carried to other tasks and states) and F5 (a save, rename or delete rejected by the desktop read as a generic failure), fixed by instance; the builder's second instances: Settings' status is never cleared, and a rejected recovery says "Could not confirm" | parked for the user (2026-12-15): the owner design (`createStatus`, `failureText`, `FAILURE`) was applied once and its fresh review found further instances writable through the owner's own API (`say` takes any key at any time, so an answer said with the current key after `await` reaches another task) and past its static scan (`catch {`, `.catch`, `.then` rejections, codes held in constants); Setup's key also omits the form revision, so guidance about the form outlives an edit. State on `claude/wip-20261215-b13b-status-owner` (`c61219e2`); B13b's flag display waits on it. User decision, 2026-12-15: build one action runner in `presets.js` through which every preset action runs; it captures the context at start, including Setup's form revision, and takes every result, refusal and failure text from a table, so cards write no status text; fresh review. Refined by the user: should that review find the mechanism again, commit the runner anyway if it covers more than `c61219e2`, recording the gaps; fall back to `c61219e2` with its gaps recorded only if the runner does not plug the hole better. Closed 2026-12-16 under that rule: the runner's review found further instances writable without touching it and one live one, but the runner closes every route the earlier review found (cards cannot choose context or text, catch or await; Setup's context includes the form revision) and catches all 22 adapted seeds that `c61219e2` let through, so the runner was committed and its gaps recorded as BUG-0403 and BUG-0404 |
 | 2026-12-18 | B7 checkpoint review | A run's outcome is held by the views of its current session, so a later session or a sibling view drops it while it is still true: after Refresh an unrecorded mismatch reads "Verified", and Plan's ended run omits the History warning its live view showed | integrity page, Plan review, rail | checkpoint review F1, F2 (F3, a degraded "Baseline created" card losing its explanation, joins them); earlier in the row, the O2 review's card warning ending at Refresh or a task error | akin to the carried line. B7's four outcomes are committed (`c271212f`, `494c6fda`, `ec84f122`, `75561c7d`, `f0f1a47b`). The user approved (2026-12-18) one reorganization, B7 O5: the workflows layer's retained run is the one source of what an ended run says, and one statement words it for every surface; one fresh review, and a further instance stops B7 for the user. Met (2026-12-18, `cc1f0dc2`, `eae121a8`): the fresh review, with real-process runs, closed every reviewed instance and found one more, a kept finding shown beside newer evidence from another task. The user accepted it as two truths from different times, on condition that the page names the last run and its end time (done). The confirming review found no further instance |
 | 2026-12-15 | B15 | A retired highlight receipt counts as a run's base only in named cases, so input after an accepted but unpainted gesture is refused as a conflict | review highlight runs | BUG-0386 (M2-B5), BUG-0395 (B2 build, pre-existing; joined click step and Escape) | met (2026-12-15, `d48ba096`, outcome B2): any newer receipt for the same publication and view that is not a conflict is the base; the B2 review found no further instance and confirmed conflict receipts carry the current state |
+| 2026-12-19 | B3a checkpoint review | A statement about a past event is derived from the ledger's present state, not from the event's own record, so a later event makes it false | History and command-line wording for forget, purge, verify and recent | checkpoint review findings 2, 3, 5, 6, 8 (B3a row, Pause) | parked for the user; akin to the carried line and to the B7 line |
+| 2026-12-19 | B3a checkpoint review | An optional dependency is admitted through a gate that requires it, or its unusable state is missed until the work is done, and the direction then names a step that does not address it | command-line forget and purge, History's start check | checkpoint review findings 1, 4, 7 (B3a row, Pause) | parked for the user; its directions are akin to A6a's line and the B12d, B12e line |
 
 Checkpoints:
 
@@ -1109,6 +1111,27 @@ Checkpoints:
     kill leaves the whole ledger; run rows keep their other side;
     `foreign_key_check` empty after commit. Ordinary suite, `lint-imports`,
     and a black-box checkpoint review with real processes.
+  - **Pause** (2026-12-19, at `398e388d`): the black-box checkpoint review
+    found no data loss, no delete beyond the reviewed records and no
+    partial delete, and eight findings, which the recurrence pause holds
+    for the user:
+    1. On the command line a missing, damaged or unreadable History refuses
+       forget and purge, against the advisory decision, and the missing case
+       directs to a ROOT these commands do not take.
+    2. A forget killed before its commit reads as "Forgotten" once a later
+       forget removes the location.
+    3. After a restore, purge and forget runs show only an id, though each
+       run recorded its path; the command line shows only an id for a
+       purge of a live location too.
+    4. A read-only History gives no warning at review, and the result then
+       directs to `check`, which reports it ok.
+    5. Purge's warning counts pairs whose target file is already gone, and
+       "Sync first" never clears them.
+    6. `verify --run` and `recent` deny records that a forget cleared.
+    7. The unknown-location direction names `recent` and `inventory ROOT`,
+       not `locations`; `inventory ROOT` records a forgotten folder again.
+    8. The command line never says whether an unfinished forget removed its
+       location.
   - **Assumptions to attack.** Executing a plan reviewed before a forget is
     harmless; an ended desktop task's observer closes soon after it ends;
     purging a row's correspondence pairs makes no later plan more
