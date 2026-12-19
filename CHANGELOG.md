@@ -265,6 +265,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 #### History page (2026-12-18 – 2026-12-19)
 
+- History and Open in Setup identify creation time when a run has no
+  recorded start ([BUG-0435](docs/BUGS.md#bug-0435)).
 - [B6](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) adds the
   desktop History page, entered from the rail's bottom above Settings. It
   lists runs 25 to a page with Older and Newer, filters by activity and by

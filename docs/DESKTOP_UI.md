@@ -1257,8 +1257,11 @@ through the three History commands ([BRIDGE](BRIDGE.md) "History values"); it
 sends only a run token, an item place, a watermark, a kind, a time range and an
 opaque cursor, never a location id, subject id or displayed text.
 
-The run list is a flat table of row-action rows (Started, Activity, Outcome,
-Folders, Items); a click or Enter on a row opens its run. Activity filters by
+The run list is a flat table of row-action rows (Time, Activity, Outcome,
+Folders, Items). Time uses the recorded start or, if absent, creation time,
+matching sorting and filtering. The tooltip, accessible name, detail and
+Setup origin label that time as started or created. A click or Enter on a
+row opens its run. Activity filters by
 kind (All activity, Sync, Inventory scan, Baseline, Verification, Rebaseline)
 and starts again from the newest page; it is the shared single-choice combobox
 of Settings' Theme (`installCombobox` in `theme.js`), with the same fixed

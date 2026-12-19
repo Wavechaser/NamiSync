@@ -709,10 +709,10 @@ function historyOrigin(harness) {
   const { panel, model, firstSource } = harness;
   const heading = panel.element.children[0].children[0];
   const feedback = byClass(panel.element, "nami-setup__action-status");
-  const note = "Folders from the Sync run started 2026-12-01 10:00. Settings are the current defaults, not that run's.";
+  const note = "Folders from the Sync run created 2026-12-01 10:00. Settings are the current defaults, not that run's.";
   model.source.location = null;
   model.revision = 1;
-  model.origin = { message: cause("setup_from_history", { started: "2026-12-01 10:00" }), revision: 1 };
+  model.origin = { message: cause("setup_from_history", { when: "created 2026-12-01 10:00" }), revision: 1 };
   globalThis.document.activeElement = null;
   panel.render(model);
   assert.equal(feedback.hidden, false);

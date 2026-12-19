@@ -1250,6 +1250,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## INTERFACES
 
+### History
+
+<a id="bug-0435"></a>
+
+- MINOR - FIXED (2026-12-19). History timestamp conflation. A refused run
+  could show "Execution did not start" beside a start time. History and Open
+  in Setup labeled the creation time used for sorting as a start even when
+  the run had none. The list now heads the column Time. Its tooltip and
+  accessible name, run detail and Setup share the distinction between
+  creation and start. The History probe covers a refusal with no start.
+
 ### Single-instance activation
 
 <a id="bug-0361"></a>

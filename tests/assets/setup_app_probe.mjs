@@ -2405,7 +2405,7 @@ cases.set("lapsed-choice-other-refusal", async () => {
 // task, its Setup the run's folders as typed text checked by ordinary
 // admission, the current default options, and a note that says so.
 const HISTORY_ENTRY = Object.freeze({
-  source: "C:\\recorded\u202Esource", target: "D:\\recorded target", started: "2026-12-01 10:00",
+  source: "C:\\recorded\u202Esource", target: "D:\\recorded target", when: "started 2026-12-01 10:00",
 });
 
 cases.set("history-open-in-setup", async () => {

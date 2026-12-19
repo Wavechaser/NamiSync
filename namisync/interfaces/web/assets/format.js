@@ -1,3 +1,9 @@
+export function historyTime(run) {
+  const time = formatLocalDateTime(run.started_at ?? run.created_at);
+  const label = run.started_at === null ? "Created" : "Started";
+  return { time, description: `${label} ${time}` };
+}
+
 export function formatLocalDateTime(value) {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const date = new Date(value);

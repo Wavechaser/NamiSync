@@ -572,12 +572,23 @@ const cases = {
 
     // A Sync run that never started: the statement's title, its error, and no
     // offer this page does not make.
-    view = await openedRun(summary({ disposition: "unrun", headline: "refused", filesystem_status: "refused",
-      error: "PreflightError: target is full" }));
+    view = await openedRun(summary({
+      started_at: null, disposition: "unrun", headline: "refused", filesystem_status: "refused",
+      item_count: 0, succeeded_count: 0, error: "PreflightError: target is full",
+    }), 0);
     assert.equal(view.outcome().textContent, "Execution did not start");
+    assert.equal(byClass(view.detail(), "nami-history__times").textContent,
+      "Created 2026-12-01 10:00 · Ended 2026-12-01 10:05");
+    view.button("Open in Setup").click();
+    assert.equal(view.setups[0].entry.when, "created 2026-12-01 10:00");
+    view.setups[0].resolve(false);
     assert.deepEqual(view.notes(), ["PreflightError: target is full"]);
     assert.doesNotMatch(view.root.textContent, /Plan again/);
     assert.equal(view.holds().hidden, true, "a whole run says nothing of what History holds");
+    view.button("Back to runs").click();
+    const unstarted = byClass(view.list(), "nami-history__open");
+    assert.equal(unstarted.title, "Created 2026-12-01 10:00");
+    assert.match(unstarted.ariaLabel, /run created 2026-12-01 10:00/);
 
     // Notes come composed from the statement, each sentence once: a failed run
     // whose error is both its sentence and its advice, and created baselines.
@@ -807,7 +818,7 @@ const cases = {
     action().click();
     action().click();
     assert.equal(view.setups.length, 1, "a double click asks once");
-    assert.deepEqual({ ...view.setups[0].entry }, { source: hostile, target: "D:\\Target", started: "2026-12-01 10:00" });
+    assert.deepEqual({ ...view.setups[0].entry }, { source: hostile, target: "D:\\Target", when: "started 2026-12-01 10:00" });
     assert.equal(action().ariaDisabled, "true");
     assertSameNode(globalThis.document.activeElement, action(), "the running button keeps focus");
     // A delay notice shows under the bar until the route says it ended.

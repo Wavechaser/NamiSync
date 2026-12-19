@@ -542,7 +542,7 @@ export function createSetupCommands({
     typeLocation(form.source, entry.source);
     typeLocation(form.target, entry.target);
     form.revision += 1;
-    form.origin = { message: cause("setup_from_history", { started: entry.started }), revision: form.revision };
+    form.origin = { message: cause("setup_from_history", { when: entry.when }), revision: form.revision };
     for (const rowName of ["source", "target"]) admitRow(task, form, rowName)?.catch(() => {});
   }
 

@@ -1,16 +1,16 @@
 import * as bridge from "./bridge.js";
-import { formatLocalDateTime } from "./format.js";
+import { historyTime } from "./format.js";
 import { lease, slot } from "./read_token.js";
 
 // What Open in Setup enters for a run (M2-B6 O3): a sync run's recorded source
-// and target, display text re-entered as typed input, and when the run started;
+// and target, display text re-entered as typed input, and its labeled time;
 // null for another kind or a sync run History holds no folder for on either
 // side. Nothing else of the run goes to Setup: no id, option or plan.
 export function setupEntry(run) {
   if (run?.activity_kind !== "sync" || run.source_context === null || run.target_context === null) return null;
   return Object.freeze({
     source: run.source_context, target: run.target_context,
-    started: formatLocalDateTime(run.started_at ?? run.created_at),
+    when: historyTime(run).description.toLowerCase(),
   });
 }
 

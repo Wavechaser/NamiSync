@@ -253,8 +253,8 @@ const CAUSES = Object.freeze({
   // History's Open in Setup (M2-B6 O3): another New task's creation is still
   // running, and a new task's Setup says where its folders came from.
   task_create_wait: { text: "Another task is being created. Wait for it, then select Open in Setup again." },
-  setup_from_history: { text: ({ started }) =>
-    `Folders from the Sync run started ${started}. Settings are the current defaults, not that run's.` },
+  setup_from_history: { text: ({ when }) =>
+    `Folders from the Sync run ${when}. Settings are the current defaults, not that run's.` },
   plan_again_wait: { text: "Wait for the current action, then try Plan again." },
   creating_plan: { text: "Creating plan…" },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },

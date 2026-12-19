@@ -1,7 +1,7 @@
 import { wording } from "./causes.js";
 import { createIcon } from "./icons.js";
 import { createTree } from "./data_table.js";
-import { formatLocalDateTime } from "./format.js";
+import { formatLocalDateTime, historyTime } from "./format.js";
 import { renderFilesystemText, renderText, visibleFilesystemText } from "./render.js";
 import { NOT_RECORDED, endedRunStatement, executionLabel, sessionSubject } from "./task_status.js";
 import { installCombobox } from "./theme.js";
@@ -278,7 +278,7 @@ export function createHistoryPage(createCommands) {
     const rangeMessage = element("p", "nami-history__message nami-history__range-message");
     rangeMessage.setAttribute("role", "status");
     const listMessage = element("p", "nami-history__message");
-    const runs = historyTable("Runs", ["Started", "Activity", "Outcome", "Folders", "Items"], "nami-history__table--runs");
+    const runs = historyTable("Runs", ["Time", "Activity", "Outcome", "Folders", "Items"], "nami-history__table--runs");
     const runRows = createTree(runs.body, {
       mode: "row-action", rowKey: (run) => run.run_token, decorateRow: decorateRun,
     }, RUN_ROW_HEIGHT);
@@ -442,9 +442,10 @@ export function createHistoryPage(createCommands) {
     const shown = parts.get(row);
     shown.run = run;
     const statement = historyRunStatement(run);
-    const started = formatLocalDateTime(run.started_at ?? run.created_at) ?? "-";
+    const { time, description } = historyTime(run);
     const title = statement?.title ?? NO_END;
-    renderText(shown.startedText, started);
+    renderText(shown.startedText, time);
+    shown.open.title = description;
     renderText(shown.kind, kindLabel(run.activity_kind));
     renderText(shown.title, title);
     renderText(shown.line, statement?.line ?? "");
@@ -455,7 +456,7 @@ export function createHistoryPage(createCommands) {
     renderFilesystemText(shown.place, place);
     shown.place.title = visibleFilesystemText(place);
     renderText(shown.count, countsText(run));
-    shown.open.ariaLabel = [`Open ${kindLabel(run.activity_kind)} run started ${started}: ${title}.`,
+    shown.open.ariaLabel = [`Open ${kindLabel(run.activity_kind)} run ${description.toLowerCase()}: ${title}.`,
       statement?.line, visibleFilesystemText(place)].filter(Boolean).join(" ");
   }
 
@@ -511,9 +512,9 @@ export function createHistoryPage(createCommands) {
     if (run === null) return;
     const statement = historyRunStatement(run);
     renderText(v.summaryHeading, `${kindLabel(run.activity_kind)} run`);
-    const started = formatLocalDateTime(run.started_at ?? run.created_at);
+    const { description } = historyTime(run);
     const ended = formatLocalDateTime(run.ended_at);
-    renderText(v.summaryTimes, [started && `Started ${started}`, ended && `Ended ${ended}`].filter(Boolean).join(" · "));
+    renderText(v.summaryTimes, [description, ended && `Ended ${ended}`].filter(Boolean).join(" · "));
     renderText(v.outcome, statement?.title ?? NO_END);
     v.outcome.dataset.status = statement?.state ?? "unfinished";
     // The statement's own notes, then what History holds of the run.
