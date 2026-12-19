@@ -101,7 +101,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     setup.render(record.form(task), view.setup);
   }
 
-  // A page other than a task's: Settings, or History's element.
+  // A page other than a task's: Settings, or History's or Data's element.
   function renderPage(label, page) {
     review.dispose();
     inventory.dispose();
@@ -115,6 +115,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     element: panel, render,
     renderSettings: () => renderPage("Settings", settings),
     renderHistory: (page) => renderPage("History", page),
+    renderData: (page) => renderPage("Data", page),
     userGesture: () => (content === review.element ? review : inventory).userGesture?.(),
     // Whether a task review page, Plan or Integrity, is shown.
     get reviewShown() { return content === review.element || content === inventory.element; },

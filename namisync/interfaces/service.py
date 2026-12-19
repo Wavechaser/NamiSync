@@ -94,6 +94,7 @@ from namisync.workflows import (
     is_operation_id,
 )
 from namisync.workflows.database_maintenance import (
+    DatabaseLeftoverListing,
     DatabasePairBackup,
     DatabasePairCheck,
     DatabasePairRestore,
@@ -478,6 +479,10 @@ class NamiSyncService:
         self._forget_gate = Lock()
         self._forgets = 0
         self._purges = 0
+        # Held across a forget, a purge and a leftover listing, so the listing's
+        # shared claims never make this window's own forget or purge refuse as
+        # in use, nor the other way round.
+        self._claims_lock = Lock()
         self._plans_admitting = 0
         self._lifecycle = TaskLifecycle()
         self._plan_selections: dict[str, _PlanSelectionState] = {}
@@ -608,6 +613,18 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.check_databases()
 
+    def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]:
+        """What interrupted operations and updates left beside each database, ledger first.
+
+        Lists names only and opens, changes and removes nothing. Safe beside
+        running tasks, unlike ``check_databases``: each role is listed under
+        its own shared claim.
+        """
+
+        self._require_open()
+        with self._claims_lock:
+            return self._runtime.list_database_leftovers()
+
     def backup_databases(self) -> DatabasePairBackup:
         """Back up a ready pair, then rotate its backups, before any database is opened.
 
@@ -678,9 +695,10 @@ class NamiSyncService:
         with self._forget_gate:
             self._forgets += 1
         try:
-            return self._runtime.commit_forget(
-                location_id, token, task_references=self._forget_task_references,
-            )
+            with self._claims_lock:
+                return self._runtime.commit_forget(
+                    location_id, token, task_references=self._forget_task_references,
+                )
         finally:
             with self._forget_gate:
                 self._forgets -= 1
@@ -704,9 +722,10 @@ class NamiSyncService:
         with self._forget_gate:
             self._purges += 1
         try:
-            return self._runtime.commit_purge(
-                location_id, token, task_references=self._forget_task_references,
-            )
+            with self._claims_lock:
+                return self._runtime.commit_purge(
+                    location_id, token, task_references=self._forget_task_references,
+                )
         finally:
             with self._forget_gate:
                 self._purges -= 1

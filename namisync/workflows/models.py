@@ -142,6 +142,22 @@ class LedgerLocationView:
     created_at: datetime
     last_seen_at: datetime
 
+    @property
+    def location_text(self) -> str:
+        """The location as forget's and purge's reviews name it."""
+
+        if self.recorded_root is not None:
+            return self.recorded_root
+        return unmounted_location_text(self.volume_relative_path, self.volume_id.serial)
+
+
+def unmounted_location_text(volume_relative_path: str, serial: str) -> str:
+    """How a location with no recorded mount is named: its path and volume serial."""
+
+    if volume_relative_path:
+        return f"{volume_relative_path} on volume {serial}"
+    return f"the root of volume {serial}"
+
 
 @dataclass(frozen=True, slots=True)
 class LedgerLocationPageView:

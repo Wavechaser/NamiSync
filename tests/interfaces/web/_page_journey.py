@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.metadata
+import json
 import sys
 import threading
 from contextlib import contextmanager
@@ -10,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterator
 from unittest.mock import patch
 
-from _headed_cdp import NativeCdp, on_background_page_loaded
+from _headed_cdp import NativeCdp, decode_png, on_background_page_loaded
 from _headed_evidence import EvidencePaths, EvidencePublisher, EvidenceReader, require_host_final
 from _headed_native import (
     ScenarioDeadline, clean_child_environment, close_window, start_headed_process,
@@ -152,3 +154,120 @@ class PageCdp(NativeCdp):
 
         if not self.failed and not self.recorder.settled:
             super().call(method, parameters, proceed, step)
+
+
+# --- a journey as a list of steps, each one script in the page ----------------
+
+
+class StepRecorder(PageRecorder):
+    def fail(self, stage: str, reason: str, detail: str = "") -> None:
+        self.failure({"failure": {"stage": stage, "type": reason, "detail": detail[:2000]}})
+
+
+# A step: its name in the report, its script and the screenshot to take after it.
+# Its script reports an object, or asks the host for one thing only the host can
+# do and reports nothing: {"click": {x, y}} or {"double": {x, y}}, trusted input
+# there, or {"resize": [width, height]}, the window's logical outer size.
+PageStep = tuple[str, str, "str | None"]
+
+
+def drive_page_steps(
+    window: object, steps: tuple[PageStep, ...], script: Callable[[str, dict[str, object]], str],
+    paths: dict[str, object], recorder: StepRecorder, retained: list[object], screenshots: Path,
+) -> None:
+    def fail(error: BaseException, _task: object | None, step: str, _method: str) -> None:
+        recorder.fail(step, type(error).__name__, str(error))
+
+    cdp = PageCdp(window, retained, recorder, fail)
+    report: dict[str, object] = {"screenshots": {}, "window": []}
+
+    def run(index: int) -> None:
+        if index == len(steps):
+            recorder.complete(report)
+            return
+        name, body, capture = steps[index]
+
+        def received(value: object) -> None:
+            if type(value) is not dict or "error" in value:
+                detail = value.get("error") if type(value) is dict else repr(value)
+                recorder.fail(name, "PageStepFailed", str(detail))
+                return
+            for request, count in (("click", 1), ("double", 2)):
+                if request in value:
+                    click(value[request], count, lambda: run(index + 1), name)
+                    return
+            if "resize" in value:
+                resize(value["resize"])
+                run(index + 1)
+                return
+            report[name] = value
+            if capture is None:
+                run(index + 1)
+                return
+            target = screenshots / f"{capture}.png"
+            cdp.capture(target, lambda: captured(target), name + "-capture")
+
+        def captured(target: Path) -> None:
+            report["screenshots"][capture] = list(decode_png(target))
+            run(index + 1)
+
+        cdp.evaluate(script(body, paths), received, name)
+
+    def resize(size: object) -> None:
+        # On the UI thread: CDP completions arrive there (NativeCdp).
+        native = window.native
+        scale = native.DeviceDpi / 96
+        native.Width = int(size[0] * scale)
+        native.Height = int(size[1] * scale)
+        report["window"].append({"requested": list(size), "scale": scale,
+                                 "outer": [int(native.Width), int(native.Height)]})
+
+    def click(point: object, count: int, then: Callable[[], None], step: str) -> None:
+        if type(point) is not dict or set(point) != {"x", "y"}:
+            raise RuntimeError(f"{step} target is unavailable")
+        events = []
+        for number in range(1, count + 1):
+            events.append({"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": number, **point})
+            events.append({"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": number, **point})
+
+        def send(position: int) -> None:
+            if position == len(events):
+                then()
+                return
+            cdp.call("Input.dispatchMouseEvent", events[position], lambda _v: send(position + 1), f"{step}-{position}")
+
+        send(0)
+
+    run(0)
+
+
+def run_page_steps(steps: tuple[PageStep, ...], script: Callable[[str, dict[str, object]], str]) -> int:
+    """The child's whole run: the production host on the parent's data folder, driven by ``steps``."""
+
+    parser = argparse.ArgumentParser()
+    for name in ("--data-dir", "--evidence-dir", "--screenshot-dir"):
+        parser.add_argument(name, required=True, type=Path)
+    for name in ("--paths", "--mutex", "--title"):
+        parser.add_argument(name, required=True)
+    arguments = parser.parse_args()
+    recorder = StepRecorder(EvidencePaths(arguments.evidence_dir.resolve()))
+    try:
+        from namisync.interfaces.web import host
+        from namisync.interfaces.web.host import DesktopInstanceIdentity
+        from namisync.interfaces.web.paths import AppPaths
+
+        retained: list[object] = []
+        with recorder.attach(host, retained, lambda window: drive_page_steps(
+            window, steps, script, json.loads(arguments.paths), recorder, retained, arguments.screenshot_dir,
+        )):
+            code = host.run_desktop(
+                AppPaths.from_root(arguments.data_dir),
+                DesktopInstanceIdentity(arguments.mutex, arguments.title),
+                startup_error=lambda _message: recorder.fail("startup", "DesktopStartupError"),
+            )
+        recorder.finish(code, True)
+        return code
+    except BaseException as error:
+        recorder.fail("child", type(error).__name__, str(error))
+        recorder.finish(1, False)
+        return 1

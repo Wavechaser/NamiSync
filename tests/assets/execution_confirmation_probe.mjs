@@ -26,6 +26,11 @@ class ElementFake {
     }
   }
 
+  replaceChildren(...values) {
+    this.children = [];
+    this.append(...values);
+  }
+
   addEventListener(name, callback, options = {}) {
     const listeners = this.listeners.get(name) ?? [];
     listeners.push({ callback, once: options.once === true });
@@ -100,7 +105,8 @@ function moduleUrl(source) {
 }
 
 const renderUrl = moduleUrl(
-  "export const renderText = (element, text) => { element.textContent = text; };",
+  "export const renderText = (element, text) => { element.textContent = text; };\n"
+    + "export const renderFilesystemText = (element, text) => { element.textContent = `path:${text}`; };",
 );
 const source = (await readFile(process.argv[2], "utf8"))
   .replace("./render.js", renderUrl);
@@ -213,6 +219,40 @@ assert.equal(walk(rebaseline.element).find(item => item.id === "rebaseline-confi
 findByDataset(rebaseline.element, "cancelExecution").dispatch("click");
 frame(); frame(); frame();
 assert.equal(rebaseline.element.open, false);
+
+// One dialog may name what it acts on, ask about none (least 0) and carry
+// warning lines, all read with the count; the next showing starts clean.
+const forget = createExecutionConfirmation([app, popup], { id: "forget-confirmation", least: 0,
+  count: (value, detail) => `${value} rows · ${detail}` });
+document.body.append(forget.element);
+const part = (name) => walk(forget.element).find((item) => item.id === `forget-confirmation-${name}`);
+const asked = { onCancel() {}, onConfirm() {}, countDetail: "no pairs" };
+let endFocus = trigger;
+forget.show({ ...asked, destructiveOperationCount: 0, subject: "E:\\Photos", notes: ["First.", "Second."],
+  returnFocus: () => endFocus });
+assert.deepEqual(forget.element.children.map((item) => item.id).filter(Boolean),
+  ["title", "subject", "consequence", "count", "notes"].map((name) => `forget-confirmation-${name}`));
+assert.equal(part("subject").textContent, "path:E:\\Photos", "the subject is rendered as filesystem text");
+assert.equal(part("count").textContent, "0 rows · no pairs");
+assert.deepEqual(part("notes").children.map((line) => line.textContent), ["First.", "Second."]);
+assert.deepEqual([part("subject").hidden, part("notes").hidden], [false, false]);
+assert.equal(forget.element.attributes.get("aria-describedby"),
+  ["subject", "consequence", "count", "notes"].map((name) => `forget-confirmation-${name}`).join(" "));
+// The control to return to is chosen as the dialog ends, not as it opens.
+endFocus = document.createElement("button");
+findByDataset(forget.element, "cancelExecution").dispatch("click");
+frame(); frame(); frame();
+assert.equal(document.activeElement, endFocus);
+forget.show({ ...asked, destructiveOperationCount: 4, returnFocus: trigger });
+assert.deepEqual([part("subject").hidden, part("notes").hidden, part("notes").children.length], [true, true, 0]);
+assert.equal(forget.element.attributes.get("aria-describedby"), "forget-confirmation-consequence forget-confirmation-count");
+findByDataset(forget.element, "cancelExecution").dispatch("click");
+frame(); frame(); frame();
+for (const bad of [{ destructiveOperationCount: -1 }, { subject: 3 }, { notes: "First." }, { notes: [null] }, { returnFocus: null }]) {
+  assert.throws(() => forget.show({ ...asked, destructiveOperationCount: 1, returnFocus: trigger, ...bad }), TypeError);
+}
+assert.throws(() => confirmation.show({ ...asked, destructiveOperationCount: 0, returnFocus: trigger }), TypeError,
+  "a confirmation without least asks about at least one");
 
 dialog.animations = [];
 confirmation.show({

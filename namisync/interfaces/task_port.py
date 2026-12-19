@@ -16,9 +16,15 @@ from namisync.workflows import (
     INVENTORY_KIND,
     PLAN_KIND,
     ExecutionEvidenceWindow,
+    ForgetResultView,
+    ForgetReviewView,
     HistoryItemPageView,
     HistoryRunPageView,
     HistoryRunSummaryView,
+    LedgerLocationPageView,
+    LocationCountsView,
+    PurgeResultView,
+    PurgeReviewView,
     RetainedExecutionItemWindow,
     RetainedExecutionSummary,
     RetainedIntegrityItemWindow,
@@ -28,6 +34,7 @@ from namisync.workflows import (
     InventoryDetails,
     RetainedInventoryIntegrity,
 )
+from namisync.workflows.database_maintenance import DatabaseLeftoverListing
 from namisync.workflows.inventory import LocationCandidate
 from namisync.workflows.presets import (
     PresetApplicationView,
@@ -425,6 +432,20 @@ class TaskLifecyclePort(Protocol):
         through_order: int | None,
         limit: int,
     ) -> HistoryItemPageView: ...
+
+    def list_locations(self, *, after: int | None) -> LedgerLocationPageView: ...
+
+    def read_location_counts(self, location_id: int) -> LocationCountsView | None: ...
+
+    def review_forget(self, location_id: int) -> ForgetReviewView | None: ...
+
+    def commit_forget(self, location_id: int, token: str) -> ForgetResultView: ...
+
+    def review_purge(self, location_id: int) -> PurgeReviewView | None: ...
+
+    def commit_purge(self, location_id: int, token: str) -> PurgeResultView: ...
+
+    def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]: ...
 
     def start_task_setup_plan(
         self,

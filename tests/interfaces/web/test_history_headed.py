@@ -23,9 +23,9 @@ _FILES = 40
 
 
 def test_history_child_keeps_the_production_host() -> None:
-    source = _CHILD.read_text(encoding="utf-8")
+    source = "".join(path.read_text(encoding="utf-8")
+                     for path in (_CHILD, _CHILD.with_name("_page_journey.py")))
     assert "host.run_desktop(" in source
-    source += _CHILD.with_name("_page_journey.py").read_text(encoding="utf-8")
     assert "_production_commands" not in source and "headed_command_extension" not in source
     assert "evaluate_js" not in source and "ExecuteScriptAsync" not in source
 

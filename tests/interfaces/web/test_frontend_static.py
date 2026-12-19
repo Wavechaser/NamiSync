@@ -313,7 +313,7 @@ def test_about_notices_keep_reviewed_text_and_modal_lifecycle(built_wheel: Built
 
 _COMMAND_MODULES = (
     "task_commands setup_commands preset_commands session_commands review_commands "
-    "settings_commands theme_commands startup_commands history_commands"
+    "settings_commands theme_commands startup_commands history_commands data_commands"
 )
 _REVIEW_WRITERS = {"app.js", *(f"{name}.js" for name in _COMMAND_MODULES.split())}
 
@@ -327,8 +327,8 @@ def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]
         "state": "task_record task_status",
         "shared": "causes format read_token legal_content row_highlight",
         "component": (
-            "about data_table execution_confirmation file_row filter_menu history icons integrity "
-            "inventory_review panels plan plan_review presets rail render review_details "
+            "about data data_table execution_confirmation file_row filter_menu history icons integrity "
+            "inventory_review page_parts panels plan plan_review presets rail render review_details "
             "review_status review_surface review_toolbar row_menu settings setup "
             "table_columns table_controller theme view_selector"
         ),
@@ -378,6 +378,8 @@ def test_modules_use_only_local_explicit_js_imports(
             "./settings_commands.js",
             "./history.js",
             "./history_commands.js",
+            "./data.js",
+            "./data_commands.js",
             "./theme_commands.js",
             "./about.js",
             "./execution_confirmation.js",
@@ -386,6 +388,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./view_selector.js",
             "./task_status.js",
             "./navigation.js",
+            "./task_record.js",
             "./render.js",
             "./causes.js",
             "./task_commands.js",
@@ -407,8 +410,11 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "format.js": [],
-        "history.js": ["./causes.js", "./icons.js", "./data_table.js", "./format.js", "./render.js", "./task_status.js", "./theme.js"],
+        "history.js": ["./causes.js", "./data_table.js", "./format.js", "./page_parts.js", "./render.js", "./task_status.js", "./theme.js"],
         "history_commands.js": ["./bridge.js", "./format.js", "./read_token.js"],
+        "data.js": ["./data_table.js", "./format.js", "./page_parts.js", "./render.js"],
+        "data_commands.js": ["./bridge.js", "./read_token.js"],
+        "page_parts.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
         "inventory_review.js": ["./row_highlight.js", "./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./format.js", "./render.js", "./causes.js"],
         "plan.js": ["./file_row.js", "./integrity.js", "./render.js"],
@@ -720,6 +726,7 @@ _TOKEN_WITNESSES = {
     "table-read": ("task_shell_probe.mjs", "a refresh overtaken by a viewport cancellation rereads"),
     "presets-read": ("presets_probe.mjs", "a superseded read is dropped"),
     "history-read": ("history_probe.mjs", "a superseded run list reply is dropped"),
+    "data-read": ("data_probe.mjs", "a superseded location list reply is dropped"),
 }
 
 
@@ -740,7 +747,7 @@ def test_each_read_token_kind_has_a_probe_that_fails_when_it_never_renews(kind: 
         arguments = [str(assets / name) for name in ("app.js", "rail.js", "panels.js")]
     elif probe == "presets_probe.mjs":
         arguments = [str(assets), "store-coalescing"]
-    elif probe == "history_probe.mjs":
+    elif probe in ("history_probe.mjs", "data_probe.mjs"):
         arguments = [str(assets), "stale"]
     else:
         fixture = tmp_path / "inventory.json"

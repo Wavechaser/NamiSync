@@ -10,7 +10,7 @@ const BULK_ACTIONS = Object.freeze({
 });
 
 // The pages a render can name; any other value is a caller's mistake.
-const PAGES = Object.freeze(["task", "settings", "history"]);
+const PAGES = Object.freeze(["task", "settings", "history", "data"]);
 
 export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll }) {
   if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll]
@@ -64,8 +64,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
 
   const list = document.createElement("div");
   list.classList.add("nami-task-rail__items");
-  // The rail bottom: History (the entrance History will share with Data,
-  // M2-B4), then Settings.
+  // The rail bottom: History, the one entrance History and Data share (the
+  // title strip's selector switches between them), then Settings.
   function pageButton(className, glyph, label, onClick) {
     const value = document.createElement("button");
     value.classList.add("nami-task-card", className);
@@ -77,7 +77,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     value.addEventListener("click", onClick);
     return value;
   }
-  const history = pageButton("nami-task-rail__history", "history", "History", onHistory);
+  const history = pageButton("nami-task-rail__history", "history", "History and Data", onHistory);
   const settings = pageButton("nami-task-rail__settings", "settings", "Settings", onSettings);
   rail.append(header, list, history, settings);
   const entries = new Map();
@@ -112,7 +112,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       : wording(bulkControl?.message) ?? "");
   }
 
-  // page: the page shown ("task", "settings" or "history"); a task is current
+  // page: the page shown ("task", "settings", "history" or "data"); a task is current
   // only on the task page. views: each task's render view from app.js, by task id.
   function render(tasks, selectedTaskId, createAttempt, page = "task", bulkControl = null, views = new Map(), listRecovery = null) {
     if (!PAGES.includes(page)) throw new TypeError(`unknown page ${page}`);
@@ -124,7 +124,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     emptySlot.disabled = create.disabled;
     emptySlot.ariaLabel = create.ariaLabel;
     emptySlot.title = create.title;
-    history.ariaCurrent = page === "history" ? "page" : "false";
+    history.ariaCurrent = page === "history" || page === "data" ? "page" : "false";
     settings.ariaCurrent = page === "settings" ? "page" : "false";
     renderBulkControl(tasks, bulkControl);
     recovery = listRecovery;

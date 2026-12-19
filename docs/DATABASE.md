@@ -2026,9 +2026,18 @@ restores killed midway, then the real entry point).
 
   Neither changes a state, the pair contract or the exit code. Rotated
   maintenance backups, `.replaced-` sets and the other database's own files
-  (a custom path may be named like these) are not listed, and a folder that
-  cannot be listed lists nothing. Ownership records and automatic removal are
-  not part of this; the desktop shows the list with the Data page (M2-B3).
+  (a custom path may be named like these) are not listed. A folder that cannot
+  be listed is never reported as an empty one: check leaves that role out of
+  `files` and prints nothing about it, and the Data page says it could not be
+  listed. Ownership records and automatic removal are
+  not part of this. The desktop's Data page (M2-B3a) lists the same files while
+  tasks run (`list_pair_leftovers`), each role under its own shared claim held
+  only for the listing. That keeps the guarantee: no exclusive claim is held
+  beside a shared one, so no writer's temporary can exist meanwhile. A role
+  another operation holds exclusively is reported as such, with nothing listed.
+  Tasks take the same shared claims and are never refused by it; an exclusive
+  request from another process in that moment (`check`, a forget) refuses as in
+  use and succeeds when repeated.
 - **Backup** needs a ready pair and backs up the ledger, then History, at one
   cut time. A read-only connection copies the source with the SQLite backup
   API into an exclusively created temporary beside it, which is switched to

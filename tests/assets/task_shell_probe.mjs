@@ -796,13 +796,15 @@ const themeSource = `
     invalidate() {}, refresh() { return Promise.resolve(); }, open() {},
   });
 `;
-// The title strip's selector (view_selector_probe owns its keyboard model):
-// records the options app.js renders and its choice callback.
+// The title strip's selectors (view_selector_probe owns their keyboard model),
+// the task function's and the one History and Data share: each records the
+// options app.js renders and its choice callback.
 const viewSelectorSource = `
   export function createViewSelector(label, onSelect) {
     const element = new HTMLElement("div", label);
-    globalThis.taskHarness.selector = { element, onSelect, options: null };
-    return { element, render(options) { globalThis.taskHarness.selector.options = options; } };
+    const selector = { element, onSelect, options: null };
+    globalThis.taskHarness[label === "Task function" ? "selector" : "recordPages"] = selector;
+    return { element, render(options) { selector.options = options; } };
   }
 `;
 
@@ -825,6 +827,13 @@ const appModules = await assetModules(assetRoot, {
   "history.js": `export function createHistoryPage() {
     const page = { element: new HTMLElement("section", "History page"), entries: 0, enter() { page.entries += 1; } };
     globalThis.taskHarness.historyPage = page;
+    return page;
+  }`,
+  // Data's page, counting its entries, as History's; its owner has its own probe.
+  "data.js": `export const DATA_CONFIRMATIONS = {};
+  export function createDataPage() {
+    const page = { element: new HTMLElement("section", "Data page"), entries: 0, enter() { page.entries += 1; } };
+    globalThis.taskHarness.dataPage = page;
     return page;
   }`,
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
@@ -1137,7 +1146,7 @@ assert.equal(titleSelector.hidden, true, "Setup hides the title strip's selector
   const page = globalThis.taskHarness.historyPage;
   assert.deepEqual(history.parentNode.children.slice(-2), [history, settingsButton()],
     "History sits right above Settings");
-  assert.equal(history.children[1].textContent, "History", "the entrance is named History alone");
+  assert.equal(history.children[1].textContent, "History and Data", "one entrance names both pages");
   assert.equal(history.ariaCurrent, "false");
   const selected = probe.selected;
   history.click();
@@ -1145,7 +1154,27 @@ assert.equal(titleSelector.hidden, true, "Setup hides the title strip's selector
   assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["page", "false"]);
   assert.ok(taskButtons().every((button) => button.ariaCurrent === "false"), "no task is current while History shows");
   assert.ok(walk(app).includes(page.element), "the work area shows History's page");
-  assert.equal(titleSelector.hidden, true, "History hides the title strip's selector");
+  // Once entered, the title strip's selector switches between the two pages.
+  const { selector, recordPages, dataPage } = globalThis.taskHarness;
+  const shownSelector = () => [titleSelector.hidden, selector.element.hidden, recordPages.element.hidden,
+    recordPages.options.map(({ id, label, available, current }) => [id, label, available, current])];
+  assert.deepEqual(shownSelector(), [false, true, false,
+    [["history", "History", true, true], ["data", "Data", true, false]]], "History offers Data beside it");
+  recordPages.onSelect("data");
+  assert.equal(probe.page, "data", "the selector moves to Data");
+  assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["page", "false"], "the entrance is Data's too");
+  assert.ok(walk(app).includes(dataPage.element), "the work area shows Data's page");
+  assert.deepEqual(shownSelector()[3], [["history", "History", true, false], ["data", "Data", true, true]]);
+  assert.equal(probe.selected, selected, "Data keeps the selected task");
+  recordPages.onSelect("data");
+  assert.equal(dataPage.entries, 1, "choosing the page shown does nothing");
+  recordPages.onSelect("history");
+  assert.equal(probe.page, "history");
+  recordPages.onSelect("data");
+  assert.equal(dataPage.entries, 2, "each entry reads Data again");
+  history.click();
+  assert.equal(probe.page, "history", "the entrance leads to History");
+  page.entries = 1;
   assert.equal(page.entries, 1, "entering History reads it afresh");
   assert.equal(probe.selected, selected, "History keeps the selected task");
   const token = globalThis.taskHarness.viewToken();
@@ -4420,11 +4449,15 @@ const planParent = globalThis.planReviewHarness.element.parentNode;
 // A choice goes through the pane switch; the strip's selector is the same
 // element on either page, so focus on it survives the page swap.
 const selectorElement = globalThis.taskHarness.selector.element;
-assert.deepEqual(titleSelector.children, [selectorElement], "the shell renders the selector once, in the strip");
+const pagesSelector = globalThis.taskHarness.recordPages.element;
+assert.deepEqual(titleSelector.children, [selectorElement, pagesSelector],
+  "the shell renders each selector once, in the strip");
+assert.deepEqual([selectorElement.hidden, pagesSelector.hidden], [false, true],
+  "only the task's selector shows on a task review page");
 document.activeElement = selectorElement;
 globalThis.taskHarness.selector.onSelect("verify");
 assert.equal(document.activeElement, selectorElement, "a focused selector stays focused on the page it opens");
-assert.deepEqual(titleSelector.children, [selectorElement]);
+assert.deepEqual(titleSelector.children, [selectorElement, pagesSelector]);
 assert.equal(titleSelector.hidden, false, "the Integrity page shows the selector too");
 assert.deepEqual(globalThis.taskHarness.selector.options.map((option) => [option.id, option.current]),
   [["plan", false], ["verify", true]], "the selector marks the function now shown");

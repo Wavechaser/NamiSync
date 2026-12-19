@@ -87,11 +87,20 @@ from namisync.workflows import (
     HISTORY_ACTIVITY_KINDS,
     DatabaseAdmissionError,
     ExecutionRefusalView,
+    ForgetRefused,
+    ForgetResultView,
+    ForgetReviewView,
     HistoryCursorError,
     HistoryRunPageView,
+    LedgerLocationPageView,
+    LocationCountsView,
     PlanSortColumn,
+    PurgeRefused,
+    PurgeResultView,
+    PurgeReviewView,
     SortDirection,
 )
+from namisync.workflows.database_maintenance import DatabaseLeftoverListing
 from .plan_review import PLAN_FILTERS
 from .inventory_review import INVENTORY_FILTERS
 from namisync.workflows.inventory import (
@@ -312,6 +321,20 @@ class TaskAuthority(Protocol):
     def get_history_items(
         self, run_token: str, *, after_order: int, through_order: int | None, limit: int,
     ) -> HistoryItemPageView: ...
+
+    def list_locations(self, *, after: int | None) -> LedgerLocationPageView: ...
+
+    def read_location_counts(self, location_id: int) -> LocationCountsView | None: ...
+
+    def review_forget(self, location_id: int) -> ForgetReviewView | None: ...
+
+    def commit_forget(self, location_id: int, token: str) -> ForgetResultView: ...
+
+    def review_purge(self, location_id: int) -> PurgeReviewView | None: ...
+
+    def commit_purge(self, location_id: int, token: str) -> PurgeResultView: ...
+
+    def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]: ...
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView: ...
 
@@ -777,6 +800,22 @@ class _ReadHistoryItemsPayload:
     through_order: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class _ListLocationsPayload:
+    after: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class _LocationPayload:
+    location_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class _LocationCommitPayload:
+    location_id: int
+    token: str
+
+
 def production_command_specs(
     *,
     picker: FolderPicker,
@@ -1097,7 +1136,7 @@ def production_command_specs(
             # An absent History is an empty first page, as in the runtime.
             return "listed", {"runs": page.runs, "next_cursor": page.next_cursor}
 
-        return _read_history(read, "page")
+        return _read_database(read, "page")
 
     def read_history_run(payload: object) -> object:
         if type(payload) is not _ReadHistoryRunPayload:
@@ -1112,7 +1151,7 @@ def production_command_specs(
                 raise RuntimeError("history service returned invalid data")
             return "found", run
 
-        return _read_history(read, "run")
+        return _read_database(read, "run")
 
     def read_history_items(payload: object) -> object:
         if type(payload) is not _ReadHistoryItemsPayload:
@@ -1149,7 +1188,135 @@ def production_command_specs(
                 raise RuntimeError("history service returned invalid data")
             return "listed", page
 
-        return _read_history(read, "page")
+        return _read_database(read, "page")
+
+    # The Data page (M2-B3a). Reads answer what the ledger holds now, in band,
+    # as History's do; a forget or purge answers what it did or why it deleted
+    # nothing. Any other failure of one is internal_error: the delete may have
+    # committed, and the page says to look again.
+
+    def list_locations(payload: object) -> object:
+        if type(payload) is not _ListLocationsPayload:
+            raise TypeError("list_locations received an unvalidated payload")
+
+        def read() -> tuple[str, object]:
+            page = registry.list_locations(after=payload.after)
+            if type(page) is not LedgerLocationPageView:
+                raise RuntimeError("ledger service returned invalid data")
+            shown = page.locations[:_LOCATION_PAGE_SIZE]
+            more = len(page.locations) > len(shown) or page.next_after is not None
+            return "listed", {
+                "locations": [
+                    {
+                        "location_id": str(location.location_id),
+                        "text": location.location_text,
+                        "volume_label": location.volume_label,
+                        "volume_serial": location.volume_id.serial,
+                        "last_recorded_at": location.last_seen_at,
+                    }
+                    for location in shown
+                ],
+                "next_after": str(shown[-1].location_id) if more else None,
+            }
+
+        return _read_database(read, "page")
+
+    def read_location_counts(payload: object) -> object:
+        if type(payload) is not _LocationPayload:
+            raise TypeError("read_location_counts received an unvalidated payload")
+
+        def read() -> tuple[str, object]:
+            counts = registry.read_location_counts(payload.location_id)
+            if counts is None:
+                return "gone", None
+            if type(counts) is not LocationCountsView:
+                raise RuntimeError("ledger service returned invalid data")
+            return "counted", {
+                "rows": counts.total,
+                "verified": counts.verified,
+                "unverified": counts.unverified,
+                "modified": counts.modified,
+                "mismatched": counts.mismatched,
+                "missing": counts.missing,
+                "acknowledged": counts.acknowledged,
+                "mappings": counts.mappings,
+            }
+
+        return _read_database(read, "counts")
+
+    def review_purge(payload: object) -> object:
+        if type(payload) is not _LocationPayload:
+            raise TypeError("review_purge received an unvalidated payload")
+
+        def read() -> tuple[str, object]:
+            review = registry.review_purge(payload.location_id)
+            if review is None:
+                return "gone", None
+            if type(review) is not PurgeReviewView:
+                raise RuntimeError("ledger service returned invalid data")
+            return "reviewed", {
+                "text": review.location_text,
+                "rows": review.rows,
+                "correspondence_pairs": review.correspondence_pairs,
+                "paired_warning": review.paired_warning,
+                "history_problem": review.history_problem,
+                "token": review.token,
+            }
+
+        return _read_database(read, "review")
+
+    def review_forget(payload: object) -> object:
+        if type(payload) is not _LocationPayload:
+            raise TypeError("review_forget received an unvalidated payload")
+
+        def read() -> tuple[str, object]:
+            review = registry.review_forget(payload.location_id)
+            if review is None:
+                return "gone", None
+            if type(review) is not ForgetReviewView:
+                raise RuntimeError("ledger service returned invalid data")
+            return "reviewed", {
+                "text": review.location_text,
+                "rows": review.inventory_rows,
+                "mappings": review.mappings,
+                "removed_mappings": review.removed_mappings,
+                "correspondence_pairs": review.correspondence_pairs,
+                "run_rows": review.run_rows,
+                "history_problem": review.history_problem,
+                "token": review.token,
+            }
+
+        return _read_database(read, "review")
+
+    def commit_purge(payload: object) -> object:
+        if type(payload) is not _LocationCommitPayload:
+            raise TypeError("commit_purge received an unvalidated payload")
+        try:
+            result = registry.commit_purge(payload.location_id, payload.token)
+        except PurgeRefused as error:
+            return _location_refusal(error)
+        if type(result) is not PurgeResultView:
+            raise RuntimeError("ledger service returned invalid data")
+        return _location_result(result.rows, result.history)
+
+    def commit_forget(payload: object) -> object:
+        if type(payload) is not _LocationCommitPayload:
+            raise TypeError("commit_forget received an unvalidated payload")
+        try:
+            result = registry.commit_forget(payload.location_id, payload.token)
+        except ForgetRefused as error:
+            return _location_refusal(error)
+        if type(result) is not ForgetResultView:
+            raise RuntimeError("ledger service returned invalid data")
+        return _location_result(result.inventory_rows, result.history)
+
+    def list_database_leftovers(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("list_database_leftovers received an unvalidated payload")
+        listings = registry.list_database_leftovers()
+        if any(type(listing) is not DatabaseLeftoverListing for listing in listings):
+            raise RuntimeError("ledger service returned invalid data")
+        return {"databases": [_leftovers_to_wire(listing) for listing in listings]}
 
     def start_plan(payload: object) -> object:
         if not isinstance(payload, _StartPlanPayload):
@@ -1849,6 +2016,74 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 retry=CommandRetry.NONE,
             ),
+            # The Data page (M2-B3a). Counts, reviews and commits read one
+            # location's rows, however many (a forget of 150,000 rows took
+            # about 6 s), so none has a deadline or an automatic retry. Each
+            # direct call runs on its own thread, so a long one holds one
+            # exchange and delays no other command.
+            "list_locations": CommandSpec(
+                validate_payload=_validate_list_locations,
+                handler=list_locations,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "read_location_counts": CommandSpec(
+                validate_payload=_validate_location("read_location_counts"),
+                handler=read_location_counts,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "review_purge": CommandSpec(
+                validate_payload=_validate_location("review_purge"),
+                handler=review_purge,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "commit_purge": CommandSpec(
+                validate_payload=_validate_location_commit("commit_purge"),
+                handler=commit_purge,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "review_forget": CommandSpec(
+                validate_payload=_validate_location("review_forget"),
+                handler=review_forget,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "commit_forget": CommandSpec(
+                validate_payload=_validate_location_commit("commit_forget"),
+                handler=commit_forget,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "list_database_leftovers": CommandSpec(
+                validate_payload=_validate_list_database_leftovers,
+                handler=list_database_leftovers,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
             "create_task": CommandSpec(
                 validate_payload=_validate_create_task,
                 handler=create_task,
@@ -2408,7 +2643,8 @@ _HISTORY_CURSOR = re.compile(
 _HISTORY_INSTANT = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
 )
-# Why History could not be read; the browser words each. The database
+# Why History, or the Data page's ledger, could not be read; the browser words
+# each. The database
 # failures are named as cli_errors names them: interfaces never import the
 # database layer.
 HISTORY_UNREADABLE_REASONS = ("busy", "damaged", "admission-refused", "unavailable")
@@ -2496,8 +2732,104 @@ def _validate_read_history_items(value: object) -> _ReadHistoryItemsPayload:
     return _ReadHistoryItemsPayload(run_token, after, through)
 
 
-def _history_unreadable_reason(error: Exception) -> str | None:
-    """A bounded code for History that could not be read, or None if unexpected.
+# Locations a list page carries: each holds one display path of up to 32,767
+# UTF-16 units, six JSON bytes each at most, so 32 stay under 6.4 MB of the
+# 8 MiB response. The ledger's own page is 256.
+_LOCATION_PAGE_SIZE = 32
+# Leftover files of each kind listed per database; the totals say the rest.
+_LEFTOVER_LIMIT = 256
+# A location id as the browser holds it: canonical, positive, 64-bit.
+_LOCATION_ID = re.compile(r"[1-9][0-9]{0,18}")
+
+
+def _location_id(value: object, command: str) -> int:
+    if type(value) is str and _LOCATION_ID.fullmatch(value) is not None:
+        location_id = int(value)
+        if location_id <= MAX_JAVASCRIPT_SAFE_INTEGER:
+            return location_id
+    raise CommandPayloadError(f"{command} payload is invalid")
+
+
+def _validate_list_locations(value: object) -> _ListLocationsPayload:
+    command = "list_locations"
+    if type(value) is not dict or set(value) != {"after"}:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    after = value["after"]
+    return _ListLocationsPayload(None if after is None else _location_id(after, command))
+
+
+def _validate_location(command: str) -> Callable[[object], _LocationPayload]:
+    def validate(value: object) -> _LocationPayload:
+        if type(value) is not dict or set(value) != {"location_id"}:
+            raise CommandPayloadError(f"{command} payload is invalid")
+        return _LocationPayload(_location_id(value["location_id"], command))
+
+    return validate
+
+
+def _validate_location_commit(command: str) -> Callable[[object], _LocationCommitPayload]:
+    def validate(value: object) -> _LocationCommitPayload:
+        if type(value) is not dict or set(value) != {"location_id", "token"}:
+            raise CommandPayloadError(f"{command} payload is invalid")
+        token = value["token"]
+        if type(token) is not str or _OPAQUE_ID.fullmatch(token) is None:
+            raise CommandPayloadError(f"{command} payload is invalid")
+        return _LocationCommitPayload(_location_id(value["location_id"], command), token)
+
+    return validate
+
+
+def _validate_list_database_leftovers(value: object) -> None:
+    if type(value) is not dict or value:
+        raise CommandPayloadError("list_database_leftovers payload is invalid")
+
+
+def _location_refusal(error: ForgetRefused | PurgeRefused) -> dict[str, object]:
+    # The browser words the refusal and names its own tasks by id; work in this
+    # window that no open task shows is only counted.
+    task_ids = sorted({task.task_id for task in error.tasks if task.task_id is not None})
+    return {
+        "state": "refused",
+        "refusal": error.refusal.value,
+        "task_ids": task_ids,
+        "other_tasks": sum(1 for task in error.tasks if task.task_id is None),
+        "result": None,
+    }
+
+
+def _location_result(rows: int, history: str) -> dict[str, object]:
+    return {
+        "state": "done",
+        "refusal": None,
+        "task_ids": [],
+        "other_tasks": 0,
+        "result": {"rows": rows, "history": history},
+    }
+
+
+def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
+    files = listing.files
+    temporaries = () if files is None else files.temporaries
+    backups = () if files is None else files.migration_backups
+    return {
+        "role": listing.role,
+        "state": listing.state,
+        "folder": str(listing.folder),
+        "temporary_count": len(temporaries),
+        "temporaries": [
+            {"name": item.path.name, "kind": item.kind, "size": item.size}
+            for item in temporaries[:_LEFTOVER_LIMIT]
+        ],
+        "update_backup_count": len(backups),
+        "update_backups": [
+            {"name": item.path.name, "version": item.version, "at": item.at, "size": item.size}
+            for item in backups[:_LEFTOVER_LIMIT]
+        ],
+    }
+
+
+def _unreadable_reason(error: Exception) -> str | None:
+    """A bounded code for a database that could not be read, or None if unexpected.
 
     Each code says what to do next: ``busy`` wait and retry, ``damaged`` keep
     the files, ``admission-refused`` repair the database pair (migrate,
@@ -2516,11 +2848,11 @@ def _history_unreadable_reason(error: Exception) -> str | None:
     return None
 
 
-def _read_history(read: Callable[[], tuple[str, object]], field: str) -> dict[str, object]:
+def _read_database(read: Callable[[], tuple[str, object]], field: str) -> dict[str, object]:
     try:
         state, value = read()
     except Exception as error:
-        reason = _history_unreadable_reason(error)
+        reason = _unreadable_reason(error)
         if reason is None:
             raise
         # No diagnostic text or path crosses: the code says what to do next.

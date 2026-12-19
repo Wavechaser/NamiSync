@@ -1,7 +1,7 @@
 import { wording } from "./causes.js";
-import { createIcon } from "./icons.js";
 import { createTree } from "./data_table.js";
 import { formatLocalDateTime, historyTime } from "./format.js";
+import { button, cell, createPaging, element, pageTable } from "./page_parts.js";
 import { renderFilesystemText, renderText, visibleFilesystemText } from "./render.js";
 import { NOT_RECORDED, endedRunStatement, executionLabel, sessionSubject } from "./task_status.js";
 import { installCombobox } from "./theme.js";
@@ -166,47 +166,6 @@ function countsText(run) {
   return [items(run.item_count), ...counts].join(" · ");
 }
 
-function element(tag, className = "", text = null) {
-  const value = document.createElement(tag);
-  if (className) value.className = className;
-  if (text !== null) renderText(value, text);
-  return value;
-}
-
-function button(text, className = "nami-button", icon = null) {
-  const value = element("button", className, icon === null ? text : null);
-  value.type = "button";
-  if (icon !== null) value.append(createIcon(document, icon, "sm"), element("span", "", text));
-  return value;
-}
-
-// A flat table as Recent pairs' and Presets': the page owns the table and its
-// header; the shared data table owns the body's rows.
-function historyTable(label, headings, modifier) {
-  const viewport = element("div", "nami-table-scroll nami-history__viewport");
-  const table = element("div", `nami-table nami-table-layout nami-history__table ${modifier}`);
-  table.setAttribute("role", "table");
-  table.ariaLabel = label;
-  const head = element("div", "nami-table__header nami-history__head");
-  head.setAttribute("role", "rowgroup");
-  const headerRow = element("div", "nami-history__header-row");
-  headerRow.setAttribute("role", "row");
-  for (const text of headings) {
-    const cell = element("div", "nami-history__heading", text);
-    cell.setAttribute("role", "columnheader");
-    headerRow.append(cell);
-  }
-  head.append(headerRow);
-  const body = element("div", "nami-table__body");
-  table.append(head, body);
-  viewport.append(table);
-  return { viewport, body };
-}
-
-function cell(className = "") {
-  return element("div", `nami-history__cell ${className}`.trim());
-}
-
 // The History page (M2-B6): a run list with an activity filter, a date filter
 // and Older and Newer, and one run's summary with its items a page at a time.
 // It owns the days chosen and turns them into a range (historyDateRange). It renders the
@@ -259,7 +218,7 @@ export function createHistoryPage(createCommands) {
     filter.addEventListener("change", () => commands.setFilter(filter.value === ALL ? null : filter.value));
     const refresh = button("Refresh", "nami-button nami-history__refresh", "arrow-clockwise");
     refresh.addEventListener("click", () => {
-      invoked = null;
+      paging.release();
       commands.refresh();
     });
     const filterGroup = element("div", "nami-history__filter-group");
@@ -299,14 +258,14 @@ export function createHistoryPage(createCommands) {
     const rangeMessage = element("p", "nami-history__message nami-history__range-message");
     rangeMessage.setAttribute("role", "status");
     const listMessage = element("p", "nami-history__message");
-    const runs = historyTable("Runs", ["Time", "Activity", "Outcome", "Folders", "Items"], "nami-history__table--runs");
+    const runs = pageTable("Runs", ["Time", "Activity", "Outcome", "Folders", "Items"], "nami-history__table--runs");
     const runRows = createTree(runs.body, {
       mode: "row-action", rowKey: (run) => run.run_token, decorateRow: decorateRun,
     }, RUN_ROW_HEIGHT);
     const listPager = element("div", "nami-history__pager");
-    const newest = pagerButton("Newest", () => commands.newest());
-    const newer = pagerButton("Newer", () => commands.newer());
-    const older = pagerButton("Older", () => commands.older());
+    const newest = paging.button("Newest", () => commands.newest());
+    const newer = paging.button("Newer", () => commands.newer());
+    const older = paging.button("Older", () => commands.older());
     listPager.append(newest, newer, older);
     listView.append(rangeMessage, listMessage, runs.viewport, listPager);
 
@@ -314,7 +273,7 @@ export function createHistoryPage(createCommands) {
     const detailView = element("div", "nami-history__detail");
     const backButton = button("Back to runs", "nami-button nami-history__back", "chevron-left");
     backButton.addEventListener("click", () => {
-      invoked = null;
+      paging.release();
       commands.back();
     });
     const summary = element("section", "nami-card nami-history__summary");
@@ -341,16 +300,16 @@ export function createHistoryPage(createCommands) {
     setupMessage.setAttribute("role", "status");
     const itemHeading = element("h3", "nami-history__items-heading", "Items");
     const itemMessage = element("p", "nami-history__message");
-    const itemTable = historyTable("Items", ["#", "Path", "Action", "Result", "Reason"], "nami-history__table--items");
+    const itemTable = pageTable("Items", ["#", "Path", "Action", "Result", "Reason"], "nami-history__table--items");
     const itemRows = createTree(itemTable.body, {
       mode: "flat", rowKey: (entry) => entry.item_order, decorateRow: decorateItem,
     }, ITEM_ROW_HEIGHT);
     const itemPager = element("div", "nami-history__pager");
-    const first = pagerButton("First", () => commands.itemPage(0));
-    const previous = pagerButton("Previous", () => commands.itemPage((model?.detail?.index ?? 0) - 1));
+    const first = paging.button("First", () => commands.itemPage(0));
+    const previous = paging.button("Previous", () => commands.itemPage((model?.detail?.index ?? 0) - 1));
     const position = element("span", "nami-history__position");
-    const next = pagerButton("Next", () => commands.itemPage((model?.detail?.index ?? 0) + 1));
-    const last = pagerButton("Last", () => commands.itemPage((model?.detail?.pages ?? 0) - 1));
+    const next = paging.button("Next", () => commands.itemPage((model?.detail?.index ?? 0) + 1));
+    const last = paging.button("Last", () => commands.itemPage((model?.detail?.pages ?? 0) - 1));
     itemPager.append(first, previous, position, next, last);
     detailView.append(detailBar, setupMessage, summary, itemHeading, itemMessage, itemTable.viewport, itemPager);
 
@@ -422,18 +381,7 @@ export function createHistoryPage(createCommands) {
     paint();
   }
 
-  // A paging button. The one invoked stays focusable while its read runs, but
-  // aria-disabled and ignoring clicks; the others wait disabled (paint).
-  let invoked = null;
-  function pagerButton(text, action) {
-    const value = button(text);
-    value.addEventListener("click", () => {
-      if (value.ariaDisabled === "true") return;
-      invoked = value;
-      action();
-    });
-    return value;
-  }
+  const paging = createPaging();
 
   const parts = new WeakMap();
 
@@ -455,7 +403,7 @@ export function createHistoryPage(createCommands) {
       const count = cell();
       row.append(started, kind, result, place, count);
       open.addEventListener("click", () => {
-        invoked = null;
+        paging.release();
         commands.openRun(parts.get(row).run.run_token);
       });
       parts.set(row, { open, startedText, kind, result, title, line, place, count, run });
@@ -574,23 +522,11 @@ export function createHistoryPage(createCommands) {
     v.itemRows.setRows(detail.items);
     v.itemViewport.hidden = detail.items.length === 0;
     shownFrom(v.itemBody, detail.items[0]?.item_order);
-    paintPager(v.itemPager, detail.itemState === "reading",
+    paging.paint(v.itemPager, detail.itemState === "reading",
       [detail.previous, detail.previous, detail.next, detail.last]);
     const start = detail.index * detail.size + 1;
     renderText(v.position, detail.items.length === 0 || detail.through === null ? ""
       : `Items ${start}–${start + detail.items.length - 1} of ${detail.through}`);
-  }
-
-  // While a read runs, the button that started it stays focusable and
-  // aria-disabled, and every other one waits disabled; otherwise each follows
-  // the model's availability.
-  function paintPager(buttons, reading, available) {
-    if (!reading && buttons.includes(invoked)) invoked = null;
-    for (const [index, value] of buttons.entries()) {
-      const own = reading && value === invoked;
-      value.disabled = reading ? !own : !available[index];
-      value.ariaDisabled = own ? "true" : null;
-    }
   }
 
   const usable = (value) => value !== null && value !== undefined && view.root.contains(value)
@@ -676,7 +612,7 @@ export function createHistoryPage(createCommands) {
     v.runRows.setRows(list.runs);
     v.runViewport.hidden = list.runs.length === 0;
     shownFrom(v.runBody, list.runs[0]?.run_token);
-    paintPager(v.listPager, list.state === "reading", [list.newest, list.newer, list.older]);
+    paging.paint(v.listPager, list.state === "reading", [list.newest, list.newer, list.older]);
   }
 
   return Object.freeze({

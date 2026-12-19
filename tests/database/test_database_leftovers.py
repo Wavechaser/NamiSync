@@ -36,8 +36,10 @@ def _junction(link: Path, target: Path) -> None:
     assert completed.returncode == 0, completed.stderr
 
 
-def _list(main: Path, other: Path, *, history: bool = False) -> DatabaseLeftovers:
-    with acquire_database_claim(main, exclusive=True) as claim:
+def _list(
+    main: Path, other: Path, *, history: bool = False, exclusive: bool = True,
+) -> DatabaseLeftovers:
+    with acquire_database_claim(main, exclusive=exclusive) as claim:
         return find_database_leftovers(main, history=history, claim=claim, other=other)
 
 
@@ -185,9 +187,40 @@ def test_a_history_lists_its_own_files_with_its_role(tmp_path: Path) -> None:
     ]
 
 
-def test_listing_requires_the_held_exclusive_claim(tmp_path: Path) -> None:
-    main = tmp_path / "ledger.db"
+def test_a_shared_claim_lists_what_an_exclusive_one_does(tmp_path: Path) -> None:
+    main, other = tmp_path / "ledger.db", tmp_path / "history.db"
     main.write_bytes(b"main")
-    with acquire_database_claim(main, exclusive=False) as claim:
-        with pytest.raises(ValueError):
-            find_database_leftovers(main, history=False, claim=claim, other=tmp_path / "h.db")
+    temporary = tmp_path / f"ledger.db.migration-{_HEX}.tmp"
+    temporary.write_bytes(b"xx")
+
+    # Ordinary work holds the same shared claim beside it.
+    with acquire_database_claim(main, exclusive=False):
+        found = _list(main, other, exclusive=False)
+
+    assert found.temporaries == (DatabaseTemporary(temporary, "migration", 2),)
+    assert found == _list(main, other)
+
+
+def test_a_folder_that_cannot_be_listed_is_not_an_empty_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    main, other = tmp_path / "ledger.db", tmp_path / "history.db"
+    main.write_bytes(b"main")
+
+    def denied(path):
+        raise PermissionError(13, "Access is denied", str(path))
+
+    monkeypatch.setattr(os, "scandir", denied)
+    with pytest.raises(PermissionError):
+        _list(main, other)
+
+
+def test_listing_requires_this_databases_held_claim(tmp_path: Path) -> None:
+    main, other = tmp_path / "ledger.db", tmp_path / "history.db"
+    main.write_bytes(b"main")
+    released = acquire_database_claim(main, exclusive=False)
+    released.release()
+    with acquire_database_claim(other, exclusive=True) as others:
+        for claim in (released, others):
+            with pytest.raises(ValueError, match="held claim"):
+                find_database_leftovers(main, history=False, claim=claim, other=other)

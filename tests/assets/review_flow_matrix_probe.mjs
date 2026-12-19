@@ -178,8 +178,8 @@ const modules = await assetModules(assetRoot, {
   ...await reviewProbeAssets(assetRoot, "readPlan, readInventory", "readPlanDetail, refreshInventoryOverlay"),
   "bridge.js": bridgeDouble("globalThis.flowBridge", assetRoot),
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter: () => Promise.resolve('ready') });",
-  "view_selector.js": `export const createViewSelector = (_name, change) => {
-    globalThis.probe.pane = change;
+  "view_selector.js": `export const createViewSelector = (name, change) => {
+    if (name === "Task function") globalThis.probe.pane = change;
     return { element: new HTMLElement('div'), render() {} };
   };`,
   "appearance.js": "export const installAppearanceReceiver = () => ({});",

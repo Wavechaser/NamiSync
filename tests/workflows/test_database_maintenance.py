@@ -31,6 +31,7 @@ from namisync.interfaces.service import NamiSyncService
 from namisync.workflows.database_maintenance import (
     backup_database_pair,
     check_database_pair,
+    list_pair_leftovers,
     restore_database_from_backup,
 )
 from namisync.workflows.database_pair import (
@@ -1453,3 +1454,74 @@ def test_killed_history_restore_mid_copy_leaves_the_old_history(tmp_path: Path) 
     ))
     assert result.contract.state is DatabasePairState.READY, result.contract
     assert _query(history, "SELECT run_token FROM history_runs") == [("seeded",)]
+
+
+# --- leftovers listed beside running work --------------------------------------
+
+
+def _temporaries(ledger: Path, history: Path) -> list[tuple[str, list[str]]]:
+    return [
+        (listing.state, [entry.kind for entry in listing.files.temporaries] if listing.files else [])
+        for listing in list_pair_leftovers(ledger, history)
+    ]
+
+
+@pytest.mark.parametrize(("stage", "kind"), (("backed-up", None), ("image-written", "restore")))
+def test_a_temporary_is_listed_only_once_its_writer_is_gone(
+    tmp_path: Path, stage: str, kind: str | None,
+) -> None:
+    """Under shared claims: a live restore's image is never offered as a
+    leftover, and is listed once the process that could finish it is dead."""
+
+    ledger, history = _pair(tmp_path)
+    backup = _backup(ledger, history)["ledger"]
+    child = Child(_RESTORE, str(ledger), str(history), "ledger", str(backup), stage, "0")
+    try:
+        assert child.read() == "ready"
+        assert child.read() == "stopped"
+        written = [path.name for path in tmp_path.glob("ledger.db.restore-*.tmp")]
+        assert len(written) == (0 if kind is None else 1)
+        assert _temporaries(ledger, history) == [("maintenance-active", []), ("maintenance-active", [])]
+    finally:
+        child.kill()
+
+    deadline = monotonic() + WAIT_SECONDS
+    while (listed := _temporaries(ledger, history))[0][0] != "listed" and monotonic() < deadline:
+        sleep(0.05)  # a killed holder's claim may outlive it briefly
+    assert listed == [("listed", [] if kind is None else [kind]), ("listed", [])]
+
+
+def test_check_has_no_files_entry_for_a_folder_it_could_not_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty entry would say that nothing is there; the checks still stand."""
+
+    import namisync.workflows.database_maintenance as maintenance
+
+    ledger, history = _pair(tmp_path)
+    find = maintenance.find_database_leftovers
+
+    def denied(main, **kwargs):
+        if not kwargs["history"]:
+            raise PermissionError(13, "Access is denied", str(main))
+        return find(main, **kwargs)
+
+    monkeypatch.setattr(maintenance, "find_database_leftovers", denied)
+    result = check_database_pair(ledger, history)
+    assert result.contract.state is DatabasePairState.READY
+    assert [check.role for check in result.checks] == ["ledger", "history"]
+    assert [entry.role for entry in result.files] == ["history"]
+
+
+def test_listing_leftovers_refuses_no_task_and_creates_no_folder(tmp_path: Path) -> None:
+    ledger, history = _pair(tmp_path)
+    holder = Child(_HOLD, "recorder", str(ledger), str(history))
+    try:
+        assert holder.read() == "held"  # a running sync's recorder, in another process
+        assert _temporaries(ledger, history) == [("listed", []), ("listed", [])]
+    finally:
+        holder.kill()
+    absent = tmp_path / "absent"
+    assert [listing.state for listing in list_pair_leftovers(absent / "l.db", absent / "h.db")] == [
+        "unavailable", "unavailable"]
+    assert not absent.exists()

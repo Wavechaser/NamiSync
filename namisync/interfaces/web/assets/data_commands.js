@@ -1,0 +1,312 @@
+import * as bridge from "./bridge.js";
+import { lease, slot } from "./read_token.js";
+
+// A purge and a forget are the same three steps: a review, one confirmation of
+// what it counted, and a commit that carries the review's token.
+const STEPS = Object.freeze({
+  purge: Object.freeze({ review: bridge.reviewPurge, commit: bridge.commitPurge }),
+  forget: Object.freeze({ review: bridge.reviewForget, commit: bridge.commitForget }),
+});
+
+// The Data page's one owner (M2-B3a): the page of ledger locations it shows
+// with its place and the way back, each shown location's counts, the selected
+// location, the files listed beside the databases, and the one purge or forget
+// in progress with what the last one came to.
+//
+// Reads lease "data-read", renewed by each entry, page move and Refresh, and
+// count only while the page shows, so an older reply drops. Counts are read one
+// location at a time, the selected one first, because a large location's take
+// part of a second. Nothing polls and no read repeats by itself.
+//
+// A purge or forget acts on exactly what its review returned: the confirmation
+// names the review's own location and the commit sends that review's id and
+// token, which the ledger checks inside its transaction. A review naming
+// another place than the row it was asked from (the ledger changed under the
+// list) is never confirmed; the list is read again instead. Leaving the page
+// drops a review; a commit runs on, and its result shows on return.
+//
+// confirm(kind, review, {onConfirm, onCancel}) shows the confirmation;
+// taskName(id) names an open task, or answers null. render(model) receives a
+// frozen model of what to show.
+export function createDataCommands({ nav, render, confirm, taskName }) {
+  if (![render, confirm, taskName, nav?.go].every((value) => typeof value === "function")) {
+    throw new TypeError("Data commands need navigation, a render callback, a confirmation and task names");
+  }
+  const reads = slot("data-read");
+  // after: the cursor of the page shown or asked for (null: the first page);
+  // earlier: the cursors of the pages Next left, nearest last.
+  const list = { after: null, earlier: [], page: null, state: "idle", reason: null, delayed: false };
+  // Each shown location's counts, by id.
+  let counts = new Map();
+  let selected = null;
+  let leftovers = { state: "idle", databases: null, delayed: false };
+  // The purge or forget in progress: {kind, id, text, step}, step "review",
+  // "confirm" or "commit"; and what the last one came to.
+  let action = null;
+  let outcome = null;
+  // Whether that outcome settled while the page showed: the next entry drops it.
+  let outcomeShown = false;
+
+  const shownLocations = () => list.page?.locations ?? [];
+  const locationOf = (id) => shownLocations().find((location) => location.location_id === id) ?? null;
+
+  function publish() {
+    const listed = list.state === "listed";
+    const row = (location) => Object.freeze({ ...location, ...counts.get(location.location_id) });
+    const rows = shownLocations().map(row);
+    render(Object.freeze({
+      list: Object.freeze({
+        state: list.state, reason: list.reason, rows: Object.freeze(rows),
+        previous: list.earlier.length > 0, next: listed && list.page.next_after !== null,
+      }),
+      selected: rows.find((location) => location.location_id === selected) ?? null,
+      leftovers: Object.freeze({ ...leftovers }),
+      delayed: list.delayed,
+      action: action === null ? null : Object.freeze({ ...action }),
+      outcome,
+    }));
+  }
+
+  function renewed() {
+    reads.renew();
+    const live = lease(reads);
+    return () => live() && nav.location.page === "data";
+  }
+
+  function settleCounts(id, value) {
+    counts.set(id, { state: "waiting", reason: null, counts: null, ...value });
+  }
+
+  // Counts every waiting location of the shown page, one at a time.
+  let counting = null;
+  async function countLocations(live) {
+    if (counting !== null && counting()) return;
+    counting = live;
+    while (live()) {
+      const waiting = shownLocations().map((location) => location.location_id)
+        .filter((id) => counts.get(id).state === "waiting");
+      const id = waiting.includes(selected) ? selected : waiting[0];
+      if (id === undefined) break;
+      settleCounts(id, { state: "reading" });
+      const asked = counts.get(id);
+      publish();
+      let value;
+      try {
+        const reply = await bridge.readLocationCounts(id);
+        value = { state: reply.state, reason: reply.reason, counts: reply.counts };
+      } catch {
+        value = { state: "failed" };
+      }
+      if (!live()) return;
+      // Set waiting again while this read ran (a purge or forget ended): the
+      // reply may hold what was there before, so count it once more.
+      if (counts.get(id) !== asked) continue;
+      settleCounts(id, value);
+      publish();
+    }
+    if (counting === live) counting = null;
+  }
+
+  // A page move keeps the shown page until its reply replaces it.
+  async function readList(live) {
+    Object.assign(list, { state: "reading", reason: null, delayed: false });
+    publish();
+    let reply;
+    try {
+      reply = await bridge.listLocations(list.after, () => {
+        if (!live()) return;
+        list.delayed = true;
+        publish();
+      });
+    } catch {
+      reply = { state: "failed", reason: null, page: null };
+    }
+    if (!live()) return;
+    // The page's last location was forgotten: show the page before it.
+    if (reply.state === "listed" && reply.page.locations.length === 0 && list.earlier.length > 0) {
+      list.after = list.earlier.pop();
+      await readList(live);
+      return;
+    }
+    Object.assign(list, { page: reply.page, state: reply.state, reason: reply.reason, delayed: false });
+    counts = new Map();
+    for (const location of shownLocations()) settleCounts(location.location_id);
+    if (locationOf(selected) === null) selected = null;
+    publish();
+    await countLocations(live);
+  }
+
+  async function readLeftovers(live) {
+    leftovers = { state: "reading", databases: null, delayed: false };
+    publish();
+    let next;
+    try {
+      const reply = await bridge.listDatabaseLeftovers(() => {
+        if (!live()) return;
+        leftovers.delayed = true;
+        publish();
+      });
+      next = { state: "listed", databases: reply.databases, delayed: false };
+    } catch {
+      next = { state: "failed", databases: null, delayed: false };
+    }
+    if (!live()) return;
+    leftovers = next;
+    publish();
+  }
+
+  // Everything the page shows, read afresh at the place it is at.
+  function refresh() {
+    const live = renewed();
+    void readList(live);
+    void readLeftovers(live);
+  }
+
+  // Entering the page from another one: its first page of locations. A review
+  // left behind is dropped, and so is an outcome already shown.
+  function enter() {
+    if (action?.step === "review") action = null;
+    if (outcomeShown) outcome = null;
+    outcomeShown = outcome !== null;
+    Object.assign(list, { after: null, earlier: [], page: null });
+    refresh();
+  }
+
+  // A page move reads the locations only; a leftover listing still running
+  // belongs to the page and is read again rather than dropped.
+  function move() {
+    const live = renewed();
+    void readList(live);
+    if (leftovers.state === "reading") void readLeftovers(live);
+  }
+
+  function next() {
+    if (list.state !== "listed" || list.page.next_after === null) return;
+    list.earlier.push(list.after);
+    list.after = list.page.next_after;
+    move();
+  }
+
+  function previous() {
+    if (list.state === "reading" || list.earlier.length === 0) return;
+    list.after = list.earlier.pop();
+    move();
+  }
+
+  function select(id) {
+    if (locationOf(id) === null || selected === id) return;
+    selected = id;
+    publish();
+  }
+
+  function settle(kind, id, text, value) {
+    action = null;
+    outcome = Object.freeze({ kind, id, text, ...value });
+    outcomeShown = nav.location.page === "data";
+  }
+
+  // Shows what an ended purge or forget left: the location counted again, or
+  // the list read again when it may hold the location no more.
+  function reread(id, relist) {
+    if (nav.location.page !== "data") return;
+    if (relist) {
+      move();
+      return;
+    }
+    if (!counts.has(id)) return;
+    settleCounts(id);
+    publish();
+    const live = lease(reads);
+    void countLocations(() => live() && nav.location.page === "data");
+  }
+
+  // One purge or forget at a time, for the selected location.
+  async function start(kind) {
+    const location = locationOf(selected);
+    if (action !== null || location === null || nav.location.page !== "data"
+        || counts.get(selected).state === "gone") return;
+    const { location_id: id, text } = location;
+    const attempt = { kind, id, text, step: "review", delayed: false };
+    action = attempt;
+    outcome = null;
+    publish();
+    let reply = null;
+    try {
+      reply = await STEPS[kind].review(id, () => delay(attempt));
+    } catch {
+      // Worded below as a review that could not be read.
+    }
+    // The page was left while the review ran, even if it shows again: nothing
+    // to confirm, or to say.
+    if (action !== attempt) return;
+    if (nav.location.page !== "data") {
+      action = null;
+      return;
+    }
+    if (reply?.state !== "reviewed") {
+      const gone = reply?.state === "gone";
+      settle(kind, id, text, gone ? { state: "refused", refusal: "unknown-location" }
+        : { state: "unreadable", reason: reply?.reason ?? null });
+      publish();
+      if (gone) reread(id, true);
+      return;
+    }
+    const { review } = reply;
+    if (review.text !== text) {
+      settle(kind, id, text, { state: "moved" });
+      publish();
+      reread(id, true);
+      return;
+    }
+    if (kind === "purge" && review.rows === 0) {
+      settle(kind, id, text, { state: "nothing" });
+      publish();
+      reread(id, false);
+      return;
+    }
+    attempt.step = "confirm";
+    attempt.delayed = false;
+    publish();
+    confirm(kind, review, {
+      onCancel() {
+        action = null;
+        publish();
+      },
+      onConfirm() { void commit(attempt, review.token); },
+    });
+  }
+
+  function delay(attempt) {
+    if (action !== attempt) return;
+    attempt.delayed = true;
+    publish();
+  }
+
+  async function commit(attempt, token) {
+    const { kind, id, text } = attempt;
+    attempt.step = "commit";
+    publish();
+    let reply = null;
+    try {
+      reply = await STEPS[kind].commit(id, token, () => delay(attempt));
+    } catch {
+      // Whether the delete committed is unknown, so the page looks again.
+    }
+    if (reply === null) settle(kind, id, text, { state: "unconfirmed" });
+    else if (reply.state === "done") settle(kind, id, text, { state: "done", ...reply.result });
+    else {
+      settle(kind, id, text, {
+        state: "refused", refusal: reply.refusal, otherTasks: reply.other_tasks,
+        tasks: Object.freeze(reply.task_ids.map((task) => taskName(task) ?? "a task")),
+      });
+    }
+    publish();
+    reread(id, kind === "forget" || reply === null || reply.refusal === "unknown-location");
+  }
+
+  publish();
+  return Object.freeze({
+    enter, refresh, next, previous, select,
+    purge: () => start("purge"), forget: () => start("forget"),
+  });
+}

@@ -1,6 +1,6 @@
 import { slot } from "./read_token.js";
 
-// Where the user is: the page shown ("task", "settings" or "history"), the
+// Where the user is: the page shown ("task", "settings", "history" or "data"), the
 // selected task, which the other pages keep, and History's selected run (its
 // run token, or null for the run list), which the other pages keep too. go()
 // is the only writer. Each move runs the leave protocol app.js supplies, with
@@ -12,7 +12,7 @@ import { slot } from "./read_token.js";
 // it. An automatic move (the task-list fallback) renews the view token too, but
 // only a user's move renews userMove, the identity a create compares against so
 // only a user's move overtakes it.
-const PAGES = new Set(["task", "settings", "history"]);
+const PAGES = new Set(["task", "settings", "history", "data"]);
 
 export function createNavigation(leave) {
   if (typeof leave !== "function") throw new TypeError("navigation needs a leave protocol");

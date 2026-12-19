@@ -613,6 +613,13 @@ BOOTSTRAP rows, commands require OPEN.
 | `list_history_runs` | `{activity_kind:null\|ActivityKind,since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
+| `list_locations` | `{after:null\|LocationId}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
+| `read_location_counts` | `{location_id:LocationId}` | `{state:"counted"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
+| `review_purge` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|PurgeReview}` | 5 s feedback; no deadline or automatic retry |
+| `commit_purge` | `{location_id:LocationId,token:HexId}` | `LocationCommit` | 5 s feedback; no deadline; no mutation replay |
+| `review_forget` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|ForgetReview}` | 5 s feedback; no deadline or automatic retry |
+| `commit_forget` | `{location_id:LocationId,token:HexId}` | `LocationCommit` | 5 s feedback; no deadline; no mutation replay |
+| `list_database_leftovers` | `{}` | `{databases:[DatabaseLeftovers,DatabaseLeftovers]}` | 5 s feedback; no deadline or automatic retry |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
 | `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1329,6 +1336,49 @@ milliseconds, which cannot move it across a millisecond bound), coherent
 completion and `history_holds`, a location matching the subject's id and the
 run's membership, and items continuing exactly from the place
 asked, inside the watermark, more only after a full page.
+
+### Data page values
+
+The Data page's commands (M2-B3a) expose the ledger's location read model and
+the purge and forget that [DATABASE](DATABASE.md#forget) owns; the page is in
+[DESKTOP_UI](DESKTOP_UI.md#data-page). Ingress requires exact keys; a
+`LocationId` here is a canonical positive decimal string no greater than the
+largest safe integer, and a commit's token is a `HexId`, the form every review
+writes. An id only says which location to read or review. The token is what a
+commit acts on: it covers the ledger instance, the location and the rows
+reviewed, and is checked inside the delete's transaction, so a token from a
+replaced ledger, another location, the other action or an older state deletes
+nothing and answers `changed`.
+
+`list_locations` pages by id after the cursor, 32 at most (an adapter constant,
+never browser input): each text can be a maximal path, and 32 stay under 6.4 MB.
+`next_after` is the last id of a page that has more, otherwise null. A
+`LedgerLocation` is exactly `{location_id,text,volume_label,volume_serial,last_recorded_at}`,
+`text` and the volume fields display only. `LocationCounts` is exactly
+`{rows,verified,unverified,modified,mismatched,missing,acknowledged,mappings}`;
+the four verification states add up to `rows`. `PurgeReview` is exactly
+`{text,rows,correspondence_pairs,paired_warning,history_problem,token}` and
+`ForgetReview` `{text,rows,mappings,removed_mappings,correspondence_pairs,run_rows,history_problem,token}`,
+both warnings null or text. `gone` says the ledger holds no such location.
+`LedgerUnreadable` has `HistoryUnreadable`'s four codes, about the ledger.
+
+`LocationCommit` is exactly `{state,refusal,task_ids,other_tasks,result}`.
+`done` carries `result:{rows,history:"recorded"|"partial"|"not-recorded"}`.
+`refused` deleted nothing and carries `refusal`: `unknown-location`, `changed`,
+`ledger-in-use` or `tasks`, the last alone with the open tasks' ids and a count
+of this window's other work. Any other failure is `internal_error`; the delete
+may then have committed, so the page reads the ledger again and never repeats
+it. `DatabaseLeftovers`, the ledger's then History's, is exactly
+`{role,state,folder,temporary_count,temporaries:[{name,kind,size}],update_backup_count,update_backups:[{name,version,at,size}]}`,
+at most 256 files of each kind beside the true count, with `state` `listed`,
+`maintenance-active` (another operation holds that database exclusively) or
+`unavailable` (its claim could not be taken or its folder not listed).
+
+All seven are direct calls. A direct call runs on its own native thread, so a
+commit that takes seconds holds one exchange and delays neither another command
+nor the window. While it holds the ledger's exclusive claim, new sessions are
+refused as under any maintenance, and this window's leftover listing waits for
+it.
 
 ## Current cosmetic channel
 

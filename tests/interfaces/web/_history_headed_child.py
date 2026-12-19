@@ -10,14 +10,9 @@ tasks and Setup through the bridge; the parent judges what the child reports.
 
 from __future__ import annotations
 
-import argparse
 import json
-from contextlib import ExitStack
-from pathlib import Path
 
-from _headed_cdp import decode_png
-from _headed_evidence import EvidencePaths
-from _page_journey import PageCdp, PageRecorder
+from _page_journey import run_page_steps
 
 
 SCREENSHOTS = ("list-minimum", "detail-minimum", "setup-opened")
@@ -238,116 +233,5 @@ def step_script(body: str, paths: dict[str, str]) -> str:
             + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
 
 
-class _Recorder(PageRecorder):
-    def fail(self, stage: str, reason: str, detail: str = "") -> None:
-        self.failure({"failure": {"stage": stage, "type": reason, "detail": detail[:2000]}})
-
-
-def _drive(window: object, paths: dict[str, str], recorder: _Recorder,
-           retained: list[object], screenshots: Path) -> None:
-
-    def fail(error: BaseException, _task: object | None, step: str, _method: str) -> None:
-        recorder.fail(step, type(error).__name__, str(error))
-
-    cdp = PageCdp(window, retained, recorder, fail)
-    report: dict[str, object] = {"screenshots": {}, "window": []}
-
-    def run(index: int) -> None:
-        if index == len(_STEPS):
-            recorder.complete(report)
-            return
-        name, body, capture = _STEPS[index]
-
-        def received(value: object) -> None:
-            if type(value) is not dict or "error" in value:
-                detail = value.get("error") if type(value) is dict else repr(value)
-                recorder.fail(name, "PageStepFailed", str(detail))
-                return
-            if "double" in value:
-                click(value["double"], 2, lambda: run(index + 1), name)
-                return
-            if "resize" in value:
-                resize(value["resize"])
-                run(index + 1)
-                return
-            report[name] = value
-            if capture is None:
-                run(index + 1)
-                return
-            target = screenshots / f"{capture}.png"
-            cdp.capture(target, lambda: captured(target), name + "-capture")
-
-        def captured(target: Path) -> None:
-            report["screenshots"][capture] = list(decode_png(target))
-            run(index + 1)
-
-        cdp.evaluate(step_script(body, paths), received, name)
-
-    def resize(size: object) -> None:
-        # On the UI thread: CDP completions arrive there (NativeCdp).
-        native = window.native
-        scale = native.DeviceDpi / 96
-        native.Width = int(size[0] * scale)
-        native.Height = int(size[1] * scale)
-        report["window"].append({"requested": list(size), "scale": scale,
-                                 "outer": [int(native.Width), int(native.Height)]})
-
-    def click(point: object, count: int, then: object, step: str) -> None:
-        if type(point) is not dict or set(point) != {"x", "y"}:
-            raise RuntimeError(f"history {step} target is unavailable")
-        events = []
-        for number in range(1, count + 1):
-            events.append({"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": number, **point})
-            events.append({"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": number, **point})
-
-        def send(position: int) -> None:
-            if position == len(events):
-                then()
-                return
-            cdp.call("Input.dispatchMouseEvent", events[position], lambda _v: send(position + 1), f"{step}-{position}")
-
-        send(0)
-
-    run(0)
-
-
-def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
-    from namisync.interfaces.web import host
-    from namisync.interfaces.web.host import DesktopInstanceIdentity
-    from namisync.interfaces.web.paths import AppPaths
-
-    paths = json.loads(arguments.paths)
-    retained: list[object] = []
-    with ExitStack() as stack:
-        stack.enter_context(recorder.attach(
-            host, retained, lambda window: _drive(window, paths, recorder, retained, arguments.screenshot_dir),
-        ))
-        code = host.run_desktop(
-            AppPaths.from_root(arguments.data_dir),
-            DesktopInstanceIdentity(arguments.mutex, arguments.title),
-            startup_error=lambda _message: recorder.fail("startup", "DesktopStartupError"),
-        )
-    recorder.finish(code, True)
-    return code
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", required=True, type=Path)
-    parser.add_argument("--evidence-dir", required=True, type=Path)
-    parser.add_argument("--screenshot-dir", required=True, type=Path)
-    parser.add_argument("--paths", required=True)
-    parser.add_argument("--mutex", required=True)
-    parser.add_argument("--title", required=True)
-    arguments = parser.parse_args()
-    recorder = _Recorder(EvidencePaths(arguments.evidence_dir.resolve()))
-    try:
-        return _run(arguments, recorder)
-    except BaseException as error:
-        recorder.fail("child", type(error).__name__, str(error))
-        recorder.finish(1, False)
-        return 1
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_page_steps(_STEPS, step_script))

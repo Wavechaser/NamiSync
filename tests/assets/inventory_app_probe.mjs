@@ -260,8 +260,8 @@ const modules = await assetModules(process.argv[2], {
   "execution_confirmation.js": `export const createExecutionConfirmation = (...factory) => ({
     element: new HTMLElement('dialog'), show(request) { globalThis.inventoryConfirmations.push({factory, request}); }
   });`,
-  "view_selector.js": `export const createViewSelector = (_label, select) => {
-    globalThis.probe.switchPane = select;
+  "view_selector.js": `export const createViewSelector = (label, select) => {
+    if (label === "Task function") globalThis.probe.switchPane = select;
     return { element: new HTMLElement("div"), render() {} };
   };`,
   "rail.js": `export const createTaskRail = (callbacks) => {

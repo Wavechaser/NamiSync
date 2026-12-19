@@ -193,11 +193,13 @@ from .execution_review import (
     successful_copied_paths,
 )
 from .database_maintenance import (
+    DatabaseLeftoverListing,
     DatabasePairBackup,
     DatabasePairCheck,
     DatabasePairRestore,
     backup_database_pair,
     check_database_pair,
+    list_pair_leftovers,
     restore_database_from_backup,
 )
 from .database_pair import (
@@ -256,6 +258,7 @@ from .models import (
     RunScope,
     RunScopeRefusal,
     WorkflowPreparation,
+    unmounted_location_text,
 )
 from .sync import (
     SyncDependencies,
@@ -726,6 +729,17 @@ class LocalWorkflowRuntime:
         self._require_open()
         with self._database_pair_lock:
             return check_database_pair(self.ledger_path, self.history_path)
+
+    def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]:
+        """What interrupted operations and updates left beside each database, ledger first.
+
+        Unlike ``check_databases``, it may run while this runtime has both
+        databases open, and refuses no task: each role is listed under its own
+        shared claim, held only for the listing.
+        """
+
+        self._require_open()
+        return list_pair_leftovers(self.ledger_path, self.history_path)
 
     def backup_databases(self) -> DatabasePairBackup:
         """Back up a ready pair under both exclusive claims, then rotate backups.
@@ -3991,9 +4005,7 @@ def _forget_location_text(location: LocationSnapshot) -> str:
 
     if location.mount_hint is not None:
         return _join_volume_root(location.mount_hint, location.volume_relative_path)
-    relative = location.volume_relative_path
-    serial = location.volume_id.serial
-    return f"{relative} on volume {serial}" if relative else f"the root of volume {serial}"
+    return unmounted_location_text(location.volume_relative_path, location.volume_id.serial)
 
 
 def _plan_uses_location(

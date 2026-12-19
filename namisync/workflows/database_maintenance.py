@@ -12,7 +12,9 @@ from pathlib import Path
 import sqlite3
 
 from namisync.core.clock import Clock
-from namisync.db.claims import DatabaseClaimRefused, MaintenanceClaims, hold_maintenance_claims
+from namisync.db.claims import (
+    DatabaseClaimRefused, MaintenanceClaims, acquire_database_claim, hold_maintenance_claims,
+)
 from namisync.db.contracts import DATABASE_UNAVAILABLE_DIRECTION
 from namisync.db.maintenance import (
     BACKUP_KEEP,
@@ -49,12 +51,29 @@ class DatabasePairCheck:
 
     ``files`` lists, per role, what interrupted operations left (abandoned:
     listed under both exclusive claims, which every writer of one holds) and
-    the backups updates kept; neither changes the contract or a check.
+    the backups updates kept; neither changes the contract or a check. A role
+    whose folder could not be listed has no entry, never an empty one.
     """
 
     contract: DatabasePairContract
     checks: tuple[DatabaseCheck, ...] = ()
     files: tuple[DatabaseLeftovers, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseLeftoverListing:
+    """One role's leftovers beside its database, or why they were not listed.
+
+    ``state`` is "listed", "maintenance-active" (another operation holds the
+    database exclusively, and may still be writing a temporary) or
+    "unavailable" (its claim could not be taken or its folder not listed);
+    ``files`` only when listed.
+    """
+
+    role: str
+    folder: Path
+    state: str
+    files: DatabaseLeftovers | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,17 +197,50 @@ def check_database_pair(ledger_path: str | Path, history_path: str | Path) -> Da
                 check_database(history, history=True, claim=claims.history),
             )
             contract = validate_database_pair(ledger, history)
-            files = (
-                find_database_leftovers(
-                    ledger, history=False, claim=claims.ledger, other=history,
-                ),
-                find_database_leftovers(
-                    history, history=True, claim=claims.history, other=ledger,
-                ),
-            )
+            files = []
+            for main, is_history, claim, other in (
+                (ledger, False, claims.ledger, history), (history, True, claims.history, ledger),
+            ):
+                try:
+                    files.append(find_database_leftovers(
+                        main, history=is_history, claim=claim, other=other,
+                    ))
+                except OSError:
+                    pass
     except DatabaseClaimRefused as error:
         return DatabasePairCheck(_in_use(error))
-    return DatabasePairCheck(contract, checks, files)
+    return DatabasePairCheck(contract, checks, tuple(files))
+
+
+def list_pair_leftovers(
+    ledger_path: str | Path, history_path: str | Path,
+) -> tuple[DatabaseLeftoverListing, ...]:
+    """What interrupted operations and updates left beside each database, ledger first.
+
+    Each role is listed under its own shared claim, held only while its folder
+    is read. Every writer of a temporary holds that database's exclusive claim
+    while the temporary exists, so a listed one is abandoned for good, and no
+    task is refused meanwhile: tasks take the same shared claims. Only another
+    exclusive operation (``check``, a forget) is refused in that moment.
+    """
+
+    ledger = Path(ledger_path).resolve()
+    history = Path(history_path).resolve()
+    listings = []
+    for role, main, other in (("ledger", ledger, history), ("history", history, ledger)):
+        state, files = "unavailable", None
+        try:
+            with acquire_database_claim(main, exclusive=False) as claim:
+                found = find_database_leftovers(
+                    main, history=role == "history", claim=claim, other=other,
+                )
+            state, files = "listed", found
+        except DatabaseClaimRefused:
+            state = "maintenance-active"
+        except OSError:
+            pass
+        listings.append(DatabaseLeftoverListing(role, main.parent, state, files))
+    return tuple(listings)
 
 
 def backup_database_pair(

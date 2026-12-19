@@ -36,6 +36,13 @@ const COMMAND_POLICY_JSON = `{
   "list_history_runs": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_history_run": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_history_items": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "list_locations": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "read_location_counts": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "review_purge": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "commit_purge": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "review_forget": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "commit_forget": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "list_database_leftovers": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_cosmetic_section": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "replace_cosmetic_section": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_plan": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -184,6 +191,13 @@ const PRESET_PATH_UNITS = 32767;
 const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget"]);
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
 const HISTORY_LOCATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
+// The adapter's location page size and its cap on listed leftover files.
+const LOCATION_PAGE_SIZE = 32;
+const LEFTOVER_LIMIT = 256;
+const TEMPORARY_KINDS = Object.freeze(["backup", "create", "restore", "migration"]);
+const LEFTOVER_STATES = Object.freeze(["listed", "maintenance-active", "unavailable"]);
+const LOCATION_REFUSALS = Object.freeze(["unknown-location", "changed", "ledger-in-use", "tasks"]);
+const MAINTENANCE_RECORDS = Object.freeze(["recorded", "partial", "not-recorded"]);
 const HISTORY_RUN_PAGE_SIZE = 25;
 // The adapter's item page size: dense item orders put page n after n × this.
 export const HISTORY_ITEM_PAGE_SIZE = 32;
@@ -1750,6 +1764,134 @@ function validateHistoryItemPage(value, runToken, afterOrder, throughOrder) {
     && entry.item_order === afterOrder + index + 1 && isNonnegativeInteger(entry.event_seq)
     && (entry.item?.item_type === "operation"
       ? validateOperationItemView(entry.item) : validateIntegrityOutcomeView(entry.item, true)));
+}
+
+// The Data page (M2-B3a). A location is named by its id alone; a forget or
+// purge also carries the token of its review, which names exactly the rows
+// reviewed in exactly that ledger, so anything else deletes nothing. No
+// command has a deadline or a retry, only a delayed notice: one location can
+// hold hundreds of thousands of rows.
+function dispatchData(command, payload, validate, onDelayed) {
+  return dispatchAttempt(command, Object.freeze(payload), validate,
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT[command].response_policy], false, onDelayed);
+}
+
+function requireLocationId(value, caller) {
+  if (!isLocationId(value)) throw new TypeError(`${caller} requires a location id`);
+}
+
+export function listLocations(after = null, onDelayed = null) {
+  if (after !== null) requireLocationId(after, "listLocations");
+  return dispatchData("list_locations", { after },
+    (value) => validateHistoryReply(value, "page", ["listed"], (page) => validateLocationPage(page, after)),
+    onDelayed);
+}
+
+export function readLocationCounts(locationId, onDelayed = null) {
+  requireLocationId(locationId, "readLocationCounts");
+  return dispatchData("read_location_counts", { location_id: locationId },
+    (value) => validateHistoryReply(value, "counts", ["counted", "gone"], validateLocationCounts), onDelayed);
+}
+
+export function reviewPurge(locationId, onDelayed = null) {
+  requireLocationId(locationId, "reviewPurge");
+  return dispatchData("review_purge", { location_id: locationId },
+    (value) => validateHistoryReply(value, "review", ["reviewed", "gone"], (review) => validateLocationReview(
+      review, ["rows", "correspondence_pairs"], ["paired_warning", "history_problem"])), onDelayed);
+}
+
+export function reviewForget(locationId, onDelayed = null) {
+  requireLocationId(locationId, "reviewForget");
+  return dispatchData("review_forget", { location_id: locationId },
+    (value) => validateHistoryReply(value, "review", ["reviewed", "gone"], (review) => validateLocationReview(
+      review, ["rows", "mappings", "removed_mappings", "correspondence_pairs", "run_rows"], ["history_problem"])),
+    onDelayed);
+}
+
+export function commitPurge(locationId, token, onDelayed = null) {
+  return commitLocation("commit_purge", locationId, token, onDelayed);
+}
+
+export function commitForget(locationId, token, onDelayed = null) {
+  return commitLocation("commit_forget", locationId, token, onDelayed);
+}
+
+function commitLocation(command, locationId, token, onDelayed) {
+  requireLocationId(locationId, command);
+  if (typeof token !== "string" || !ID_PATTERN.test(token)) throw new TypeError(`${command} requires its review's token`);
+  return dispatchData(command, { location_id: locationId, token }, validateLocationCommit, onDelayed);
+}
+
+export function listDatabaseLeftovers(onDelayed = null) {
+  return dispatchData("list_database_leftovers", {}, validateDatabaseLeftovers, onDelayed);
+}
+
+// Ids ascend after the cursor; only a nonempty page continues, at its last id.
+function validateLocationPage(value, after) {
+  if (!isExactObject(value, ["locations", "next_after"]) || !Array.isArray(value.locations)
+      || value.locations.length > LOCATION_PAGE_SIZE) return false;
+  let last = after === null ? 0n : BigInt(after);
+  for (const location of value.locations) {
+    if (!isExactObject(location, ["location_id", "text", "volume_label", "volume_serial", "last_recorded_at"])
+        || !isLocationId(location.location_id) || BigInt(location.location_id) <= last
+        // An unmounted location's path carries its volume's name after it.
+        || !isHistoryText(location.text, 33000) || !isHistoryText(location.volume_serial, 1024)
+        || !(location.volume_label === null || (typeof location.volume_label === "string"
+          && location.volume_label.length <= 1024 && isValidUnicode(location.volume_label)))
+        || !isUtcTimestamp(location.last_recorded_at)) return false;
+    last = BigInt(location.location_id);
+  }
+  return value.next_after === null
+    || (value.locations.length > 0 && value.next_after === value.locations.at(-1).location_id);
+}
+
+// The four verification states partition the rows; missing rows overlap them.
+function validateLocationCounts(value) {
+  const fields = ["rows", "verified", "unverified", "modified", "mismatched", "missing", "acknowledged", "mappings"];
+  return isExactObject(value, fields) && fields.every((field) => isNonnegativeInteger(value[field]))
+    && value.verified + value.unverified + value.modified + value.mismatched === value.rows
+    && value.missing + value.acknowledged <= value.rows;
+}
+
+function validateLocationReview(value, counts, notes) {
+  return isExactObject(value, ["text", "token", ...counts, ...notes])
+    && isHistoryText(value.text, 33000) && typeof value.token === "string" && ID_PATTERN.test(value.token)
+    && counts.every((field) => isNonnegativeInteger(value[field]))
+    && notes.every((field) => value[field] === null || isHistoryText(value[field], 1024));
+}
+
+function validateLocationCommit(value) {
+  if (!isExactObject(value, ["state", "refusal", "task_ids", "other_tasks", "result"])
+      || !Array.isArray(value.task_ids) || value.task_ids.length > TASK_CAPACITY
+      || !value.task_ids.every((id) => typeof id === "string" && TASK_PATTERN.test(id))
+      || !isNonnegativeInteger(value.other_tasks)) return false;
+  const named = value.task_ids.length + value.other_tasks;
+  if (value.state === "refused") {
+    return isOneOf(value.refusal, LOCATION_REFUSALS) && value.result === null
+      && (value.refusal === "tasks" ? named > 0 : named === 0);
+  }
+  return value.state === "done" && value.refusal === null && named === 0
+    && isExactObject(value.result, ["rows", "history"]) && isNonnegativeInteger(value.result.rows)
+    && isOneOf(value.result.history, MAINTENANCE_RECORDS);
+}
+
+function validateDatabaseLeftovers(value) {
+  return isExactObject(value, ["databases"]) && Array.isArray(value.databases) && value.databases.length === 2
+    && value.databases.every((database, index) => {
+      if (!isExactObject(database, ["role", "state", "folder", "temporary_count", "temporaries",
+        "update_backup_count", "update_backups"])
+          || database.role !== ["ledger", "history"][index] || !isOneOf(database.state, LEFTOVER_STATES)
+          || !isBoundedPath(database.folder)) return false;
+      const bounded = (rows, count) => Array.isArray(rows) && isNonnegativeInteger(count)
+        && rows.length === Math.min(count, LEFTOVER_LIMIT) && (database.state === "listed" || count === 0);
+      return bounded(database.temporaries, database.temporary_count)
+        && bounded(database.update_backups, database.update_backup_count)
+        && database.temporaries.every((file) => isExactObject(file, ["name", "kind", "size"])
+          && isHistoryText(file.name, 255) && isOneOf(file.kind, TEMPORARY_KINDS) && isNonnegativeInteger(file.size))
+        && database.update_backups.every((file) => isExactObject(file, ["name", "version", "at", "size"])
+          && isHistoryText(file.name, 255) && isNonnegativeInteger(file.version) && isUtcTimestamp(file.at)
+          && isNonnegativeInteger(file.size));
+    });
 }
 
 async function dispatchAttempt(

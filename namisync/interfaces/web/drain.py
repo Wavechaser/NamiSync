@@ -825,6 +825,30 @@ class TaskRegistry:
             run_token, after_order=after_order, through_order=through_order, limit=limit,
         )
 
+    # The Data page's reads and its forget and purge (M2-B3a) are not
+    # task-bound: the service checks the window's tasks itself.
+
+    def list_locations(self, *, after):
+        return self._lifecycle.list_locations(after=after)
+
+    def read_location_counts(self, location_id):
+        return self._lifecycle.read_location_counts(location_id)
+
+    def review_forget(self, location_id):
+        return self._lifecycle.review_forget(location_id)
+
+    def commit_forget(self, location_id, token):
+        return self._lifecycle.commit_forget(location_id, token)
+
+    def review_purge(self, location_id):
+        return self._lifecycle.review_purge(location_id)
+
+    def commit_purge(self, location_id, token):
+        return self._lifecycle.commit_purge(location_id, token)
+
+    def list_database_leftovers(self):
+        return self._lifecycle.list_database_leftovers()
+
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView:
         if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
             raise TaskUnavailableError("task is unavailable")

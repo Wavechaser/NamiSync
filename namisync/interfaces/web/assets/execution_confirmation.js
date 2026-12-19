@@ -1,4 +1,4 @@
-import { renderText } from "./render.js";
+import { renderFilesystemText, renderText } from "./render.js";
 
 const DISMISS_EVENTS = Object.freeze([
   "pointerdown", "pointerup", "click", "dblclick", "contextmenu", "wheel",
@@ -12,6 +12,12 @@ function button(label, className) {
   return element;
 }
 
+// The counted confirmation of a destructive action. presentation.least is the
+// smallest count it asks about (1 unless given: a forget may remove no rows).
+// show() may name what the action is on (subject, filesystem text) and add
+// notes, one line each, such as a warning; both are read with the count.
+// returnFocus is the control focus returns to, or a function naming it as the
+// dialog ends.
 export function createExecutionConfirmation(backgroundRoots, presentation = {}) {
   if (!Array.isArray(backgroundRoots)
       || backgroundRoots.length === 0
@@ -26,6 +32,7 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
   const confirmText = presentation.confirm ?? "Confirm and execute";
   const countText = presentation.count ?? ((value) =>
     `${value} selected destructive operation${value === 1 ? "" : "s"}`);
+  const least = presentation.least ?? 1;
   if (typeof id !== "string" || id === "" || typeof headingText !== "string"
       || typeof consequenceText !== "string" || typeof confirmText !== "string"
       || typeof countText !== "function") {
@@ -36,10 +43,10 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
   dialog.id = id;
   dialog.className = "nami-dialog nami-execution-confirmation";
   dialog.setAttribute("aria-labelledby", `${id}-title`);
-  dialog.setAttribute(
-    "aria-describedby",
-    `${id}-consequence ${id}-count`,
+  const describedBy = (...parts) => dialog.setAttribute(
+    "aria-describedby", parts.map((part) => `${id}-${part}`).join(" "),
   );
+  describedBy("consequence", "count");
 
   const heading = document.createElement("h2");
   heading.id = `${id}-title`;
@@ -47,9 +54,17 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
   const consequence = document.createElement("p");
   consequence.id = `${id}-consequence`;
   renderText(consequence, consequenceText);
+  const subjectLine = document.createElement("p");
+  subjectLine.id = `${id}-subject`;
+  subjectLine.className = "nami-execution-confirmation__subject";
+  subjectLine.hidden = true;
   const count = document.createElement("p");
   count.id = `${id}-count`;
   count.className = "nami-execution-confirmation__count";
+  const noteLines = document.createElement("div");
+  noteLines.id = `${id}-notes`;
+  noteLines.className = "nami-execution-confirmation__notes";
+  noteLines.hidden = true;
   const actions = document.createElement("div");
   actions.className = "nami-execution-confirmation__actions";
   const cancel = button("Cancel", "nami-button nami-button--secondary");
@@ -57,7 +72,7 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
   const confirm = button(confirmText, "nami-button nami-button--primary");
   confirm.dataset.confirmExecution = "";
   actions.append(cancel, confirm);
-  dialog.append(heading, consequence, count, actions);
+  dialog.append(heading, subjectLine, consequence, count, noteLines, actions);
 
   let current = null;
   let inertSnapshot = null;
@@ -84,12 +99,13 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
     current = null;
     restoreBackground();
     restorePageScroll();
+    const returnFocus = typeof state.returnFocus === "function" ? state.returnFocus() : state.returnFocus;
     if (
-      state.returnFocus instanceof HTMLElement
-      && state.returnFocus.isConnected
-      && !state.returnFocus.disabled
+      returnFocus instanceof HTMLElement
+      && returnFocus.isConnected
+      && !returnFocus.disabled
     ) {
-      state.returnFocus.focus();
+      returnFocus.focus();
     }
   }
 
@@ -137,13 +153,17 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
       event.stopPropagation();
     });
   }
-  function show({ destructiveOperationCount, countDetail = null, returnFocus, onCancel, onConfirm }) {
+  function show({
+    destructiveOperationCount, countDetail = null, subject = null, notes = [], returnFocus, onCancel, onConfirm,
+  }) {
     if (
       current !== null
       || !Number.isSafeInteger(destructiveOperationCount)
-      || destructiveOperationCount <= 0
+      || destructiveOperationCount < least
       || !(countDetail === null || typeof countDetail === "string")
-      || !(returnFocus instanceof HTMLElement)
+      || !(subject === null || typeof subject === "string")
+      || !Array.isArray(notes) || !notes.every((note) => typeof note === "string")
+      || !(returnFocus instanceof HTMLElement || typeof returnFocus === "function")
       || typeof onCancel !== "function"
       || typeof onConfirm !== "function"
     ) {
@@ -157,7 +177,17 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
     ];
     document.documentElement.style.setProperty("overflow", "hidden", "important");
     for (const root of backgroundRoots) root.inert = true;
+    renderFilesystemText(subjectLine, subject ?? "");
+    subjectLine.hidden = subject === null;
     renderText(count, countText(destructiveOperationCount, countDetail));
+    noteLines.replaceChildren(...notes.map((note) => {
+      const line = document.createElement("p");
+      renderText(line, note);
+      return line;
+    }));
+    noteLines.hidden = notes.length === 0;
+    describedBy(...(subject === null ? [] : ["subject"]), "consequence", "count",
+      ...(notes.length === 0 ? [] : ["notes"]));
     cancel.disabled = false;
     confirm.disabled = false;
     delete dialog.dataset.closing;

@@ -5,6 +5,8 @@ import { installSetupDefaults } from "./settings.js";
 import { createSettingsCommands } from "./settings_commands.js";
 import { createHistoryPage } from "./history.js";
 import { createHistoryCommands } from "./history_commands.js";
+import { createDataPage, DATA_CONFIRMATIONS } from "./data.js";
+import { createDataCommands } from "./data_commands.js";
 import { createThemeCommands } from "./theme_commands.js";
 import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
@@ -13,6 +15,7 @@ import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
 import { bulkControlAvailability } from "./task_status.js";
 import { createNavigation } from "./navigation.js";
+import { taskLabel } from "./task_record.js";
 import { renderText } from "./render.js";
 import { cause, wording } from "./causes.js";
 import { createTaskCommands } from "./task_commands.js";
@@ -166,7 +169,9 @@ const panel = createWorkPanel({
 // The task function selector, shown in the title strip while a task review
 // page is (renderTasks).
 const taskFunction = createViewSelector("Task function", (id) => switchTaskPane(currentTask(), id));
-titleSelector.append(taskFunction.element);
+// History and Data share the rail's entrance; this selector switches them.
+const recordPages = createViewSelector("History and Data", (id) => { if (id === "data") showData(); else showHistory(); });
+titleSelector.append(taskFunction.element, recordPages.element);
 const rail = createTaskRail({
   onCreate: () => { void createBlankTask(); },
   onSelect: selectTask,
@@ -189,6 +194,15 @@ const rebaselineConfirmation = createExecutionConfirmation([app, themeOptions], 
     + (detail === null ? "" : ` · ${detail}`),
 });
 document.body.append(rebaselineConfirmation.element);
+const dataConfirmations = Object.fromEntries(Object.entries(DATA_CONFIRMATIONS).map(([kind, presentation]) => {
+  const confirmation = createExecutionConfirmation([app, themeOptions], presentation);
+  document.body.append(confirmation.element);
+  return [kind, confirmation];
+}));
+// The Data page and its one owner (M2-B3a); the page builds its elements when first shown.
+const dataPage = createDataPage((render, confirm) => createDataCommands({
+  nav, render, confirm, taskName: (id) => taskLabel(tasks.get(id)) ?? null,
+}), dataConfirmations);
 const aboutNotices = installAboutNotices(settingsView, [app, themeOptions]);
 document.body.append(aboutNotices.element);
 
@@ -225,16 +239,26 @@ function renderTasks() {
   let task = null;
   if (nav.location.page === "settings") panel.renderSettings();
   else if (nav.location.page === "history") panel.renderHistory(historyPage.element);
+  else if (nav.location.page === "data") panel.renderData(dataPage.element);
   else {
     task = nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
     panel.render(task, task === null ? null : views.get(task.id));
   }
-  titleSelector.hidden = task === null || !panel.reviewShown;
-  if (!titleSelector.hidden) taskFunction.render(taskFunctionOptions(task));
+  const onReview = task !== null && panel.reviewShown;
+  const { page } = nav.location;
+  const onRecords = page === "history" || page === "data";
+  titleSelector.hidden = !onReview && !onRecords;
+  taskFunction.element.hidden = !onReview;
+  recordPages.element.hidden = !onRecords;
+  if (onReview) taskFunction.render(taskFunctionOptions(task));
+  if (onRecords) {
+    recordPages.render([["history", "History"], ["data", "Data"]].map(([id, label]) => (
+      { id, label, available: true, current: id === page, reason: null })));
+  }
 }
 
 
-// Whether a task page, not Settings or History, is shown.
+// Whether a task page, not Settings, History or Data, is shown.
 function taskPageShown() {
   return nav.location.page === "task";
 }
@@ -253,6 +277,15 @@ function showHistory() {
   nav.go({ page: "history" });
   renderTasks();
   historyPage.enter();
+}
+
+// Data reads its locations, their counts and the files beside the databases
+// afresh on each entry.
+function showData() {
+  if (nav.location.page === "data") return;
+  nav.go({ page: "data" });
+  renderTasks();
+  dataPage.enter();
 }
 
 const session = createSessionCommands({

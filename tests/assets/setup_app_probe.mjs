@@ -338,6 +338,8 @@ async function loadScenario({
     "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){}}; };',
     // History's owner as app.js composes it: the probe acts as History's Open in Setup.
     "history_commands.js": 'export function createHistoryCommands(deps) { globalThis.setupAppHarness.history = deps; return {enter(){}}; }',
+    "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = () => ({element:new HTMLElement("section",document),enter(){}});',
+    "data_commands.js": 'export const createDataCommands = () => ({});',
     "about.js": 'export const installAboutNotices = () => ({element:new HTMLElement("div",document)});',
     "view_selector.js": 'export const createViewSelector = () => ({element:new HTMLElement("div",document),render(){}});',
     "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,

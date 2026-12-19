@@ -1204,7 +1204,7 @@ comes from a session, a failed planning session included. By command:
 - `check`: `pair`, `checks` (per role, `role`, `state`, `problems` and
   `released`, true when read as NamiSync 0.1.0's) and `files` (per role, `temporaries` with `path`,
   `kind` and `size`, and `migration_backups` with `path`, `role`, `version`,
-  `at` and `size`); `backup`: `pair`, `backups`, `removed` and
+  `at` and `size`; a role whose folder could not be listed has no entry); `backup`: `pair`, `backups`, `removed` and
   `removal_failures`; `restore`: `pair`, `restore` and `kept`.
 
 ### Agent review

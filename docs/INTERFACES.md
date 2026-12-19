@@ -311,6 +311,13 @@ validate_database_paths() -> None   # ValueError for an invalid path
 check_databases() -> DatabasePairCheck
 backup_databases() -> DatabasePairBackup
 restore_database(role, backup) -> DatabasePairRestore
+list_database_leftovers() -> tuple[DatabaseLeftoverListing, ...]
+list_locations(*, after=None) -> LedgerLocationPageView
+read_location_counts(location_id) -> LocationCountsView | None
+review_forget(location_id) -> ForgetReviewView | None
+commit_forget(location_id, token) -> ForgetResultView   # or ForgetRefused
+review_purge(location_id) -> PurgeReviewView | None
+commit_purge(location_id, token) -> PurgeResultView     # or PurgeRefused
 start_plan(source, target, *, deletion_policy=None, command_id=None)
     -> PlanSession
 start_task_setup_plan(task_id, source, target, options, *, command_id,
@@ -401,6 +408,14 @@ its commands fix the page sizes and answer reader states in band
 runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
 resolves a location itself. The CLI's human output does not show it; its
 `--json` summaries gain it and `history_holds` as additive fields.
+
+The location methods and `list_database_leftovers` (M2-B3a) serve the desktop's
+Data page through the same port, again task-free
+([BRIDGE](BRIDGE.md#data-page-values)); the CLI uses the location methods and
+lists leftovers through `check_databases`. The service owns the in-window gates
+of a forget and a purge ([DATABASE](DATABASE.md#forget)) and runs neither beside
+a leftover listing, whose brief shared claims would otherwise make its own
+forget or purge refuse as in use.
 
 `read_execution_evidence` is a read-only forwarding surface. The runtime owns
 the reusable ledger reader and the workflow owns all five-state attribution.

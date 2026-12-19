@@ -24,7 +24,7 @@ import sqlite3
 import stat
 from typing import Callable, Collection, TypeVar
 
-from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
+from .claims import DatabaseClaim, DatabaseInUse, claim_path, require_exclusive_claim
 from .connections import DEFAULT_BUSY_TIMEOUT_MS, validate_database_path
 from .contracts import _validate_file_contract, retry_database_validation
 from .migration import (
@@ -592,9 +592,10 @@ def rotate_backups(
 
 
 # The writers that name a temporary ``<main>.<kind>-<16 lowercase hex>.tmp``
-# beside their database, each under its held exclusive claim: backup_database
-# (also restore's pre-restore backup), create_database, restore_database and
-# migration's _publish_backup. SQLite may leave a journal or WAL beside one.
+# beside their database, each under that same database's held exclusive claim
+# for as long as the temporary exists: backup_database (also restore's
+# pre-restore backup), create_database, restore_database and migration's
+# _publish_backup. SQLite may leave a journal or WAL beside one.
 _TEMPORARY = re.compile(
     r"\.(backup|create|restore|migration)-[0-9a-f]{16}\.tmp(?:-journal|-wal|-shm)?"
 )
@@ -636,17 +637,22 @@ def find_database_leftovers(
 ) -> DatabaseLeftovers:
     """List the temporaries and update backups beside one database, by name alone.
 
-    ``claim`` must be this database's held exclusive maintenance claim. Every
-    writer of such a temporary holds that claim for as long as its temporary
-    exists and never reuses a name, so each one listed under it belongs to an
-    operation that was interrupted. Only regular files named in NamiSync's own
-    grammar for this database's file name are listed, never a link, a
+    ``claim`` must be this database's held claim, shared or exclusive. Every
+    writer of such a temporary holds this database's exclusive claim for as
+    long as its temporary exists and never reuses a name, and no exclusive
+    claim is held beside any other, so each one listed belongs to an operation
+    that was interrupted, for good. A shared claim, which refuses no ordinary
+    work, is enough (the Data page); ``check`` lists under the exclusive one
+    it already holds. Only regular files named in NamiSync's own grammar for
+    this database's file name are listed, never a link, a
     directory, ``namisync backup``'s rotated backups or a file of the ``other``
     database (whose custom name may match); none is opened. A folder that
-    cannot be listed lists nothing.
+    cannot be listed raises its ``OSError``: that is not an empty one.
     """
 
-    resolved = _require_claim(path, claim)
+    resolved = validate_database_path(path)
+    if not claim.held or claim.path != claim_path(resolved):
+        raise ValueError("listing leftovers requires this database's held claim")
     role = _role(history)
     prefix = os.path.normcase(resolved.name)
     kept = {
@@ -655,11 +661,7 @@ def find_database_leftovers(
     }
     temporaries: list[DatabaseTemporary] = []
     backups: list[MigrationBackup] = []
-    try:
-        entries = sorted(os.scandir(resolved.parent), key=lambda entry: entry.name)
-    except OSError:
-        return DatabaseLeftovers(role)
-    for entry in entries:
+    for entry in sorted(os.scandir(resolved.parent), key=lambda entry: entry.name):
         if os.path.normcase(entry.name[:len(resolved.name)]) != prefix:
             continue
         rest = entry.name[len(resolved.name):]

@@ -2,7 +2,7 @@
 
 This is the visual and interaction contract for M1's Windows desktop: process-live
 Setup/tasks, Plan/execution review, Inventory/integrity, ordinary copied-file Verify
-and Settings, plus M2's History page. Durable task/restart recovery remains deferred.
+and Settings, plus M2's History and Data pages. Durable task/restart recovery remains deferred.
 UI presentation never decides sync policy, computes plans, writes SQLite, mutates
 files or creates a second domain lifecycle.
 
@@ -1169,18 +1169,20 @@ Decided by the user on 2026-12-14 (M2-B4). The rail bottom keeps Settings and
 has one entrance shared by History and Data; once entered, the title strip's
 selector switches between them, whether they end up as two pages or two views
 of one. This model is tried first and revisited if it does not hold up in use.
-The entrance shipped with History (M2-B6): one rail-bottom button reading
-"History", with the History icon, right above Settings, marked current while
-the History page shows. Data is not built yet, so until it is (M2-B3a) the
-entrance has no selector option and the strip's selector stays hidden on
-History.
+The entrance shipped with History (M2-B6) and is shared since Data (M2-B3a):
+one rail-bottom button reading "History and Data", with the History icon, right
+above Settings, marked current while either page shows. It opens History; they
+are two pages, and the strip's selector, the same component as the task
+function's below under the name "History and Data", switches between them. Both
+options are always available.
 
 On a task review page (the Plan or Integrity review) the strip's selector
 switches the task's function. The shell renders one selector
 (`view_selector.js`, generic: options in, choice out) in the header strip right
 after the title, leaving room for the development badge between them, and
-shows it only while a task review page shows; Setup, Settings and an empty work
-area hide it. It is a radiogroup named "Task function" always holding Sync then
+shows it only while a task review page shows (History and Data show their own
+in its place); Setup, Settings and an empty work
+area hide both. It is a radiogroup named "Task function" always holding Sync then
 Integrity, from `taskFunctionOptions` in `review_commands.js`: each option's availability,
 current state and reason. The current option is the function the task shows,
 `shownFunction(task)` in `task_record.js`, which also picks the page: Integrity
@@ -1208,8 +1210,8 @@ Plan runs, while it runs, and after it stops until linked Verify or original
 release. The selector is one element whichever review page shows, so focus on
 it survives the page swap.
 
-`navigation.js` alone holds the location: the page shown (a task's, Settings
-or History), the selected task, which Settings and History keep, and History's
+`navigation.js` alone holds the location: the page shown (a task's, Settings,
+History or Data), the selected task, which the other pages keep, and History's
 selected run (its run token, or none for the run list), which the other pages
 keep. Every move, including the fallback when the selected task is dropped,
 goes through its `go()`: the task left stops its automatic review and reads,
@@ -1221,8 +1223,9 @@ and History being shown rather than the navigation token, so that fallback, whic
 leaves History in place, does not strand them. A static check
 (`test_frontend_static.py`) keeps the location and token there.
 Task pages, Settings and History move among each other from the rail: a task
-card opens its task, and the History and Settings buttons do nothing while
-their own page shows.
+card opens its task, and the Settings button does nothing while its own page
+shows, nor the entrance while History does. From Data the entrance opens
+History.
 
 After a pane change, Settings visit or task switch, reopen only the visible
 review. Retain unsent searches and the user's place when still meaningful.
@@ -1397,6 +1400,66 @@ The page holds one run page and one item page; each reply replaces the last, and
 the hidden table keeps no rows. History's text (paths, contexts, errors) renders
 as filesystem text, so layout controls show as visible codes and nothing is
 parsed as markup.
+
+### Data page
+
+M2-B3a. `data_commands.js` is the page's one owner: the page of locations shown
+with its place, each one's counts, the selected location, the files listed
+beside the databases, and the one purge or forget in progress with what the last
+one came to; `data.js` renders what it publishes, with the table frame and page
+buttons it shares with History (`page_parts.js`). It reaches the ledger only
+through the seven Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
+
+Locations is a row-action table (Location, Volume, Last scan, Rows, Missing,
+Acknowledged) that scrolls inside its frame, so Previous, Next, the selected
+location and the files stay visible at every window size. A location is named
+as forget's and purge's reviews name it: where it was last mounted, or its path
+and volume serial. Unlike a labeled Source or Target path, which elides its end,
+a path too long for its column gives way from the start, then its parent folder,
+and its own folder name last, because locations under one parent differ only
+there; the drive keeps its place, and the tooltip and accessible name hold the
+whole path. The list shows at once and each row's counts arrive
+one location at a time, the selected one first, because a large location's take
+part of a second; a count not yet read is "…", one that could not be read "-".
+Selecting a row shows all its counts below: Rows, Verified, Unverified, Modified,
+Mismatch, Missing, Acknowledged and Sync pairings, in Inventory's own states
+(Modified and Mismatch are the stale ones; there is no age rule). Last scan is
+when an inventory or a sync last recorded the location, as its tooltip says. A
+location the ledger no longer holds reads "Gone (was E:\Photos)", never another
+place, and offers no action.
+
+Purge and Forget act on the selected location in one shape: a review, one
+confirmation, then a commit carrying the review's token. The confirmation is the
+destructive-confirmation dialog above with the location on its own line, what is
+removed and what stays, the counts, and one line for each warning: purge's
+paired rows, forget's recorded runs, and a History that cannot record it, which
+is never a second dialog. It names the review's own location; a review naming
+another place than the row is not confirmed but said, and the list is read
+again. A purge that would remove nothing says so without asking. Purge is
+disabled, with the reason beside it, once the counts show nothing acknowledged.
+
+One purge or forget runs at a time, and the page's status line says which and
+where it is (reviewing, waiting for the dialog, purging or forgetting); it is
+not a rail task and has no Cancel, being one transaction. The same line then
+says what it came to and what to do next: the rows and "History lists the run.";
+"the History record is partial" or "History did not record it" with namisync
+check; or why nothing was deleted: records changed after the review (select the
+action again), the ledger in use, the open tasks that use the location by name
+(close them), or a location the ledger no longer holds. A reply lost after
+Confirm is "could not be confirmed", never a success or a failure, and the
+locations are read again to show which. Leaving the page drops a review that has
+not asked yet; a commit runs on and its result shows on return.
+
+Files beside the databases lists, each time the page opens and on Refresh, the
+temporary files interrupted operations left and the backups kept from updates
+([DATABASE](DATABASE.md#data-protection)). A listed temporary is one no
+running NamiSync operation can still be writing, so the page says to delete it;
+an update backup is stated without advice. The page removes neither. A database
+another operation holds exclusively lists nothing and says to Refresh when that
+ends, and a folder that cannot be listed says so, never that nothing is there.
+Nothing on the page polls; entering, Refresh, a page move and the end of a
+purge or forget are its only reads. A count read before a purge or forget of its
+location ended is dropped and read again.
 
 ### Live execution controls
 

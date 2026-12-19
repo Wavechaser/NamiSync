@@ -51,6 +51,7 @@ def test_history_tables_scroll_inside_the_page() -> None:
     app = (assets / "app.css").read_text(encoding="utf-8")
     components = (assets / "components.css").read_text(encoding="utf-8")
     source = (assets / "history.js").read_text(encoding="utf-8")
+    parts = (assets / "page_parts.js").read_text(encoding="utf-8")
     assert _rule(app, ".nami-work-panel:has(.nami-plan-review)") == {"overflow": "hidden"}
     assert _rule(app, ".nami-work-panel:has(.nami-history)") == {"overflow": "hidden"}
     assert _rule(app, ".nami-work-panel__body")["block-size"] == "100%"
@@ -66,6 +67,6 @@ def test_history_tables_scroll_inside_the_page() -> None:
     assert _rule(components, ".nami-table-layout")["grid-template-rows"] == "auto minmax(0, 1fr)"
     assert _rule(components, ".nami-table__body")["overflow-y"] == "auto"
     # Both tables are that layout, each under its own scrolling body.
-    assert 'element("div", `nami-table nami-table-layout nami-history__table ${modifier}`)' in source
-    assert 'element("div", "nami-table__body")' in source
-    assert source.count("historyTable(") == 3
+    assert 'element("div", `nami-table nami-table-layout nami-history__table ${modifier}`)' in parts
+    assert 'element("div", "nami-table__body")' in parts
+    assert source.count("pageTable(") == 2
