@@ -1082,9 +1082,16 @@ Checkpoints:
       review says so when any eligible row still has a pair. Forget has
       the same effect by design. Purge does not judge moves itself, since
       move detection needs facts the ledger alone cannot give; losing it is
-      a knowing consequence (Unowned, "Move-aware purge"). The worse
-      direction is checked before purge ships: removing correspondence must
-      never turn a move the planner refused as ambiguous into one it plans.
+      a knowing consequence (Unowned, "Move-aware inventory"). The worse
+      direction was checked: under the additive policy two pairings can
+      share a source identity (a refused move copied, the old target kept),
+      and purging the acknowledged old row leaves one, so the next plan
+      moves the remaining pairing's own copy where it would have copied.
+      Accepted (user, 2026-12-19): purge removes historical correspondence
+      ambiguity without weakening current filesystem ambiguity, which the
+      planner checks on the scans; keeping such rows would add retention
+      rules this case does not justify. The witness pins it, with the
+      `MOVE_UPDATE` sibling.
   - **Proposed outcomes.** O1 kinds `purge` and `forget` readable end to end.
     O2 the locations read model and `namisync locations`. O3 forget: one
     transaction with the instance and digest checks, the in-process task
@@ -2762,12 +2769,14 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   to start NamiSync or run a sync or inventory once; following that is
   refused as in use or starts a second instance. They cannot see the
   upgrade in progress.
-- **Move-aware purge** (M2-B3a, user, 2026-12-19; a product question
-  outside B3). Purge destroys historical evidence on purpose, and rename
-  detection is one thing that evidence enables; B3a accepts the loss with a
-  warning. Whether purge should understand moves needs more than the ledger
-  holds (an unambiguous correspondence, stable identities, link counts, a
-  safe target-side move, a target that may be offline).
+- **Move-aware inventory** (M2-B3a, user, 2026-12-19; a product question
+  outside B3). Purge destroys historical evidence on purpose and stays as it
+  is; rename detection is one thing that evidence enables, and B3a accepts
+  the loss with a warning. Whether Inventory should become more aware of
+  moves is the longer-term question. Purge cannot judge moves from the
+  ledger alone: move detection also needs an unambiguous correspondence,
+  stable identities, link counts, a safe target-side move, and a target
+  that may be offline.
 - **Downgrade recovery** (M2-B21, user, 2026-12-19; after B3). Verify the
   procedure for returning to an older NamiSync: from v5 on, its migration
   backup is stamped, so the older version refuses it copied into place and
