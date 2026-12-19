@@ -1080,7 +1080,11 @@ Checkpoints:
       is the same, and the plan review lists the trash. Deleted files and
       target-side changes plan the same with or without purge. Purge's
       review says so when any eligible row still has a pair. Forget has
-      the same effect by design.
+      the same effect by design. Purge does not judge moves itself, since
+      move detection needs facts the ledger alone cannot give; losing it is
+      a knowing consequence (Unowned, "Move-aware purge"). The worse
+      direction is checked before purge ships: removing correspondence must
+      never turn a move the planner refused as ambiguous into one it plans.
   - **Proposed outcomes.** O1 kinds `purge` and `forget` readable end to end.
     O2 the locations read model and `namisync locations`. O3 forget: one
     transaction with the instance and digest checks, the in-process task
@@ -2758,6 +2762,12 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   to start NamiSync or run a sync or inventory once; following that is
   refused as in use or starts a second instance. They cannot see the
   upgrade in progress.
+- **Move-aware purge** (M2-B3a, user, 2026-12-19; a product question
+  outside B3). Purge destroys historical evidence on purpose, and rename
+  detection is one thing that evidence enables; B3a accepts the loss with a
+  warning. Whether purge should understand moves needs more than the ledger
+  holds (an unambiguous correspondence, stable identities, link counts, a
+  safe target-side move, a target that may be offline).
 - **Downgrade recovery** (M2-B21, user, 2026-12-19; after B3). Verify the
   procedure for returning to an older NamiSync: from v5 on, its migration
   backup is stamped, so the older version refuses it copied into place and
