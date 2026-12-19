@@ -1087,25 +1087,26 @@ Checkpoints:
       location id resolved to another folder.
     - The bridge's close waits 35 s for a handler; a large restore can take
       longer (inferred), so the close has to wait for maintenance first.
-  - **Open questions** (put to the user, 2026-12-20; recommendation first).
-    1. Split the row: B3b keeps maintenance, the naming refusal and the
-       replaced-ledger cause; a new row takes row-id actions, integrity
-       labels and remembered locations after a restore by another process.
-    2. The desktop restores only a database that checks `ok`, else directs to
-       closing and the command line; a restore at startup becomes Unowned.
+  - **Decisions** (user, 2026-12-20).
+    1. The row is split: B3b keeps maintenance, the refusal that names tasks
+       and the replaced-ledger cause. M2-B22 takes the actions by row id, the
+       integrity labels and the remembered locations after a restore by
+       another process.
+    2. The desktop restores only a database that checks `ok`. For any other
+       it directs to closing NamiSync and restoring from the command line. A
+       restore at startup is Unowned.
     3. A ledger restore also refuses for open Inventory views and integrity
-       results, not only plans and queued work.
-    4. Set aside the `verify --location-id` and `verify --run` gap.
-    5. History records restores only, from both interfaces, after the swap
-       is confirmed.
-  - **Outcomes.** One commit each; 1 and 2 hold under every answer above and
-    start first.
+       results. Accepted as a working decision; the user may refine it, so
+       outcome 3 keeps it apart from the refusal for plans and queued work.
+    4. The `verify --location-id` and `verify --run` gap is Set Aside.
+    5. History records restores only, from the desktop and the command line,
+       after the swap is confirmed. Check and backup are not recorded.
+  - **Outcomes.** One commit each.
     1. The bridge names a plan refused because its ledger was replaced.
     2. The leftover lister also returns each database's maintenance backups.
     3. In-process maintenance: no pair lock across the run, the in-place
        refusal at its owner, and the refusal that names this window's tasks.
-       Waits for questions 2 and 3.
-    4. The restore's History record. Waits for question 5.
+    4. The restore's History record.
     5. The Data page: commands, the databases block, one confirmation.
     6. Closing the window waits for maintenance and says so.
     7. Documents and restore durations.
@@ -1135,6 +1136,15 @@ Checkpoints:
     archive-and-reset ship with their workflows here, and `verify --run`
     gains its pruned refusal (naming the date and the wider command) through
     M2-B12b's run-scope resolver.
+- **M2-B22 Ledger references across a restore** (proposed; split from M2-B3b by
+  user decision, 2026-12-20). A desktop action that uses a ledger id read
+  before another process restored the ledger refuses instead of reaching
+  another file or folder. Depends on M2-B3b, whose own restore refuses while
+  such views are open. The inherited items of M2-B3b on Inventory
+  acknowledge and restore by row id, the M2-B7 integrity labels and reused
+  ids are owned here, with the locations Setup remembers. Design input: one
+  instance-bound reference, the id carried with the ledger instance it was
+  read under and checked in the same snapshot or under the recorder's claim.
 - **M2-B9 Same-task retry and Edit setup** (proposed). In-place replacement with
   its routing, close-at-admission and reserved slot; Verification retries; task-
   owned admitted bindings. Replacing a paused run (the predecessor wait) may
@@ -2690,6 +2700,11 @@ Deferred work that fits no row yet, under
 direction: items moved into M2-B4, B5, B9, B10, B12, B14 and C2, and items the
 user chose not to pursue moved to [Set Aside](#set-aside).
 
+- **Restore at startup** (M2-B3b's design, user decision, 2026-12-20). The
+  desktop refuses to start on a damaged database and cannot replace one it
+  holds open, so recovery there is the command line's `restore`. A restore
+  offered behind the startup notice, before either database opens, would
+  cover it.
 - **Close-time log errors** (M2-B1 checkpoint review, 2026-12-14; cause not
   investigated). Many desktop closes log
   `shutdown.status_render_failed exception_type=ObjectDisposedException` at
@@ -2821,6 +2836,13 @@ Items the user chose not to pursue (2026-12-13, at the Segment B
 reorganization). They are neither active scope nor deferred work, and no row
 reviews them; they are kept for reference. Reviving one needs a user decision,
 and it then moves to a row or to Unowned.
+
+- **A location id typed from before a restore** (from M2-B12b's review; user
+  decision, 2026-12-20, at M2-B3b's design). `verify --location-id` and
+  `verify --run` read an id without holding the ledger until admission. The
+  recorder refuses when the resolved folder's id differs from the one read,
+  so what remains is an id the user noted before a restore, which no check
+  can see.
 - **Treegrid roles for review tables** (found at M2-A6's design,
   2026-11-28). Plan and Inventory rows are hierarchical and carry cells and
   selection, which ARIA models as `treegrid`; after M2-A6b both pages use
