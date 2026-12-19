@@ -673,6 +673,11 @@ PUBLIC_VIEW_WITNESSES: dict[
             {"origin": "commitment", "codes": []},
         ),
         PublicViewWitness(
+            "execution-refusal-ledger-replaced",
+            ExecutionRefusalView("ledger-replaced"),
+            {"origin": "ledger-replaced", "codes": []},
+        ),
+        PublicViewWitness(
             "execution-refusal-other",
             ExecutionRefusalView("other"),
             {"origin": "other", "codes": []},
@@ -937,6 +942,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "run_id": RUN_ID,
                 "refusals": [REFUSAL_JSON],
                 "commitment_error": HOSTILE_TEXT,
+                "ledger_replaced": False,
             },
         ),
     ),

@@ -1351,7 +1351,7 @@ def _valid_recent_ui(value: object) -> bool:
     refusals = value["refusals"]
     move = value["move"]
     if not (
-        type(refusals) is list and len(refusals) == 3
+        type(refusals) is list and len(refusals) == 4
         and all(
             type(row) is dict and set(row) == {"origin", "codes", "message", "title"}
             and all(text(row[key]) for key in ("origin", "message", "title"))
@@ -1387,11 +1387,11 @@ def _valid_recent_ui(value: object) -> bool:
         and 0 <= value["commands_after_arm"] <= 2
         and type(value["commands"]) is list and len(value["commands"]) <= 3
         and all(text(command) for command in value["commands"])
-        and type(value["retained_panels"]) is int and 0 <= value["retained_panels"] <= 5
+        and type(value["retained_panels"]) is int and 0 <= value["retained_panels"] <= 6
     ):
         return False
     layout = value["layout"]
-    if type(layout) is not list or len(layout) != 5:
+    if type(layout) is not list or len(layout) != 6:
         return False
     for panel in layout:
         if type(panel) is not dict or set(panel) != {"panel", "status", "viewport", "horizontal_scroll", "controls", "rows"} or not text(panel["horizontal_scroll"]):

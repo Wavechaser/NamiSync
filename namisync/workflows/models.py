@@ -817,6 +817,9 @@ class ExecutionDetails:
     run_id: str
     refusals: tuple[RefusalView, ...] = ()
     commitment_error: str | None = None
+    # The commitment was refused because the ledger is not the one the plan
+    # was made against.
+    ledger_replaced: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -827,7 +830,7 @@ class ExecutionRefusalView:
     codes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.origin not in {"preflight", "commitment", "other"}:
+        if self.origin not in {"preflight", "commitment", "ledger-replaced", "other"}:
             raise ValueError("execution refusal origin is invalid")
         if type(self.codes) is not tuple or len(self.codes) > len(RefusalCode):
             raise ValueError("execution refusal codes are invalid")
@@ -840,6 +843,8 @@ class ExecutionRefusalView:
 
     @classmethod
     def from_details(cls, details: ExecutionDetails) -> ExecutionRefusalView:
+        if details.ledger_replaced:
+            return cls("ledger-replaced")
         if details.commitment_error is not None:
             return cls("commitment")
         if details.refusals:

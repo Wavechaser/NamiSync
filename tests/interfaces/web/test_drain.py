@@ -61,6 +61,10 @@ from namisync.workflows import (
     LocationCandidate,
     SessionAdmissionRefused,
 )
+from namisync.workflows.database_maintenance import (
+    backup_database_pair,
+    restore_database_from_backup,
+)
 from namisync.workflows.views import SessionEventView, SessionRecordView
 from tests.interfaces.web._drain_fixtures import (
     REQUEST,
@@ -2720,15 +2724,13 @@ def test_database_maintenance_refuses_task_starts_definitively(tmp_path):
         assert (target / "one.txt").read_text(encoding="utf-8") == "execution bytes"
 
 
-def test_plan_reviewed_before_a_ledger_replacement_is_refused_at_start(tmp_path):
-    from _db_fixtures import replace_ledger_instance
-
+def test_plan_reviewed_before_a_ledger_restore_is_refused_at_start_by_name(tmp_path):
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
     target.mkdir()
     (source / "one.txt").write_text("reviewed bytes", encoding="utf-8")
-    ledger = tmp_path / "ledger.db"
-    with NamiSyncService(ledger, tmp_path / "history.db") as service:
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    with NamiSyncService(ledger, history) as service:
         service.initialize_database_contracts()
         registry = _make_registry(service, snapshot_wait=0.1)
         ids = iter(f"{index:032x}" for index in range(100, 200))
@@ -2739,11 +2741,14 @@ def test_plan_reviewed_before_a_ledger_replacement_is_refused_at_start(tmp_path)
             registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
             return snapshot
 
+        clock = service._runtime.clock
+        backup = backup_database_pair(ledger, history, clock=clock).backups[0].path
         planned = _start(registry, next(ids), source=str(source), target=str(target),
             options=registry.read_setup_options())
         finish(planned)
-        # A CLI restore while the plan waits in review.
-        replace_ledger_instance(ledger)
+        # A real restore, as another process runs it, while the plan waits in review.
+        restored = restore_database_from_backup(ledger, history, "ledger", backup, clock=clock)
+        assert restored.restore is not None, restored.contract
         execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
             expected_revision=0, destructive_acknowledged=False,
             command_id=next(ids), wire_intent=("execute",))
@@ -2753,7 +2758,9 @@ def test_plan_reviewed_before_a_ledger_replacement_is_refused_at_start(tmp_path)
     assert terminal["session_state"] == "refused"
     assert retained["selection_state"] == "committed"
     assert retained["execution"]["result"].disposition == "unrun"
-    assert retained["execution"]["refusal"] == {"origin": "commitment", "codes": []}
+    # Its own finite origin, and no path or diagnostic text.
+    assert retained["execution"]["refusal"] == {"origin": "ledger-replaced", "codes": []}
+    assert retained["execution"]["result"].error is None
     assert list(target.iterdir()) == []
 
 

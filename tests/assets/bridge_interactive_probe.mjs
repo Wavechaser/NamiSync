@@ -608,6 +608,7 @@ assert.deepEqual(await bridge.startExecution(taskId, "a".repeat(32), 0, false), 
 for (const invalid of [
   { ...preflightAdmission, state: "committed" },
   { ...preflightAdmission, refusal: { origin: "commitment", codes: [] } },
+  { ...preflightAdmission, refusal: { origin: "ledger-replaced", codes: [] } },
   { ...preflightAdmission, refusal: { origin: "preflight", codes: ["unknown"] } },
 ]) {
   testWindow.queueResults("start_execution", invalid);

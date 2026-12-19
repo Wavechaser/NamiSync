@@ -908,13 +908,16 @@ result:null|OperationResultView,failed_operation_count:null|SafeInt,
 disk_capacity_failure_count:null|SafeInt,has_successful_copied_files:null|Boolean,
 gap:null|{minimum_first_missed_seq:
 PositiveSafeInt,maximum_first_missed_seq:PositiveSafeInt},trash_location:null|
-string,refusal:null|{origin:"preflight"|"commitment"|"other",codes:[RefusalCode]}}`.
+string,refusal:null|{origin:"preflight"|"commitment"|"ledger-replaced"|"other",
+codes:[RefusalCode]}}`.
 The summary also carries the nullable record timestamps described above.
 Refusal codes are distinct closed values from `core/preflight.py`, bounded by
 that finite vocabulary. Only an unrun refused execution has a non-null refusal;
-preflight has at least one code, commitment and other have none. The existing
-retained execution capture preserves this disclosure before session details
-are retired. No private paths, diagnostic text or commitment error cross it.
+preflight has at least one code, the other origins have none. `ledger-replaced`
+is a commitment refused because the ledger is not the one the plan was made
+against. The existing retained execution capture preserves this disclosure
+before session details are retired. No private paths, diagnostic text or
+commitment error cross it.
 Before execution every field except revision is null. A live execution
 has a session and null terminal result/count/trash fields. Only captured retained
 truth fills those terminal fields. Gap extrema describe all observed first-missed

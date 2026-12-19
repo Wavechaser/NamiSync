@@ -1308,11 +1308,12 @@ transaction, verified once, with one `backup-v4`.
     replaced (restored or reset) after this plan was made, so it cannot run.
     Plan again to review it against the current ledger.” The CLI prints it with
     “Rerun the same sync command to review a new plan.” as its last sentence and
-    exits 3; the desktop shows the commitment refusal (“Execution commitment is
-    invalid. Restart task with Plan Again.”), since no diagnostic text crosses
-    the bridge. No ledger row is written; History keeps the attempt as a
-    finalized run with filesystem `refused` and disposition `unrun`, stamped
-    with the current instance it was admitted under. A resumed execute
+    exits 3; the desktop receives the refusal origin `ledger-replaced`, not
+    this text, and shows “The ledger was replaced (restored or reset) after this
+    plan was made, so the plan did not run. Restart task with Plan Again.” No
+    ledger row is written; History keeps the attempt as a finalized run with
+    filesystem `refused` and disposition `unrun`, stamped with the current
+    instance it was admitted under. A resumed execute
     continuation ends `FAILED+RAN`, and a resumed verify continuation keeps its
     execute status with an incomplete verify phase; in both the existing run is
     not finished in the replaced ledger, so ledger recording is degraded.
@@ -1340,7 +1341,9 @@ transaction, verified once, with one `backup-v4`.
     plan waits at the prompt. The other replaced-ledger cases stand in for
     restore by rewriting the id under the ledger's exclusive claim:
     `tests/workflows/test_execution_resume.py` (start, paused execute and verify resumes of
-    a run admitted without an observer, the under-claim check) and `tests/interfaces/web/test_drain.py`.
+    a run admitted without an observer, the under-claim check). The desktop case
+    in `tests/interfaces/web/test_drain.py` runs a real restore while the plan
+    waits in review.
     The first-use resume refusal in `tests/workflows/test_execution_resume.py` restores a real pre-execution backup
     while the run is paused.
 - A paused integrity session (baseline, verify, rebaseline) records the ledger

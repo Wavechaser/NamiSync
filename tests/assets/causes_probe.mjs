@@ -125,6 +125,7 @@ const examples = [
     + "An item path cannot be used on Windows. Check its name and path length. "
     + "Resolve these issues, then restart task with Plan Again."],
   ["execution_refused", {"origin": "commitment", "codes": []}, null, "Execution commitment is invalid. Restart task with Plan Again."],
+  ["execution_refused", {"origin": "ledger-replaced", "codes": []}, null, "The ledger was replaced (restored or reset) after this plan was made, so the plan did not run. Restart task with Plan Again."],
   ["execution_refused", {"origin": null, "codes": []}, null, "Execution did not start. Restart task with Plan Again."],
   ["control_not_accepted", {"action": "pause", "detail": null}, null, "The pause request was not accepted."],
   ["control_not_accepted", {"action": "cancel", "detail": ""}, null, "The cancel request was not accepted."],

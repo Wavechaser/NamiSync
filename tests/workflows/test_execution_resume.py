@@ -745,6 +745,7 @@ def test_execution_start_refuses_a_plan_made_against_a_replaced_ledger(tmp_path)
 
     assert refused.result.status is SessionState.REFUSED
     assert refused.result.disposition is Disposition.UNRUN
+    assert details.ledger_replaced is True
     assert details.commitment_error.startswith("The ledger was replaced")
     assert details.commitment_error.endswith("Plan again to review it against the current ledger.")
     assert (history.completion_status, history.filesystem_status) == ("finalized", "refused")

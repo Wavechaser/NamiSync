@@ -930,6 +930,7 @@ def _run_execution(
         )
     sink = continuation_sink or (lambda value: None)
     xset = current.execution_set
+    ledger_replaced = False
     try:
         try:
             decision = derive_execution_selection(
@@ -962,6 +963,7 @@ def _run_execution(
                     )
                 except LedgerInstanceChanged as error:
                     commitment_error = str(error)
+                    ledger_replaced = True
             exclusion_items = _exclusion_items(xset.plan, decision)
             if isinstance(current, ExecuteContinuation):
                 if current.reported_exclusion_count > len(exclusion_items):
@@ -990,6 +992,7 @@ def _run_execution(
                 ExecutionDetails(
                     str(xset.run_id),
                     commitment_error=commitment_error,
+                    ledger_replaced=ledger_replaced,
                 )
             )
         except PauseRequested:

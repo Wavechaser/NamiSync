@@ -78,6 +78,7 @@ _RECENT_MOVE_DISPLAY = "…\\" + _RECENT_MOVE_PATH.rsplit("\\", 1)[-1]
 _RECENT_REFUSAL_MESSAGES = (
     "Execution preflight refused. The target has insufficient free space. Free space on its drive. A source item changed after review. Resolve these issues, then restart task with Plan Again.",
     "Execution commitment is invalid. Restart task with Plan Again.",
+    "The ledger was replaced (restored or reset) after this plan was made, so the plan did not run. Restart task with Plan Again.",
     "Execution did not start. Restart task with Plan Again.",
 )
 
@@ -207,8 +208,8 @@ def _recent_ui_sample() -> dict[str, object]:
         "refusals": [
             {"origin": origin, "codes": codes, "message": message, "title": "Execution did not start"}
             for origin, codes, message in zip(
-                ("preflight", "commitment", "other"),
-                (["insufficient_space", "source_drift"], [], []),
+                ("preflight", "commitment", "ledger-replaced", "other"),
+                (["insufficient_space", "source_drift"], [], [], []),
                 _RECENT_REFUSAL_MESSAGES, strict=True,
             )
         ],
@@ -248,8 +249,8 @@ def _recent_ui_sample() -> dict[str, object]:
             action("Confirm cancellation" if armed else "Cancel execution", armed, False, f'stop_16_{"filled" if armed else "regular"}.svg')
             for armed in (False, True, False, False)
         ],
-        "commands_after_arm": 2, "commands": ["pause", "resume", "cancel"], "retained_panels": 5,
-        "layout": [{"panel": [0, 0, 900, 480], "status": [12, 50, 880, 70], "viewport": [12, 100, 888, 470], "horizontal_scroll": "auto", "controls": [], "rows": []} for _ in range(5)],
+        "commands_after_arm": 2, "commands": ["pause", "resume", "cancel"], "retained_panels": 6,
+        "layout": [{"panel": [0, 0, 900, 480], "status": [12, 50, 880, 70], "viewport": [12, 100, 888, 470], "horizontal_scroll": "auto", "controls": [], "rows": []} for _ in range(6)],
     }
 
 

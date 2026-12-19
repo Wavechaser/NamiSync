@@ -3714,7 +3714,7 @@ function validateExecutionSummary(value) {
 
 function validateExecutionRefusal(value) {
   return isExactObject(value, ["origin", "codes"])
-    && ["preflight", "commitment", "other"].includes(value.origin)
+    && ["preflight", "commitment", "ledger-replaced", "other"].includes(value.origin)
     && Array.isArray(value.codes) && value.codes.length <= PREFLIGHT_REFUSAL_CODES.length
     && value.codes.every((code) => PREFLIGHT_REFUSAL_CODES.includes(code))
     && new Set(value.codes).size === value.codes.length

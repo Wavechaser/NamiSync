@@ -4082,6 +4082,7 @@ window.addEventListener("unhandledrejection", (event) => {
   const refusalCases = [
     { origin: "preflight", codes: ["insufficient_space", "source_drift"] },
     { origin: "commitment", codes: [] },
+    { origin: "ledger-replaced", codes: [] },
     { origin: "other", codes: [] },
   ];
   const refusalEvidence = refusalCases.map((fixture) => {

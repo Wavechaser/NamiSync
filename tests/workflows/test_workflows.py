@@ -2279,6 +2279,7 @@ def test_execution_refuses_changed_selection_digest_before_preflight() -> None:
     assert result.status is SessionState.REFUSED
     assert result.disposition is Disposition.UNRUN
     assert "selection digest" in saved[0].commitment_error
+    assert saved[0].ledger_replaced is False
 
 
 def test_execution_refuses_changed_plan_fingerprint_before_preflight() -> None:

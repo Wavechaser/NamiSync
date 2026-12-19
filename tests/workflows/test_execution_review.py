@@ -80,7 +80,7 @@ def test_copied_subject_scope_admits_canonical_identity_without_mutating_binding
     assert path_rows == {key: "1"} and row_paths == {"1": key}
 
 
-@pytest.mark.parametrize("origin", ["preflight", "commitment", "other"])
+@pytest.mark.parametrize("origin", ["preflight", "commitment", "ledger-replaced", "other"])
 def test_retained_unrun_refusal_keeps_only_bounded_origin_and_codes(origin: str) -> None:
     op = operation(OperationKind.COPY)
     value = plan((op,))
@@ -89,7 +89,8 @@ def test_retained_unrun_refusal_keeps_only_bounded_origin_and_codes(origin: str)
         "run",
         tuple(RefusalView(code.value, "private path", "private detail") for code in RefusalCode)
         * 2 if origin == "preflight" else (),
-        "private commitment error" if origin == "commitment" else None,
+        "private commitment error" if origin in ("commitment", "ledger-replaced") else None,
+        ledger_replaced=origin == "ledger-replaced",
     )
     review = build_retained_execution_review(
         binding, OperationResult(SessionState.REFUSED, disposition=Disposition.UNRUN),
@@ -108,7 +109,7 @@ def test_retained_unrun_refusal_keeps_only_bounded_origin_and_codes(origin: str)
 
 @pytest.mark.parametrize("origin,codes", [
     ("preflight", ()), ("other", ("source_drift",)),
-    ("commitment", ("source_drift",)), ("unknown", ()),
+    ("commitment", ("source_drift",)), ("ledger-replaced", ("source_drift",)), ("unknown", ()),
     ("preflight", ("unknown",)), ("preflight", ("source_drift", "source_drift")),
 ])
 def test_refusal_disclosure_rejects_unknown_or_inconsistent_codes(origin, codes) -> None:

@@ -4078,6 +4078,7 @@ for (const [index, refusal, expected] of [
     ["Execution preflight refused.", "insufficient free space", "Reconnect its drive"]],
   [11, { origin: "commitment", codes: [] }, ["Execution commitment is invalid."]],
   [12, { origin: "other", codes: [] }, ["Execution did not start."]],
+  [13, { origin: "ledger-replaced", codes: [] }, ["The ledger was replaced (restored or reset)"]],
 ]) {
   const refusalTaskId = `task-${index.toString(16).repeat(32)}`;
   const refusalSession = "d".repeat(32);

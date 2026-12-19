@@ -98,6 +98,9 @@ function executionRefused({ origin, codes }) {
     return `Execution preflight refused. ${codes.map((code) => PREFLIGHT_REFUSALS[code]).join(" ")} Resolve these issues, then restart task with Plan Again.`;
   }
   if (origin === "commitment") return "Execution commitment is invalid. Restart task with Plan Again.";
+  if (origin === "ledger-replaced") {
+    return "The ledger was replaced (restored or reset) after this plan was made, so the plan did not run. Restart task with Plan Again.";
+  }
   return "Execution did not start. Restart task with Plan Again.";
 }
 
