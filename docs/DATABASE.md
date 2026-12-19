@@ -2341,6 +2341,9 @@ restores killed midway, then the real entry point).
     not.
   - *Readers* keep reading the database as it was until the copy commits, then
     the restored one; none waits or fails on the copy's lock.
+  - *Duration.* Linear in the ledger's size: a ledger restore took about 22 s at
+    399 MiB and 76 s at 1.33 GiB on one NVMe disk
+    ([PERFORMANCE](PERFORMANCE.md#database-maintenance)).
 - **Limits**, disclosed and not defended under
   [DEFENSE §2.5](DEFENSE.md#25-proportional-defense) and
   [§7](DEFENSE.md#7-quantitative-evidence-and-measurement-authority):

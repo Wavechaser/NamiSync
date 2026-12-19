@@ -1014,6 +1014,41 @@ Scripts and small outputs: `build\b21-o2b4\` (not retained).
   databases…" about 6 s before the backup, "Checking the backup…" 11.7 s,
   "Checking the updated ledger…" 13.3 s.
 
+## Database maintenance
+
+### Check, backup and restore in an open window — 2026-12-20
+
+M2-B3b outcome 7's diagnostic, not acceptance: [DATABASE](DATABASE.md#data-protection)
+owns the behaviour. Profile: Windows 11 Pro 10.0.26300, i7-13700K, 64 GiB RAM,
+Samsung 970 EVO Plus NVMe (NTFS), Python 3.15.2, SQLite 3.53.4, product at
+`e99cd993`, warm cache, nothing else of this work running.
+
+Fixture: a one-off scratch script filled a fresh v6 ledger with one mapping
+between two locations, N files each with a source and a target inventory row
+(full identity, 32-byte digest, attestation), one correspondence row and one
+copy operation, beside an empty History. N = 317,000 gives 399 MiB and
+1,080,000 gives 1.33 GiB. Each run copies the pristine pair to a fresh folder,
+opens a `NamiSyncService` on it with both databases adopted, then times its
+calls in this order: check, backup, ledger restore and History restore, both
+from that backup. No window, no task. Three runs per size; medians in seconds,
+ranges in brackets.
+
+| Call | 399 MiB | 1.33 GiB |
+| --- | ---: | ---: |
+| Check | 4.39 [4.31–4.40] | 15.33 [15.05–15.49] |
+| Backup of both | 6.25 [6.12–6.39] | 21.17 [21.14–21.23] |
+| Ledger restore, its History record included | 22.20 [22.03–22.36] | 75.87 [74.82–76.56] |
+| History restore, its History record included | 5.21 [5.09–5.71] | 17.67 [17.52–17.79] |
+
+- A ledger restore passes the bridge's 35-second handler bound at roughly
+  630 MiB (interpolated), so a close has to wait for it first.
+- Restoring an empty History takes a time that follows the ledger's size, not
+  History's.
+- After the restores the folder holds four times the ledger: the ledger, a
+  `-wal` as large as it, the backup and the pre-restore backup. The peak during
+  a restore was not measured.
+- Not measured: a hard disk, a cold cache, a large History, the command line.
+
 ## Ledger cascade delete
 
 ### Forget at the row ceiling — 2026-12-19
