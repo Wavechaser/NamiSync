@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from datetime import datetime, timezone
-from dataclasses import asdict, astuple, dataclass
+from dataclasses import asdict, astuple, dataclass, replace
 from hashlib import sha256
 from json import dumps
 from pathlib import Path
@@ -144,6 +144,7 @@ from namisync.workflows.views import (
     terminal_result_event_data,
 )
 
+from namisync.interfaces.powershell import powershell_quoted
 from namisync.interfaces.session_observer import (
     SessionObserver,
     SessionSink,
@@ -199,6 +200,8 @@ SERVICE_CLOSE_TIMEOUT_SECONDS = (
 # deliberately independent of the finalization cutoff above and must not scale
 # with the history writer's retry bound.
 AUDIT_OFFER_TIMEOUT_SECONDS = 5.0
+# What a task reference calls a session of these kinds; the others are named as they are.
+_TASK_KINDS = {PLAN_KIND: "plan", EXECUTION_KIND: "sync"}
 _SERVICE_OBSERVER_CLEANUP_FAILURE = "service observer cleanup failed"
 _SERVICE_OBSERVER_CLEANUP_INTERRUPTED = (
     "service observer cleanup was interrupted"
@@ -475,16 +478,20 @@ class NamiSyncService:
         self._observer = SessionObserver(self._dispatcher)
         self._lock = Lock()
         self._close_lock = Lock()
-        # Forget's and purge's in-window plan gate (commit_forget,
-        # commit_purge, _submit_plan).
+        # The in-window start gate of a forget, a purge and a ledger restore
+        # (commit_forget, commit_purge, restore_database, _submit).
         self._forget_gate = Lock()
         self._forgets = 0
         self._purges = 0
-        # Held across a forget, a purge and a leftover listing, so the listing's
-        # shared claims never make this window's own forget or purge refuse as
-        # in use, nor the other way round.
+        self._ledger_restores = 0
+        # Counts the ledgers restored here, so a start that read one ledger
+        # is never admitted on the next.
+        self._ledger_epoch = 0
+        # Held across a forget, a purge, a leftover listing, a check, a backup
+        # and a restore, so none of this window's own refuses another as in
+        # use. Taken before every other lock and under none.
         self._claims_lock = Lock()
-        self._plans_admitting = 0
+        self._admitting: list[str] = []
         self._lifecycle = TaskLifecycle()
         self._plan_selections: dict[str, _PlanSelectionState] = {}
         self._task_execution_bindings: dict[str, RetainedExecutionBinding] = {}
@@ -615,7 +622,7 @@ class NamiSyncService:
         self._runtime.validate_database_paths()
 
     def check_databases(self) -> DatabasePairCheck:
-        """Check each database as found, before any database is opened.
+        """Check each database as found, open here or not.
 
         Works on the pair as it is: it never migrates, completes or creates a
         database. Returns the workflow's result for in-process callers; no
@@ -623,7 +630,8 @@ class NamiSyncService:
         """
 
         self._require_open()
-        return self._runtime.check_databases()
+        with self._claims_lock:
+            return self._runtime.check_databases()
 
     def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]:
         """What interrupted operations and updates left beside each database, ledger first.
@@ -638,24 +646,75 @@ class NamiSyncService:
             return self._runtime.list_database_leftovers()
 
     def backup_databases(self) -> DatabasePairBackup:
-        """Back up a ready pair, then rotate its backups, before any database is opened.
+        """Back up a ready pair, open here or not, then rotate its backups.
 
         A pair that is not ready is refused with its contract and nothing is
         written. In-process callers only.
         """
 
         self._require_open()
-        return self._runtime.backup_databases()
+        with self._claims_lock:
+            return self._runtime.backup_databases()
 
     def restore_database(self, role: str, backup: str | Path) -> DatabasePairRestore:
-        """Restore ``role`` ("ledger" or "history") from a backup, before any database is opened.
+        """Restore ``role`` ("ledger" or "history") from a backup, open here or not.
 
-        The replaced database is kept, as a backup or as renamed files. In-process
-        callers only.
+        The replaced database is kept, as a backup or as renamed files; one
+        that would have to be renamed is refused while this service has it
+        open (``target-held-open``), with the line that restores it once
+        NamiSync is closed in ``command``. A ledger restore refuses, before it
+        writes anything, while this service holds anything read from the
+        ledger (``tasks``, naming the tasks): a start being admitted, a
+        session not yet terminal, a retained plan, or a retained Inventory
+        view or integrity result, whatever the location. Until it ends no
+        session is admitted. Afterwards a task start (``start_task_*``, the
+        only ones the desktop uses) that began before it is refused; a direct
+        start is not, so its caller must not keep a location id across a
+        restore, nor may Setup its remembered choices. A History restore asks
+        neither; queued, running and paused sessions refuse both by their
+        claims. In-process callers only.
         """
 
         self._require_open()
-        return self._runtime.restore_database(role, backup)
+        if role != "ledger":
+            with self._claims_lock:
+                return self._with_restore_command(
+                    role, backup, self._runtime.restore_database(role, backup),
+                )
+        with self._forget_gate:
+            self._ledger_restores += 1
+        replaced = True  # unless the result says the ledger is unchanged
+        try:
+            with self._claims_lock:
+                result = self._runtime.restore_database(
+                    role, backup, task_references=self._task_references,
+                )
+            replaced = (
+                result.restore is not None or result.contract.reason == "restore-unconfirmed"
+            )
+            return self._with_restore_command(role, backup, result)
+        finally:
+            with self._forget_gate:
+                self._ledger_restores -= 1
+                if replaced:
+                    self._ledger_epoch += 1
+
+    def _with_restore_command(
+        self, role: str, backup: str | Path, result: DatabasePairRestore,
+    ) -> DatabasePairRestore:
+        """The result, with the command a ``target-held-open`` refusal needs.
+
+        It always names both databases: without them it would restore the
+        default pair.
+        """
+
+        if result.contract.reason != "target-held-open":
+            return result
+        return replace(result, command=" ".join((
+            "namisync restore", role, powershell_quoted(Path(backup).absolute()),
+            "--database", powershell_quoted(self._runtime.ledger_path),
+            "--history-database", powershell_quoted(self._runtime.history_path),
+        )))
 
     def admit_location_candidate(
         self,
@@ -709,7 +768,7 @@ class NamiSyncService:
         try:
             with self._claims_lock:
                 return self._runtime.commit_forget(
-                    location_id, token, task_references=self._forget_task_references,
+                    location_id, token, task_references=self._task_references,
                 )
         finally:
             with self._forget_gate:
@@ -736,78 +795,109 @@ class NamiSyncService:
         try:
             with self._claims_lock:
                 return self._runtime.commit_purge(
-                    location_id, token, task_references=self._forget_task_references,
+                    location_id, token, task_references=self._task_references,
                 )
         finally:
             with self._forget_gate:
                 self._purges -= 1
 
-    def _forget_task_references(
-        self, location_id: int, volume_id, path_key: str,
-    ) -> tuple[ForgetTaskReference, ...]:
-        # In this order, while no plan can start (commit_forget's gate): a
-        # plan being admitted, then the plan sessions, then (in
-        # location_references) the retained plans, so a plan moving from one
-        # to the next between the reads is still seen.
+    def _task_references(self, *location) -> tuple[ForgetTaskReference, ...]:
+        """This window's work bound to one location, or with none given to any.
+
+        A forget or purge names its location (id, volume and path key); a
+        ledger restore names none, and every session being admitted or not
+        yet terminal counts too.
+        """
+
+        # In this order, while none can start (the caller's gate): those
+        # being admitted, then the sessions, then (in ledger_references) the
+        # retained plans, so a plan moving from one to the next between the
+        # reads is still seen.
         with self._forget_gate:
-            admitting = self._plans_admitting
-        references = self._runtime.location_references(
-            location_id, volume_id, path_key, self._dispatcher.list(),
+            admitting = [
+                _TASK_KINDS.get(kind, kind) for kind in self._admitting
+                if not location or kind == PLAN_KIND
+            ]
+        references = self._runtime.ledger_references(
+            location or None, self._dispatcher.list(),
         )
         tasks = self._lifecycle.request_tasks(
-            references.plan_request_ids + references.inventory_request_ids,
+            tuple(session_id for session_id, _kind in references.sessions)
+            + references.plan_request_ids + references.inventory_request_ids,
         )
         found: dict[str, str] = {}
-        untasked: list[ForgetTaskReference] = [ForgetTaskReference(None, "plan")] * admitting
-        for request_ids, kind in (
-            (references.plan_request_ids, "plan"),
+        untasked = [ForgetTaskReference(None, kind) for kind in admitting]
+        for request_id, kind in (
+            # What a task is running is named before what it holds.
+            *((session_id, _TASK_KINDS.get(kind, kind)) for session_id, kind in references.sessions),
+            *((request_id, "plan") for request_id in references.plan_request_ids),
             # An Inventory view the runtime still holds is a session not yet
             # settled into its task.
-            (references.inventory_request_ids, "inventory"),
+            *((request_id, "inventory") for request_id in references.inventory_request_ids),
         ):
-            for request_id in request_ids:
-                task_id = tasks.get(request_id)
-                if task_id is None:
-                    untasked.append(ForgetTaskReference(None, kind))
-                else:
-                    found.setdefault(task_id, kind)
+            task_id = tasks.get(request_id)
+            if task_id is None:
+                untasked.append(ForgetTaskReference(None, kind))
+            else:
+                found.setdefault(task_id, kind)
         # The integrity mode is named before the Inventory view it was run from.
         for task_id, mode in references.integrity_tasks:
             found.setdefault(task_id, mode)
         with self._lock:
             captured = tuple(self._task_inventory_details.items())
         for task_id, (_request_id, details) in captured:
-            if details is not None and details.location_id == location_id:
+            if details is not None and details.location_id is not None and (
+                not location or details.location_id == location[0]
+            ):
                 found.setdefault(task_id, "inventory")
         return tuple(
             ForgetTaskReference(task_id, kind) for task_id, kind in found.items()
         ) + tuple(untasked)
 
-    def _submit_plan(self, request: object, attach: AdmissionAttachment) -> SessionId:
-        """Admit a plan session unless a forget or purge of this service is under way.
+    def _submit(
+        self,
+        kind: str,
+        request: object,
+        attach: AdmissionAttachment,
+        ledger_epoch: int | None,
+    ) -> SessionId:
+        """Admit a session unless this service's own ledger work forbids it.
 
-        A plan session takes no ledger claim, so their exclusive claim does
-        not refuse it; this gate does, and counts the plans it lets in until
-        the dispatcher holds their records.
+        A plan session takes no ledger claim, so a forget's or purge's
+        exclusive claim does not refuse it; this gate does. A ledger restore
+        replaces what any admission reads before it takes its claim, such as
+        a location's id, so none starts until it ends, and none that read
+        the ledger at ``ledger_epoch`` starts once another was restored. The
+        gate counts what it lets in until the dispatcher holds its record.
         """
 
         with self._forget_gate:
-            if self._forgets:
+            if self._ledger_restores:
+                raise SessionAdmissionRefused(
+                    "The ledger is being restored in this window. Try again when "
+                    "it finishes."
+                )
+            if ledger_epoch not in (None, self._ledger_epoch):
+                raise SessionAdmissionRefused(
+                    "The ledger was restored in this window while this was "
+                    "starting. Choose the folder again, then start again."
+                )
+            if kind == PLAN_KIND and self._forgets:
                 raise SessionAdmissionRefused(
                     "A location is being forgotten in this window. Plan again "
                     "when it finishes."
                 )
-            if self._purges:
+            if kind == PLAN_KIND and self._purges:
                 raise SessionAdmissionRefused(
                     "A location's acknowledged-missing rows are being purged in "
                     "this window. Plan again when it finishes."
                 )
-            self._plans_admitting += 1
+            self._admitting.append(kind)
         try:
-            return self._dispatcher.submit(PLAN_KIND, request, attach=attach)
+            return self._dispatcher.submit(kind, request, attach=attach)
         finally:
             with self._forget_gate:
-                self._plans_admitting -= 1
+                self._admitting.remove(kind)
 
     def read_setup_options(self) -> SetupOptionsView:
         self._require_open()
@@ -873,6 +963,8 @@ class NamiSyncService:
                     return TaskStartView(
                         receipt.task_id, receipt.request_id, receipt.session_id
                     )
+            with self._forget_gate:
+                ledger_epoch = self._ledger_epoch
             prepared = None if prepare is None else prepare()
             started = claim()
             if started.replay is not None:
@@ -903,6 +995,7 @@ class NamiSyncService:
                     observation_sink=built.sink,
                     task_id=started.task_id,
                     execution=execution,
+                    ledger_epoch=ledger_epoch,
                 )
                 return built.publish(receipt, session_id)
             except BaseException as error:
@@ -2930,6 +3023,7 @@ class NamiSyncService:
         observation_sink: SessionSink | None = None,
         task_id: str | None = None,
         execution: _ExecutionAdmission | None = None,
+        ledger_epoch: int | None = None,
     ) -> tuple[SessionId, StartReceipt]:
         self._require_open()
         try:
@@ -2988,14 +3082,9 @@ class NamiSyncService:
             return rollback
 
         try:
-            if kind == PLAN_KIND:
-                session_id = self._submit_plan(request, AdmissionAttachment(attach, rollback))
-            else:
-                session_id = self._dispatcher.submit(
-                    kind,
-                    request,
-                    attach=AdmissionAttachment(attach, rollback),
-                )
+            session_id = self._submit(
+                kind, request, AdmissionAttachment(attach, rollback), ledger_epoch,
+            )
         except BaseException as error:
             try:
                 rollback()

@@ -1977,8 +1977,13 @@ transaction and History's shared while they record themselves
   integrity continuations on resume ([above](#ledger-instance-and-ids)), so
   work that straddles a restore is refused rather than resumed against the
   replacement ledger. Forget and purge name the tasks of their own window that
-  use the location ([Forget](#forget)); restore refusing by naming waiting
-  work arrives with the desktop's maintenance (M2-B3b).
+  use the location ([Forget](#forget)), and a ledger restore every task of its
+  own window that holds anything read from the ledger. Setup's remembered
+  folder choices are no task and do not block, although after a restore their
+  location id can name another folder: whoever runs a restore from the desktop
+  must drop them. The page does so for its own window's restore (M2-B3b
+  outcome 5, pending); a restore by another process is M2-B22's
+  ([Data Protection](#data-protection)).
 
 ## Data Protection
 
@@ -1986,10 +1991,13 @@ Status: check, backup, restore and count-based rotation implemented by M2-A4
 outcome 4 (2026-11-25) in `namisync/db/maintenance.py`, met for the pair in
 `namisync/workflows/database_maintenance.py`. The CLI commands `namisync check`,
 `namisync backup` and `namisync restore` are their first consumer (M2-A4
-outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the desktop's
-follow in M2-B3b. Tests:
+outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)). The service of
+an open desktop can run all three too (M2-B3b outcome 3); its page follows in
+M2-B3b. Tests:
 `tests/database/test_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
 child processes: kills per stage, readers, writers, an idle desktop),
+`tests/interfaces/test_open_desktop_maintenance.py` (a service with both
+databases open: its own references, starts, readers and a kill),
 `tests/interfaces/test_cli_maintenance.py` (the commands' output and exit codes, pairs
 as found, and the row's closing conditions through the real entry point),
 the restored-at-the-prompt case in `tests/interfaces/test_cli.py`, and the
@@ -2231,7 +2239,14 @@ restores killed midway, then the real entry point).
     would restore; damaged, older, newer, unsupported, a backup in place, a
     stray `-journal`) needs every other handle closed
     (`require_no_open_handles`, otherwise `database-in-use`), checked before
-    any write and again just before the renames. Its `-wal`, `-shm` and
+    any write and again just before the renames. A caller that itself keeps
+    the database open says so (`held_open`) and is refused as
+    `target-held-open` before any write, with direction to close NamiSync and
+    restore from the command line. The service adds the exact line as the
+    result's `command`, for a page to offer as a copyable line of its own: it
+    always names both databases, since without them it would restore the
+    default pair, and every path is quoted by the command line's own rule
+    (`powershell_quoted`). Its `-wal`, `-shm` and
     `-journal`, then its main, are renamed to `<main>.replaced-<stamp>Z` with
     each sidecar keeping its suffix; the set is kept, never deleted. The
     image, converted to the WAL header with no sidecars left (a stray
@@ -2259,9 +2274,48 @@ restores killed midway, then the real entry point).
   or only its sidecars are aside, no database once the main is aside, then the
   new one. Missing: none, then the new one. A rerun finishes from every stage;
   a crash's image temporary stays, is never reused, and check reports it.
+- **From an open desktop** (M2-B3b outcome 3) the service runs check, backup
+  and restore with both connection owners adopted, both readers and the
+  History writer open and both files pinned.
+  - *Locks.* The service's `_claims_lock` runs its window's forget, purge,
+    leftover listing, check, backup and restore one at a time, so none refuses
+    another as in use. The runtime's `_database_pair_lock` guards the two
+    owners (one adoption per role, classification against them, creation and
+    update before they exist, their close) and is not held across a
+    maintenance run, so reads and admissions never wait for one.
+    `_maintenance_lock` is, and `close` takes it before it closes the owners,
+    so closing waits for a run. A first adoption does not wait for a run and
+    meets it as another process would; the desktop adopts both owners before
+    it accepts a command, and the CLI maintenance commands adopt none.
+  - *The window's ledger references.* A ledger restore refuses as `tasks`,
+    under both claims and before anything is read or written, while the window
+    holds anything read from the ledger, whatever the location (user decision,
+    2026-12-20): a start being admitted, a session not yet terminal, a
+    retained plan, an Inventory view (settled into its task or not) or an
+    integrity result. The result's `tasks` name each task and its kind from
+    forget's own read (`_task_references`). Claims refused as in use are
+    answered the same way when the window holds any, so its queued, running
+    and paused work is named. An ended task that holds no location (a failed
+    plan, a scan that found none) does not block, nor do Setup's remembered
+    folder choices, which are no task
+    ([Maintenance Claim](#maintenance-claim)). A History restore is
+    refused by sessions' claims alone; check and backup have no such rule.
+  - *Starts.* From before that read until the restore ends the service admits
+    no session of any kind ("The ledger is being restored in this window. Try
+    again when it finishes."). A task start (`start_task_*`, the only starts
+    the desktop uses) reads location ids before its admission, so one that
+    began before a restore completed is refused too ("The ledger was restored
+    in this window while this was starting. Choose the folder again, then
+    start again."). A start made directly on the service, as the CLI's are, is
+    not.
+  - *Readers* keep reading the database as it was until the copy commits, then
+    the restored one; none waits or fails on the copy's lock.
 - **Limits**, disclosed and not defended under
   [DEFENSE §2.5](DEFENSE.md#25-proportional-defense) and
   [§7](DEFENSE.md#7-quantitative-evidence-and-measurement-authority):
+  - The window's own forget or purge review takes a shared claim on History for
+    a moment to see whether it can record, so maintenance started in that
+    moment refuses as `database-in-use`.
   - The cut is compared as recorded wall-clock UTC, so a clock set back
     across it misplaces runs near it.
   - A kill, or a handle opened in the instant between the sidecar renames and

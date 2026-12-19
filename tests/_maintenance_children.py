@@ -117,3 +117,46 @@ for line in sys.stdin:
     owner.validate()
     print("instance " + repository.ledger_instance_id(), flush=True)
 """
+# A running service restoring its own open ledger, as an open desktop does.
+OPEN_SERVICE_RESTORE = r"""
+import sys, time
+from pathlib import Path
+import namisync.db.maintenance as maintenance
+from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.web.paths import WindowsPathLeaseNative
+ledger, history, backup, stage = sys.argv[1:5]
+native = WindowsPathLeaseNative()
+pins = [native.open(Path(path), directory=False) for path in (ledger, history)]
+service = NamiSyncService(ledger, history)
+assert service.adopt_database_contracts().state == "ready"
+service.list_locations()
+service.list_history()
+print("open " + service._runtime._ledger_instance_id(), flush=True)
+
+
+def hang():
+    print("stopped", flush=True)
+    time.sleep(120)
+
+
+if stage == "mid-copy":
+    maintenance._COPY_PAGES = 1
+    checked = maintenance._copy_progress
+
+    def progress(status, remaining, total):
+        checked(status, remaining, total)
+        if remaining > 0:
+            hang()
+
+    maintenance._copy_progress = progress
+elif stage == "committed":
+    copy = maintenance._copy_into_place
+
+    def copied(image, path):
+        copy(image, path)
+        hang()
+
+    maintenance._copy_into_place = copied
+service.restore_database("ledger", backup)
+print("finished", flush=True)
+"""

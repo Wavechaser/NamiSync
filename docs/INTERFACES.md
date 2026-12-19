@@ -415,9 +415,10 @@ The location methods and `list_database_leftovers` (M2-B3a) serve the desktop's
 Data page through the same port, again task-free
 ([BRIDGE](BRIDGE.md#data-page-values)); the CLI uses the location methods and
 lists leftovers through `check_databases`. The service owns the in-window gates
-of a forget and a purge ([DATABASE](DATABASE.md#forget)) and runs neither beside
-a leftover listing, whose brief shared claims would otherwise make its own
-forget or purge refuse as in use.
+of a forget, a purge ([DATABASE](DATABASE.md#forget)) and a ledger restore
+([DATABASE](DATABASE.md#data-protection)), and runs these, a leftover listing,
+a check, a backup and a History restore one at a time, so none of them makes
+another refuse as in use.
 
 `read_execution_evidence` is a read-only forwarding surface. The runtime owns
 the reusable ledger reader and the workflow owns all five-state attribution.
@@ -534,11 +535,12 @@ resulting contract and, to in-process callers only, the role, source schema
 version and backup path of each database it migrated, and the role and path of each database it
 created (no bridge shape carries them;
 [DATABASE](DATABASE.md#migration)). Check, backup and restore
-are three more, also made before the process opens either database and on the
+are three more, made whether or not the process has the databases open and on the
 pair as found, never migrating, completing or creating: each returns the
 workflow's result (`DatabasePairCheck`, `DatabasePairBackup`,
-`DatabasePairRestore`) to in-process callers only, none is exported from the
-service module, and no bridge shape carries them
+`DatabasePairRestore`, to which the service adds the command line for a
+restore that must wait until NamiSync is closed) to in-process callers only,
+none is exported from the service module, and no bridge shape carries them
 ([COMMANDLINE](COMMANDLINE.md#maintenance-commands)). Sync and location CLI
 compositions validate, and migrate a NamiSync 0.1.0 pair or complete an
 incomplete one, before their first admission; fresh sync review remains

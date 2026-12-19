@@ -25,6 +25,7 @@ from namisync.interfaces.command_ingress import (
     arguments_within_ingress_bound,
     ingress_bytes,
 )
+from namisync.interfaces.powershell import powershell_quoted as _powershell_quoted
 from namisync.interfaces.service import (
     HISTORY_ACTIVITY_KINDS,
     SELECTION_KINDS,
@@ -75,7 +76,6 @@ _LAYOUT_CONTROL = re.compile(
     "[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e-\u200f"
     "\u2028-\u202e\u2060-\u206f\ufeff\\[]"
 )
-_POWERSHELL_SINGLE_QUOTE = re.compile("['\u2018-\u201b]")
 # The workflow's replaced-ledger refusal ends with the desktop's next step; on
 # the command line the same review comes from running the command again.
 _DESKTOP_PLAN_AGAIN = "Plan again to review it against the current ledger."
@@ -3564,20 +3564,6 @@ def _database_options(
         f" Type the {retype[0]} path as you gave it, because it holds characters "
         "that cannot be shown here."
     )
-
-
-def _powershell_quoted(value: object) -> str:
-    """Quote text as one literal PowerShell argument, never evaluated when pasted.
-
-    PowerShell reads U+0027 and the typographic U+2018-U+201B as single quotes.
-    Inside single quotes nothing else is special ($, backtick and every double
-    quote stay literal), and a single quote followed by any other stands for
-    that second one, so doubling each keeps it as it is (Windows PowerShell 5.1
-    and PowerShell 7 alike). Callers quote only text that output can show as
-    it is (``_database_options``).
-    """
-
-    return "'" + _POWERSHELL_SINGLE_QUOTE.sub(lambda quote: quote[0] * 2, str(value)) + "'"
 
 
 def _is_file(value: str) -> bool:

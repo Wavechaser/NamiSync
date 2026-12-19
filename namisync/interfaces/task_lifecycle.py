@@ -652,19 +652,20 @@ class TaskLifecycle:
                 self._release_slot_locked(task_id)
 
     def request_tasks(self, request_ids: tuple[str, ...]) -> dict[str, str]:
-        """Each of these requests that a live task holds, to that task.
+        """Each of these requests or sessions that a live task holds, to that task.
 
-        A task holds its current plan's request and the request of each
-        session published for it; a session not yet published has no request
-        here, so its request maps to no task.
+        A task holds its current plan's request, and the id and request of
+        each session published for it; a session not yet published has no
+        request here, so its request maps to no task.
         """
 
         wanted = set(request_ids)
         with self._condition:
             found = {
-                association.request_id: association.task_id
-                for association in self._sessions.values()
-                if association.request_id in wanted
+                name: association.task_id
+                for session_id, association in self._sessions.items()
+                for name in (session_id, association.request_id)
+                if name in wanted
                 and association.task_id is not None
                 and association.task_id in self._tasks
             }

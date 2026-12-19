@@ -253,8 +253,8 @@ from .models import (
     ForgetTaskReference,
     LedgerLocationPageView,
     LedgerLocationView,
+    LedgerReferences,
     LocationCountsView,
-    LocationReferences,
     MissingRowScope,
     MissingVisibilityCounts,
     PlanArtifact,
@@ -555,7 +555,14 @@ class LocalWorkflowRuntime:
         )
         self._lock = Lock()
         self._close_lock = Lock()
+        # The two owners below: their one adoption per role, every
+        # classification against them, a pair's creation or update before
+        # they exist, and their close. Never held across a maintenance run.
         self._database_pair_lock = Lock()
+        # Held across each maintenance run, so ``close`` waits for it. Taken
+        # before the pair lock and, under a run, before ``_lock``; nothing
+        # else waits for it.
+        self._maintenance_lock = Lock()
         self._ledger_database: DatabaseConnectionOwner | None = None
         self._history_database: DatabaseConnectionOwner | None = None
         self._ledger_reader_lock = Lock()
@@ -741,20 +748,18 @@ class LocalWorkflowRuntime:
     def check_databases(self) -> DatabasePairCheck:
         """Check each database under both exclusive claims, in any pair state.
 
-        Call it before this runtime opens either database, as for migration,
-        which refuses while any connection, this process's included, has one open.
+        It may run while this runtime has both databases open.
         """
 
-        self._require_open()
-        with self._database_pair_lock:
+        with self._maintenance_lock:
+            self._require_open()
             return check_database_pair(self.ledger_path, self.history_path)
 
     def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]:
         """What interrupted operations and updates left beside each database, ledger first.
 
-        Unlike ``check_databases``, it may run while this runtime has both
-        databases open, and refuses no task: each role is listed under its own
-        shared claim, held only for the listing.
+        Unlike ``check_databases`` it refuses no task: each role is listed
+        under its own shared claim, held only for the listing.
         """
 
         self._require_open()
@@ -763,25 +768,38 @@ class LocalWorkflowRuntime:
     def backup_databases(self) -> DatabasePairBackup:
         """Back up a ready pair under both exclusive claims, then rotate backups.
 
-        Call it before this runtime opens either database.
+        It may run while this runtime has both databases open.
         """
 
-        self._require_open()
-        with self._database_pair_lock:
+        with self._maintenance_lock:
+            self._require_open()
             return backup_database_pair(
                 self.ledger_path, self.history_path, clock=self.clock,
             )
 
-    def restore_database(self, role: str, backup: str | Path) -> DatabasePairRestore:
+    def restore_database(
+        self,
+        role: str,
+        backup: str | Path,
+        *,
+        task_references: Callable[[], tuple[ForgetTaskReference, ...]] | None = None,
+    ) -> DatabasePairRestore:
         """Restore ``role`` (ledger or history) from a backup, updated in its image if older.
 
-        Call it before this runtime opens either database.
+        It may run while this runtime has both databases open: an in-place
+        restore keeps the file, its owner and its readers, which read the
+        restored content next. A database that would be renamed aside is
+        refused while this runtime holds it. ``task_references`` (the
+        desktop's in-process check) names what refuses a ledger restore.
         """
 
-        self._require_open()
-        with self._database_pair_lock:
+        with self._maintenance_lock:
+            self._require_open()
+            with self._database_pair_lock:
+                owner = self._ledger_database if role == "ledger" else self._history_database
             return restore_database_from_backup(
                 self.ledger_path, self.history_path, role, backup, clock=self.clock,
+                held_open=owner is not None, task_references=task_references,
             )
 
     def _ensure_database_contracts(self) -> DatabasePairContract:
@@ -1024,14 +1042,17 @@ class LocalWorkflowRuntime:
             self._history_problem_note(),
         )
 
-    def location_references(
+    def ledger_references(
         self,
-        location_id: int,
-        volume_id: VolumeId,
-        path_key: str,
+        location: tuple[int, VolumeId, str] | None,
         sessions: Iterable[SessionRecord] = (),
-    ) -> LocationReferences:
-        """What this runtime retains or is planning bound to a location.
+    ) -> LedgerReferences:
+        """What this runtime retains or is planning bound to a location, or to any.
+
+        ``location`` is the id, volume and path key a forget or purge names;
+        None is the whole ledger, which a restore replaces: then every plan,
+        every other session not yet terminal, and every view or result naming
+        a location counts.
 
         ``sessions`` are the caller's dispatcher records, listed before this
         call: a plan session not yet terminal counts when its request's
@@ -1046,32 +1067,39 @@ class LocalWorkflowRuntime:
         """
 
         in_flight = []
+        others = []
         for record in sessions:
             request = record.checkpoint
-            if (
-                record.kind != PLAN_KIND
-                or is_terminal(record.state)
-                or type(request) is not PlanRequest
-            ):
+            if is_terminal(record.state):
                 continue
-            if _request_binds_location(request, location_id, volume_id, path_key) is not False:
+            if record.kind != PLAN_KIND:
+                if location is None:
+                    others.append((str(record.session_id), record.kind))
+                continue
+            if type(request) is PlanRequest and (
+                location is None or _request_binds_location(request, *location) is not False
+            ):
                 in_flight.append(request.request_id)
+
+        def names(location_id: int | None) -> bool:
+            return location_id is not None if location is None else location_id == location[0]
+
         with self._lock:
             plans = tuple(in_flight) + tuple(
                 request_id for request_id, artifact in self._plans.items()
                 if request_id not in in_flight
-                and _plan_uses_location(artifact, location_id, volume_id, path_key)
+                and (location is None or _plan_uses_location(artifact, *location))
             )
             inventories = tuple(
                 request_id for request_id, details in self._inventory_details.items()
-                if details.location_id == location_id
+                if names(details.location_id)
             )
             integrity = tuple(
                 (task_id, retained.mode)
                 for task_id, retained in self._retained_inventory_integrity.items()
-                if retained.location_id == location_id
+                if names(retained.location_id)
             )
-        return LocationReferences(plans, inventories, integrity)
+        return LedgerReferences(plans, inventories, integrity, tuple(others))
 
     def commit_forget(
         self,
@@ -3004,7 +3032,8 @@ class LocalWorkflowRuntime:
                 if self._history_reader is not None:
                     self._history_reader.close()
                     self._history_reader = None
-            with self._database_pair_lock:
+            # After any maintenance run still under way.
+            with self._maintenance_lock, self._database_pair_lock:
                 if self._history_database is not None:
                     self._history_database.close()
                     self._history_database = None

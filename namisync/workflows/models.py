@@ -237,14 +237,15 @@ class ForgetRefusal(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ForgetTaskReference:
-    """A task in this process bound to a location: its id and what holds it.
+    """A task in this process bound to a location, or to the ledger: its id and what holds it.
 
-    ``task_id`` is None for a plan this process is making or keeps that no
-    open task shows (one started outside a task, or not yet attached to one).
+    ``task_id`` is None for work this process is starting or keeps that no
+    open task shows (started outside a task, or not yet attached to one).
     """
 
     task_id: str | None
-    # "plan", "inventory" or the integrity mode ("baseline", "verify", "rebaseline").
+    # "plan", "inventory" or the integrity mode ("baseline", "verify",
+    # "rebaseline"); "sync" for a run a ledger restore meets.
     kind: str
 
 
@@ -356,19 +357,22 @@ class PurgeResultView:
 
 
 @dataclass(frozen=True, slots=True)
-class LocationReferences:
-    """What this process retains bound to one location, under the runtime lock.
+class LedgerReferences:
+    """What this process retains bound to one location, or to any, under the runtime lock.
 
     ``plan_request_ids`` are plans being made whose request may name the
     location, then retained plans whose source or target is the
     location's volume and path key; ``inventory_request_ids`` retained
-    Inventory views of its id; ``integrity_task_ids`` retained integrity
-    results of its id, with their mode.
+    Inventory views of its id; ``integrity_tasks`` retained integrity
+    results of its id, with their mode. ``sessions`` are the other sessions
+    not yet terminal, with their kind, read only for the whole ledger: one
+    location's readers hold the ledger's claim, which refuses them.
     """
 
     plan_request_ids: tuple[str, ...]
     inventory_request_ids: tuple[str, ...]
     integrity_tasks: tuple[tuple[str, str], ...]
+    sessions: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

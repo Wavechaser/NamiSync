@@ -1122,6 +1122,7 @@ def restore_database(
     history: bool,
     claim: DatabaseClaim,
     now: datetime,
+    held_open: bool = False,
 ) -> DatabaseRestore:
     """Replace one database with a verified image of a backup, updated if older.
 
@@ -1134,6 +1135,9 @@ def restore_database(
     any other (failing admission, or with foreign key violations, which no
     backup would restore) is renamed aside with its sidecars, kept, once no
     other handle is open on it; a missing one is simply published.
+    ``held_open`` is the caller's word that this process keeps the database
+    open: a database that would be renamed aside is then refused as
+    ``target-held-open``, since no wait or retry here can close it.
     Refusals change nothing. A failure after the point of no return is
     reported as unconfirmed, never as unchanged.
     """
@@ -1171,6 +1175,15 @@ def restore_database(
     in_place = target.state is DatabaseCheckState.OK
     missing = target.state is DatabaseCheckState.MISSING
     if not missing and not in_place:
+        if held_open:
+            raise _refused(
+                "target-held-open",
+                f"The {role} database {resolved} did not pass its check, so restoring "
+                "moves its files aside first, and NamiSync cannot do that while it has "
+                "the database open. Close NamiSync, then restore this backup from the "
+                "command line.",
+                resolved,
+            )
         # Renaming needs every other handle closed; refuse before any write.
         require_no_open_handles(resolved)
     backup_kept: Path | None = None

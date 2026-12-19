@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
+from typing import Callable
 
 from namisync.core.clock import Clock
 from namisync.db.claims import (
@@ -40,6 +41,7 @@ from .database_pair import (
     require_distinct_database_paths,
     validate_database_pair,
 )
+from .models import ForgetTaskReference
 
 
 ROLES = ("ledger", "history")
@@ -104,12 +106,18 @@ class DatabasePairRestore:
     ``kept`` names a pre-restore backup or replaced set a failed call left;
     the guidance does not repeat it. Whether a failed call changed anything is
     told by the result, not the guidance: with no ``kept`` and any reason but
-    ``restore-unconfirmed``, nothing did.
+    ``restore-unconfirmed``, nothing did. ``tasks`` are the calling window's
+    own that a ledger restore refused for (``tasks``); the CLI has none.
+    ``command`` is the line that runs a restore refused as ``target-held-open``
+    once NamiSync is closed. The interface that owns that syntax fills it; no
+    workflow does.
     """
 
     contract: DatabasePairContract
     restore: DatabaseRestore | None = None
     kept: Path | None = None
+    tasks: tuple[ForgetTaskReference, ...] = ()
+    command: str | None = None
 
 
 # History states beside which a ledger is not restored. A restored ledger
@@ -176,6 +184,23 @@ def _healthy_older(check: DatabaseCheck) -> bool:
 
 def _in_use(error: DatabaseClaimRefused) -> DatabasePairContract:
     return _refused("database-in-use", guidance=str(error))
+
+
+def _tasks_hold_ledger(tasks: tuple[ForgetTaskReference, ...]) -> DatabasePairContract:
+    named = sum(1 for task in tasks if task.task_id is not None)
+    others = len(tasks) - named
+    if not others:
+        text = (
+            f"{named} open task(s) in this window use the ledger. Close them, then "
+            "restore again."
+        )
+    else:
+        tasks_text = f"{named} open task(s) and " if named else ""
+        text = (
+            f"{tasks_text}{others} other plan(s) or scan(s) in this window use the "
+            "ledger. Let them finish, close or discard them, then restore again."
+        )
+    return _refused("tasks", guidance=text)
 
 
 def _unavailable(reason: str, error: BaseException) -> DatabasePairContract:
@@ -297,6 +322,8 @@ def restore_database_from_backup(
     backup: str | Path,
     *,
     clock: Clock,
+    held_open: bool = False,
+    task_references: Callable[[], tuple[ForgetTaskReference, ...]] | None = None,
 ) -> DatabasePairRestore:
     """Restore the ledger or History from a backup, updated in its image if older.
 
@@ -307,6 +334,13 @@ def restore_database_from_backup(
     ledger in any state, since a restored History is already stamped and no
     later step stamps it again. The returned contract is the pair's after the
     call.
+
+    For a process that keeps the databases open: ``held_open`` says so of
+    ``role``'s (``restore_database``), and ``task_references`` names its
+    tasks holding anything read from the ledger. A ledger restore asks it
+    under both claims, before anything is read or written, and refuses while
+    it names any; it also asks when the claims are refused, since those tasks
+    may be what holds them.
     """
 
     if role not in ROLES:
@@ -318,6 +352,8 @@ def restore_database_from_backup(
         with hold_maintenance_claims(ledger, history) as claims:
             now = clock.now()
             if role == "ledger":
+                if task_references is not None and (tasks := task_references()):
+                    return DatabasePairRestore(_tasks_hold_ledger(tasks), tasks=tasks)
                 refusal = _ledger_restore_refusal(ledger, history, claims)
                 if refusal is not None:
                     return DatabasePairRestore(refusal)
@@ -326,11 +362,17 @@ def restore_database_from_backup(
                 history=role == "history",
                 claim=claims.ledger if role == "ledger" else claims.history,
                 now=now,
+                held_open=held_open,
             )
             contract = validate_database_pair(ledger, history)
     except DatabaseClaimRefused as error:
         # DatabaseRestoreInUse carries the pre-restore backup it left.
-        return DatabasePairRestore(_in_use(error), kept=getattr(error, "kept", None))
+        kept = getattr(error, "kept", None)
+        if kept is None and role == "ledger" and task_references is not None and (
+            tasks := task_references()
+        ):
+            return DatabasePairRestore(_tasks_hold_ledger(tasks), tasks=tasks)
+        return DatabasePairRestore(_in_use(error), kept=kept)
     except DatabaseRestoreRefused as error:
         return DatabasePairRestore(_refused(error.reason, guidance=str(error)))
     except DatabaseBackupFailed as error:
