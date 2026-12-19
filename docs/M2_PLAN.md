@@ -1132,6 +1132,22 @@ Checkpoints:
        not `locations`; `inventory ROOT` records a forgotten folder again.
     8. The command line never says whether an unfinished forget removed its
        location.
+  - **O7 Correction** (user, 2026-12-19): one correction of both causes, then
+    one fresh review; a further instance of either stops B3a for the user.
+    - A purge or forget run is worded from its own record (its path, its end),
+      in one owner in the workflows layer that the desktop and the command
+      line both read. The ledger's present state may add to that, never
+      contradict it. An unfinished forget says it removed the location only
+      when the location is gone and no other recorded forget removed it.
+    - On the command line forget and purge require the ledger only. A missing,
+      damaged, locked, unreadable or read-only History is a warning in the
+      review and a "not recorded" in the result; the action proceeds, and a
+      missing History is not created. This is more lenient than starting a
+      sync, which refuses a damaged History (user decision, knowingly).
+      Ledger refusals are unchanged.
+    - Purge's warning counts only pairs whose target file the ledger still
+      holds as present.
+    - Directions name a step that addresses the condition.
   - **Assumptions to attack.** Executing a plan reviewed before a forget is
     harmless; an ended desktop task's observer closes soon after it ends;
     purging a row's correspondence pairs makes no later plan more
