@@ -1022,6 +1022,78 @@ Checkpoints:
       (quadratic). M2-B21 adds the two indexes before B3a, so forget and
       purge keep foreign keys on and delete through the schema's cascades;
       no foreign-keys-off connection or after-the-fact full check.
+  - **Expansion** (design consult at `351458e0`, 2026-12-19; facts observed
+    on scratch ledgers unless marked inferred).
+    - History needs no schema change: v9 accepts finished runs of kinds
+      `purge` and `forget` with no items (`activity_kind` is unconstrained);
+      only the code allowlists (`HISTORY_ACTIVITY_KINDS`, the bridge, the
+      CLI choices, the page's labels) change. An unfinished run needs one
+      flushed event to be durable.
+    - Forget clears `runs.mapping_id` as well as both location columns
+      (no cascade on any of them), then deletes mappings, inventory and the
+      location. Location, mapping and inventory ids are never reused within
+      one ledger instance, and every restore mints a new instance, so the
+      digest carries the instance id (not lineage) and stale ids fail
+      closed.
+    - Every admitted execution, inventory or integrity session in any
+      process, queued, held, running or paused, holds the ledger's shared
+      claim through its History observer, so forget's exclusive claim
+      refuses under all of them. Reviewed plans, Setup, Inventory views and
+      ended tasks hold none: an in-process check names the desktop tasks
+      bound to the location; another process cannot see them (the existing
+      in-use text). A plan reviewed before a forget re-records a fresh
+      location when it executes (inferred; O3 witnesses it).
+    - Measured at 150,000 rows (warm NVMe): purge digest 0.3 s, forget
+      digest 1.5 s; forget's transaction 3.4 to 4.5 s with 150,000 pairs and
+      2,000 run rows, WAL 60 to 72 MiB, about 6 s under the claim with the
+      digest. Purge in one transaction 3.9 s; in 5,000-row batches 5.0 s
+      total, 156 ms a batch (median). Counting all locations' states at
+      450,000 rows took 0.41 s, so counts load per location.
+    - Volume custody is the dispatcher's alone, so purge as recorded (shared
+      claim plus custody) is a new dispatcher session kind with a frozen set,
+      batch results and a Pause all exemption, and waits silently across
+      processes until M2-C4.
+  - **Decisions** (user, 2026-12-19, from the expansion; these supersede
+    purge's shared claim, custody and batching above).
+    - Purge takes forget's path: the ledger claim exclusively, one
+      transaction, the digest checked inside it. It refuses while any sync,
+      inventory or verify is queued, running or paused in any process,
+      naming the desktop's own tasks. No dispatcher session kind.
+    - The cross-process gap is accepted until M2-C4's owner lock: a CLI
+      forget or purge cannot see another process's reviewed plans, Setup or
+      Inventory views. B3a witnesses that a plan reviewed before a forget
+      does no wrong filesystem action, and stops if it does.
+    - The Data page lists leftover temporaries and update backups whenever
+      it opens, under shared claims, keeping the detector's abandonment
+      guarantee without disturbing ordinary task admission. If tracing the
+      temporaries' writers shows shared claims cannot keep that guarantee,
+      fall back to an explicit "Look for leftover files" action.
+    - Purge counts and digests the correspondence pairs its rows cascade.
+      Neither forget nor purge has a row ceiling; time and WAL grow
+      linearly.
+  - **Proposed outcomes.** O1 kinds `purge` and `forget` readable end to end.
+    O2 the locations read model and `namisync locations`. O3 forget: one
+    transaction with the instance and digest checks, the in-process task
+    refusal, the History record and "Forgotten (was <path>)" on History,
+    `namisync forget --location-id ID [--review-only | --commit TOKEN]`. O4
+    purge and `namisync purge`, same shape and path. O5 the Data page: rail
+    entrance and selector, locations, lazy counts, the counted confirmation
+    with the History line, leftovers and update backups, bridge commands
+    under BRIDGE's bounds. O6 docs: FEATURES'
+    Soft-Deleted Mappings and maintenance logging, WORKFLOWS, DATABASE,
+    DESKTOP_UI, and a cold-cache forget observation. One commit each.
+  - **Gate.** Each outcome's witness failing on its base and an independent
+    review: a restore between review and commit deletes nothing; a changed
+    row refuses; a real child process holding a paused run refuses forget; a
+    kill leaves the whole ledger; run rows keep their other side;
+    `foreign_key_check` empty after commit. Ordinary suite, `lint-imports`,
+    and a black-box checkpoint review with real processes.
+  - **Assumptions to attack.** Executing a plan reviewed before a forget is
+    harmless; an ended desktop task's observer closes soon after it ends;
+    purging a row's correspondence pairs makes no later plan more
+    destructive (the planner not yet traced); History's runs stay few
+    enough for the forgotten lookup's scan; cold or HDD forget stays within
+    seconds.
 - **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
   sessions in the GUI, including restore. Depends on B3a. Closes on: restore
   refusing while the desktop's reviewed or queued work exists and naming it
