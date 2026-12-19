@@ -975,6 +975,80 @@ in seconds.
 - The start saves less than a classification because each owner still makes
   its own cold check; most of the saving is the first commands'.
 
+### Desktop launches — 2026-12-19
+
+M2-B21 O2b-4's diagnostic, not acceptance: [INTERFACES](INTERFACES.md) owns
+the startup sequence. Same profile as above, product at `dba61e65`. Each launch
+ran the real `run_desktop` with a real WebView2 window on a private desktop
+under a kill-on-close job, with its own `LOCALAPPDATA`, scratch cwd and data
+folder; a wrapper outside the repository timestamped window events, notice
+writes, the gate's opening and the first `remembered_locations` or
+`read_setup_options` from outside (the app's log records none of these). Time
+zero is the parent's clock just before process creation. Ledgers from the same
+generator at 425 MiB (318,600 rows) and 1.42 GiB (1,087,000 rows), upgraded to
+v6 for the ready starts. "Sidecars present" is the state a real preceding
+session left: 0-byte `-wal` and 32 KiB `-shm` beside both databases. One
+discarded warm-up launch per scenario, then three; medians in seconds, warm.
+Scripts and small outputs: `build\b21-o2b4\` (not retained).
+
+| Start | Size | Window shown | Notice | Page open | First read |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Ready, no sidecars | 425 MiB | 1.15 | 1.55 | 2.74 | 2.75 |
+| Ready, no sidecars | 1.42 GiB | 1.15 | 1.58 | 6.60 | 6.61 |
+| Ready, sidecars present | 425 MiB | 1.15 | 1.58 | 3.67 | 3.68 |
+| Ready, sidecars present | 1.42 GiB | 1.15 | 1.56 | 9.66 | 9.66 |
+| Upgrade v5 to v6 | 425 MiB | 1.17 | 1.59 | 12.91 | 12.91 |
+| Upgrade v5 to v6 | 1.42 GiB | 1.15 | 1.59 | 41.26 | 41.26 |
+
+- Ranges were within 0.2 s of each median except the 1.42 GiB ready start
+  without sidecars (6.43–6.63 s) and its upgrade (41.08–41.35 s).
+- Before the window, about 1.15 s at both sizes (Python start, imports,
+  `create_window` about 0.95 s): the notice cannot cover it. The notice
+  appears at document load, about 0.4 s after the window.
+- Sidecars present add about 0.9 s and 3.1 s to a ready start: each cold
+  check snapshots the whole main file. Cold classification took 1.14 s and
+  3.46 s without sidecars and 1.63 s and 4.97 s with them; adoption 0.65 s
+  and 2.19 s, then 1.09 s and 3.74 s.
+- The first database reads finish within about 10 ms of the page opening.
+- Longest single statuses at 1.42 GiB during an upgrade: "Checking the
+  databases…" about 6 s before the backup, "Checking the backup…" 11.7 s,
+  "Checking the updated ledger…" 13.3 s.
+
+## Ledger cascade delete
+
+### Forget at the row ceiling — 2026-12-19
+
+M2-B21 O4's diagnostic, not acceptance: [DATABASE](DATABASE.md#persistence-versions)
+owns the claim that the v6 indexes keep B3a's forget linear, closed under
+[DEFENSE §7](DEFENSE.md#7-quantitative-evidence-and-measurement-authority) by a
+source-derived step bound and its counted witness in
+`tests/database/test_migration.py`, not by these times. Profile: Windows 11
+Pro 10.0.26300, i7-13700K, 64 GiB RAM, WD_BLACK SN850X NVMe (NTFS), Python
+3.15.2, SQLite 3.53.4, product source unchanged at `dba61e65`, warm cache;
+the machine was not reserved for it.
+Record: [EV-0065](../evidence/EV-0065/README.md).
+
+Fixture: the saved v5 pair stepped to v6 by `migrate_database`, then one
+mapping between two new locations, 150,000 inventory rows each (full
+identity, 32-byte digest, attestation) and 150,000 correspondence pairs,
+checkpointed (157.3 MiB). Each run copies it fresh and runs
+`DELETE FROM inventory WHERE location_id = ?` for one location through
+`connect_ledger_writer` (foreign keys on, WAL) in one transaction; three
+runs per side, medians in seconds, ranges in brackets.
+
+| Location deleted | DELETE | With COMMIT | WAL after | VM steps |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.75 | 0.98 [0.97–0.98] | 89.1 MiB | 16.2 M (108 a row) |
+| Target | 0.69 | 0.91 [0.90–0.91] | 84.0 MiB | 15.3 M (102 a row) |
+
+- The step counts are deterministic for this SQLite and schema, and the same
+  per row at 1,000 to 4,000 rows; the witness's derived bound at 150,000
+  rows and pairs is 72.45 M. With both indexes dropped, the steps per row
+  grow with the pairs (about 7,200 at 1,000 pairs and 28,200 at 4,000), and
+  the witness interrupts the 150,000-row delete at its bound.
+- The design consult's earlier figure (about 1.9 s, 122 MiB WAL) used its own
+  fixture, not recorded here, so the two are not compared.
+
 ## Other measurement families
 
 ### Bridge transport custody

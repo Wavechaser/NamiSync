@@ -1,0 +1,10 @@
+DatabaseMigration(source_version=5, backup=WindowsPath('F:/GitHubRepositories/NamiSync/build/b21-o4/xcheck/data/ledger.db.backup-v5-20261219T003740533348Z'), ledger_instance_id='a948bcf17d04e1ef27b72f90bb0eb2fb')
+product source: F:\GitHubRepositories\NamiSync\build\b21-o4\old\namisync\__init__.py
+reader ledger version: 5
+check exit 4
+[('ledger', 'newer'), ('history', 'ok')]
+check text exit 4 "ledger: newer\n  - The ledger database was written by a newer NamiSync (schema version 6). Open it with that NamiSync version; this version cannot use it and leaves it unchanged.\n  Written by a newer NamiSync. Use that version; this one will not change it.\nhistory: ok\nThese databases were selected with --database 'F:\\GitHubRepositories\\NamiSync\\build\\b21-o4\\xcheck\\data\\ledger.db' --history-database 'F:\\GitHubRepositories\\NamiSync\\build\\b21-o4\\xcheck\\data\\history.db'. Add the same options to any NamiSync command above.\n" ''
+pair refused ledger-newer
+inventory exit 3 "Database pair refused: ledger-newer.\nThe ledger database was written by a newer NamiSync (schema version 6). Open it with that NamiSync version; this version cannot use it and leaves it unchanged.\nThese databases were selected with --database 'F:\\GitHubRepositories\\NamiSync\\build\\b21-o4\\xcheck\\data\\ledger.db' --history-database 'F:\\GitHubRepositories\\NamiSync\\build\\b21-o4\\xcheck\\data\\history.db'. Add the same options to any NamiSync command above.\n"
+files before: {'history.db': '312feeb913303f13771eaaff78e9430c2aad7ca4f7b4ccee554fa02b116a8d1c', 'history.db-shm': 'a724365c1b87d74091107b17b03575927995fa32da2f2af58ec61d332fd1ef10', 'history.db-wal': 'e0118c56d049094435bb25edeca885dc099d52c7794fbccdce6b5786b436a3ee', 'ledger.db': '83e987946623c6773cf0af1cc89d494565a4c225c7e89cbe510e0776426b76f3', 'ledger.db-shm': '32e5970df9dbdd0a0190aef398212aea34eacd44ec6bd95332ecf00d0eca9f34', 'ledger.db.backup-v5-20261219T003740533348Z': '19cfe2178ac0da734ab6838a845b5eea0191a3b581616722ab6951a138e9ba29', 'ledger.db.claim': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+database files unchanged (claim files aside): True

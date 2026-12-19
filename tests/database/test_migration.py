@@ -22,6 +22,7 @@ import pytest
 import namisync.db.migration as migration
 import namisync.db.schema as schema_module
 from namisync.core.formats import FORMAT_VERSIONS
+from namisync.core.scalars import MAX_POPULATION_ROWS
 from namisync.db.claims import (
     DatabaseInUse,
     acquire_database_claim,
@@ -711,6 +712,44 @@ def test_a_v5_ledger_steps_to_v6_in_place_with_a_backup_in_the_maintenance_forma
     }
 
 
+# Ledger v6's complete schema topology (statistics tables aside) and literal
+# metadata rows, pinned as the saved pair pins v5 and v9: changing the current
+# ledger schema or its metadata without a version step fails here. The step
+# that replaces v6 moves these literals into ``_FROZEN_VERSIONS``.
+LEDGER_V6_TOPOLOGY = (
+    "9419e58bd0f1d3606b4aee1b227baf5e4390b9ca527701725123c4f5d0c1653e", 34,
+)
+LEDGER_V6_METADATA = {
+    "role": "ledger",
+    "schema_version": "6",
+    "format.event": "5",
+    "format.evidence": "2",
+    "format.identity": "1",
+    "format.numeric": "1",
+    "format.path-key": "2",
+    "format.preimage": "1",
+    "format.recording": "1",
+}
+
+
+def test_ledger_v6_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -> None:
+    assert LEDGER_SCHEMA_VERSION == 6
+    instance = "0" * 32
+    assert dict(schema_module._metadata_rows(False, instance)) == {
+        **LEDGER_V6_METADATA, "instance_id": instance,
+    }
+    stepped, _history = copy_v5_pair(tmp_path / "data")
+    _migrate_ledger(stepped)
+    for main in (initialize_ledger(tmp_path / "fresh" / "ledger.db"), stepped):
+        topology = _topology(main)
+        assert (schema_module._topology_digest(topology), len(topology)) == LEDGER_V6_TOPOLOGY
+        with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+            metadata = dict(connection.execute("SELECT key, value FROM schema_metadata"))
+        assert {key: value for key, value in metadata.items() if key != "instance_id"} == (
+            LEDGER_V6_METADATA
+        )
+
+
 def test_cascade_deletes_on_a_stepped_ledger_look_correspondence_up_by_both_indexes(
     tmp_path: Path,
 ) -> None:
@@ -725,6 +764,138 @@ def test_cascade_deletes_on_a_stepped_ledger_look_correspondence_up_by_both_inde
         ]
     for index in ("mapping_correspondence_source_idx", "mapping_correspondence_target_idx"):
         assert any(f"USING COVERING INDEX {index} " in step for step in plan), plan
+
+
+# The population wall (``MAX_POPULATION_ROWS``): the most rows one location
+# holds, and so the most correspondence pairs its rows can be part of.
+_CEILING = 150_000
+_PROGRESS_GRAIN = 64
+_FORGET = "DELETE FROM inventory WHERE location_id = ?"
+
+
+def _populate_two_locations(connection: sqlite3.Connection, rows: int) -> tuple[int, int]:
+    """A mapping between two new locations, ``rows`` files each, every file a pair."""
+
+    stamp = "2026-12-19T00:00:00.000000Z"
+    connection.execute("BEGIN IMMEDIATE")
+    (volume,) = connection.execute("SELECT min(id) FROM volumes").fetchone()
+    source, target = (
+        connection.execute(
+            "INSERT INTO locations(volume_id, volume_relative_path, "
+            "volume_relative_path_key, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
+            (volume, f"scale-{side}", f"SCALE-{side.upper()}", stamp, stamp),
+        ).lastrowid
+        for side in ("source", "target")
+    )
+    mapping = connection.execute(
+        "INSERT INTO mappings(source_location_id, target_location_id, created_at) "
+        "VALUES (?, ?, ?)", (source, target, stamp),
+    ).lastrowid
+    for location in (source, target):
+        connection.executemany(
+            "INSERT INTO inventory(location_id, rel_path, rel_path_key, entry_kind, "
+            "presence, scope_token) VALUES (?, ?, ?, 'file', 'present', 'scale')",
+            ((location, f"f{index:06d}.bin", f"F{index:06d}.BIN") for index in range(rows)),
+        )
+    connection.execute(
+        "INSERT INTO mapping_correspondence(mapping_id, source_inventory_id, "
+        "target_inventory_id, source_identity_volume_serial, source_identity_file_index, "
+        "last_seen_at, run_token, op_token) "
+        "SELECT ?, source_row.id, target_row.id, 'ABCD1234', '1', ?, 'run', 'op' "
+        "FROM inventory AS source_row JOIN inventory AS target_row "
+        "ON target_row.location_id = ? AND target_row.rel_path_key = source_row.rel_path_key "
+        "WHERE source_row.location_id = ?",
+        (mapping, stamp, target, source),
+    )
+    connection.execute("COMMIT")
+    return source, target
+
+
+def _longest_program(connection: sqlite3.Connection, statement: str) -> int:
+    """The most instructions in the statement's program or any foreign key action's.
+
+    ``EXPLAIN`` lists the main program, then each sub-program; each restarts
+    at address 0.
+    """
+
+    lengths: list[int] = []
+    for address, *_rest in connection.execute(f"EXPLAIN {statement}", (0,)):
+        if address == 0:
+            lengths.append(0)
+        lengths[-1] += 1
+    return max(lengths)
+
+
+def _vm_steps(connection: sqlite3.Connection, statement: str, location: int, limit: int) -> int:
+    """Run ``statement`` counting VM instructions; interrupt it past ``limit``.
+
+    Returns an upper bound on the instructions executed: the handler runs
+    after every ``_PROGRESS_GRAIN`` of them.
+    """
+
+    calls = 0
+
+    def tick() -> int:
+        nonlocal calls
+        calls += 1
+        return int(calls * _PROGRESS_GRAIN > limit)
+
+    connection.set_progress_handler(tick, _PROGRESS_GRAIN)
+    try:
+        connection.execute(statement, (location,))
+    except sqlite3.OperationalError as error:
+        if "interrupted" not in str(error):
+            raise
+        pytest.fail(f"the delete passed its linear bound of {limit} VM steps")
+    finally:
+        connection.set_progress_handler(None, 0)
+    return (calls + 1) * _PROGRESS_GRAIN
+
+
+def test_forgetting_a_location_at_the_row_ceiling_on_a_stepped_ledger_is_linear(
+    tmp_path: Path,
+) -> None:
+    """B3a's forget, deleting through the cascades, is linear in what it deletes.
+
+    The bound is derived from the compiled program, not measured. Every
+    lookup in the plan is an index SEARCH, so each loop in the program and in
+    its two cascade sub-programs runs once per matching row: the inventory
+    rows are collected (k) and deleted (k); each deletion counts its
+    correspondence children (m in all) and invokes both cascades (2k), whose
+    own collect and delete loops run once per pair (2m). Each of those
+    1 + 4k + 3m units (the 1 is the prologue) executes at most every
+    instruction of its program once, so a delete of k rows with m pairs takes
+    at most L(1 + 4k + 3m) VM steps, L being the longest program. Without the
+    v6 indexes each cascade scans every pair, k times m.
+    """
+
+    assert _CEILING == MAX_POPULATION_ROWS
+    ledger, _history = copy_v5_pair(tmp_path / "data")
+    _migrate_ledger(ledger)  # v6 through the step, not created fresh
+    with closing(sqlite3.connect(ledger, isolation_level=None)) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        source, target = _populate_two_locations(connection, _CEILING)
+        plan = [row[3] for row in connection.execute(f"EXPLAIN QUERY PLAN {_FORGET}", (0,))]
+        assert all(step.startswith("SEARCH ") for step in plan), plan
+        for index in ("mapping_correspondence_source_idx", "mapping_correspondence_target_idx"):
+            assert any(f"USING COVERING INDEX {index} " in step for step in plan), plan
+        longest = _longest_program(connection, _FORGET)
+        bound = longest * (1 + 4 * _CEILING + 3 * _CEILING)
+
+        for location in (source, target):
+            connection.execute("SAVEPOINT forget")
+            steps = _vm_steps(connection, _FORGET, location, bound)
+            assert connection.execute(
+                "SELECT count(*) FROM inventory WHERE location_id = ?", (location,),
+            ).fetchone()[0] == 0
+            assert connection.execute(
+                "SELECT count(*) FROM mapping_correspondence AS pair "
+                "JOIN mappings AS mapping ON mapping.id = pair.mapping_id "
+                "WHERE mapping.source_location_id = ?", (source,),
+            ).fetchone()[0] == 0
+            assert steps <= bound
+            connection.execute("ROLLBACK TO forget")
+            connection.execute("RELEASE forget")
 
 
 def test_a_v5_backup_copied_into_place_is_refused_before_any_backup(tmp_path: Path) -> None:

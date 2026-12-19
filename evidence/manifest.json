@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 65,
+  "next_id": 66,
   "records": [
     {
       "id": "EV-0001",
@@ -2226,6 +2226,39 @@
           "path": "validation.json",
           "bytes": 2464,
           "sha256": "afdfe3c1970bbffe0bedfc5765c0d6780a3bc62a1a6337c93b6e202e1e199c48"
+        }
+      ]
+    },
+    {
+      "id": "EV-0065",
+      "title": "M2-B21 O4 forget at the row ceiling and pre-v6 reader cross-check",
+      "date": "2026-12-19",
+      "origin": "build/b21-o4 at dba61e65",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2031,
+          "sha256": "819da49c6698b26e0a924aed14e2807620c7ea9cef28a456f7690910bdb16f3b"
+        },
+        {
+          "path": "diag-result.json",
+          "bytes": 2240,
+          "sha256": "19953856cac59976179b575f4f93583fdc235b285113e8a47cf20cc3aa7dffe7"
+        },
+        {
+          "path": "diag.py",
+          "bytes": 9023,
+          "sha256": "f24c9aed2c8f18dc97af04163f896f0e059c5ef5b5aba03e8bb93eec16b62d5b"
+        },
+        {
+          "path": "xcheck-output.txt",
+          "bytes": 2155,
+          "sha256": "7ce44ca80b222f4913a75fd22ac31c7846105b0f71508eb0d25f647aa94ea1cf"
+        },
+        {
+          "path": "xcheck.py",
+          "bytes": 2683,
+          "sha256": "0132923b8c3a026d9a6249c32f84f5f86b39c047266d55398c217e693c739246"
         }
       ]
     }

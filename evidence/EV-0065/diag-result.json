@@ -1,0 +1,84 @@
+{
+  "profile": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "revision": "dba61e65fdf9b0749a31d8a2b1beb14669f1d8b2",
+    "ledger_mib": 157.30078125,
+    "schema_version": "6",
+    "counts": {
+      "inventory": 300017,
+      "pairs": 150008
+    },
+    "n": 150000
+  },
+  "results": {
+    "source": {
+      "runs": [
+        {
+          "deleted": 150000,
+          "delete_s": 0.7400333999976283,
+          "total_s": 0.9694810999935726,
+          "wal_bytes": 93383952,
+          "pairs_left": 8
+        },
+        {
+          "deleted": 150000,
+          "delete_s": 0.7548853999905987,
+          "total_s": 0.9828326999995625,
+          "wal_bytes": 93383952,
+          "pairs_left": 8
+        },
+        {
+          "deleted": 150000,
+          "delete_s": 0.7612972000060836,
+          "total_s": 0.9837440999981482,
+          "wal_bytes": 93383952,
+          "pairs_left": 8
+        }
+      ],
+      "median_total_s": 0.9828326999995625,
+      "range_total_s": [
+        0.9694810999935726,
+        0.9837440999981482
+      ],
+      "median_delete_s": 0.7548853999905987,
+      "median_wal_mib": 89.05787658691406,
+      "vm_steps_thousands": 16200
+    },
+    "target": {
+      "runs": [
+        {
+          "deleted": 150000,
+          "delete_s": 0.6964786000025924,
+          "total_s": 0.9092306999955326,
+          "wal_bytes": 88114472,
+          "pairs_left": 8
+        },
+        {
+          "deleted": 150000,
+          "delete_s": 0.6875317999947583,
+          "total_s": 0.9075118999899132,
+          "wal_bytes": 88114472,
+          "pairs_left": 8
+        },
+        {
+          "deleted": 150000,
+          "delete_s": 0.6837594999960857,
+          "total_s": 0.8990810999966925,
+          "wal_bytes": 88114472,
+          "pairs_left": 8
+        }
+      ],
+      "median_total_s": 0.9075118999899132,
+      "range_total_s": [
+        0.8990810999966925,
+        0.9092306999955326
+      ],
+      "median_delete_s": 0.6875317999947583,
+      "median_wal_mib": 84.03250885009766,
+      "vm_steps_thousands": 15300
+    }
+  }
+}

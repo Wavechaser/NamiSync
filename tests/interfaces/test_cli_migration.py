@@ -8,21 +8,24 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 
 import pytest
 
 import namisync.interfaces.cli as cli_module
 from namisync.db.claims import acquire_database_claim
 from namisync.db.contracts import probe_database_file_contract
+from namisync.db.migration import migrate_database
 from namisync.db.schema import (
     LEDGER_V6_INDEXES,
     DatabaseMigrationRequired,
     initialize_history,
     initialize_ledger,
 )
-from namisync.interfaces.cli import EXIT_REFUSED, EXIT_SUCCESS, main
+from namisync.interfaces.cli import EXIT_FAILED, EXIT_REFUSED, EXIT_SUCCESS, main
 
 from _released_fixture import carried_rows, copy_released_pair
+from _v5_fixture import copy_v5_pair
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -196,6 +199,49 @@ def test_mutating_command_refuses_a_newer_database_without_reset_guidance(
     assert "written by a newer NamiSync (schema version 7)" in stderr.getvalue()
     assert not re.search(r"delete|archive|reset", stderr.getvalue(), re.IGNORECASE)
     assert _files(tmp_path) == before
+
+
+def test_a_ledger_v5_reader_calls_a_stepped_v6_ledger_newer_and_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What NamiSync before M2-B21 (ledger v5) says of a ledger the v6 step wrote.
+
+    The older reader is this one with its current ledger version set back to
+    5 in every loaded module that binds it. That reader decides from the
+    ``role`` and ``schema_version`` rows alone, before anything v6 added, and
+    its branch is unchanged since `eb422342`: run once from that commit's
+    source against a stepped ledger, it printed these same states, reasons
+    and exits and changed no database file (M2-B21 O4).
+    """
+
+    root = tmp_path / "root"
+    root.mkdir()
+    ledger, history = copy_v5_pair(tmp_path / "data")
+    with acquire_database_claim(ledger, exclusive=True) as claim:
+        migrate_database(ledger, history=False, claim=claim)
+    before = _files(ledger.parent)
+    for module in [module for name, module in sys.modules.items() if name.startswith("namisync.")]:
+        if getattr(module, "LEDGER_SCHEMA_VERSION", None) == 6:
+            monkeypatch.setattr(module, "LEDGER_SCHEMA_VERSION", 5)
+    selected = ["--database", str(ledger), "--history-database", str(history)]
+    checked, refused = io.StringIO(), io.StringIO()
+
+    assert main(["check", *selected], stdout=checked, stderr=io.StringIO()) == EXIT_FAILED
+    assert main(["inventory", str(root), *selected], stdout=io.StringIO(), stderr=refused) == (
+        EXIT_REFUSED
+    )
+
+    assert checked.getvalue().startswith(
+        "ledger: newer\n  - The ledger database was written by a newer NamiSync "
+        "(schema version 6)."
+    )
+    assert "\nhistory: ok\n" in checked.getvalue()
+    assert refused.getvalue().startswith(
+        "Database pair refused: ledger-newer.\nThe ledger database was written by a "
+        "newer NamiSync (schema version 6). Open it with that NamiSync version; "
+        "this version cannot use it and leaves it unchanged."
+    )
+    assert _files(ledger.parent) == before
 
 
 @pytest.mark.parametrize("role", ("ledger", "history"))

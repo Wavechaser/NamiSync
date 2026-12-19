@@ -562,6 +562,13 @@ triaged. [DATABASE](DATABASE.md#schema-evolution) owns the mechanisms.
   at any point leaves the old or the new database.
 - A newer database is refused. A released database is never reset.
 - Every released version has a saved fixture and a registered step.
+- A version a step migrates from is frozen, and knowledge of it lives in
+  three places: its pinned topology digest and literal metadata rows
+  (`_FROZEN_VERSIONS`), which anything building that version must match; the
+  step from it; and its saved fixture. Ledger v5 is the first. Its schema
+  statements are not kept apart: they are the current ones less later steps'
+  additions, checked against the pin, until a step alters an existing object
+  and snapshots them once.
 
 **Importing a v0.1.0 database** is best effort on those rails. v0.1.0 was not
 designed to be migrated and was used by few people on limited data.

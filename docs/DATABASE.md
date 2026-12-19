@@ -25,7 +25,14 @@ only two indexes to v5, `mapping_correspondence_source_idx` and
 `mapping_correspondence_target_idx` on `mapping_correspondence(source_inventory_id)`
 and `(target_inventory_id)`, so that deleting inventory rows finds the
 correspondence rows its foreign keys cascade to without scanning the table;
-its tables and metadata rows are v5's. The ledger (since v5) also
+its tables and metadata rows are v5's. On a ledger that reached v6 through
+the step, deleting a 150,000-row location with 150,000 pairs searches both
+indexes and stays under a VM-step bound linear in the rows and pairs deleted,
+derived from the compiled delete
+(`test_forgetting_a_location_at_the_row_ceiling_on_a_stepped_ledger_is_linear`;
+without the indexes each cascade scans every pair). Its duration is a
+diagnostic ([PERFORMANCE](PERFORMANCE.md#forget-at-the-row-ceiling--2026-12-19)).
+The ledger (since v5) also
 holds the `ledger_lineage` table, added to the unreleased schema in place by
 M2-A4, amended in place for a `migrated-released` kind and amended back
 without it ([Ledger instance and ids](#ledger-instance-and-ids)). Two absent main
@@ -125,6 +132,9 @@ instead: the SHA-256 of the same projection (`_topology_digest`), frozen in
 `schema.py` and checked against the fixture. A frozen later version (ledger
 v5 and History v9, in `_FROZEN_VERSIONS`) is compared the same way with its
 pinned digest, checked against the saved v5 pair under `tests/assets/v5_pair/`.
+Tests also pin the current ledger v6's digest and metadata literals, for a
+fresh and a stepped ledger alike, so the next ledger change must be a step
+that freezes them.
 
 Only these SQLite-owned table definitions are optional, at most once each:
 `CREATE TABLE sqlite_stat1(tbl,idx,stat)` and
@@ -953,7 +963,11 @@ transaction, verified once, with one `backup-v4`.
   path, or refused. A newer database (a `role` row naming the expected role,
   and a schema version or a `format.<name>` row above this NamiSync's) is
   refused with direction to use the NamiSync that wrote it, never with reset
-  guidance. A database that is recognisably the other role (a `role` row
+  guidance. So NamiSync before ledger v6 reads a ledger the v6 step wrote as
+  newer: `check` reports `ledger: newer` and pair admission refuses
+  `ledger-newer`, with no file changed (a test pins it with this reader's
+  version set back to 5; run once from `eb422342`'s source, the pre-v6 reader
+  said the same). A database that is recognisably the other role (a `role` row
   naming it, or no `role` row and the other role's released contract id) is
   refused as `DatabaseRoleMismatch`: the two paths look swapped, check them;
   no reset and no "newer" text. A `role` row this version does not know (only
