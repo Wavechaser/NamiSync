@@ -1096,8 +1096,9 @@ Checkpoints:
        it directs to closing NamiSync and restoring from the command line. A
        restore at startup is Unowned.
     3. A ledger restore also refuses for open Inventory views and integrity
-       results. Accepted as a working decision; the user may refine it, so
-       outcome 3 keeps it apart from the refusal for plans and queued work.
+       results. Blanket blocking is B3b's final rule: a restore is rare
+       enough that closing tabs first is tolerable. M2-B22 looks into
+       narrowing it.
     4. The `verify --location-id` and `verify --run` gap is Set Aside.
     5. History records restores only, from the desktop and the command line,
        after the swap is confirmed. Check and backup are not recorded.
@@ -1145,6 +1146,18 @@ Checkpoints:
   ids are owned here, with the locations Setup remembers. Design input: one
   instance-bound reference, the id carried with the ledger instance it was
   read under and checked in the same snapshot or under the recorder's claim.
+  - **Consequence** (user, 2026-12-20). Below executing an invalid plan,
+    since Inventory does not act on files, but still meaningful:
+    acknowledging another folder's missing records, or attaching a
+    successful integrity result to another file, makes the evidence
+    untrustworthy.
+  - **Look into narrowing M2-B3b's blanket block** (user, 2026-12-20).
+    Active work should always block a ledger restore: syncs, and Inventory
+    or integrity work that is running. Open views need not, and integrity
+    results only sometimes; perhaps a restore can retire a result's live
+    association with its rows instead. Report the complexity first. An
+    instance-bound reference makes narrowing more reasonable, not required:
+    closing tabs first stays acceptable.
 - **M2-B9 Same-task retry and Edit setup** (proposed). In-place replacement with
   its routing, close-at-admission and reserved slot; Verification retries; task-
   owned admitted bindings. Replacing a paused run (the predecessor wait) may
