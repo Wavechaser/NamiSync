@@ -238,6 +238,31 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Staged migration and ledger indexes (2026-12-19)
+
+- [B21](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) moves the
+  ledger to schema v6 through an in-place step that adds the two
+  correspondence indexes forget and purge need at the 150,000-row ceiling.
+  Ledger v5 and History v9 are frozen; every later change is a step that
+  runs inside its caller's transaction and keeps the ledger's identity,
+  lineage, ids and rows.
+- An update keeps one permanent backup of each database that migrates, of
+  its original version only; from v5 on it is a restorable maintenance
+  backup. A backup copied into place over the live ledger is refused before
+  anything is written.
+- `namisync restore ledger` accepts a v5 backup and updates it inside its
+  private copy; 0.1.0, unstamped, newer and damaged files are refused with
+  wording that fits.
+- The desktop opens its window before any database work and shows what it is
+  doing while the databases are checked or updated. A close during an update
+  says when NamiSync closes; a second launch waits, takes over or says
+  another NamiSync is starting or closing, and never brings back a closing
+  window. A ready start no longer checks the databases twice.
+- A damaged older database is refused as damaged with the restore direction,
+  not as an access problem. `namisync check` lists leftover temporaries from
+  interrupted operations, to delete, and the update backups kept beside each
+  database.
+
 #### History page (2026-12-18 – 2026-12-19)
 
 - [B6](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) adds the

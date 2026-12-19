@@ -16,7 +16,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-19).** B7, B8, the [renewed Segment S close](#renewed-segment-close)
-and B6 History are complete. B21 is next, then B3a (user, 2026-12-18).
+B6 History and B21 staged migration are complete. B3a is next (user,
+2026-12-18).
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -549,7 +550,7 @@ copied-fact mechanism too.
 ### Segment B — See And Act On What Happened
 
 - **Resumed** after [test consolidation](#test-consolidation) and S18
-  on 2026-12-18. B6 completed on 2026-12-19; B21 is next. Recheck pending designs
+  on 2026-12-18. B6 and B21 completed on 2026-12-19; B3a is next. Recheck pending designs
   against the new owners before accepting them, including B20's runner and
   estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
@@ -853,249 +854,94 @@ Checkpoints:
 - **M2-B3 Data page** (proposed; split into B3a to B3c by user direction,
   2026-12-13). Reconciles FEATURES' Soft-Deleted Mappings. Depends on A3 and
   A4.
-- **M2-B21 Staged migration and ledger indexes** (active 2026-12-19;
-  proposed 2026-12-18 by user direction; before B3a). The migration machinery and first ledger schema
-  step that B3a's maintenance needs at supported scale, delivered and
-  verified on their own before the Data page lands. Depends on A3 and A4.
-  - **Includes.** The staged migration design (steps N to N+1 instead of one
-    hop from each source, so a new step never re-edits the v0.1.0 step) and
-    the A3 stamp condition narrowed to the 0.1.0 step. One ledger step adding
-    indexes on `mapping_correspondence(source_inventory_id)` and
-    `(target_inventory_id)`. Upgrade verification and compatibility: the
-    v0.1.0 fixture and the current schema both reach the new one; `check`,
-    backup and restore across the step, including what restore does with a
-    backup one step older; the topology validator; what an older binary says
-    when pointed at an upgraded ledger.
-  - **First consumer.** B3a's forget and purge, which keep foreign keys on and
-    delete through the cascades at the 150,000-row ceiling. B21 shows the
-    cascade lookup uses the new indexes and records its duration at that
-    scale.
-  - **Why first** (user, 2026-12-18). A foreign-keys-off delete with a full
-    check afterwards adds an unrelated dependency and proves only link
-    validity, not correct deletion; deferring the indexes would leave a path
-    to build, test, document and later remove. B3c, which pays much of the
-    migration cost, builds on the same design.
-  - **Inherited from the Segment A consolidation review** (user direction,
-    2026-12-03; moved here from B3c via B3a, 2026-12-18; no consequence
-    accepted): the staged design and the stamp condition above.
-  - **Decisions** (user, 2026-12-19, from the design consult).
-    - A real ledger step v5 to v6, not an in-place amendment of the
-      unreleased v5. Ledger v5 and History v9 are frozen by pinned digests;
-      every later change, B3a's included, is a step on the staged engine.
-    - Migration steps transform; callers own policy (user, 2026-12-19). A
-      step is a pure transform run inside a transaction its caller owns,
-      with its own post-conditions; a thin shared runner applies the steps
-      from the source version to current. Callers own claims, backups,
-      temporaries, instance and lineage, verification against the current
-      contract, publication and recovery, so one v5 to v6 transform serves
-      both startup migration and restore's private image. The 0.1.0 step is
-      frozen at target v5 and keeps the one intrinsic side effect, creating
-      an instance id v4 lacks; stamping History stays with the pair caller
-      (the narrowed A3 condition). Later steps keep the instance id,
-      lineage, row counts and `sqlite_sequence`.
-    - Startup migration runs every step to current in one transaction,
-      verified once at the end. It keeps one permanent backup of each
-      database that actually migrates, of its original version, and none of
-      intermediate versions (an M1 upgrade keeps one v4 ledger and one v8
-      History backup); a database that does not migrate is not backed up.
-      Migration backups are never rotated, since they are rollback
-      boundaries ordinary backups must not consume; backups left by failed
-      upgrade attempts stay as today. Whether superseded migration backups
-      may be offered for removal is decided at B3c.
-    - Restore of an older maintenance backup (user, 2026-12-19): a backup
-      taken just before an update is the one most likely needed after it.
-      Per role, a maintenance backup at the current version restores as
-      today; one at v5 or later but older than current is migrated inside
-      the private image; 0.1.0 (M1) files and their migration backups,
-      newer, unsupported and damaged files are refused with their reason (a
-      v5-or-later migration backup is accepted, per the format decision
-      below). Sequence:
-      validate the source at its own version (role, content check, and for a
-      ledger the `backup-cut` naming its own instance), establishing backup
-      identity before any change; copy it into the private image; apply the
-      post-M2 steps with their post-conditions checked against the source;
-      assign the fresh instance, keeping the backup's lineage; verify the
-      image against the current contract and the source's counts and
-      lineage; publish through the existing restore mechanism. No migration
-      backup is made of the image, and source and image verifications stay
-      distinct. The image's count check holds only while steps add or
-      rewrite no rows; a later step that does must change it.
-    - The v5 fixture is a saved pair produced by the product before B21,
-      with provenance. Restore's advisory `pair-older` refusal widens to a
-      healthy older ledger beside a current History.
-    - Measured (warm, SSD): the index DDL takes 0.19 s at 421 MiB and 0.67 s
-      at 1.4 GiB; the step's cost is its backup and checks. With foreign
-      keys on and no index, deleting inventory rows against 300,000
-      correspondence rows took about 110 ms a row; with the indexes, 5,000
-      rows took 0.03 s, and forget of a 150,000-row location with 150,000
-      pairs took about 1.9 s with a 122 MiB WAL.
-  - **Expansion** (design consult at `eb422342`, 2026-12-19). Today's engine
-    mints a new instance id on every ledger step (`migration.py:436`),
-    stamps History whenever the ledger migrated (`database_pair.py:668`),
-    never compares lineage or instance in `_verify`, and a rebuild resets
-    `sqlite_sequence` so deleted ids would be reissued. An in-place
-    `CREATE INDEX` step avoids all four.
-  - **Decisions** (user, 2026-12-19, from the expansion).
-    - A ledger backup copied by hand into place at an older version is
-      refused before any backup, as a backup copied into place, and `check`
-      reports it so.
-    - Pre-update recovery means either returning to the previous NamiSync
-      with its format or recovering the pre-update content with the current
-      version; a migration backup serves both, so no ordinary backup is
-      spared from rotation (which backup after skipped versions, none when
-      the user never ran `backup`, how rotation would tell them apart, two
-      near-identical large copies). For a ledger at v5 or later, a migration
-      backup is written in the maintenance backup format, `backup-cut`
-      included, keeping its migration-specific file name and retention
-      (never rotated); restore accepts it as an older maintenance backup and
-      migrates it in its private image. A 0.1.0 migration backup stays
-      refused. Because it is stamped, the previous version refuses it if
-      copied into place as a live ledger; that is intended from v5 on.
-      Returning to an older version means that version's restore into a
-      compatible destination, and those downgrade recovery procedures are
-      verified after B3 (Unowned, "Downgrade recovery").
-    - The frozen 0.1.0 step's v5 statements are derived from the current
-      statements minus the step's additions, guarded by the pinned v5
-      digest; the first later step that alters an existing object snapshots
-      v5 once.
-    - Startup migration time is measured at 421 MiB and 1.4 GiB in O2, but
-      the response is settled now (user, 2026-12-19): the desktop migrates
-      before its window opens, so a slow migration looks like a failed or
-      hung launch, and a user may kill and relaunch it while nothing is
-      wrong. When a normal start upgrades the databases and it takes longer
-      than two or three seconds, something visible says the databases are
-      being updated. Earlier measurements (an `integrity_check` alone took
-      3.4 s at 421 MiB and 12.7 s at 1.4 GiB) put large ledgers past that,
-      so the notice is in scope as outcome O2b.
-    - O2's measurement (user, 2026-12-19), at both ledger sizes, by phase:
-      source admission and counts (existing overhead), backup copy (storage
-      throughput), backup verification (integrity and content checks), the
-      migration transaction (the schema transformation itself), final
-      verification (integrity and the step's post-conditions), flush and
-      publication (storage-dependent completion), and total elapsed time
-      (what the user experiences). The index DDL alone (0.19 s, 0.67 s)
-      suggests most of the time is elsewhere.
-    - O2b's notice (user, 2026-12-19), either of two forms, chosen at O2b's
-      design: a small native startup window, or the WebView window opened
-      before migration showing the same. It says the databases are being
-      upgraded, shows a status line and an indeterminate progress bar, and
-      advises that NamiSync opens when the update finishes. The status line
-      follows the actual phases, for example "Creating a backup…",
-      "Checking the backup…", "Updating the ledger…", "Checking the updated
-      ledger…", "Opening NamiSync…". O2b's design checks whether progress
-      can be determined, and keeps the bar indeterminate unless it can be
-      cheaply and honestly: a copy's bytes are known in advance, but
-      `integrity_check` and `CREATE INDEX` report no total (inferred; a
-      progress handler counts steps without one).
-    - O2b's form and reach (user, 2026-12-19, after O2's measurements): the
-      WebView window opens before the database work, and every slow start
-      says what it is doing, not only an upgrade; an ordinary ready start
-      already takes about 1.8 s and 6.3 s at 423 MiB and 1.41 GiB. Once the
-      launch comes first, each further start scenario should be modest work.
-      Reducing the startup and maintenance checks themselves (repeated cold
-      classifications hashing every file, the integrity passes) is preferred
-      as outcome O2c, but optional once the notice exists.
-    - O2b and O2c design (user, 2026-12-19; design consult at `9a943599`).
-      The window is created before any database work, which runs on a
-      non-daemon worker joined before the pair is finalized; the readiness
-      gate holds page commands, and its deadline starts only once the page
-      has loaded and the databases are ready. Phases come from the database
-      layer through a reporter that cannot change an outcome, and the host
-      writes fixed status text into static markup, so no command or ingress
-      is added. The notice shows for all database work, however brief: no
-      reveal delay, since a flash costs nothing and every user sees
-      something. Before the window exists (WebView2 import and probe) and
-      while WebView2 starts there is no page to show anything in; O2b-4
-      measures that gap. Refusals and failed upgrades keep today's path for
-      B21: the window closes and the existing dialog shows the same text; an
-      in-window rendering is a later outcome. A second launch foregrounds the
-      starting window; a close request during the work says NamiSync closes
-      when it finishes. The bar stays indeterminate: the copy is about 5% of
-      an upgrade and the integrity checks report no total. Outcomes: O2b-1
-      window first; O2b-2 phases and notice; O2b-3 second launch and close
-      wording; O2b-4 headed timing of launch to window, notice, open and
-      first database read at both sizes. O2c: after bind, adopt both owners
-      and validate the pair live instead of the second cold classification
-      (about 0.9 s and 3.1 s per start, plus the post-open passes); the
-      smaller cuts are skipped, and checking the backup with `quick_check`
-      is deferred to B3c, since a bad source would then fail after its
-      backup is published.
-  - **Outcomes.** O0 a saved v5 pair produced by the product at
-    `eb422342`, with provenance and the v5 and v9 topology pins. O1 the step
-    contract and runner, behaviour-preserving at v5: steps run inside the
-    caller's transaction with their own post-conditions; the instance is
-    minted only by the 0.1.0 step and History stamped only from a v4
-    source. O2 ledger v6 with the two indexes, the frozen v5 classification,
-    startup migration with one backup per migrating database, the copied
-    backup refusal, v5-or-later migration backups in the maintenance format,
-    upgrade wording no longer calling v5 "0.1.0", and the startup
-    measurement. O2b the desktop's visible notice while a start upgrades the
-    databases past two or three seconds, and what a second launch says
-    meanwhile. O3 restore across the step: older maintenance and
-    v5-or-later migration backups migrated in the private image; refusals;
-    the widened `pair-older`. O4 scale evidence, an older binary's message
-    pinned, v6 pinned, docs and close. O1 delivered `53e45ede`; its review
-    left to O2: the 0.1.0 imports' statements and metadata rows both still
-    come from the current sources, so O2 pins both to v5 and v9; a chained
-    v4 to v6 witness in one transaction; a later-step witness for the
-    caller's final foreign key check; the runner's repeated counts and the
-    0.1.0 import's second foreign key check inside the measured phases; and
-    a step dropping a table is refused as changing row counts (wording
-    only). O2 delivered `94a55751`, closing those carry-overs. Measured
-    startup upgrade (warm, NVMe): 11.5 s at 423 MiB and 40.3 s at 1.41 GiB;
-    the step is about 1%, the backup's verification and the result's
-    integrity and foreign-key checks about 60%, and each cold pair
-    classification hashes every file, so a ready start with no upgrade
-    already takes about 1.8 s and 6.3 s (PERFORMANCE §Startup ledger
-    migration). Left to O3: the copied-backup refusal directs to restore,
-    which refuses a v5 backup until O3. Recorded, not changed (existing
-    policy, v4 alike): an upgrade failing after its backup is published adds
-    a permanent backup on every start, and a full disk gets no space advice
-    then. O3 delivered `738efc96`, closing O2's interim dead end; a restore
-    beside an `ok` History still pays one cold read of the ledger for the
-    widened `pair-older` rule (about 1 s at 400 MiB, rough), not the full
-    integrity pass its first form added. O2b-1's review recorded, not
-    changed: a refusal whose page never loads leaves a blank window that
-    vetoes closing (the class of today's never-loading page). O2b-2 and
-    O2b-3 delivered together `612ea630` (they share the host and its
-    tests): the close now says when NamiSync closes, and a second launch
-    waits two seconds, takes over if the holder released meanwhile, and
-    otherwise says another NamiSync is starting or closing, which partly
-    answers BUG-0362. Left: the heading still says "Updating" during the
-    final check after commit; a relaunch just after a close waits the full
-    two seconds. O2c delivered `c47de57c`: a ready start adopts the owners
-    and validates live instead of a second cold classification, and the
-    first commands after opening no longer read cold (1.62 s and 5.66 s to
-    0.02 s; the start 1.93 to 1.61 s and 6.77 to 5.50 s, warm, no
-    sidecars). Its review found that a session usually ends with `-wal` and
-    `-shm` present, so a typical restart's cold check also snapshots the
-    whole main file: O2b-4 times that state. When History alone changes
-    between the first check and adoption, the ledger's read-only owner
-    leaves empty sidecars, as any first read does (accepted, orchestrator).
-    Each outcome has a witness failing on
-    its base and an independent review; O2 and O3 land back to back.
-  - **Gate.** Against the saved pairs, whose oracle the pre-B21 product
-    wrote: typed row equality for every v5 table; instance, lineage and
-    `sqlite_sequence` kept; a real-process kill inside the chain and inside
-    restore's image step leaves a whole old or whole new database; every
-    refusal leaves the files byte-unchanged; a stepped v6 topology equals a
-    fresh one. The scale claim is closed structurally (DEFENSE §7): the
-    cascade delete's query plan names both indexes and its VM step count at
-    150,000 rows by 150,000 pairs stays under a linear bound, on a ledger
-    that reached v6 through the step. Durations are diagnostics in an
-    evidence record. Database, workflows and interfaces departments plus the
-    ordinary suite.
-  - **Assumptions to attack.** One pair per process with both exclusive
-    claims held through the chain; DDL in a transaction is atomic under a
-    kill with `locking_mode=EXCLUSIVE`; a stepped index projects like a
-    fresh one; no B21 step adds, rewrites or removes rows (restore's image
-    count check rests on it); History does not migrate in B21; foreign keys
-    are off on the migration connection; v5 never shipped, so v5 ledgers
-    exist only on development profiles (inferred).
-  - **Non-goals.** Migration-backup removal (B3c); History steps; B3a's own
-    schema needs (a later step; `runs` references without cascade are
-    B3a's to handle); ledger id reuse after restore (B3b); a size limit on
-    migration.
+- **M2-B21 Staged migration and ledger indexes** (complete, 2026-12-19;
+  proposed 2026-12-18 by user direction, before B3a). The migration
+  machinery and the first ledger schema step B3a's forget and purge need at
+  the 150,000-row ceiling, delivered on their own before the Data page. Why
+  first (user, 2026-12-18): a foreign-keys-off delete with a full check
+  afterwards proves only link validity, and deferring the indexes would
+  leave a path to build, test and later remove. Closed the Segment A
+  consolidation's staged-design and stamp-condition items. Delivered:
+  - **O0** (`97f6bc57`). A saved v5 pair the product wrote at `eb422342`,
+    with provenance, in `tests/assets/v5_pair/`; ledger v5 and History v9
+    are frozen by pinned digests.
+  - **O1** (`53e45ede`). Steps transform and callers own policy (user):
+    a step runs inside its caller's transaction with its own
+    post-conditions, and a thin runner applies them from the source version
+    to current. Callers own claims, backups, temporaries, instance, lineage,
+    verification, publication and recovery, so one transform serves startup
+    and restore's private image. Only the frozen 0.1.0 import mints an
+    instance id; History is stamped only from a v4 source.
+  - **O2** (`94a55751`). Ledger v6: an in-place step adds
+    `mapping_correspondence(source_inventory_id)` and `(target_inventory_id)`
+    indexes, keeping instance, lineage, row counts and `sqlite_sequence`.
+    Startup migration runs every step in one transaction, verified once,
+    and keeps one never-rotated backup of each database that migrates, of
+    its original version only; from v5 on it is in the maintenance format
+    with its `backup-cut` and a migration file name. A backup copied into
+    place is refused before any backup. The v5 statements derive from the
+    current ones minus the step's, guarded by the v5 pin.
+  - **O3** (`738efc96`). Restore takes a current backup, and a v5-or-later
+    maintenance or migration backup migrated inside the private image
+    (identity established before any change, fresh instance, lineage kept,
+    source and image verified apart); 0.1.0, unstamped, newer and damaged
+    files refuse with true wording. `pair-older` also covers an older ledger
+    beside a current History.
+  - **O2b** (`8e829a16`, `612ea630`). The window opens before any database
+    work, which runs on a worker; the readiness gate holds page commands.
+    The startup notice shows for all database work, however brief, with the
+    actual phases and an indeterminate bar (the copy is about 5% of an
+    upgrade and the checks report no total). A close during the work says
+    when NamiSync closes; a second launch waits two seconds, takes over if
+    the holder released, else says another NamiSync is starting or closing
+    (partly answers BUG-0362). Refusals keep the existing dialog.
+  - **O2c** (`c47de57c`). A ready start adopts both owners and validates the
+    pair live instead of a second cold classification, so the first
+    commands no longer read cold.
+  - **O4** (`d67a8996`). The cascade delete's query plan names both indexes
+    and its VM step count at 150,000 rows by 150,000 pairs stays under a
+    linear bound (DEFENSE §7), on a ledger stepped to v6; v6 is pinned; a v5
+    reader's "newer, unchanged" answer is pinned. Durations in EV-0065.
+  - **Checkpoint review fixes** (`aa40affc`, `e75a4d13`). A relaunch during
+    a close no longer resurrects the closing window; the notice no longer
+    blanks its status line; a damaged older database refuses as
+    `database-damaged` with `check`'s direction (no restore step for 0.1.0);
+    the update's backup copy also gets a foreign-key check, so dangling
+    references refuse before publishing a backup (user); `check` lists
+    abandoned temporaries to delete and the migration backups as
+    information only, from their names.
+  - **Measured** (warm, NVMe; PERFORMANCE §Startup ledger migration and
+    §Ledger cascade delete). Startup upgrade 11.5 s at 423 MiB and 40.3 s
+    at 1.41 GiB, about 60% integrity and foreign-key checks, 1% the step.
+    Real launches: window at 1.15 s, notice at about 1.6 s, ready 2.7 to
+    9.7 s by size and leftover sidecars, upgrades 12.9 s and 41.3 s.
+    Forget of a 150,000-row location: about 1 s.
+  - **Recorded limitations** (user, 2026-12-19, unless marked). One
+    permanent backup per killed or failed upgrade start (removal to B3c);
+    a refusal may leave empty claim files and an empty `-wal`, so the
+    guarantee covers database contents; 0.1.0's reset advice for an
+    upgraded pair stays with M2-R1; `recent`'s direction during an upgrade
+    (Unowned). Orchestrator, display only: a refusal whose page never loads
+    leaves a blank window that vetoes closing; the heading says "Updating"
+    during the final check; a relaunch just after a close waits the full two
+    seconds; a full disk after the backup is published gets no space advice;
+    a restore beside an `ok` History pays one cold ledger read.
+  - **Gate met.** Typed row equality, instance, lineage and
+    `sqlite_sequence` kept against the saved pairs; real-process kills in
+    the chain and in restore's image step leave a whole old or whole new
+    database; refusals leave database contents unchanged; stepped v6 equals
+    fresh; the structural scale witness. Each outcome had a witness failing
+    on its base and an independent review; a fresh black-box checkpoint
+    review drove about 70 cells and seven real kills with no loss,
+    corruption, false success or partial database. Ordinary suite and
+    `lint-imports` 13 kept.
+  - **Not verified.** Cold-cache and spinning-disk timings;
+    a real kill leaving a `.create-` temporary; second-launch foregrounding
+    on the input desktop.
+  - **Non-goals.** Migration-backup removal and `quick_check` for the
+    backup (B3c); History steps; B3a's own schema needs; ledger id reuse
+    after restore (B3b); a size limit on migration; downgrade recovery
+    (Unowned, after B3).
 - **M2-B3a Data page and locations** (proposed). The page, location counts,
   purge of acknowledged-missing rows, and forget. Depends on B4, B6 and B21.
   Closes on: counted confirmations, and History showing forgotten locations
@@ -1217,6 +1063,13 @@ Checkpoints:
   the user's decision of 2026-12-18, M2-B21 makes B's first schema change
   and owns the staged migration design; B3c's schema changes build on it.
   Design input kept here: History's delete triggers block pruning.
+  - **From M2-B21** (user, 2026-12-19): every upgrade start that is killed
+    or fails after publishing its backup adds another permanent,
+    never-rotated migration backup (accepted as a limitation; removal is
+    hard because a stale-looking backup must first be proven not to be the
+    only copy of the current source). B21's `check` already lists them
+    (role, version, date, size) with no removal advice; look into whether a
+    user-directed removal is cheap housekeeping.
   - **From M2-B12** (user decision, 2026-12-14): the CLI's pruning and
     archive-and-reset ship with their workflows here, and `verify --run`
     gains its pruned refusal (naming the date and the wider command) through
@@ -2811,6 +2664,13 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   hits `target-inconsistent` from the same sidecars. Refusing is safe, since
   whose state a stale `-wal` holds is ambiguous; the guidance is the gap.
   Copying the backup in, keeping the original, works.
+- **Read-only commands misdirect during an upgrade** (M2-B21 checkpoint
+  review, 2026-12-19; pre-existing; deferred by the user as confusing but
+  harmless). `namisync recent` and other commands that take no claim, run
+  while the desktop upgrades the databases, say they must be updated and
+  to start NamiSync or run a sync or inventory once; following that is
+  refused as in use or starts a second instance. They cannot see the
+  upgrade in progress.
 - **Downgrade recovery** (M2-B21, user, 2026-12-19; after B3). Verify the
   procedure for returning to an older NamiSync: from v5 on, its migration
   backup is stamped, so the older version refuses it copied into place and
