@@ -1215,6 +1215,18 @@ class LedgerRepository:
         finally:
             self._connection.rollback()
 
+    def review_location_purge(self, location_id: int):
+        """Purge's population and token for one location in one read snapshot,
+        or None for a location the ledger does not hold (``db.purge``)."""
+
+        from .purge import review_location_purge
+
+        self._connection.execute("BEGIN")
+        try:
+            return review_location_purge(self._connection, location_id)
+        finally:
+            self._connection.rollback()
+
     def read_forget_subject(self, location_id: int):
         """A location's identity and path key, reading no inventory; None if absent."""
 

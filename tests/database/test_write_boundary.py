@@ -14,8 +14,10 @@ def test_production_ledger_mutation_sql_is_owned_by_recorder_or_schema() -> None
         # and restore images, never the live ledger through SQL.
         package / "db" / "migration.py",
         package / "db" / "maintenance.py",
-        # M2-B3a: forget's one delete transaction under the exclusive claim.
+        # M2-B3a: forget's and purge's one delete transaction under the
+        # exclusive claim.
         package / "db" / "forget.py",
+        package / "db" / "purge.py",
     }
     mutation_markers = (
         "INSERT INTO ",

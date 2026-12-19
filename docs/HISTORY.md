@@ -322,7 +322,15 @@ or has no recorded end, since a refused or failed forget deleted nothing
 ([DATABASE](DATABASE.md#forget)). A forget records itself as an item-less run
 of kind `forget` whose one phase `forget` counts the rows it deleted; the page
 shows that count (`Forgot N rows`), and words an unfinished forget by whether
-its location is still in the ledger. The text is
+its location is still in the ledger. A purge (M2-B3a O4,
+[DATABASE](DATABASE.md#purge)) records itself the same way, as an item-less run
+of kind `purge` with the location as its subject and one phase `purge`
+counting the rows it deleted, shown as `Purged N rows`; a refused or failed
+purge ends with that phase at 0, so its headline stands beside `Purged 0
+rows`. Its location stays in the ledger whatever happened, so an unfinished
+purge has only the generic text (`History has no recorded end for this run.
+It holds 0 items.`): History cannot say whether its rows went, and
+`namisync purge --location-id ID --review-only` shows what is left. The text is
 display only: it grants no authority, and any operation admits the location
 afresh.
 

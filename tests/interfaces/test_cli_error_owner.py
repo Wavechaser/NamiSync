@@ -108,8 +108,8 @@ READS = frozenset({
     "missing_row_scope", "list_history_page",
     # M2-B3a's location listing and per-location counts.
     "list_locations", "read_location_counts",
-    # M2-B3a's forget review: one read snapshot of the ledger and History's claim.
-    "review_forget",
+    # M2-B3a's forget and purge reviews: one read snapshot of the ledger and History's claim.
+    "review_forget", "review_purge",
     # _wait_for_result's one control call is cancel on the first Ctrl+C.
     "_wait_for_result", "_terminal_items", "_render_inventory",
 })
@@ -391,8 +391,8 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
 
 def test_the_table_counts() -> None:
     kinds = Counter(type(entry).__name__ for entry in TABLE.values())
-    # M2-B3a added one Site: ForgetRefused, which only forget raises.
-    assert kinds == {"Row": 25, "Site": 12, "Unreachable": 28}
+    # M2-B3a added two Sites: ForgetRefused and PurgeRefused, each raised by one command.
+    assert kinds == {"Row": 25, "Site": 13, "Unreachable": 28}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

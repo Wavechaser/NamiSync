@@ -1079,6 +1079,38 @@ seconds.
   cascade, the rows' delete and History. Each run left the other 300,000 rows
   and no pairs. The scratch script is not kept; not repeated cold.
 
+### Purge review and commit — 2026-12-19
+
+M2-B3a O4's diagnostic, not acceptance: purge has no row ceiling (user
+decision), and [DATABASE](DATABASE.md#purge) owns its transaction. Profile as
+above, product source the O4 working tree (uncommitted) on `f4d613d1` (the
+run's base was an earlier form of that commit since amended; they differ only
+in docs), warm
+cache (each review timed after one untimed review of the same copy); the
+machine was not reserved, and no cold-cache run was made.
+
+Fixture: forget's above (the consult's `scale_probe.py` builder, 242.7 MiB),
+and a variant with the source location's 150,000 rows also marked missing and
+acknowledged, so each eligible row is a pair's source side. Each run copies it
+fresh, times `LedgerRepository.review_location_purge`, then
+`LocalWorkflowRuntime.review_purge` and `commit_purge` (exclusive claim,
+History run opened and finalized, the in-transaction digest and counts, the
+delete with its pair cascade), and reads the `-wal` size after the commit
+while a second connection holds it open. Three runs per side; ranges in
+seconds.
+
+| Location purged | Review | Commit | WAL after commit |
+| --- | ---: | ---: | ---: |
+| Target (150,000 rows, each a pair's target side) | 1.26–1.29 | 3.70–3.80 | 60.0 MiB |
+| Source (150,000 rows, each a pair's source side) | 1.50–1.51 | 3.94–4.06 | 62.5 MiB |
+
+- The review is the digest (about 0.2 s of reading) plus the two pair counts
+  (about 0.3 s and 0.14 s through the v6 indexes) and Python's framing;
+  commit repeats it inside the write transaction. Each run left the location,
+  the other 300,000 rows and no pairs, with `foreign_key_check` empty.
+- The consult's single-transaction purge (3.9 s) used a bare delete without
+  the digest or History, so the two are not compared.
+
 ## Other measurement families
 
 ### Bridge transport custody

@@ -96,6 +96,7 @@ from namisync.db.claims import (
 from namisync.db.connections import validate_database_path
 from namisync.db.contracts import DatabaseConnectionOwner
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
+from namisync.db.purge import PurgeCheck, commit_location_purge
 from namisync.db.history import (
     DEFAULT_HISTORY_WINDOW_POLICY,
     MAX_HISTORY_PAGE_SIZE,
@@ -249,6 +250,9 @@ from .models import (
     PlanOptionOverrides,
     PlanRequest,
     PlanReview,
+    PurgeRefused,
+    PurgeResultView,
+    PurgeReviewView,
     RunScope,
     RunScopeRefusal,
     WorkflowPreparation,
@@ -327,6 +331,7 @@ BASELINE_KIND = "baseline"
 VERIFY_KIND = "verify"
 REBASELINE_KIND = "rebaseline"
 FORGET_KIND = "forget"
+PURGE_KIND = "purge"
 
 _INTEGRITY_KINDS = {
     BASELINE_KIND: IntegrityMode.BASELINE,
@@ -957,6 +962,35 @@ class LocalWorkflowRuntime:
             self._history_recording_problem(),
         )
 
+    def review_purge(self, location_id: int) -> PurgeReviewView | None:
+        """What purging a location's acknowledged-missing rows removes, with its token.
+
+        None if the ledger lacks the location. Reads the ledger in one
+        snapshot and writes nothing: the token digests every row it would
+        delete (``db.purge``). Says, as forget's review does, whether History
+        can record a purge now, and when some of the rows are still a pair's
+        source side, what losing those pairs may do to the next sync.
+        """
+
+        with self._ledger_read() as repository:
+            review = repository.review_location_purge(location_id)
+        if review is None:
+            return None
+        location = review.location
+        return PurgeReviewView(
+            location.location_id,
+            location.volume_id,
+            location.volume_relative_path,
+            location.mount_hint,
+            _forget_location_text(location),
+            review.rows,
+            review.correspondence_pairs,
+            review.source_paired_rows,
+            _purge_paired_warning(review.source_paired_rows),
+            review.token,
+            self._history_recording_problem(),
+        )
+
     def location_references(
         self,
         location_id: int,
@@ -1030,24 +1064,130 @@ class LocalWorkflowRuntime:
         with nothing deleted.
         """
 
+        def commit(claim: DatabaseClaim):
+            result = commit_location_forget(
+                self.ledger_path,
+                database=self._database(),
+                claim=claim,
+                location_id=location_id,
+                token=token,
+            )
+            if result.check is ForgetCheck.FORGOTTEN:
+                return None, result.review, result.review.inventory_rows
+            if result.check is ForgetCheck.UNKNOWN_LOCATION:
+                return ForgetRefusal.UNKNOWN_LOCATION, None, 0
+            return ForgetRefusal.CHANGED, None, 0
+
+        forgotten, text, recording = self._commit_location_maintenance(
+            FORGET_KIND, ForgetRefused, location_id, token, task_references, commit,
+            changed=f"Location {location_id} changed since it was reviewed (its "
+            "rows, sync pairings or runs), or the ledger was restored or "
+            "replaced, so nothing was deleted.",
+        )
+        return ForgetResultView(
+            location_id,
+            text,
+            forgotten.inventory_rows,
+            forgotten.mappings,
+            forgotten.removed_mappings,
+            forgotten.correspondence_pairs,
+            forgotten.run_rows,
+            recording.state,
+            recording.run_token,
+            recording.problem,
+        )
+
+    def commit_purge(
+        self,
+        location_id: int,
+        token: str,
+        *,
+        task_references: Callable[
+            [int, VolumeId, str], tuple[ForgetTaskReference, ...]
+        ] | None = None,
+    ) -> PurgeResultView:
+        """Purge a location's acknowledged-missing rows if they still match ``token``.
+
+        Forget's path exactly (``commit_forget``): the ledger's claim held
+        exclusively without waiting (``LEDGER_IN_USE``), the desktop's
+        ``task_references`` (``TASKS``), an advisory History run of kind
+        ``purge``, and one ledger transaction that recomputes the digest and
+        refuses a mismatch (``CHANGED``) or a missing location
+        (``UNKNOWN_LOCATION``) with nothing deleted. Raises ``PurgeRefused``.
+        """
+
+        def commit(claim: DatabaseClaim):
+            result = commit_location_purge(
+                self.ledger_path,
+                database=self._database(),
+                claim=claim,
+                location_id=location_id,
+                token=token,
+            )
+            if result.check is PurgeCheck.PURGED:
+                return None, result.review, result.review.rows
+            if result.check is PurgeCheck.UNKNOWN_LOCATION:
+                return ForgetRefusal.UNKNOWN_LOCATION, None, 0
+            return ForgetRefusal.CHANGED, None, 0
+
+        purged, text, recording = self._commit_location_maintenance(
+            PURGE_KIND, PurgeRefused, location_id, token, task_references, commit,
+            changed=f"Location {location_id}'s acknowledged-missing rows changed since "
+            "they were reviewed (a row acknowledged, shown again or found again, or "
+            "a changed missing time or correspondence count), or the ledger was "
+            "restored or replaced, so nothing was deleted.",
+        )
+        return PurgeResultView(
+            location_id,
+            text,
+            purged.rows,
+            purged.correspondence_pairs,
+            recording.state,
+            recording.run_token,
+            recording.problem,
+        )
+
+    def _commit_location_maintenance(
+        self,
+        kind: str,
+        refused: type[ForgetRefused] | type[PurgeRefused],
+        location_id: int,
+        token: str,
+        task_references: Callable[
+            [int, VolumeId, str], tuple[ForgetTaskReference, ...]
+        ] | None,
+        commit: Callable[[DatabaseClaim], tuple[ForgetRefusal | None, object, int]],
+        *,
+        changed: str,
+    ) -> tuple[object, str, _MaintenanceRecording]:
+        """Forget's and purge's shared path around their one ledger transaction.
+
+        Takes the ledger's claim exclusively without waiting, reads the
+        location's identity, asks ``task_references``, opens the advisory
+        History run of ``kind``, then runs ``commit`` (the transaction, which
+        returns a refusal or the deleted population and its row count) and
+        ends the run. Raises ``refused`` with ``changed`` for a digest
+        mismatch. Returns the population, the location's text and the record.
+        """
+
         require_safe_int(location_id, "location id")
         if not is_forget_token(token):
-            raise ValueError("a forget token is 32 lowercase hex digits")
+            raise ValueError(f"a {kind} token is 32 lowercase hex digits")
         try:
             claim = acquire_database_claim(self.ledger_path, exclusive=True)
         except DatabaseInUse:
-            raise ForgetRefused(
+            raise refused(
                 ForgetRefusal.LEDGER_IN_USE,
                 location_id,
                 "Other NamiSync work is using the ledger: a sync, inventory or "
                 "integrity check is queued, running or paused, in this or another "
-                "window or command. Let it finish, or cancel it, then forget again.",
+                f"window or command. Let it finish, or cancel it, then {kind} again.",
             ) from None
         try:
             with self._ledger_read() as repository:
                 subject = repository.read_forget_subject(location_id)
             if subject is None:
-                raise ForgetRefused(
+                raise refused(
                     ForgetRefusal.UNKNOWN_LOCATION, location_id,
                     f"The ledger holds no location {location_id}.",
                 )
@@ -1057,67 +1197,41 @@ class LocalWorkflowRuntime:
                     location_id, location.volume_id, subject.volume_relative_path_key,
                 )
                 if tasks:
-                    raise ForgetRefused(
+                    raise refused(
                         ForgetRefusal.TASKS, location_id,
-                        _forget_tasks_text(tasks, location_id), tasks,
+                        _forget_tasks_text(tasks, location_id, kind), tasks,
                     )
             text = _forget_location_text(location)
-            recording = _ForgetRecording(self, location_id, text)
+            recording = _MaintenanceRecording(self, kind, location_id, text)
             try:
-                result = commit_location_forget(
-                    self.ledger_path,
-                    database=self._database(),
-                    claim=claim,
-                    location_id=location_id,
-                    token=token,
-                )
+                refusal, population, rows = commit(claim)
             except BaseException as error:
                 recording.end(OperationResult(
                     SessionState.FAILED,
                     disposition=Disposition.UNRUN,
-                    phases=(PhaseResult("forget", PhaseStatus.FAILED, 0, None, 0, None),),
+                    phases=(PhaseResult(kind, PhaseStatus.FAILED, 0, None, 0, None),),
                     # Re-raised below, so its graph is left to the caller's handler.
                     error=FailureDetail(type(error).__name__, logical_error_text(error)),
                 ))
                 raise
-            if result.check is not ForgetCheck.FORGOTTEN:
-                refusal = (
-                    ForgetRefusal.UNKNOWN_LOCATION
-                    if result.check is ForgetCheck.UNKNOWN_LOCATION
-                    else ForgetRefusal.CHANGED
-                )
+            if refusal is not None:
                 message = (
                     f"The ledger holds no location {location_id}."
                     if refusal is ForgetRefusal.UNKNOWN_LOCATION
-                    else f"Location {location_id} changed since it was reviewed (its "
-                    "rows, sync pairings or runs), or the ledger was restored or "
-                    "replaced, so nothing was deleted."
+                    else changed
                 )
                 recording.end(OperationResult(
                     SessionState.REFUSED,
                     disposition=Disposition.UNRUN,
-                    phases=(PhaseResult("forget", PhaseStatus.FAILED, 0, None, 0, None),),
-                    error=FailureDetail("ForgetRefused", message),
+                    phases=(PhaseResult(kind, PhaseStatus.FAILED, 0, None, 0, None),),
+                    error=FailureDetail(refused.__name__, message),
                 ))
-                raise ForgetRefused(refusal, location_id, message)
-            forgotten = result.review
-            rows = forgotten.inventory_rows
+                raise refused(refusal, location_id, message)
             recording.end(OperationResult(
                 SessionState.COMPLETED,
-                phases=(PhaseResult("forget", PhaseStatus.COMPLETED, rows, rows, 0, 0),),
+                phases=(PhaseResult(kind, PhaseStatus.COMPLETED, rows, rows, 0, 0),),
             ))
-            return ForgetResultView(
-                location_id,
-                text,
-                rows,
-                forgotten.mappings,
-                forgotten.removed_mappings,
-                forgotten.correspondence_pairs,
-                forgotten.run_rows,
-                recording.state,
-                recording.run_token,
-                recording.problem,
-            )
+            return population, text, recording
         finally:
             claim.release()
 
@@ -3909,19 +4023,35 @@ def _plan_uses_location(
     return _request_binds_location(artifact.request, location_id, volume_id, path_key) is True
 
 
-def _forget_tasks_text(tasks: tuple[ForgetTaskReference, ...], location_id: int) -> str:
+def _forget_tasks_text(
+    tasks: tuple[ForgetTaskReference, ...], location_id: int, kind: str = FORGET_KIND,
+) -> str:
     named = sum(1 for task in tasks if task.task_id is not None)
     if named == len(tasks):
         return (
             f"{named} open task(s) in this window use location {location_id}. "
-            "Close them, then forget again."
+            f"Close them, then {kind} again."
         )
     others = len(tasks) - named
     tasks_text = f"{named} open task(s) and " if named else ""
     return (
         f"{tasks_text}{others} other plan(s) or scan(s) in this window may use "
         f"location {location_id}. Let them finish, close or discard them, then "
-        "forget again."
+        f"{kind} again."
+    )
+
+
+def _purge_paired_warning(source_paired_rows: int) -> str | None:
+    """What purging rows that are still a pair's source side may do to the next sync."""
+
+    if not source_paired_rows:
+        return None
+    return (
+        f"{source_paired_rows:,} of these rows are still paired with target files. "
+        "If one is the old name of a file renamed since the last sync, the next "
+        "sync may copy the new name and move the old target file to the sync "
+        "trash instead of moving it; you can recover it there. Sync first to "
+        "keep the move."
     )
 
 
@@ -3954,8 +4084,8 @@ def _history_problem_text(error: BaseException) -> str:
     return f"History could not record ({type(error).__name__})"
 
 
-class _ForgetRecording:
-    """A forget's History run, advisory: it never fails or undoes the forget.
+class _MaintenanceRecording:
+    """A forget's or purge's History run, advisory: it never fails or undoes the delete.
 
     Opened before the ledger transaction under History's own shared claim
     (the observer's), with its running state flushed so an unfinished run is
@@ -3963,7 +4093,9 @@ class _ForgetRecording:
     ("recorded"), and stays "not-recorded" if History could hold none of it.
     """
 
-    def __init__(self, runtime: LocalWorkflowRuntime, location_id: int, text: str) -> None:
+    def __init__(
+        self, runtime: LocalWorkflowRuntime, kind: str, location_id: int, text: str,
+    ) -> None:
         self.state = "not-recorded"
         self.run_token: str | None = None
         self.problem: str | None = None
@@ -3971,10 +4103,11 @@ class _ForgetRecording:
         run_token = uuid4().hex
         session_id = SessionId(uuid4().hex)
         try:
-            # No dispatcher session runs a forget: the record only frames its
-            # History run, and its checkpoint (the location) is never stored.
+            # No dispatcher session runs a forget or purge: the record only
+            # frames its History run, and its checkpoint (the location) is
+            # never stored.
             record = SessionRecord(
-                session_id, FORGET_KIND, SessionState.PENDING, (), location_id, False, 1,
+                session_id, kind, SessionState.PENDING, (), location_id, False, 1,
                 runtime.clock.now(),
             )
             observer = runtime._ensure_history_store(()).observer(
@@ -3982,7 +4115,7 @@ class _ForgetRecording:
                 HistoryContext(
                     run_token,
                     runtime.host_key,
-                    activity_kind=FORGET_KIND,
+                    activity_kind=kind,
                     subject_kind="location",
                     subject_id=str(location_id),
                     source_context=text,

@@ -968,6 +968,57 @@ touched.
   token printed before it no longer matches when the forget removed pairs the
   plan relied on.
 
+## Purge
+
+Status: implemented by M2-B3a outcome O4 in `namisync/db/purge.py`, composed
+by `LocalWorkflowRuntime.review_purge` and `commit_purge` (user decisions in
+[M2_PLAN](M2_PLAN.md) M2-B3a: forget's path, pairs counted and digested, no
+row ceiling). Purge deletes one location's acknowledged-missing rows
+(`presence = 'missing'` with `acknowledged_at` set, which only
+`LedgerRecorder.change_inventory_visibility` writes and reconcile clears when
+the file reappears) and the correspondence naming them; the location, its
+other rows and its mappings stay, and no file is touched.
+
+- **Review** (`review_location_purge`, read-only, one read snapshot) frames
+  its SHA-256 as forget's, sharing `db.forget`'s section framing, location
+  read and token form (forget's own digest is unchanged): a version tag
+  (`namisync-purge-digest-v1`), the action `purge`, the ledger `instance_id`,
+  the location id, volume serial and filesystem type, path key and
+  `created_at`; then `(id, missing_since, acknowledged_at)` of each eligible
+  row in id order; then the counts: rows, the correspondence pairs naming any
+  of them on either side (they cascade), and the rows that are a pair's
+  source side. A token reviewed before a restore, or before a row was
+  acknowledged, shown again, found again or had its missing time changed, or
+  before its correspondence count changed, fails closed; other rows of the
+  location are not digested.
+- **Commit** (`commit_location_purge`) is forget's: the ledger's held
+  exclusive claim taken without waiting; one `BEGIN IMMEDIATE` with foreign
+  keys on recomputes the digest, refuses a missing location or another token
+  with nothing deleted, deletes the eligible rows (their pairs cascade through
+  the v6 indexes), checks the count deleted equals the count reviewed, and
+  commits. No row ceiling (measured: about 3.7 to 4.1 s and 60 to 63 MiB of WAL
+  at 150,000 rows with 150,000 pairs,
+  [PERFORMANCE](PERFORMANCE.md#purge-review-and-commit--2026-12-19)).
+- **History and desktop tasks** as forget's, sharing its runtime path: a
+  `purge` run with one phase `purge` counting the rows, advisory; under the
+  claim the service refuses while its window holds work bound to the
+  location, naming it, and admits no plan while its purge runs ("A
+  location's acknowledged-missing rows are being purged in this window. Plan
+  again when it finishes.").
+- **Later plans** (user decisions, 2026-12-19). The planner finds a rename
+  through a pair whose source identity is now at a new path. Purging a
+  renamed file's old row removes that pair, so the next sync copies the new
+  name and trashes the old target file instead of moving it (recoverable from
+  the sync trash; the final tree is the same); the review warns when any row
+  is still a pair's source side and says to sync first to keep the move.
+  Purge may also remove historical ambiguity: under the additive policy two
+  pairs can share one source identity, the planner then refuses the move, and
+  purging one leaves the other to move its own target file (ending equal to
+  the current source file). The planner still checks the current scans'
+  ambiguity (link counts, identity counts, the old target's identity), so no
+  new retention rule is kept. Deleted files and target-side rows plan the same
+  with or without a purge. `tests/interfaces/test_cli_purge.py` pins each.
+
 ## Schema Evolution
 
 Status: implemented by M2-A3 (2026-11-25): classification in `schema.py`, the

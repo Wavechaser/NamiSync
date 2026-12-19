@@ -734,6 +734,7 @@ namisync settings set KEY [VALUE ...]
 namisync recent
 namisync locations
 namisync forget --location-id ID [--review-only | --commit TOKEN]
+namisync purge --location-id ID [--review-only | --commit TOKEN]
 namisync inventory --location-id ID --no-refresh [--limit N] [--after ROW]
 namisync missing list --location-id ID [--acknowledged] [--limit N] [--after ROW]
 namisync missing {acknowledge,restore} --location-id ID (--path RELATIVE_PATH ... | --all)
@@ -742,7 +743,7 @@ namisync history [--kind KIND] [--since DATE] [--after CURSOR] [--limit N]
 
 These bring the desktop's Setup defaults, recent locations, inventory review
 and filtered History to the command line (M2-B12e), and the Data page's
-locations and forget (M2-B3a). Each accepts
+locations, forget and purge (M2-B3a). Each accepts
 `--database PATH` and `--history-database PATH`, and for `settings` and
 `missing` the options follow the action word. The CLI parses, calls the
 service, renders and maps exits; the owners are the desktop's.
@@ -837,6 +838,38 @@ service, renders and maps exits; the owners are the desktop's.
   `not-recorded` or `partial`); the forget stands. Measured at 150,000 rows
   with 150,000 pairs, review takes about 1 s and the forget about 4.5 to 5 s
   ([PERFORMANCE](PERFORMANCE.md#forget-review-and-commit--2026-12-19)).
+- `purge --location-id ID` removes from the ledger the location's rows that
+  Inventory shows as acknowledged missing (`missing acknowledge` hid them),
+  with the file correspondence naming them. The location, its other rows
+  (present, and missing ones not acknowledged) and its sync pairings stay, and
+  no file is touched. It has `forget`'s shape: without a flag it prints the
+  review (the path as last recorded, the row and correspondence counts) and
+  asks `Type 'purge' to remove these N row(s) from the ledger, or press Enter
+  to keep them:`; `--review-only` prints the review and `Purge token: T`;
+  `--commit T` purges without prompting if the rows still match that review;
+  no `--yes`, and `--json` needs one of the two flags (`2`, `usage`,
+  `json-needs-review-only-or-commit`). The token is 32 lowercase hex digits
+  over the ledger instance, the location and each row's id and missing and
+  acknowledged times ([DATABASE](DATABASE.md#purge)); one of another form exits
+  `2` (`input`, `purge-token-unreadable`). A row acknowledged, shown again or
+  found again since review, a changed missing time or correspondence count, or
+  a ledger restored or replaced meanwhile, exits `3` (`purge-refused`,
+  `changed`) with `Nothing was deleted.`; other work holding the ledger exits
+  `3` (`purge-refused`, `ledger-in-use`); an unknown id exits `2`
+  (`unknown-location`). When some of
+  the rows are still paired with target files, the review adds a `Warning:`
+  line: if one is the old name of a file renamed since the last sync, the next
+  sync may copy the new name and move the old target file to the sync trash
+  instead of moving it, so sync first to keep the move. With no
+  acknowledged-missing row the review says there is nothing to purge, and the
+  command (or `--commit` with that review's token) exits `0`
+  (`nothing-to-do`) without prompting, deleting or recording anything. The
+  delete is one transaction, and History records a `purge` run (`Purged N
+  row(s) from location L: PATH.`) with forget's advisory warning, `7`
+  (`history-degraded`) and `The purge stands.` when History cannot record.
+  Measured at 150,000 rows with 150,000 pairs, review takes about 1.3 to 1.5 s and
+  the purge about 3.7 to 4.1 s
+  ([PERFORMANCE](PERFORMANCE.md#purge-review-and-commit--2026-12-19)).
 - `inventory --location-id ID --no-refresh` prints the rows the ledger holds
   for one location, by path, without scanning it or needing its volume
   mounted, and names where the location was when last recorded. `ROOT`,
@@ -871,10 +904,10 @@ service, renders and maps exits; the owners are the desktop's.
   because a forget removed it as `location=N  (forgotten, was PATH)`, PATH
   as that forget recorded it, in the list and the run's `Subject:` line.
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
-  `inventory`, `baseline`, `verify` or `rebaseline`), and `--since DATE` only
-  runs that started at or after a date or time: `2026-12-01` or
-  `2026-12-01T09:30` is local time, and an offset such as `+01:00` or `Z` is
-  honored. When more runs match than `--limit` shows, the last line is
+  `inventory`, `baseline`, `verify`, `rebaseline`, `purge` or `forget`), and
+  `--since DATE` only runs that started at or after a date or time:
+  `2026-12-01` or `2026-12-01T09:30` is local time, and an offset such as
+  `+01:00` or `Z` is honored. When more runs match than `--limit` shows, the last line is
   `More runs follow: run the same command with --after <cursor> to list
   them.`; the cursor holds its place while new runs are recorded. A cursor
   of the wrong form exits `2`, and so does `RUN` with any of these; a
@@ -1081,7 +1114,8 @@ diagnostic text from the system can hold one.
 `unknown-location`, `run-scope-refused`, `nothing-to-verify`, `unknown-run`,
 `history-admission-refused`, `history-unreadable`, `ledger-admission-refused`,
 `ledger-unreadable`, `no-databases`, `needs-attention`, `maintenance-refused`,
-`forget-refused` (`reason_detail` `changed`, `ledger-in-use` or `tasks`),
+`forget-refused` and `purge-refused` (`reason_detail` `changed`,
+`ledger-in-use` or `tasks`),
 `history-degraded` (`not-recorded` or `partial`), `could-not-finish`,
 `unexpected-error` or `interrupted`. The [ledger
 commands](#ledger-commands) add these `reason_detail` values:
@@ -1090,10 +1124,11 @@ commands](#ledger-commands) add these `reason_detail` values:
 `no-refresh-needs-location-id`, `run-with-filters` and
 `json-needs-review-only-or-commit` (`usage`), and
 `settings-key`, `settings-value`, `settings-option-as-value`, `merged-filters`,
-`listing-cursor`, `history-cursor`, `unknown-path`, `visibility-path` and
-`forget-token-unreadable` (`input`). `merged-filters` also ends a `sync` whose saved filters with
-`--exclude` exceed the filter limits. A `missing acknowledge` or `restore` that
-stops part way ends `could-not-finish` with the error's type name as a
+`listing-cursor`, `history-cursor`, `unknown-path`, `visibility-path`,
+`forget-token-unreadable` and `purge-token-unreadable` (`input`).
+`merged-filters` also ends a `sync` whose saved filters with `--exclude`
+exceed the filter limits. A `missing acknowledge` or `restore` that stops
+part way ends `could-not-finish` with the error's type name as a
 diagnostic `reason_detail`, or `interrupted` after an interrupt.
 
 Whatever ends a command, `--json` writes exactly one result object, unless

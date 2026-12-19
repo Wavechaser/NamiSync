@@ -204,7 +204,7 @@ class ForgetReviewView:
 
 
 class ForgetRefusal(StrEnum):
-    """Why a forget deleted nothing."""
+    """Why a forget or a purge deleted nothing."""
 
     # The ledger holds no location with this id.
     UNKNOWN_LOCATION = "unknown-location"
@@ -265,6 +265,70 @@ class ForgetResultView:
     removed_mappings: int
     correspondence_pairs: int
     run_rows: int
+    history: str
+    history_run: str | None
+    history_problem: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PurgeReviewView:
+    """What purging one location's acknowledged-missing rows removes, and its token.
+
+    ``rows`` are the location's rows Inventory shows as acknowledged missing;
+    ``correspondence_pairs`` the file pairs naming them, which go with them;
+    ``source_paired_rows`` those rows that are still a pair's source side,
+    and ``paired_warning`` the one line saying what losing those pairs may
+    do to a later sync, or None when no row is. The location, its other rows
+    and its sync pairings stay. ``token`` (32 hex digits) authorizes exactly
+    these rows in this ledger; ``history_problem`` is as forget's.
+    """
+
+    location_id: int
+    volume_id: VolumeId
+    volume_relative_path: str
+    mount_hint: str | None
+    location_text: str
+    rows: int
+    correspondence_pairs: int
+    source_paired_rows: int
+    paired_warning: str | None
+    token: str
+    history_problem: str | None
+
+
+class PurgeRefused(Exception):
+    """A purge was refused before or inside its transaction; nothing was deleted.
+
+    ``refusal`` is one of forget's reasons (``ForgetRefusal``), which purge
+    shares: an unknown location, a change since review, the ledger in use,
+    or this window's tasks.
+    """
+
+    def __init__(
+        self,
+        refusal: ForgetRefusal,
+        location_id: int,
+        message: str,
+        tasks: tuple[ForgetTaskReference, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.refusal = refusal
+        self.location_id = location_id
+        self.tasks = tasks
+
+
+@dataclass(frozen=True, slots=True)
+class PurgeResultView:
+    """A committed purge: what was removed, and what History recorded of it.
+
+    ``history`` and ``history_run`` are as ``ForgetResultView``'s; the
+    delete stands whatever History recorded.
+    """
+
+    location_id: int
+    location_text: str
+    rows: int
+    correspondence_pairs: int
     history: str
     history_run: str | None
     history_problem: str | None

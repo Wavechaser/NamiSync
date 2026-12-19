@@ -83,6 +83,9 @@ from namisync.workflows import (
     parse_commit_token,
     PlanOptionOverrides,
     PlanReadiness,
+    PurgeRefused,
+    PurgeResultView,
+    PurgeReviewView,
     RunScope,
     RunScopeRefusal,
     SELECTION_KINDS,
@@ -470,9 +473,11 @@ class NamiSyncService:
         self._observer = SessionObserver(self._dispatcher)
         self._lock = Lock()
         self._close_lock = Lock()
-        # Forget's in-window plan gate (commit_forget, _submit_plan).
+        # Forget's and purge's in-window plan gate (commit_forget,
+        # commit_purge, _submit_plan).
         self._forget_gate = Lock()
         self._forgets = 0
+        self._purges = 0
         self._plans_admitting = 0
         self._lifecycle = TaskLifecycle()
         self._plan_selections: dict[str, _PlanSelectionState] = {}
@@ -680,6 +685,32 @@ class NamiSyncService:
             with self._forget_gate:
                 self._forgets -= 1
 
+    def review_purge(self, location_id: int) -> PurgeReviewView | None:
+        """What purging a location's acknowledged-missing rows removes, with its
+        token, or None for a location the ledger does not hold; writes nothing."""
+
+        self._require_open()
+        return self._runtime.review_purge(location_id)
+
+    def commit_purge(self, location_id: int, token: str) -> PurgeResultView:
+        """Purge the reviewed rows, or raise ``PurgeRefused`` having deleted nothing.
+
+        The same in-window gate as ``commit_forget``: it refuses while this
+        service holds work bound to the location (``ForgetRefusal.TASKS``,
+        naming the tasks), and no plan is admitted until the purge ends.
+        """
+
+        self._require_open()
+        with self._forget_gate:
+            self._purges += 1
+        try:
+            return self._runtime.commit_purge(
+                location_id, token, task_references=self._forget_task_references,
+            )
+        finally:
+            with self._forget_gate:
+                self._purges -= 1
+
     def _forget_task_references(
         self, location_id: int, volume_id, path_key: str,
     ) -> tuple[ForgetTaskReference, ...]:
@@ -722,11 +753,11 @@ class NamiSyncService:
         ) + tuple(untasked)
 
     def _submit_plan(self, request: object, attach: AdmissionAttachment) -> SessionId:
-        """Admit a plan session unless a forget of this service is under way.
+        """Admit a plan session unless a forget or purge of this service is under way.
 
-        A plan session takes no ledger claim, so a forget's exclusive claim
-        does not refuse it; this gate does, and counts the plans it lets in
-        until the dispatcher holds their records.
+        A plan session takes no ledger claim, so their exclusive claim does
+        not refuse it; this gate does, and counts the plans it lets in until
+        the dispatcher holds their records.
         """
 
         with self._forget_gate:
@@ -734,6 +765,11 @@ class NamiSyncService:
                 raise SessionAdmissionRefused(
                     "A location is being forgotten in this window. Plan again "
                     "when it finishes."
+                )
+            if self._purges:
+                raise SessionAdmissionRefused(
+                    "A location's acknowledged-missing rows are being purged in "
+                    "this window. Plan again when it finishes."
                 )
             self._plans_admitting += 1
         try:
@@ -3838,6 +3874,7 @@ __all__ = [
     "PlanReadiness",
     "PlanSession",
     "PreservationSettingsView",
+    "PurgeRefused",
     "ResultClassificationView",
     "RunScopeRefusal",
     "ScanWarningView",

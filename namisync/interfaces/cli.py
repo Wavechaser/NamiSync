@@ -40,6 +40,7 @@ from namisync.interfaces.service import (
     PathValidationError,
     PlanOptionOverrides,
     PlanReadiness,
+    PurgeRefused,
     RunScopeRefusal,
     SelectionRequest,
     SelectionRequestError,
@@ -108,7 +109,7 @@ LISTING_MAX_LIMIT = 10_000
 _COMMANDS = frozenset(
     {"sync", "history", "inventory", "baseline", "verify", "rebaseline",
      "check", "backup", "restore", "settings", "recent", "locations", "missing",
-     "forget"}
+     "forget", "purge"}
 )
 # Commands whose action is a second word; --json results name both.
 _GROUPED_COMMANDS = frozenset({"settings", "missing"})
@@ -721,6 +722,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_database_arguments(forget)
 
+    purge = subcommands.add_parser(
+        "purge",
+        help="remove one location's acknowledged-missing rows from the ledger; "
+        "no file is touched",
+        description="Review the rows of a location that Inventory shows as "
+        "acknowledged missing, and the file correspondence naming them, then "
+        "confirm their removal from the ledger. The location, its other rows "
+        "and its sync pairings stay, and no file is touched. --review-only "
+        "prints the review and a token; --commit TOKEN purges exactly what that "
+        "review showed, without prompting.",
+    )
+    purge.add_argument(
+        "--location-id", type=_positive_id, required=True,
+        help="the location, as namisync locations prints it",
+    )
+    purge_mode = purge.add_mutually_exclusive_group()
+    purge_mode.add_argument(
+        "--review-only",
+        action="store_true",
+        help="print the review and its token, then exit without purging",
+    )
+    purge_mode.add_argument(
+        "--commit",
+        metavar="TOKEN",
+        help="purge the rows if they still match the review that printed TOKEN",
+    )
+    _add_database_arguments(purge)
+
     missing = subcommands.add_parser(
         "missing", help="list, acknowledge or restore missing files in the ledger"
     )
@@ -916,6 +945,8 @@ def _main(
         return _run_locations(namespace, output, errors)
     if namespace.command == "forget":
         return _run_forget(namespace, input_stream, output, errors)
+    if namespace.command == "purge":
+        return _run_purge(namespace, input_stream, output, errors)
     if namespace.command == "missing":
         return _run_missing(namespace, output, errors)
     if namespace.command == "inventory" and namespace.no_refresh:
@@ -2601,6 +2632,194 @@ def _forget_refused(error: ForgetRefused, stderr: TextIO) -> int:
         )
     print("Nothing was deleted.", file=stderr)
     _reason("forget-refused", error.refusal.value)
+    return EXIT_REFUSED
+
+
+def _run_purge(
+    namespace: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO,
+) -> int:
+    """Purge one location's acknowledged-missing rows: forget's review and token.
+
+    Without a flag it prints the review and asks for ``purge`` on standard
+    input; ``--review-only`` prints the review and its token; ``--commit
+    TOKEN`` purges without prompting if the rows still match that review.
+    With no such row there is nothing to purge: the command says so and
+    exits 0 without prompting, deleting or recording anything, and under
+    ``--commit`` only once the token matches. No file is touched.
+    """
+
+    location_id = namespace.location_id
+    machine = _JSON.get() is not None
+    if machine and not namespace.review_only and namespace.commit is None:
+        print(
+            "Input error: purge --json needs --review-only or --commit TOKEN, "
+            "because it never reads standard input.",
+            file=stderr,
+        )
+        print(
+            f"Review with namisync purge --location-id {location_id} --review-only, "
+            "then run it with --commit and the token it printed.",
+            file=stderr,
+        )
+        _reason("usage", "json-needs-review-only-or-commit")
+        return EXIT_USAGE
+    expected = namespace.commit
+    if expected is not None and not _is_forget_token(expected):
+        # The value is never echoed.
+        print("Input error: the --commit value is not a purge token NamiSync printed.", file=stderr)
+        print(
+            f"Copy the token that namisync purge --location-id {location_id} "
+            "--review-only printed, or run that command again. Nothing was deleted.",
+            file=stderr,
+        )
+        _reason("input", "purge-token-unreadable")
+        return EXIT_USAGE
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
+    selected = _selected_databases(namespace, ledger, history)
+    try:
+        if not ledger.is_file():
+            return _no_ledger(ledger, location_id, stderr)
+        refusal = _database_refusal(service, stdout, stderr, roots=(), selected=selected)
+        if refusal is not None:
+            return refusal
+        try:
+            review = service.review_purge(location_id)
+        except DatabaseAdmissionError as error:
+            return _ledger_refused(error, namespace, ledger, history, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was deleted.")) is not None:
+                return code
+            return _ledger_read_failed(
+                error, "Purge", location_id, stderr, nothing="Nothing was deleted.",
+            )
+        if review is None:
+            return _unknown_location(location_id, stderr)
+        _record("review", review)
+        _render_purge_review(review, stdout)
+        if namespace.review_only:
+            print(f"Purge token: {review.token}", file=stdout)
+            if review.rows:
+                print(
+                    f"To purge exactly these rows, run namisync purge --location-id "
+                    f"{location_id} --commit {review.token} with the same database options.",
+                    file=stdout,
+                )
+            return EXIT_SUCCESS
+        if not review.rows and expected in (None, review.token):
+            print(f"Nothing to purge in location {location_id}; nothing was deleted.", file=stdout)
+            _reason("nothing-to-do")
+            return EXIT_SUCCESS
+        token = expected
+        if token is None:
+            print(
+                f"Type 'purge' to remove these {review.rows:,} row(s) from the ledger, "
+                "or press Enter to keep them: ",
+                end="",
+                file=stdout,
+            )
+            stdout.flush()
+            if stdin.readline().strip() != "purge":
+                print(f"Rows of location {location_id} kept; nothing was deleted.", file=stdout)
+                return EXIT_SUCCESS
+            token = review.token
+        # One transaction deletes all the reviewed rows or none.
+        unknown = (
+            "The ledger keeps every row unless the delete committed; run namisync "
+            f"purge --location-id {location_id} --review-only to see whether they "
+            "are still there."
+        )
+        try:
+            result = service.commit_purge(location_id, token)
+        except PurgeRefused as error:
+            return _purge_refused(error, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
+                return code
+            print(
+                f"Purge could not finish: {type(error).__name__}: {_safe(error)}",
+                file=stderr,
+            )
+            print(unknown, file=stderr)
+            _reason("could-not-finish", type(error).__name__)
+            return EXIT_FAILED
+        _record("purge", result)
+        done = f"Purged {result.rows:,} row(s) from location {location_id}"
+        if result.history == "recorded":
+            print(f"{done}: {_safe(result.location_text)}.", file=stdout)
+            print(f"History run: {result.history_run}", file=stdout)
+            return EXIT_SUCCESS
+        if result.history == "partial":
+            print(f"{done}; the History record is partial.", file=stdout)
+            print(
+                f"History run {result.history_run} has no recorded end "
+                f"({_safe(result.history_problem)}).",
+                file=stderr,
+            )
+        else:
+            print(f"{done}; History did not record it.", file=stdout)
+            print(
+                f"History could not record this purge ({_safe(result.history_problem)}).",
+                file=stderr,
+            )
+        print(
+            "The purge stands. Check History's path and access (namisync check) "
+            "before the next run.",
+            file=stderr,
+        )
+        _reason("history-degraded", result.history)
+        return EXIT_DEGRADED
+    finally:
+        _close_service(service, stderr)
+
+
+def _render_purge_review(review, stdout: TextIO) -> None:
+    print(
+        f"Purge location {review.location_id}: {_safe(review.location_text)}  "
+        f"[volume {_safe(review.volume_id.serial)} {_safe(review.volume_id.fs_type)}]",
+        file=stdout,
+    )
+    if not review.rows:
+        print(
+            "  Inventory shows no acknowledged-missing row here; there is nothing to purge.",
+            file=stdout,
+        )
+        return
+    print(
+        f"  Removes from the ledger the {review.rows:,} row(s) Inventory shows as "
+        f"acknowledged missing, and their {review.correspondence_pairs:,} file "
+        "correspondence(s).",
+        file=stdout,
+    )
+    print(
+        "  The location, its other rows and its sync pairings stay. No file is touched.",
+        file=stdout,
+    )
+    if review.paired_warning is not None:
+        print(f"  Warning: {_safe(review.paired_warning)}", file=stdout)
+    if review.history_problem is not None:
+        print(
+            f"  Warning: History cannot record this purge now "
+            f"({_safe(review.history_problem)}); it still proceeds if you confirm, and "
+            "History will not list it.",
+            file=stdout,
+        )
+
+
+def _purge_refused(error: PurgeRefused, stderr: TextIO) -> int:
+    if error.refusal is ForgetRefusal.UNKNOWN_LOCATION:
+        return _unknown_location(error.location_id, stderr)
+    print(f"Purge refused: {_safe(error)}", file=stderr)
+    if error.refusal is ForgetRefusal.CHANGED:
+        print(
+            f"Review it again with namisync purge --location-id {error.location_id} "
+            "--review-only, then commit the new token.",
+            file=stderr,
+        )
+    print("Nothing was deleted.", file=stderr)
+    _reason("purge-refused", error.refusal.value)
     return EXIT_REFUSED
 
 
