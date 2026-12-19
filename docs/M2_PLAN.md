@@ -550,9 +550,9 @@ copied-fact mechanism too.
 ### Segment B — See And Act On What Happened
 
 - **Resumed** after [test consolidation](#test-consolidation) and S18
-  on 2026-12-18. B6 and B21 completed on 2026-12-19; B3a is next. Recheck pending designs
-  against the new owners before accepting them, including B20's runner and
-  estimate.
+  on 2026-12-18. B6 and B21 completed on 2026-12-19 and B3a on 2026-12-20;
+  B3b is next, then B3c. Recheck pending designs against the new owners
+  before accepting them, including B20's runner and estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
   or change a task in place, and act on many tasks at once.
 - **Entry:** A3 and A4 for anything that reads or changes the databases in a new
@@ -586,8 +586,8 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-15 | B13 checkpoint review | A presets card's status line outlives the task, form, type or file state it was said for, and a change's failure is described by a cause other than the one that happened | presets cards (`presets.js`) | the review's F1 (Setup's status carried to other tasks and states) and F5 (a save, rename or delete rejected by the desktop read as a generic failure), fixed by instance; the builder's second instances: Settings' status is never cleared, and a rejected recovery says "Could not confirm" | parked for the user (2026-12-15): the owner design (`createStatus`, `failureText`, `FAILURE`) was applied once and its fresh review found further instances writable through the owner's own API (`say` takes any key at any time, so an answer said with the current key after `await` reaches another task) and past its static scan (`catch {`, `.catch`, `.then` rejections, codes held in constants); Setup's key also omits the form revision, so guidance about the form outlives an edit. State on `claude/wip-20261215-b13b-status-owner` (`c61219e2`); B13b's flag display waits on it. User decision, 2026-12-15: build one action runner in `presets.js` through which every preset action runs; it captures the context at start, including Setup's form revision, and takes every result, refusal and failure text from a table, so cards write no status text; fresh review. Refined by the user: should that review find the mechanism again, commit the runner anyway if it covers more than `c61219e2`, recording the gaps; fall back to `c61219e2` with its gaps recorded only if the runner does not plug the hole better. Closed 2026-12-16 under that rule: the runner's review found further instances writable without touching it and one live one, but the runner closes every route the earlier review found (cards cannot choose context or text, catch or await; Setup's context includes the form revision) and catches all 22 adapted seeds that `c61219e2` let through, so the runner was committed and its gaps recorded as BUG-0403 and BUG-0404 |
 | 2026-12-18 | B7 checkpoint review | A run's outcome is held by the views of its current session, so a later session or a sibling view drops it while it is still true: after Refresh an unrecorded mismatch reads "Verified", and Plan's ended run omits the History warning its live view showed | integrity page, Plan review, rail | checkpoint review F1, F2 (F3, a degraded "Baseline created" card losing its explanation, joins them); earlier in the row, the O2 review's card warning ending at Refresh or a task error | akin to the carried line. B7's four outcomes are committed (`c271212f`, `494c6fda`, `ec84f122`, `75561c7d`, `f0f1a47b`). The user approved (2026-12-18) one reorganization, B7 O5: the workflows layer's retained run is the one source of what an ended run says, and one statement words it for every surface; one fresh review, and a further instance stops B7 for the user. Met (2026-12-18, `cc1f0dc2`, `eae121a8`): the fresh review, with real-process runs, closed every reviewed instance and found one more, a kept finding shown beside newer evidence from another task. The user accepted it as two truths from different times, on condition that the page names the last run and its end time (done). The confirming review found no further instance |
 | 2026-12-15 | B15 | A retired highlight receipt counts as a run's base only in named cases, so input after an accepted but unpainted gesture is refused as a conflict | review highlight runs | BUG-0386 (M2-B5), BUG-0395 (B2 build, pre-existing; joined click step and Escape) | met (2026-12-15, `d48ba096`, outcome B2): any newer receipt for the same publication and view that is not a conflict is the base; the B2 review found no further instance and confirmed conflict receipts carry the current state |
-| 2026-12-19 | B3a checkpoint review | A statement about a past event is derived from the ledger's present state, not from the event's own record, so a later event makes it false | History and command-line wording for forget, purge, verify and recent | checkpoint review findings 2, 3, 5, 6, 8 (B3a row, Pause) | parked for the user; akin to the carried line and to the B7 line |
-| 2026-12-19 | B3a checkpoint review | An optional dependency is admitted through a gate that requires it, or its unusable state is missed until the work is done, and the direction then names a step that does not address it | command-line forget and purge, History's start check | checkpoint review findings 1, 4, 7 (B3a row, Pause) | parked for the user; its directions are akin to A6a's line and the B12d, B12e line |
+| 2026-12-19 | B3a checkpoint review | A statement about a past event is derived from the ledger's present state, not from the event's own record, so a later event makes it false | History and command-line wording for forget, purge, verify and recent | BUG-0437; checkpoint review findings 2, 3, 5, 6, 8 (B3a row) | met (2026-12-20, `fe0a3703`): the user approved one correction; one verdict in the workflows layer reads the run's own record, and its fresh review found no further instance. Akin to the carried line and to the B7 line |
+| 2026-12-19 | B3a checkpoint review | An optional dependency is admitted through a gate that requires it, or its unusable state is missed until the work is done, and the direction then names a step that does not address it | command-line forget and purge, History's start check | BUG-0436; checkpoint review findings 1, 4, 7 (B3a row) | met after a second decision (2026-12-20, `fe0a3703`): the correction's fresh review found one further instance, a line of its own blaming History for a ledger's refusal; the user approved removing it, and its confirmation found no other. Its directions are akin to A6a's line and the B12d, B12e line |
 
 Checkpoints:
 
@@ -949,216 +949,82 @@ Checkpoints:
     backup (B3c); History steps; B3a's own schema needs; ledger id reuse
     after restore (B3b); a size limit on migration; downgrade recovery
     (Unowned, after B3).
-- **M2-B3a Data page and locations** (proposed). The page, location counts,
-  purge of acknowledged-missing rows, and forget. Depends on B4, B6 and B21.
-  Closes on: counted confirmations, and History showing forgotten locations
-  as forgotten.
-  - Before purge or forget, resolve B3b's ledger-instance question for
-    ids read before a restore. Recheck the existing consumers named there
-    first. A stale confirmation must never act on a replacement ledger.
-  - **From M2-B12** (user decision, 2026-12-14): the CLI's purge and forget
-    ship with their workflows here.
-  - **Decisions** (user, 2026-12-18, approved with qualifications still to
-    come from the user; B3a starts after B6):
-    - Purge takes the ledger's shared claim and the location's volume
-      custody, not the exclusive claim.
-    - A counted confirmation carries the ledger instance and the location,
-      and every delete transaction checks them, so a restore between review
-      and confirm deletes nothing. A changed count refuses. This applies to
-      purge and forget; acknowledge, restore by row id, `verify
-      --location-id` and `verify --run` keep their gap until M2-B3b.
-    - Forget refuses while a desktop task references the location, naming it.
-    - Forget removes the sync pairings that use the location, counted in the
-      confirmation; FEATURES' Soft-Deleted Mappings is rewritten to match.
-      The ledger's run rows keep their other side, with the forgotten
-      reference cleared.
-    - Accepted loss: History's inventory and integrity runs of a forgotten
-      location show it as forgotten with no path, since keeping the path
-      needs a schema change.
-    - "Stale" means Inventory's states, with no age rule. A CLI `namisync
-      locations` listing is added.
-  - **Revised decisions** (user, 2026-12-18, after the user's review of the
-    first design). These supersede the matching items above.
-    - A confirmation authorizes a population, not a count. Purge's review
-      digests the eligible rows' `(id, missing_since, acknowledged_at)` in id
-      order; admission under custody recomputes it and refuses a mismatch,
-      then freezes the set; each batch deletes only rows of that set still
-      unchanged, and reports what it kept. Forget's digest covers every
-      inventory row's state, the location's pairings and the run rows to
-      clear, so any change since review refuses. The modal still shows a
-      count.
-    - Forget holds the ledger's claim exclusively and History's shared, for
-      forget only, so it records itself in History. Its first step hides the
-      location's pairings in one transaction, so an interrupted forget
-      leaves them refused until a rerun completes it.
-    - Purge and forget are History runs of their own kinds, `purge` and
-      `forget`, in the ordinary list and filter, with the path at the time,
-      so a forgotten location shows as forgotten with its last path.
-      Recording is advisory, as for execution: always try to record; if
-      History is broken at the start, warn or ask for confirmation; if it
-      breaks midway, finish and say so ("Purged 5,000 rows; the History
-      record is partial"). The start warning is a line in the existing
-      counted confirmation, not a second dialog (user, 2026-12-18). If
-      History breaks between review and confirm, the result says so rather
-      than a new prompt. Check, backup and restore logging stays with
-      M2-B3b; FEATURES and WORKFLOWS are corrected to say so.
-    - First B3a step: test that History accepts a finished run with no
-      items under the new kinds. If it needs a schema change, the user
-      decides between pulling B3c's first schema change forward and another
-      record.
-  - **Forget's transaction and the first schema change** (user, 2026-12-18,
-    from measurements on synthetic ledgers; these supersede the hide step
-    above).
-    - Forget is one atomic ledger transaction under its exclusive ledger
-      claim: no hide step, no partial-forget state, and `deleted_at` stays
-      unused. Measured warm on SSD: 2.7 s and a 51 MiB WAL peak at 150,000
-      rows (the [DEFENSE](DEFENSE.md) ceiling), 6.2 s at 300,000; rollback
-      and recovery after a kill left the ledger unchanged. An unfinished
-      forget run in History is worded by whether the location row still
-      exists in the run's lineage. Cold-cache and HDD duration are recorded
-      as an observation in B3a.
-    - Purge may stay batched, depending on further measurements, because a
-      long write under its shared claim would stall other ledger writers.
-    - `mapping_correspondence` has no index led by either inventory id, so
-      every inventory delete with foreign keys on scans that table
-      (quadratic). M2-B21 adds the two indexes before B3a, so forget and
-      purge keep foreign keys on and delete through the schema's cascades;
-      no foreign-keys-off connection or after-the-fact full check.
-  - **Expansion** (design consult at `351458e0`, 2026-12-19; facts observed
-    on scratch ledgers unless marked inferred).
-    - History needs no schema change: v9 accepts finished runs of kinds
-      `purge` and `forget` with no items (`activity_kind` is unconstrained);
-      only the code allowlists (`HISTORY_ACTIVITY_KINDS`, the bridge, the
-      CLI choices, the page's labels) change. An unfinished run needs one
-      flushed event to be durable.
-    - Forget clears `runs.mapping_id` as well as both location columns
-      (no cascade on any of them), then deletes mappings, inventory and the
-      location. Location, mapping and inventory ids are never reused within
-      one ledger instance, and every restore mints a new instance, so the
-      digest carries the instance id (not lineage) and stale ids fail
-      closed.
-    - Every admitted execution, inventory or integrity session in any
-      process, queued, held, running or paused, holds the ledger's shared
-      claim through its History observer, so forget's exclusive claim
-      refuses under all of them. Reviewed plans, Setup, Inventory views and
-      ended tasks hold none: an in-process check names the desktop tasks
-      bound to the location; another process cannot see them (the existing
-      in-use text). A plan reviewed before a forget re-records a fresh
-      location when it executes (inferred; O3 witnesses it).
-    - Measured at 150,000 rows (warm NVMe): purge digest 0.3 s, forget
-      digest 1.5 s; forget's transaction 3.4 to 4.5 s with 150,000 pairs and
-      2,000 run rows, WAL 60 to 72 MiB, about 6 s under the claim with the
-      digest. Purge in one transaction 3.9 s; in 5,000-row batches 5.0 s
-      total, 156 ms a batch (median). Counting all locations' states at
-      450,000 rows took 0.41 s, so counts load per location.
-    - Volume custody is the dispatcher's alone, so purge as recorded (shared
-      claim plus custody) is a new dispatcher session kind with a frozen set,
-      batch results and a Pause all exemption, and waits silently across
-      processes until M2-C4.
-  - **Decisions** (user, 2026-12-19, from the expansion; these supersede
-    purge's shared claim, custody and batching above).
-    - Purge takes forget's path: the ledger claim exclusively, one
-      transaction, the digest checked inside it. It refuses while any sync,
-      inventory or verify is queued, running or paused in any process,
-      naming the desktop's own tasks. No dispatcher session kind.
-    - The cross-process gap is accepted until M2-C4's owner lock: a CLI
-      forget or purge cannot see another process's reviewed plans, Setup or
-      Inventory views. B3a witnesses that a plan reviewed before a forget
-      does no wrong filesystem action, and stops if it does.
-    - The Data page lists leftover temporaries and update backups whenever
-      it opens, under shared claims, keeping the detector's abandonment
-      guarantee without disturbing ordinary task admission. If tracing the
-      temporaries' writers shows shared claims cannot keep that guarantee,
-      fall back to an explicit "Look for leftover files" action.
-    - Purge counts and digests the correspondence pairs its rows cascade.
-      Neither forget nor purge has a row ceiling; time and WAL grow
-      linearly.
-    - Purging can turn a pending rename into copy and trash (user,
-      2026-12-19, accepted with a warning). The planner finds a source
-      rename through the old row's correspondence pair; purging that
-      acknowledged-missing row before the next sync cascades the pair away,
-      so the sync copies the new name and trashes the old target file
-      instead of one move. Recoverable from the sync trash, the final tree
-      is the same, and the plan review lists the trash. Deleted files and
-      target-side changes plan the same with or without purge. Purge's
-      review says so when any eligible row still has a pair. Forget has
-      the same effect by design. Purge does not judge moves itself, since
-      move detection needs facts the ledger alone cannot give; losing it is
-      a knowing consequence (Unowned, "Move-aware inventory"). The worse
-      direction was checked: under the additive policy two pairings can
-      share a source identity (a refused move copied, the old target kept),
-      and purging the acknowledged old row leaves one, so the next plan
-      moves the remaining pairing's own copy where it would have copied.
-      Accepted (user, 2026-12-19): purge removes historical correspondence
-      ambiguity without weakening current filesystem ambiguity, which the
-      planner checks on the scans; keeping such rows would add retention
-      rules this case does not justify. The witness pins it, with the
-      `MOVE_UPDATE` sibling.
-  - **Proposed outcomes.** O1 kinds `purge` and `forget` readable end to end.
-    O2 the locations read model and `namisync locations`. O3 forget: one
-    transaction with the instance and digest checks, the in-process task
-    refusal, the History record and "Forgotten (was <path>)" on History,
-    `namisync forget --location-id ID [--review-only | --commit TOKEN]`. O4
-    purge and `namisync purge`, same shape and path. O5 the Data page: rail
-    entrance and selector, locations, lazy counts, the counted confirmation
-    with the History line, leftovers and update backups, bridge commands
-    under BRIDGE's bounds. O6 docs: FEATURES'
-    Soft-Deleted Mappings and maintenance logging, WORKFLOWS, DATABASE,
-    DESKTOP_UI, and a cold-cache forget observation. One commit each.
-  - **Gate.** Each outcome's witness failing on its base and an independent
-    review: a restore between review and commit deletes nothing; a changed
-    row refuses; a real child process holding a paused run refuses forget; a
-    kill leaves the whole ledger; run rows keep their other side;
-    `foreign_key_check` empty after commit. Ordinary suite, `lint-imports`,
-    and a black-box checkpoint review with real processes.
-  - **Pause** (2026-12-19, at `398e388d`): the black-box checkpoint review
-    found no data loss, no delete beyond the reviewed records and no
-    partial delete, and eight findings, which the recurrence pause holds
-    for the user:
-    1. On the command line a missing, damaged or unreadable History refuses
-       forget and purge, against the advisory decision, and the missing case
-       directs to a ROOT these commands do not take.
-    2. A forget killed before its commit reads as "Forgotten" once a later
-       forget removes the location.
-    3. After a restore, purge and forget runs show only an id, though each
-       run recorded its path; the command line shows only an id for a
-       purge of a live location too.
-    4. A read-only History gives no warning at review, and the result then
-       directs to `check`, which reports it ok.
-    5. Purge's warning counts pairs whose target file is already gone, and
-       "Sync first" never clears them.
-    6. `verify --run` and `recent` deny records that a forget cleared.
-    7. The unknown-location direction names `recent` and `inventory ROOT`,
-       not `locations`; `inventory ROOT` records a forgotten folder again.
-    8. The command line never says whether an unfinished forget removed its
-       location.
-  - **O7 Correction** (user, 2026-12-19): one correction of both causes, then
-    one fresh review; a further instance of either stops B3a for the user.
-    - A purge or forget run is worded from its own record (its path, its end),
-      in one owner in the workflows layer that the desktop and the command
-      line both read. The ledger's present state may add to that, never
-      contradict it. An unfinished forget says it removed the location only
-      when the location is gone and no other recorded forget removed it.
-    - On the command line forget and purge require the ledger only. A missing,
-      damaged, locked, unreadable or read-only History is a warning in the
-      review and a "not recorded" in the result; the action proceeds, and a
-      missing History is not created. This is more lenient than starting a
-      sync, which refuses a damaged History (user decision, knowingly).
-      Ledger refusals are unchanged.
-    - Purge's warning changes its claim, not its count (user, replacing a
-      count of targets last seen present: Inventory's last observation is not
-      the target's current state). It says the purge removes correspondence
-      records that let a sync recognize renames, so a later sync may copy
-      instead of move. It claims nothing about target files existing now and
-      does not promise that syncing first keeps the move. The correspondence
-      count stays the number of records removed.
-    - Directions name a step that addresses the condition.
-  - **Assumptions to attack.** Executing a plan reviewed before a forget is
-    harmless; an ended desktop task's observer closes soon after it ends;
-    purging a row's correspondence pairs makes no later plan more
-    destructive (the planner not yet traced); History's runs stay few
-    enough for the forgotten lookup's scan; cold or HDD forget stays within
-    seconds.
+- **M2-B3a Data page and locations** (complete, 2026-12-20). The desktop Data
+  page, and purge and forget on the page and the command line, recorded in
+  History. Depends on B4, B6 and B21. Closed on counted confirmations that
+  authorize a reviewed population, and History showing forgotten locations as
+  forgotten. Delivered:
+  - **O1** (`fbc6438b`). History reads runs of kinds `purge` and `forget`. No
+    schema change: v9 accepts finished runs without items.
+  - **O2** (`962252d0`). The location read model, counts by Inventory state
+    per location, and `namisync locations`.
+  - **O3** (`a2bb476f`). `namisync forget`: one ledger transaction that clears
+    the location's run references and deletes its pairings, inventory rows and
+    the location ([DATABASE](DATABASE.md#forget)).
+  - **O4** (`a7cb913c`). `namisync purge`: the same path for the location's
+    acknowledged-missing rows and their correspondence
+    ([DATABASE](DATABASE.md#purge)).
+  - **O5** (`398e388d`). The page ([DESKTOP_UI](DESKTOP_UI.md#data-page)),
+    behind "History and Data" on the rail: locations 32 to a page, counts per
+    location, one confirmation each for purge and forget, leftover temporaries
+    and update backups.
+  - **O6** (`25704ff4`, `f4aedf4f`). Documentation, and forget with a cold
+    file cache ([PERFORMANCE](PERFORMANCE.md)): 4.4 to 5.5 s at 150,000 rows
+    on NVMe, about as warm.
+  - **O7** (`fe0a3703`). The checkpoint review's correction, below.
+  - **Decisions** (user, 2026-12-18 to 2026-12-20).
+    - A confirmation authorizes the reviewed population, not a count. Its
+      token digests the ledger instance, the location and the records to go;
+      any change refuses with nothing deleted.
+    - Purge and forget take the ledger's claim exclusively, in one
+      transaction, with no row ceiling, and refuse while any run is queued,
+      running or paused in any process. Within a window they also name the
+      tasks using the location.
+    - Another process's reviewed plans, Setup and Inventory views are not
+      seen; accepted until M2-C4's owner lock. Plans reviewed before a forget
+      or purge did exactly what they showed, from another process too.
+    - Recording in History is advisory. A History that is missing, damaged,
+      unreadable or read-only warns inside the one confirmation and the result
+      says it was not recorded. On the command line this is knowingly more
+      lenient than starting a sync.
+    - Purging gives up rename evidence, knowingly: a later sync may copy where
+      it would have moved, or move where two records had made it copy. The
+      review says the first; purge does not judge moves (Unowned, "Move-aware
+      inventory").
+    - Forget removes the location's pairings for good; run rows keep their
+      other side. "Stale" means Inventory's states, with no age rule.
+    - Leftovers are listed whenever the page opens, under shared claims: every
+      writer of a temporary holds its database's claim exclusively for the
+      file's whole life.
+  - **Checkpoint review** (2026-12-19, at `398e388d`). No data loss, no delete
+    beyond the review and no partial delete. Its eight findings had two causes
+    (the mechanism ledger's last two lines): a past run worded from the
+    ledger's present state, and advisory History treated as required
+    ([BUG-0436](BUGS.md#bug-0436), [BUG-0437](BUGS.md#bug-0437)). O7 corrected
+    both. Its fresh review found one more line of the second cause and an
+    interrupted commit recorded as a failure
+    ([BUG-0438](BUGS.md#bug-0438)); the user approved both fixes, and a
+    confirmation of them closed the row.
+  - **Known limits.** A ledger an earlier version wrote is updated only with
+    its History, so beside a missing or damaged one purge and forget refuse. An
+    unfinished purge's outcome cannot be known. The forgotten-location lookup
+    scans History's runs; with 100,000 runs `history` took about 0.5 s. Ids
+    are unique within a ledger instance only while the ledger is replaced
+    through `restore`: a ledger file copied back by hand can reuse one, and
+    History may then name the wrong place (display only).
+  - **Reuse** (the user's question about Segment S). Reused as is: the fake
+    DOM probe setup, `installed_page`, `PageCdp`, `PageRecorder`, the
+    title-strip selector and the confirmation dialog. Now shared with History:
+    `page_parts.js` and the journeys' step driver. Not reused:
+    `installTaskShell` (its DOM lacks `Element`, as B6 found) and rail
+    observation (the page is not a rail task). The presets, execution review,
+    inventory and bulk-rail journeys still copy their recorder and step loop.
+  - **Not verified.** Hard-disk timing; a purge or forget of 150,000 rows
+    through the desktop, and closing the window during one; a full disk; a
+    write-protected volume; two desktop windows.
+  - **Non-goals.** Check, backup and restore in the desktop and their History
+    record (B3b); pruning and archive-and-reset (B3c); per-record browsing;
+    removing leftovers or backups from the page.
 - **M2-B3b Maintenance in the desktop** (accepted by the user, 2026-12-20,
   to start once B3a closes). The A4 maintenance
   sessions in the GUI, including restore. Depends on B3a. Closes on: restore
@@ -2818,6 +2684,16 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   to start NamiSync or run a sync or inventory once; following that is
   refused as in use or starts a second instance. They cannot see the
   upgrade in progress.
+- **Small direction gaps around maintenance** (M2-B3a's reviews, 2026-12-20;
+  minor). `check` cannot start when a `.claim` file is read-only; a folder in
+  a `.claim` file's place is worded as a folder permission problem;
+  `verify --run` beside a missing ledger advises creating one, which then
+  refuses the run as an earlier ledger's; "Add the same options to any
+  NamiSync command above" is printed when none was named. The first and last
+  are from reading or one observation.
+- **The architecture page trails the source** (M2-B3a, 2026-12-20).
+  `tools/pages/architecture.py` still names ledger v5 in two texts and omits
+  `locations`, `forget` and `purge`; for that page's next review.
 - **History's Folders column hides folder names** (found at M2-B3a O5's
   corrections, 2026-12-19; pre-existing, display only). It cuts long paths
   at the end, so runs under one parent look alike. The Data page's table

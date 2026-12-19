@@ -67,8 +67,9 @@ The desktop presents searchable Plan and Inventory views, file-level details,
 progress, throughput and estimated time remaining. Filesystem completion,
 verification, database recording and audit results remain distinct: a successful
 copy does not conceal an unsuccessful verification or a failure to save evidence.
-Retained run history is available through the CLI; a desktop History view is
-planned. The desktop and CLI use the same underlying workflows.
+The desktop's History page and the CLI show retained runs, and its Data page
+lists the folders the ledger tracks. The desktop and CLI use the same
+underlying workflows.
 
 ## Current state
 
@@ -232,6 +233,16 @@ namisync history
 namisync history RUN_TOKEN
 ```
 
+List the locations the ledger tracks, remove one's acknowledged missing rows,
+or forget one entirely. Both removals show what would go and ask first; no
+file is touched:
+
+```powershell
+namisync locations
+namisync purge --location-id 3
+namisync forget --location-id 3
+```
+
 Check the databases, back them up, or replace the ledger or history with a
 backup (the replaced database is kept; close NamiSync windows first when
 `namisync check` does not report it as `ok`):
@@ -330,8 +341,7 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 [closed again](docs/M2_PLAN.md#renewed-segment-close) after B7 and B8.
 The [test consolidation](docs/M2_PLAN.md#test-consolidation) shared browser
 and installed desktop setup, grouped repeated Verify and CLI cases and
-made design checks less sensitive to CSS grouping. B6 History is next
-for consideration.
+made design checks less sensitive to CSS grouping.
 
 Plan and Inventory now share review commands. The desktop follows each
 original request through delayed replies and keeps preset edits with
@@ -359,7 +369,10 @@ row, Space toggles its checkbox, row menus and focus hold through execution
 ticks, refreshes and reorders, and row stripes no longer swap as the list
 scrolls. Every key now starts from the active row, which stays on its item
 through scrolls, view changes and rereads, and Autoscroll yields for as long as
-the user scrolls.
+the user scrolls. A History page shows recorded runs and their items and opens a
+recorded pair in a new Setup. A Data page lists the ledger's locations and can
+purge acknowledged missing rows or forget a location, each recorded in History.
+Database updates now run in stages behind a visible startup window.
 
 ### M2 Segment A
 

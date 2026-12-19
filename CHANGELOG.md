@@ -238,6 +238,33 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Data page, purge and forget (2026-12-19 – 2026-12-20)
+
+- [B3a](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) adds the
+  desktop Data page, behind "History and Data" on the rail. It lists the
+  ledger's locations with each one's counts, and the temporary files and
+  update backups beside the databases. `namisync locations` lists the same
+  locations with their ids.
+- Purge removes a location's acknowledged missing rows from the ledger;
+  forget removes everything the ledger holds about a location, its sync
+  pairings included. Both work from the page and from `namisync purge` and
+  `namisync forget`, and touch no user file.
+- One confirmation authorizes exactly the reviewed records. If any of them
+  changed, or the ledger was restored or replaced, nothing is deleted. Each
+  delete is one transaction, and refuses while any run uses the ledger.
+- Both are recorded in History as their own runs with the path at the time.
+  When History cannot record, the confirmation says so and the action still
+  goes ahead; `forget` and `purge` no longer need a usable History
+  ([BUG-0436](docs/BUGS.md#bug-0436)).
+- A purge's review says that a later sync may copy a renamed file instead of
+  moving it, since the records it removes are what recognize renames.
+- An unfinished purge or forget is described from its own record and
+  History's other runs, and as unknown when nothing can settle it, on the
+  page and the command line alike ([BUG-0437](docs/BUGS.md#bug-0437),
+  [BUG-0438](docs/BUGS.md#bug-0438)).
+- A forget of 150,000 rows took about 4.4 to 5.5 seconds on NVMe, with or
+  without a warm file cache.
+
 #### Staged migration and ledger indexes (2026-12-19)
 
 - [B21](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) moves the
