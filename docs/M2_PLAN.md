@@ -1109,6 +1109,13 @@ Checkpoints:
        refusal at its owner, and the refusal that names this window's tasks.
     4. The restore's History record.
     5. The Data page: commands, the databases block, one confirmation.
+       From outcome 3's review: after this window's ledger restore, drop
+       Setup's remembered folder slots and also the candidates kept in open
+       drafts and queued pairs, and reload the recent folders, since a kept
+       candidate resolves its old id again on the next Create. Every command
+       the page prints names both databases; a failed backup's guidance names
+       none today. The two start refusals of a restore need their own text in
+       `drain.py`.
     6. Closing the window waits for maintenance and says so.
     7. Documents and restore durations.
   - **Gate.** Each witness fails on its base, with an independent review; the
@@ -1116,9 +1123,9 @@ Checkpoints:
     real processes, including real kills at each restore stage inside a
     running service and a close during a slowed restore.
   - **Assumptions to attack.** No holder caches content across transactions;
-    an ended task's observer closes promptly; a Setup draft holding a
-    location chosen before a restore shows the path it will plan; plan
-    sessions are the only work that can run beside maintenance.
+    an ended task's observer closes promptly; plan sessions are the only work
+    that can run beside maintenance. Found false in outcome 3: a Setup draft
+    shows the path it will plan after a restore.
 - **M2-B3c History pruning and archive-and-reset** (accepted by the user,
   2026-12-20, to follow B3b). History
   pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
