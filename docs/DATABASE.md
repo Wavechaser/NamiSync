@@ -734,9 +734,10 @@ mutex or retry loop. A persistent multi-process service must add a pair-scoped
 initialization gate and two-process regression before claiming stronger startup
 liveness.
 
-The serialized recorder owns normal writes. Schema creation/migration and
-dedicated maintenance are the only other write owners and do not run inside
-ordinary sync module code.
+The serialized recorder owns normal writes. Schema creation/migration,
+dedicated maintenance and forget's one delete transaction (`db/forget.py`,
+under the exclusive claim, [Forget](#forget)) are the only other write owners
+and do not run inside ordinary sync module code.
 
 ## Repository Rules
 
@@ -902,6 +903,70 @@ Stale-inventory reads include rows with no evidence, no true verification time,
 an age-expired verification, a durable invalidation, or a current/attested stat
 contradiction. A matching later scan cannot erase a prior mismatch or drift;
 only a guarded positive evidence transaction can make the row current again.
+
+## Forget
+
+Status: implemented by M2-B3a outcome O3 in `namisync/db/forget.py`, composed
+by `LocalWorkflowRuntime.review_forget` and `commit_forget` (user decisions in
+[M2_PLAN](M2_PLAN.md) M2-B3a). Forget removes everything the ledger knows about
+one location, after the user reviewed exactly that population; no file is
+touched.
+
+- **Review** (`review_location_forget`, read-only, one read snapshot) counts
+  the location's inventory rows, the mappings naming it (active, and removed
+  ones with `deleted_at`), their correspondence pairs, and the run rows whose
+  reference to it or its mappings will be cleared. It streams a SHA-256 over
+  framed sections, retaining no rows: a version tag
+  (`namisync-forget-digest-v1`), the action `forget`, the ledger
+  `instance_id`, the location id, its volume serial and filesystem type, path
+  key and `created_at`; then every column of every inventory row in id order,
+  every column of every mapping naming it in id order, the ids of the run rows
+  to clear, and the counts. The token is the digest's first 32 lowercase hex
+  digits. Ids are never reused within an instance (`AUTOINCREMENT` on
+  locations, mappings and inventory) and every restore mints a new instance,
+  so a token reviewed before a restore, or before any change to those rows,
+  fails closed.
+- **Commit** (`commit_location_forget`) requires the ledger's held exclusive
+  claim, taken without waiting, so it refuses while any admitted, queued,
+  running or paused session's observer or any recorder holds the ledger in
+  any process. One `BEGIN IMMEDIATE` on a writer with foreign keys on
+  re-reads the instance and the location and recomputes the digest; a
+  missing location or another token rolls back with nothing deleted.
+  Otherwise it nulls `runs.mapping_id` for the location's mappings and
+  `runs.source_location_id` and `runs.target_location_id` equal to it (none
+  cascades, so a run keeps its other side), deletes the mappings (their
+  correspondence cascades), the inventory rows (correspondence naming them
+  cascades through the v6 indexes), then the location, and commits. A crash
+  before the commit leaves the whole location; `PRAGMA foreign_key_check`
+  stays empty. There is no row ceiling: time and WAL grow with the rows
+  (measured: about 4.5 to 5 s and 60 to 72 MiB of WAL at 150,000 rows with
+  150,000 pairs, [PERFORMANCE](PERFORMANCE.md#forget-review-and-commit--2026-12-19)).
+- **History record** (advisory, user decision). Before the transaction the
+  runtime opens a History run of kind `forget` (`subject_kind` `location`,
+  `subject_id` the id, `source_context` the path as last recorded, else
+  `PATH on volume SERIAL`), stamped with the ledger instance, under History's
+  own shared claim, and flushes its running state so an unfinished run is
+  durable. It ends `completed` with one phase `forget` counting the rows, or
+  `refused` (the token or location changed) or `failed`. When History cannot
+  open the run the forget still proceeds and says it was not recorded; when
+  History fails after the run started, the delete stands and the record is
+  partial. Nothing in History is read to authorize the delete.
+- **Desktop tasks.** Under the exclusive claim, the service refuses while its
+  window holds work bound to the location, naming the task when one shows it:
+  a plan being admitted; a plan session not yet terminal whose reviewed
+  binding names the location's id or volume and path key, or that has no
+  binding (its roots resolve only when it runs); a retained plan whose source
+  or target volume and path key are the location's; an Inventory view not yet
+  settled into its task, or one a task holds, of its id; or a retained
+  integrity result of its id. A plan session takes no ledger claim, so the
+  exclusive claim does not refuse it: the service itself refuses to admit a
+  plan while its forget runs ("A location is being forgotten in this window.
+  Plan again when it finishes."), and reads admissions, then sessions, then
+  retained plans, so none slips between the reads. Across processes a plan or
+  view holds no claim (accepted until M2-C4); a plan reviewed before a forget and executed
+  after it re-records the location under a new id, and a `sync --commit`
+  token printed before it no longer matches when the forget removed pairs the
+  plan relied on.
 
 ## Schema Evolution
 
@@ -1077,7 +1142,14 @@ transaction, verified once, with one `backup-v4`.
   display is the second: `LedgerRepository.ledger_lineage_with_locations`
   reads the lineage and up to 256 of a page's location ids in one snapshot,
   and only a `current` run's id is shown resolved
-  ([HISTORY](HISTORY.md#incomplete-runs)). Later readers must keep to this.
+  ([HISTORY](HISTORY.md#incomplete-runs)). For a `current` run whose id that
+  snapshot lacks, `HistoryRepository.location_forget_runs` then reads History's
+  `forget` runs of those ids (a scan of `history_runs`, which has no index on
+  kind or subject; its cost at scale is not measured), and one that is
+  `current` too and completed, or
+  has no recorded end, shows the location as forgotten with the path it
+  recorded ([Forget](#forget)); a refused or failed forget deleted nothing and
+  is ignored. Later readers must keep to this.
 - **A backup copied into place by hand is refused.** A live ledger whose
   lineage has a `backup-cut` naming its own `instance_id` can only be a backup
   file copied over the ledger, since restore always issues a new instance id.
@@ -1630,7 +1702,9 @@ User decisions (2026-11-20, 2026-11-24).
 
 Maintenance (migration, check, backup and restore; later archive-and-reset,
 reclaiming file space, history pruning and purge) must not run while any run's
-records are still being written to either database, in any process.
+records are still being written to either database, in any process. Forget
+(M2-B3a) holds the ledger's claim exclusively for its one transaction and
+History's shared while it records itself ([Forget](#forget)).
 
 - **Owner.** The db layer, because only its writers know when a run's last
   write has landed. The dispatcher stays domain-blind.

@@ -33,6 +33,8 @@ from namisync.interfaces.service import (
     CommitTokenMismatch,
     DatabaseAdmissionError,
     ExecutionAdmissionView,
+    ForgetRefusal,
+    ForgetRefused,
     LocationResolutionError,
     NamiSyncService,
     PathValidationError,
@@ -105,7 +107,8 @@ LISTING_DEFAULT_LIMIT = 1_000
 LISTING_MAX_LIMIT = 10_000
 _COMMANDS = frozenset(
     {"sync", "history", "inventory", "baseline", "verify", "rebaseline",
-     "check", "backup", "restore", "settings", "recent", "locations", "missing"}
+     "check", "backup", "restore", "settings", "recent", "locations", "missing",
+     "forget"}
 )
 # Commands whose action is a second word; --json results name both.
 _GROUPED_COMMANDS = frozenset({"settings", "missing"})
@@ -691,6 +694,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_database_arguments(locations)
 
+    forget = subcommands.add_parser(
+        "forget",
+        help="remove one location and everything the ledger knows about it; "
+        "no file is touched",
+        description="Review what forgetting a location removes from the ledger "
+        "(its inventory rows, the sync pairings that use it and their file "
+        "correspondence), then confirm. Its files are not touched. --review-only "
+        "prints the review and a token; --commit TOKEN forgets exactly what that "
+        "review showed, without prompting.",
+    )
+    forget.add_argument(
+        "--location-id", type=_positive_id, required=True,
+        help="the location, as namisync locations prints it",
+    )
+    forget_mode = forget.add_mutually_exclusive_group()
+    forget_mode.add_argument(
+        "--review-only",
+        action="store_true",
+        help="print the review and its token, then exit without forgetting",
+    )
+    forget_mode.add_argument(
+        "--commit",
+        metavar="TOKEN",
+        help="forget the location if it still matches the review that printed TOKEN",
+    )
+    _add_database_arguments(forget)
+
     missing = subcommands.add_parser(
         "missing", help="list, acknowledge or restore missing files in the ledger"
     )
@@ -884,6 +914,8 @@ def _main(
         return _run_recent(namespace, output, errors)
     if namespace.command == "locations":
         return _run_locations(namespace, output, errors)
+    if namespace.command == "forget":
+        return _run_forget(namespace, input_stream, output, errors)
     if namespace.command == "missing":
         return _run_missing(namespace, output, errors)
     if namespace.command == "inventory" and namespace.no_refresh:
@@ -1867,7 +1899,7 @@ def _run_history(
             print(
                 f"{run.run_token}  {occurred_at.isoformat()}  "
                 f"{run.activity_kind}  {run.headline}  "
-                f"{axes}  {context}{exceptions}{earlier}",
+                f"{axes}  {context}{_forgotten_note(run)}{exceptions}{earlier}",
                 file=stdout,
             )
         if page.next_cursor is not None:
@@ -2387,6 +2419,189 @@ def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
         return EXIT_SUCCESS
     finally:
         _close_service(service, stderr)
+
+
+def _run_forget(
+    namespace: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO,
+) -> int:
+    """Forget one location: review, then confirm, as sync's review and commit token.
+
+    Without a flag it prints the review and asks for ``forget`` on standard
+    input; ``--review-only`` prints the review and its token; ``--commit
+    TOKEN`` forgets without prompting if the location still matches that
+    review. ``--json`` never reads standard input. No file is touched.
+    """
+
+    location_id = namespace.location_id
+    machine = _JSON.get() is not None
+    if machine and not namespace.review_only and namespace.commit is None:
+        print(
+            "Input error: forget --json needs --review-only or --commit TOKEN, "
+            "because it never reads standard input.",
+            file=stderr,
+        )
+        print(
+            f"Review with namisync forget --location-id {location_id} --review-only, "
+            "then run it with --commit and the token it printed.",
+            file=stderr,
+        )
+        _reason("usage", "json-needs-review-only-or-commit")
+        return EXIT_USAGE
+    expected = namespace.commit
+    if expected is not None and not _is_forget_token(expected):
+        # The value is never echoed.
+        print("Input error: the --commit value is not a forget token NamiSync printed.", file=stderr)
+        print(
+            f"Copy the token that namisync forget --location-id {location_id} "
+            "--review-only printed, or run that command again. Nothing was deleted.",
+            file=stderr,
+        )
+        _reason("input", "forget-token-unreadable")
+        return EXIT_USAGE
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
+    selected = _selected_databases(namespace, ledger, history)
+    try:
+        if not ledger.is_file():
+            return _no_ledger(ledger, location_id, stderr)
+        refusal = _database_refusal(service, stdout, stderr, roots=(), selected=selected)
+        if refusal is not None:
+            return refusal
+        try:
+            review = service.review_forget(location_id)
+        except DatabaseAdmissionError as error:
+            return _ledger_refused(error, namespace, ledger, history, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was deleted.")) is not None:
+                return code
+            return _ledger_read_failed(
+                error, "Forget", location_id, stderr, nothing="Nothing was deleted.",
+            )
+        if review is None:
+            return _unknown_location(location_id, stderr)
+        _record("review", review)
+        _render_forget_review(review, stdout)
+        if namespace.review_only:
+            print(f"Forget token: {review.token}", file=stdout)
+            print(
+                f"To forget exactly this, run namisync forget --location-id {location_id} "
+                f"--commit {review.token} with the same database options.",
+                file=stdout,
+            )
+            return EXIT_SUCCESS
+        token = expected
+        if token is None:
+            print(
+                f"Type 'forget' to remove location {location_id} from the ledger, or "
+                "press Enter to keep it: ",
+                end="",
+                file=stdout,
+            )
+            stdout.flush()
+            if stdin.readline().strip() != "forget":
+                print(f"Location {location_id} kept; nothing was deleted.", file=stdout)
+                return EXIT_SUCCESS
+            token = review.token
+        # One transaction deletes the whole location or nothing.
+        unknown = (
+            "The ledger keeps the whole location unless the delete committed; run "
+            f"namisync forget --location-id {location_id} --review-only to see whether "
+            "it is still there."
+        )
+        try:
+            result = service.commit_forget(location_id, token)
+        except ForgetRefused as error:
+            return _forget_refused(error, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
+                return code
+            print(
+                f"Forget could not finish: {type(error).__name__}: {_safe(error)}",
+                file=stderr,
+            )
+            print(unknown, file=stderr)
+            _reason("could-not-finish", type(error).__name__)
+            return EXIT_FAILED
+        _record("forget", result)
+        done = f"Forgot location {location_id} ({result.inventory_rows:,} row(s))"
+        if result.history == "recorded":
+            print(f"{done}: {_safe(result.location_text)}.", file=stdout)
+            print(f"History run: {result.history_run}", file=stdout)
+            return EXIT_SUCCESS
+        if result.history == "partial":
+            print(f"{done}; the History record is partial.", file=stdout)
+            print(
+                f"History run {result.history_run} has no recorded end "
+                f"({_safe(result.history_problem)}).",
+                file=stderr,
+            )
+        else:
+            print(f"{done}; History did not record it.", file=stdout)
+            print(
+                f"History could not record this forget ({_safe(result.history_problem)}).",
+                file=stderr,
+            )
+        print(
+            "The forget stands. Check History's path and access (namisync check) "
+            "before the next run.",
+            file=stderr,
+        )
+        _reason("history-degraded", result.history)
+        return EXIT_DEGRADED
+    finally:
+        _close_service(service, stderr)
+
+
+def _is_forget_token(value: str) -> bool:
+    return len(value) == 32 and not value.strip("0123456789abcdef")
+
+
+def _render_forget_review(review, stdout: TextIO) -> None:
+    pairings = f"{review.mappings:,} sync pairing(s)" + (
+        f" and {review.removed_mappings:,} removed one(s)" if review.removed_mappings else ""
+    )
+    print(
+        f"Forget location {review.location_id}: {_safe(review.location_text)}  "
+        f"[volume {_safe(review.volume_id.serial)} {_safe(review.volume_id.fs_type)}]",
+        file=stdout,
+    )
+    print(
+        f"  Removes from the ledger {review.inventory_rows:,} inventory row(s), "
+        f"{pairings} using it, and their {review.correspondence_pairs:,} file "
+        "correspondence(s).",
+        file=stdout,
+    )
+    if review.run_rows:
+        print(
+            f"  {review.run_rows:,} recorded run(s) keep their other side, with this "
+            "location cleared.",
+            file=stdout,
+        )
+    print("  No file is touched, here or on the other side of a pairing.", file=stdout)
+    if review.history_problem is not None:
+        print(
+            f"  Warning: History cannot record this forget now "
+            f"({_safe(review.history_problem)}); it still proceeds if you confirm, and "
+            "History will not list it.",
+            file=stdout,
+        )
+
+
+def _forget_refused(error: ForgetRefused, stderr: TextIO) -> int:
+    if error.refusal is ForgetRefusal.UNKNOWN_LOCATION:
+        return _unknown_location(error.location_id, stderr)
+    print(f"Forget refused: {_safe(error)}", file=stderr)
+    if error.refusal is ForgetRefusal.CHANGED:
+        print(
+            f"Review it again with namisync forget --location-id {error.location_id} "
+            "--review-only, then commit the new token.",
+            file=stderr,
+        )
+    print("Nothing was deleted.", file=stderr)
+    _reason("forget-refused", error.refusal.value)
+    return EXIT_REFUSED
 
 
 def _run_inventory_listing(
@@ -4201,12 +4416,24 @@ def _render_result_warnings(result, errors: TextIO) -> None:
         )
 
 
+def _forgotten_note(run) -> str:
+    """`` (forgotten, was PATH)`` for a run whose location a forget removed, else ""."""
+
+    location = run.subject_location
+    if location is None or location.state != "forgotten":
+        return ""
+    if location.text is None:
+        return "  (forgotten)"
+    return f"  (forgotten, was {_safe(location.text)})"
+
+
 def _render_history_run(run, output: TextIO) -> None:
     print(f"Run: {run.run_token}", file=output)
     print(f"Activity: {run.activity_kind}", file=output)
     if run.subject_id is not None:
         print(
-            f"Subject: {_safe(run.subject_kind)}={_safe(run.subject_id)}",
+            f"Subject: {_safe(run.subject_kind)}={_safe(run.subject_id)}"
+            f"{_forgotten_note(run)}",
             file=output,
         )
     else:

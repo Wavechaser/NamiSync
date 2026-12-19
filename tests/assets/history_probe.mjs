@@ -637,6 +637,37 @@ const cases = {
         { ledger_membership: { "ledger-unavailable": "unknown", "earlier-ledger": "earlier" }[reason] ?? "current" }));
       assert.deepEqual(view.folders(), ["Location:Location unavailable (ID 4242)"], reason);
     }
+    // A location a forget removed (M2-B3a): the path that forget recorded, or its id.
+    const forgotten = { state: "forgotten", location_id: "4242", text: "E:\\Photos", reason: null };
+    view = await openedRun(located(forgotten));
+    assert.deepEqual(view.folders(), ["Location:Forgotten (was E:\\Photos)"]);
+    view.button("Back to runs").click();
+    assert.equal(view.rows(view.list())[0].children[3].textContent, "Forgotten (was E:\\Photos)");
+    view = await openedRun(located({ ...forgotten, text: null }));
+    assert.deepEqual(view.folders(), ["Location:Forgotten (ID 4242)"]);
+    // Purge and forget count rows in their one phase, not items.
+    for (const [kind, count, text] of [["forget", 7, "Forgot 7 rows"], ["purge", 1, "Purged 1 row"]]) {
+      view = await openedRun(located(forgotten, { activity_kind: kind, item_count: 0, succeeded_count: 0,
+        phases: [{ phase: kind, status: "completed", items_done: count, items_total: count, bytes_done: "0",
+          bytes_total: "0", error: null }] }), 0);
+      assert.equal(byClass(view.root, "nami-history__counts").textContent, text, kind);
+      view.button("Back to runs").click();
+      assert.equal(view.rows(view.list())[0].children[4].textContent, text, kind);
+    }
+    // A forget with no recorded end, by whether its location is still tracked.
+    for (const [location, text] of [
+      [forgotten, "Forgotten; History did not record the end."],
+      [{ state: "resolved", location_id: "4242", text: "E:\\Photos", reason: null },
+        "Forget did not finish; the location is still tracked."],
+      [{ state: "unavailable", location_id: "4242", text: null, reason: "no-path" },
+        "Forget did not finish; the location is still tracked."],
+      [{ state: "unavailable", location_id: "4242", text: null, reason: "not-in-ledger" },
+        "History has no recorded end for this run. It holds 0 items."],
+    ]) {
+      view = await openedRun(unfinished({ activity_kind: "forget", subject_kind: "location", subject_id: "4242",
+        source_context: null, target_context: null, item_count: 0, succeeded_count: 0, subject_location: location }), 0);
+      assert.equal(view.holds().textContent, text, JSON.stringify(location));
+    }
     // A run started from a folder path: the place it recorded, never where a
     // folder is now nor a ledger location, whatever the ledger.
     const recorded = "Users\\me\\loc4 on volume 5E36F328";

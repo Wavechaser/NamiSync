@@ -8,8 +8,8 @@ classification, explicit location binding, isolated ledger/history overrides,
 `sync` commit tokens (M2-B12a), run-scoped `verify --run` (M2-B12b),
 `--json` machine output (M2-B12c), `sync` operation selection with per-run
 plan options (M2-B12d), the ledger commands `settings`, `recent`,
-`missing`, `inventory --no-refresh` and filtered `history` (M2-B12e) and
-`locations` (M2-B3a) are active. The CLI has no queue commands (M2-B8).
+`missing`, `inventory --no-refresh` and filtered `history` (M2-B12e),
+`locations` and `forget` (M2-B3a) are active. The CLI has no queue commands (M2-B8).
 
 ## Entry Points
 
@@ -733,6 +733,7 @@ namisync settings show
 namisync settings set KEY [VALUE ...]
 namisync recent
 namisync locations
+namisync forget --location-id ID [--review-only | --commit TOKEN]
 namisync inventory --location-id ID --no-refresh [--limit N] [--after ROW]
 namisync missing list --location-id ID [--acknowledged] [--limit N] [--after ROW]
 namisync missing {acknowledge,restore} --location-id ID (--path RELATIVE_PATH ... | --all)
@@ -741,7 +742,7 @@ namisync history [--kind KIND] [--since DATE] [--after CURSOR] [--limit N]
 
 These bring the desktop's Setup defaults, recent locations, inventory review
 and filtered History to the command line (M2-B12e), and the Data page's
-locations (M2-B3a). Each accepts
+locations and forget (M2-B3a). Each accepts
 `--database PATH` and `--history-database PATH`, and for `settings` and
 `missing` the options follow the action word. The CLI parses, calls the
 service, renders and maps exits; the owners are the desktop's.
@@ -803,6 +804,39 @@ service, renders and maps exits; the owners are the desktop's.
   (a concurrent forget) prints `location N: no longer in the ledger` and is
   left out of `--json`. With no ledger yet, or none recorded, it says so and
   exits `0`, creating nothing.
+- `forget --location-id ID` removes one location and everything the ledger
+  knows about it: its inventory rows, the sync pairings (active and removed)
+  that use it with their file correspondence, and the location itself; run
+  rows keep their other side with this location cleared. No file is touched.
+  It follows `sync`'s [commit tokens](#commit-tokens): without a flag it
+  prints the review (the path as last recorded, the row, pairing,
+  correspondence and run counts) and asks `Type 'forget' to remove location N
+  from the ledger, or press Enter to keep it:`; anything but `forget` keeps
+  it (`0`). `--review-only` prints the review and `Forget token: T`;
+  `--commit T` forgets without prompting if the location still matches that
+  review. There is no `--yes`, and `--json` never reads standard input, so
+  without either flag it exits `2` (`usage`,
+  `json-needs-review-only-or-commit`). The token is 32 lowercase hex digits
+  over the ledger instance and every column of every row the forget removes
+  ([DATABASE](DATABASE.md#forget)); one of another form exits `2` (`input`,
+  `forget-token-unreadable`) without echoing it. A location that changed since
+  review (a scan, an acknowledgement, a sync, a new run) or a ledger restored
+  or replaced meanwhile exits `3` (`forget-refused`, `changed`) with
+  `Nothing was deleted.` and says to review again. While any sync, inventory or
+  integrity check is queued, running or paused in any window or command, the
+  ledger is in use and it exits `3` (`forget-refused`, `ledger-in-use`,
+  `Forget refused: Other NamiSync work is using the ledger: ...`). An id the
+  ledger does not hold exits `2` (`unknown-location`). The delete is one
+  ledger transaction, so an interrupt or crash leaves the whole location or
+  none of it; `--review-only` shows which. Forget records itself in History
+  as a `forget` run, but History is advisory: when History cannot record (for
+  example while maintenance holds it), the review adds a `Warning:` line and
+  the forget still proceeds when confirmed, ending `Forgot location N (X
+  row(s)); History did not record it.`; if History stops recording part way,
+  `...; the History record is partial.` Either exits `7` (`history-degraded`,
+  `not-recorded` or `partial`); the forget stands. Measured at 150,000 rows
+  with 150,000 pairs, review takes about 1 s and the forget about 4.5 to 5 s
+  ([PERFORMANCE](PERFORMANCE.md#forget-review-and-commit--2026-12-19)).
 - `inventory --location-id ID --no-refresh` prints the rows the ledger holds
   for one location, by path, without scanning it or needing its volume
   mounted, and names where the location was when last recorded. `ROOT`,
@@ -833,6 +867,9 @@ service, renders and maps exits; the owners are the desktop's.
   exits `4` and says to list the rows, since some may have changed; History
   does not record visibility changes. A `--location-id` above the ledger's
   id bound (2^53 - 1) is a usage error (`2`) for every command.
+- `history` shows a location subject the current ledger no longer holds
+  because a forget removed it as `location=N  (forgotten, was PATH)`, PATH
+  as that forget recorded it, in the list and the run's `Subject:` line.
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
   `inventory`, `baseline`, `verify` or `rebaseline`), and `--since DATE` only
   runs that started at or after a date or time: `2026-12-01` or
@@ -934,7 +971,9 @@ cancellation settled ([Machine Output](#machine-output)).
 [Maintenance Commands](#maintenance-commands); they have no headline. So do
 the [ledger commands](#ledger-commands): `0` for a result or an explicit no-op,
 `2` for a usage, input or settings-file error, `3` for a ledger or settings
-lock that refused admission, and `4` for a read or change that failed.
+lock that refused admission, and `4` for a read or change that failed;
+`forget` adds `3` for its refusals and `7` when History did not record the
+whole forget.
 
 A typed error from below the command line ends every command the same way,
 with the exit, `reason` and guidance its one entry in
@@ -1042,14 +1081,17 @@ diagnostic text from the system can hold one.
 `unknown-location`, `run-scope-refused`, `nothing-to-verify`, `unknown-run`,
 `history-admission-refused`, `history-unreadable`, `ledger-admission-refused`,
 `ledger-unreadable`, `no-databases`, `needs-attention`, `maintenance-refused`,
-`could-not-finish`, `unexpected-error` or `interrupted`. The [ledger
+`forget-refused` (`reason_detail` `changed`, `ledger-in-use` or `tasks`),
+`history-degraded` (`not-recorded` or `partial`), `could-not-finish`,
+`unexpected-error` or `interrupted`. The [ledger
 commands](#ledger-commands) add these `reason_detail` values:
 `settings-busy` (`admission-refused`), `settings-read` and `settings-save`
 (`could-not-finish`), `listing-needs-no-refresh`,
-`no-refresh-needs-location-id` and `run-with-filters` (`usage`), and
+`no-refresh-needs-location-id`, `run-with-filters` and
+`json-needs-review-only-or-commit` (`usage`), and
 `settings-key`, `settings-value`, `settings-option-as-value`, `merged-filters`,
-`listing-cursor`, `history-cursor`, `unknown-path` and `visibility-path`
-(`input`). `merged-filters` also ends a `sync` whose saved filters with
+`listing-cursor`, `history-cursor`, `unknown-path`, `visibility-path` and
+`forget-token-unreadable` (`input`). `merged-filters` also ends a `sync` whose saved filters with
 `--exclude` exceed the filter limits. A `missing acknowledge` or `restore` that
 stops part way ends `could-not-finish` with the error's type name as a
 diagnostic `reason_detail`, or `interrupted` after an interrupt.
@@ -1109,6 +1151,13 @@ comes from a session, a failed planning session included. By command:
   `mismatched`, `missing`, `acknowledged`, `mappings`, the active pairings,
   and `removed_mappings`, the removed ones). The human
   per-location lines are left out of `messages`.
+- `forget`: `review` (`location_id`, `volume_id`, `volume_relative_path`,
+  `mount_hint`, `location_text`, `inventory_rows`, `mappings`,
+  `removed_mappings`, `correspondence_pairs`, `run_rows`, `token` and
+  `history_problem`, `null` when History can record), and after a commit
+  `forget` (the same counts as deleted, `location_text`, `history`
+  (`recorded`, `partial` or `not-recorded`), `history_run` and
+  `history_problem`).
 - `inventory --no-refresh` and `missing list`: `location_id`,
   `recorded_root` (where the location was last recorded, or `null`), `rows`
   (the inventory row views) and `next_after` (the row to continue after, or
@@ -1245,9 +1294,9 @@ executes unreviewed. What remains below arrives with other rows.
   resolver's whole-run rule without walking the run: the run summary's
   `history_holds` (`whole`, `prefix` or `unfinished`) comes from the one
   workflows test the resolver uses.
-- **Data commands (M2-B3a, M2-B3c).** The Data page's purge and forget arrive
-  with M2-B3a, pruning and archive-and-reset with M2-B3c. Its `locations`
-  listing, which names the ids they take, is in [Ledger
+- **Data commands (M2-B3a, M2-B3c).** The Data page's purge arrives with
+  M2-B3a, pruning and archive-and-reset with M2-B3c. Its `locations` listing,
+  which names the ids they take, and `forget` are in [Ledger
   Commands](#ledger-commands).
 
 Not ported: tree browsing, search and sort (query the JSON instead), batches

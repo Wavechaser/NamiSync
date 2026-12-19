@@ -606,16 +606,25 @@ def _located_replies(directory: Path) -> dict[str, object]:
     _record_location_run(history, "a" * 32, r"5E36F328:NTFS:Users\me\loc4", instance)
     _record_location_run(history, "b" * 32, _ledger_location(ledger, "Bad", "G:\\", ""), instance)
     _record_location_run(history, "c" * 32, "Photos", instance)
+    # A location forget removed (M2-B3a): its run and the forget's own run.
+    gone = _ledger_location(ledger, "Gone", "F:\\")
+    _record_location_run(history, "e" * 32, gone, instance)
     with NamiSyncService(ledger, history) as service:
+        forgot = service.commit_forget(int(gone), service.review_forget(int(gone)).token)
         listed = _list(_dispatcher(TaskRegistry(service)))
-    locations = {run["run_token"][0]: run["subject_location"] for run in listed["page"]["runs"]}
+    assert forgot.history == "recorded"
+    runs = {run["run_token"]: run for run in listed["page"]["runs"]}
+    assert runs.pop(forgot.history_run)["subject_location"] == {
+        "state": "forgotten", "location_id": gone, "text": r"F:\Gone", "reason": None}
+    locations = {token[0]: run["subject_location"] for token, run in runs.items()}
     assert {key: (value["state"], value["reason"]) for key, value in locations.items()} == {
         "6": ("unavailable", "earlier-ledger"), "7": ("resolved", None),
         "8": ("unavailable", "not-in-ledger"), "9": ("unavailable", "no-path"),
         "a": ("recorded", None), "b": ("unavailable", "location-unreadable"),
-        "c": ("unavailable", "no-id"),
+        "c": ("unavailable", "no-id"), "e": ("forgotten", None),
     }
     assert locations["7"]["text"] == r"E:\Photos"
+    assert locations["e"]["text"] == r"F:\Gone"
     assert locations["a"] == {"state": "recorded", "location_id": None,
                               "text": r"Users\me\loc4 on volume 5E36F328", "reason": None}
     ledger.write_bytes(b"not a database" * 100)

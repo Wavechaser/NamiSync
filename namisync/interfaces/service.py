@@ -57,6 +57,11 @@ from namisync.workflows import (
     LocationCandidateState,
     validate_location_candidate_pair,
     LocationBinding,
+    ForgetRefusal,
+    ForgetRefused,
+    ForgetResultView,
+    ForgetReviewView,
+    ForgetTaskReference,
     LedgerLocationPageView,
     LocalWorkflowRuntime,
     LocationCountsView,
@@ -465,6 +470,10 @@ class NamiSyncService:
         self._observer = SessionObserver(self._dispatcher)
         self._lock = Lock()
         self._close_lock = Lock()
+        # Forget's in-window plan gate (commit_forget, _submit_plan).
+        self._forget_gate = Lock()
+        self._forgets = 0
+        self._plans_admitting = 0
         self._lifecycle = TaskLifecycle()
         self._plan_selections: dict[str, _PlanSelectionState] = {}
         self._task_execution_bindings: dict[str, RetainedExecutionBinding] = {}
@@ -637,6 +646,101 @@ class NamiSyncService:
 
         self._require_open()
         return self._runtime.read_location_counts(location_id)
+
+    def review_forget(self, location_id: int) -> ForgetReviewView | None:
+        """What forgetting a location removes, with its token, or None for a
+        location the ledger does not hold; writes nothing."""
+
+        self._require_open()
+        return self._runtime.review_forget(location_id)
+
+    def commit_forget(self, location_id: int, token: str) -> ForgetResultView:
+        """Forget the reviewed location, or raise ``ForgetRefused`` having deleted nothing.
+
+        Besides the workflow's own refusals, it refuses while this service
+        holds work bound to the location (``ForgetRefusal.TASKS``, naming the
+        tasks): a plan being admitted, a plan session not yet terminal whose
+        reviewed binding names the location or that has none, a retained plan
+        whose source or target is the location (a plan with no task is
+        reported with no task id), or a retained Inventory view or integrity
+        result of its id. Setup text is not a binding. The check runs under
+        the ledger's exclusive claim, which refuses every session that
+        records; plan sessions record nothing, so this service refuses to
+        admit a plan from before the check until the forget ends.
+        """
+
+        self._require_open()
+        with self._forget_gate:
+            self._forgets += 1
+        try:
+            return self._runtime.commit_forget(
+                location_id, token, task_references=self._forget_task_references,
+            )
+        finally:
+            with self._forget_gate:
+                self._forgets -= 1
+
+    def _forget_task_references(
+        self, location_id: int, volume_id, path_key: str,
+    ) -> tuple[ForgetTaskReference, ...]:
+        # In this order, while no plan can start (commit_forget's gate): a
+        # plan being admitted, then the plan sessions, then (in
+        # location_references) the retained plans, so a plan moving from one
+        # to the next between the reads is still seen.
+        with self._forget_gate:
+            admitting = self._plans_admitting
+        references = self._runtime.location_references(
+            location_id, volume_id, path_key, self._dispatcher.list(),
+        )
+        tasks = self._lifecycle.request_tasks(
+            references.plan_request_ids + references.inventory_request_ids,
+        )
+        found: dict[str, str] = {}
+        untasked: list[ForgetTaskReference] = [ForgetTaskReference(None, "plan")] * admitting
+        for request_ids, kind in (
+            (references.plan_request_ids, "plan"),
+            # An Inventory view the runtime still holds is a session not yet
+            # settled into its task.
+            (references.inventory_request_ids, "inventory"),
+        ):
+            for request_id in request_ids:
+                task_id = tasks.get(request_id)
+                if task_id is None:
+                    untasked.append(ForgetTaskReference(None, kind))
+                else:
+                    found.setdefault(task_id, kind)
+        # The integrity mode is named before the Inventory view it was run from.
+        for task_id, mode in references.integrity_tasks:
+            found.setdefault(task_id, mode)
+        with self._lock:
+            captured = tuple(self._task_inventory_details.items())
+        for task_id, (_request_id, details) in captured:
+            if details is not None and details.location_id == location_id:
+                found.setdefault(task_id, "inventory")
+        return tuple(
+            ForgetTaskReference(task_id, kind) for task_id, kind in found.items()
+        ) + tuple(untasked)
+
+    def _submit_plan(self, request: object, attach: AdmissionAttachment) -> SessionId:
+        """Admit a plan session unless a forget of this service is under way.
+
+        A plan session takes no ledger claim, so a forget's exclusive claim
+        does not refuse it; this gate does, and counts the plans it lets in
+        until the dispatcher holds their records.
+        """
+
+        with self._forget_gate:
+            if self._forgets:
+                raise SessionAdmissionRefused(
+                    "A location is being forgotten in this window. Plan again "
+                    "when it finishes."
+                )
+            self._plans_admitting += 1
+        try:
+            return self._dispatcher.submit(PLAN_KIND, request, attach=attach)
+        finally:
+            with self._forget_gate:
+                self._plans_admitting -= 1
 
     def read_setup_options(self) -> SetupOptionsView:
         self._require_open()
@@ -2817,11 +2921,14 @@ class NamiSyncService:
             return rollback
 
         try:
-            session_id = self._dispatcher.submit(
-                kind,
-                request,
-                attach=AdmissionAttachment(attach, rollback),
-            )
+            if kind == PLAN_KIND:
+                session_id = self._submit_plan(request, AdmissionAttachment(attach, rollback))
+            else:
+                session_id = self._dispatcher.submit(
+                    kind,
+                    request,
+                    attach=AdmissionAttachment(attach, rollback),
+                )
         except BaseException as error:
             try:
                 rollback()
@@ -3717,6 +3824,8 @@ __all__ = [
     "DatabaseAdmissionError",
     "ExecutionAdmissionView",
     "ExecutionSession",
+    "ForgetRefusal",
+    "ForgetRefused",
     "InventoryDispositionView",
     "InventoryDetailsView",
     "InventoryRowView",

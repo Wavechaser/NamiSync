@@ -102,8 +102,17 @@ export function historyHoldsText(run) {
   if (run.history_holds === "prefix") {
     return `History holds only part of this run: ${items(run.item_count)} recorded, not the whole run.`;
   }
-  if (run.history_holds === "unfinished") return `History has no recorded end for this run. It holds ${items(run.item_count)}.`;
-  return null;
+  if (run.history_holds !== "unfinished") return null;
+  // A forget with no recorded end, by whether its location is still in the
+  // current ledger: forget deletes all of it in one transaction or nothing.
+  if (run.activity_kind === "forget") {
+    const state = run.subject_location?.state;
+    if (state === "forgotten") return "Forgotten; History did not record the end.";
+    if (state === "resolved" || ["no-path", "location-unreadable"].includes(run.subject_location?.reason)) {
+      return "Forget did not finish; the location is still tracked.";
+    }
+  }
+  return `History has no recorded end for this run. It holds ${items(run.item_count)}.`;
 }
 
 const NO_END = "No recorded end";
@@ -114,6 +123,9 @@ export function locationText(run) {
   const location = run.subject_location;
   if (location === null) return null;
   if (location.state === "resolved" || location.state === "recorded") return location.text;
+  if (location.state === "forgotten") {
+    return location.text === null ? `Forgotten (ID ${location.location_id})` : `Forgotten (was ${location.text})`;
+  }
   return location.location_id === null ? "Location unavailable" : `Location unavailable (ID ${location.location_id})`;
 }
 
@@ -138,7 +150,15 @@ function placeText(run) {
   return label === null ? text : `${label} ${text}`;
 }
 
+// Purge and forget record no items: their count is their one phase's.
+const ROW_COUNTS = Object.freeze({ purge: "Purged", forget: "Forgot" });
+
 function countsText(run) {
+  const verb = ROW_COUNTS[run.activity_kind];
+  const phase = run.phases.find((value) => value.phase === run.activity_kind);
+  if (verb !== undefined && phase !== undefined) {
+    return `${verb} ${phase.items_done} row${phase.items_done === 1 ? "" : "s"}`;
+  }
   const counts = [
     [run.succeeded_count, "completed"], [run.skipped_count, "skipped"], [run.failed_count, "failed"],
     [run.canceled_count, "canceled"], [run.deferred_count, "deferred"], [run.blocked_count, "blocked"],

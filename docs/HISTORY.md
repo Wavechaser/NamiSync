@@ -314,7 +314,15 @@ only an unread lineage makes membership `unknown`. The volume-key form is
 `recorded`: its root-relative path and volume serial, decoded from the subject
 alone beside its encoder, with no ledger lookup and whatever the membership;
 subject text that does not decode as exactly that form, or whose text would
-pass the path bound, is `unavailable` with `no-id`. The text is
+pass the path bound, is `unavailable` with `no-id`. An id the ledger lacks
+because a forget removed it (M2-B3a) is `forgotten`, with the path the forget
+recorded: the runtime then reads History's `forget` runs of the page's missing
+ids, and counts one only when its own membership is `current` and it completed
+or has no recorded end, since a refused or failed forget deleted nothing
+([DATABASE](DATABASE.md#forget)). A forget records itself as an item-less run
+of kind `forget` whose one phase `forget` counts the rows it deleted; the page
+shows that count (`Forgot N rows`), and words an unfinished forget by whether
+its location is still in the ledger. The text is
 display only: it grants no authority, and any operation admits the location
 afresh.
 

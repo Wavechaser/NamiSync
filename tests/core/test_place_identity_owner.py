@@ -94,6 +94,18 @@ ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
         1, "a recorded subject's text must already be its encoder's canonical form; "
            "display only, never a comparison of two places",
     ),
+    # M2-B3a: forget's in-window task check. Two ledger location keys (the
+    # ledger's own folded root-relative path key, as find_location matches it
+    # in SQL, with the volume compared beside it), not two filesystem places;
+    # it only refuses a forget, never authorizes anything.
+    ("namisync/workflows/runtime.py", "_plan_uses_location",
+     "fold_validated_path(relative) == path_key"): (
+        1, "a retained plan root's ledger key against a ledger location's key",
+    ),
+    ("namisync/workflows/runtime.py", "_request_binds_location",
+     "fold_validated_path(binding.volume_relative_path) == path_key"): (
+        1, "a plan request binding's ledger key against a ledger location's key",
+    ),
     ("namisync/interfaces/cli.py", "_run_maintenance",
      "ledger.resolve() == history.resolve()"): (
         1, "early wording for the plain same-path case; NamiSyncService then refuses "
@@ -275,7 +287,7 @@ def test_guarded_scopes_compare_no_path_spellings_beyond_the_counted_allowlist()
     assert not stale, "allowlist entries no longer found: " + "; ".join(
         f"{m} {s}: {t}" for (m, s, t) in stale
     )
-    assert sum(allowed.values()) == 23  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 25  # growing it is a reviewed decision
 
 
 def test_every_guarded_function_still_exists() -> None:

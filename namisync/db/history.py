@@ -301,6 +301,25 @@ class HistoryRunSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoryForgetRun:
+    """One ``forget`` run's subject, ledger stamp, times and end, for display.
+
+    ``finalized`` says History holds the run's end, with ``state`` its
+    terminal state; otherwise ``state`` is the last state recorded.
+    ``source_context`` is the location's path as the run recorded it.
+    """
+
+    run_token: str
+    subject_id: str
+    ledger_instance_id: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finalized: bool
+    state: str
+    source_context: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class HistorySummaryCursor:
     """A place in the run list, newest first: the runs after it are older.
 
@@ -2185,6 +2204,52 @@ class HistoryRepository:
                 ),
             )
         return by_run
+
+    def location_forget_runs(
+        self, location_ids: tuple[int, ...],
+    ) -> tuple[HistoryForgetRun, ...]:
+        """The ``forget`` runs whose subject is one of these ledger location ids.
+
+        Reads only ``history_runs`` (no index serves the kind or subject, so
+        it scans that table, one row per run, never items or events), in at
+        most ``QUERY_SUBJECT_BATCH_SIZE`` ids a statement, in one snapshot.
+        Display only: the caller judges each run's ledger membership.
+        """
+
+        if any(type(value) is not int or value < 1 for value in location_ids):
+            raise ValueError("location ids must be positive integers")
+        subjects = sorted({str(value) for value in location_ids})
+        runs: list[HistoryForgetRun] = []
+        self._begin_read()
+        try:
+            for offset in range(0, len(subjects), QUERY_SUBJECT_BATCH_SIZE):
+                chunk = subjects[offset : offset + QUERY_SUBJECT_BATCH_SIZE]
+                for row in self._connection.execute(
+                    f"""SELECT run_token, subject_id, ledger_instance_id, created_at,
+                               started_at, current_state, source_context,
+                               terminal_payload_hash IS NOT NULL AS finalized
+                          FROM history_runs
+                         WHERE activity_kind = 'forget' AND subject_kind = 'location'
+                           AND subject_id IN ({", ".join("?" * len(chunk))})
+                         ORDER BY id""",
+                    chunk,
+                ):
+                    runs.append(HistoryForgetRun(
+                        run_token=row["run_token"],
+                        subject_id=row["subject_id"],
+                        ledger_instance_id=row["ledger_instance_id"],
+                        created_at=decode_utc(row["created_at"]),
+                        started_at=(
+                            None if row["started_at"] is None
+                            else decode_utc(row["started_at"])
+                        ),
+                        finalized=bool(row["finalized"]),
+                        state=row["current_state"],
+                        source_context=row["source_context"],
+                    ))
+        finally:
+            self._end_read()
+        return tuple(runs)
 
     def _begin_read(self) -> None:
         self._connection.execute("BEGIN")

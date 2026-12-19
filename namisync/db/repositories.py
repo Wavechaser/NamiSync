@@ -1202,6 +1202,30 @@ class LedgerRepository:
             len(rows) > LOCATION_PAGE_SIZE,
         )
 
+    def review_location_forget(self, location_id: int):
+        """Forget's population and token for one location in one read snapshot,
+        or None for a location the ledger does not hold (``db.forget``)."""
+
+        # Deferred: db.forget builds on this module's snapshots.
+        from .forget import review_location_forget
+
+        self._connection.execute("BEGIN")
+        try:
+            return review_location_forget(self._connection, location_id)
+        finally:
+            self._connection.rollback()
+
+    def read_forget_subject(self, location_id: int):
+        """A location's identity and path key, reading no inventory; None if absent."""
+
+        from .forget import read_forget_subject
+
+        self._connection.execute("BEGIN")
+        try:
+            return read_forget_subject(self._connection, location_id)
+        finally:
+            self._connection.rollback()
+
     def read_location_counts(self, location_id: int) -> LocationCounts | None:
         """One location's rows by Inventory's states and its mappings, in one snapshot.
 

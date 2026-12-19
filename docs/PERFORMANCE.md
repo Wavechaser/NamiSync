@@ -1049,6 +1049,36 @@ runs per side, medians in seconds, ranges in brackets.
 - The design consult's earlier figure (about 1.9 s, 122 MiB WAL) used its own
   fixture, not recorded here, so the two are not compared.
 
+### Forget review and commit — 2026-12-19
+
+M2-B3a O3's diagnostic, not acceptance: forget has no row ceiling (user
+decision), and [DATABASE](DATABASE.md#forget) owns its transaction. Profile
+as above, product source the O3 working tree on `962252d0` (uncommitted),
+warm cache (each review timed after one untimed review of the same copy);
+the machine was not reserved, and no cold-cache run was made.
+
+Fixture: the design consult's `scale_probe.py` builder (fresh v6 ledger, one
+volume, three locations of 150,000 inventory rows each: source rows present
+with full identity, 32-byte digest and attestation, target rows all missing
+and acknowledged, a third unrelated; one mapping source to target with
+150,000 correspondence pairs; 2,000 sync run rows naming both;
+checkpointed, 242.7 MiB) and a fresh History. Each run copies it fresh,
+times `LedgerRepository.review_location_forget` and then
+`LocalWorkflowRuntime.commit_forget` (exclusive claim, History run opened
+and finalized, the in-transaction digest, then the delete), and reads the
+`-wal` size before the runtime closes. Three runs per side; ranges in
+seconds.
+
+| Location forgotten | Review | Commit | WAL after commit |
+| --- | ---: | ---: | ---: |
+| Target (150,000 missing rows, 150,000 pairs, 2,000 runs) | 1.00–1.01 | 4.47–4.59 | 60.2 MiB |
+| Source (150,000 present rows, 150,000 pairs, 2,000 runs) | 1.19–1.21 | 4.68–4.92 | 71.8 MiB |
+
+- Commit includes recomputing the digest (about the review's time) inside the
+  write transaction; the rest is clearing the runs, the mappings' pair
+  cascade, the rows' delete and History. Each run left the other 300,000 rows
+  and no pairs. The scratch script is not kept; not repeated cold.
+
 ## Other measurement families
 
 ### Bridge transport custody

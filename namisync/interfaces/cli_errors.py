@@ -184,7 +184,7 @@ TABLE: dict[str, Entry] = {
     "namisync.db.schema.DatabaseAdmissionError": Site(
         (
             "_run_history", "_run_recent", "_run_locations", "_list_rows",
-            "_change_missing_visibility",
+            "_change_missing_visibility", "_run_forget",
         ),
         "History's refusal, followed with exactly the database options given; "
         "the ledger readers' refusal, followed with the pair selected",
@@ -261,6 +261,11 @@ TABLE: dict[str, Entry] = {
     "namisync.workflows.inventory_projection.InventoryProjectionPopulationLimitError": _LIMIT,
     "namisync.workflows.models.CommitTokenMismatch": Site(
         ("_run_sync",), "renders the reviewed and current token fields it carries",
+    ),
+    "namisync.workflows.models.ForgetRefused": Site(
+        ("_run_forget",),
+        "names its refusal: an unknown location, a change since review, the "
+        "ledger in use, or the desktop's own tasks",
     ),
     "namisync.workflows.models.HistoryCursorError": Row(
         _USAGE, "input", "history-cursor", "Input error",

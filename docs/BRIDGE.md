@@ -1287,7 +1287,11 @@ ledger id but a volume key and root-relative path (a run started from a
 folder path records one): the path and volume serial it names, under the
 32,767-unit path bound, decoded by the runtime beside that subject's encoder
 from the subject alone, whatever the membership, and worded as the place the
-run recorded, never as where a folder is now nor as a ledger location; or
+run recorded, never as where a folder is now nor as a ledger location;
+`forgotten` with a null `reason` and the subject's decimal `location_id`, only
+for a run of the current ledger whose location a forget of the current
+ledger's lineage removed, with `text` the path that forget recorded under the
+path bound, or null (the page shows `Forgotten (was <text>)`, or the id); or
 `unavailable` with `reason` `no-id` (a subject that is neither a ledger id nor
 a decodable volume key and path; `location_id` null), `ledger-unavailable`,
 `earlier-ledger`, `not-in-ledger`, `location-unreadable` (its ledger row does

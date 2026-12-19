@@ -175,6 +175,118 @@ class LocationCountsView:
 
 
 @dataclass(frozen=True, slots=True)
+class ForgetReviewView:
+    """What forgetting one location removes from the ledger, and its token.
+
+    ``location_text`` is where the location's volume was mounted when last
+    recorded, or its root-relative path and volume serial when no mount was
+    recorded (display only). ``inventory_rows`` are its rows; ``mappings`` and
+    ``removed_mappings`` the active and removed sync pairings naming it, which
+    go with it; ``correspondence_pairs`` the file pairs those pairings hold;
+    ``run_rows`` the ledger runs that keep their other side with this location
+    cleared. ``token`` (32 hex digits) authorizes exactly this population in
+    this ledger. ``history_problem`` says why History cannot record the
+    forget now, or None when it can; a forget still proceeds without it.
+    """
+
+    location_id: int
+    volume_id: VolumeId
+    volume_relative_path: str
+    mount_hint: str | None
+    location_text: str
+    inventory_rows: int
+    mappings: int
+    removed_mappings: int
+    correspondence_pairs: int
+    run_rows: int
+    token: str
+    history_problem: str | None
+
+
+class ForgetRefusal(StrEnum):
+    """Why a forget deleted nothing."""
+
+    # The ledger holds no location with this id.
+    UNKNOWN_LOCATION = "unknown-location"
+    # The location's rows, pairings or runs changed since review, or the
+    # ledger was restored or replaced meanwhile.
+    CHANGED = "changed"
+    # Other NamiSync work holds the ledger: a session queued, held, running
+    # or paused, or a writer, in this or another process.
+    LEDGER_IN_USE = "ledger-in-use"
+    # A task in this window is bound to the location (reviewed plan,
+    # Inventory view or integrity result).
+    TASKS = "tasks"
+
+
+@dataclass(frozen=True, slots=True)
+class ForgetTaskReference:
+    """A task in this process bound to a location: its id and what holds it.
+
+    ``task_id`` is None for a plan this process is making or keeps that no
+    open task shows (one started outside a task, or not yet attached to one).
+    """
+
+    task_id: str | None
+    # "plan", "inventory" or the integrity mode ("baseline", "verify", "rebaseline").
+    kind: str
+
+
+class ForgetRefused(Exception):
+    """A forget was refused before or inside its transaction; nothing was deleted."""
+
+    def __init__(
+        self,
+        refusal: ForgetRefusal,
+        location_id: int,
+        message: str,
+        tasks: tuple[ForgetTaskReference, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.refusal = refusal
+        self.location_id = location_id
+        self.tasks = tasks
+
+
+@dataclass(frozen=True, slots=True)
+class ForgetResultView:
+    """A committed forget: what was removed, and what History recorded of it.
+
+    ``history`` is "recorded" (History holds the whole run), "partial"
+    (History holds the run's start but not its end) or "not-recorded"
+    (History holds nothing of it); ``history_run`` is the run's token when
+    History holds any of it. The delete stands whatever History recorded.
+    """
+
+    location_id: int
+    location_text: str
+    inventory_rows: int
+    mappings: int
+    removed_mappings: int
+    correspondence_pairs: int
+    run_rows: int
+    history: str
+    history_run: str | None
+    history_problem: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class LocationReferences:
+    """What this process retains bound to one location, under the runtime lock.
+
+    ``plan_request_ids`` are plans being made whose request may name the
+    location, then retained plans whose source or target is the
+    location's volume and path key; ``inventory_request_ids`` retained
+    Inventory views of its id; ``integrity_task_ids`` retained integrity
+    results of its id, with their mode.
+    """
+
+    plan_request_ids: tuple[str, ...]
+    inventory_request_ids: tuple[str, ...]
+    integrity_tasks: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ExecuteContinuation:
     """Execution-phase continuation retained by the workflow checkpoint."""
 
@@ -787,12 +899,16 @@ class HistoryLocationView:
     ``state`` is "resolved" with ``text`` set; "recorded" with ``text`` the
     root-relative path and volume serial read from a volume-key subject (not a
     ledger id), from the subject alone whatever the ledger, and never a claim
-    the folder exists now; or "unavailable" with
+    the folder exists now; "forgotten" for a current run whose location the
+    ledger no longer holds because a forget run of the current ledger lineage
+    (completed, or with no recorded end) removed it, with ``text`` the path
+    that forget recorded, or None; or "unavailable" with
     ``reason``: "no-id" (the subject is neither a ledger id nor a decodable
     volume key and path), "ledger-unavailable" (no ledger was read),
     "earlier-ledger" (the run belongs to another ledger), "not-in-ledger",
     "location-unreadable" (its ledger row does not decode), or "no-path" (no
-    mount was ever recorded). ``location_id`` is the subject's id, or None for
+    mount was ever recorded); "not-in-ledger" means no such forget run was
+    found. ``location_id`` is the subject's id, or None for
     "recorded" and "no-id". Display grants no authority: an operation admits
     the location afresh.
     """

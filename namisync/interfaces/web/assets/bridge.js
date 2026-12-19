@@ -1715,6 +1715,12 @@ function validateHistoryLocation(run) {
     return run.ledger_membership === "current" && location.reason === null
       && isBoundedPath(location.text);
   }
+  // A current run whose location a forget of the current ledger removed: the
+  // path that forget recorded, when it recorded one.
+  if (location.state === "forgotten") {
+    return run.ledger_membership === "current" && location.reason === null
+      && (location.text === null || isBoundedPath(location.text));
+  }
   const membership = {
     "ledger-unavailable": "unknown", "earlier-ledger": "earlier",
     "not-in-ledger": "current", "location-unreadable": "current", "no-path": "current",

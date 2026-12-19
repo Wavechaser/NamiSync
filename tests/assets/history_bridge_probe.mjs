@@ -110,7 +110,7 @@ assert.equal(replies.counted.runs[forgetOpen].run.completion_status, "incomplete
 // Location subjects in every state, and under a ledger that could not be read.
 await accepts(() => bridge.listHistoryRuns(), replies.located.list);
 await accepts(() => bridge.listHistoryRuns(), replies.located.unreadable_ledger);
-const located = (key) => clone(replies.located.list.page.runs.find((run) => run.run_token[0] === key));
+const located = (key) => clone(replies.located.list.page.runs.find((run) => run.run_token === key.repeat(32)));
 const locatedListing = (run) => ({ state: "listed", reason: null, page: { runs: [run], next_cursor: null } });
 const withLocation = (key, change) => {
   const run = located(key);
@@ -141,6 +141,12 @@ for (const [label, reply] of Object.entries({
   "a location subject without a location": locatedListing({ ...located("7"), subject_location: null }),
   "a location for a sync run": locatedListing({ ...clone(replies.runs[whole].run), subject_location: located("7").subject_location }),
   "a location with an unknown key": withLocation("7", { mount: "E:\\" }),
+  "a forgotten run of an earlier ledger": withLocation("6", { state: "forgotten", text: null, reason: null }),
+  "a forgotten run of an unknown ledger": locatedListing({ ...located("e"), ledger_membership: "unknown" }),
+  "a forgotten location with a reason": withLocation("e", { reason: "not-in-ledger" }),
+  "a forgotten place past the path bound": withLocation("e", { text: "p".repeat(32768) }),
+  "a forgotten path subject": withLocation("a", { state: "forgotten" }),
+  "another forgotten location's id": withLocation("e", { location_id: "12" }),
 })) {
   sent = await refuses(() => bridge.listHistoryRuns(), [reply], `list refuses ${label}`);
   assert.equal(sent.length, 1, label);

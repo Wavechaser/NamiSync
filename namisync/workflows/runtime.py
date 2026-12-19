@@ -27,7 +27,7 @@ from namisync.core.execution import (
 )
 from namisync.core.database_work import DatabaseWorkReporter
 from namisync.core.evidence import RecordingStatus
-from namisync.core.events import Envelope
+from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.integrity import (
     INTEGRITY_CANDIDATE_ROW_LIMIT,
     IntegrityCandidateLimitError,
@@ -41,7 +41,9 @@ from namisync.core.models import ScanResult, VolumeEvidence, VolumeId
 from namisync.core.review import MAX_PLAN_REVIEW_ROWS
 from namisync.core.pathing import (
     PathValidationError,
+    fold_validated_path,
     lexical_absolute_path,
+    logical_error_text,
     normalize_relative_path,
     validate_relative_path,
 )
@@ -72,9 +74,12 @@ from namisync.core.session import (
     OperationResult,
     PauseRequested,
     PhaseResult,
+    PhaseStatus,
     SessionAdmissionRefused,
+    SessionId,
     SessionRecord,
     SessionState,
+    is_terminal,
 )
 from namisync.core.scalars import (
     MAX_REQUEST_ID_UTF8_BYTES,
@@ -85,16 +90,19 @@ from namisync.core.scalars import (
     scalar_64_to_text,
 )
 from namisync.db.claims import (
-    DATABASE_FILE_SUFFIXES, DatabaseClaim, DatabaseMaintenanceActive, acquire_database_claim,
+    DATABASE_FILE_SUFFIXES, DatabaseClaim, DatabaseInUse, DatabaseMaintenanceActive,
+    acquire_database_claim, acquire_existing_shared_claim,
 )
 from namisync.db.connections import validate_database_path
 from namisync.db.contracts import DatabaseConnectionOwner
+from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
 from namisync.db.history import (
     DEFAULT_HISTORY_WINDOW_POLICY,
     MAX_HISTORY_PAGE_SIZE,
     HistoryClassificationQuery,
     HistoryContext,
     HistoryEventPage,
+    HistoryForgetRun,
     HistoryItemPage,
     HistoryObserver,
     HistoryRepository,
@@ -224,9 +232,15 @@ from .models import (
     HistoryRunSummaryView,
     CommitMismatch,
     CommitTokenMismatch,
+    ForgetRefusal,
+    ForgetRefused,
+    ForgetResultView,
+    ForgetReviewView,
+    ForgetTaskReference,
     LedgerLocationPageView,
     LedgerLocationView,
     LocationCountsView,
+    LocationReferences,
     MissingRowScope,
     MissingVisibilityCounts,
     PlanArtifact,
@@ -312,6 +326,7 @@ INVENTORY_KIND = "inventory"
 BASELINE_KIND = "baseline"
 VERIFY_KIND = "verify"
 REBASELINE_KIND = "rebaseline"
+FORGET_KIND = "forget"
 
 _INTEGRITY_KINDS = {
     BASELINE_KIND: IntegrityMode.BASELINE,
@@ -912,6 +927,219 @@ class LocalWorkflowRuntime:
             counts.modified, counts.mismatched, counts.missing, counts.acknowledged,
             counts.mappings, counts.removed_mappings,
         )
+
+    def review_forget(self, location_id: int) -> ForgetReviewView | None:
+        """What forgetting a location removes, with its token; None if the ledger lacks it.
+
+        Reads the ledger in one snapshot and writes nothing: the token digests
+        every row it would delete or clear (``db.forget``). Also says whether
+        History can record a forget now, by its claim and admission alone,
+        creating no file.
+        """
+
+        with self._ledger_read() as repository:
+            review = repository.review_location_forget(location_id)
+        if review is None:
+            return None
+        location = review.location
+        return ForgetReviewView(
+            location.location_id,
+            location.volume_id,
+            location.volume_relative_path,
+            location.mount_hint,
+            _forget_location_text(location),
+            review.inventory_rows,
+            review.mappings,
+            review.removed_mappings,
+            review.correspondence_pairs,
+            review.run_rows,
+            review.token,
+            self._history_recording_problem(),
+        )
+
+    def location_references(
+        self,
+        location_id: int,
+        volume_id: VolumeId,
+        path_key: str,
+        sessions: Iterable[SessionRecord] = (),
+    ) -> LocationReferences:
+        """What this runtime retains or is planning bound to a location.
+
+        ``sessions`` are the caller's dispatcher records, listed before this
+        call: a plan session not yet terminal counts when its request's
+        reviewed binding names the location's id or volume and path key, or
+        when it has no binding (its roots are not resolved until it runs, so
+        it may be this location). A retained plan, read afterwards under the
+        runtime lock, counts when its source or target resolves to the
+        location's volume and path key (the location its execution would
+        record), or its request names the location; so a plan that saves
+        between the two reads is still seen. A retained Inventory view or
+        integrity result counts when it names the id.
+        """
+
+        in_flight = []
+        for record in sessions:
+            request = record.checkpoint
+            if (
+                record.kind != PLAN_KIND
+                or is_terminal(record.state)
+                or type(request) is not PlanRequest
+            ):
+                continue
+            if _request_binds_location(request, location_id, volume_id, path_key) is not False:
+                in_flight.append(request.request_id)
+        with self._lock:
+            plans = tuple(in_flight) + tuple(
+                request_id for request_id, artifact in self._plans.items()
+                if request_id not in in_flight
+                and _plan_uses_location(artifact, location_id, volume_id, path_key)
+            )
+            inventories = tuple(
+                request_id for request_id, details in self._inventory_details.items()
+                if details.location_id == location_id
+            )
+            integrity = tuple(
+                (task_id, retained.mode)
+                for task_id, retained in self._retained_inventory_integrity.items()
+                if retained.location_id == location_id
+            )
+        return LocationReferences(plans, inventories, integrity)
+
+    def commit_forget(
+        self,
+        location_id: int,
+        token: str,
+        *,
+        task_references: Callable[
+            [int, VolumeId, str], tuple[ForgetTaskReference, ...]
+        ] | None = None,
+    ) -> ForgetResultView:
+        """Forget one location if its population still matches ``token``, recording it in History.
+
+        Holds the ledger's claim exclusively without waiting, so it refuses
+        while any session or recorder in any process holds the ledger
+        (``LEDGER_IN_USE``). Under it, ``task_references`` (the desktop's
+        in-process check) may name tasks bound to the location, which
+        refuses (``TASKS``). History is advisory: a ``forget`` run is opened
+        under History's own shared claim and its start made durable before
+        the ledger transaction; if History cannot record, the forget still
+        proceeds, and a History failure after the delete never undoes it.
+        The one ledger transaction recomputes the digest and refuses a
+        mismatch (``CHANGED``) or a missing location (``UNKNOWN_LOCATION``)
+        with nothing deleted.
+        """
+
+        require_safe_int(location_id, "location id")
+        if not is_forget_token(token):
+            raise ValueError("a forget token is 32 lowercase hex digits")
+        try:
+            claim = acquire_database_claim(self.ledger_path, exclusive=True)
+        except DatabaseInUse:
+            raise ForgetRefused(
+                ForgetRefusal.LEDGER_IN_USE,
+                location_id,
+                "Other NamiSync work is using the ledger: a sync, inventory or "
+                "integrity check is queued, running or paused, in this or another "
+                "window or command. Let it finish, or cancel it, then forget again.",
+            ) from None
+        try:
+            with self._ledger_read() as repository:
+                subject = repository.read_forget_subject(location_id)
+            if subject is None:
+                raise ForgetRefused(
+                    ForgetRefusal.UNKNOWN_LOCATION, location_id,
+                    f"The ledger holds no location {location_id}.",
+                )
+            location = subject.location
+            if task_references is not None:
+                tasks = task_references(
+                    location_id, location.volume_id, subject.volume_relative_path_key,
+                )
+                if tasks:
+                    raise ForgetRefused(
+                        ForgetRefusal.TASKS, location_id,
+                        _forget_tasks_text(tasks, location_id), tasks,
+                    )
+            text = _forget_location_text(location)
+            recording = _ForgetRecording(self, location_id, text)
+            try:
+                result = commit_location_forget(
+                    self.ledger_path,
+                    database=self._database(),
+                    claim=claim,
+                    location_id=location_id,
+                    token=token,
+                )
+            except BaseException as error:
+                recording.end(OperationResult(
+                    SessionState.FAILED,
+                    disposition=Disposition.UNRUN,
+                    phases=(PhaseResult("forget", PhaseStatus.FAILED, 0, None, 0, None),),
+                    # Re-raised below, so its graph is left to the caller's handler.
+                    error=FailureDetail(type(error).__name__, logical_error_text(error)),
+                ))
+                raise
+            if result.check is not ForgetCheck.FORGOTTEN:
+                refusal = (
+                    ForgetRefusal.UNKNOWN_LOCATION
+                    if result.check is ForgetCheck.UNKNOWN_LOCATION
+                    else ForgetRefusal.CHANGED
+                )
+                message = (
+                    f"The ledger holds no location {location_id}."
+                    if refusal is ForgetRefusal.UNKNOWN_LOCATION
+                    else f"Location {location_id} changed since it was reviewed (its "
+                    "rows, sync pairings or runs), or the ledger was restored or "
+                    "replaced, so nothing was deleted."
+                )
+                recording.end(OperationResult(
+                    SessionState.REFUSED,
+                    disposition=Disposition.UNRUN,
+                    phases=(PhaseResult("forget", PhaseStatus.FAILED, 0, None, 0, None),),
+                    error=FailureDetail("ForgetRefused", message),
+                ))
+                raise ForgetRefused(refusal, location_id, message)
+            forgotten = result.review
+            rows = forgotten.inventory_rows
+            recording.end(OperationResult(
+                SessionState.COMPLETED,
+                phases=(PhaseResult("forget", PhaseStatus.COMPLETED, rows, rows, 0, 0),),
+            ))
+            return ForgetResultView(
+                location_id,
+                text,
+                rows,
+                forgotten.mappings,
+                forgotten.removed_mappings,
+                forgotten.correspondence_pairs,
+                forgotten.run_rows,
+                recording.state,
+                recording.run_token,
+                recording.problem,
+            )
+        finally:
+            claim.release()
+
+    def _history_recording_problem(self) -> str | None:
+        """Why History cannot record a maintenance run now, or None; creates nothing."""
+
+        try:
+            claim = acquire_existing_shared_claim(self.history_path)
+        except DatabaseMaintenanceActive:
+            return "database maintenance holds History"
+        except OSError as error:
+            return f"History's claim could not be opened ({type(error).__name__})"
+        try:
+            if not self.history_path.is_file():
+                return "History does not exist"
+            self._database(history=True).validate()
+        except Exception as error:
+            return f"History cannot be opened ({type(error).__name__})"
+        finally:
+            if claim is not None:
+                claim.release()
+        return None
 
     def resolve_reviewed_location(
         self,
@@ -2270,7 +2498,7 @@ class LocalWorkflowRuntime:
             if repository is None:
                 return ()
             summaries = repository.list_summaries(limit)
-            ledger = self._history_ledger(summaries) if read_ledger and summaries else None
+            ledger = self._history_ledger(summaries, repository) if read_ledger and summaries else None
             return tuple(_history_summary_view(item, ledger) for item in summaries)
 
     def list_history_page(
@@ -2310,7 +2538,7 @@ class LocalWorkflowRuntime:
                 limit, activity_kind=activity_kind, since=since, until=until, after=cursor,
             )
             ledger = (
-                self._history_ledger(page.summaries) if read_ledger and page.summaries else None
+                self._history_ledger(page.summaries, repository) if read_ledger and page.summaries else None
             )
             return HistoryRunPageView(
                 tuple(_history_summary_view(item, ledger) for item in page.summaries),
@@ -2324,7 +2552,7 @@ class LocalWorkflowRuntime:
             if repository is None:
                 raise KeyError(run_token)
             summary = repository.get_summary(run_token)
-            ledger = self._history_ledger((summary,)) if read_ledger else None
+            ledger = self._history_ledger((summary,), repository) if read_ledger else None
             return _history_summary_view(summary, ledger)
 
     def resolve_run_scope(self, run_token: str) -> RunScope:
@@ -2423,7 +2651,7 @@ class LocalWorkflowRuntime:
         return RunScope(run_token, None, kind, target, location_id, paths)
 
     def _history_ledger(
-        self, summaries: Iterable[HistoryRunSummary],
+        self, summaries: Iterable[HistoryRunSummary], history: HistoryRepository,
     ) -> _HistoryLedger | None:
         # Read once after History, as a second snapshot: a restore between the
         # two reads only leaves the view behind. The lineage and the page's
@@ -2440,7 +2668,7 @@ class LocalWorkflowRuntime:
             raise ValueError("a History page names too many locations")
         try:
             with self._ledger_read() as repository:
-                return repository.ledger_lineage_with_locations(ids)
+                lineage, locations = repository.ledger_lineage_with_locations(ids)
         except (sqlite3.Error, OSError, ValueError):
             return None
         except RuntimeError:
@@ -2449,6 +2677,9 @@ class LocalWorkflowRuntime:
             if self._closing or self._closed:
                 return None
             raise
+        return lineage, locations, _forgotten_locations(
+            history, lineage, tuple(sorted(ids - locations.keys())),
+        )
 
     def get_history_items(
         self,
@@ -3205,9 +3436,56 @@ def _ledger_membership(value: HistoryRunSummary, lineage: LedgerLineage | None) 
     return "earlier"
 
 
-# The ledger snapshot a History read judges membership in: its lineage and
-# the page's location subjects it holds.
-_HistoryLedger = tuple[LedgerLineage, Mapping[int, LocationSnapshot | None]]
+# The ledger snapshot a History read judges membership in: its lineage, the
+# page's location subjects it holds, and for those it does not hold, the
+# forget run of the current lineage that removed each.
+_HistoryLedger = tuple[
+    LedgerLineage, Mapping[int, LocationSnapshot | None], Mapping[int, HistoryForgetRun],
+]
+
+
+def _forgotten_locations(
+    history: HistoryRepository, lineage: LedgerLineage, location_ids: tuple[int, ...],
+) -> Mapping[int, HistoryForgetRun]:
+    """The forget run that removed each location the current ledger lacks.
+
+    Only a forget run of the current ledger lineage counts (an earlier
+    ledger's ids may name other locations), and only one that completed or
+    has no recorded end: a refused or failed forget deleted nothing. A
+    completed run is preferred, then the latest. Display only; an unreadable
+    History leaves the locations "not-in-ledger".
+    """
+
+    if not location_ids:
+        return {}
+    try:
+        runs = history.location_forget_runs(location_ids)
+    except (sqlite3.Error, OSError, ValueError):
+        return {}
+    chosen: dict[int, HistoryForgetRun] = {}
+    for run in runs:
+        if run.finalized and run.state != SessionState.COMPLETED.value:
+            continue
+        if _ledger_membership(run, lineage) != "current":
+            continue
+        location_id = int(run.subject_id)
+        held = chosen.get(location_id)
+        # Runs arrive oldest first: a later run replaces an earlier one of the
+        # same standing, and a completed run is never replaced by an open one.
+        if held is None or run.finalized or not held.finalized:
+            chosen[location_id] = run
+    return chosen
+
+
+def _forgotten_text(run: HistoryForgetRun) -> str | None:
+    """The forgotten location's path as its forget run recorded it, or None."""
+
+    if run.source_context is None:
+        return None
+    try:
+        return require_utf16_path(run.source_context, "forgotten location text")
+    except (TypeError, ValueError):
+        return None
 
 
 def _subject_location_id(value: HistoryRunSummary) -> int | None:
@@ -3269,6 +3547,9 @@ def _history_location(
     if membership != "current":
         return HistoryLocationView("unavailable", shown, None, "earlier-ledger")
     if location_id not in ledger[1]:
+        forget = ledger[2].get(location_id)
+        if forget is not None:
+            return HistoryLocationView("forgotten", shown, _forgotten_text(forget), None)
         return HistoryLocationView("unavailable", shown, None, "not-in-ledger")
     location = ledger[1][location_id]
     if location is None:
@@ -3589,6 +3870,164 @@ def _volume_relative_path(path: str, evidence: VolumeEvidence | None) -> str:
 
 def _volume_resource_key(volume: VolumeId) -> str:
     return f"{volume.serial}:{volume.fs_type}"
+
+
+def _forget_location_text(location: LocationSnapshot) -> str:
+    """A location's path as the user knows it: where it was last mounted, or on which volume."""
+
+    if location.mount_hint is not None:
+        return _join_volume_root(location.mount_hint, location.volume_relative_path)
+    relative = location.volume_relative_path
+    serial = location.volume_id.serial
+    return f"{relative} on volume {serial}" if relative else f"the root of volume {serial}"
+
+
+def _plan_uses_location(
+    artifact: PlanArtifact, location_id: int, volume_id: VolumeId, path_key: str,
+) -> bool:
+    """Whether a retained plan's source or target is this ledger location.
+
+    Its roots resolve as its execution would record them (volume and
+    root-relative path key), and a request binding may name the id itself.
+    """
+
+    plan_value = artifact.plan
+    for root, volume, evidence in (
+        (plan_value.source_root, plan_value.source_volume_id, plan_value.source_volume_evidence),
+        (plan_value.target_root, plan_value.target_volume_id, plan_value.target_volume_evidence),
+    ):
+        if volume != volume_id or evidence is None:
+            continue
+        try:
+            relative = validate_relative_path(
+                _volume_relative_path(root.path, evidence), allow_root=True,
+            )
+        except (TypeError, ValueError):
+            continue
+        if fold_validated_path(relative) == path_key:
+            return True
+    return _request_binds_location(artifact.request, location_id, volume_id, path_key) is True
+
+
+def _forget_tasks_text(tasks: tuple[ForgetTaskReference, ...], location_id: int) -> str:
+    named = sum(1 for task in tasks if task.task_id is not None)
+    if named == len(tasks):
+        return (
+            f"{named} open task(s) in this window use location {location_id}. "
+            "Close them, then forget again."
+        )
+    others = len(tasks) - named
+    tasks_text = f"{named} open task(s) and " if named else ""
+    return (
+        f"{tasks_text}{others} other plan(s) or scan(s) in this window may use "
+        f"location {location_id}. Let them finish, close or discard them, then "
+        "forget again."
+    )
+
+
+def _request_binds_location(
+    request: PlanRequest, location_id: int, volume_id: VolumeId, path_key: str,
+) -> bool | None:
+    """Whether a plan request's reviewed bindings name this ledger location.
+
+    None when the request has no binding: its roots are only resolved when
+    it plans.
+    """
+
+    bindings = (request.source_binding, request.target_binding)
+    if all(binding is None for binding in bindings):
+        return None
+    for binding in bindings:
+        if binding is None:
+            continue
+        if binding.location_id == location_id or (
+            binding.volume_id == volume_id
+            and fold_validated_path(binding.volume_relative_path) == path_key
+        ):
+            return True
+    return False
+
+
+def _history_problem_text(error: BaseException) -> str:
+    if isinstance(error, DatabaseMaintenanceActive):
+        return "database maintenance holds History"
+    return f"History could not record ({type(error).__name__})"
+
+
+class _ForgetRecording:
+    """A forget's History run, advisory: it never fails or undoes the forget.
+
+    Opened before the ledger transaction under History's own shared claim
+    (the observer's), with its running state flushed so an unfinished run is
+    durable; ``state`` is "partial" from then until its end is recorded
+    ("recorded"), and stays "not-recorded" if History could hold none of it.
+    """
+
+    def __init__(self, runtime: LocalWorkflowRuntime, location_id: int, text: str) -> None:
+        self.state = "not-recorded"
+        self.run_token: str | None = None
+        self.problem: str | None = None
+        self._observer: HistoryObserver | None = None
+        run_token = uuid4().hex
+        session_id = SessionId(uuid4().hex)
+        try:
+            # No dispatcher session runs a forget: the record only frames its
+            # History run, and its checkpoint (the location) is never stored.
+            record = SessionRecord(
+                session_id, FORGET_KIND, SessionState.PENDING, (), location_id, False, 1,
+                runtime.clock.now(),
+            )
+            observer = runtime._ensure_history_store(()).observer(
+                record,
+                HistoryContext(
+                    run_token,
+                    runtime.host_key,
+                    activity_kind=FORGET_KIND,
+                    subject_kind="location",
+                    subject_id=str(location_id),
+                    source_context=text,
+                    ledger_instance_id=runtime._ledger_instance_id(),
+                ),
+            )
+        except Exception as error:
+            self.problem = _history_problem_text(error)
+            return
+        self._observer = observer
+        try:
+            observer.on_event(Envelope(
+                session_id, 1, runtime.clock.now(), CORE_EVENT_SCHEMA_VERSION,
+                StateChanged(SessionState.RUNNING),
+            ))
+            observer.flush()
+        except Exception as error:
+            self.problem = _history_problem_text(error)
+            self._close()
+            return
+        self.run_token = run_token
+        self.state = "partial"
+
+    def end(self, result: OperationResult) -> None:
+        if self._observer is None:
+            return
+        try:
+            self._observer.finalize(result)
+        except Exception as error:
+            self.problem = _history_problem_text(error)
+        else:
+            self.state = "recorded"
+        finally:
+            self._close()
+
+    def _close(self) -> None:
+        observer, self._observer = self._observer, None
+        if observer is None:
+            return
+        try:
+            observer.close()
+        except Exception as error:
+            # Its end, if recorded, already committed; the claim is released.
+            if self.problem is None:
+                self.problem = _history_problem_text(error)
 
 
 def _binding_root(binding: LocationBinding) -> str:

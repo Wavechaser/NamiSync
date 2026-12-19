@@ -517,6 +517,7 @@ def test_stage5_commands_are_explicit_parser_choices() -> None:
         "recent",
         "locations",
         "missing",
+        "forget",
     }
 
 

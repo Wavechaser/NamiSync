@@ -489,5 +489,11 @@ def test_direct_failure_detail_construction_has_exact_static_owners() -> None:
                 "namisync/workflows/sync.py",
                 "_close_recording_failure",
             ): 1,
+            # M2-B3a: forget's History record of a failed delete (the error is
+            # re-raised, so not retired there) and of a refused one (no error).
+            (
+                "namisync/workflows/runtime.py",
+                "LocalWorkflowRuntime.commit_forget",
+            ): 2,
         }
     )
