@@ -1159,7 +1159,8 @@ Checkpoints:
     destructive (the planner not yet traced); History's runs stay few
     enough for the forgotten lookup's scan; cold or HDD forget stays within
     seconds.
-- **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
+- **M2-B3b Maintenance in the desktop** (accepted by the user, 2026-12-20,
+  to start once B3a closes). The A4 maintenance
   sessions in the GUI, including restore. Depends on B3a. Closes on: restore
   refusing while the desktop's reviewed or queued work exists and naming it
   (a courtesy on top of A4's instance check, which already covers work it
@@ -1202,7 +1203,8 @@ Checkpoints:
       by its lineage check, which could misplace a run only if the clock
       stepped backwards across the restore (inferred). B3a's purge and
       forget already carry the instance in their confirmation.
-- **M2-B3c History pruning and archive-and-reset** (proposed). History
+- **M2-B3c History pruning and archive-and-reset** (accepted by the user,
+  2026-12-20, to follow B3b). History
   pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
   counted confirmations and pruned runs shown as what History holds. Since
   the user's decision of 2026-12-18, M2-B21 makes B's first schema change
