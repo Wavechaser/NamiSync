@@ -1295,8 +1295,11 @@ folder path records one): the path and volume serial it names, under the
 32,767-unit path bound, decoded by the runtime beside that subject's encoder
 from the subject alone, whatever the membership, and worded as the place the
 run recorded, never as where a folder is now nor as a ledger location;
+`recorded` also, with the subject's decimal `location_id` and `text` equal to
+`source_context`, for every `purge` and `forget` run that recorded a path,
+whatever the membership;
 `forgotten` with a null `reason` and the subject's decimal `location_id`, only
-for a run of the current ledger whose location a forget of the current
+for another kind's run of the current ledger whose location a forget of the current
 ledger's lineage removed, with `text` the path that forget recorded under the
 path bound, or null (the page shows `Forgotten (was <text>)`, or the id); or
 `unavailable` with `reason` `no-id` (a subject that is neither a ledger id nor
@@ -1306,7 +1309,11 @@ not decode) or `no-path`, each with the subject's decimal `location_id`.
 `subject_id`, `location_id` and `text` are display only and grant no authority
 ([HISTORY](HISTORY.md#incomplete-runs)): the page never passes them to
 `admit_location` or any other command, and a location id is not stable across
-a ledger restore. A sync run's `source_context` and `target_context` are
+a ledger restore. Its `unfinished` is null except for a `purge` or `forget`
+with no recorded end, then exactly `{outcome,text}`: the workflow's one verdict
+(`still-tracked`, `superseded`, `removed` or `unknown`) and its sentence, at
+most 1,024 characters, which the page shows as it is; only a forget of the
+current ledger can be anything but `unknown`. A sync run's `source_context` and `target_context` are
 recorded path text, no more: Open in Setup (M2-B6 O3) re-enters them in a new
 task's Setup as typed text, so they reach `admit_location` only as the
 `literal_path` candidate any typed path sends, under the same admission, and
@@ -1334,7 +1341,8 @@ only after a full page, each run once, of the kind asked and started inside
 the range asked (a stored time's microseconds truncate to the bound's
 milliseconds, which cannot move it across a millisecond bound), coherent
 completion and `history_holds`, a location matching the subject's id and the
-run's membership, and items continuing exactly from the place
+run's membership, a purge's or forget's recorded path, a verdict exactly where
+one belongs, and items continuing exactly from the place
 asked, inside the watermark, more only after a full page.
 
 ### Data page values
@@ -1363,7 +1371,10 @@ both warnings null or text. `gone` says the ledger holds no such location.
 `LedgerUnreadable` has `HistoryUnreadable`'s four codes, about the ledger.
 
 `LocationCommit` is exactly `{state,refusal,task_ids,other_tasks,result}`.
-`done` carries `result:{rows,history:"recorded"|"partial"|"not-recorded"}`.
+`done` carries
+`result:{rows,history:"recorded"|"partial"|"not-recorded",history_direction}`,
+`history_direction` null exactly when `recorded`, otherwise what to do about
+the History problem met, at most 1,024 characters, shown as it is.
 `refused` deleted nothing and carries `refusal`: `unknown-location`, `changed`,
 `ledger-in-use` or `tasks`, the last alone with the open tasks' ids and a count
 of this window's other work. Any other failure is `internal_error`; the delete

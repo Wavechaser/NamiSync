@@ -406,8 +406,10 @@ nothing. The desktop reaches `list_history_page`, `get_history_summary` and
 its commands fix the page sizes and answer reader states in band
 ([BRIDGE](BRIDGE.md#history-values)). A summary's `subject_location` is the
 runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
-resolves a location itself. The CLI's human output does not show it; its
-`--json` summaries gain it and `history_holds` as additive fields.
+resolves a location itself, and none words an unfinished purge or forget: both
+show the summary's `unfinished` sentence. The CLI's human output shows a
+recorded or forgotten path beside the id; its `--json` summaries hold all of
+them and `history_holds`.
 
 The location methods and `list_database_leftovers` (M2-B3a) serve the desktop's
 Data page through the same port, again task-free

@@ -1656,8 +1656,8 @@ function validateHistoryRunSummary(value) {
     "integrity_status", "headline", "bytes_done", "bytes_total", "recording_degraded_items",
     "recording_issues", "omitted_detail_count", "review_refusal", "succeeded_count",
     "skipped_count", "failed_count", "canceled_count", "deferred_count", "blocked_count",
-    "phases", "error", "ledger_membership", "history_holds", "subject_location",
-  ]) || !validateHistoryLocation(value) || !isHistoryRunToken(value.run_token) || typeof value.session_id !== "string"
+    "phases", "error", "ledger_membership", "history_holds", "subject_location", "unfinished",
+  ]) || !validateHistoryLocation(value) || !validateUnfinishedRun(value) || !isHistoryRunToken(value.run_token) || typeof value.session_id !== "string"
       || !ID_PATTERN.test(value.session_id) || !isOneOf(value.activity_kind, HISTORY_ACTIVITY_KINDS)
       || !(value.subject_kind === null || isHistoryText(value.subject_kind, 1024))
       || !(value.subject_id === null || isHistoryText(value.subject_id, 65536))
@@ -1705,15 +1705,33 @@ function validateHistoryRunSummary(value) {
     && value.history_holds === (value.audit_status === "ok" ? "whole" : "prefix");
 }
 
+// What is known of a purge or forget History holds no end for: the workflow's
+// one verdict and sentence. Only a forget of the current ledger is ever known.
+function validateUnfinishedRun(run) {
+  const { unfinished } = run;
+  if (run.completion_status !== "incomplete" || !["purge", "forget"].includes(run.activity_kind)) {
+    return unfinished === null;
+  }
+  return isExactObject(unfinished, ["outcome", "text"]) && isHistoryText(unfinished.text, 1024)
+    && (unfinished.outcome === "unknown"
+      || (isOneOf(unfinished.outcome, ["still-tracked", "superseded", "removed"])
+        && run.activity_kind === "forget" && run.ledger_membership === "current"));
+}
+
 // A location subject's display, looked up only in the run's own ledger. It
 // names the subject's own id, is resolved only for a current run, and is
-// unavailable exactly as membership says; a subject recorded as a volume key
-// and path, never an id, shows that recorded place whatever the ledger. It
-// grants no authority.
+// unavailable exactly as membership says; a purge or forget shows the path it
+// recorded, and a subject recorded as a volume key and path, never an id, that
+// recorded place, each whatever the ledger. It grants no authority.
 function validateHistoryLocation(run) {
   const location = run.subject_location;
   if (run.subject_kind !== "location" || run.subject_id === null) return location === null;
   if (!isExactObject(location, ["state", "location_id", "text", "reason"])) return false;
+  if (["purge", "forget"].includes(run.activity_kind) && run.source_context !== null
+      && isHistoryLocationId(run.subject_id)) {
+    return location.state === "recorded" && location.location_id === run.subject_id
+      && location.text === run.source_context && location.reason === null;
+  }
   if (location.state === "recorded") {
     return location.location_id === null && location.reason === null
       && isBoundedPath(location.text) && !isHistoryLocationId(run.subject_id);
@@ -1871,8 +1889,10 @@ function validateLocationCommit(value) {
       && (value.refusal === "tasks" ? named > 0 : named === 0);
   }
   return value.state === "done" && value.refusal === null && named === 0
-    && isExactObject(value.result, ["rows", "history"]) && isNonnegativeInteger(value.result.rows)
-    && isOneOf(value.result.history, MAINTENANCE_RECORDS);
+    && isExactObject(value.result, ["rows", "history", "history_direction"])
+    && isNonnegativeInteger(value.result.rows) && isOneOf(value.result.history, MAINTENANCE_RECORDS)
+    && (value.result.history === "recorded" ? value.result.history_direction === null
+      : isHistoryText(value.result.history_direction, 1024));
 }
 
 function validateDatabaseLeftovers(value) {

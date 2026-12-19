@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -213,6 +214,7 @@ def commit_location_forget(
     claim: DatabaseClaim,
     location_id: int,
     token: str,
+    committing: Callable[[], None],
 ) -> LocationForgetResult:
     """Delete exactly the reviewed population in one transaction, or nothing.
 
@@ -226,6 +228,10 @@ def commit_location_forget(
     pairings (their correspondence cascades), the inventory rows (any
     correspondence naming them cascades through the v6 indexes), then the
     location, and commits. A kill before the commit leaves the ledger whole.
+
+    ``committing`` is called just before the commit. An error raised before
+    it deleted nothing; one raised after it, such as an interrupt seen once
+    SQLite returns, may follow a delete that committed.
     """
 
     require_safe_int(location_id, "location id")
@@ -269,6 +275,7 @@ def commit_location_forget(
             ).rowcount
             if deleted != 1:
                 raise sqlite3.IntegrityError("forget deleted no location row")
+            committing()
             connection.commit()
         except BaseException:
             if connection.in_transaction:

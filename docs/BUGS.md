@@ -4435,6 +4435,19 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0436"></a>
+
+- MODERATE - FIXED (2026-12-20). Advisory History admission conflation. On the
+  command line a missing, damaged or unreadable History refused `forget` and
+  `purge`, whose History record is advisory, and the missing case directed to
+  a ROOT they do not take. A read-only History gave no warning at review, and
+  the result then directed to `check`, which reported it healthy. Cause: both
+  commands admitted the database pair as a sync does, and the advisory check
+  tested only whether History could be read. They now admit the ledger alone;
+  the check also finds a History that cannot be written, and each problem
+  carries its own direction. Nothing was deleted by a refusal. Found by
+  M2-B3a's checkpoint review; present from `a2bb476f`.
+
 <a id="bug-0372"></a>
 
 - MINOR - OPEN (2026-12-15). Busy read admission conflation. While another
@@ -4445,6 +4458,35 @@ entries to fit a batch; use explicit record offsets/limits.
   say `database-busy`. Nothing is changed. Cause not traced; inferred: these
   read admissions word a busy database as an unreadable one. Found at
   M2-B12's checkpoint review.
+
+### Recorded purge and forget runs
+
+<a id="bug-0438"></a>
+
+- MODERATE - FIXED (2026-12-20). Purge and forget commit outcome conflation.
+  An interrupt landing while the ledger's COMMIT ran left the rows deleted
+  and History's run `failed`, which means nothing was deleted; `--json` sent
+  the user to that record. Cause: the runtime's shared commit path
+  (`_commit_location_maintenance`) recorded every raised error as a failure
+  before knowing whether the transaction had committed. An error raised once
+  the commit has begun now records no end, so the run reads as unfinished;
+  one raised before it still records a failure, since the transaction rolled
+  back. Reproduced with a console Ctrl+C at 150,000 rows, where the commit
+  took about 0.13 s. Present from `a2bb476f`. Sibling: `missing acknowledge`
+  already worded its interrupt as unknown.
+
+<a id="bug-0437"></a>
+
+- MODERATE - FIXED (2026-12-20). Past-run and present-ledger conflation.
+  History worded past events from what the ledger held when read: a forget
+  killed before its commit read "Forgotten" once a later forget removed the
+  location; purge and forget runs lost their path after a restore; and
+  `verify --run` and `recent` denied records a forget had cleared. Cause: the
+  unfinished-run rule lived in the page and looked only at the location's
+  presence, and the path came from the current ledger. One verdict in the
+  workflows layer now reads the run's own record and History's other forgets,
+  for the page and the command line, and says when the outcome cannot be
+  known. Found by M2-B3a's checkpoint review; present from `a2bb476f`.
 
 ### CLI cancellation
 
@@ -4474,6 +4516,17 @@ entries to fit a batch; use explicit record offsets/limits.
   stored `selected_mount` as its current mount. Fixed by finding the binding's
   volume by its `VolumeId` among the recorded mounts and current local drive
   letters, reading only those core admits as local volumes.
+
+### Prompt ingress
+
+<a id="bug-0439"></a>
+
+- MINOR - OPEN (2026-12-20). Confirmation prompt decoding omission. Standard
+  input that is closed or is not valid UTF-8 at `forget`'s or `purge`'s typed
+  confirmation ends in a traceback and exit 1 or 120 instead of an input
+  error; nothing is deleted. Cause: the prompts call `stdin.readline()`
+  unguarded. `sync`'s prompt has the same call (inferred, not run). Found by
+  M2-B3a's checkpoint review.
 
 ### Launcher ingress
 

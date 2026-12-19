@@ -551,6 +551,10 @@ class VolumeResolutionRequired(ValueError):
         self.resolution = resolution
 
 
+class RememberedLocationGone(ValueError):
+    """The ledger holds no location with the id a request names."""
+
+
 @dataclass(frozen=True, slots=True)
 class InventoryRequest:
     request_id: str
@@ -1084,6 +1088,7 @@ def _root_issue_state(error: RootAuthorityError) -> LocationCandidateState:
     return LocationCandidateState.UNAVAILABLE
 
 
+_REMEMBERED_LOCATION_GONE = "remembered location no longer exists"
 _RESOLUTION_CANDIDATE_STATES: Mapping[VolumeResolutionState, LocationCandidateState] = {
     VolumeResolutionState.RESOLVED: LocationCandidateState.RESOLVED,
     VolumeResolutionState.OFFLINE: LocationCandidateState.OFFLINE,
@@ -1132,7 +1137,7 @@ def admit_location_candidate(
             return LocationCandidateResult(
                 candidate,
                 LocationCandidateState.MISSING,
-                detail="remembered location no longer exists",
+                detail=_REMEMBERED_LOCATION_GONE,
             )
         try:
             binding = _binding_from_location(
@@ -2635,6 +2640,8 @@ def _bind_request_location(
         return result.binding
     if result.resolution is not None:
         raise VolumeResolutionRequired(result.resolution)
+    if result.detail == _REMEMBERED_LOCATION_GONE:
+        raise RememberedLocationGone(result.detail)
     raise ValueError(result.detail or result.state.value)
 
 

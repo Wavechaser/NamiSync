@@ -41,6 +41,7 @@ from namisync.interfaces.service import (
     PlanOptionOverrides,
     PlanReadiness,
     PurgeRefused,
+    RememberedLocationGone,
     RunScopeRefusal,
     SelectionRequest,
     SelectionRequestError,
@@ -1688,6 +1689,8 @@ def _run_location_workflow(
             if run_token is not None:
                 # The run, not the user, named the location and paths.
                 return _run_verify_could_not_start(error, stderr)
+            if location_id is not None:
+                return _unknown_location(location_id, stderr)
             print(f"Unknown location: {_safe(error)}", file=stderr)
             print(
                 "Check --location-id and --database, or run inventory ROOT "
@@ -1696,6 +1699,10 @@ def _run_location_workflow(
             )
             _reason("unknown-location")
             return EXIT_USAGE
+        except RememberedLocationGone as error:
+            if run_token is not None:
+                return _run_verify_could_not_start(error, stderr)
+            return _unknown_location(location_id, stderr)
         except (OSError, ValueError) as error:
             if (code := _typed_end(error, stderr, nothing="Nothing was started.")) is not None:
                 return code
@@ -1930,7 +1937,7 @@ def _run_history(
             print(
                 f"{run.run_token}  {occurred_at.isoformat()}  "
                 f"{run.activity_kind}  {run.headline}  "
-                f"{axes}  {context}{_forgotten_note(run)}{exceptions}{earlier}",
+                f"{axes}  {context}{_place_note(run)}{exceptions}{earlier}",
                 file=stdout,
             )
         if page.next_cursor is not None:
@@ -2283,8 +2290,8 @@ def _no_ledger(ledger: Path, location_id: int, stderr: TextIO) -> int:
         file=stderr,
     )
     print(
-        "Check --database, or run inventory ROOT to create the ledger and "
-        "register the location. Nothing was created.",
+        "Check --database: location ids belong to the ledger that gave them. "
+        "Nothing was created.",
         file=stderr,
     )
     _reason("unknown-location")
@@ -2292,10 +2299,13 @@ def _no_ledger(ledger: Path, location_id: int, stderr: TextIO) -> int:
 
 
 def _unknown_location(location_id: int, stderr: TextIO) -> int:
-    print(f"Unknown location: {location_id}", file=stderr)
     print(
-        "Check --location-id and --database: namisync recent and inventory ROOT "
-        "print location ids.",
+        f"Unknown location: {location_id}. The ledger holds no location with this id.",
+        file=stderr,
+    )
+    print(
+        "Check --location-id and --database: namisync locations lists every location "
+        "the ledger holds, with its id.",
         file=stderr,
     )
     _reason("unknown-location")
@@ -2338,7 +2348,12 @@ def _run_recent(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -
             return _ledger_read_failed(error, "Recent", None, stderr)
         _record("recent", recent)
         if not (recent.sources or recent.targets or recent.pairs):
-            print("No recent locations: this ledger has recorded no sync.", file=stdout)
+            print(
+                "No recent locations: the ledger lists no sync between two locations "
+                "it still holds. Syncs of a location forgotten since are not listed; "
+                "namisync locations lists every location the ledger holds.",
+                file=stdout,
+            )
             return EXIT_SUCCESS
         if recent.pairs:
             print("Recent pairs:", file=stdout)
@@ -2409,7 +2424,7 @@ def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
         held = [entry for entry in listed if entry["counts"] is not None]
         _record("locations", held)
         if not held:
-            print("No locations: this ledger has recorded none.", file=stdout)
+            print("No locations: the ledger holds none.", file=stdout)
             return EXIT_SUCCESS
         print("Locations the ledger holds, by id:", file=stdout)
         for entry in listed if _JSON.get() is None else ():
@@ -2497,7 +2512,9 @@ def _run_forget(
     try:
         if not ledger.is_file():
             return _no_ledger(ledger, location_id, stderr)
-        refusal = _database_refusal(service, stdout, stderr, roots=(), selected=selected)
+        refusal = _database_refusal(
+            service, stdout, stderr, roots=(), selected=selected, ledger_only=True,
+        )
         if refusal is not None:
             return refusal
         try:
@@ -2541,10 +2558,18 @@ def _run_forget(
             f"namisync forget --location-id {location_id} --review-only to see whether "
             "it is still there."
         )
+        if selected is not None:
+            unknown = f"{unknown}\n{selected(stderr)}"
         try:
             result = service.commit_forget(location_id, token)
         except ForgetRefused as error:
             return _forget_refused(error, stderr)
+        except KeyboardInterrupt:
+            # It can arrive once the delete committed, and only the ledger says whether it did.
+            print("Interrupted before forget finished.", file=stderr)
+            print(unknown, file=stderr)
+            _reason("interrupted")
+            return EXIT_FAILED
         except Exception as error:
             if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
                 return code
@@ -2575,10 +2600,10 @@ def _run_forget(
                 file=stderr,
             )
         print(
-            "The forget stands. Check History's path and access (namisync check) "
-            "before the next run.",
-            file=stderr,
+            f"The forget stands. {_safe(result.history_direction)}", file=stderr,
         )
+        if selected is not None:
+            print(selected(stderr), file=stderr)
         _reason("history-degraded", result.history)
         return EXIT_DEGRADED
     finally:
@@ -2682,7 +2707,9 @@ def _run_purge(
     try:
         if not ledger.is_file():
             return _no_ledger(ledger, location_id, stderr)
-        refusal = _database_refusal(service, stdout, stderr, roots=(), selected=selected)
+        refusal = _database_refusal(
+            service, stdout, stderr, roots=(), selected=selected, ledger_only=True,
+        )
         if refusal is not None:
             return refusal
         try:
@@ -2731,10 +2758,18 @@ def _run_purge(
             f"purge --location-id {location_id} --review-only to see whether they "
             "are still there."
         )
+        if selected is not None:
+            unknown = f"{unknown}\n{selected(stderr)}"
         try:
             result = service.commit_purge(location_id, token)
         except PurgeRefused as error:
             return _purge_refused(error, stderr)
+        except KeyboardInterrupt:
+            # It can arrive once the delete committed, and only the ledger says whether it did.
+            print("Interrupted before purge finished.", file=stderr)
+            print(unknown, file=stderr)
+            _reason("interrupted")
+            return EXIT_FAILED
         except Exception as error:
             if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
                 return code
@@ -2765,10 +2800,10 @@ def _run_purge(
                 file=stderr,
             )
         print(
-            "The purge stands. Check History's path and access (namisync check) "
-            "before the next run.",
-            file=stderr,
+            f"The purge stands. {_safe(result.history_direction)}", file=stderr,
         )
+        if selected is not None:
+            print(selected(stderr), file=stderr)
         _reason("history-degraded", result.history)
         return EXIT_DEGRADED
     finally:
@@ -3198,6 +3233,7 @@ def _database_refusal(
     paired: bool = False,
     selected: Callable[[TextIO], str] | None = None,
     rootless_option: str = "--location-id",
+    ledger_only: bool = False,
 ) -> int | None:
     """Admit the pair for mutating work, migrating or completing it first.
 
@@ -3207,6 +3243,12 @@ def _database_refusal(
     command's ordinary admission reports the input error. With no root
     (``--location-id`` or ``--run``, named by ``rootless_option``) a missing
     database is refused, never created.
+
+    ``ledger_only`` is forget and purge, whose History record is advisory: the
+    pair is still updated together when both can be, and after that any usable
+    ledger is admitted whatever its History is; the command's own review says
+    what History cannot do. A ledger an earlier version wrote is updated only
+    with its pair, so when the update cannot run it is refused as the pair is.
     """
 
     contract = service.validate_database_contracts()
@@ -3248,6 +3290,11 @@ def _database_refusal(
                 "earlier ledger.",
                 file=stdout,
             )
+    if (
+        ledger_only and contract.state in ("incomplete", "refused")
+        and service.ledger_contract_state() == "ready"
+    ):
+        return None
     if contract.state == "incomplete" and not roots:
         # Missing cold, or found missing under the upgrade's claims.
         print(f"Database pair refused: {_safe(contract.reason)}.", file=stderr)
@@ -3255,7 +3302,7 @@ def _database_refusal(
             f"The {'ledger' if contract.reason == 'ledger-missing' else 'history'} "
             f"database is missing. A {rootless_option} command does "
             "not create it, because no root is given to check its path against. "
-            "Run the command with its ROOT, run a sync, or start NamiSync once to "
+            "Run a sync or namisync inventory ROOT, or start NamiSync, once to "
             "create it, then try again. "
             + ("Nothing else was changed." if migrated else "Nothing was changed."),
             file=stderr,
@@ -4511,8 +4558,9 @@ def _render_run_scope_refusal(scope, errors: TextIO) -> None:
         )
     elif reason is RunScopeRefusal.TARGET_UNRECORDED:
         text = (
-            f"This ledger did not record which location run {run} wrote, so "
-            "its copies cannot be found safely."
+            f"This ledger does not say which location run {run} wrote, so its "
+            "copies cannot be found safely. The location may have been forgotten "
+            "since."
         )
     elif reason is RunScopeRefusal.TOO_MANY_COPIES:
         text = (
@@ -4635,10 +4683,14 @@ def _render_result_warnings(result, errors: TextIO) -> None:
         )
 
 
-def _forgotten_note(run) -> str:
-    """`` (forgotten, was PATH)`` for a run whose location a forget removed, else ""."""
+def _place_note(run) -> str:
+    """What a location id alone does not say: the path a purge or forget recorded,
+    or that a forget removed another run's location; else "".
+    """
 
     location = run.subject_location
+    if location is not None and location.state == "recorded" and location.location_id is not None:
+        return f"  (recorded at {_safe(location.text)})"
     if location is None or location.state != "forgotten":
         return ""
     if location.text is None:
@@ -4652,7 +4704,7 @@ def _render_history_run(run, output: TextIO) -> None:
     if run.subject_id is not None:
         print(
             f"Subject: {_safe(run.subject_kind)}={_safe(run.subject_id)}"
-            f"{_forgotten_note(run)}",
+            f"{_place_note(run)}",
             file=output,
         )
     else:
@@ -4672,6 +4724,8 @@ def _render_history_run(run, output: TextIO) -> None:
             f"committed-through={run.last_committed_seq}; items={run.item_count}",
             file=output,
         )
+        if run.unfinished is not None:
+            print(f"{run.activity_kind.capitalize()}: {_safe(run.unfinished.text)}", file=output)
     else:
         if run.ended_at is None:
             raise ValueError("finalized history is missing its end time")

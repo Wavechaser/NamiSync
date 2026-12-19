@@ -264,8 +264,9 @@ def test_verify_run_refuses_a_run_whose_location_the_ledger_never_recorded(
     assert code == EXIT_REFUSED, (output, errors)
     assert output == ""
     assert errors.startswith(
-        "Verify refused: This ledger did not record which location run pathless "
-        "wrote, so its copies cannot be found safely.\n"
+        "Verify refused: This ledger does not say which location run pathless "
+        "wrote, so its copies cannot be found safely. The location may have been "
+        "forgotten since.\n"
         "Nothing was verified. To verify a whole location, run `namisync verify "
         "ROOT`.\n"
         f"History recorded this run's target as {other}; check that the path "

@@ -57,6 +57,7 @@ from namisync.workflows.models import (
     HistoryLocationView,
     HistoryRunPageView,
     HistoryRunSummaryView,
+    UnfinishedRunView,
 )
 from namisync.workflows.views import (
     OperationItemView,
@@ -518,7 +519,7 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
         failed_count=MAX_SAFE_INTEGER, canceled_count=MAX_SAFE_INTEGER,
         deferred_count=MAX_SAFE_INTEGER, blocked_count=MAX_SAFE_INTEGER,
         phases=(phase, phase, phase), error=f"{text}: {text}", ledger_membership="unknown",
-        history_holds="prefix", subject_location=None,
+        history_holds="prefix", subject_location=None, unfinished=None,
     )
     # A location run has no contexts: its subject or its location's text is
     # the one long path it carries.
@@ -537,6 +538,12 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
         unidentified, subject_id=f"{volume_text}:{volume_text}:{path}",
         subject_location=HistoryLocationView("recorded", None, path, None),
     )
+    # A forget carries its recorded path twice, and the longest verdict.
+    maintained = replace(
+        located, activity_kind="forget", source_context=path,
+        subject_location=HistoryLocationView("recorded", str(2**63 - 1), path, None),
+        unfinished=UnfinishedRunView("unknown", text),
+    )
     item = OperationItemView(
         "operation", "execute", TOKEN, "move_update", path, "failed", "io-error",
         {"prior_path": path, "message": text}, "degraded", "record-write-failed", text,
@@ -546,7 +553,7 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
     pages = tuple(
         ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None},
          HistoryRunPageView((run,) * 25, cursor))
-        for run in (summary, unidentified, located, recorded)
+        for run in (summary, unidentified, located, recorded, maintained)
     ) + (
         ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None},
          HistoryItemPageView(TOKEN, MAX_SAFE_INTEGER, 32, True, tuple(
@@ -615,7 +622,7 @@ def _located_replies(directory: Path) -> dict[str, object]:
     assert forgot.history == "recorded"
     runs = {run["run_token"]: run for run in listed["page"]["runs"]}
     assert runs.pop(forgot.history_run)["subject_location"] == {
-        "state": "forgotten", "location_id": gone, "text": r"F:\Gone", "reason": None}
+        "state": "recorded", "location_id": gone, "text": r"F:\Gone", "reason": None}
     locations = {token[0]: run["subject_location"] for token, run in runs.items()}
     assert {key: (value["state"], value["reason"]) for key, value in locations.items()} == {
         "6": ("unavailable", "earlier-ledger"), "7": ("resolved", None),
@@ -633,6 +640,9 @@ def _located_replies(directory: Path) -> dict[str, object]:
     assert {(run["subject_location"]["state"], run["subject_location"]["reason"])
             for run in unreadable["page"]["runs"]} == {
         ("unavailable", "ledger-unavailable"), ("unavailable", "no-id"), ("recorded", None)}
+    # The forget's recorded path needs no ledger.
+    assert [run["subject_location"]["text"] for run in unreadable["page"]["runs"]
+            if run["activity_kind"] == "forget"] == [r"F:\Gone"]
     return {"list": listed, "unreadable_ledger": unreadable}
 
 
@@ -651,7 +661,7 @@ def _record_count_runs(history: Path, ledger: Path, instance: str) -> None:
         with HistoryStore(history, clock=FakeClock()) as store:
             observer = store.observer(record, HistoryContext(
                 token, "host", activity_kind=kind, subject_kind="location",
-                subject_id=photos, ledger_instance_id=instance,
+                subject_id=photos, source_context="E:\\Photos", ledger_instance_id=instance,
             ))
             if token == FORGET_OPEN:
                 observer.on_event(Envelope(record.session_id, 1, NOW, CORE_EVENT_SCHEMA_VERSION,
@@ -678,13 +688,17 @@ def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_pat
         for token, (kind, count) in COUNT_RUNS.items():
             run = _call(dispatcher, "read_history_run", {"run_token": token})["run"]
             assert (run["activity_kind"], run["subject_kind"], run["item_count"]) == (kind, "location", 0)
-            assert run["subject_location"]["state"] == "resolved"
+            assert run["subject_location"] == {
+                "state": "recorded", "location_id": run["subject_id"], "text": "E:\\Photos", "reason": None}
             if token == FORGET_OPEN:
+                assert run["unfinished"]["outcome"] == "still-tracked"
+                assert run["unfinished"]["text"].endswith("so nothing was removed.")
                 assert (run["completion_status"], run["history_holds"], run["headline"]) == (
                     "incomplete", "unfinished", "incomplete")
                 assert run["phases"] == []
             else:
-                assert (run["completion_status"], run["history_holds"]) == ("finalized", "whole")
+                assert (run["completion_status"], run["history_holds"], run["unfinished"]) == (
+                    "finalized", "whole", None)
                 assert [(p["phase"], p["status"], p["items_done"]) for p in run["phases"]] == [
                     (kind, "completed", count)]
             items = _items(dispatcher, token)

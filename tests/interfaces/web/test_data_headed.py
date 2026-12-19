@@ -116,13 +116,14 @@ def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
     asked = report["purge_asked"]
     assert asked["open_dialogs"] == 1 and asked["cancel_focused"] is True
     assert asked["lines"] == [str(library), "2 acknowledged-missing rows · 2 file pairs"]
-    assert len(asked["notes"]) == 1 and asked["notes"][0].startswith("2 of these rows are still paired with target files.")
+    assert len(asked["notes"]) == 1 and asked["notes"][0].startswith(
+        "2 of these rows still have recorded file correspondence as the source side of a sync")
     purged = report["purged"]
     assert purged["notice"] == f"Purged 2 rows from {library}. History lists the run."
     assert (purged["counts"]["Rows"], purged["counts"]["Acknowledged"]) == ("4", "0")
     assert purged["listed"] == opened["listed"] and purged["purge_offered"] is False
     assert purged["focus_on_page"] is True
-    assert report["purge_history"]["runs"][0][:3] == ["Purge", "Purge completed", f"Last mounted at {library}"]
+    assert report["purge_history"]["runs"][0][:3] == ["Purge", "Purge completed", f"Recorded at {library}"]
 
     minimum = report["minimum"]
     assert minimum["notice"] == "", "a result seen is not shown on the next visit"
@@ -139,7 +140,7 @@ def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
     assert forgot["listed"] == opened["listed"] - 1 and forgot["place"] == "No location selected"
     assert forgot["focus_on_page"] is True
     runs = report["forget_history"]["runs"]
-    was = f"Forgotten (was {library})"
+    was = f"Recorded at {library}"  # each run's own path, its location forgotten or not
     assert runs[0][:3] == ["Forget", "Forget completed", was]
     assert runs[1][:3] == ["Purge", "Purge completed", was]
 

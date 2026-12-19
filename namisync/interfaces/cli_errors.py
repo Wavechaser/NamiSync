@@ -254,6 +254,9 @@ TABLE: dict[str, Entry] = {
     ),
     "namisync.workflows.execution_review.RetainedExecutionReadLimitError": _LIMIT,
     "namisync.workflows.inventory.IntegrityLedgerChanged": _IN_WORKER,
+    "namisync.workflows.inventory.RememberedLocationGone": Site(
+        ("_run_location_workflow",), "an unknown location, worded as every command's",
+    ),
     "namisync.workflows.inventory.VolumeResolutionRequired": Unreachable(
         "the service turns it into LocationResolutionError at a location start; "
         "plan admission and placement checks catch it as ValueError"

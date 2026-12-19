@@ -83,7 +83,7 @@ def _commit(ledger: Path, location_id: int, token: str):
     try:
         return commit_location_purge(
             ledger, database=DatabaseConnectionOwner(ledger, history=False), claim=claim,
-            location_id=location_id, token=token,
+            location_id=location_id, token=token, committing=lambda: None,
         )
     finally:
         claim.release()
@@ -216,7 +216,7 @@ def test_commit_requires_the_exclusive_claim_and_a_token(tmp_path: Path) -> None
         with pytest.raises(ValueError, match="exclusive claim"):
             commit_location_purge(
                 ledger, database=DatabaseConnectionOwner(ledger, history=False), claim=shared,
-                location_id=ids["source"], token=review.token,
+                location_id=ids["source"], token=review.token, committing=lambda: None,
             )
     finally:
         shared.release()

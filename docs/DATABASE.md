@@ -957,10 +957,33 @@ touched.
   `PATH on volume SERIAL`), stamped with the ledger instance, under History's
   own shared claim, and flushes its running state so an unfinished run is
   durable. It ends `completed` with one phase `forget` counting the rows, or
-  `refused` (the token or location changed) or `failed`. When History cannot
+  `refused` (the token or location changed) or `failed` (an error before the
+  ledger's commit began), both of which deleted nothing. An error once the
+  commit has begun, such as Ctrl+C during it, may follow a delete that
+  committed, so it records no end, and the run is judged as any unfinished
+  one ([HISTORY](HISTORY.md#incomplete-runs)). When History cannot
   open the run the forget still proceeds and says it was not recorded; when
   History fails after the run started, the delete stands and the record is
-  partial. Nothing in History is read to authorize the delete.
+  partial. Nothing in History is read to authorize the delete, and the result
+  says what to do about the exact problem. Review and commit first ask whether
+  History can record, writing and creating nothing: its claim, its presence,
+  the access a writer needs (`db.claims.require_database_writable`, which asks
+  Windows for write access to the main, claim, `-wal` and `-shm` that exist
+  and, when one does not, for adding a file to the folder, because SQLite
+  opens a read-only database without complaint) and its contract. A History
+  with a known problem is not opened for recording, so a missing one stays
+  missing and another file at its path is left as it is. A full disk and a
+  write lock another program takes through SQLite are found only by recording.
+- **Admission** needs the ledger alone
+  (`LocalWorkflowRuntime.classify_ledger_contract`). An older pair is still
+  updated together first. Beside a current ledger a missing, damaged, newer,
+  older or foreign History only warns. A ledger an earlier version wrote is
+  updated only by the pair's update
+  ([Schema Evolution](#schema-evolution)), so when that cannot run, for
+  example beside a missing or damaged History or while another process holds
+  either database, it is refused with the pair's own reason and direction. The
+  update does the ledger first, so one that then fails at a History that cannot
+  be written leaves a current ledger, and History only warns.
 - **Desktop tasks.** Under the exclusive claim, the service refuses while its
   window holds work bound to the location, naming the task when one shows it:
   a plan being admitted; a plan session not yet terminal whose reviewed
@@ -1024,8 +1047,11 @@ other rows and its mappings stay, and no file is touched.
   through a pair whose source identity is now at a new path. Purging a
   renamed file's old row removes that pair, so the next sync copies the new
   name and trashes the old target file instead of moving it (recoverable from
-  the sync trash; the final tree is the same); the review warns when any row
-  is still a pair's source side and says to sync first to keep the move.
+  the sync trash; the final tree is the same). When any row is still a pair's
+  source side the review says so: that purging removes the recorded
+  correspondence, and that a later sync may then copy a renamed file instead
+  of moving the old target file. It claims nothing about target files now, nor
+  that a sync first keeps the move, since the ledger cannot know either.
   Purge may also remove historical ambiguity: under the additive policy two
   pairs can share one source identity, the planner then refuses the move, and
   purging one leaves the other to move its own target file (ending equal to
@@ -1216,7 +1242,9 @@ transaction, verified once, with one `backup-v4`.
   `current` too and completed, or
   has no recorded end, shows the location as forgotten with the path it
   recorded ([Forget](#forget)); a refused or failed forget deleted nothing and
-  is ignored. Later readers must keep to this.
+  is ignored. The same runs settle what an unfinished forget came to
+  ([HISTORY](HISTORY.md#incomplete-runs)). A purge or forget run's own path
+  needs no lookup. Later readers must keep to this.
 - **A backup copied into place by hand is refused.** A live ledger whose
   lineage has a `backup-cut` naming its own `instance_id` can only be a backup
   file copied over the ledger, since restore always issues a new instance id.

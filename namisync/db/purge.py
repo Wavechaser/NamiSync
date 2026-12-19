@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -144,6 +145,7 @@ def commit_location_purge(
     claim: DatabaseClaim,
     location_id: int,
     token: str,
+    committing: Callable[[], None],
 ) -> LocationPurgeResult:
     """Delete exactly the reviewed rows in one transaction, or nothing.
 
@@ -152,7 +154,8 @@ def commit_location_purge(
     and recomputes the digest; a different token refuses with nothing
     deleted. Otherwise it deletes the location's acknowledged-missing rows
     (the correspondence naming them cascades) and commits. A kill before the
-    commit leaves the ledger whole.
+    commit leaves the ledger whole. ``committing`` is as forget's: an error
+    raised before it deleted nothing, and one after it may follow a commit.
     """
 
     require_safe_int(location_id, "location id")
@@ -178,6 +181,7 @@ def commit_location_purge(
             ).rowcount
             if deleted != review.rows:
                 raise sqlite3.IntegrityError("purge deleted other rows than it reviewed")
+            committing()
             connection.commit()
         except BaseException:
             if connection.in_transaction:

@@ -12,7 +12,9 @@ from namisync.db.claims import acquire_database_claim
 from namisync.db.connections import connect_ledger_reader
 from namisync.db.history import HistoryObserver
 from namisync.db.schema import initialize_history, initialize_ledger
-from namisync.workflows import ForgetRefusal, LocalWorkflowRuntime, PurgeRefused
+from namisync.workflows import ForgetRefusal, HistoryLocationView, LocalWorkflowRuntime, PurgeRefused
+
+from namisync.workflows.runtime import _purge_paired_warning
 
 from _child_process import Child
 from _db_fixtures import NOW
@@ -83,7 +85,8 @@ def test_purge_records_itself_and_keeps_the_location(tmp_path: Path) -> None:
     assert (run.subject_kind, run.subject_id, run.source_context) == (
         "location", str(photos), "E:\\Photos")
     assert (run.completion_status, run.headline) == ("finalized", "success")
-    assert run.subject_location.state == "resolved"
+    assert run.subject_location == HistoryLocationView("recorded", str(photos), "E:\\Photos", None)
+    assert run.unfinished is None
     assert [(p.phase, p.status, p.items_done) for p in run.phases] == [("purge", "completed", 5)]
 
 
@@ -99,7 +102,7 @@ def test_a_refused_purge_is_recorded_and_deletes_nothing(tmp_path: Path) -> None
         with pytest.raises(PurgeRefused) as refused:
             runtime.commit_purge(photos, review.token)
         assert refused.value.refusal is ForgetRefusal.CHANGED
-        assert "acknowledged-missing rows changed since they were reviewed" in str(refused.value)
+        assert "acknowledged-missing rows are not as this token's review found them" in str(refused.value)
         assert _inventory(ledger) == before
         with pytest.raises(PurgeRefused) as unknown:
             runtime.commit_purge(999, review.token)
@@ -167,3 +170,20 @@ def test_history_breaking_after_the_run_started_leaves_a_partial_record(
         assert runtime.review_purge(photos).rows == 0, "the delete stands"
     [run] = _purge_runs(ledger, history)
     assert (run.completion_status, run.history_holds) == ("incomplete", "unfinished")
+    # Nothing records which rows a purge removed, so it is never guessed.
+    assert (run.unfinished.outcome, run.unfinished.text) == (
+        "unknown",
+        "History has no recorded end for this purge, so whether it removed its rows is not known.")
+    assert run.subject_location.text == "E:\\Photos"
+
+
+@pytest.mark.parametrize(("rows", "opening"), [
+    (1, "1 of these rows still has recorded"), (1200, "1,200 of these rows still have recorded"),
+])
+def test_the_paired_warning_claims_only_what_the_ledger_knows(rows: int, opening: str) -> None:
+    text = _purge_paired_warning(rows)
+    assert text.startswith(f"{opening} file correspondence as the source side of a sync")
+    assert "may copy a renamed file under its new name instead of moving" in text
+    # Nothing about target files existing now, and no promise a sync first helps.
+    assert not any(claim in text for claim in ("paired with", "Sync first", "trash"))
+    assert _purge_paired_warning(0) is None

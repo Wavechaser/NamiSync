@@ -52,6 +52,7 @@ from namisync.workflows.models import (
     HistoryItemView,
     HistoryLocationView,
     HistoryRunSummaryView,
+    UnfinishedRunView,
     PlanOperationView,
     PlanReview,
     RefusalView,
@@ -994,6 +995,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 ledger_membership="earlier",
                 history_holds="whole",
                 subject_location=HistoryLocationView("resolved", "12", HOSTILE_TEXT, None),
+                unfinished=UnfinishedRunView("unknown", HOSTILE_TEXT),
             ),
             {
                 "run_token": "run-token",
@@ -1043,7 +1045,15 @@ PUBLIC_VIEW_WITNESSES: dict[
                     "text": HOSTILE_TEXT,
                     "reason": None,
                 },
+                "unfinished": {"outcome": "unknown", "text": HOSTILE_TEXT},
             },
+        ),
+    ),
+    UnfinishedRunView: (
+        PublicViewWitness(
+            "unfinished-run",
+            UnfinishedRunView("still-tracked", HOSTILE_TEXT),
+            {"outcome": "still-tracked", "text": HOSTILE_TEXT},
         ),
     ),
     HistoryLocationView: (

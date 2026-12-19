@@ -160,9 +160,11 @@ runs unstamped, so they belong to an earlier ledger. Unlike migration, a
 command given `--location-id` never completes the pair, because no root is
 given to check the new database's path against, even when a database goes
 missing while its update is starting: it exits `3` with `Database
-pair refused: <role>-missing.`, directs you to run the
-command with its ROOT, run a sync, or start NamiSync once, and changes
-nothing. One line on standard output per created database follows any
+pair refused: <role>-missing.`, directs you to run a sync or `namisync
+inventory ROOT`, or start NamiSync, once, and changes
+nothing. `forget` and `purge` are the exception for History alone: beside a
+usable ledger they proceed without it ([Ledger Commands](#ledger-commands)).
+One line on standard output per created database follows any
 migration line:
 
 ```text
@@ -784,8 +786,9 @@ service, renders and maps exits; the owners are the desktop's.
   used, newest first and at most five of each, as desktop Setup offers them
   ([DATABASE](DATABASE.md#inventory-and-missing-retention)). Each shows its location id
   and where its volume was mounted when last used; a location id finds the
-  volume wherever it is mounted now. With no ledger yet it says so and exits
-  `0`, creating nothing.
+  volume wherever it is mounted now. Syncs of a location forgotten since are
+  not listed, and an empty list says so. With no ledger yet it says so and
+  exits `0`, creating nothing.
 - `locations` lists every location the ledger holds, oldest id first, so its
   id can be given to `--location-id`. Each shows its id, where its volume was
   mounted when last recorded (display only, as `recent` and History name a
@@ -826,18 +829,29 @@ service, renders and maps exits; the owners are the desktop's.
   or replaced meanwhile exits `3` (`forget-refused`, `changed`) with
   `Nothing was deleted.` and says to review again. While any sync, inventory or
   integrity check is queued, running or paused in any window or command, the
-  ledger is in use and it exits `3` (`forget-refused`, `ledger-in-use`,
-  `Forget refused: Other NamiSync work is using the ledger: ...`). An id the
-  ledger does not hold exits `2` (`unknown-location`). The delete is one
+  ledger is in use, as it is during a purge, forget, `check`, `backup` or
+  `restore`, and it exits `3` (`forget-refused`, `ledger-in-use`,
+  `Forget refused: Other NamiSync work is using the ledger, ...`). An id the
+  ledger does not hold exits `2` (`unknown-location`) and points to
+  `namisync locations`, as every `--location-id` command does. The delete is one
   ledger transaction, so an interrupt or crash leaves the whole location or
-  none of it; `--review-only` shows which. Forget records itself in History
-  as a `forget` run, but History is advisory: when History cannot record (for
-  example while maintenance holds it), the review adds a `Warning:` line and
+  none of it; `--review-only` shows which, as an interrupt there says
+  (`4`, `interrupted`), since one can arrive once the delete committed. Forget records itself in History
+  as a `forget` run, but History is advisory: when History cannot record
+  (missing, damaged, not a History database, written by another version,
+  held by maintenance or another program, or not writable), the review adds a
+  `Warning:` line naming the reason and
   the forget still proceeds when confirmed, ending `Forgot location N (X
   row(s)); History did not record it.`; if History stops recording part way,
   `...; the History record is partial.` Either exits `7` (`history-degraded`,
-  `not-recorded` or `partial`); the forget stands. Measured at 150,000 rows
-  with 150,000 pairs, review takes about 1 s and the forget about 4.5 to 5 s
+  `not-recorded` or `partial`) with `The forget stands.` and what to do about
+  that exact problem; `namisync check` is named only where it has something to
+  report. A missing History is not created and a file that is not a History
+  database is not written. Only the ledger is required: a missing,
+  newer, damaged or held ledger is refused as for every `--location-id`
+  command, with the same reason and direction, and so is one an earlier
+  version wrote when its update cannot run ([DATABASE](DATABASE.md#forget)).
+  Measured at 150,000 rows with 150,000 pairs, review takes about 1 s and the forget about 4.5 to 5 s
   ([PERFORMANCE](PERFORMANCE.md#forget-review-and-commit--2026-12-19)).
 - `purge --location-id ID` removes from the ledger the location's rows that
   Inventory shows as acknowledged missing (`missing acknowledge` hid them),
@@ -853,21 +867,23 @@ service, renders and maps exits; the owners are the desktop's.
   over the ledger instance, the location and each row's id and missing and
   acknowledged times ([DATABASE](DATABASE.md#purge)); one of another form exits
   `2` (`input`, `purge-token-unreadable`). A row acknowledged, shown again or
-  found again since review, a changed missing time or correspondence count, or
-  a ledger restored or replaced meanwhile, exits `3` (`purge-refused`,
+  found again since review, a changed missing time or correspondence count,
+  a ledger restored or replaced meanwhile, or a token from another location's
+  review or a forget review (as forget refuses a purge's), exits `3` (`purge-refused`,
   `changed`) with `Nothing was deleted.`; other work holding the ledger exits
   `3` (`purge-refused`, `ledger-in-use`); an unknown id exits `2`
   (`unknown-location`). When some of
-  the rows are still paired with target files, the review adds a `Warning:`
-  line: if one is the old name of a file renamed since the last sync, the next
-  sync may copy the new name and move the old target file to the sync trash
-  instead of moving it, so sync first to keep the move. With no
+  the rows are still the source side of recorded file correspondence, the
+  review adds a `Warning:` line: purging removes it, and without it a later
+  sync may copy a renamed file under its new name instead of moving the old
+  target file. It says nothing about whether those target files exist now. With no
   acknowledged-missing row the review says there is nothing to purge, and the
   command (or `--commit` with that review's token) exits `0`
   (`nothing-to-do`) without prompting, deleting or recording anything. The
   delete is one transaction, and History records a `purge` run (`Purged N
   row(s) from location L: PATH.`) with forget's advisory warning, `7`
-  (`history-degraded`) and `The purge stands.` when History cannot record.
+  (`history-degraded`), `The purge stands.` and forget's directions when
+  History cannot record.
   Measured at 150,000 rows with 150,000 pairs, review takes about 1.3 to 1.5 s and
   the purge about 3.7 to 4.1 s
   ([PERFORMANCE](PERFORMANCE.md#purge-review-and-commit--2026-12-19)).
@@ -903,7 +919,11 @@ service, renders and maps exits; the owners are the desktop's.
   id bound (2^53 - 1) is a usage error (`2`) for every command.
 - `history` shows a location subject the current ledger no longer holds
   because a forget removed it as `location=N  (forgotten, was PATH)`, PATH
-  as that forget recorded it, in the list and the run's `Subject:` line.
+  as that forget recorded it, in the list and the run's `Subject:` line. A
+  purge or forget run itself always shows the path it recorded, `location=N
+  (recorded at PATH)`, whatever the ledger holds now. One with no recorded end
+  also prints a `Forget:` or `Purge:` line saying what is known of it
+  ([HISTORY](HISTORY.md#incomplete-runs)).
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
   `inventory`, `baseline`, `verify`, `rebaseline`, `purge` or `forget`), and
   `--since DATE` only runs that started at or after a date or time:
@@ -1192,15 +1212,16 @@ comes from a session, a failed planning session included. By command:
   `removed_mappings`, `correspondence_pairs`, `run_rows`, `token` and
   `history_problem`, `null` when History can record), and after a commit
   `forget` (the same counts as deleted, `location_text`, `history`
-  (`recorded`, `partial` or `not-recorded`), `history_run` and
-  `history_problem`).
+  (`recorded`, `partial` or `not-recorded`), `history_run`,
+  `history_problem` and `history_direction`, what to do about it; both `null`
+  when recorded).
 - `purge`: `review` (`location_id`, `volume_id`, `volume_relative_path`,
   `mount_hint`, `location_text`, `rows`, `correspondence_pairs`,
   `source_paired_rows`, `paired_warning`, `null` when no row is a pair's
   source side, `token` and `history_problem`), and after a commit that
   deleted rows `purge` (`location_id`, `location_text`, `rows` and
-  `correspondence_pairs` as deleted, and `history`, `history_run` and
-  `history_problem` as `forget`'s).
+  `correspondence_pairs` as deleted, and `history`, `history_run`,
+  `history_problem` and `history_direction` as `forget`'s).
 - `inventory --no-refresh` and `missing list`: `location_id`,
   `recorded_root` (where the location was last recorded, or `null`), `rows`
   (the inventory row views) and `next_after` (the row to continue after, or

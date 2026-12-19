@@ -192,21 +192,22 @@ def test_purge_and_forget_commit_only_what_was_reviewed(tmp_path: Path) -> None:
         assert _rows(ledger) == before
         assert _on(dispatcher, "commit_purge", photos, token=purge["token"]) == {
             "state": "done", "refusal": None, "task_ids": [], "other_tasks": 0,
-            "result": {"rows": 2, "history": "recorded"},
+            "result": {"rows": 2, "history": "recorded", "history_direction": None},
         }
         assert [path for location, path in _rows(ledger) if location == photos] == ["p0", "p1", "p2"]
         # The forget was reviewed before the purge changed the location.
         assert _on(dispatcher, "commit_forget", photos, token=forget["token"]) == changed
         token = _on(dispatcher, "review_forget", photos)["review"]["token"]
         assert _on(dispatcher, "commit_forget", photos, token=token)["result"] == {
-            "rows": 3, "history": "recorded"}
+            "rows": 3, "history": "recorded", "history_direction": None}
         assert _rows(ledger) == [(music, "p0"), (music, "m0")]
         runs = _call(dispatcher, "list_history_runs",
                      {"activity_kind": "purge", "since": None, "until": None, "after": None})
-        # The purge ran on a location now forgotten; the refused ones are recorded too.
+        # The purge shows the path it recorded, its location forgotten since; the
+        # refused ones are recorded too.
         completed = [run for run in runs["page"]["runs"] if run["headline"] == "success"]
         assert [run["subject_location"] for run in completed] == [
-            {"state": "forgotten", "location_id": str(photos), "text": "E:\\Photos", "reason": None}]
+            {"state": "recorded", "location_id": str(photos), "text": "E:\\Photos", "reason": None}]
 
 
 def test_a_token_reviewed_in_another_ledger_deletes_nothing(tmp_path: Path) -> None:
@@ -359,11 +360,12 @@ def test_refusals_and_history_states_cross_exactly() -> None:
             "state": "refused", "refusal": "tasks", "task_ids": [task], "other_tasks": 1, "result": None}
         assert registry.calls == [(command, 1, TOKEN)]
     for history in ("recorded", "partial", "not-recorded"):
-        purged = PurgeResultView(1, "E:\\Photos", 7, 3, history, None, None)
-        forgotten = ForgetResultView(1, "E:\\Photos", 7, 1, 0, 3, 2, history, None, None)
+        direction = None if history == "recorded" else "Do this."
+        purged = PurgeResultView(1, "E:\\Photos", 7, 3, history, None, None, direction)
+        forgotten = ForgetResultView(1, "E:\\Photos", 7, 1, 0, 3, 2, history, None, None, direction)
         for command, result in (("commit_purge", purged), ("commit_forget", forgotten)):
             assert _call(_dispatcher(_Registry(result)), command, {"location_id": "1", "token": TOKEN})[
-                "result"] == {"rows": 7, "history": history}
+                "result"] == {"rows": 7, "history": history, "history_direction": direction}
 
 
 BAD_IDS = (None, 1, True, "", "0", "01", "-1", "+1", " 1", "1\n", "1.0", "１", "1" * 20, str(MAX_SAFE_INTEGER + 1),
@@ -434,7 +436,7 @@ def test_a_running_commit_delays_no_other_command() -> None:
         def commit_forget(self, _location, _token):
             started.set()
             assert finish.wait(WAIT_SECONDS)
-            return ForgetResultView(1, "E:\\Photos", 7, 0, 0, 0, 0, "recorded", None, None)
+            return ForgetResultView(1, "E:\\Photos", 7, 0, 0, 0, 0, "recorded", None, None, None)
 
         def list_history_page(self, *_args, **_kwargs):
             return HistoryRunPageView((), None)

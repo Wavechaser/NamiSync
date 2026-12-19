@@ -10,16 +10,44 @@ import pytest
 
 from namisync.db.claims import acquire_database_claim
 from namisync.db.connections import connect_ledger_reader
-from namisync.db.history import HistoryObserver
+from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
+from namisync.db.history import HistoryObserver, HistoryRepository
+from namisync.db.contracts import DatabaseConnectionOwner
 from namisync.db.schema import initialize_history, initialize_ledger
-from namisync.workflows import ForgetRefusal, ForgetRefused, HistoryLocationView, LocalWorkflowRuntime
+from namisync.workflows import (
+    ForgetRefusal,
+    ForgetRefused,
+    HistoryLocationView,
+    LocalWorkflowRuntime,
+    PurgeRefused,
+    UnfinishedRunView,
+)
+from namisync.workflows.runtime import _MaintenanceRecording
 
 from _child_process import Child
-from namisync.core.session import OperationResult, SessionId, SessionRecord, SessionState
+from namisync.core.session import Disposition, OperationResult, SessionId, SessionRecord, SessionState
 from namisync.db.history import HistoryContext, HistoryStore
 
-from _db_fixtures import NOW, FakeClock, stored_ledger_instance
+from _db_fixtures import NOW, FakeClock, replace_ledger_instance, stored_ledger_instance
 from _maintenance_children import HOLD
+
+
+STILL_TRACKED = (
+    "History has no recorded end for this forget. The ledger still holds the location, so "
+    "nothing was removed."
+)
+REMOVED = (
+    "History has no recorded end for this forget. The ledger no longer holds the location, "
+    "and no other recorded forget removed it."
+)
+FOUND_LATER = "This forget did not finish and removed nothing: a later forget still found the location."
+REMOVED_LATER = f"{FOUND_LATER[:-1]} and removed it."
+FORGET_UNKNOWN = (
+    "History has no recorded end for this forget, so whether it removed the location is not known."
+)
+PURGE_UNKNOWN = (
+    "History has no recorded end for this purge, so whether it removed its rows is not known."
+)
 
 
 def _databases(tmp_path: Path) -> tuple[Path, Path]:
@@ -112,8 +140,10 @@ def test_forget_records_itself_and_history_shows_the_location_forgotten(tmp_path
     run = runs[result.history_run]
     assert (run.activity_kind, run.subject_kind, run.subject_id, run.source_context) == (
         "forget", "location", str(photos), "E:\\Photos")
-    assert (run.completion_status, run.headline, run.subject_location) == (
-        "finalized", "success", forgotten)
+    # The forget itself shows the path it recorded, not its location's state now.
+    assert (run.completion_status, run.headline, run.subject_location, run.unfinished) == (
+        "finalized", "success",
+        HistoryLocationView("recorded", str(photos), "E:\\Photos", None), None)
     assert [(p.phase, p.status, p.items_done) for p in run.phases] == [("forget", "completed", 7)]
 
 
@@ -206,10 +236,11 @@ def test_history_breaking_after_the_run_started_leaves_a_partial_record(
     runs = _runs(ledger, history)
     run = runs[result.history_run]
     assert (run.completion_status, run.history_holds) == ("incomplete", "unfinished")
-    # An unfinished forget whose location is gone: it is shown forgotten.
-    forgotten = HistoryLocationView("forgotten", str(photos), "E:\\Photos", None)
-    assert run.subject_location == forgotten
-    assert runs[_token(1)].subject_location == forgotten
+    # An unfinished forget whose location is gone, with no other forget to remove it.
+    assert run.unfinished == UnfinishedRunView("removed", REMOVED)
+    assert run.subject_location == HistoryLocationView("recorded", str(photos), "E:\\Photos", None)
+    assert runs[_token(1)].subject_location == HistoryLocationView(
+        "forgotten", str(photos), "E:\\Photos", None)
 
 
 def test_a_forget_of_another_ledger_does_not_mark_a_current_id(tmp_path: Path) -> None:
@@ -226,3 +257,280 @@ def test_a_forget_of_another_ledger_does_not_mark_a_current_id(tmp_path: Path) -
     runs = _runs(other, history)
     assert runs[_token(5)].subject_location == HistoryLocationView(
         "unavailable", str(photos), None, "not-in-ledger")
+
+
+def _maintenance_run(
+    history: Path, token: str, subject: int, *, instance: str, kind: str = "forget",
+    end: SessionState | None = None, path: str | None = "E:\\Photos",
+) -> None:
+    """A purge or forget run as its observer writes it, left unfinished without ``end``."""
+
+    record = SessionRecord(
+        SessionId(token[::-1]), kind, SessionState.PENDING, (), b"payload", True, 1, NOW,
+    )
+    with HistoryStore(history, clock=FakeClock()) as store:
+        observer = store.observer(record, HistoryContext(
+            token, "host", activity_kind=kind, subject_kind="location", subject_id=str(subject),
+            source_context=path, ledger_instance_id=instance,
+        ))
+        observer.on_event(Envelope(
+            record.session_id, 1, NOW, CORE_EVENT_SCHEMA_VERSION, StateChanged(SessionState.RUNNING),
+        ))
+        observer.flush()
+        if end is not None:
+            observer.finalize(OperationResult(
+                end, disposition=Disposition.UNRUN if end is SessionState.REFUSED else Disposition.RAN))
+
+
+def _remove_location(ledger: Path, location_id: int) -> None:
+    with closing(sqlite3.connect(ledger)) as connection, connection:
+        connection.execute("DELETE FROM locations WHERE id = ?", (location_id,))
+
+
+COMPLETED, REFUSED, OPEN = SessionState.COMPLETED, SessionState.REFUSED, None
+
+
+@pytest.mark.parametrize(("ends", "gone", "expected"), [
+    # Each forget's end, oldest first; whether the location is gone; each open one's verdict.
+    ([OPEN], False, [("still-tracked", STILL_TRACKED)]),
+    ([OPEN, REFUSED], False, [("still-tracked", STILL_TRACKED)]),
+    ([OPEN], True, [("removed", REMOVED)]),
+    ([REFUSED, OPEN], True, [("removed", REMOVED)]),
+    ([OPEN, COMPLETED], True, [("superseded", REMOVED_LATER)]),
+    ([OPEN, REFUSED], True, [("superseded", FOUND_LATER)]),
+    ([OPEN, OPEN], True, [("superseded", FOUND_LATER), ("removed", REMOVED)]),
+    ([OPEN, OPEN, COMPLETED], True, [("superseded", REMOVED_LATER), ("superseded", REMOVED_LATER)]),
+    ([OPEN, OPEN], False, [("still-tracked", STILL_TRACKED)] * 2),
+    # Ids are never reused, so this order cannot arise; it must not say "no other".
+    ([COMPLETED, OPEN], True, [("unknown", FORGET_UNKNOWN)]),
+])
+def test_an_unfinished_forget_is_judged_by_its_location_and_the_other_forgets(
+    tmp_path: Path, ends: list, gone: bool, expected: list,
+) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+    instance = stored_ledger_instance(ledger)
+    for index, end in enumerate(ends, 1):
+        _maintenance_run(history, _token(index), photos, instance=instance, end=end)
+    _record(history, _token(99), str(photos), instance=instance)
+    if gone:
+        _remove_location(ledger, photos)
+
+    runs = _runs(ledger, history)
+
+    verdicts = [runs[_token(index)].unfinished for index in range(1, len(ends) + 1)]
+    assert [(v.outcome, v.text) for v in verdicts if v is not None] == expected
+    assert [v is None for v in verdicts] == [end is not OPEN for end in ends]
+    assert runs[_token(99)].unfinished is None
+    # Whatever the verdict, each forget shows the path it recorded.
+    assert {runs[_token(index)].subject_location for index in range(1, len(ends) + 1)} == {
+        HistoryLocationView("recorded", str(photos), "E:\\Photos", None)}
+
+
+@pytest.mark.parametrize("reason", ["earlier-ledger", "unreadable-ledger", "unreadable-forgets"])
+def test_what_cannot_be_read_leaves_an_unfinished_run_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str,
+) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+    instance = stored_ledger_instance(ledger)
+    _maintenance_run(history, _token(1), photos, instance=instance)
+    _maintenance_run(history, _token(2), photos, instance=instance, kind="purge")
+    _maintenance_run(history, _token(3), photos, instance=instance, end=COMPLETED)
+    if reason == "earlier-ledger":
+        replace_ledger_instance(ledger)  # a restore: the id may name another location now
+    elif reason == "unreadable-ledger":
+        ledger.write_bytes(b"not a database" * 100)
+    else:
+        _remove_location(ledger, photos)
+
+        def unreadable(self, location_ids):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        monkeypatch.setattr(HistoryRepository, "location_forget_runs", unreadable)
+
+    runs = _runs(ledger, history)
+
+    assert runs[_token(1)].unfinished == UnfinishedRunView("unknown", FORGET_UNKNOWN)
+    assert runs[_token(2)].unfinished == UnfinishedRunView("unknown", PURGE_UNKNOWN)
+    assert runs[_token(3)].unfinished is None
+    # A restore or an unreadable ledger never hides the path a run recorded.
+    assert {run.subject_location for run in runs.values()} == {
+        HistoryLocationView("recorded", str(photos), "E:\\Photos", None)}
+
+
+def test_an_unfinished_purge_is_never_known_even_where_its_location_stands(tmp_path: Path) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+    _maintenance_run(
+        history, _token(1), photos, instance=stored_ledger_instance(ledger), kind="purge")
+    [run] = _runs(ledger, history).values()
+    assert run.unfinished == UnfinishedRunView("unknown", PURGE_UNKNOWN)
+
+
+def test_a_run_that_recorded_no_path_falls_back_to_the_ledger(tmp_path: Path) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+    _maintenance_run(
+        history, _token(1), photos, instance=stored_ledger_instance(ledger), end=COMPLETED, path=None)
+    [run] = _runs(ledger, history).values()
+    assert run.subject_location.state == "resolved"
+
+
+@pytest.mark.parametrize("kind", ["forget", "purge"])
+def test_a_token_of_another_review_is_refused_with_text_that_covers_it(
+    tmp_path: Path, kind: str,
+) -> None:
+    ledger, history = _databases(tmp_path)
+    photos, music = _location(ledger, "Photos"), _location(ledger, "Music")
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
+        other = "purge" if kind == "forget" else "forget"
+        tokens = [getattr(runtime, f"review_{kind}")(music).token,
+                  getattr(runtime, f"review_{other}")(photos).token]
+        for token in tokens:
+            with pytest.raises((ForgetRefused, PurgeRefused)) as refused:
+                getattr(runtime, f"commit_{kind}")(photos, token)
+            assert refused.value.refusal is ForgetRefusal.CHANGED
+            assert str(refused.value).endswith(
+                f"or the token is from another location's review or a {other} review.")
+
+
+def test_a_close_that_fails_after_the_end_is_recorded_leaves_nothing_to_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+    close = HistoryObserver.close
+
+    def failing(self):
+        close(self)
+        raise OSError("close failed")
+
+    monkeypatch.setattr(HistoryObserver, "close", failing)
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
+        result = runtime.commit_forget(photos, runtime.review_forget(photos).token)
+    assert (result.history, result.history_problem, result.history_direction) == ("recorded", None, None)
+
+
+def _acknowledged(ledger: Path, location_id: int) -> None:
+    with closing(sqlite3.connect(ledger)) as connection, connection:
+        connection.execute(
+            "INSERT INTO inventory (location_id, rel_path, rel_path_key, entry_kind, presence, "
+            "last_observed_at, scope_token, missing_since, acknowledged_at) "
+            "VALUES (?2, 'm', 'M', 'file', 'missing', ?1, 's', ?1, ?1)",
+            (NOW.isoformat(), location_id))
+
+
+class _LedgerWriter:
+    """A real ledger writer whose transaction stops at ``point``."""
+
+    def __init__(self, connection: sqlite3.Connection, point: str) -> None:
+        self._connection, self._point = connection, point
+
+    def __getattr__(self, name: str):
+        return getattr(self._connection, name)
+
+    def execute(self, statement: str, *parameters):
+        if self._point == "before the commit" and statement.startswith("DELETE"):
+            raise KeyboardInterrupt
+        return self._connection.execute(statement, *parameters)
+
+    def commit(self) -> None:
+        if self._point == "the commit fails":
+            raise sqlite3.OperationalError("disk I/O error")
+        self._connection.commit()
+        if self._point == "during the commit":
+            raise KeyboardInterrupt  # Python raises it once SQLite returns
+
+    def close(self) -> None:
+        self._connection.close()
+        if self._point == "closing after the commit":
+            raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("kind", ["forget", "purge"])
+@pytest.mark.parametrize(("point", "deleted"), [
+    ("before the commit", False), ("the commit fails", False), ("during the commit", True),
+    ("closing after the commit", True), ("before the end is recorded", True),
+])
+def test_an_error_once_the_commit_began_leaves_the_run_without_an_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, point: str, deleted: bool,
+) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+    _acknowledged(ledger, photos)
+    before = _ledger_state(ledger)
+    open_writer, end = DatabaseConnectionOwner.open_writer, _MaintenanceRecording.end
+
+    def stopping(self, path, *arguments, **options):
+        connection = open_writer(self, path, *arguments, **options)
+        return _LedgerWriter(connection, point) if Path(path).name == ledger.name else connection
+
+    def interrupted(self, result):
+        if point == "before the end is recorded":
+            raise KeyboardInterrupt
+        end(self, result)
+
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
+        token = getattr(runtime, f"review_{kind}")(photos).token
+        with monkeypatch.context() as patched:
+            patched.setattr(DatabaseConnectionOwner, "open_writer", stopping)
+            patched.setattr(_MaintenanceRecording, "end", interrupted)
+            expected = sqlite3.OperationalError if point == "the commit fails" else KeyboardInterrupt
+            with pytest.raises(expected) as raised:
+                getattr(runtime, f"commit_{kind}")(photos, token)
+        # Both claims are released, whatever stopped it, not left to the
+        # garbage collector: the error still holds every frame.
+        for database in (ledger, history):
+            acquire_database_claim(database, exclusive=True).release()
+        assert raised.tb is not None
+
+    state = _ledger_state(ledger)
+    if deleted:
+        assert state["inventory"] == [] and len(state["locations"]) == (kind == "purge")
+    else:
+        assert state == before
+    [run] = _runs(ledger, history).values()
+    if point == "before the commit":
+        # Nothing was deleted, so the run may say it failed.
+        assert (run.completion_status, run.headline, run.unfinished) == ("finalized", "failed", None)
+        return
+    assert run.completion_status == "incomplete"
+    assert run.unfinished == (
+        UnfinishedRunView("unknown", PURGE_UNKNOWN) if kind == "purge"
+        else UnfinishedRunView("removed", REMOVED) if deleted
+        else UnfinishedRunView("still-tracked", STILL_TRACKED))
+
+
+def test_a_failed_forget_is_never_taken_for_the_one_that_removed_a_location(tmp_path: Path) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+    instance = stored_ledger_instance(ledger)
+    _record(history, _token(1), str(photos), instance=instance)
+    _maintenance_run(history, _token(2), photos, instance=instance, end=SessionState.FAILED)
+    _remove_location(ledger, photos)
+    assert _runs(ledger, history)[_token(1)].subject_location == HistoryLocationView(
+        "unavailable", str(photos), None, "not-in-ledger")
+
+
+def test_a_history_that_breaks_during_the_forget_is_named_not_guessed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = _databases(tmp_path)
+    photos = _location(ledger, "Photos")
+
+    def broken(self, result):
+        history.chmod(0o444)
+        raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
+        token = runtime.review_forget(photos).token
+        monkeypatch.setattr(HistoryObserver, "finalize", broken)
+        try:
+            result = runtime.commit_forget(photos, token)
+        finally:
+            history.chmod(0o666)
+    assert (result.history, result.history_problem, result.history_direction) == (
+        "partial", "NamiSync cannot write to History's file history.db (PermissionError)",
+        "Make history.db writable before the next run: clear its read-only attribute, or correct "
+        "its permissions.")

@@ -567,6 +567,40 @@ def classify_database_pair(
             claim.release()
 
 
+def classify_ledger(
+    ledger_path: str | Path, *, database: DatabaseConnectionOwner | None = None,
+) -> DatabasePairState:
+    """Whether the ledger alone can be used, whatever its History is.
+
+    For work that only advises History (forget and purge), asked once the
+    pair did not classify as ready. ``READY``; ``MIGRATION_REQUIRED`` for a
+    ledger an earlier version wrote, which is updated only with its pair; or
+    ``REFUSED`` for every other ledger, one another process holds
+    exclusively included. Writes nothing and creates nothing.
+    """
+
+    ledger = Path(ledger_path).resolve()
+    claim = None
+    try:
+        try:
+            claim = acquire_existing_shared_claim(ledger)
+        except OSError:
+            # As ``classify_database_pair``: an unopenable claim is met, and
+            # reported, by the work that has to take it.
+            pass
+        retry_database_validation(
+            lambda: _validate_role(ledger, history=False, database=database)
+        )
+    except DatabaseMigrationRequired:
+        return DatabasePairState.MIGRATION_REQUIRED
+    except (DatabaseAdmissionError, OSError, ValueError):
+        return DatabasePairState.REFUSED
+    finally:
+        if claim is not None:
+            claim.release()
+    return DatabasePairState.READY
+
+
 def ensure_database_pair(
     ledger_path: str | Path,
     history_path: str | Path,

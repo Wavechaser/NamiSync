@@ -29,6 +29,7 @@ from namisync.db.claims import (
     acquire_database_claim,
     claim_path,
     hold_maintenance_claims,
+    require_database_writable,
 )
 from namisync.db.contracts import (
     DatabaseConnectionOwner,
@@ -550,3 +551,62 @@ def test_an_observer_releases_its_claim_when_its_final_flush_fails(
         with pytest.raises(RecordingError, match="final flush failed"):
             observer.close()
         acquire_database_claim(path, exclusive=True).release()
+
+
+def _folder_state(folder: Path) -> dict[str, tuple[bytes, int]]:
+    return {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in folder.iterdir()}
+
+
+@pytest.mark.parametrize("suffix", [None, "", ".claim", "-wal", "-shm"])
+def test_the_writability_probe_names_what_is_denied_and_writes_nothing(
+    tmp_path: Path, suffix: str | None,
+) -> None:
+    history = tmp_path / "history.db"
+    initialize_history(history)
+    for name in (".claim", "-wal", "-shm"):
+        Path(f"{history}{name}").touch()
+    before = _folder_state(tmp_path)
+    if suffix is None:
+        require_database_writable(history)
+    else:
+        denied = Path(f"{history}{suffix}")
+        os.chmod(denied, 0o444)
+        try:
+            with pytest.raises(PermissionError) as error:
+                require_database_writable(history)
+        finally:
+            os.chmod(denied, 0o666)
+        assert Path(error.value.filename).name == denied.name
+    assert _folder_state(tmp_path) == before
+
+
+def test_the_writability_probe_asks_for_new_files_only_when_one_is_needed(tmp_path: Path) -> None:
+    folder = tmp_path / "data"
+    folder.mkdir()
+    history = folder / "history.db"
+    initialize_history(history)
+    rule = f"{os.environ['USERNAME']}:(WD,AD)"
+
+    def icacls(*arguments: str) -> None:
+        subprocess.run(["icacls", str(folder), *arguments], check=True, capture_output=True, timeout=30)
+
+    for name in (".claim", "-wal", "-shm"):
+        Path(f"{history}{name}").touch()
+    icacls("/deny", rule)
+    try:
+        require_database_writable(history)  # every file is there already
+        Path(f"{history}-shm").unlink()
+        before = _folder_state(folder)
+        with pytest.raises(PermissionError) as error:
+            require_database_writable(history)
+        assert Path(error.value.filename).name == "data"
+        assert _folder_state(folder) == before
+    finally:
+        icacls("/remove:d", os.environ["USERNAME"])
+    require_database_writable(history)
+
+
+def test_the_writability_probe_creates_no_missing_database(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        require_database_writable(tmp_path / "history.db")
+    assert list(tmp_path.iterdir()) == []

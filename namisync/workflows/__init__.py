@@ -26,6 +26,7 @@ from namisync.workflows.inventory import (
     RememberedLocations,
     RememberedPair,
     VolumeResolution,
+    RememberedLocationGone,
     VolumeResolutionRequired,
     VolumeResolutionState,
     resolve_reviewed_binding,
@@ -84,6 +85,7 @@ from namisync.workflows.models import (
     PurgeReviewView,
     RunScope,
     RunScopeRefusal,
+    UnfinishedRunView,
 )
 from namisync.workflows.plan_projection import (
     _sort_plan_projection_from_canonical,
@@ -166,6 +168,7 @@ __all__ = [
     "RetainedExecutionBinding",
     "RetainedExecutionItemWindow",
     "RetainedExecutionSummary",
+    "RememberedLocationGone",
     "RetainedIntegrityItemWindow",
     "RetainedInventoryIntegrity",
     "FilterSet",
@@ -233,6 +236,7 @@ __all__ = [
     "SyncDependencies",
     "SyncOptions",
     "SortDirection",
+    "UnfinishedRunView",
     "VERIFY_KIND",
     "VolumeResolution",
     "VolumeResolutionRequired",

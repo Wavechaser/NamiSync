@@ -92,6 +92,8 @@ ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
     ("_change_missing_visibility", "KeyboardInterrupt"): (
         1, "an interrupt while rows change; says some may have changed",
     ),
+    ("_run_forget", "KeyboardInterrupt"): (1, "an interrupt in the commit; says how to find out"),
+    ("_run_purge", "KeyboardInterrupt"): (1, "an interrupt in the commit; says how to find out"),
 }
 # (function, try body first line text) -> (count, reason); growing it is a reviewed decision.
 PHASE_ALLOWED: dict[tuple[str, str], tuple[int, str]] = {}
@@ -109,7 +111,7 @@ READS = frozenset({
     # M2-B3a's location listing and per-location counts.
     "list_locations", "read_location_counts",
     # M2-B3a's forget and purge reviews: one read snapshot of the ledger and History's claim.
-    "review_forget", "review_purge",
+    "review_forget", "review_purge", "ledger_contract_state",
     # _wait_for_result's one control call is cancel on the first Ctrl+C.
     "_wait_for_result", "_terminal_items", "_render_inventory",
 })
@@ -382,7 +384,7 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
         + "; ".join(f"{f} except {t} (x{n})" for (f, t), n in (broad - allowed).items())
     )
     assert not allowed - broad, f"allowlist entries no longer found: {allowed - broad}"
-    assert sum(allowed.values()) == 24  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 26  # growing it is a reviewed decision
     assert phases == _counted(PHASE_ALLOWED), (
         "a try with a broad handler covers one service effect and nothing else: "
         + "; ".join(f"{f}: {t} (x{n})" for (f, t), n in phases.items())
@@ -391,8 +393,9 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
 
 def test_the_table_counts() -> None:
     kinds = Counter(type(entry).__name__ for entry in TABLE.values())
-    # M2-B3a added two Sites: ForgetRefused and PurgeRefused, each raised by one command.
-    assert kinds == {"Row": 25, "Site": 13, "Unreachable": 28}
+    # M2-B3a added three Sites: ForgetRefused and PurgeRefused, each raised by one
+    # command, and RememberedLocationGone, raised only at a location's start.
+    assert kinds == {"Row": 25, "Site": 14, "Unreachable": 28}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

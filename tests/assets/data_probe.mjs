@@ -75,8 +75,9 @@ const forgetReview = (patch = {}) => ({ state: "reviewed", reason: null, review:
   text: "E:\\Folder 1", rows: 1200, mappings: 2, removed_mappings: 1, correspondence_pairs: 900, run_rows: 5,
   history_problem: null, token: TOKEN, ...patch,
 } });
-const done = (rows, history = "recorded") =>
-  ({ state: "done", refusal: null, task_ids: [], other_tasks: 0, result: { rows, history } });
+const DIRECTION = "Do exactly this before the next run.";
+const done = (rows, history = "recorded") => ({ state: "done", refusal: null, task_ids: [], other_tasks: 0,
+  result: { rows, history, history_direction: history === "recorded" ? null : DIRECTION } });
 const refused = (refusal, patch = {}) => ({ state: "refused", refusal, task_ids: [], other_tasks: 0, result: null, ...patch });
 const database = (role, patch = {}) => ({ role, state: "listed", folder: "C:\\Data", temporary_count: 0, temporaries: [],
   update_backup_count: 0, update_backups: [], ...patch });
@@ -197,7 +198,7 @@ const cases = {
     await answer("counts", counted({ mappings: 0 }));
     assert.deepEqual(view.counts(), { Rows: "1,200", Verified: "1,000", Unverified: "150", Modified: "30", Mismatch: "20",
       Missing: "4", Acknowledged: "7", "Sync pairings": "0" });
-    assert.equal(view.facts(), "Volume Archive (5E36F328) · Last scan 2026-12-01 10:00");
+    assert.equal(view.facts(), "Volume Archive (5E36F328) · Last recorded 2026-12-01 10:00");
     assert.deepEqual(view.offered(), [true, true]);
     const left = take("counts");
     assert.deepEqual([view.button("Previous").disabled, view.button("Next").disabled], [true, false]);
@@ -215,7 +216,7 @@ const cases = {
     view.button("Previous").click();
     assert.deepEqual(sent(), [["list", null]]);
     await answer("list", listed([]));
-    assert.equal(view.message(), "The ledger holds no locations yet. An inventory or a sync records the folders it uses.");
+    assert.equal(view.message(), "The ledger holds no locations. An inventory or a sync records the folders it uses.");
     assert.deepEqual(sent(), [], "nothing polls");
   },
 
@@ -400,8 +401,9 @@ const cases = {
     const [one, two, three, four] = Object.keys(TASKS);
     const expected = [
       ["purge", refused("changed"), "Its records changed after the review. Select Purge again to review what it holds now."],
-      ["forget", refused("ledger-in-use"), "Other NamiSync work is using the ledger: a sync, inventory or integrity check is "
-        + "queued, running or paused, in this or another window or command. Let it finish, or cancel it, then forget again."],
+      ["forget", refused("ledger-in-use"), "Other NamiSync work is using the ledger, in this or another window or command: a "
+        + "sync, inventory or integrity check that is queued, running or paused, or a purge, forget, check, backup or "
+        + "restore. Let it finish, or cancel it, then forget again."],
       ["forget", refused("tasks", { task_ids: [one] }), "1 open task uses it: “Photos”. Close it, then forget again."],
       ["purge", refused("tasks", { task_ids: [one, two, three, four], other_tasks: 2 }),
         "4 open tasks use it: “Photos”, “Music”, “Video” and 1 more. Close them, then purge again. "
@@ -425,7 +427,7 @@ const cases = {
       const view = await onePage();
       await run(view, "purge", purgeReview(), done(7, history));
       assert.deepEqual(view.notice(), ["attention", `Purged 7 rows from E:\\Folder 1; ${words}. The purge stands. `
-        + "Run namisync check to look at History before the next run."]);
+        + DIRECTION]);
     }
     // An unanswered commit may have deleted everything it counted: look again.
     const lost = await onePage();

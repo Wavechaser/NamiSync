@@ -81,8 +81,7 @@ export function outcomeStatement(outcome) {
       : `${done} ${text} (${counted(outcome.rows, "row")})`;
     if (outcome.history === "recorded") return { tone: "done", text: `${subject}. History lists the run.` };
     return { tone: "attention", text: `${subject}; ${outcome.history === "partial"
-      ? "the History record is partial" : "History did not record it"}. The ${kind} stands. `
-      + "Run namisync check to look at History before the next run." };
+      ? "the History record is partial" : "History did not record it"}. The ${kind} stands. ${outcome.history_direction}` };
   }
   if (outcome.state === "nothing") {
     return { tone: "done", text: `Nothing to purge in ${text}: Inventory shows no acknowledged-missing row there.` };
@@ -100,8 +99,9 @@ export function outcomeStatement(outcome) {
     return refused(`Its records changed after the review. Select ${name} again to review what it holds now.`);
   }
   if (outcome.refusal === "ledger-in-use") {
-    return refused("Other NamiSync work is using the ledger: a sync, inventory or integrity check is queued, running "
-      + `or paused, in this or another window or command. Let it finish, or cancel it, then ${kind} again.`);
+    return refused("Other NamiSync work is using the ledger, in this or another window or command: a sync, inventory or "
+      + "integrity check that is queued, running or paused, or a purge, forget, check, backup or restore. "
+      + `Let it finish, or cancel it, then ${kind} again.`);
   }
   if (outcome.refusal === "tasks") return refused(tasksSentence(outcome, kind));
   return refused("The ledger no longer holds this location, so the locations are read again.");
@@ -223,7 +223,7 @@ export function createDataPage(createCommands, confirmations) {
     const message = element("p", "nami-history__message");
     message.setAttribute("role", "status");
     const locations = pageTable("Locations",
-      ["Location", "Volume", "Last scan", "Rows", "Missing", "Acknowledged"], "nami-data__table");
+      ["Location", "Volume", "Last recorded", "Rows", "Missing", "Acknowledged"], "nami-data__table");
     const rows = createTree(locations.body, {
       mode: "row-action", rowKey: (location) => location.location_id, decorateRow: decorateLocation,
     }, ROW_HEIGHT);
@@ -348,7 +348,7 @@ export function createDataPage(createCommands, confirmations) {
     const { state, reason, rows, previous, next } = model.list;
     const message = state === "unreadable" || state === "failed" ? unreadable(reason)
       : state === "listed" && rows.length === 0
-        ? "The ledger holds no locations yet. An inventory or a sync records the folders it uses."
+        ? "The ledger holds no locations. An inventory or a sync records the folders it uses."
         : model.delayed ? "Still reading the ledger…" : "";
     updateText(view.message, message);
     view.message.hidden = message === "";
@@ -371,7 +371,7 @@ export function createDataPage(createCommands, confirmations) {
     renderFilesystemText(v.facts, location === null ? "Select a location to see its counts, or to purge or forget it."
       : gone ? "The ledger no longer holds this location. Select Refresh to read the locations again."
         : failed ? unreadable(location.reason)
-          : `Volume ${volumeText(location)} · Last scan ${formatLocalDateTime(location.last_recorded_at) ?? "-"}`);
+          : `Volume ${volumeText(location)} · Last recorded ${formatLocalDateTime(location.last_recorded_at) ?? "-"}`);
     v.counts.hidden = location === null || gone || failed;
     for (const [field, value] of v.values) renderText(value, location === null ? "" : countText(location, field));
     // Purge is offered until the counts say there is nothing to purge.

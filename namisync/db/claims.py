@@ -26,6 +26,12 @@ DATABASE_FILE_SUFFIXES = (CLAIM_SUFFIX, *SQLITE_SIDECAR_SUFFIXES)
 _LOCKFILE_FAIL_IMMEDIATELY = 0x1
 _LOCKFILE_EXCLUSIVE_LOCK = 0x2
 _ERROR_LOCK_VIOLATION = 33
+_GENERIC_READ_WRITE = 0xC0000000
+_FILE_ADD_FILE = 0x2
+_FILE_SHARE_READ_WRITE_DELETE = 0x7
+_OPEN_EXISTING = 3
+_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+_INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
 
 
 class DatabaseClaimRefused(DatabaseAdmissionError):
@@ -71,6 +77,13 @@ def _bindings() -> ctypes.WinDLL:
             wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(_Overlapped),
         ]
         kernel32.UnlockFileEx.restype = wintypes.BOOL
+        kernel32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        ]
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
         _kernel32 = kernel32
     return _kernel32
 
@@ -184,6 +197,43 @@ def _acquire(main: str | Path, *, exclusive: bool, create: bool) -> DatabaseClai
         file.close()
         raise
     return DatabaseClaim(path, exclusive, file)
+
+
+def require_database_writable(main: str | Path) -> None:
+    """Raise ``OSError`` if a writer of an existing main would be denied; write nothing.
+
+    SQLite opens a read-only main without complaint and fails at its first
+    write, so this asks Windows for the access a writer needs: read and write
+    on the main and on whichever of its claim, ``-wal`` and ``-shm`` exist,
+    and, when one does not, adding a file to the folder. Each handle opens
+    only what exists and is closed unused. The error's ``filename`` is the
+    file or folder denied. It cannot see a full disk or a lock another
+    program takes through SQLite; only writing finds those.
+    """
+
+    main = validate_database_path(main)
+    _require_access(main, _GENERIC_READ_WRITE, 0)
+    absent = False
+    for suffix in (CLAIM_SUFFIX, "-wal", "-shm"):
+        try:
+            _require_access(Path(f"{main}{suffix}"), _GENERIC_READ_WRITE, 0)
+        except FileNotFoundError:
+            absent = True
+    if absent:
+        _require_access(main.parent, _FILE_ADD_FILE, _FILE_FLAG_BACKUP_SEMANTICS)
+
+
+def _require_access(path: Path, access: int, flags: int) -> None:
+    handle = _bindings().CreateFileW(
+        to_extended_length_path(str(path)), access, _FILE_SHARE_READ_WRITE_DELETE,
+        None, _OPEN_EXISTING, flags, None,
+    )
+    if handle == _INVALID_HANDLE_VALUE:
+        error = ctypes.WinError(ctypes.get_last_error())
+        error.filename = str(path)
+        raise error
+    if not _bindings().CloseHandle(handle):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 @dataclass(frozen=True, slots=True)

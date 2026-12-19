@@ -497,7 +497,7 @@ def test_locations_on_a_pair_with_no_locations_says_so(tmp_path: Path) -> None:
 
     assert code == EXIT_SUCCESS, listed
     assert listed["locations"] == []
-    assert "No locations: this ledger has recorded none." in _texts(listed)
+    assert "No locations: the ledger holds none." in _texts(listed)
     # Opening a WAL database for reading leaves an empty -wal; nothing is written.
     after = _state(tmp_path)
     assert after.pop("ledger.db-wal", b"") == b""

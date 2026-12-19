@@ -272,6 +272,8 @@ class ForgetResultView:
     (History holds the run's start but not its end) or "not-recorded"
     (History holds nothing of it); ``history_run`` is the run's token when
     History holds any of it. The delete stands whatever History recorded.
+    Unless it is "recorded", ``history_problem`` says why and
+    ``history_direction`` what to do about exactly that.
     """
 
     location_id: int
@@ -284,6 +286,7 @@ class ForgetResultView:
     history: str
     history_run: str | None
     history_problem: str | None
+    history_direction: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,8 +296,9 @@ class PurgeReviewView:
     ``rows`` are the location's rows Inventory shows as acknowledged missing;
     ``correspondence_pairs`` the file pairs naming them, which go with them;
     ``source_paired_rows`` those rows that are still a pair's source side,
-    and ``paired_warning`` the one line saying what losing those pairs may
-    do to a later sync, or None when no row is. The location, its other rows
+    and ``paired_warning`` the text saying that purging removes that
+    correspondence and what a later sync may then do, or None when no row
+    is. The location, its other rows
     and its sync pairings stay. ``token`` (32 hex digits) authorizes exactly
     these rows in this ledger; ``history_problem`` is as forget's.
     """
@@ -337,8 +341,8 @@ class PurgeRefused(Exception):
 class PurgeResultView:
     """A committed purge: what was removed, and what History recorded of it.
 
-    ``history`` and ``history_run`` are as ``ForgetResultView``'s; the
-    delete stands whatever History recorded.
+    The ``history`` fields are as ``ForgetResultView``'s; the delete stands
+    whatever History recorded.
     """
 
     location_id: int
@@ -348,6 +352,7 @@ class PurgeResultView:
     history: str
     history_run: str | None
     history_problem: str | None
+    history_direction: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -977,9 +982,11 @@ class HistoryLocationView:
     """Where a run's ledger location was last mounted, for display only.
 
     ``state`` is "resolved" with ``text`` set; "recorded" with ``text`` the
-    root-relative path and volume serial read from a volume-key subject (not a
-    ledger id), from the subject alone whatever the ledger, and never a claim
-    the folder exists now; "forgotten" for a current run whose location the
+    place the run itself recorded, whatever the ledger holds or whether it was
+    read, and never a claim the folder exists now: for a purge or forget the
+    path it recorded (``source_context``), for a volume-key subject (not a
+    ledger id) the root-relative path and volume serial read from it;
+    "forgotten" for another kind's current run whose location the
     ledger no longer holds because a forget run of the current ledger lineage
     (completed, or with no recorded end) removed it, with ``text`` the path
     that forget recorded, or None; or "unavailable" with
@@ -988,15 +995,31 @@ class HistoryLocationView:
     "earlier-ledger" (the run belongs to another ledger), "not-in-ledger",
     "location-unreadable" (its ledger row does not decode), or "no-path" (no
     mount was ever recorded); "not-in-ledger" means no such forget run was
-    found. ``location_id`` is the subject's id, or None for
-    "recorded" and "no-id". Display grants no authority: an operation admits
-    the location afresh.
+    found. ``location_id`` is the subject's id, or None for a subject that is
+    none. Display grants no authority: an operation admits the location
+    afresh.
     """
 
     state: str
     location_id: str | None
     text: str | None
     reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class UnfinishedRunView:
+    """What is known of a purge or forget whose end History does not hold.
+
+    ``outcome`` is "still-tracked" (the ledger still holds the location, so
+    the forget removed nothing), "superseded" (a later forget still found it,
+    so this one removed nothing), "removed" (the ledger no longer holds it
+    and no other recorded forget removed it) or "unknown" (every purge; a
+    forget of another ledger, or with the ledger or History's other forgets
+    unread). ``text`` is the one sentence every surface shows as it is.
+    """
+
+    outcome: str
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1050,6 +1073,9 @@ class HistoryRunSummaryView:
     # A location subject's display, looked up in the ledger snapshot that
     # judged membership; None when the run's subject is not a location.
     subject_location: HistoryLocationView | None
+    # What is known of a purge or forget with no recorded end; None for a
+    # finalized run and for every other kind.
+    unfinished: UnfinishedRunView | None
 
 
 class HistoryCursorError(ValueError):

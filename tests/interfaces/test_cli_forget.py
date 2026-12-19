@@ -208,11 +208,14 @@ def test_history_shows_the_forgotten_location_and_the_forget(tmp_path: Path) -> 
     code, listing, errors = _cli("history", *databases)
     assert code == EXIT_SUCCESS, errors
     lines = listing.splitlines()
-    assert sum(f"location={location}  (forgotten, was {target})" in line for line in lines) == 2, lines
+    # The inventory's location is forgotten; the forget shows the path it recorded.
+    assert sum(f"location={location}  (forgotten, was {target})" in line for line in lines) == 1, lines
     forget_line = next(line for line in lines if line.startswith(run))
     assert "  forget  success  " in forget_line
+    assert f"location={location}  (recorded at {target})" in forget_line
     code, detail, _errors = _cli("history", run, *databases)
-    assert f"Subject: location={location}  (forgotten, was {target})" in detail
+    assert f"Subject: location={location}  (recorded at {target})" in detail
+    assert "\nForget: " not in detail, "a finished forget has no verdict to add"
     assert "Phase forget: status=completed; items=4/4;" in detail
 
 
@@ -319,12 +322,29 @@ def test_a_kill_inside_the_transaction_leaves_the_whole_ledger(tmp_path: Path) -
     assert _dump(tmp_path) == before
     with closing(sqlite3.connect(tmp_path / "ledger.db")) as c:
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
-    # History holds the killed forget unfinished, its location still tracked.
-    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
-        [killed] = [run for run in service.list_history_page(50).runs if run.activity_kind == "forget"]
-    assert (killed.completion_status, killed.subject_location.state) == ("incomplete", "resolved")
+    # History holds the killed forget unfinished, and says it removed nothing.
+    def killed() -> tuple[str, str, str, str]:
+        code, listing = _real(tmp_path, "history", "--kind", "forget", *databases)
+        assert code == EXIT_SUCCESS, listing
+        run = listing["runs"][-1]
+        assert run["completion_status"] == "incomplete"
+        code, detail, errors = _cli("history", run["run_token"], *databases)
+        assert code == EXIT_SUCCESS, errors
+        assert f"\nForget: {run['unfinished']['text']}\n" in detail
+        return (run["subject_location"]["state"], run["subject_location"]["text"],
+                run["unfinished"]["outcome"], run["unfinished"]["text"])
+
+    assert killed() == (
+        "recorded", str(target), "still-tracked",
+        "History has no recorded end for this forget. The ledger still holds the location, so "
+        "nothing was removed.")
     code, forgot = _real(tmp_path, "forget", "--location-id", location, "--commit", token, *databases)
     assert code == EXIT_SUCCESS, forgot
+    # A later forget that removed it never makes the killed one read as if it had.
+    assert killed() == (
+        "recorded", str(target), "superseded",
+        "This forget did not finish and removed nothing: a later forget still found the location "
+        "and removed it.")
 
 
 def test_history_that_cannot_record_is_a_warning_not_a_block(tmp_path: Path) -> None:

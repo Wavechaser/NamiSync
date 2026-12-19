@@ -147,6 +147,28 @@ for (const [label, reply] of Object.entries({
   "a forgotten place past the path bound": withLocation("e", { text: "p".repeat(32768) }),
   "a forgotten path subject": withLocation("a", { state: "forgotten" }),
   "another forgotten location's id": withLocation("e", { location_id: "12" }),
+  "a verdict on an inventory run": locatedListing({ ...located("e"), unfinished: { outcome: "unknown", text: "x" } }),
+  ...(() => {
+    const finished = clone(replies.counted.runs[forget].run);
+    const unended = clone(replies.counted.runs[forgetOpen].run);
+    const open = (change) => locatedListing({ ...unended, ...change });
+    const verdict = (change) => open({ unfinished: { ...unended.unfinished, ...change } });
+    const place = (change) => open({ subject_location: { ...unended.subject_location, ...change } });
+    return {
+      "a verdict on a finished forget": locatedListing({ ...finished, unfinished: unended.unfinished }),
+      "an unfinished forget without a verdict": open({ unfinished: null }),
+      "an unknown verdict": verdict({ outcome: "forgotten" }),
+      "a verdict without a sentence": verdict({ text: "" }),
+      "a verdict past its bound": verdict({ text: "x".repeat(1025) }),
+      "a verdict with an unknown key": verdict({ at: null }),
+      "a known verdict in an earlier ledger": open({ ledger_membership: "earlier" }),
+      "a known verdict on a purge": open({ activity_kind: "purge" }),
+      "a forget at a path it did not record": place({ text: "E:\\Music" }),
+      "a forget worded from the ledger": place({ state: "forgotten" }),
+      "a forget recorded at another id": place({ location_id: "12" }),
+      "a run without a verdict field": locatedListing((({ unfinished: _, ...rest }) => rest)(finished)),
+    };
+  })(),
 })) {
   sent = await refuses(() => bridge.listHistoryRuns(), [reply], `list refuses ${label}`);
   assert.equal(sent.length, 1, label);

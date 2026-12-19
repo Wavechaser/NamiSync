@@ -86,7 +86,7 @@ function summary(patch = {}) {
     headline: "success", bytes_done: "10", bytes_total: "10", recording_degraded_items: 0, recording_issues: [],
     omitted_detail_count: 0, review_refusal: null, succeeded_count: 3, skipped_count: 0, failed_count: 0,
     canceled_count: 0, deferred_count: 0, blocked_count: 0, phases: [], error: null, ledger_membership: "current",
-    history_holds: "whole", subject_location: null, ...patch,
+    history_holds: "whole", subject_location: null, unfinished: null, ...patch,
   };
 }
 const unfinished = (patch = {}) => summary({
@@ -646,27 +646,25 @@ const cases = {
     view = await openedRun(located({ ...forgotten, text: null }));
     assert.deepEqual(view.folders(), ["Location:Forgotten (ID 4242)"]);
     // Purge and forget count rows in their one phase, not items.
+    const maintained = { state: "recorded", location_id: "4242", text: "E:\\Photos", reason: null };
     for (const [kind, count, text] of [["forget", 7, "Forgot 7 rows"], ["purge", 1, "Purged 1 row"]]) {
-      view = await openedRun(located(forgotten, { activity_kind: kind, item_count: 0, succeeded_count: 0,
+      view = await openedRun(located(maintained, { activity_kind: kind, item_count: 0, succeeded_count: 0,
         phases: [{ phase: kind, status: "completed", items_done: count, items_total: count, bytes_done: "0",
           bytes_total: "0", error: null }] }), 0);
       assert.equal(byClass(view.root, "nami-history__counts").textContent, text, kind);
+      assert.deepEqual(view.folders(), ["Recorded at:E:\\Photos"], kind);
       view.button("Back to runs").click();
       assert.equal(view.rows(view.list())[0].children[4].textContent, text, kind);
     }
-    // A forget with no recorded end, by whether its location is still tracked.
-    for (const [location, text] of [
-      [forgotten, "Forgotten; History did not record the end."],
-      [{ state: "resolved", location_id: "4242", text: "E:\\Photos", reason: null },
-        "Forget did not finish; the location is still tracked."],
-      [{ state: "unavailable", location_id: "4242", text: null, reason: "no-path" },
-        "Forget did not finish; the location is still tracked."],
-      [{ state: "unavailable", location_id: "4242", text: null, reason: "not-in-ledger" },
-        "History has no recorded end for this run. It holds 0 items."],
-    ]) {
-      view = await openedRun(unfinished({ activity_kind: "forget", subject_kind: "location", subject_id: "4242",
-        source_context: null, target_context: null, item_count: 0, succeeded_count: 0, subject_location: location }), 0);
-      assert.equal(view.holds().textContent, text, JSON.stringify(location));
+    // A purge or forget with no recorded end: the workflow's own sentence, whatever
+    // its location shows, and the path the run recorded.
+    for (const [kind, outcome] of [["forget", "removed"], ["forget", "superseded"], ["purge", "unknown"]]) {
+      const text = `The verdict on this ${kind}.`;
+      view = await openedRun(unfinished({ activity_kind: kind, subject_kind: "location", subject_id: "4242",
+        source_context: "E:\\Photos", target_context: null, item_count: 0, succeeded_count: 0,
+        subject_location: maintained, unfinished: { outcome, text } }), 0);
+      assert.equal(view.holds().textContent, text);
+      assert.deepEqual(view.folders(), ["Recorded at:E:\\Photos"]);
     }
     // A run started from a folder path: the place it recorded, never where a
     // folder is now nor a ledger location, whatever the ledger.

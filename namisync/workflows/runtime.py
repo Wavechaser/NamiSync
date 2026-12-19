@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 import platform
 import sqlite3
+import stat
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -42,9 +43,11 @@ from namisync.core.review import MAX_PLAN_REVIEW_ROWS
 from namisync.core.pathing import (
     PathValidationError,
     fold_validated_path,
+    from_extended_length_path,
     lexical_absolute_path,
     logical_error_text,
     normalize_relative_path,
+    to_extended_length_path,
     validate_relative_path,
 )
 from namisync.core.place_identity import file_set_member, is_at_or_under, same_place
@@ -91,10 +94,13 @@ from namisync.core.scalars import (
 )
 from namisync.db.claims import (
     DATABASE_FILE_SUFFIXES, DatabaseClaim, DatabaseInUse, DatabaseMaintenanceActive,
-    acquire_database_claim, acquire_existing_shared_claim,
+    acquire_database_claim, acquire_existing_shared_claim, claim_path,
+    require_database_writable,
 )
-from namisync.db.connections import validate_database_path
-from namisync.db.contracts import DatabaseConnectionOwner
+from namisync.db.connections import SQLITE_SIDECAR_SUFFIXES, validate_database_path
+from namisync.db.contracts import (
+    DatabaseBusyError, DatabaseConnectionOwner, DatabaseDamagedError,
+)
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
 from namisync.db.purge import PurgeCheck, commit_location_purge
 from namisync.db.history import (
@@ -134,6 +140,10 @@ from namisync.db.settings import (
     SemanticSettings,
     SemanticSettingsPatch,
     SemanticSettingsStore,
+)
+from namisync.db.schema import (
+    DatabaseMigrationRequired, DatabaseNewerVersion, DatabaseRoleMismatch,
+    SchemaResetRequired,
 )
 from namisync.db.writer import DEFAULT_RETRY_TIMEOUT_SECONDS
 from namisync.modules.executor import (
@@ -208,6 +218,7 @@ from .database_pair import (
     DatabasePairState,
     DatabasePairUpgrade,
     classify_database_pair,
+    classify_ledger,
     ensure_database_pair,
     initialize_database_pair,
     upgrade_database_pair,
@@ -257,6 +268,7 @@ from .models import (
     PurgeReviewView,
     RunScope,
     RunScopeRefusal,
+    UnfinishedRunView,
     WorkflowPreparation,
     unmounted_location_text,
 )
@@ -633,6 +645,13 @@ class LocalWorkflowRuntime:
                 history_database=self._history_database,
             )
 
+    def classify_ledger_contract(self) -> DatabasePairState:
+        """Whether the ledger alone can be used, whatever its History is (``classify_ledger``)."""
+
+        self._require_open()
+        with self._database_pair_lock:
+            return classify_ledger(self.ledger_path, database=self._ledger_database)
+
     def adopt_database_contracts(self) -> DatabasePairContract:
         """Adopt both database owners now and validate the pair live through them.
 
@@ -952,8 +971,8 @@ class LocalWorkflowRuntime:
 
         Reads the ledger in one snapshot and writes nothing: the token digests
         every row it would delete or clear (``db.forget``). Also says whether
-        History can record a forget now, by its claim and admission alone,
-        creating no file.
+        History can record a forget now, as far as can be told without
+        writing to it or creating a file.
         """
 
         with self._ledger_read() as repository:
@@ -973,7 +992,7 @@ class LocalWorkflowRuntime:
             review.correspondence_pairs,
             review.run_rows,
             review.token,
-            self._history_recording_problem(),
+            self._history_problem_note(),
         )
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None:
@@ -983,7 +1002,7 @@ class LocalWorkflowRuntime:
         snapshot and writes nothing: the token digests every row it would
         delete (``db.purge``). Says, as forget's review does, whether History
         can record a purge now, and when some of the rows are still a pair's
-        source side, what losing those pairs may do to the next sync.
+        source side, what losing those pairs may do to a later sync.
         """
 
         with self._ledger_read() as repository:
@@ -1002,7 +1021,7 @@ class LocalWorkflowRuntime:
             review.source_paired_rows,
             _purge_paired_warning(review.source_paired_rows),
             review.token,
-            self._history_recording_problem(),
+            self._history_problem_note(),
         )
 
     def location_references(
@@ -1078,13 +1097,14 @@ class LocalWorkflowRuntime:
         with nothing deleted.
         """
 
-        def commit(claim: DatabaseClaim):
+        def commit(claim: DatabaseClaim, committing: Callable[[], None]):
             result = commit_location_forget(
                 self.ledger_path,
                 database=self._database(),
                 claim=claim,
                 location_id=location_id,
                 token=token,
+                committing=committing,
             )
             if result.check is ForgetCheck.FORGOTTEN:
                 return None, result.review, result.review.inventory_rows
@@ -1094,9 +1114,10 @@ class LocalWorkflowRuntime:
 
         forgotten, text, recording = self._commit_location_maintenance(
             FORGET_KIND, ForgetRefused, location_id, token, task_references, commit,
-            changed=f"Location {location_id} changed since it was reviewed (its "
-            "rows, sync pairings or runs), or the ledger was restored or "
-            "replaced, so nothing was deleted.",
+            changed=f"Location {location_id} is not as this token's review found "
+            "it: its rows, sync pairings or runs changed since, the ledger was "
+            "restored or replaced, or the token is from another location's review "
+            "or a purge review.",
         )
         return ForgetResultView(
             location_id,
@@ -1109,6 +1130,7 @@ class LocalWorkflowRuntime:
             recording.state,
             recording.run_token,
             recording.problem,
+            recording.direction,
         )
 
     def commit_purge(
@@ -1130,13 +1152,14 @@ class LocalWorkflowRuntime:
         (``UNKNOWN_LOCATION``) with nothing deleted. Raises ``PurgeRefused``.
         """
 
-        def commit(claim: DatabaseClaim):
+        def commit(claim: DatabaseClaim, committing: Callable[[], None]):
             result = commit_location_purge(
                 self.ledger_path,
                 database=self._database(),
                 claim=claim,
                 location_id=location_id,
                 token=token,
+                committing=committing,
             )
             if result.check is PurgeCheck.PURGED:
                 return None, result.review, result.review.rows
@@ -1146,10 +1169,11 @@ class LocalWorkflowRuntime:
 
         purged, text, recording = self._commit_location_maintenance(
             PURGE_KIND, PurgeRefused, location_id, token, task_references, commit,
-            changed=f"Location {location_id}'s acknowledged-missing rows changed since "
-            "they were reviewed (a row acknowledged, shown again or found again, or "
-            "a changed missing time or correspondence count), or the ledger was "
-            "restored or replaced, so nothing was deleted.",
+            changed=f"Location {location_id}'s acknowledged-missing rows are not as "
+            "this token's review found them: a row was acknowledged, shown again or "
+            "found again, or its missing time or correspondence changed since, the "
+            "ledger was restored or replaced, or the token is from another "
+            "location's review or a forget review.",
         )
         return PurgeResultView(
             location_id,
@@ -1159,6 +1183,7 @@ class LocalWorkflowRuntime:
             recording.state,
             recording.run_token,
             recording.problem,
+            recording.direction,
         )
 
     def _commit_location_maintenance(
@@ -1170,7 +1195,9 @@ class LocalWorkflowRuntime:
         task_references: Callable[
             [int, VolumeId, str], tuple[ForgetTaskReference, ...]
         ] | None,
-        commit: Callable[[DatabaseClaim], tuple[ForgetRefusal | None, object, int]],
+        commit: Callable[
+            [DatabaseClaim, Callable[[], None]], tuple[ForgetRefusal | None, object, int]
+        ],
         *,
         changed: str,
     ) -> tuple[object, str, _MaintenanceRecording]:
@@ -1182,6 +1209,10 @@ class LocalWorkflowRuntime:
         returns a refusal or the deleted population and its row count) and
         ends the run. Raises ``refused`` with ``changed`` for a digest
         mismatch. Returns the population, the location's text and the record.
+
+        An error before the ledger's commit began ends the run as failed,
+        which says nothing was deleted. One after it may follow a delete that
+        committed, so it leaves the run without an end.
         """
 
         require_safe_int(location_id, "location id")
@@ -1193,9 +1224,10 @@ class LocalWorkflowRuntime:
             raise refused(
                 ForgetRefusal.LEDGER_IN_USE,
                 location_id,
-                "Other NamiSync work is using the ledger: a sync, inventory or "
-                "integrity check is queued, running or paused, in this or another "
-                f"window or command. Let it finish, or cancel it, then {kind} again.",
+                "Other NamiSync work is using the ledger, in this or another window "
+                "or command: a sync, inventory or integrity check that is queued, "
+                "running or paused, or a purge, forget, check, backup or restore. "
+                f"Let it finish, or cancel it, then {kind} again.",
             ) from None
         try:
             with self._ledger_read() as repository:
@@ -1217,53 +1249,110 @@ class LocalWorkflowRuntime:
                     )
             text = _forget_location_text(location)
             recording = _MaintenanceRecording(self, kind, location_id, text)
+            commit_began = False
+
+            def committing() -> None:
+                nonlocal commit_began
+                commit_began = True
+
             try:
-                refusal, population, rows = commit(claim)
-            except BaseException as error:
+                try:
+                    refusal, population, rows = commit(claim, committing)
+                except BaseException as error:
+                    if not commit_began:
+                        recording.end(OperationResult(
+                            SessionState.FAILED,
+                            disposition=Disposition.UNRUN,
+                            phases=(PhaseResult(kind, PhaseStatus.FAILED, 0, None, 0, None),),
+                            # Re-raised below, so its graph is left to the caller's handler.
+                            error=FailureDetail(type(error).__name__, logical_error_text(error)),
+                        ))
+                    raise
+                if refusal is not None:
+                    message = (
+                        f"The ledger holds no location {location_id}."
+                        if refusal is ForgetRefusal.UNKNOWN_LOCATION
+                        else changed
+                    )
+                    recording.end(OperationResult(
+                        SessionState.REFUSED,
+                        disposition=Disposition.UNRUN,
+                        phases=(PhaseResult(kind, PhaseStatus.FAILED, 0, None, 0, None),),
+                        error=FailureDetail(refused.__name__, message),
+                    ))
+                    raise refused(refusal, location_id, message)
                 recording.end(OperationResult(
-                    SessionState.FAILED,
-                    disposition=Disposition.UNRUN,
-                    phases=(PhaseResult(kind, PhaseStatus.FAILED, 0, None, 0, None),),
-                    # Re-raised below, so its graph is left to the caller's handler.
-                    error=FailureDetail(type(error).__name__, logical_error_text(error)),
+                    SessionState.COMPLETED,
+                    phases=(PhaseResult(kind, PhaseStatus.COMPLETED, rows, rows, 0, 0),),
                 ))
-                raise
-            if refusal is not None:
-                message = (
-                    f"The ledger holds no location {location_id}."
-                    if refusal is ForgetRefusal.UNKNOWN_LOCATION
-                    else changed
-                )
-                recording.end(OperationResult(
-                    SessionState.REFUSED,
-                    disposition=Disposition.UNRUN,
-                    phases=(PhaseResult(kind, PhaseStatus.FAILED, 0, None, 0, None),),
-                    error=FailureDetail(refused.__name__, message),
-                ))
-                raise refused(refusal, location_id, message)
-            recording.end(OperationResult(
-                SessionState.COMPLETED,
-                phases=(PhaseResult(kind, PhaseStatus.COMPLETED, rows, rows, 0, 0),),
-            ))
-            return population, text, recording
+                return population, text, recording
+            finally:
+                # Whatever ended it, History's claim goes; nothing to do after ``end``.
+                recording.close()
         finally:
             claim.release()
 
-    def _history_recording_problem(self) -> str | None:
-        """Why History cannot record a maintenance run now, or None; creates nothing."""
+    def _history_problem_note(self) -> str | None:
+        problem = self._history_recording_problem()
+        return None if problem is None else problem.text
 
+    def _history_recording_problem(self) -> _HistoryProblem | None:
+        """Why History cannot record a purge or forget now, or None; writes and creates nothing.
+
+        Sees a missing, unusable, held or unwritable History (its claim, files
+        and folder). A disk with no room and a write lock another program
+        takes through SQLite are found only by recording.
+        """
+
+        history = self.history_path
         try:
-            claim = acquire_existing_shared_claim(self.history_path)
+            claim = acquire_existing_shared_claim(history)
         except DatabaseMaintenanceActive:
-            return "database maintenance holds History"
+            return _HistoryProblem("database maintenance holds History", _HISTORY_WAIT)
         except OSError as error:
-            return f"History's claim could not be opened ({type(error).__name__})"
+            return _history_access_problem(error, claim_path(history))
         try:
-            if not self.history_path.is_file():
-                return "History does not exist"
+            try:
+                mode = os.lstat(to_extended_length_path(str(history))).st_mode
+            except FileNotFoundError:
+                for suffix in SQLITE_SIDECAR_SUFFIXES:
+                    if os.path.lexists(to_extended_length_path(f"{history}{suffix}")):
+                        return _HistoryProblem(
+                            "only other files of History are there, not its database",
+                            _HISTORY_CHECK,
+                        )
+                return _HistoryProblem("History does not exist", _HISTORY_CREATE)
+            if not stat.S_ISREG(mode):
+                return _HistoryProblem("what is at History's path is not a file", _HISTORY_CHECK)
+            require_database_writable(history)
             self._database(history=True).validate()
+        except DatabaseMigrationRequired:
+            return _HistoryProblem(
+                "History was written by an earlier version of NamiSync", _HISTORY_UPDATE,
+            )
+        except DatabaseNewerVersion:
+            return _HistoryProblem(
+                "History was written by a newer version of NamiSync", _HISTORY_CHECK,
+            )
+        except DatabaseRoleMismatch:
+            return _HistoryProblem("History's path holds a ledger database", _HISTORY_CHECK)
+        except DatabaseDamagedError:
+            return _HistoryProblem(
+                "History is damaged or is not a database", _HISTORY_CHECK,
+            )
+        except SchemaResetRequired:
+            return _HistoryProblem(
+                "History's file is not a History database this NamiSync can use",
+                _HISTORY_CHECK,
+            )
+        except DatabaseBusyError:
+            return _HistoryProblem("other work is changing History", _HISTORY_WAIT)
+        except OSError as error:
+            return _history_access_problem(error, history)
         except Exception as error:
-            return f"History cannot be opened ({type(error).__name__})"
+            return _HistoryProblem(
+                f"History cannot be opened ({type(error).__name__})", _HISTORY_CHECK,
+            )
         finally:
             if claim is not None:
                 claim.release()
@@ -2805,7 +2894,7 @@ class LocalWorkflowRuntime:
             if self._closing or self._closed:
                 return None
             raise
-        return lineage, locations, _forgotten_locations(
+        return lineage, locations, _forget_runs(
             history, lineage, tuple(sorted(ids - locations.keys())),
         )
 
@@ -3565,23 +3654,23 @@ def _ledger_membership(value: HistoryRunSummary, lineage: LedgerLineage | None) 
 
 
 # The ledger snapshot a History read judges membership in: its lineage, the
-# page's location subjects it holds, and for those it does not hold, the
-# forget run of the current lineage that removed each.
+# page's location subjects it holds, and for those it does not hold, every
+# forget run of the current lineage, oldest first; None when History's forget
+# runs could not be read.
 _HistoryLedger = tuple[
-    LedgerLineage, Mapping[int, LocationSnapshot | None], Mapping[int, HistoryForgetRun],
+    LedgerLineage,
+    Mapping[int, LocationSnapshot | None],
+    Mapping[int, tuple[HistoryForgetRun, ...]] | None,
 ]
 
 
-def _forgotten_locations(
+def _forget_runs(
     history: HistoryRepository, lineage: LedgerLineage, location_ids: tuple[int, ...],
-) -> Mapping[int, HistoryForgetRun]:
-    """The forget run that removed each location the current ledger lacks.
+) -> Mapping[int, tuple[HistoryForgetRun, ...]] | None:
+    """Each location's forget runs of the current ledger lineage, oldest first.
 
-    Only a forget run of the current ledger lineage counts (an earlier
-    ledger's ids may name other locations), and only one that completed or
-    has no recorded end: a refused or failed forget deleted nothing. A
-    completed run is preferred, then the latest. Display only; an unreadable
-    History leaves the locations "not-in-ledger".
+    An earlier ledger's ids may name other locations, so its runs are left
+    out. None when History could not say.
     """
 
     if not location_ids:
@@ -3589,31 +3678,96 @@ def _forgotten_locations(
     try:
         runs = history.location_forget_runs(location_ids)
     except (sqlite3.Error, OSError, ValueError):
-        return {}
-    chosen: dict[int, HistoryForgetRun] = {}
+        return None
+    found: dict[int, tuple[HistoryForgetRun, ...]] = {}
     for run in runs:
-        if run.finalized and run.state != SessionState.COMPLETED.value:
-            continue
-        if _ledger_membership(run, lineage) != "current":
-            continue
-        location_id = int(run.subject_id)
-        held = chosen.get(location_id)
-        # Runs arrive oldest first: a later run replaces an earlier one of the
-        # same standing, and a completed run is never replaced by an open one.
-        if held is None or run.finalized or not held.finalized:
-            chosen[location_id] = run
-    return chosen
+        if _ledger_membership(run, lineage) == "current":
+            location_id = int(run.subject_id)
+            found[location_id] = (*found.get(location_id, ()), run)
+    return found
 
 
-def _forgotten_text(run: HistoryForgetRun) -> str | None:
-    """The forgotten location's path as its forget run recorded it, or None."""
+def _completed_forget(run: HistoryForgetRun) -> bool:
+    return run.finalized and run.state == SessionState.COMPLETED.value
 
-    if run.source_context is None:
+
+def _removing_forget(runs: tuple[HistoryForgetRun, ...]) -> HistoryForgetRun | None:
+    """The forget that removed a location the ledger lacks: the completed one,
+    else the latest with no recorded end; a refused or failed one removed nothing.
+    """
+
+    completed = [run for run in runs if _completed_forget(run)]
+    unfinished = [run for run in runs if not run.finalized]
+    return (completed or unfinished or [None])[-1]
+
+
+def _recorded_path(source_context: str | None) -> str | None:
+    """The location's path as a purge or forget run recorded it, or None."""
+
+    if source_context is None:
         return None
     try:
-        return require_utf16_path(run.source_context, "forgotten location text")
+        return require_utf16_path(source_context, "recorded location text")
     except (TypeError, ValueError):
         return None
+
+
+_UNFINISHED = "History has no recorded end for this {}"
+
+
+def _unfinished_run(
+    value: HistoryRunSummary, ledger: _HistoryLedger | None, membership: str,
+) -> UnfinishedRunView | None:
+    """The one verdict on a purge or forget whose end History does not hold.
+
+    A forget opens its run only after it found the location under the
+    ledger's exclusive claim, and removes the location in one transaction. So
+    a location still held was not removed, and a later forget's run proves an
+    earlier one removed nothing. Anything the run's own ledger and History's
+    forget runs do not settle is unknown, and a purge always is: no row it
+    would have removed is recorded.
+    """
+
+    if value.finalized or value.activity_kind not in (PURGE_KIND, FORGET_KIND):
+        return None
+    ended = _UNFINISHED.format(value.activity_kind)
+    if value.activity_kind == PURGE_KIND:
+        return UnfinishedRunView(
+            "unknown",
+            f"{ended}, so whether it removed its rows is not known.",
+        )
+    location_id = _subject_location_id(value)
+    if ledger is not None and membership == "current" and location_id is not None:
+        _, held, forgets = ledger
+        if location_id in held:
+            return UnfinishedRunView(
+                "still-tracked",
+                f"{ended}. The ledger still holds the location, so nothing was removed.",
+            )
+        if forgets is not None:
+            runs = forgets.get(location_id, ())
+            tokens = [run.run_token for run in runs]
+            later = (
+                runs[tokens.index(value.run_token) + 1 :]
+                if value.run_token in tokens else None
+            )
+            if later:
+                removed = " and removed it" if any(map(_completed_forget, later)) else ""
+                return UnfinishedRunView(
+                    "superseded",
+                    "This forget did not finish and removed nothing: a later forget "
+                    f"still found the location{removed}.",
+                )
+            if later is not None and not any(map(_completed_forget, runs)):
+                return UnfinishedRunView(
+                    "removed",
+                    f"{ended}. The ledger no longer holds the location, and no other "
+                    "recorded forget removed it.",
+                )
+    return UnfinishedRunView(
+        "unknown",
+        f"{ended}, so whether it removed the location is not known.",
+    )
 
 
 def _subject_location_id(value: HistoryRunSummary) -> int | None:
@@ -3655,8 +3809,9 @@ def _history_location(
 ) -> HistoryLocationView | None:
     """Where a location subject was last mounted, only from the run's own ledger.
 
-    A subject recorded as a volume key and path, not a ledger id, shows that
-    recorded place from the subject alone. Display only, never authority: the
+    A purge or forget shows the path it recorded, and a subject recorded as a
+    volume key and path, not a ledger id, that recorded place, each whatever
+    the ledger holds now. Display only, never authority: the
     lookup resolves nothing on disk, and an operation on the location admits
     it afresh.
     """
@@ -3670,14 +3825,20 @@ def _history_location(
             return HistoryLocationView("unavailable", None, None, "no-id")
         return HistoryLocationView("recorded", None, text, None)
     shown = str(location_id)
+    if value.activity_kind in (PURGE_KIND, FORGET_KIND):
+        text = _recorded_path(value.source_context)
+        if text is not None:
+            return HistoryLocationView("recorded", shown, text, None)
     if ledger is None:
         return HistoryLocationView("unavailable", shown, None, "ledger-unavailable")
     if membership != "current":
         return HistoryLocationView("unavailable", shown, None, "earlier-ledger")
     if location_id not in ledger[1]:
-        forget = ledger[2].get(location_id)
+        forget = _removing_forget((ledger[2] or {}).get(location_id, ()))
         if forget is not None:
-            return HistoryLocationView("forgotten", shown, _forgotten_text(forget), None)
+            return HistoryLocationView(
+                "forgotten", shown, _recorded_path(forget.source_context), None,
+            )
         return HistoryLocationView("unavailable", shown, None, "not-in-ledger")
     location = ledger[1][location_id]
     if location is None:
@@ -3803,6 +3964,7 @@ def _history_summary_view(
         ledger_membership=membership,
         history_holds=_history_holds(value),
         subject_location=_history_location(value, ledger, membership),
+        unfinished=_unfinished_run(value, ledger, membership),
     )
 
 
@@ -4054,16 +4216,21 @@ def _forget_tasks_text(
 
 
 def _purge_paired_warning(source_paired_rows: int) -> str | None:
-    """What purging rows that are still a pair's source side may do to the next sync."""
+    """What purging rows that are still a pair's source side may do to a later sync.
+
+    Says only what the ledger holds and what losing it can cost: whether the
+    target files exist now, and whether a sync first would keep a move, the
+    ledger cannot know.
+    """
 
     if not source_paired_rows:
         return None
+    have = "has" if source_paired_rows == 1 else "have"
     return (
-        f"{source_paired_rows:,} of these rows are still paired with target files. "
-        "If one is the old name of a file renamed since the last sync, the next "
-        "sync may copy the new name and move the old target file to the sync "
-        "trash instead of moving it; you can recover it there. Sync first to "
-        "keep the move."
+        f"{source_paired_rows:,} of these rows still {have} recorded file correspondence as the "
+        "source side of a sync, and purging removes it. NamiSync uses it to recognize "
+        "renames: without it, a later sync may copy a renamed file under its new name "
+        "instead of moving the old target file."
     )
 
 
@@ -4090,10 +4257,49 @@ def _request_binds_location(
     return False
 
 
-def _history_problem_text(error: BaseException) -> str:
-    if isinstance(error, DatabaseMaintenanceActive):
-        return "database maintenance holds History"
-    return f"History could not record ({type(error).__name__})"
+@dataclass(frozen=True, slots=True)
+class _HistoryProblem:
+    """Why History cannot record, and what to do about exactly that."""
+
+    text: str
+    direction: str
+
+
+_HISTORY_WAIT = "Nothing needs repair: History can record again once that work ends."
+_HISTORY_CHECK = "Run namisync check to see what History needs before the next run."
+_HISTORY_CREATE = (
+    "Check History's path if it should be there; otherwise start NamiSync, or run "
+    "a sync or namisync inventory ROOT, once to create a new one."
+)
+_HISTORY_UPDATE = (
+    "Close other NamiSync windows and commands, then start NamiSync, or run a sync "
+    "or namisync inventory ROOT, once to update it."
+)
+_ERROR_SHARING_VIOLATION = 32
+
+
+def _history_access_problem(error: OSError, path: Path) -> _HistoryProblem:
+    """An access Windows denied, on the file or folder the error names, else ``path``."""
+
+    denied = path if error.filename is None else Path(
+        from_extended_length_path(str(error.filename))
+    )
+    if denied.is_dir():
+        return _HistoryProblem(
+            f"NamiSync cannot create files in History's folder ({type(error).__name__})",
+            "Correct the permissions of History's folder so NamiSync can create files "
+            "in it before the next run.",
+        )
+    if getattr(error, "winerror", None) == _ERROR_SHARING_VIOLATION:
+        return _HistoryProblem(
+            f"another program holds History's file {denied.name}",
+            f"Close the program that holds {denied.name} before the next run.",
+        )
+    return _HistoryProblem(
+        f"NamiSync cannot write to History's file {denied.name} ({type(error).__name__})",
+        f"Make {denied.name} writable before the next run: clear its read-only "
+        "attribute, or correct its permissions.",
+    )
 
 
 class _MaintenanceRecording:
@@ -4103,6 +4309,8 @@ class _MaintenanceRecording:
     (the observer's), with its running state flushed so an unfinished run is
     durable; ``state`` is "partial" from then until its end is recorded
     ("recorded"), and stays "not-recorded" if History could hold none of it.
+    A History already known unable to record is not opened for writing, so a
+    missing one stays missing and another file there is left as it is.
     """
 
     def __init__(
@@ -4111,7 +4319,13 @@ class _MaintenanceRecording:
         self.state = "not-recorded"
         self.run_token: str | None = None
         self.problem: str | None = None
+        self.direction: str | None = None
+        self._runtime = runtime
         self._observer: HistoryObserver | None = None
+        known = runtime._history_recording_problem()
+        if known is not None:
+            self.problem, self.direction = known.text, known.direction
+            return
         run_token = uuid4().hex
         session_id = SessionId(uuid4().hex)
         try:
@@ -4135,7 +4349,7 @@ class _MaintenanceRecording:
                 ),
             )
         except Exception as error:
-            self.problem = _history_problem_text(error)
+            self._failed(error)
             return
         self._observer = observer
         try:
@@ -4145,8 +4359,8 @@ class _MaintenanceRecording:
             ))
             observer.flush()
         except Exception as error:
-            self.problem = _history_problem_text(error)
-            self._close()
+            self._failed(error)
+            self.close()
             return
         self.run_token = run_token
         self.state = "partial"
@@ -4157,22 +4371,37 @@ class _MaintenanceRecording:
         try:
             self._observer.finalize(result)
         except Exception as error:
-            self.problem = _history_problem_text(error)
+            self._failed(error)
         else:
             self.state = "recorded"
         finally:
-            self._close()
+            self.close()
 
-    def _close(self) -> None:
+    def _failed(self, error: Exception) -> None:
+        """Keep why recording failed: what is wrong with History now, else the error."""
+
+        known = self._runtime._history_recording_problem()
+        if known is None:
+            known = _HistoryProblem(
+                f"History could not record ({type(error).__name__})",
+                "Another program may have held History, or its disk may be full: close "
+                "other programs that use it and check the disk's free space before the "
+                "next run.",
+            )
+        self.problem, self.direction = known.text, known.direction
+
+    def close(self) -> None:
+        """Release History; a run not ended stays without a recorded end."""
+
         observer, self._observer = self._observer, None
         if observer is None:
             return
         try:
             observer.close()
-        except Exception as error:
-            # Its end, if recorded, already committed; the claim is released.
-            if self.problem is None:
-                self.problem = _history_problem_text(error)
+        except Exception:
+            # The claim is released, and what History holds was settled before:
+            # its end committed, or ``problem`` already says why it did not.
+            pass
 
 
 def _binding_root(binding: LocationBinding) -> str:

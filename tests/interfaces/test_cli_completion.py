@@ -177,7 +177,7 @@ def test_location_id_never_creates_the_missing_database(tmp_path: Path, present:
         f"Database pair refused: {role}-missing.",
         f"The {role} database is missing. A --location-id command does "
         "not create it, because no root is given to check its path against. Run "
-        "the command with its ROOT, run a sync, or start NamiSync once to create it, "
+        "a sync or namisync inventory ROOT, or start NamiSync, once to create it, "
         "then try again. Nothing was changed.",
         # The custom pair, so the commands above reach it.
         f"These databases were selected with --database '{ledger}' --history-database "
@@ -216,7 +216,7 @@ def test_location_id_refuses_a_database_that_vanishes_under_the_claims(
         "Database pair refused: history-missing.",
         "The history database is missing. A --location-id command does "
         "not create it, because no root is given to check its path against. Run "
-        "the command with its ROOT, run a sync, or start NamiSync once to create it, "
+        "a sync or namisync inventory ROOT, or start NamiSync, once to create it, "
         "then try again. Nothing was changed.",
     ]
     assert (ledger.read_bytes(), Path(f"{ledger}-wal").read_bytes()) == ledger_bytes

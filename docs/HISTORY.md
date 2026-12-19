@@ -321,18 +321,34 @@ ids, and counts one only when its own membership is `current` and it completed
 or has no recorded end, since a refused or failed forget deleted nothing
 ([DATABASE](DATABASE.md#forget)). A forget records itself as an item-less run
 of kind `forget` whose one phase `forget` counts the rows it deleted; the page
-shows that count (`Forgot N rows`), and words an unfinished forget by whether
-its location is still in the ledger. A purge (M2-B3a O4,
+shows that count (`Forgot N rows`). A purge (M2-B3a O4,
 [DATABASE](DATABASE.md#purge)) records itself the same way, as an item-less run
 of kind `purge` with the location as its subject and one phase `purge`
 counting the rows it deleted, shown as `Purged N rows`; a refused or failed
 purge ends with that phase at 0, so its headline stands beside `Purged 0
-rows`. Its location stays in the ledger whatever happened, so an unfinished
-purge has only the generic text (`History has no recorded end for this run.
-It holds 0 items.`): History cannot say whether its rows went, and
-`namisync purge --location-id ID --review-only` shows what is left. The text is
+rows`. Both ends mean nothing was deleted: an error once the ledger's commit
+has begun records no end instead. Either run shows as `recorded` the path it recorded itself
+(`source_context`), whatever the ledger holds now and whether it was read or
+restored since. The text is
 display only: it grants no authority, and any operation admits the location
 afresh.
+
+A purge or forget with no recorded end has one verdict, `unfinished`
+(`{outcome,text}`, null for every other run), made in the workflows layer; the
+desktop and the command line show its `text` as it is. The ledger's present
+state settles only what it can prove, because a forget opens its run after it
+found the location under the ledger's exclusive claim and removes it in one
+transaction:
+
+| `outcome` | When | Says |
+| --- | --- | --- |
+| `still-tracked` | The run's own ledger still holds the location | Nothing was removed |
+| `superseded` | The location is gone and a later forget of it ran | This one removed nothing, since the later one still found the location (and, when it completed, removed it) |
+| `removed` | The location is gone and no other recorded forget removed it | Exactly that |
+| `unknown` | Another ledger's run, an unread ledger or unread forget runs | Whether it removed the location is not known |
+| `unknown` | Every purge, since no row it would remove is recorded | Whether it removed its rows is not known |
+
+`namisync purge --location-id ID --review-only` shows what is left to purge.
 
 ## Bounded Readback
 

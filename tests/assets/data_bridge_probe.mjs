@@ -65,6 +65,11 @@ await accepts(() => bridge.reviewForget(id), replies.forget, "review_forget", { 
 await accepts(() => bridge.commitPurge(id, token), replies.purged, "commit_purge", { location_id: id, token });
 await accepts(() => bridge.commitForget(id, otherToken), replies.refused, "commit_forget",
   { location_id: id, token: otherToken });
+for (const history of ["partial", "not-recorded"]) {
+  const result = { ...replies.purged.result, history, history_direction: "Do this." };
+  await accepts(() => bridge.commitPurge(id, token), { ...replies.purged, result }, "commit_purge",
+    { location_id: id, token });
+}
 await accepts(() => bridge.listDatabaseLeftovers(), replies.files, "list_database_leftovers", {});
 for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
   await accepts(() => bridge.readLocationCounts(id), { state: "unreadable", reason, counts: null },
@@ -104,10 +109,14 @@ await refuses(() => bridge.commitPurge(id, token), replies.purged, {
   "done and refused": (value) => { value.refusal = "changed"; },
   "done without a result": (value) => { value.result = null; },
   "an unknown History state": (value) => { value.result.history = "lost"; },
+  "a direction for a recorded run": (value) => { value.result.history_direction = "Do this."; },
+  "an unrecorded run without a direction": (value) => { value.result.history = "not-recorded"; },
+  "a direction past its bound": (value) => {
+    Object.assign(value.result, { history: "partial", history_direction: "x".repeat(1025) }); },
   "done while tasks use it": (value) => { value.other_tasks = 1; },
 });
 await refuses(() => bridge.commitPurge(id, token), replies.refused, {
-  "refused with a result": (value) => { value.result = { rows: 1, history: "recorded" }; },
+  "refused with a result": (value) => { value.result = { rows: 1, history: "recorded", history_direction: null }; },
   "an unknown refusal": (value) => { value.refusal = "no"; },
   "tasks without one": (value) => { value.refusal = "tasks"; },
   "a task with another refusal": (value) => { value.task_ids = ["task-" + "1".repeat(32)]; },

@@ -103,15 +103,8 @@ export function historyHoldsText(run) {
     return `History holds only part of this run: ${items(run.item_count)} recorded, not the whole run.`;
   }
   if (run.history_holds !== "unfinished") return null;
-  // A forget with no recorded end, by whether its location is still in the
-  // current ledger: forget deletes all of it in one transaction or nothing.
-  if (run.activity_kind === "forget") {
-    const state = run.subject_location?.state;
-    if (state === "forgotten") return "Forgotten; History did not record the end.";
-    if (state === "resolved" || ["no-path", "location-unreadable"].includes(run.subject_location?.reason)) {
-      return "Forget did not finish; the location is still tracked.";
-    }
-  }
+  // A purge or forget: the workflow's one sentence, as it is.
+  if (run.unfinished !== null) return run.unfinished.text;
   return `History has no recorded end for this run. It holds ${items(run.item_count)}.`;
 }
 
@@ -130,7 +123,7 @@ export function locationText(run) {
 }
 
 // What a shown location is: where a ledger location was last mounted, or the
-// place a run recorded (never where a folder is now).
+// place the run recorded, as a purge and a forget do (never where a folder is now).
 const LOCATION_LABELS = { resolved: "Last mounted at", recorded: "Recorded at" };
 const locationLabel = (run) => LOCATION_LABELS[run.subject_location?.state] ?? null;
 

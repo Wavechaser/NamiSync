@@ -31,6 +31,12 @@ from _maintenance_children import HOLD
 
 _REPOSITORY = Path(__file__).parents[2]
 _TABLES = ("locations", "mappings", "inventory", "mapping_correspondence", "runs")
+# What the purge removes and what that can cost; nothing about target files now.
+PAIRED_WARNING = (
+    "1 of these rows still has recorded file correspondence as the source side of a sync, "
+    "and purging removes it. NamiSync uses it to recognize renames: without it, a later sync "
+    "may copy a renamed file under its new name instead of moving the old target file."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -179,10 +185,7 @@ def test_purge_reviews_prompts_and_commits(tmp_path: Path) -> None:
         "  Removes from the ledger the 1 row(s) Inventory shows as acknowledged missing, "
         "and their 1 file correspondence(s).",
         "  The location, its other rows and its sync pairings stay. No file is touched.",
-        "  Warning: 1 of these rows are still paired with target files. If one is the old "
-        "name of a file renamed since the last sync, the next sync may copy the new name and "
-        "move the old target file to the sync trash instead of moving it; you can recover it "
-        "there. Sync first to keep the move.",
+        f"  Warning: {PAIRED_WARNING}",
         "Type 'purge' to remove these 1 row(s) from the ledger, or press Enter to keep them: "
         f"Rows of location {an_id} kept; nothing was deleted.",
     ]
@@ -205,7 +208,7 @@ def test_purge_reviews_prompts_and_commits(tmp_path: Path) -> None:
     shown = reviewed["review"]
     assert (shown["rows"], shown["correspondence_pairs"], shown["source_paired_rows"],
             shown["history_problem"]) == (1, 1, 1, None)
-    assert shown["paired_warning"].startswith("1 of these rows are still paired with target files.")
+    assert shown["paired_warning"] == PAIRED_WARNING
     assert f"Purge token: {shown['token']}" in _texts(reviewed)
     assert _dump(tmp_path) == before
 
@@ -253,6 +256,9 @@ def test_history_shows_the_purge(tmp_path: Path) -> None:
     assert "  purge  success  " in purge_line
     code, detail, _errors = _cli("history", run, *databases)
     assert "Phase purge: status=completed; items=1/1;" in detail
+    # A purge shows the path it recorded, also for a location still held.
+    assert f"location={location}  (recorded at {source})" in purge_line
+    assert f"Subject: location={location}  (recorded at {source})" in detail
     code, kinds = _json("history", "--kind", "purge", *databases)
     assert [item["run_token"] for item in kinds["runs"]] == [run]
 
@@ -561,3 +567,18 @@ def test_purging_one_of_two_ambiguous_pairs_lets_the_other_move(tmp_path: Path, 
     if edit:
         expected[".synctrash/b.txt"] = b"alpha"
     assert purged[2] == expected
+
+
+def test_the_warning_counts_rows_not_their_correspondence(tmp_path: Path) -> None:
+    source, _target, databases = _synced(tmp_path)
+    second = tmp_path / "second"
+    second.mkdir()
+    _sync(source, second, databases)  # the same source row, in a second pair
+    (source / "a.txt").unlink()
+    location = _scan(source, databases)
+    _acknowledge(location, databases)
+    code, reviewed = _json("purge", "--location-id", str(location), "--review-only", *databases)
+    shown = reviewed["review"]
+    assert (code, shown["rows"], shown["correspondence_pairs"], shown["source_paired_rows"]) == (
+        EXIT_SUCCESS, 1, 2, 1)
+    assert shown["paired_warning"] == PAIRED_WARNING

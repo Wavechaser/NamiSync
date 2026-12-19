@@ -70,6 +70,7 @@ from namisync.workflows.models import (
     HistoryItemPageView,
     HistoryItemView,
     HistoryLocationView,
+    UnfinishedRunView,
     HistoryRunSummaryView,
     PlanOperationView,
     PlanReview,
@@ -160,6 +161,7 @@ NESTED_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
         HistoryItemView,
         HistoryLocationView,
         HistoryRunSummaryView,
+        UnfinishedRunView,
         IntegrityOutcomeView,
         OperationItemView,
         OperationResultView,
@@ -1297,7 +1299,7 @@ def production_command_specs(
             return _location_refusal(error)
         if type(result) is not PurgeResultView:
             raise RuntimeError("ledger service returned invalid data")
-        return _location_result(result.rows, result.history)
+        return _location_result(result.rows, result.history, result.history_direction)
 
     def commit_forget(payload: object) -> object:
         if type(payload) is not _LocationCommitPayload:
@@ -1308,7 +1310,9 @@ def production_command_specs(
             return _location_refusal(error)
         if type(result) is not ForgetResultView:
             raise RuntimeError("ledger service returned invalid data")
-        return _location_result(result.inventory_rows, result.history)
+        return _location_result(
+            result.inventory_rows, result.history, result.history_direction,
+        )
 
     def list_database_leftovers(payload: object) -> object:
         if payload is not None:
@@ -2797,13 +2801,17 @@ def _location_refusal(error: ForgetRefused | PurgeRefused) -> dict[str, object]:
     }
 
 
-def _location_result(rows: int, history: str) -> dict[str, object]:
+def _location_result(
+    rows: int, history: str, history_direction: str | None,
+) -> dict[str, object]:
     return {
         "state": "done",
         "refusal": None,
         "task_ids": [],
         "other_tasks": 0,
-        "result": {"rows": rows, "history": history},
+        "result": {
+            "rows": rows, "history": history, "history_direction": history_direction,
+        },
     }
 
 

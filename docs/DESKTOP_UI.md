@@ -1341,10 +1341,12 @@ created baselines can be both sentence and advice). History composes no
 outcome text of its own; what it holds of the run is a separate line beside the
 notes. A run History holds no end for reads "No recorded end" and "History has
 no recorded end for this run. It holds N items.", never interrupted, abandoned
-or resumable. A prefix reads "History
+or resumable; an unfinished purge or forget shows the workflow's own sentence
+instead ([HISTORY](HISTORY.md#incomplete-runs)). A prefix reads "History
 holds only part of this run: N items recorded, not the whole run." A sync run
 names its source and target; another kind names its location where it was last
-mounted, or the place a run started from a folder path recorded, or "Location
+mounted, or the place the run recorded (a run started from a folder path, and
+every purge and forget), or "Forgotten (was E:\Photos)", or "Location
 unavailable (ID n)", or "Location unavailable" when the subject is neither an id
 nor a recorded place. The run list's Folders cell, its tooltip and the row's
 accessible name read "Last mounted at E:\Photos" or "Recorded at Users\me\Photos
@@ -1410,7 +1412,7 @@ one came to; `data.js` renders what it publishes, with the table frame and page
 buttons it shares with History (`page_parts.js`). It reaches the ledger only
 through the seven Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
 
-Locations is a row-action table (Location, Volume, Last scan, Rows, Missing,
+Locations is a row-action table (Location, Volume, Last recorded, Rows, Missing,
 Acknowledged) that scrolls inside its frame, so Previous, Next, the selected
 location and the files stay visible at every window size. A location is named
 as forget's and purge's reviews name it: where it was last mounted, or its path
@@ -1423,7 +1425,7 @@ one location at a time, the selected one first, because a large location's take
 part of a second; a count not yet read is "…", one that could not be read "-".
 Selecting a row shows all its counts below: Rows, Verified, Unverified, Modified,
 Mismatch, Missing, Acknowledged and Sync pairings, in Inventory's own states
-(Modified and Mismatch are the stale ones; there is no age rule). Last scan is
+(Modified and Mismatch are the stale ones; there is no age rule). Last recorded is
 when an inventory or a sync last recorded the location, as its tooltip says. A
 location the ledger no longer holds reads "Gone (was E:\Photos)", never another
 place, and offers no action.
@@ -1442,8 +1444,8 @@ One purge or forget runs at a time, and the page's status line says which and
 where it is (reviewing, waiting for the dialog, purging or forgetting); it is
 not a rail task and has no Cancel, being one transaction. The same line then
 says what it came to and what to do next: the rows and "History lists the run.";
-"the History record is partial" or "History did not record it" with namisync
-check; or why nothing was deleted: records changed after the review (select the
+"the History record is partial" or "History did not record it" with what to do
+about that exact problem, as the command line says it; or why nothing was deleted: records changed after the review (select the
 action again), the ledger in use, the open tasks that use the location by name
 (close them), or a location the ledger no longer holds. A reply lost after
 Confirm is "could not be confirmed", never a success or a failure, and the

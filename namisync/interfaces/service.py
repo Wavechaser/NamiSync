@@ -76,6 +76,7 @@ from namisync.workflows import (
     RetainedIntegrityItemWindow,
     RetainedInventoryIntegrity,
     SyncOptions,
+    RememberedLocationGone,
     VolumeResolutionRequired,
     VolumeResolutionState,
     default_database_paths,
@@ -501,6 +502,17 @@ class NamiSyncService:
         return _database_contract_view(
             self._runtime.validate_database_contracts()
         )
+
+    def ledger_contract_state(self) -> str:
+        """Whether the ledger alone can be used, whatever its History is.
+
+        ``"ready"``, ``"migration-required"`` (it is updated only with its
+        pair) or ``"refused"``. For forget and purge, whose History record is
+        advisory, once the pair did not validate; writes nothing.
+        """
+
+        self._require_open()
+        return self._runtime.classify_ledger_contract().value
 
     def adopt_database_contracts(self) -> DatabaseContractView:
         """Adopt both databases now and validate the pair live through them.
