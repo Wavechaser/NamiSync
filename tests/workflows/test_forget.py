@@ -33,16 +33,6 @@ from _db_fixtures import NOW, FakeClock, replace_ledger_instance, stored_ledger_
 from _maintenance_children import HOLD
 
 
-STILL_TRACKED = (
-    "History has no recorded end for this forget. The ledger still holds the location, so "
-    "nothing was removed."
-)
-REMOVED = (
-    "History has no recorded end for this forget. The ledger no longer holds the location, "
-    "and no other recorded forget removed it."
-)
-FOUND_LATER = "This forget did not finish and removed nothing: a later forget still found the location."
-REMOVED_LATER = f"{FOUND_LATER[:-1]} and removed it."
 FORGET_UNKNOWN = (
     "History has no recorded end for this forget, so whether it removed the location is not known."
 )
@@ -238,7 +228,7 @@ def test_history_breaking_after_the_run_started_leaves_a_partial_record(
     run = runs[result.history.run]
     assert (run.completion_status, run.history_holds) == ("incomplete", "unfinished")
     # An unfinished forget whose location is gone, with no other forget to remove it.
-    assert run.unfinished == UnfinishedRunView("removed", REMOVED)
+    assert run.unfinished == UnfinishedRunView("unknown", FORGET_UNKNOWN)
     assert run.subject_location == HistoryLocationView("recorded", str(photos), "E:\\Photos", None)
     assert runs[_token(1)].subject_location == HistoryLocationView(
         "forgotten", str(photos), "E:\\Photos", None)
@@ -291,22 +281,12 @@ def _remove_location(ledger: Path, location_id: int) -> None:
 COMPLETED, REFUSED, OPEN = SessionState.COMPLETED, SessionState.REFUSED, None
 
 
-@pytest.mark.parametrize(("ends", "gone", "expected"), [
-    # Each forget's end, oldest first; whether the location is gone; each open one's verdict.
-    ([OPEN], False, [("still-tracked", STILL_TRACKED)]),
-    ([OPEN, REFUSED], False, [("still-tracked", STILL_TRACKED)]),
-    ([OPEN], True, [("removed", REMOVED)]),
-    ([REFUSED, OPEN], True, [("removed", REMOVED)]),
-    ([OPEN, COMPLETED], True, [("superseded", REMOVED_LATER)]),
-    ([OPEN, REFUSED], True, [("superseded", FOUND_LATER)]),
-    ([OPEN, OPEN], True, [("superseded", FOUND_LATER), ("removed", REMOVED)]),
-    ([OPEN, OPEN, COMPLETED], True, [("superseded", REMOVED_LATER), ("superseded", REMOVED_LATER)]),
-    ([OPEN, OPEN], False, [("still-tracked", STILL_TRACKED)] * 2),
-    # Ids are never reused, so this order cannot arise; it must not say "no other".
-    ([COMPLETED, OPEN], True, [("unknown", FORGET_UNKNOWN)]),
+@pytest.mark.parametrize(("ends", "gone"), [
+    ([OPEN], False), ([OPEN], True), ([OPEN, REFUSED], True),
+    ([OPEN, OPEN], True), ([OPEN, COMPLETED], True),
 ])
-def test_an_unfinished_forget_is_judged_by_its_location_and_the_other_forgets(
-    tmp_path: Path, ends: list, gone: bool, expected: list,
+def test_an_unfinished_forget_stays_unknown(
+    tmp_path: Path, ends: list, gone: bool,
 ) -> None:
     ledger, history = _databases(tmp_path)
     photos = _location(ledger, "Photos")
@@ -319,16 +299,18 @@ def test_an_unfinished_forget_is_judged_by_its_location_and_the_other_forgets(
 
     runs = _runs(ledger, history)
 
-    verdicts = [runs[_token(index)].unfinished for index in range(1, len(ends) + 1)]
-    assert [(v.outcome, v.text) for v in verdicts if v is not None] == expected
-    assert [v is None for v in verdicts] == [end is not OPEN for end in ends]
+    for index, end in enumerate(ends, 1):
+        expected = UnfinishedRunView("unknown", FORGET_UNKNOWN) if end is OPEN else None
+        assert runs[_token(index)].unfinished == expected
     assert runs[_token(99)].unfinished is None
+    if gone:
+        assert runs[_token(99)].subject_location.state == "forgotten"
     # Whatever the verdict, each forget shows the path it recorded.
     assert {runs[_token(index)].subject_location for index in range(1, len(ends) + 1)} == {
         HistoryLocationView("recorded", str(photos), "E:\\Photos", None)}
 
 
-@pytest.mark.parametrize("reason", ["earlier-ledger", "unreadable-ledger", "unreadable-forgets"])
+@pytest.mark.parametrize("reason", ["earlier-ledger", "unreadable-ledger", "recorded-paths"])
 def test_what_cannot_be_read_leaves_an_unfinished_run_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str,
 ) -> None:
@@ -345,10 +327,10 @@ def test_what_cannot_be_read_leaves_an_unfinished_run_unknown(
     else:
         _remove_location(ledger, photos)
 
-        def unreadable(self, location_ids):
-            raise sqlite3.OperationalError("disk I/O error")
+        def unexpected(self, location_ids):
+            pytest.fail("recorded paths need no lookup of other forgets")
 
-        monkeypatch.setattr(HistoryRepository, "location_forget_runs", unreadable)
+        monkeypatch.setattr(HistoryRepository, "location_forget_runs", unexpected)
 
     runs = _runs(ledger, history)
 
@@ -497,10 +479,8 @@ def test_an_error_once_the_commit_began_leaves_the_run_without_an_end(
         assert (run.completion_status, run.headline, run.unfinished) == ("finalized", "failed", None)
         return
     assert run.completion_status == "incomplete"
-    assert run.unfinished == (
-        UnfinishedRunView("unknown", PURGE_UNKNOWN) if kind == "purge"
-        else UnfinishedRunView("removed", REMOVED) if deleted
-        else UnfinishedRunView("still-tracked", STILL_TRACKED))
+    assert run.unfinished == UnfinishedRunView(
+        "unknown", PURGE_UNKNOWN if kind == "purge" else FORGET_UNKNOWN)
 
 
 def test_a_failed_forget_is_never_taken_for_the_one_that_removed_a_location(tmp_path: Path) -> None:

@@ -2602,16 +2602,13 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
   the error-owner check. 4,042 passed and one stale handler count was
   corrected. All 101 affected CLI tests then passed including both real
   transaction kills and crossed tokens. Net −124 product, −78 tests.
-- **M2-S26 Incomplete maintenance runs** (accepted 2026-12-20, after S24). Stop
-  using later runs and current ledger contents to infer the outcome of
-  an unfinished Forget in [History](HISTORY.md#incomplete-runs). Show the
-  missing outcome as unknown, as for Purge. Current tracking status may
-  appear separately. Keep finalized facts, recorded paths, forgotten
-  location display, lineage checks and Restore's confirmed-before-recording
-  rule. Remove only lookups no remaining consumer needs.
-  - **Check** CLI and History before and after a later Forget and a
-    ledger replacement. Neither event settles the old incomplete run.
-    Preserve the incomplete record and any supported public fields.
+- **M2-S26 Incomplete maintenance runs** (complete, 2026-12-20, accepted
+  2026-12-20). [History](HISTORY.md#incomplete-runs) reports unknown for
+  unfinished Forget and Purge. Only Restore records after confirmation.
+  Other location runs keep their path lookup. 6,224 passed, one skip.
+  Independent CLI, workflow and History checks passed 255 cases including
+  a killed Forget, later Forget and changed ledger instance.
+  Net −62 product, −16 tests.
 - **M2-S27 Desktop maintenance actions** (accepted 2026-12-20, after S25–S26).
   Keep paging, counts and selection with Locations, listings and dated
   checks with Database. Share review, cancellation and settlement for

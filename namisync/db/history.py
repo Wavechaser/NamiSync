@@ -309,7 +309,6 @@ class HistoryForgetRun:
     ``source_context`` is the location's path as the run recorded it.
     """
 
-    run_token: str
     subject_id: str
     ledger_instance_id: str | None
     created_at: datetime
@@ -2225,7 +2224,7 @@ class HistoryRepository:
             for offset in range(0, len(subjects), QUERY_SUBJECT_BATCH_SIZE):
                 chunk = subjects[offset : offset + QUERY_SUBJECT_BATCH_SIZE]
                 for row in self._connection.execute(
-                    f"""SELECT run_token, subject_id, ledger_instance_id, created_at,
+                    f"""SELECT subject_id, ledger_instance_id, created_at,
                                started_at, current_state, source_context,
                                terminal_payload_hash IS NOT NULL AS finalized
                           FROM history_runs
@@ -2235,7 +2234,6 @@ class HistoryRepository:
                     chunk,
                 ):
                     runs.append(HistoryForgetRun(
-                        run_token=row["run_token"],
                         subject_id=row["subject_id"],
                         ledger_instance_id=row["ledger_instance_id"],
                         created_at=decode_utc(row["created_at"]),

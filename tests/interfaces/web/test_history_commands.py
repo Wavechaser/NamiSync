@@ -691,8 +691,8 @@ def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_pat
             assert run["subject_location"] == {
                 "state": "recorded", "location_id": run["subject_id"], "text": "E:\\Photos", "reason": None}
             if token == FORGET_OPEN:
-                assert run["unfinished"]["outcome"] == "still-tracked"
-                assert run["unfinished"]["text"].endswith("so nothing was removed.")
+                assert run["unfinished"]["outcome"] == "unknown"
+                assert run["unfinished"]["text"].endswith("whether it removed the location is not known.")
                 assert (run["completion_status"], run["history_holds"], run["headline"]) == (
                     "incomplete", "unfinished", "incomplete")
                 assert run["phases"] == []
@@ -703,6 +703,12 @@ def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_pat
                     (kind, "completed", count)]
             items = _items(dispatcher, token)
             assert (items["state"], items["page"]["items"]) == ("listed", [])
+
+    replace_ledger_instance(ledger)
+    with NamiSyncService(ledger, history) as service:
+        run = _call(_dispatcher(TaskRegistry(service)), "read_history_run", {"run_token": FORGET_OPEN})["run"]
+        assert run["ledger_membership"] == "earlier"
+        assert run["unfinished"]["outcome"] == "unknown"
 
 
 def _restored_replies(directory: Path) -> dict[str, object]:

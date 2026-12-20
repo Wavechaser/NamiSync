@@ -351,19 +351,10 @@ once the restore ended, so one that restored History is in the restored one.
 
 A purge, forget or restore with no recorded end has one verdict, `unfinished`
 (`{outcome,text}`, null for every other run), made in the workflows layer; the
-desktop and the command line show its `text` as it is. The ledger's present
-state settles only what it can prove, because a forget opens its run after it
-found the location under the ledger's exclusive claim and removes it in one
-transaction:
-
-| `outcome` | When | Says |
-| --- | --- | --- |
-| `still-tracked` | The run's own ledger still holds the location | Nothing was removed |
-| `superseded` | The location is gone and a later forget of it ran | This one removed nothing, since the later one still found the location (and, when it completed, removed it) |
-| `removed` | The location is gone and no other recorded forget removed it | Exactly that |
-| `unknown` | Another ledger's run, an unread ledger or unread forget runs | Whether it removed the location is not known |
-| `unknown` | Every purge, since no row it would remove is recorded | Whether it removed its rows is not known |
-| `restored` | Every restore, whatever the ledger: its run is opened only after the restore was confirmed | The database had already been restored |
+desktop and the command line show its `text` as it is. An unfinished forget or purge is always
+`unknown`. Neither current tracking nor a later run establishes what
+that run did. A restore is always `restored` because its run opens only
+after confirmation. Location display and ledger membership stay separate.
 
 `namisync purge --location-id ID --review-only` shows what is left to purge.
 

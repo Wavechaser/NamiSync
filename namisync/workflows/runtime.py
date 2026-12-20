@@ -2971,8 +2971,9 @@ class LocalWorkflowRuntime:
         # refused ledger never blocks History; its runs' membership is unknown.
         ids = {
             location_id
-            for location_id in map(_subject_location_id, summaries)
-            if location_id is not None
+            for run in summaries
+            if run.activity_kind not in (PURGE_KIND, FORGET_KIND) or _recorded_path(run.source_context) is None
+            if (location_id := _subject_location_id(run)) is not None
         }
         if len(ids) > MAX_LINEAGE_LOCATIONS:
             # A History page holds at most that many runs: a caller's bug.
@@ -3753,51 +3754,36 @@ def _ledger_membership(value: HistoryRunSummary, lineage: LedgerLineage | None) 
 
 
 # The ledger snapshot a History read judges membership in: its lineage, the
-# page's location subjects it holds, and for those it does not hold, every
-# forget run of the current lineage, oldest first; None when History's forget
-# runs could not be read.
+# page's location subjects it holds, and paths recorded for missing locations.
 _HistoryLedger = tuple[
     LedgerLineage,
     Mapping[int, LocationSnapshot | None],
-    Mapping[int, tuple[HistoryForgetRun, ...]] | None,
+    Mapping[int, HistoryForgetRun],
 ]
 
 
 def _forget_runs(
     history: HistoryRepository, lineage: LedgerLineage, location_ids: tuple[int, ...],
-) -> Mapping[int, tuple[HistoryForgetRun, ...]] | None:
-    """Each location's forget runs of the current ledger lineage, oldest first.
-
-    An earlier ledger's ids may name other locations, so its runs are left
-    out. None when History could not say.
-    """
+) -> Mapping[int, HistoryForgetRun]:
+    """Prefer a completed forget for display, otherwise the latest unfinished one."""
 
     if not location_ids:
         return {}
     try:
         runs = history.location_forget_runs(location_ids)
     except (sqlite3.Error, OSError, ValueError):
-        return None
-    found: dict[int, tuple[HistoryForgetRun, ...]] = {}
+        return {}
+    found: dict[int, HistoryForgetRun] = {}
     for run in runs:
-        if _ledger_membership(run, lineage) == "current":
-            location_id = int(run.subject_id)
-            found[location_id] = (*found.get(location_id, ()), run)
+        if _ledger_membership(run, lineage) != "current":
+            continue
+        location_id = int(run.subject_id)
+        if run.finalized:
+            if run.state == SessionState.COMPLETED.value:
+                found[location_id] = run
+        elif location_id not in found or not found[location_id].finalized:
+            found[location_id] = run
     return found
-
-
-def _completed_forget(run: HistoryForgetRun) -> bool:
-    return run.finalized and run.state == SessionState.COMPLETED.value
-
-
-def _removing_forget(runs: tuple[HistoryForgetRun, ...]) -> HistoryForgetRun | None:
-    """The forget that removed a location the ledger lacks: the completed one,
-    else the latest with no recorded end; a refused or failed one removed nothing.
-    """
-
-    completed = [run for run in runs if _completed_forget(run)]
-    unfinished = [run for run in runs if not run.finalized]
-    return (completed or unfinished or [None])[-1]
 
 
 def _recorded_path(source_context: str | None) -> str | None:
@@ -3814,19 +3800,8 @@ def _recorded_path(source_context: str | None) -> str | None:
 _UNFINISHED = "History has no recorded end for this {}"
 
 
-def _unfinished_run(
-    value: HistoryRunSummary, ledger: _HistoryLedger | None, membership: str,
-) -> UnfinishedRunView | None:
-    """The one verdict on a purge, forget or restore whose end History does not hold.
-
-    A forget opens its run only after it found the location under the
-    ledger's exclusive claim, and removes the location in one transaction. So
-    a location still held was not removed, and a later forget's run proves an
-    earlier one removed nothing. Anything the run's own ledger and History's
-    forget runs do not settle is unknown, and a purge always is: no row it
-    would have removed is recorded. A restore opens its run only after it was
-    confirmed, so the run alone says it happened.
-    """
+def _unfinished_run(value: HistoryRunSummary) -> UnfinishedRunView | None:
+    """Only Restore starts recording after the operation is confirmed."""
 
     if value.finalized or value.activity_kind not in (PURGE_KIND, FORGET_KIND, RESTORE_KIND):
         return None
@@ -3837,43 +3812,8 @@ def _unfinished_run(
             f"{ended}. The database had already been restored: a restore is recorded "
             "only after it is confirmed.",
         )
-    if value.activity_kind == PURGE_KIND:
-        return UnfinishedRunView(
-            "unknown",
-            f"{ended}, so whether it removed its rows is not known.",
-        )
-    location_id = _subject_location_id(value)
-    if ledger is not None and membership == "current" and location_id is not None:
-        _, held, forgets = ledger
-        if location_id in held:
-            return UnfinishedRunView(
-                "still-tracked",
-                f"{ended}. The ledger still holds the location, so nothing was removed.",
-            )
-        if forgets is not None:
-            runs = forgets.get(location_id, ())
-            tokens = [run.run_token for run in runs]
-            later = (
-                runs[tokens.index(value.run_token) + 1 :]
-                if value.run_token in tokens else None
-            )
-            if later:
-                removed = " and removed it" if any(map(_completed_forget, later)) else ""
-                return UnfinishedRunView(
-                    "superseded",
-                    "This forget did not finish and removed nothing: a later forget "
-                    f"still found the location{removed}.",
-                )
-            if later is not None and not any(map(_completed_forget, runs)):
-                return UnfinishedRunView(
-                    "removed",
-                    f"{ended}. The ledger no longer holds the location, and no other "
-                    "recorded forget removed it.",
-                )
-    return UnfinishedRunView(
-        "unknown",
-        f"{ended}, so whether it removed the location is not known.",
-    )
+    what = "its rows" if value.activity_kind == PURGE_KIND else "the location"
+    return UnfinishedRunView("unknown", f"{ended}, so whether it removed {what} is not known.")
 
 
 def _subject_location_id(value: HistoryRunSummary) -> int | None:
@@ -3940,7 +3880,7 @@ def _history_location(
     if membership != "current":
         return HistoryLocationView("unavailable", shown, None, "earlier-ledger")
     if location_id not in ledger[1]:
-        forget = _removing_forget((ledger[2] or {}).get(location_id, ()))
+        forget = ledger[2].get(location_id)
         if forget is not None:
             return HistoryLocationView(
                 "forgotten", shown, _recorded_path(forget.source_context), None,
@@ -4070,7 +4010,7 @@ def _history_summary_view(
         ledger_membership=membership,
         history_holds=_history_holds(value),
         subject_location=_history_location(value, ledger, membership),
-        unfinished=_unfinished_run(value, ledger, membership),
+        unfinished=_unfinished_run(value),
     )
 
 

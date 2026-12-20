@@ -1037,13 +1037,8 @@ class HistoryLocationView:
 class UnfinishedRunView:
     """What is known of a purge, forget or restore whose end History does not hold.
 
-    ``outcome`` is "restored" (every restore: it is recorded only after it was
-    confirmed), "still-tracked" (the ledger still holds the location, so
-    the forget removed nothing), "superseded" (a later forget still found it,
-    so this one removed nothing), "removed" (the ledger no longer holds it
-    and no other recorded forget removed it) or "unknown" (every purge; a
-    forget of another ledger, or with the ledger or History's other forgets
-    unread). ``text`` is the one sentence every surface shows as it is.
+    Only a restore is confirmed before its run starts. A purge or forget
+    with no recorded end has an unknown outcome.
     """
 
     outcome: str

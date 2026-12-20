@@ -1045,8 +1045,8 @@ PUBLIC_VIEW_WITNESSES: dict[
     UnfinishedRunView: (
         PublicViewWitness(
             "unfinished-run",
-            UnfinishedRunView("still-tracked", HOSTILE_TEXT),
-            {"outcome": "still-tracked", "text": HOSTILE_TEXT},
+            UnfinishedRunView("unknown", HOSTILE_TEXT),
+            {"outcome": "unknown", "text": HOSTILE_TEXT},
         ),
     ),
     HistoryLocationView: (

@@ -666,11 +666,11 @@ const cases = {
     }
     // A purge or forget with no recorded end: the workflow's own sentence, whatever
     // its location shows, and the path the run recorded.
-    for (const [kind, outcome] of [["forget", "removed"], ["forget", "superseded"], ["purge", "unknown"]]) {
+    for (const kind of ["forget", "purge"]) {
       const text = `The verdict on this ${kind}.`;
       view = await openedRun(unfinished({ activity_kind: kind, subject_kind: "location", subject_id: "4242",
         source_context: "E:\\Photos", target_context: null, item_count: 0, succeeded_count: 0,
-        subject_location: maintained, unfinished: { outcome, text } }), 0);
+        subject_location: maintained, unfinished: { outcome: "unknown", text } }), 0);
       assert.equal(view.holds().textContent, text);
       assert.deepEqual(view.folders(), ["Recorded at:E:\\Photos"]);
     }

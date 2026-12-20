@@ -1276,8 +1276,8 @@ transaction, verified once, with one `backup-v4`.
   `current` too and completed, or
   has no recorded end, shows the location as forgotten with the path it
   recorded ([Forget](#forget)); a refused or failed forget deleted nothing and
-  is ignored. The same runs settle what an unfinished forget came to
-  ([HISTORY](HISTORY.md#incomplete-runs)). A purge or forget run's own path
+  is ignored. This display lookup never settles an
+  [unfinished run](HISTORY.md#incomplete-runs). A purge or forget run's own path
   needs no lookup. Later readers must keep to this.
 - **A backup copied into place by hand is refused.** A live ledger whose
   lineage has a `backup-cut` naming its own `instance_id` can only be a backup

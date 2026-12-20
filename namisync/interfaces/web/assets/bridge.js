@@ -1730,9 +1730,7 @@ function validateUnfinishedRun(run) {
     return unfinished === null;
   }
   return isExactObject(unfinished, ["outcome", "text"]) && isHistoryText(unfinished.text, 1024)
-    && (run.activity_kind === "restore" ? unfinished.outcome === "restored" : unfinished.outcome === "unknown"
-      || (isOneOf(unfinished.outcome, ["still-tracked", "superseded", "removed"])
-        && run.activity_kind === "forget" && run.ledger_membership === "current"));
+    && unfinished.outcome === (run.activity_kind === "restore" ? "restored" : "unknown");
 }
 
 // A restore's subject is the database, with the cut its backup records as only

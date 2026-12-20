@@ -178,7 +178,7 @@ def test_a_kill_inside_the_transaction_leaves_the_whole_ledger(tmp_path: Path) -
     token = kill_during_delete(tmp_path, "forget", location, databases)
     with closing(sqlite3.connect(tmp_path / "ledger.db")) as c:
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
-    # History holds the killed forget unfinished, and says it removed nothing.
+    # The CLI reports the recorded path without inferring the transaction outcome.
     def killed() -> tuple[str, str, str, str]:
         code, listing = _real(tmp_path, "history", "--kind", "forget", *databases)
         assert code == EXIT_SUCCESS, listing
@@ -190,17 +190,16 @@ def test_a_kill_inside_the_transaction_leaves_the_whole_ledger(tmp_path: Path) -
         return (run["subject_location"]["state"], run["subject_location"]["text"],
                 run["unfinished"]["outcome"], run["unfinished"]["text"])
 
-    assert killed() == (
-        "recorded", str(target), "still-tracked",
-        "History has no recorded end for this forget. The ledger still holds the location, so "
-        "nothing was removed.")
+    expected = (
+        "recorded", str(target), "unknown",
+        "History has no recorded end for this forget, so whether it removed the location is not known.")
+    assert killed() == expected
     code, forgot = _real(tmp_path, "forget", "--location-id", location, "--commit", token, *databases)
     assert code == EXIT_SUCCESS, forgot
-    # A later forget that removed it never makes the killed one read as if it had.
-    assert killed() == (
-        "recorded", str(target), "superseded",
-        "This forget did not finish and removed nothing: a later forget still found the location "
-        "and removed it.")
+    assert killed() == expected
+    from _db_fixtures import replace_ledger_instance
+    replace_ledger_instance(tmp_path / "ledger.db")
+    assert killed() == expected
 
 
 def test_history_that_cannot_record_is_a_warning_not_a_block(tmp_path: Path) -> None:
