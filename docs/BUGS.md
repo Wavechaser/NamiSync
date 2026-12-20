@@ -4435,6 +4435,41 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0446"></a>
+
+- MINOR - OPEN (2026-12-20). Damaged ledger access misdirection. With some
+  pages of `ledger.db` damaged, the Data page's location list says the ledger's
+  files could not be read and to check access to the data folder, and Refresh
+  does not clear it, while Check databases below it says the records look
+  damaged and gives the right command. Cause: a page read SQLite finds
+  malformed reaches the page as `unavailable`, whose text is about access
+  (`data.js`). Display only. Found at M2-B3b's checkpoint review.
+
+<a id="bug-0445"></a>
+
+- MINOR - OPEN (2026-12-20). Read-only restore uncertainty. Restoring over a
+  `ledger.db` or `history.db` that has the read-only attribute reports that the
+  restore could not be confirmed, with SQLite's error, and says to run `check`,
+  which finds nothing wrong; every further attempt ends the same way. Nothing
+  is changed, but no text says to clear the attribute, and each attempt leaves
+  another backup of the current database, which the next backup's rotation
+  counts. Cause: `_copy_into_place` (`db/maintenance.py`) treats every failure
+  but a busy database as unconfirmed, and nothing checks first that the file
+  can be written, as History's recording does. Found at M2-B3b's checkpoint
+  review.
+
+<a id="bug-0444"></a>
+
+- MODERATE - OPEN (2026-12-20). Backward clock backup eviction. With the clock
+  behind the newest backups (tested by setting it back one day), a restore says
+  the previous database is now the newest backup, though it is listed below the
+  later stamps, and the next backup removes it while keeping two older copies:
+  the only copy of what the restore replaced is gone. Cause: `rotate_backups`
+  (`db/maintenance.py`) keeps the newest by the stamp in the name and protects
+  only the backup just written; the sentence (`data.js`) assumes stamps follow
+  the order of events. Needs a clock that moved back. Found at M2-B3b's
+  checkpoint review.
+
 <a id="bug-0443"></a>
 
 - MODERATE - OPEN (2026-12-20). Set-aside WAL omission. A restore over a

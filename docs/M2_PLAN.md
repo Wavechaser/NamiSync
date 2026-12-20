@@ -550,9 +550,10 @@ copied-fact mechanism too.
 ### Segment B — See And Act On What Happened
 
 - **Resumed** after [test consolidation](#test-consolidation) and S18
-  on 2026-12-18. B6 and B21 completed on 2026-12-19 and B3a on 2026-12-20;
-  B3b is next, then B3c. Recheck pending designs against the new owners
-  before accepting them, including B20's runner and estimate.
+  on 2026-12-18. B6 and B21 completed on 2026-12-19, B3a, B23 and B3b on
+  2026-12-20; the user's page changes come next, then B3c. Recheck pending
+  designs against the new owners before accepting them, including B20's
+  runner and estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
   or change a task in place, and act on many tasks at once.
 - **Entry:** A3 and A4 for anything that reads or changes the databases in a new
@@ -588,7 +589,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-15 | B15 | A retired highlight receipt counts as a run's base only in named cases, so input after an accepted but unpainted gesture is refused as a conflict | review highlight runs | BUG-0386 (M2-B5), BUG-0395 (B2 build, pre-existing; joined click step and Escape) | met (2026-12-15, `d48ba096`, outcome B2): any newer receipt for the same publication and view that is not a conflict is the base; the B2 review found no further instance and confirmed conflict receipts carry the current state |
 | 2026-12-19 | B3a checkpoint review | A statement about a past event is derived from the ledger's present state, not from the event's own record, so a later event makes it false | History and command-line wording for forget, purge, verify and recent | BUG-0437; checkpoint review findings 2, 3, 5, 6, 8 (B3a row) | met (2026-12-20, `fe0a3703`): the user approved one correction; one verdict in the workflows layer reads the run's own record, and its fresh review found no further instance. Akin to the carried line and to the B7 line |
 | 2026-12-19 | B3a checkpoint review | An optional dependency is admitted through a gate that requires it, or its unusable state is missed until the work is done, and the direction then names a step that does not address it | command-line forget and purge, History's start check | BUG-0436; checkpoint review findings 1, 4, 7 (B3a row) | met after a second decision (2026-12-20, `fe0a3703`): the correction's fresh review found one further instance, a line of its own blaming History for a ledger's refusal; the user approved removing it, and its confirmation found no other. Its directions are akin to A6a's line and the B12d, B12e line |
-| 2026-12-20 | B3b | Guidance for a refusal or failure names a step that does not address the condition, or is unsafe where it is read | database maintenance and History guidance, window and command line | outcome 3's review: a restore command that named no database and so restored the default pair (fixed in `4f616f06`), and a failed backup's guidance that names none; outcome 4's review: a History another program is writing is directed to `namisync check`; the design study (2026-12-20, reproduced): the startup refusal of a damaged ledger opened with `--data-dir` names `namisync restore ledger` without databases, which replaces the healthy default ledger, and the Data and History pages name `namisync check` the same way | met (2026-12-20, `75e09fe0`): the user approved one correction as its own row, M2-B23. Every command the desktop shows is run as printed beside a healthy default pair; its first build's choice of a backup was withdrawn, not refined |
+| 2026-12-20 | B3b | Guidance for a refusal or failure names a step that does not address the condition, or is unsafe where it is read | database maintenance and History guidance, window and command line | outcome 3's review: a restore command that named no database and so restored the default pair (fixed in `4f616f06`), and a failed backup's guidance that names none; outcome 4's review: a History another program is writing is directed to `namisync check`; the design study (2026-12-20, reproduced): the startup refusal of a damaged ledger opened with `--data-dir` names `namisync restore ledger` without databases, which replaces the healthy default ledger, and the Data and History pages name `namisync check` the same way | met (2026-12-20, `75e09fe0`): the user approved one correction as its own row, M2-B23. Every command the desktop shows is run as printed beside a healthy default pair; its first build's choice of a backup was withdrawn, not refined. B3b's checkpoint review found one older instance left, the location list beside a damaged ledger ([BUG-0446](BUGS.md#bug-0446)) |
 | 2026-12-20 | B3b | A location id read from one ledger is used against the ledger that replaced it, because each holder of a copy is cleared by name after a restore | Setup, its queued pairs and folder admission | outcome 5's review: a queued pair already being admitted, and a choice put back by a cancelled Browse | met for a restore made in the same window (2026-12-20, outcome 5): a remembered choice and an admitted folder each carry the instance of the ledger they were read from, and admission refuses another's, so no page copy has to be found. A fresh review found no route past it. A restore by another process between an Inventory start's admission and its bind still reaches the wrong folder; that case is M2-B22's by user decision |
 
 Checkpoints:
@@ -1027,110 +1028,56 @@ Checkpoints:
   - **Non-goals.** Check, backup and restore in the desktop and their History
     record (B3b); pruning and archive-and-reset (B3c); per-record browsing;
     removing leftovers or backups from the page.
-- **M2-B3b Maintenance in the desktop** (accepted by the user, 2026-12-20,
-  to start once B3a closes). The A4 maintenance
-  sessions in the GUI, including restore. Depends on B3a. Closes on: restore
-  refusing while the desktop's reviewed or queued work exists and naming it
-  (a courtesy on top of A4's instance check, which already covers work it
-  cannot see).
-  - **From M2-B3a** (user, 2026-12-18): check, backup and restore are not
-    recorded in History. Decide their record here; purge's and forget's
-    advisory History runs are the precedent.
-  - **Inherited from M2-A4.** The first item is a user decision of
-    2026-11-25 and the last of 2026-11-27, each with its consequence
-    accepted until this row.
-    - A plan refused because its ledger was replaced shows the desktop's
-      generic commitment refusal; a bridge refusal that names the cause waits
-      for restore's first desktop consumer.
-    - Restore inside the desktop, including its refusal that names waiting
-      work (Database maintenance gate, Waiting work, in the
-      [feature specification](#feature-specification)).
-    - Inventory acknowledge and restore by row id are not plans, so the
-      plan's instance check does not cover them.
-    - **From M2-B7** (user, 2026-12-18; consequence unchanged until this
-      row): Inventory rows keep a paused integrity run's labels after a CLI
-      restore until the run is resumed or canceled, or until Refresh. The
-      page cannot see the restore without reading the ledger instance.
-      Since M2-B7 O3, a run's unrecorded results stay on rows, marked not
-      recorded, so the same staleness covers them. Inferred, not reproduced:
-      after a restore and a Refresh, a reused row id could attach a kept run
-      result to another file, as error and canceled items already could.
-    - The same gap for location ids (found at M2-B12b's review, 2026-12-14;
-      inferred, not reproduced): `verify --location-id ID` and `verify --run`
-      read an id from the ledger, and no claim or instance check spans that
-      read and verify's admission, so a restore of another pair's backup in
-      between could bind the id to another location. Fix direction: hold a
-      shared ledger claim from the read through admission, or carry the
-      instance into the request and check it at admission as commit tokens do.
-    - **From M2-B6's checkpoint review** (user, 2026-12-19; pre-existing,
-      reproduced): ledger ids are reused after `restore ledger`, because the
-      restored file brings back its own `sqlite_sequence`; a new inventory
-      after the restore received an id a location of the replaced ledger
-      had held. Every consumer that keeps a ledger id across a restore must
-      pair it with the ledger instance. History's location lookup is guarded
-      by its lineage check, which could misplace a run only if the clock
-      stepped backwards across the restore (inferred). B3a's purge and
-      forget already carry the instance in their confirmation.
-  - **Expansion** (design consult at `734625de`, 2026-12-20; observed on
-    scratch databases unless marked inferred).
-    - Maintenance runs in-process and in place, with both connection owners
-      kept, through `workflows/database_maintenance.py` under both exclusive
-      claims. With the service's readers and History writer open and both
-      files pinned, check, backup and both restores succeeded, and the same
-      readers then returned the restored content. Releasing the owners, a
-      helper process and a restore at the next start were compared and not
-      chosen.
-    - The three runtime calls hold the pair lock for their whole run, and
-      every admission takes the same lock, so admissions would wait for a
-      restore (inferred). The lock has to come off that run.
-    - Setting a damaged file aside needs every handle closed, so an open
-      desktop cannot replace a database that does not check `ok`.
-    - Ledger ids are reused after an in-process restore: an open view's
-      location id resolved to another folder.
-    - The bridge's close waits 35 s for a handler; a large restore can take
-      longer (inferred), so the close has to wait for maintenance first.
+- **M2-B3b Maintenance in the desktop** (complete, 2026-12-20). Check, backup
+  and restore of both databases from the desktop's Data page. Depends on B3a
+  and B23. Delivered:
+  - **O1** (`7cfd797b`). The bridge names a plan refused because its ledger
+    was replaced.
+  - **O2** (`b154ece8`). The leftover lister also returns each database's
+    maintenance backups.
+  - **O3** (`4f616f06`). Maintenance runs in-process and in place, under both
+    exclusive claims, with the connection owners kept and the pair lock off
+    for the run ([DATABASE](DATABASE.md#data-protection)). A ledger restore
+    refuses while this window holds anything read from the ledger, and names
+    the tasks.
+  - **O4** (`23766d43`). A confirmed restore is its own History run.
+  - **O5** (`a32ecc7d`). The page's databases
+    ([DESKTOP_UI](DESKTOP_UI.md#data-page)), with one confirmation, for
+    restore only. A folder chosen from Recents carries the instance of the
+    ledger it was read from, and admission refuses it in any other. Text was
+    cut on the user's review: details sit in a closed disclosure.
+  - **O6** (`e99cd993`). Closing the window waits for maintenance and says so.
+  - **O7** (`ef494f6e`). Durations ([PERFORMANCE](PERFORMANCE.md)): a ledger
+    restore took 22 s at 399 MiB and 76 s at 1.33 GiB.
   - **Decisions** (user, 2026-12-20).
-    1. The row is split: B3b keeps maintenance, the refusal that names tasks
-       and the replaced-ledger cause. M2-B22 takes the actions by row id, the
-       integrity labels and the remembered locations after a restore by
-       another process.
+    1. M2-B22 takes the actions by row id, the integrity labels and the
+       remembered locations after a restore by another process.
     2. The desktop restores only a database that checks `ok`. For any other
        it directs to closing NamiSync and restoring from the command line. A
        restore at startup is Unowned.
     3. A ledger restore also refuses for open Inventory views and integrity
-       results. Blanket blocking is B3b's final rule: a restore is rare
+       results. Blanket blocking is the final rule here: a restore is rare
        enough that closing tabs first is tolerable. M2-B22 looks into
        narrowing it.
     4. The `verify --location-id` and `verify --run` gap is Set Aside.
-    5. History records restores only, from the desktop and the command line,
-       after the swap is confirmed. Check and backup are not recorded.
+    5. History records restores only, after the swap is confirmed, from the
+       desktop and the command line. Check and backup are not recorded.
     6. A restore that fails or cannot be confirmed while the window closes is
-       told only to the log (`shutdown.maintenance_ended`). Accepted: it
-       needs a rare restore, a close during it and a failure after that.
-  - **Outcomes.** One commit each.
-    1. The bridge names a plan refused because its ledger was replaced.
-    2. The leftover lister also returns each database's maintenance backups.
-    3. In-process maintenance: no pair lock across the run, the in-place
-       refusal at its owner, and the refusal that names this window's tasks.
-    4. The restore's History record.
-    5. The Data page: commands, the databases block, one confirmation.
-       From outcome 3's review: after this window's ledger restore, a folder
-       remembered from the replaced ledger must not resolve its old id again.
-       Delivered by the ledger instance each remembered choice carries, which
-       admission checks; nothing is cleared. Every command
-       the page prints names both databases; a failed backup's guidance names
-       none today. The two start refusals of a restore need their own text in
-       `drain.py`. Built after M2-B23.
-    6. Closing the window waits for maintenance and says so.
-    7. Documents and restore durations.
-  - **Gate.** Each witness fails on its base, with an independent review; the
-    ordinary suite and `lint-imports`; a black-box checkpoint review with
-    real processes, including real kills at each restore stage inside a
-    running service and a close during a slowed restore.
-  - **Assumptions to attack.** No holder caches content across transactions;
-    an ended task's observer closes promptly; plan sessions are the only work
-    that can run beside maintenance. Found false in outcome 3: a Setup draft
-    shows the path it will plan after a restore.
+       told only to the log (`shutdown.maintenance_ended`).
+    7. The databases get a page of their own after this row, not in it.
+  - **Checkpoint review** (2026-12-20, at `c65011f0`). No blocking defect.
+    142 kills of the command line and the service and 6 of the real window,
+    closes during every kind of maintenance, two processes at once, and a long
+    session of restores: the database was always whole, the replaced one was
+    kept when it was replaced, and no success was reported that had not
+    happened. Its three findings are open: [BUG-0444](BUGS.md#bug-0444),
+    [BUG-0445](BUGS.md#bug-0445), [BUG-0446](BUGS.md#bug-0446).
+  - **Verified.** Ordinary suite at `a32ecc7d`: 10083 passed, 6 skipped;
+    `lint-imports` 13 kept; the Data page journey in a real window.
+  - **Not verified.** The interactive `-m headed` set, held until after the
+    user's page changes; a full disk, a network share, power loss, a real
+    packaged build, a screen reader, and a paused task or a queued pair in a
+    real window against a restore.
 - **M2-B23 One owner for database guidance** (complete, 2026-12-20; accepted
   2026-12-20). Closes the mechanism ledger line of B3b's pause. Layers that
   could not know the interface, the selected databases or what is open wrote
@@ -1266,11 +1213,24 @@ Checkpoints:
   user decision, 2026-12-20). A desktop action that uses a ledger id read
   before another process restored the ledger refuses instead of reaching
   another file or folder. Depends on M2-B3b, whose own restore refuses while
-  such views are open. The inherited items of M2-B3b on Inventory
-  acknowledge and restore by row id, the M2-B7 integrity labels and reused
-  ids are owned here, with the locations Setup remembers. Design input: one
-  instance-bound reference, the id carried with the ledger instance it was
-  read under and checked in the same snapshot or under the recorder's claim.
+  such views are open. Design input: one instance-bound reference, the id
+  carried with the ledger instance it was read under and checked in the same
+  snapshot or under the recorder's claim.
+  - **Inherited from M2-B3b**, with the locations Setup remembers.
+    - Inventory acknowledge and restore by row id are not plans, so the
+      plan's instance check does not cover them (M2-A4).
+    - Inventory rows keep a paused integrity run's labels, and since M2-B7 O3
+      a run's unrecorded results, after a CLI restore until the run is resumed
+      or canceled, or until Refresh; the page cannot see the restore without
+      reading the ledger instance (user, 2026-12-18). Inferred, not
+      reproduced: after a restore and a Refresh, a reused row id could attach
+      a kept run result to another file, as error and canceled items could.
+    - Ledger ids are reused after a restore, because the restored file brings
+      back its own `sqlite_sequence` (M2-B6's checkpoint review, reproduced).
+      Every consumer that keeps a ledger id across a restore must pair it with
+      the ledger instance. History's location lookup is guarded by its lineage
+      check, which could misplace a run only if the clock stepped backwards
+      across the restore (inferred).
   - **Consequence** (user, 2026-12-20). Below executing an invalid plan,
     since Inventory does not act on files, but still meaningful:
     acknowledging another folder's missing records, or attaching a

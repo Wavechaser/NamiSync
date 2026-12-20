@@ -5,31 +5,38 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-B3b Maintenance in the desktop — 2026-12-20, against `75e09fe0`
+## M2-B3b Maintenance in the desktop — 2026-12-20, against `c65011f0`
 
-**Next** — B3b's outcome 5 (the Data page's check, backup and restore), its
-checkpoint review and close, then M2-B3c: manual staged pruning and
-archive-and-reset first, then automatic pruning, which needs a discussion
-with the user before any build. All of it is authorized for this session.
-Each row in [M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened)
-holds its decisions and outcomes.
+**Next** — Stopped for the user, who asked for a recap after B3b and makes
+page changes before B3c or B22. The largest: checking, backing up and
+restoring the databases moves to a page of its own, in a row the user writes.
+Suggested in discussion, not decided: the title switcher reads History,
+Locations, Databases; purge and forget stay on Locations, and pruning goes to
+History. That comes before M2-B3c, whose prune control needs a page. B3c then
+starts with manual staged pruning and archive-and-reset; automatic pruning
+needs a discussion with the user before any build. B22 is proposed only.
 
-**Done** — On `milestone2`: B3b's outcomes 1 to 4 and 6, and 7's timings
-(`7cfd797b`, `b154ece8`, `4f616f06`, `23766d43`, `e99cd993`, `ef494f6e`), and
-M2-B23, which answered B3b's recurrence pause (`a9a5779c`, `75e09fe0`).
+**Done** — On `milestone2`, M2-B3b and M2-B23 are closed. Their rows in
+[M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened) hold commits,
+decisions and limits.
 
-**Verified** — Ordinary suite at `75e09fe0`: 9946 passed, 6 skipped.
-`lint-imports` 13 kept. Headed startup cases passed. Each outcome reviewed
-independently, B23 by two fresh reviewers.
+**Verified** — Ordinary suite at `a32ecc7d`: 10083 passed, 6 skipped;
+`lint-imports` 13 kept; the Data page journey in a real window; a black-box
+review of B3b with real kills and no blocking defect.
 
 **Context** — Directions after a database problem belong in
 `interfaces/database_guidance.py` only, with their exact texts in its table
-test. The service's `_claims_lock` owns "maintenance is running in this
-window"; a restore's History run opens only after the restore is confirmed.
+test. `causes.js` names "the Data page" once, for damaged records; the page
+split has to change it. A ledger id kept anywhere must carry the ledger
+instance it was read from. Three small findings of the final review are open:
+BUG-0444 to BUG-0446; the first can cost a backup, but only after the clock
+moved back.
 
-**In flight** — Outcome 5 is being built, uncommitted. Nothing pushed.
+**In flight** — None. Nothing pushed.
 
-**Not verified** — `test_sh_g_2_headed_data_root_is_physically_isolated` refuses
-to run while a NamiSync development window is open, and one was. A real
-packaged build, a real sign-out or shutdown, a hung disk, a hard disk, and
-B3b's whole-checkpoint review.
+**Not verified** — The interactive `-m headed` set was not run for B3b: the
+page changes would make it stale, so it runs after them. It opens windows on
+the desktop and refuses in part while a NamiSync development window is open.
+A real packaged build, a real sign-out or shutdown, a full disk and a network
+share. One Data journey run once missed its startup deadline; not seen again
+in later runs, cause unknown.

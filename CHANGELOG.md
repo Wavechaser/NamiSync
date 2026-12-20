@@ -238,6 +238,23 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Check, back up and restore from the desktop (2026-12-20)
+
+- [B3b](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) adds both
+  databases to the Data page: check them, back them up, and restore either
+  from a listed backup. One confirmation says what is lost and what has to be
+  closed first, and the database being replaced is kept as a backup.
+- A ledger restore is refused while a plan, sync, Inventory view or integrity
+  result is open, and names them. A database that does not pass its check is
+  not restored from the window, which shows the command to run instead.
+- Each restore is listed in History. A plan made before one is refused with
+  the reason.
+- Closing the window waits for a check, backup or restore to finish.
+- A folder chosen from Recents before a ledger restore is refused after it,
+  since the restored ledger can give its number to another folder.
+- `namisync backup` no longer calls a folder it could not list an older
+  backup to remove.
+
 #### Safe directions after a database problem (2026-12-20)
 
 - When NamiSync cannot use a database at startup, its dialog shows one

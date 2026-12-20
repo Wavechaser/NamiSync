@@ -373,6 +373,8 @@ through scrolls, view changes and rereads, and Autoscroll yields for as long as
 the user scrolls. A History page shows recorded runs and their items and opens a
 recorded pair in a new Setup. A Data page lists the ledger's locations and can
 purge acknowledged missing rows or forget a location, each recorded in History.
+It also checks, backs up and restores both databases; a ledger restore names the
+open tasks that stand in its way.
 Database updates now run in stages behind a visible startup window.
 
 ### M2 Segment A
