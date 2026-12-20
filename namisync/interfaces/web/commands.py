@@ -350,6 +350,8 @@ class TaskAuthority(Protocol):
 
     def backup_databases(self) -> DatabasePairBackup: ...
 
+    def delete_database_file(self, role: str, token: str) -> str: ...
+
     def review_restore(self, role: str, backup: str) -> RestoreReview: ...
 
     def restore_database(
@@ -835,6 +837,12 @@ class _LocationPayload:
 @dataclass(frozen=True, slots=True)
 class _LocationCommitPayload:
     location_id: int
+    token: str
+
+
+@dataclass(frozen=True, slots=True)
+class _DeleteFilePayload:
+    role: str
     token: str
 
 
@@ -1397,6 +1405,11 @@ def production_command_specs(
             ],
             "unlisted": [role for role, _folder, _error in result.unlisted],
         }
+
+    def delete_database_file(payload: object) -> object:
+        if type(payload) is not _DeleteFilePayload:
+            raise TypeError("delete_database_file received an unvalidated payload")
+        return {"state": registry.delete_database_file(payload.role, payload.token)}
 
     def review_restore(payload: object) -> object:
         if type(payload) is not _RestorePayload:
@@ -2224,6 +2237,15 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 retry=CommandRetry.NONE,
             ),
+            "delete_database_file": CommandSpec(
+                validate_payload=_validate_delete_file,
+                handler=delete_database_file,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
             "review_restore": CommandSpec(
                 validate_payload=_validate_restore("review_restore"),
                 handler=review_restore,
@@ -2951,6 +2973,16 @@ def _validate_no_fields(command: str) -> Callable[[object], None]:
     return validate
 
 
+def _validate_delete_file(value: object) -> _DeleteFilePayload:
+    if (
+        type(value) is not dict or set(value) != {"role", "token"}
+        or type(value["role"]) is not str or value["role"] not in ROLES
+        or type(value["token"]) is not str or _OPAQUE_ID.fullmatch(value["token"]) is None
+    ):
+        raise CommandPayloadError("delete_database_file payload is invalid")
+    return _DeleteFilePayload(value["role"], value["token"])
+
+
 def _validate_restore(command: str) -> Callable[[object], _RestorePayload]:
     def validate(value: object) -> _RestorePayload:
         if type(value) is not dict or set(value) != {"role", "backup"}:
@@ -3037,7 +3069,10 @@ def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
             for item in temporaries[:_LEFTOVER_LIMIT]
         ],
         "backup_count": len(backups),
-        "backups": [_backup_to_wire(backup) for backup in backups[:_LEFTOVER_LIMIT]],
+        "backups": [
+            {**_backup_to_wire(backup), "deletion": getattr(backup, "deletion", None)}
+            for backup in backups[:_LEFTOVER_LIMIT]
+        ],
     }
 
 

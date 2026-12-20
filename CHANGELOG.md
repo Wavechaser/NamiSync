@@ -44,7 +44,8 @@ recorded without retrying a change. Unfinished Forget and Purge outcomes
 stay unknown. Tests separate executable discovery from recovery advice.
 [S29](docs/M2_PLAN.md#database-file-cleanup) orders backups by disposable
 generation and names the file kept before Restore. Earlier timestamp-only
-backups remain usable. S30 and S31 are deferred.
+backups remain usable. S30 adds Delete beside Restore for individual
+maintenance backups, with confirmation and a fresh identity check.
 
 #### Consolidate desktop tests (2026-12-18)
 

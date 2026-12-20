@@ -177,6 +177,10 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     # The newest backup is the ledger the restore replaced.
     assert len(restored["backups"]) == 3 and restored["backups"][1] == backup.name
     assert paths.ledger.with_name(restored["backups"][0]).is_file()
+    assert restored["asked"]["cancel_focused"]
+    subject, count = restored["asked"]["lines"]
+    assert subject == restored["deleted"] and not paths.history.with_name(subject).exists()
+    assert count.startswith("History · ") and count.endswith(" bytes")
     assert "Not checked since restore" in restored["databases"][0][0]
     assert "Passed check · " in restored["databases"][1][0]
     assert any(str(library) in pair and str(target) in pair for pair in report["restore_recents"]["pairs"])

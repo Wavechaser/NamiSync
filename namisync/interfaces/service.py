@@ -697,6 +697,11 @@ class NamiSyncService:
         with self._claims("backup"):
             return self._runtime.backup_databases()
 
+    def delete_database_file(self, role: str, token: str) -> str:
+        self._require_open()
+        with self._claims("database file deletion"):
+            return self._runtime.delete_database_file(role, token)
+
     def review_restore(self, role: str, backup: str) -> RestoreReview:
         """Look a listed backup up again, by its file name, before it is restored.
 

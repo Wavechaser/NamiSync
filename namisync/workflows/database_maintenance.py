@@ -30,6 +30,7 @@ from namisync.db.maintenance import (
     backup_database,
     check_database,
     database_is_older,
+    delete_database_file,
     find_database_leftovers,
     read_ledger_instance,
     restore_database,
@@ -287,7 +288,7 @@ def list_pair_leftovers(
         try:
             with acquire_database_claim(main, exclusive=False) as claim:
                 found = find_database_leftovers(
-                    main, history=role == "history", claim=claim, other=other,
+                    main, history=role == "history", claim=claim, other=other, for_deletion=True,
                 )
             state, files = "listed", found
         except DatabaseClaimRefused:
@@ -296,6 +297,25 @@ def list_pair_leftovers(
             pass
         listings.append(DatabaseLeftoverListing(role, main.parent, state, files, main.name))
     return tuple(listings)
+
+
+def delete_listed_file(ledger_path: Path, history_path: Path, role: str, token: str) -> str:
+    """Only the owning database's writers can publish or rotate this file."""
+
+    if role not in ROLES:
+        raise ValueError("unknown database role")
+    main, other = (ledger_path, history_path) if role == "ledger" else (history_path, ledger_path)
+    removed = False
+    try:
+        with acquire_database_claim(main, exclusive=True) as claim:
+            removed = delete_database_file(main, token, history=role == "history", claim=claim, other=other)
+    except DatabaseClaimRefused:
+        return "database-in-use"
+    except OSError:
+        if removed:
+            raise  # Releasing the claim failed after unlink. Never report refusal.
+        return "unavailable"
+    return "done" if removed else "gone"
 
 
 def listed_backup(

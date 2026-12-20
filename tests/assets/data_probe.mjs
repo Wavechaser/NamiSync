@@ -34,6 +34,7 @@ const modules = await assetModules(process.argv[2], {
     export const checkDatabases = call("check");
     export const backUpDatabases = call("backup");
     export const reviewRestore = call("review restore");
+    export const deleteDatabaseFile = call("delete");
     export const restoreDatabase = call("restore");`,
 });
 const { createNavigation } = await modules.load("navigation.js");
@@ -88,7 +89,7 @@ const database = (role, patch = {}) => ({ role, state: "listed", folder: "C:\\Da
 const backupOf = (role, day, patch = {}) => ({ name: `${role}.db.backup-202612${day}T010203456789Z`, version: null,
   at: `2026-12-${day}T01:02:03.456789Z`, size: 4096, ...patch });
 const BACKUPS = { databases: [
-  database("ledger", { backups: [backupOf("ledger", "19"), backupOf("ledger", "18")] }),
+  database("ledger", { backups: [backupOf("ledger", "19"), backupOf("ledger", "18", { deletion: "a".repeat(32) })] }),
   database("history", { backups: [backupOf("history", "19")] }),
 ] };
 const OLDEST = BACKUPS.databases[0].backups[1];
@@ -844,6 +845,28 @@ const cases = {
     assert.equal(view.notice()[1], "History restored. The previous one is kept as history.db.backup-20261220T010203456789Z.");
     assert.equal(view.database("history")[0], "Not checked since restore");
     assert.deepEqual([view.restored, sent()], [["ledger", "history"], [["files"]]]);
+  },
+
+  async deletion() {
+    for (const state of ["done", "gone", "database-in-use", "unavailable", null]) {
+      const view = await backupsPage();
+      const remove = view.button("Delete…");
+      remove.click();
+      const asked = view.dialogs[0];
+      assert.equal(asked.subject, OLDEST.name);
+      assert.equal(asked.count, "Ledger · 2026-12-18 01:02:03 · 4,096 bytes");
+      asked.onCancel();
+      asked.onConfirm();
+      assert.deepEqual(sent(), []);
+      remove.click();
+      view.dialogs[1].onConfirm();
+      view.dialogs[1].onConfirm();
+      if (state === null) await fail("delete");
+      else assert.deepEqual(await answer("delete", { state }), ["ledger", OLDEST.deletion]);
+      assert.equal(view.notice()[0], state === "done" ? "done" : "refused");
+      if (state === null) assert.match(view.notice()[1], /could not be confirmed/);
+      assert.deepEqual(sent(), [["files"]]);
+    }
   },
 
   // Every other way a restore ends, in plain words with what to do next.

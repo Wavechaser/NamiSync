@@ -22,6 +22,11 @@ const restoring = (role, lost) => Object.freeze({
 // The counted confirmation of each action (execution_confirmation.js); the
 // location or backup, the counts and the warnings come with its review.
 export const DATA_CONFIRMATIONS = Object.freeze({
+  delete: Object.freeze({
+    id: "delete-confirmation", heading: "Delete backup?", confirm: "Delete backup",
+    consequence: "This permanently deletes this recovery copy. The current database stays unchanged.",
+    count: (value, detail) => detail,
+  }),
   purge: Object.freeze({
     id: "purge-confirmation", heading: "Confirm Purge", confirm: "Confirm Purge",
     consequence: "Purge permanently removes from the ledger the rows Inventory shows as acknowledged missing in this "
@@ -50,6 +55,12 @@ const RESTORE_NOTES = Object.freeze({
 // What the confirmation shows of a review: its own location and counts, and one
 // line for each warning. A broken History is a line here, never another dialog.
 export function confirmationRequest(kind, review) {
+  if (kind === "delete") {
+    return {
+      destructiveOperationCount: 1, subject: review.name,
+      countDetail: `${TITLES[review.role]} · ${formatLocalDateTime(review.at, true)} · ${counted(review.size, "byte")}`,
+    };
+  }
   const restore = RESTORE_NOTES[kind];
   if (restore !== undefined) {
     return {
@@ -101,6 +112,7 @@ const DATABASE_RUNNING = Object.freeze({
 
 // The one line about the action in progress.
 export function actionText(action) {
+  if (action.kind === "delete") return action.step === "confirm" ? "Confirm deletion in the dialog." : "Deleting backup…";
   const databases = DATABASE_RUNNING[action.kind];
   if (action.step === "commit" && databases !== undefined) {
     const text = databases(action.role);
@@ -253,7 +265,20 @@ function restoreOutcome(outcome) {
   return { ...refused(kept === null ? "Nothing was changed." : ""), guidance };
 }
 
-const DATABASE_OUTCOMES = Object.freeze({ check: checkOutcome, backup: backupOutcome, restore: restoreOutcome });
+function deletionOutcome({ state, role }) {
+  if (state === "done") return { tone: "done", text: `Deleted one backup of ${NAMES[role]}.` };
+  const text = {
+    gone: "That file changed or is no longer available for deletion. Review the current list.",
+    "database-in-use": `File not deleted. ${databasesInUse("try")}`,
+    unavailable: "File not deleted. Check access to the database folder.",
+    unconfirmed: "Deletion could not be confirmed. Check the refreshed list before trying again.",
+  }[state];
+  return { tone: "refused", text };
+}
+
+const DATABASE_OUTCOMES = Object.freeze({
+  check: checkOutcome, backup: backupOutcome, restore: restoreOutcome, delete: deletionOutcome,
+});
 
 const NAMED_TASKS = 3;
 function taskNames(tasks) {
@@ -341,9 +366,9 @@ export function createDataPage(createCommands, confirmations) {
     // Where focus goes as the dialog ends: the action, or, when its location is
     // gone by then, the next usable control.
     returnFocus: () => {
-      const origin = kind.startsWith("restore-")
-        ? view.restores.get(restoreKey(kind.slice("restore-".length), review.name)) : view[kind];
-      return usable(origin) ? origin : kind.startsWith("restore-") ? view.check : focusTarget();
+      const origin = kind === "delete" ? view.fileActions.get(review.deletion) : kind.startsWith("restore-")
+        ? view.fileActions.get(restoreKey(kind.slice("restore-".length), review.name)) : view[kind];
+      return usable(origin) ? origin : kind === "delete" || kind.startsWith("restore-") ? view.check : focusTarget();
     },
     ...handlers,
   }));
@@ -429,7 +454,7 @@ export function createDataPage(createCommands, confirmations) {
     root.append(header, notice, locationsPane, files);
     view = {
       root, heading, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
-      place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, groups, restores: new Map(),
+      place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, groups, fileActions: new Map(),
       details: new Map(),
     };
   }
@@ -600,15 +625,15 @@ export function createDataPage(createCommands, confirmations) {
     // keep its scroll place. Focus on a backup's Restore stays with that backup,
     // and a database's file details stay open and focused.
     if (shownDatabases !== databases || shownChecks !== model.checks) {
-      const held = [...view.restores].find(([, value]) => value === document.activeElement)?.[0];
+      const held = [...view.fileActions].find(([, value]) => value === document.activeElement)?.[0];
       const heldDetails = [...view.details].find(([, value]) => value.summary === document.activeElement)?.[0];
       shownDatabases = databases;
       shownChecks = model.checks;
-      view.restores.clear();
+      view.fileActions.clear();
       view.groups.replaceChildren(...["ledger", "history"].map((role) => databaseGroup(
         role, databases?.find((database) => role === database.role) ?? null, model.checks[role])));
       paintDatabaseActions();
-      if (held !== undefined) (view.restores.get(held) ?? view.check).focus();
+      if (held !== undefined) (view.fileActions.get(held) ?? view.check).focus();
       if (heldDetails !== undefined) (view.details.get(heldDetails)?.summary ?? view.check).focus();
       return;
     }
@@ -620,8 +645,8 @@ export function createDataPage(createCommands, confirmations) {
   // One action at a time: the one that runs keeps focus, every other waits.
   function paintDatabaseActions() {
     const { action } = model;
-    const running = action?.kind !== "restore" ? action?.kind : restoreKey(action.role, action.name);
-    for (const [key, value] of [["check", view.check], ["backup", view.backup], ...view.restores]) {
+    const running = action?.kind === "restore" ? restoreKey(action.role, action.name) : action?.token ?? action?.kind;
+    for (const [key, value] of [["check", view.check], ["backup", view.backup], ...view.fileActions]) {
       value.disabled = action !== null && running !== key;
       value.ariaDisabled = running === key ? "true" : null;
     }
@@ -688,8 +713,20 @@ export function createDataPage(createCommands, confirmations) {
       paging.release();
       commands.restore(role, file.name);
     });
-    view.restores.set(restoreKey(role, file.name), value);
+    view.fileActions.set(restoreKey(role, file.name), value);
     item.append(words, value);
+    if (file.deletion) {
+      const remove = button("Delete…");
+      remove.title = name;
+      remove.ariaLabel = `Delete backup of ${NAMES[role]} from ${formatLocalDateTime(file.at, true)}`;
+      remove.addEventListener("click", () => {
+        if (remove.ariaDisabled === "true") return;
+        paging.release();
+        commands.remove(role, file);
+      });
+      view.fileActions.set(file.deletion, remove);
+      item.append(remove);
+    }
     return item;
   }
 

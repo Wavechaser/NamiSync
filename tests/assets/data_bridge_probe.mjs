@@ -80,6 +80,10 @@ for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
 const { backups } = replies.files.databases[0];
 const name = backups[0].name;
 const restore = { role: "ledger", backup: name };
+const deletion = { role: "ledger", token: backups[0].deletion };
+for (const state of ["done", "gone", "database-in-use", "unavailable"]) {
+  await accepts(() => bridge.deleteDatabaseFile("ledger", deletion.token), { state }, "delete_database_file", deletion);
+}
 await accepts(() => bridge.checkDatabases(), replies.checked, "check_databases", {});
 await accepts(() => bridge.checkDatabases(), replies.unsound, "check_databases", {});
 await accepts(() => bridge.checkDatabases(), { state: "in-use", databases: [] }, "check_databases", {});
@@ -180,6 +184,7 @@ await refuses(() => bridge.listDatabaseLeftovers(), replies.files, {
   "a count its list does not hold": (value) => { value.databases[0].temporary_count = 2; },
   "files listed under maintenance": (value) => { value.databases[0].state = "maintenance-active"; },
   "an unknown kind": (value) => { value.databases[0].temporaries[0].kind = "copy"; },
+  "bad deletion token": (value) => { value.databases[0].backups[0].deletion = "bad"; },
   "a backup without a time": (value) => { value.databases[0].backups[0].at = null; },
   "a version that is not a number": (value) => { value.databases[0].backups[0].version = "5"; },
   "no database name": (value) => { value.databases[0].name = ""; },
@@ -195,6 +200,7 @@ for (const bad of [null, undefined, 1, "", "0", "01", "-1", "1 ", "9".repeat(20)
   if (bad !== null && bad !== undefined) assert.throws(() => bridge.listLocations(bad), TypeError);
 }
 for (const bad of [null, "", "a".repeat(31), "A".repeat(32), 1]) {
+  assert.throws(() => bridge.deleteDatabaseFile("ledger", bad), TypeError);
   for (const call of [bridge.commitPurge, bridge.commitForget]) assert.throws(() => call(id, bad), TypeError);
 }
 for (const call of [bridge.reviewRestore, bridge.restoreDatabase]) {
@@ -206,6 +212,7 @@ assert.equal(requests.length, before);
 // A commit whose reply is lost is never sent again: its outcome is unknown.
 for (const call of [() => bridge.commitPurge(id, token), () => bridge.commitForget(id, token),
   () => bridge.reviewPurge(id), () => bridge.listLocations(), () => bridge.restoreDatabase("ledger", name),
+  () => bridge.deleteDatabaseFile("ledger", deletion.token),
   () => bridge.backUpDatabases(), () => bridge.checkDatabases()]) {
   const sent = requests.length;
   failures = 1;

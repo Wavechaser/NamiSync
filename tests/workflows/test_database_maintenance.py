@@ -21,7 +21,7 @@ import pytest
 
 import namisync.db.maintenance as maintenance
 from namisync.core.planning import OperationKind
-from namisync.db.claims import hold_maintenance_claims
+from namisync.db.claims import DatabaseClaim, hold_maintenance_claims
 from namisync.db.contracts import DatabaseDamagedError, probe_database_file_contract
 from namisync.db.maintenance import DatabaseCheckState, backup_database
 from namisync.db.migration import _BackupVerificationFailed
@@ -354,6 +354,29 @@ def test_equal_timestamps_rotate_by_numeric_generation(tmp_path: Path) -> None:
     listed = list_pair_leftovers(ledger, history)[0].files.maintenance_backups
     assert [item.generation for item in listed] == [10, 9, 7]
     assert folder.is_dir()
+
+
+def test_delete_stops_at_close_and_never_reports_a_late_failure_as_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = _pair(tmp_path)
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
+        runtime.backup_databases()
+        [backup] = runtime.list_database_leftovers()[0].files.maintenance_backups
+    with pytest.raises(RuntimeError, match="closed"):
+        runtime.delete_database_file("ledger", backup.deletion)
+    assert backup.path.exists()
+    release = DatabaseClaim.release
+
+    def late_failure(claim):
+        release(claim)
+        raise OSError("unlock failed")
+
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime, monkeypatch.context() as patch:
+        patch.setattr(DatabaseClaim, "release", late_failure)
+        with pytest.raises(OSError, match="unlock failed"):
+            runtime.delete_database_file("ledger", backup.deletion)
+    assert not backup.path.exists()
 
 
 def test_backups_rotate_to_three_and_leave_migration_backups(tmp_path: Path) -> None:

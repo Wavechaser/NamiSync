@@ -13,6 +13,7 @@ import sqlite3
 from threading import Event, Thread
 from time import monotonic, sleep
 from types import SimpleNamespace
+from unittest.mock import ANY
 from uuid import uuid4
 
 import pytest
@@ -66,7 +67,7 @@ WAIT_SECONDS = 20.0
 DATA_COMMANDS = (
     "list_locations", "read_location_counts", "review_purge", "commit_purge",
     "review_forget", "commit_forget", "list_database_leftovers", "check_databases", "backup_databases",
-    "review_restore", "restore_database",
+    "review_restore", "restore_database", "delete_database_file",
 )
 
 
@@ -293,11 +294,11 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
         {**empty, "role": "history", "state": "listed", "folder": str(tmp_path), "name": "history.db",
          "backup_count": 3, "backups": [
              {"name": "history.db.backup-g10-20261121T010203456789Z", "version": None,
-              "at": "2026-11-21T01:02:03.456789+00:00", "size": 1},
+              "at": "2026-11-21T01:02:03.456789+00:00", "size": 1, "deletion": ANY},
              {"name": "history.db.backup-20261126T010203456789Z", "version": None,
-              "at": "2026-11-26T01:02:03.456789+00:00", "size": 1},
+              "at": "2026-11-26T01:02:03.456789+00:00", "size": 1, "deletion": ANY},
              {"name": "history.db.backup-v8-20261125T010203456789Z", "version": 8,
-              "at": "2026-11-25T01:02:03.456789+00:00", "size": 3}]},
+              "at": "2026-11-25T01:02:03.456789+00:00", "size": 3, "deletion": None}]},
     ]}
     with NamiSyncService(ledger, history) as service:
         dispatcher = _dispatcher(TaskRegistry(service))
@@ -377,6 +378,7 @@ def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_pat
         [name] = _backups(dispatcher, "ledger")
         reviewed = _call(dispatcher, "review_restore", {"role": "ledger", "backup": name})
         [listed] = _call(dispatcher, "list_database_leftovers", {})["databases"][0]["backups"]
+        assert listed.pop("deletion")
         assert reviewed == {"state": "reviewed", "review": {**listed, "history_problem": None}}
         _location(ledger, "After")
 
@@ -395,6 +397,50 @@ def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_pat
         [name] = _backups(dispatcher, "history")
         assert _call(dispatcher, "review_restore", {"role": "history", "backup": name})["state"] == "reviewed"
         assert _restore(dispatcher, "history", name)["state"] == "done"
+
+
+def test_delete_rechecks_the_selected_backup_under_its_claim(tmp_path: Path) -> None:
+    service, ledger, history = _open_pair(tmp_path)
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        service.backup_databases()
+        source = _backups(dispatcher, "ledger")[0]
+        kept = _restore(dispatcher, "ledger", source)["kept"]
+
+        def selection():
+            files = _call(dispatcher, "list_database_leftovers", {})["databases"][0]
+            assert files["backups"][0]["name"] == kept
+            return {"role": "ledger", "token": files["backups"][0]["deletion"]}
+
+        selected = selection()
+        with acquire_database_claim(ledger, exclusive=False):
+            assert _call(dispatcher, "delete_database_file", selected) == {"state": "database-in-use"}
+        assert service.delete_database_file("history", selected["token"]) == "gone"
+        target = tmp_path / kept
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(target.read_bytes())
+        replacement.replace(target)
+        assert _call(dispatcher, "delete_database_file", selected) == {"state": "gone"}
+        current = selection()
+        assert _call(dispatcher, "delete_database_file", current) == {"state": "done"}
+        assert _call(dispatcher, "delete_database_file", current) == {"state": "gone"}
+        assert not target.exists() and _backups(dispatcher, "ledger") == [source]
+        assert ledger.exists() and history.exists() and len(_backups(dispatcher, "history")) == 1
+
+
+def test_delete_excludes_live_peer_links_and_legacy_case_mismatch(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.db"
+    peer = tmp_path / "ledger.db.backup-g1-20261121T010203456789Z"
+    peer.write_bytes(b"live")
+    legacy = tmp_path / "Ledger.db.backup-20261121T010203456789Z"
+    legacy.write_bytes(b"legacy")
+    link = tmp_path / "ledger.db.backup-g2-20261121T010203456789Z"
+    link.hardlink_to(peer)
+    with NamiSyncService(ledger, peer) as service:
+        backups = service.list_database_leftovers()[0].files.maintenance_backups
+        assert [(item.path.name, item.deletion) for item in backups] == [(link.name, None), (legacy.name, None)]
+        assert service.delete_database_file("ledger", TOKEN) == "gone"
+        assert peer.read_bytes() == link.read_bytes() == b"live"
 
 
 def test_a_restore_opens_only_what_the_listing_names(tmp_path: Path) -> None:
@@ -760,6 +806,9 @@ BAD_BACKUPS = (
                       *({"location_id": "1", "token": value} for value in BAD_TOKENS))),
     *((command, payload) for command in ("list_database_leftovers", "check_databases", "backup_databases")
       for payload in ({"folder": "C:\\"}, {"role": "ledger"}, [], None)),
+    *(("delete_database_file", payload) for payload in (
+        {}, {"role": "ledger", "token": TOKEN, "path": BACKUP}, {"role": "both", "token": TOKEN},
+        *({"role": "history", "token": token} for token in BAD_TOKENS))),
     *((command, payload) for command in ("review_restore", "restore_database") for payload in (
         {}, {"role": "ledger"}, {"backup": BACKUP}, {"role": "ledger", "backup": BACKUP, "confirmed": True},
         *({"role": role, "backup": BACKUP} for role in (None, "", "Ledger", "both", ["ledger"])),
@@ -782,7 +831,7 @@ def test_the_largest_replies_fit_the_response_wall() -> None:
         "ledger",
         tuple(DatabaseTemporary(Path(name), "migration", MAX_SAFE_INTEGER) for _ in range(5_000)),
         tuple(MigrationBackup(Path(name), "ledger", 99, NOW, MAX_SAFE_INTEGER) for _ in range(2_500)),
-        tuple(MaintenanceBackup(Path(name), NOW, MAX_SAFE_INTEGER) for _ in range(2_500)),
+        tuple(MaintenanceBackup(Path(name), NOW, MAX_SAFE_INTEGER, deletion=TOKEN) for _ in range(2_500)),
     )
     for command, payload, value in (
         ("list_locations", {"after": None}, LedgerLocationPageView((location,) * 256, 256)),

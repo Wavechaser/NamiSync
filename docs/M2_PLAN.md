@@ -17,7 +17,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 **Work order (2026-12-20).** [G1](#segment-g--gui-polish) is complete.
 [Maintenance simplification](#maintenance-simplification) and S29 are
-complete. The user deferred [S30 and S31](#database-file-cleanup).
+complete. The user reopened [S30 and S31](#database-file-cleanup).
 S18 remains open. B3c and B22 remain on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -2640,7 +2640,14 @@ one exFAT). All 13 import contracts passed. S18 remains open.
 
 #### Database file cleanup
 
-S30 and S31 remain deferred. They use G1's Database page, S27's action
+S30 and S31 are accepted. Each ships as one commit with its checks below.
+The db listing owns eligibility and file identity. Workflows hold the claim,
+the service serializes maintenance and the bridge accepts only a bounded
+listing token and role. Database page tests cover confirmation, settlement
+and refresh. Challenge stale identity with a same-name replacement and
+claim exclusion with a concurrent holder. Preserve automatic rotation,
+CLI and History. DATABASE and BRIDGE own the contracts. Stop on any
+unreviewed removal under the repository rules. They use G1's Database page, S27's action
 handling and the [database owner's listing and claims](DATABASE.md#data-protection).
 Keep deletion limited to the reviewed files. Revalidate eligibility and
 identity under the owning claim before removal. Reject a changed target,
@@ -2656,15 +2663,14 @@ B3c's migration backup question with B3c.
   and fixed. 2,524 passed, one symlink privilege skip. Independent checks
   passed 11 cases including rollback, equal times, exclusions and 9 to 10.
   Net +19 product, +31 tests.
-- **M2-S30 Delete a selected backup** (proposed, after S29). Also needs
-  S27. Allow one listed maintenance backup, including a pre-restore
+- **M2-S30 Delete a selected backup** (complete, 2026-12-20, after S27 and S29). Allow one listed maintenance backup, including a pre-restore
   backup, to be removed after explicit confirmation of the database,
-  file and loss of that recovery copy. Refresh the listing. No automatic
+  file, date, size and loss of that recovery copy. Refresh the listing. No automatic
   selection, bulk deletion, integrity scan or new History protocol.
   - **Check** the installed control, cancel, successful removal, a file
     replaced or rotated away since review, a protected custom database
     name, refusal and lost reply. Only the confirmed file may disappear.
-- **M2-S31 Remove abandoned temporaries** (proposed, after S30). Reuse
+- **M2-S31 Remove abandoned temporaries** (accepted, after S30). Reuse
   the same one-file confirmation and removal path for temporaries identified
   as abandoned by Check. Prove a live writer excludes cleanup and that
   unrecognized neighbors survive. Check the refreshed listing after a

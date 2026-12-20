@@ -72,6 +72,8 @@ COMMAND_POLICY = MappingProxyType({
         "feedback-only", "none", "open"),
     "backup_databases": CommandPolicy("mutating", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
+    "delete_database_file": CommandPolicy("mutating", "forbidden", "forbidden", "direct",
+        "feedback-only", "none", "open"),
     "review_restore": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
     "restore_database": CommandPolicy("mutating", "forbidden", "forbidden", "direct",

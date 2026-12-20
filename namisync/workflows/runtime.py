@@ -211,6 +211,7 @@ from .database_maintenance import (
     DatabaseRestore,
     backup_database_pair,
     check_database_pair,
+    delete_listed_file,
     list_pair_leftovers,
     listed_backup,
     restore_database_from_backup,
@@ -772,6 +773,11 @@ class LocalWorkflowRuntime:
 
         self._require_open()
         return list_pair_leftovers(self.ledger_path, self.history_path)
+
+    def delete_database_file(self, role: str, token: str) -> str:
+        with self._maintenance_lock:
+            self._require_open()
+            return delete_listed_file(self.ledger_path, self.history_path, role, token)
 
     def review_restore(self, role: str, backup: str) -> RestoreReview:
         """What restoring a listed backup would use, and whether History can record it.

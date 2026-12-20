@@ -1018,6 +1018,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-data__backup-words {
+  flex: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-4);

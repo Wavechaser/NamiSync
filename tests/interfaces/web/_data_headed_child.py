@@ -256,7 +256,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
 """, None),
     ("refused", r"""
   await until(() => notice().startsWith("Ledger not restored."), "the refusal");
-  await sleep(200);
+  await until(() => !dialog("restore-ledger").open, "the refusal dialog to close");
   return {notice: notice(), listed: journey.beforeRestore, backups: backups()[0].length,
     focus_on_page: page().contains(document.activeElement)};
 """, "restore-refused"),
@@ -271,9 +271,17 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
 """, None),
     ("restored", r"""
   await until(() => notice().startsWith("Ledger restored") && backups()[0]?.length === 3, "the restore's result");
-  await sleep(200);
+  await until(() => !dialog("restore-ledger").open, "the restore dialog to close");
   const restored = {notice: notice(), databases: databases(),
     backups: backups()[0].map((item) => item.querySelector("button").title), focus_on_page: page().contains(document.activeElement)};
+  const remove = backups()[1][0].querySelectorAll("button")[1];
+  restored.deleted = remove.title;
+  remove.click();
+  await until(() => dialog("delete").open, "the delete confirmation");
+  restored.asked = asked("delete");
+  dialog("delete").querySelector("[data-confirm-execution]").click();
+  await until(() => notice().startsWith("Deleted") && backups()[1]?.length === 0, "the refreshed backup list");
+  await until(() => !dialog("delete").open, "the delete dialog to close");
   choose("locations");
   await until(() => settled() && library() !== null, "restored locations");
   return {...restored, row: cells(library()), listed: rows().length};

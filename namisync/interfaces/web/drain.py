@@ -874,6 +874,9 @@ class TaskRegistry:
     def backup_databases(self):
         return self._lifecycle.backup_databases()
 
+    def delete_database_file(self, role, token):
+        return self._lifecycle.delete_database_file(role, token)
+
     def review_restore(self, role, backup):
         return self._lifecycle.review_restore(role, backup)
 

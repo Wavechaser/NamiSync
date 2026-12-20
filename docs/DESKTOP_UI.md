@@ -1485,6 +1485,11 @@ delete" when there is one: a listed temporary is one no running NamiSync operati
 can still be writing, and the page does not remove it. It stays open when the list
 is read again.
 
+Delete beside Restore applies only to an eligible maintenance backup.
+Its confirmation names the database, file, backup date and size and warns
+that the recovery copy will be lost. Cancel has focus. After any attempt
+the page reports the outcome and updates the list without retrying.
+
 Check databases and Back up databases act on both at once and ask nothing.
 Restore on a backup looks it up again, then asks once, in the same dialog as
 Purge and in a few short lines: what is lost (anything not in the backup, never
@@ -1531,7 +1536,7 @@ A command in the status line makes the line taller; in a small window the page
 itself then scrolls. A database another operation holds exclusively lists nothing and says to Refresh when that
 ends, and a folder that cannot be listed says so, never that nothing is there.
 Neither page polls. Database lists backups on entry, Refresh and after a
-backup or restore. One removed meanwhile is refused and the list is read again. A count read before a purge or forget of its
+backup, deletion or restore. One removed meanwhile is refused and the list is read again. A count read before a purge or forget of its
 location ended is dropped and read again.
 
 ### Live execution controls

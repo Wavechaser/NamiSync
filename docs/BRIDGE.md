@@ -634,6 +634,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `check_databases` | `{}` | `{state:"checked"\|"in-use",databases:[DatabaseFinding]}` | 5 s feedback; no deadline or automatic retry |
 | `backup_databases` | `{}` | `DatabaseBackupResult` | 5 s feedback; no deadline; no mutation replay |
 | `review_restore` | `{role:"ledger"\|"history",backup:BackupName}` | `{state:"reviewed"\|"gone"\|"maintenance-active"\|"unavailable",review:null\|RestoreReview}` | 5 s feedback; no deadline or automatic retry |
+| `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
 | `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
@@ -1418,7 +1419,7 @@ the History problem met, at most 1,024 characters, worded for the window
 of this window's other work. Any other failure is `internal_error`; the delete
 may then have committed, so the page reads the ledger again and never repeats
 it. `DatabaseLeftovers`, the ledger's then History's, is exactly
-`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size}],backup_count,backups:[{name,version,at,size}]}`,
+`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size}],backup_count,backups:[{name,version,at,size,deletion}]}`,
 `name` the database's own file name and `backups` its maintenance and update
 backups together. Maintenance backups come first in
 [rotation order](DATABASE.md#data-protection), then update backups by descending
@@ -1427,6 +1428,11 @@ name does not say it. At most 256 files of each kind stand beside the true
 count, with `state` `listed`,
 `maintenance-active` (another operation holds that database exclusively) or
 `unavailable` (its claim could not be taken or its folder not listed).
+
+A listed backup's `deletion` is null when protected, otherwise the 32 lowercase
+hex digits identifying the reviewed file for deletion. The command takes no
+path. A changed or ineligible file returns `gone`. An unreadable reply leaves
+the outcome unknown. Refresh the listing without replay.
 
 The database commands (M2-B3b) check, back up and restore
 ([DATABASE](DATABASE.md#data-protection)). A `BackupName` is a file name of the

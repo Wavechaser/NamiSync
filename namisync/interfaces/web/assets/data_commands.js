@@ -260,6 +260,15 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     return review({ kind: "restore", role, name });
   }
 
+  function remove(role, file) {
+    const database = leftovers.databases?.find((item) => role === item.role);
+    if (action !== null || nav.location.page !== "database"
+        || !file.deletion || !database?.backups.includes(file)) return;
+    const attempt = { kind: "delete", step: "confirm", role, token: file.deletion, delayed: false };
+    begin(attempt);
+    ask(attempt, { ...file, role });
+  }
+
   async function review(target) {
     const { kind, role, name, id, text } = target;
     const attempt = { ...target, step: "review", delayed: false };
@@ -304,6 +313,11 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     attempt.step = "confirm";
     attempt.delayed = false;
     publish();
+    ask(attempt, review);
+  }
+
+  function ask(attempt, review) {
+    const { kind, role } = attempt;
     confirm(kind === "restore" ? `restore-${role}` : kind, review, {
       onCancel() {
         if (action !== attempt || attempt.step !== "confirm") return;
@@ -329,10 +343,16 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     let reply = null;
     try {
       const delayed = () => delay(attempt);
-      reply = kind === "restore" ? await bridge.restoreDatabase(role, name, delayed)
+      reply = kind === "delete" ? await bridge.deleteDatabaseFile(role, attempt.token, delayed)
+        : kind === "restore" ? await bridge.restoreDatabase(role, name, delayed)
         : await STEPS[kind].commit(id, token, delayed);
     } catch {
       // A lost reply may follow a commit. Reread without replay.
+    }
+    if (kind === "delete") {
+      settled({ kind, role, state: reply?.state ?? "unconfirmed" });
+      relist();
+      return;
     }
     if (kind === "restore") {
       finishRestore(role, reply);
@@ -407,6 +427,6 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   publish();
   return Object.freeze({
     enter, refresh, next, previous, select,
-    purge: () => start("purge"), forget: () => start("forget"), check, backup, restore,
+    purge: () => start("purge"), forget: () => start("forget"), check, backup, restore, remove,
   });
 }

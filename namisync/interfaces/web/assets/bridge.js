@@ -47,6 +47,7 @@ const COMMAND_POLICY_JSON = `{
   "backup_databases": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "review_restore": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "restore_database": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "delete_database_file": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_cosmetic_section": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "replace_cosmetic_section": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_plan": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -1889,6 +1890,16 @@ export function reviewRestore(role, backup, onDelayed = null) {
       : value.review === null && isOneOf(value.state, ["gone", "maintenance-active", "unavailable"])), onDelayed);
 }
 
+function isDeletionToken(value) {
+  return typeof value === "string" && ID_PATTERN.test(value);
+}
+
+export function deleteDatabaseFile(role, token, onDelayed = null) {
+  if (!isOneOf(role, DATABASE_ROLES) || !isDeletionToken(token)) throw new TypeError("expected a listed file");
+  return dispatchData("delete_database_file", { role, token }, (value) => isExactObject(value, ["state"])
+    && isOneOf(value.state, ["done", "gone", "database-in-use", "unavailable"]), onDelayed);
+}
+
 export function restoreDatabase(role, backup, onDelayed = null) {
   return dispatchData("restore_database", restorePayload(role, backup), validateDatabaseRestore, onDelayed);
 }
@@ -2008,7 +2019,8 @@ function validateDatabaseLeftovers(value) {
         && bounded(database.backups, database.backup_count)
         && database.temporaries.every((file) => isExactObject(file, ["name", "kind", "size"])
           && isHistoryText(file.name, 255) && isOneOf(file.kind, TEMPORARY_KINDS) && isNonnegativeInteger(file.size))
-        && database.backups.every((file) => isBackup(file));
+        && database.backups.every((file) => isBackup(file, ["deletion"])
+          && (file.deletion === null || (file.version === null && isDeletionToken(file.deletion))));
     });
 }
 

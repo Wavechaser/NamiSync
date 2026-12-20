@@ -11,7 +11,7 @@ from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
 PROJECT_ROOT = Path(__file__).parents[3]
 DATA_SCENARIOS = (
     "list", "stale", "states", "purge", "forget", "outcomes", "leave", "recount", "recount_on_return", "paths",
-    "files", "check", "backup", "restore", "restore_outcomes", "restore_leave", "commands", "focus", "hostile",
+    "files", "check", "backup", "restore", "deletion", "restore_outcomes", "restore_leave", "commands", "focus", "hostile",
 )
 
 

@@ -585,6 +585,7 @@ def test_closing_the_window_waits_for_a_restore_past_the_handler_bound(
 @pytest.mark.parametrize(("runtime", "call", "work"), (
     ("check_databases", lambda service: service.check_databases(), "database check"),
     ("list_database_leftovers", lambda service: service.list_database_leftovers(), "database file listing"),
+    ("delete_database_file", lambda service: service.delete_database_file("ledger", "a" * 32), "database file deletion"),
     ("review_restore", lambda service: service.review_restore("ledger", "name"), "database file listing"),
     ("backup_databases", lambda service: service.backup_databases(), "backup"),
     ("restore_database", lambda service: service.restore_database("ledger", "backup"), "restore"),

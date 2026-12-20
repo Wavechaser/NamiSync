@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import StrEnum
+from hashlib import blake2s
 import os
 from pathlib import Path
 import re
@@ -499,9 +500,19 @@ def _maintenance_order(main: str, name: str) -> tuple[int, datetime] | None:
     return int(match[1] or 0), at
 
 
+def _removable_spelling(main: str, name: str, generation: int) -> bool:
+    # Legacy backups require the exact spelling of the main name.
+    return generation != 0 or name.startswith(main)
+
+
+def _regular_file(info: os.stat_result) -> bool:
+    return stat.S_ISREG(info.st_mode) and not (
+        getattr(info, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def _next_generation(main: Path, other: Path | None) -> int:
-    # Count matching names even when stat would fail. Only rotation decides
-    # which entries are eligible for removal.
+    # Count matching names even when they are ineligible for removal.
     highest = 0
     for name in os.listdir(main.parent):
         order = _maintenance_order(main.name, name)
@@ -619,7 +630,7 @@ def rotate_backups(
     others: list[tuple[int, datetime, Path]] = []
     for entry in entries:
         order = _maintenance_order(resolved.name, entry.name)
-        if order is None or (not order[0] and not entry.name.startswith(resolved.name)):
+        if order is None or not _removable_spelling(resolved.name, entry.name, order[0]):
             continue
         if os.path.normcase(resolved.parent / entry.name) in protected:
             continue
@@ -627,9 +638,7 @@ def rotate_backups(
             observed = entry.stat(follow_symlinks=False)
         except OSError:
             continue
-        if not stat.S_ISREG(observed.st_mode) or (
-            getattr(observed, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT
-        ):
+        if not _regular_file(observed):
             continue
         others.append((*order, resolved.parent / entry.name))
     others.sort(reverse=True)
@@ -688,6 +697,7 @@ class MaintenanceBackup:
     at: datetime
     size: int
     generation: int = 0
+    deletion: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -703,8 +713,19 @@ class DatabaseLeftovers:
     maintenance_backups: tuple[MaintenanceBackup, ...] = ()
 
 
+def _deletion_token(path: Path, role: str, size: int) -> str | None:
+    # Windows DirEntry.stat lacks the file index and link count. Never
+    # rely on a timestamp, generation or recycled name for identity.
+    info = path.lstat()
+    if not _regular_file(info) or info.st_nlink != 1 or not info.st_ino or info.st_size != size:
+        return None
+    identity = (role, str(path), info.st_dev, info.st_ino, size, info.st_mtime_ns, info.st_birthtime_ns)
+    return blake2s(ascii(identity).encode(), digest_size=16).hexdigest()
+
+
 def find_database_leftovers(
     path: str | Path, *, history: bool, claim: DatabaseClaim, other: Path,
+    for_deletion: bool = False,
 ) -> DatabaseLeftovers:
     """List the temporaries and backups beside one database, by name alone.
 
@@ -747,16 +768,20 @@ def find_database_leftovers(
             observed = entry.stat(follow_symlinks=False)
         except OSError:
             continue
-        if not stat.S_ISREG(observed.st_mode) or (
-            getattr(observed, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT
-        ):
+        if not _regular_file(observed):
             continue
         if temporary is not None:
             temporaries.append(DatabaseTemporary(found, temporary.group(1), observed.st_size))
             continue
         if order is not None:
             generation, at = order
-            maintenance.append(MaintenanceBackup(found, at, observed.st_size, generation))
+            token = None
+            if for_deletion and _removable_spelling(resolved.name, entry.name, generation):
+                try:
+                    token = _deletion_token(found, role, observed.st_size)
+                except OSError:
+                    pass  # Still list the backup for restore.
+            maintenance.append(MaintenanceBackup(found, at, observed.st_size, generation, token))
             continue
         try:
             at = datetime.strptime(migration[2], _STAMP).replace(tzinfo=timezone.utc)
@@ -767,6 +792,22 @@ def find_database_leftovers(
         ))
     maintenance.sort(key=lambda item: (item.generation, item.at), reverse=True)
     return DatabaseLeftovers(role, tuple(temporaries), tuple(backups), tuple(maintenance))
+
+
+def delete_database_file(
+    path: Path, token: str, *, history: bool, claim: DatabaseClaim, other: Path,
+) -> bool:
+    """Remove only the reviewed file if still eligible under the writer claim."""
+
+    _require_claim(path, claim)
+    files = find_database_leftovers(path, history=history, claim=claim, other=other, for_deletion=True)
+    for item in files.maintenance_backups:
+        if item.deletion is not None and item.deletion == token:
+            if _deletion_token(item.path, files.role, item.size) != token:
+                return False
+            item.path.unlink()
+            return True
+    return False
 
 
 # --- creation of a missing database --------------------------------------------

@@ -2138,6 +2138,17 @@ restores killed midway, then the real entry point).
   Tasks take the same shared claims and are never refused by it; an exclusive
   request from another process in that moment (`check`, a forget) refuses as in
   use and succeeds when repeated.
+- **Delete one listed file** on the Database page uses the same listing
+  and maintenance claim. Maintenance backups, including pre-restore copies,
+  must meet rotation's filename and regular-file rules. Update backups and
+  replaced sets are excluded. For desktop deletion only, a non-following
+  metadata read binds the review to the role, path, volume, file index,
+  creation and modification times and size. Missing identity, multiple
+  links or a reparse point preclude deletion. No content scan is needed.
+  Under the owning database's exclusive claim the workflow lists again,
+  protects the peer and its sidecars and checks the match immediately
+  before unlinking one file. Like rotation, this assumes no outside
+  substitution after the final check. No History write or rotation follows.
 - **Backup** needs a ready pair and backs up the ledger, then History, at one
   cut time. A read-only connection copies the source with the SQLite backup
   API into an exclusively created temporary beside it, which is switched to
@@ -2342,7 +2353,7 @@ restores killed midway, then the real entry point).
   and restore with both connection owners adopted, both readers and the
   History writer open and both files pinned.
   - *Locks.* The service's `_claims_lock` runs its window's forget, purge,
-    leftover listing, check, backup and restore one at a time, so none refuses
+    leftover listing, deletion, check, backup and restore one at a time, so none refuses
     another as in use; a closing window waits for its holder
     ([INTERFACES](INTERFACES.md#logging-and-host-startup)). The runtime's `_database_pair_lock` guards the two
     owners (one adoption per role, classification against them, creation and
