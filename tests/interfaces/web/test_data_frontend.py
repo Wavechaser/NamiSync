@@ -54,9 +54,8 @@ def test_data_controls_stay_in_view_while_the_table_and_files_scroll() -> None:
     assert (page["block-size"], page["overflow"]) == ("100%", "hidden auto")
     shared = _rule(app, ".nami-data,\n.nami-data__list")
     assert shared["display"] == "flex" and shared["flex-direction"] == "column" and shared["min-block-size"] == "0"
-    # The least height keeps the table off the selected location in a small window.
-    assert _rule(app, ".nami-data__list") == {"flex": "1 1 0", "min-block-size": "8rem"}
-    assert _rule(app, ".nami-data__location")["flex"] == "none"
+    assert _rule(app, ".nami-data__locations")["display"] == "grid"
+    assert _rule(app, ".nami-data__location")["overflow"] == "auto"
     files = _rule(app, ".nami-data__files")
     assert files["flex"] == "0 1 auto" and files["flex-direction"] == "column" and "max-block-size" not in files
     groups = _rule(app, ".nami-data__file-groups")

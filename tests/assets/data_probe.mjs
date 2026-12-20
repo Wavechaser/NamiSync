@@ -613,6 +613,12 @@ const cases = {
     const select = byClass(view.rows()[0], "nami-history__open");
     assert.equal(select.title, `${base}2024\\Photos`, "the tooltip keeps the whole path");
     assert.equal(select.ariaLabel, `${base}2024\\Photos, volume Archive (5E36F328)`);
+    const samePath = await onePage([located(1, base), located(2, base, { volume_serial: "ABCDEF00" })]);
+    const card = byClass(samePath.root, "nami-data__location");
+    const path = byClass(card, "nami-data__place");
+    card.scrollTop = path.scrollTop = 80;
+    samePath.select(1);
+    assert.deepEqual([card.scrollTop, path.scrollTop], [0, 0]);
     for (const text of [`${base}2024\\Photos`, "E:\\", "E:\\Photos", "E:\\A\\B", "\\\\server\\share\\x", "Users\\me on volume 5E36F328",
       "the root of volume 5E36F328", "Gone (was E:\\A\\B)", "\\", ""]) {
       assert.equal(placeParts(text).join(""), text, "nothing of the path is lost or added");

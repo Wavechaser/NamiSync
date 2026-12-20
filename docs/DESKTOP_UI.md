@@ -1422,8 +1422,10 @@ buttons it shares with History (`page_parts.js`). It reaches the ledger only
 through the Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
 
 Locations is a row-action table (Location, Volume, Last recorded, Rows, Missing,
-Acknowledged) that scrolls inside its frame, so Previous, Next, the selected
-location stay visible at every window size. A location is named
+Acknowledged) that scrolls inside its frame, with Previous and Next below it.
+The selected location occupies a right-hand card that scrolls independently.
+A long path wraps and scrolls within the card to leave room for the actions.
+The table uses tighter spacing at narrow widths. A location is named
 as forget's and purge's reviews name it: where it was last mounted, or its path
 and volume serial. Unlike a labeled Source or Target path, which elides its end,
 a path too long for its column gives way from the start, then its parent folder,
@@ -1432,7 +1434,7 @@ there; the drive keeps its place, and the tooltip and accessible name hold the
 whole path. The list shows at once and each row's counts arrive
 one location at a time, the selected one first, because a large location's take
 part of a second; a count not yet read is "…", one that could not be read "-".
-Selecting a row shows all its counts below: Rows, Verified, Unverified, Modified,
+Selecting a row shows all its counts on the right: Rows, Verified, Unverified, Modified,
 Mismatch, Missing, Acknowledged and Sync pairings, in Inventory's own states
 (Modified and Mismatch are the stale ones; there is no age rule). Last recorded is
 when an inventory or a sync last recorded the location, as its tooltip says. A

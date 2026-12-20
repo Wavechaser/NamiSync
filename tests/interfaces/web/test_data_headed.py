@@ -42,7 +42,8 @@ def _assert_layout(measured: dict[str, object], *, scrolls: bool) -> None:
     assert measured["overflows"] == {"document": False, "panel": False, "page": False, "list": False,
                                      "place": False}, measured
     assert all(measured["controls"].values()) and all(measured["scrolled"]["controls"].values()), measured
-    assert measured["files"]["in_view"] is True, measured
+    assert measured["beside"] is True and measured["longPath"] is True, measured
+    assert measured["headings"] == ["Location", "Volume", "Last recorded", "Rows", "Missing", "Acknowledged"], measured
     body = measured["body"]
     assert body["scroll_width"] <= body["client_width"], measured
     # Every location here shares a long parent: each row still shows its own
@@ -110,15 +111,17 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
         assert report["screenshots"][name][0] > 0 and (screenshots / f"{name}.png").is_file(), name
 
     opened = report["opened"]
+    databases_shown = report["databases"]
+    assert databases_shown["in_view"] is True
     assert (opened["entrance"], opened["current"]) == ("History and Data", "page")
     assert opened["listed"] == _OTHERS + 2 and opened["notice"] == ""
     assert opened["row"][0] == str(library) and opened["row"][3:] == ["6", "0", "2"]
     assert {name: opened["counts"][name] for name in ("Rows", "Missing", "Acknowledged", "Sync pairings")} == {
         "Rows": "6", "Missing": "0", "Acknowledged": "2", "Sync pairings": "1"}
-    ledger_files, history_files = (" ".join(group) for group in opened["files"])
+    ledger_files, history_files = (" ".join(group) for group in databases_shown["files"])
     assert "1 leftover file, safe to delete" in ledger_files and "Before update" in ledger_files
     assert "No backups" in history_files
-    assert all(group[0].endswith("Not checked") for group in opened["files"])
+    assert all(group[0].endswith("Not checked") for group in databases_shown["files"])
 
     checked = report["checked"]
     assert checked["notice"] == "Both databases passed." and checked["focus_kept"] is True
@@ -181,8 +184,10 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert {"Forget", "Purge"} <= {run[0] for run in runs}, "the ledger's restore replaces no run"
 
     minimum = report["minimum"]
-    assert minimum["notice"] == "", "a result seen is not shown on the next visit"
-    assert str(paths.ledger.parent) in minimum["details"] and _LEFTOVER in minimum["details"]
+    files = report["minimum_files"]
+    assert files["in_view"] is True
+    assert files["notice"] == "", "a result seen is not shown on the next visit"
+    assert str(paths.ledger.parent) in files["details"] and _LEFTOVER in files["details"]
     _assert_layout(opened["layout"], scrolls=False)  # measured; may or may not scroll
     _assert_layout(minimum["layout"], scrolls=True)
     assert minimum["layout"]["viewport"][0] <= child.MINIMUM[0] and minimum["layout"]["viewport"][1] <= child.MINIMUM[1]

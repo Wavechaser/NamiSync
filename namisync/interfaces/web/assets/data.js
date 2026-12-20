@@ -444,9 +444,11 @@ export function createDataPage(createCommands, confirmations) {
     const groups = element("div", "nami-data__file-groups");
     files.append(filesHeader, filesMessage, groups);
 
-    root.append(header, notice, list, card, files);
+    const locationsPane = element("div", "nami-data__locations");
+    locationsPane.append(list, card);
+    root.append(header, notice, locationsPane, files);
     view = {
-      root, heading, list, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
+      root, heading, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
       place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, groups, restores: new Map(),
       details: new Map(),
     };
@@ -484,9 +486,10 @@ export function createDataPage(createCommands, confirmations) {
     volume.title = visibleFilesystemText(volumeText(location));
     renderText(recorded, formatLocalDateTime(location.last_recorded_at) ?? "-");
     recorded.title = "When an inventory or a sync last recorded this location";
-    renderText(rows, countText(location, "rows"));
-    renderText(missing, countText(location, "missing"));
-    renderText(acknowledged, countText(location, "acknowledged"));
+    for (const [cell, field] of [[rows, "rows"], [missing, "missing"], [acknowledged, "acknowledged"]]) {
+      cell.title = countText(location, field);
+      renderText(cell, cell.title);
+    }
   }
 
   const usable = (value) => value !== null && value !== undefined && view.root.contains(value)
@@ -505,7 +508,7 @@ export function createDataPage(createCommands, confirmations) {
     const focused = document.activeElement;
     const held = focused !== null && focused !== undefined && view.root.contains(focused);
     renderText(view.heading, model.database ? "Database" : "Locations");
-    view.list.hidden = view.card.hidden = model.database;
+    view.locationsPane.hidden = model.database;
     view.files.hidden = !model.database;
     paintNotice();
     paintList();
@@ -572,12 +575,19 @@ export function createDataPage(createCommands, confirmations) {
     firstShown = first;
   }
 
+  let shownLocation = null;
   function paintLocation() {
     const location = model.selected;
     const v = view;
     const gone = location?.state === "gone";
-    renderFilesystemText(v.place, location === null ? "No location selected" : placeText(location));
-    v.place.title = location === null ? "" : visibleFilesystemText(placeText(location));
+    const title = location === null ? "" : visibleFilesystemText(placeText(location));
+    const id = location?.location_id ?? null;
+    if (shownLocation !== id || v.place.title !== title) {
+      shownLocation = id;
+      v.card.scrollTop = v.place.scrollTop = 0;
+      v.place.title = title;
+    }
+    renderText(v.place, location === null ? "No location selected" : title);
     const failed = location !== null && ["unreadable", "failed"].includes(location.state);
     renderFilesystemText(v.facts, location === null ? "Select a location to see its counts, or to purge or forget it."
       : gone ? "The ledger no longer holds this location. Select Refresh to read the locations again."

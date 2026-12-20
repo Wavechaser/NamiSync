@@ -17,7 +17,7 @@ import json
 from _page_journey import run_page_steps
 
 
-SCREENSHOTS = ("data-default", "purge-confirmation", "data-checked", "data-minimum", "forget-confirmation",
+SCREENSHOTS = ("locations-default", "locations-minimum", "data-default", "purge-confirmation", "data-checked", "data-minimum", "forget-confirmation",
                "history-forgotten", "restore-confirmation", "restore-refused", "data-restored")
 # The host's minimum logical window size (host.py).
 MINIMUM = (1024, 640)
@@ -109,7 +109,12 @@ function layout() {
   const refresh = [...page().querySelectorAll("button")].find((item) => item.textContent === "Refresh");
   const controls = () => Object.fromEntries(Object.entries({refresh, purge: action("purge"), forget: action("forget"),
     counts: page().querySelector(".nami-data__counts"), selector: selector()}).map(([name, item]) => [name, inView(item)]));
+  const list = page().querySelector(".nami-data__list").getBoundingClientRect();
+  const card = page().querySelector(".nami-data__location").getBoundingClientRect();
+  const headings = [...page().querySelectorAll(".nami-history__heading")];
   const result = {
+    beside: card.left > list.right && card.top === list.top && card.bottom === list.bottom,
+    headings: headings.filter((cell) => !overflows(cell)).map(text),
     viewport: [innerWidth, innerHeight],
     overflows: {document: overflows(document.scrollingElement), panel: overflows(document.querySelector(".nami-work-panel")),
       page: overflows(page()), list: overflows(page().querySelector(".nami-data__list")), place: overflows(page().querySelector(".nami-data__place"))},
@@ -120,16 +125,23 @@ function layout() {
     lead: rows()[0].querySelector(".nami-data__path-lead").clientWidth,
     controls: controls(),
   };
+  // Stress only the layout, preserving the actual selected path for the journey.
+  const place = page().querySelector(".nami-data__place");
+  const original = place.textContent;
+  place.textContent = original.repeat(20);
+  result.longPath = place.scrollHeight > place.clientHeight && place.clientHeight > 0
+    && action("forget").getBoundingClientRect().bottom <= card.bottom;
+  place.textContent = original;
   body.scrollTop = body.scrollHeight;
   result.scrolled = {top: body.scrollTop, controls: controls()};
   body.scrollTop = 0;
   return result;
 }
-async function openDatabase(layout) {
+async function openDatabase() {
   choose("database");
   await until(() => backups()[0]?.length > 0, "the backups");
   if (shown(action("purge"))) throw new Error("Location controls on Database");
-  layout.files = {in_view: inView(page().querySelector(".nami-data__files"))
+  return {in_view: inView(page().querySelector(".nami-data__files"))
     && inView(action("check")) && inView(action("backup"))};
 }
 """
@@ -147,11 +159,12 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   if (row === null) throw new Error("the list lacks the library");
   row.querySelector("button").click();
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
-  const opened = {entrance: entrance.innerText.trim(), current: entrance.ariaCurrent, row: cells(library()), counts: counts(),
+  return {entrance: entrance.innerText.trim(), current: entrance.ariaCurrent, row: cells(library()), counts: counts(),
     listed: rows().length, notice: notice(),
     layout: layout()};
-  await openDatabase(opened.layout);
-  return {...opened, files: databases()};
+""", "locations-default"),
+    ("databases", r"""
+  return {...await openDatabase(), files: databases()};
 """, "data-default"),
     ("checked", r"""
   action("check").focus();
@@ -285,14 +298,15 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   library().querySelector("button").click();
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
   await sleep(400);
-  // Opened with the keyboard, the file details show where the files are.
-  const layouts = layout();
-  await openDatabase(layouts);
+  return {layout: layout()};
+""", "locations-minimum"),
+    ("minimum_files", r"""
+  const files = await openDatabase();
   const summary = page().querySelector(".nami-data__details > summary");
   summary.focus();
   summary.click();
   await until(() => inView(summary.nextElementSibling), "the folder in the file details");
-  return {notice: notice(), layout: layouts, details: text(summary.parentElement)};
+  return {...files, notice: notice(), details: text(summary.parentElement)};
 """, "data-minimum"),
 )
 

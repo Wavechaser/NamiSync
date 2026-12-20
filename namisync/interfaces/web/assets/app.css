@@ -745,12 +745,8 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   }
 }
 
-/* The Data page (M2-B3a): its header and result line, the locations, the
-   selected one with its actions, and the databases with theirs (M2-B3b). Its
-   table, pager and header are History's parts (page_parts.js). As there, the
-   page fills the work panel and only the table body and the databases' list
-   scroll, so Refresh, paging, Purge, Forget, Check and Back up stay in view at
-   every window size. */
+/* Locations and Database share History's header and paging controls.
+   The list and the selected location scroll independently. */
 .nami-work-panel:has(.nami-data) {
   overflow: hidden;
 }
@@ -771,8 +767,17 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   overflow: hidden auto;
 }
 
-.nami-data__list {
+.nami-data__locations {
+  display: grid;
   flex: 1 1 0;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) min(29%, 20rem);
+  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 8rem;
+}
+
+.nami-data__list {
+  container-type: inline-size;
   min-block-size: 8rem;
 }
 
@@ -780,9 +785,14 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   display: none;
 }
 
-/* A long path or file list scrolls in its own part and never pushes a control away. */
-.nami-data__notice,
 .nami-data__place {
+  margin: 0;
+  min-block-size: 1lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.nami-data__notice {
   flex: none;
   margin: 0;
   max-block-size: 4.5rem;
@@ -822,6 +832,19 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-data__table {
   --nami-table-columns: var(--data-location-columns);
+  min-inline-size: 0;
+}
+
+@container (width < 41rem) {
+  .nami-data__table {
+    --nami-table-columns: var(--data-location-compact-columns);
+  }
+
+  .nami-data__table .nami-history__heading,
+  .nami-data__table .nami-data-table__cell,
+  .nami-data__table .nami-history__open {
+    padding-inline: var(--space-2);
+  }
 }
 
 .nami-data__table .nami-data-table__cell.nami-data__place-cell {
@@ -874,9 +897,16 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-data__location {
-  display: grid;
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow: auto;
   gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.nami-data__location > :is(p, dl, div) {
+  flex: none;
 }
 
 .nami-data__location > :is(p, dl),
@@ -895,19 +925,20 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-data__counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  display: grid;
+  gap: var(--space-2);
 }
 
 .nami-data__counts > div {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .nami-data__counts dd {
   font-weight: var(--font-weight-semibold);
   margin: 0;
+  margin-inline-start: auto;
 }
 
 .nami-data__actions {
