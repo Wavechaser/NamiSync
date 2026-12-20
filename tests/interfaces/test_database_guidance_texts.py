@@ -54,8 +54,7 @@ _TEXTS = (
       "With a backup made by namisync backup, namisync restore ledger <backup file> "
       "replaces it and keeps the damaged files beside it."),
      ("Condition. Close every NamiSync window and command, and keep both database files "
-      "and all of their sidecars for inspection.\n\nTo see what is wrong and how to put a "
-      "backup in its place, run this in PowerShell:\n" + _CHECK)),
+      "and all of their sidecars for inspection.\n\nTo see what is wrong, run this in PowerShell:\n" + _CHECK)),
     ("database-damaged", DatabaseFacts("history", restorable=False),
      ("Condition. Close every NamiSync process. Keep both database files and all of their "
       "sidecars for inspection. Run namisync check to see which database is affected."),
@@ -68,7 +67,7 @@ _TEXTS = (
       "instance."),
      ("Condition. Close every NamiSync window and command, then put back the ledger it "
       "replaced, or restore a backup, which gives the restored ledger a new instance.\n\n"
-      "To see what is wrong and how to put a backup in its place, run this in "
+      "To see what is wrong, run this in "
       "PowerShell:\n" + _CHECK)),
     ("database-older", DatabaseFacts("history"),
      ("Condition. Start NamiSync, or run a sync or inventory command, once to update it "
@@ -174,8 +173,7 @@ _TEXTS = (
       "its runs are shown as belonging to an earlier ledger. With a backup made by "
       "namisync backup, namisync restore ledger <backup file> replaces the ledger instead "
       "and keeps the unusable files beside it."),
-     ("Condition. Close every NamiSync window and command.\n\nTo see what is wrong and "
-      "how to put a backup in its place, run this in PowerShell:\n" + _CHECK
+     ("Condition. Close every NamiSync window and command.\n\nTo see what is wrong, run this in PowerShell:\n" + _CHECK
       + "\n\nTo start with a new ledger instead, archive or delete the ledger database file "
       "D:\\N\\ledger.db and its -wal, -shm, and -journal sidecars. Keep the history "
       "database D:\\N\\history.db as it is, then start NamiSync again the same way; the "
@@ -252,14 +250,13 @@ _TEXTS = (
      ("Condition. Run namisync check to list the violations. With an earlier backup made "
       "by namisync backup, namisync restore history <backup file> replaces it and keeps "
       "these files beside it."),
-     ("Condition. Close every NamiSync window and command.\n\nTo see what is wrong and "
-      "how to put a backup in its place, run this in PowerShell:\n" + _CHECK)),
+     ("Condition. Close every NamiSync window and command.\n\nTo see what is wrong, run this in PowerShell:\n" + _CHECK)),
     ("backup-failed", DatabaseFacts("history", cause=DatabaseCause.DAMAGED, restoring=True),
      ("Condition. Run namisync check to see which database is affected. With an earlier "
       "backup made by namisync backup, namisync restore history <backup file> replaces it "
       "and keeps the damaged files beside it. The history database was not restored."),
      ("Condition. The history database was not restored. Close every NamiSync window and "
-      "command.\n\nTo see what is wrong and how to put a backup in its place, run this in "
+      "command.\n\nTo see what is wrong, run this in "
       "PowerShell:\n" + _CHECK)),
     ("backup-failed", DatabaseFacts("ledger", cause=DatabaseCause.UPDATE_UNWRITTEN),
      ("Condition. Check write access to that folder and its free space (updating needs a "
@@ -304,56 +301,40 @@ def test_each_database_problem_is_worded_exactly(
 
 _CLOSE = "Close every NamiSync window and command"
 _SEE = "\n\nTo see what is wrong, run this in PowerShell:\n" + _CHECK
-_PUT_BACK = (
-    "\n\nTo see what is wrong and how to put a backup in its place, run this in "
-    "PowerShell:\n" + _CHECK
-)
 _UPDATE = f"{_CLOSE}, then start NamiSync again the same way to update it."
 _KEEP = f"{_CLOSE}, and keep its files."
 
 
-def _reset(**facts) -> DatabasePairContract:
-    return DatabasePairContract(
-        DatabasePairState.REFUSED, "ledger-contract", DatabaseFacts("ledger", **facts), "Condition.",
-    )
-
-
-# What an open window's check found, the pair's contract and the desktop's text.
 _FINDINGS = (
-    ("ok", {}, None, None),
-    ("damaged", {"problems": ("x",)}, None, _KEEP + _PUT_BACK),
-    ("damaged", {"problems": ("x",), "released": True}, None, _KEEP + _SEE),
-    ("foreign-key-violations", {"problems": ("x",)}, None, _KEEP + _PUT_BACK),
-    ("is-backup", {}, None, _KEEP + _PUT_BACK),
-    ("missing", {}, None, f"{_CLOSE}." + _PUT_BACK),
-    ("missing", {"problems": ("x",)}, None, _KEEP + _SEE),
-    ("older", {}, None, _UPDATE),
-    ("older", {"problems": ("x",)}, None, _KEEP + _PUT_BACK),
-    ("older", {"problems": ("x",), "released": True}, None, _KEEP + _SEE),
-    ("unsupported", {"problems": ("x",)}, _reset(), _KEEP + _PUT_BACK),
-    ("unsupported", {"problems": ("x",)}, _reset(restorable=False), _KEEP + _SEE),
-    ("unsupported", {"problems": ("x",)}, _reset(peer=PeerState.UNUSABLE), _KEEP + _SEE),
-    ("unsupported", {"problems": ("x",)}, None, _KEEP + _SEE),
-    ("newer", {}, None,
+    ("ok", {}, None),
+    ("damaged", {"problems": ("x",)}, _KEEP + _SEE),
+    ("damaged", {"problems": ("x",), "released": True}, _KEEP + _SEE),
+    ("foreign-key-violations", {"problems": ("x",)}, _KEEP + _SEE),
+    ("is-backup", {}, _KEEP + _SEE),
+    ("missing", {}, f"{_CLOSE}." + _SEE),
+    ("missing", {"problems": ("x",)}, _KEEP + _SEE),
+    ("older", {}, _UPDATE),
+    ("older", {"problems": ("x",)}, _KEEP + _SEE),
+    ("older", {"problems": ("x",), "released": True}, _KEEP + _SEE),
+    ("unsupported", {"problems": ("x",)}, _KEEP + _SEE),
+    ("newer", {},
      f"{_CLOSE}, then use the newer version of NamiSync, which can open it."),
-    ("wrong-role", {"facts": DatabaseFacts("ledger", cause=DatabaseCause.SWAPPED)}, None,
+    ("wrong-role", {"facts": DatabaseFacts("ledger", cause=DatabaseCause.SWAPPED)},
      ("NamiSync keeps its ledger at D:\\N\\ledger.db and its History at D:\\N\\history.db. "
       f"{_CLOSE}, put the right file back at each path, with its own -wal and -shm sidecars "
       "if it has any, then start NamiSync again the same way.")),
-    ("unavailable", {"problems": ("x",)}, None,
+    ("unavailable", {"problems": ("x",)},
      "Close any other program that uses it and check access to its file, then check again."),
 )
 
 
-@pytest.mark.parametrize(("state", "more", "contract", "text"), _FINDINGS)
+@pytest.mark.parametrize(("state", "more", "text"), _FINDINGS)
 def test_each_finding_of_a_window_s_check_is_worded_exactly(
-    state: str, more: dict, contract: DatabasePairContract | None, text: str | None,
+    state: str, more: dict, text: str | None,
 ) -> None:
     check = DatabaseCheck("ledger", DatabaseCheckState(state), **more)
     guidance = DesktopGuidance(_LEDGER, _HISTORY)
-    if contract is None:
-        contract = DatabasePairContract(DatabasePairState.REFUSED, "database-damaged")
-    assert guidance.finding(check, contract) == text
+    assert guidance.finding(check) == text
     # A page shows each line as it is, a command on one of its own.
     assert guidance.lines(text) == tuple(
         (line == _CHECK, line) for line in (text or "").split("\n") if line

@@ -280,7 +280,6 @@ _CLOSE = "Close every NamiSync window and command"
 # Started as it was, a window opened on its own data folder opens that one again.
 _START_AGAIN = "start NamiSync again the same way"
 _SEE = "To see what is wrong"
-_SEE_AND_PUT_BACK = f"{_SEE} and how to put a backup in its place"
 
 
 def desktop_history(remedy) -> str | None:
@@ -307,10 +306,7 @@ def desktop_history(remedy) -> str | None:
 class DesktopGuidance:
     """The desktop's directions for one pair, and the one composer of a command.
 
-    For a database that a backup may replace they show ``check`` on this pair:
-    it changes nothing and says which database is in trouble, why, and, unless
-    the other database is also unusable or is missing, how to restore. Then
-    they show restore's help too. Which backup to use is the user's choice.
+    Check diagnoses the selected pair. The user chooses any backup.
     """
 
     ledger: Path
@@ -352,14 +348,7 @@ class DesktopGuidance:
         step = None if contract.facts is None else self._direction(contract.reason, contract.facts)
         return _joined(contract.guidance, step)
 
-    def finding(self, check, contract) -> str | None:
-        """What to do about a database an open window checked, or None for a sound one.
-
-        ``contract`` is the pair's, from the same check. A window cannot put a
-        backup in the place of a database it holds open, so ``check`` is shown,
-        and promised to say how only where it does (``cli._check_meaning``).
-        """
-
+    def finding(self, check) -> str | None:
         if check.state == "ok":
             return None
         if check.state == "wrong-role":
@@ -373,15 +362,8 @@ class DesktopGuidance:
             )
         if check.state == "older" and not check.problems:
             return f"{_CLOSE}, then {_START_AGAIN} to update it."
-        facts = contract.facts
-        tells_how = not check.released and (
-            check.state in ("damaged", "foreign-key-violations", "older", "is-backup")
-            or check.state == "missing" and not check.problems
-            or check.state == "unsupported" and contract.reason in RESET_REASONS
-            and facts.restorable and facts.peer not in ("unusable", "missing")
-        )
         keep = "" if check.state == "missing" and not check.problems else ", and keep its files"
-        return f"{_CLOSE}{keep}.{self._check(None, _SEE_AND_PUT_BACK if tells_how else _SEE)}"
+        return f"{_CLOSE}{keep}.{self._check()}"
 
     def lines(self, text: str | None) -> tuple[tuple[bool, str], ...]:
         """A direction's lines, each with whether it is a command to run as it stands."""
@@ -395,12 +377,12 @@ class DesktopGuidance:
         if reason == "database-damaged":
             return (
                 f"{_CLOSE}, and keep both database files and all of their sidecars for "
-                f"inspection.{self._check(facts)}"
+                f"inspection.{self._check()}"
             )
         if reason == "ledger-is-backup":
             return (
                 f"{_CLOSE}, then put back the ledger it replaced, or restore a backup, "
-                f"which gives the restored ledger a new instance.{self._check(facts)}"
+                f"which gives the restored ledger a new instance.{self._check()}"
             )
         if reason in _WRONG_ROLE:
             return (
@@ -414,7 +396,7 @@ class DesktopGuidance:
                 None if facts.cause == "sidecars-moved"
                 else "It may already be restored or only partly moved.",
                 f"{_CLOSE}, and keep every file beside it."
-                f"{self._check(facts, 'To see what state the databases are in')}",
+                f"{self._check('To see what state the databases are in')}",
             )
         if reason in _OLDER:
             if facts.restoring:
@@ -439,7 +421,7 @@ class DesktopGuidance:
                 return f"{_update_space(facts)}, then {_START_AGAIN}."
             return _joined(
                 _restored_nothing(facts),
-                f"{_CLOSE}.{self._check(facts)}"
+                f"{_CLOSE}.{self._check()}"
                 if facts.cause in ("foreign-keys", "damaged") else None,
             )
         if reason == "migration-failed":
@@ -451,12 +433,7 @@ class DesktopGuidance:
             return "Choose a later backup, one NamiSync made itself."
         return None
 
-    def _check(self, facts, purpose: str | None = None) -> str:
-        if purpose is None:
-            # Beside another unusable database or a missing one, check does
-            # not say how to restore.
-            restorable = facts.restorable and facts.peer not in ("unusable", "missing")
-            purpose = _SEE_AND_PUT_BACK if restorable else _SEE
+    def _check(self, purpose: str = _SEE) -> str:
         text = f"\n\n{purpose}, run this in PowerShell:\n{self.command('check')}"
         if self._console() is None:
             return text
@@ -475,7 +452,7 @@ class DesktopGuidance:
         if facts.peer not in ("unusable", "missing"):
             other = "ledger" if role == "history" else "history"
             return (
-                f"{_CLOSE}.{self._check(facts)}\n\n"
+                f"{_CLOSE}.{self._check()}\n\n"
                 f"To start with a new {role}{instead}, archive or delete {one}. Keep the "
                 f"{other} database {facts.peer_path} as it is, then {_START_AGAIN}; "
                 f"{_kept_beside_new(facts)}"
@@ -488,7 +465,7 @@ class DesktopGuidance:
             f"restore it and changes nothing:\n{self.command('restore', '--help')}"
         ) if facts.restorable else ""
         return (
-            f"{_CLOSE}.{path}{self._check(facts)}{backup}\n\n"
+            f"{_CLOSE}.{path}{self._check()}{backup}\n\n"
             f"To start with new databases{instead}, archive or delete "
             f"{f'both files and all of their {sidecars} together' if both else one}, then "
             f"{_START_AGAIN}."

@@ -213,24 +213,6 @@ function backupOutcome({ state, reason, guidance, backed_up: backedUp, removed, 
       : [{ command: false, text: "Select Check databases to see what they need." }] };
 }
 
-// Why a listed backup was refused, or could not be restored from this window.
-const RESTORE_REFUSALS = Object.freeze({
-  "target-held-open": () => "It did not pass its check, so its files have to be moved aside first. Close every NamiSync "
-    + "window and command, then run this in PowerShell:",
-  "review-failed": () => "The backup could not be looked up. Select Refresh, then try again.",
-  "backup-gone": () => "That backup is gone. Choose another.",
-  "backup-unavailable": () => "The backup could not be read, or a -wal or -journal file beside it shows that it is in use. "
-    + "Close any program that has it open, or choose another.",
-  "backup-damaged": () => "The backup is damaged. Choose another.",
-  "backup-wrong-role": (role) => `The file is not a backup of ${NAMES[role]}. Choose another.`,
-  "backup-newer": () => "A newer version of NamiSync made the backup. Choose another.",
-  "backup-unsupported": () => "This version of NamiSync cannot restore the file. Choose another.",
-  "backup-older": () => "The backup is from NamiSync 0.1.0, which restore does not take. Keep it: it is the way back to "
-    + "that version. Choose another.",
-  "backup-unstamped": () => "The file does not record when it was made, so NamiSync did not write it as a backup. Choose "
-    + "another.",
-});
-
 function restoreOutcome(outcome) {
   const { role, state, reason, guidance, kept, history } = outcome;
   const title = TITLES[role];
@@ -252,41 +234,34 @@ function restoreOutcome(outcome) {
   if (reason === "restore-unconfirmed") {
     return { tone: "refused", text: `The restore of ${NAMES[role]} could not be confirmed.${keeps}`, guidance };
   }
-  if (reason === "tasks") return { tone: "refused", text: closeFirst(outcome) };
   const refused = (sentence) => ({ tone: "refused", text: `${title} not restored.${sentence && ` ${sentence}`}${keeps}` });
-  if (reason === "database-in-use") return refused(databasesInUse("restore"));
-  const words = RESTORE_REFUSALS[reason];
-  // The service words every other reason itself. Its lines for these repeat
-  // what is said here, except the one command.
-  if (words !== undefined) return { ...refused(words(role)), guidance: guidance.filter((line) => line.command) };
+  if (reason === "tasks") return { ...refused(taskNames(outcome.tasks)), guidance };
+  if (reason === "target-held-open") {
+    return { ...refused("It did not pass its check, so its files have to be moved aside first. Close every NamiSync "
+      + "window and command, then run this in PowerShell:"), guidance };
+  }
+  if (guidance.length === 0) {
+    if (reason === "database-in-use") return refused(databasesInUse("restore"));
+    if (reason === "review-failed") return refused("The backup could not be looked up. Select Refresh, then try again.");
+    if (reason === "backup-gone") return refused("That backup is gone. Choose another.");
+  }
   return { ...refused(kept === null ? "Nothing was changed." : ""), guidance };
-}
-
-// What has to be closed before the ledger can be restored.
-function closeFirst({ tasks, otherTasks }) {
-  const named = tasks.slice(0, NAMED_TASKS).map((task) => `“${task}”`);
-  if (tasks.length > NAMED_TASKS) named.push(`${tasks.length - NAMED_TASKS} more`);
-  const sentences = [];
-  if (named.length > 0) {
-    const last = named.pop();
-    sentences.push(`Close ${named.length === 0 ? last : `${named.join(", ")} and ${last}`} first, then restore again.`);
-  }
-  if (otherTasks > 0) {
-    sentences.push(`${counted(otherTasks, "other plan or scan", "other plans or scans")} in this window may use the ledger. `
-      + `Let the work finish, close or discard it${tasks.length === 0 ? ", then restore again" : ""}.`);
-  }
-  return sentences.join(" ");
 }
 
 const DATABASE_OUTCOMES = Object.freeze({ check: checkOutcome, backup: backupOutcome, restore: restoreOutcome });
 
 const NAMED_TASKS = 3;
+function taskNames(tasks) {
+  if (!tasks.length) return "";
+  const named = tasks.slice(0, NAMED_TASKS).map((task) => `“${task}”`).join(", ");
+  const more = tasks.length > NAMED_TASKS ? ` and ${tasks.length - NAMED_TASKS} more` : "";
+  return `${named}${more}.`;
+}
+
 function tasksSentence({ tasks, otherTasks }, kind) {
   const sentences = [];
   if (tasks.length > 0) {
-    const named = tasks.slice(0, NAMED_TASKS).map((task) => `“${task}”`).join(", ");
-    const more = tasks.length > NAMED_TASKS ? ` and ${tasks.length - NAMED_TASKS} more` : "";
-    sentences.push(`${counted(tasks.length, "open task uses it", "open tasks use it")}: ${named}${more}. `
+    sentences.push(`${counted(tasks.length, "open task uses it", "open tasks use it")}: ${taskNames(tasks)} `
       + `Close ${tasks.length === 1 ? "it" : "them"}, then ${kind} again.`);
   }
   if (otherTasks > 0) {

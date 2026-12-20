@@ -849,27 +849,14 @@ const cases = {
     const lead = "Ledger not restored.";
     const inUse = "The databases are in use by other NamiSync work";
     const shown = [
-      [restoreRefused("tasks", { task_ids: [one] }), "Close “Photos” first, then restore again."],
-      [restoreRefused("tasks", { task_ids: [one, two] }), "Close “Photos” and “Music” first, then restore again."],
-      [restoreRefused("tasks", { task_ids: [one, two, three, four], other_tasks: 2 }), "Close “Photos”, “Music”, “Video” and "
-        + "1 more first, then restore again. 2 other plans or scans in this window may use the ledger. Let the work finish, "
-        + "close or discard it."],
-      [restoreRefused("tasks", { other_tasks: 1 }), "1 other plan or scan in this window may use the ledger. Let the work "
-        + "finish, close or discard it, then restore again."],
+      [restoreRefused("tasks", { task_ids: [one, two, three, four], other_tasks: 2,
+        guidance: [line("Close the tasks and finish the two scans.")] }),
+        `${lead} “Photos”, “Music”, “Video” and 1 more.Close the tasks and finish the two scans.`],
+      [restoreRefused("tasks", { other_tasks: 1, guidance: [line("Finish the scan.")] }), `${lead}Finish the scan.`],
       [restoreRefused("database-in-use"), `${lead} ${inUse}: an unfinished task, or another window or command. Let it finish `
         + "or cancel it, then restore again."],
-      [restoreRefused("backup-gone"), `${lead} That backup is gone. Choose another.`],
-      [restoreRefused("backup-damaged"), `${lead} The backup is damaged. Choose another.`],
-      [restoreRefused("backup-wrong-role"), `${lead} The file is not a backup of the ledger. Choose another.`],
-      [restoreRefused("backup-newer"), `${lead} A newer version of NamiSync made the backup. Choose another.`],
-      [restoreRefused("backup-unsupported"), `${lead} This version of NamiSync cannot restore the file. Choose another.`],
-      [restoreRefused("backup-older"), `${lead} The backup is from NamiSync 0.1.0, which restore does not take. Keep it: it is `
-        + "the way back to that version. Choose another."],
-      [restoreRefused("backup-unstamped"), `${lead} The file does not record when it was made, so NamiSync did not write it as `
-        + "a backup. Choose another."],
-      [restoreRefused("backup-unavailable"), `${lead} The backup could not be read, or a -wal or -journal file beside it shows `
-        + "that it is in use. Close any program that has it open, or choose another."],
-      // A reason with no words of its own here keeps the service's.
+      [restoreRefused("backup-damaged", { guidance: [line("This copy failed verification.")] }),
+        `${lead} Nothing was changed.This copy failed verification.`],
       [restoreRefused("restore-failed", { guidance: [line("Check its folder.")] }), `${lead} Nothing was changed.Check its folder.`],
       [restoreRefused("restore-failed", { kept: "kept.db", guidance: [line("Check its folder.")] }),
         `${lead} The ledger as it was is kept as kept.db.Check its folder.`],

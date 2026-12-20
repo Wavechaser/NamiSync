@@ -166,7 +166,8 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
         assert asked["lines"][0] == "" and asked["lines"][1].startswith("Backup of ")
         assert len(asked["notes"]) == 3 and asked["notes"][1].startswith("Close every open plan")
     refused = report["refused"]
-    assert refused["notice"] == f"Close “{planned['named']}” first, then restore again."
+    assert f"Ledger not restored. “{planned['named']}”." in refused["notice"]
+    assert "Close them, then restore again." in refused["notice"]
     assert refused["listed"] == opened["listed"] - 1 and refused["backups"] == 2 and refused["focus_on_page"] is True
     restored = report["restored"]
     assert restored["notice"] == "Ledger restored. The previous one is now the newest backup."

@@ -136,22 +136,20 @@ def _unconfirmed(pair: _Pair, role: str) -> str:
             return service.desktop_refusal(refused)
 
 
-_PUT_BACK = "To see what is wrong and how to put a backup in its place, run this in PowerShell:\n"
-# Check says nothing of a backup here, so the desktop does not promise that it does.
 _SEE = "To see what is wrong, run this in PowerShell:\n"
 _STATE = "To see what state the databases are in, run this in PowerShell:\n"
 _CHECKED = (
-    ("damaged", "ledger", _damaged, _PUT_BACK),
-    ("damaged", "history", _damaged, _PUT_BACK),
-    ("is-backup", "ledger", _is_backup, _PUT_BACK),
-    ("unusable", "ledger", _unusable, _PUT_BACK),
-    ("unusable", "history", _unusable, _PUT_BACK),
+    ("damaged", "ledger", _damaged, _SEE),
+    ("damaged", "history", _damaged, _SEE),
+    ("is-backup", "ledger", _is_backup, _SEE),
+    ("unusable", "ledger", _unusable, _SEE),
+    ("unusable", "history", _unusable, _SEE),
     ("both-unusable", "ledger", _both_unusable, _SEE),
     ("lone-unusable", "ledger", _lone_unusable, _SEE),
     ("lone-unusable", "history", _lone_unusable, _SEE),
-    ("backup-of-violations", "ledger", _dangling_backup, _PUT_BACK),
-    ("backup-of-violations", "history", _dangling_backup, _PUT_BACK),
-    ("backup-of-damage", "ledger", _damaged_backup, _PUT_BACK),
+    ("backup-of-violations", "ledger", _dangling_backup, _SEE),
+    ("backup-of-violations", "history", _dangling_backup, _SEE),
+    ("backup-of-damage", "ledger", _damaged_backup, _SEE),
     ("unconfirmed", "ledger", _unconfirmed, _STATE),
 )
 
@@ -178,7 +176,7 @@ def _drop_role(pair: _Pair, role: str) -> None:
     lambda pair: _lone_unusable(pair, "ledger"),
 ), ids=("damaged", "damaged-pages", "violations", "missing", "is-backup", "unusable", "both-damaged",
         "both-unusable", "lone-unusable"))
-def test_the_check_a_window_s_finding_shows_says_how_to_restore_where_it_promises(
+def test_window_finding_checks_the_selected_pair(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, break_it,
 ) -> None:
     default = DefaultPair(tmp_path, monkeypatch)
@@ -191,7 +189,7 @@ def test_the_check_a_window_s_finding_shows_says_how_to_restore_where_it_promise
         with pair.service() as service:
             checked = service.check_databases()
             guidance = service.desktop_guidance()
-            texts = {check.role: guidance.finding(check, checked.contract) for check in checked.checks}
+            texts = {check.role: guidance.finding(check) for check in checked.checks}
     unsound = {role: text for role, text in texts.items() if text is not None}
     assert unsound
     for role, text in unsound.items():
@@ -199,8 +197,7 @@ def test_the_check_a_window_s_finding_shows_says_how_to_restore_where_it_promise
         assert [line for is_command, line in guidance.lines(text) if is_command] == [command]
         ran = default.run(command)
         assert ran.returncode == EXIT_FAILED
-        assert (f"namisync restore {role} <backup file>" in ran.stdout) is (_PUT_BACK in text), (
-            role, text, ran.stdout)
+        assert powershell_quoted(pair.main(role)) in ran.stdout
 
 
 _INSTALLED = pytest.mark.parametrize("installed", ("venv", "packaged", "on-path"))
@@ -228,9 +225,9 @@ def test_what_the_desktop_shows_first_changes_neither_pair(
     check, *helps = commands_in(text)
     assert check.startswith(f"{program} check --database ") and purpose + check in text, text
     assert (check + _IN_PLACE in text) is (installed != "on-path")
-    # Only where check does not say how to restore does another command.
+    needs_help = shown in (_both_unusable, _lone_unusable)
     assert [command.startswith(f"{program} restore --help ") for command in helps] == (
-        [True] if purpose is _SEE else []
+        [True] if needs_help else []
     ), text
     # Nobody is told to discard a database before a backup could replace it.
     discard = text.find("archive or delete")
@@ -242,7 +239,7 @@ def test_what_the_desktop_shows_first_changes_neither_pair(
     assert ran.returncode == (0 if shown is _unconfirmed else EXIT_FAILED), ran
     if shown is not _unconfirmed:
         restore = f"namisync restore {role} <backup file>"
-        assert (restore in ran.stdout) is (purpose is _PUT_BACK), ran.stdout
+        assert (restore in ran.stdout) is (not needs_help), ran.stdout
         assert powershell_quoted(pair.main(role)) in ran.stdout
     for command in helps:
         told = default.run(command)

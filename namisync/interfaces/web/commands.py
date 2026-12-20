@@ -1373,7 +1373,7 @@ def production_command_specs(
                     "role": check.role,
                     "state": str(check.state),
                     "guidance": _guidance_to_wire(
-                        guidance, guidance.finding(check, result.contract),
+                        guidance, guidance.finding(check),
                     ),
                 }
                 for check in result.checks

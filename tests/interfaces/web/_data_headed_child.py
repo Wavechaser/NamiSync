@@ -255,7 +255,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return {click: point(dialog("restore-ledger").querySelector("[data-confirm-execution]"))};
 """, None),
     ("refused", r"""
-  await until(() => notice().startsWith("Close "), "the refusal");
+  await until(() => notice().startsWith("Ledger not restored."), "the refusal");
   await sleep(200);
   return {notice: notice(), listed: journey.beforeRestore, backups: backups()[0].length,
     focus_on_page: page().contains(document.activeElement)};

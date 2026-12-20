@@ -2859,8 +2859,7 @@ def test_startup_refuses_a_damaged_older_ledger_with_the_damaged_direction(
     assert len(reports) == 1
     assert "NamiSync database pair refused (database-damaged)" in reports[0]
     assert f" check --database '{paths.ledger}' --history-database" in reports[0]
-    # No backup NamiSync made can exist for a 0.1.0 ledger, so none is promised.
-    assert ("how to put a backup in its place" in reports[0]) is (version != "v4")
+    assert "how to put a backup in its place" not in reports[0]
     assert reports[0].count(" --history-database ") == 1
     assert "could not be safely read" not in reports[0]
     assert not list(paths.root.glob("*.backup-v*"))

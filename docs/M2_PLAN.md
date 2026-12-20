@@ -2582,21 +2582,14 @@ tests that can go. Remove them with the change. Keep the existing gates
 for effects, recovery and compatibility. No general error framework,
 new retry policy, B3c pruning, B22 work or sweep of database findings.
 
-- **M2-S23 Database guidance** (proposed, after G1). Keep B23's command
-  composer. Remove the desktop's prediction of what CLI `check` will say
-  and the page's replacement of service guidance in `restoreOutcome`.
-  Give guidance where the consequence warrants it. The page
-  owns presentation and local interaction failures. An unavailable
-  database can simply be reported as unavailable. No obligation to
-  distinguish a hold, permissions or storage by investigation.
-  [BUG-0441](BUGS.md#bug-0441) stays deferred.
-  - **Check** startup, Database and CLI with a selected pair beside a
-    healthy default pair. Run the displayed commands as printed. Keep
-    correct targets and quoting, a safe first diagnostic, explicit
-    preservation and reset advice where required, and no choice of backup
-    on the user's behalf. Rewording a CLI explanation should leave the
-    desktop unchanged.
-- **M2-S24 Advisory History recording** (proposed, after S23). Give
+- **M2-S23 Database guidance** (complete, 2026-12-20, accepted 2026-12-20).
+  [Desktop guidance](INTERFACES.md#database-guidance) leaves CLI explanations
+  to Check. Restore keeps service lines and adds local context. Independent
+  review caught task refusals dropping those lines. Selected-pair commands,
+  startup, 4,015 interface tests and the installed Data journey passed after
+  correcting a stale text expectation. Net −45 product, −33 tests.
+  [BUG-0441](BUGS.md#bug-0441) remains deferred.
+- **M2-S24 Advisory History recording** (accepted 2026-12-20, after S23). Give
   Forget, Purge and Restore one workflow result for recorded, partial
   and absent records. Render it once per interface. Keep nonmutating
   admission, the warning at review when known and applicable, and the
@@ -2609,7 +2602,7 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
     recording. Purge and Forget still record their start before the
     transaction when possible. Restore records only a confirmed swap.
     A failed recording never triggers another mutation attempt.
-- **M2-S25 Forget and Purge commands** (proposed, after S24). Share
+- **M2-S25 Forget and Purge commands** (accepted 2026-12-20, after S24). Share
   CLI admission, token handling, prompting, commit and reporting. Keep
   separate reviews, warnings, digests and transactions. Combine the
   matching CLI cases and child setup as the duplicate paths go.
@@ -2617,7 +2610,7 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
     stale and cross-operation tokens, empty Purge with a supplied token,
     contention and interruption. Keep real transaction kills for both,
     Forget's cascade checks and Purge's move-evidence cases.
-- **M2-S26 Incomplete maintenance runs** (proposed, after S24). Stop
+- **M2-S26 Incomplete maintenance runs** (accepted 2026-12-20, after S24). Stop
   using later runs and current ledger contents to infer the outcome of
   an unfinished Forget in [History](HISTORY.md#incomplete-runs). Show the
   missing outcome as unknown, as for Purge. Current tracking status may
@@ -2627,7 +2620,7 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
   - **Check** CLI and History before and after a later Forget and a
     ledger replacement. Neither event settles the old incomplete run.
     Preserve the incomplete record and any supported public fields.
-- **M2-S27 Desktop maintenance actions** (proposed, after S25–S26).
+- **M2-S27 Desktop maintenance actions** (accepted 2026-12-20, after S25–S26).
   Keep paging, counts and selection with Locations, listings and dated
   checks with Database. Share review, cancellation and settlement for
   Purge, Forget and Restore. Retire stale views after a possible
@@ -2637,7 +2630,7 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
     a lost reply, restore with stale reads and closing during work.
     Never replay or act on a stale target. Retained results still say
     what was recorded at the time. Exercise the installed page journey.
-- **M2-S28 Maintenance test consolidation** (proposed, after S27).
+- **M2-S28 Maintenance test consolidation** (accepted 2026-12-20, after S27).
   Review the remaining guidance text and command matrices, History lock
   and advisory cases, and affected CLI and browser probes. Separate
   executable discovery and quoting from diagnosis. Keep real command
@@ -2651,7 +2644,9 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
 
 #### Database file cleanup
 
-These are separately reviewable product changes. S29 can proceed
+Deferred by the user on 2026-12-20, including BUG-0444. Before reopening
+S29 settle whether to suspend rotation during clock rollback or change
+which three files survive. S30 and S31 wait with it. S29 can proceed
 independently of the simplification. S30 and S31 use G1's Database page,
 S27's action handling and the [database owner's listing and claims](DATABASE.md#data-protection).
 Keep deletion limited to the reviewed files. Revalidate eligibility and

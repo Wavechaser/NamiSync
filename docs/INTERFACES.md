@@ -1230,15 +1230,11 @@ desktop (`DesktopGuidance`, `desktop_history`).
 - **The check comes first.** For a damaged database, a backup copied into place,
   an unusable database (one or both), a failed backup of a damaged database or
   one with foreign key violations, and a restore that could not be confirmed,
-  the desktop shows `check` on this pair. It changes nothing and
-  says what is wrong and, where a backup could help, how to restore one with
-  which options. The desktop chooses no backup and does not say whether one
-  exists. Only `target-held-open` shows a restore line, because the user chose
-  that backup. For two unusable databases, or one whose peer is missing,
-  `check` says nothing of restoring that database, so there, and only there,
-  the desktop promises only what is wrong and shows a second command,
-  `restore --help`, which changes nothing either. Both come before any advice
-  to archive or delete.
+  the desktop shows a read-only `check` on this pair. It makes no prediction
+  about CLI advice and chooses no backup. Only `target-held-open` shows a
+  restore line for the backup the user chose. For a restorable unusable
+  database beside a missing or unusable peer, show `restore --help` too.
+  Both diagnostics precede any advice to archive or delete.
 - **Swapped files.** A desktop user gave no database paths, so the text says
   where NamiSync keeps each database and to put the right file back at each
   path with its own sidecars.
@@ -1250,12 +1246,10 @@ desktop (`DesktopGuidance`, `desktop_history`).
   text.
 - **The Database page** (M2-B3b) is the one place in the window that
   shows a command: what a check found of a database that is not `ok`
-  (`DesktopGuidance.finding`), a failed backup, and a restore. `finding` gives
-  the plain step where starting again or waiting answers it; for any other state
-  it says to close every window and command, keep the files and run `check`, and
-  promises how to put a backup in its place only where `check` says it for that
-  state. `lines` splits a text into its command lines and the rest, so the page
-  shows each command as one line to copy.
+  (`DesktopGuidance.finding`), a failed backup, and a restore. For a finding,
+  give the direct step when restarting or waiting suffices. Otherwise
+  say to close every window and command, keep existing files and run `check`. The page presents service guidance intact, adding local review,
+  task and command context where needed. Each command has its own line.
 - **Elsewhere in the window**, History directions and the Locations and History pages
   show no command. For a database NamiSync does not admit they say to close NamiSync
   and start it again the same way, because starting refuses it too and says
