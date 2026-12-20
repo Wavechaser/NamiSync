@@ -1,11 +1,13 @@
-"""Installed-wheel child for the Data page journey (M2-B3a O5).
+"""Installed-wheel child for the Data page journey (M2-B3a O5, M2-B3b O5).
 
 The production host runs on the parent's data folder, whose ledger already
 holds the locations the parent recorded through the CLI. The page opens Data
 from the rail, reads one location's counts, measures its layout at the window's
 default and minimum sizes, purges and then forgets the location, confirming each
-with a trusted click, and reads what History shows of both. The parent judges
-what the child reports.
+with a trusted click, and reads what History shows of both. Before them it checks
+and backs up both databases; after them it restores the ledger from that backup,
+refused first, for an open plan, then done, with what the list, Recents and
+History show of it. The parent judges what the child reports.
 """
 
 from __future__ import annotations
@@ -15,7 +17,8 @@ import json
 from _page_journey import run_page_steps
 
 
-SCREENSHOTS = ("data-default", "purge-confirmation", "data-minimum", "forget-confirmation", "history-forgotten")
+SCREENSHOTS = ("data-default", "purge-confirmation", "data-checked", "data-minimum", "forget-confirmation",
+               "history-forgotten", "restore-confirmation", "restore-refused", "data-restored")
 # The host's minimum logical window size (host.py).
 MINIMUM = (1024, 640)
 
@@ -54,6 +57,23 @@ const point = (element) => {
   const rect = element.getBoundingClientRect();
   return {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2};
 };
+// The databases: one group each, Ledger first, and a group's backups.
+const groups = () => [...page().querySelectorAll(".nami-data__database")];
+const backups = () => groups().map((group) => [...group.querySelectorAll(".nami-data__backup")]);
+const databases = () => groups().map((group) => [...group.children].map(text));
+async function askRestore() {
+  const restore = backups()[0].map((item) => item.querySelector("button"))
+    .find((button) => button.title === journey.backup);
+  restore.focus();
+  restore.click();
+  await until(() => dialog("restore-ledger").open, "the restore confirmation");
+  await sleep(400);
+  return asked("restore-ledger");
+}
+const cards = () => [...document.querySelectorAll(".nami-task-rail__row .nami-task-card")];
+const setupPanel = () => [...document.querySelectorAll(".nami-setup")].find(shown);
+const recentsRead = () => !setupPanel().querySelector(".nami-setup__refresh-recents").disabled;
+const recentPairs = () => [...setupPanel().querySelectorAll(".nami-setup__recent-pair")].map(text);
 const selector = () => document.querySelector('[role="radiogroup"][aria-label="History and Data"]');
 const choose = (id) => selector().querySelector(`[data-action="pane-${id}"]`).click();
 const historyPage = () => document.querySelector(".nami-history");
@@ -88,11 +108,11 @@ function layout() {
   const files = page().querySelector(".nami-data__files");
   const refresh = [...page().querySelectorAll("button")].find((item) => item.textContent === "Refresh");
   const controls = () => Object.fromEntries(Object.entries({refresh, purge: action("purge"), forget: action("forget"),
-    counts: page().querySelector(".nami-data__counts"), selector: selector()}).map(([name, item]) => [name, inView(item)]));
+    counts: page().querySelector(".nami-data__counts"), selector: selector(), check: action("check"), backup: action("backup")}).map(([name, item]) => [name, inView(item)]));
   const result = {
     viewport: [innerWidth, innerHeight],
     overflows: {document: overflows(document.scrollingElement), panel: overflows(document.querySelector(".nami-work-panel")),
-      page: overflows(page()), place: overflows(page().querySelector(".nami-data__place"))},
+      page: overflows(page()), list: overflows(page().querySelector(".nami-data__list")), place: overflows(page().querySelector(".nami-data__place"))},
     body: {client_height: body.clientHeight, scroll_height: body.scrollHeight, client_width: body.clientWidth,
       scroll_width: body.scrollWidth, rows: rows().length},
     leaves: rows().map((row) => row.querySelector(".nami-data__path-leaf"))
@@ -124,8 +144,20 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
   return {entrance: entrance.innerText.trim(), current: entrance.ariaCurrent, row: cells(library()), counts: counts(),
     listed: rows().length, notice: notice(),
-    files: [...page().querySelectorAll(".nami-data__file-groups > *")].map(text), layout: layout()};
+    files: databases(), layout: layout()};
 """, "data-default"),
+    ("checked", r"""
+  action("check").focus();
+  action("check").click();
+  await until(() => notice() === "Both databases passed.", "the check's result");
+  return {notice: notice(), databases: databases(), focus_kept: document.activeElement === action("check")};
+""", "data-checked"),
+    ("backed_up", r"""
+  action("backup").click();
+  await until(() => notice().startsWith("Backed up") && backups().every((items) => items.length > 0), "the backup's result");
+  journey.backup = backups()[0][0].querySelector("button").title;
+  return {notice: notice(), backups: backups().map((items) => items.map(text)), backup: journey.backup};
+""", None),
     ("purge_asked", r"""
   action("purge").focus();
   action("purge").click();
@@ -145,21 +177,11 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
     ("purge_history", r"""
   return {runs: await historyRuns("Purge")};
 """, None),
-    ("shrink", r"""
-  journey.height = innerHeight;
-  return {resize: __MINIMUM__};
-""", None),
-    ("minimum", r"""
-  await until(() => innerHeight < journey.height - 40, "the minimum window");
+    ("forget_asked", r"""
   choose("data");
   await until(settled, "the locations again");
-  await until(() => page().querySelectorAll(".nami-data__file-groups li").length > 0, "the files again");
   library().querySelector("button").click();
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
-  await sleep(400);
-  return {notice: notice(), layout: layout()};
-""", "data-minimum"),
-    ("forget_asked", r"""
   action("forget").click();
   await until(() => dialog("forget")?.open, "the forget confirmation");
   await sleep(400);
@@ -177,6 +199,85 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
     ("forget_history", r"""
   return {runs: await historyRuns("Forget")};
 """, "history-forgotten"),
+    ("plan_open", r"""
+  cards()[0].click();
+  await until(() => setupPanel(), "the first task's Setup");
+  for (const purpose of ["source", "target"]) {
+    const input = setupPanel().querySelector(`#setup-${purpose}-path`);
+    input.value = paths[purpose];
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    input.dispatchEvent(new Event("blur", {bubbles: true}));
+    await until(() => input.dataset.state === "resolved", `the ${purpose} folder`);
+  }
+  [...setupPanel().querySelectorAll("button")].find((item) => item.textContent === "Create plan").click();
+  await until(() => !setupPanel() && /review|no changes|nothing/i.test(text(cards()[0])), "the plan");
+  journey.planned = cards()[0].dataset.taskLabel;
+  const named = cards()[0].ariaLabel;
+  // A second task's Setup stays open through the restore.
+  document.querySelector(".nami-task-rail__create").click();
+  await until(() => cards().length === 2 && setupPanel() && recentsRead(), "the second task's Setup");
+  return {named, pairs: recentPairs()};
+""", None),
+    ("refusal_asked", r"""
+  document.querySelector(".nami-task-rail__history").click();
+  await until(() => shown(selector()), "the selector");
+  choose("data");
+  await until(() => settled() && backups()[0].length > 0, "the locations and backups");
+  return await askRestore();
+""", "restore-confirmation"),
+    ("refusal_confirm", r"""
+  return {click: point(dialog("restore-ledger").querySelector("[data-confirm-execution]"))};
+""", None),
+    ("refused", r"""
+  await until(() => notice().startsWith("Close "), "the refusal");
+  await sleep(200);
+  return {notice: notice(), listed: rows().length, backups: backups()[0].length,
+    focus_on_page: page().contains(document.activeElement)};
+""", "restore-refused"),
+    ("restore_asked", r"""
+  cards().find((card) => card.dataset.taskLabel === journey.planned).closest(".nami-task-rail__row")
+    .querySelector(".nami-task-rail__close").click();
+  await until(() => cards().length === 1, "the plan's close");
+  return await askRestore();
+""", None),
+    ("restore_confirm", r"""
+  return {click: point(dialog("restore-ledger").querySelector("[data-confirm-execution]"))};
+""", None),
+    ("restored", r"""
+  await until(() => notice().startsWith("Ledger restored") && settled() && library() !== null, "the restore's result");
+  await sleep(200);
+  return {notice: notice(), row: cells(library()), listed: rows().length, databases: databases(),
+    backups: backups()[0].map((item) => item.querySelector("button").title), focus_on_page: page().contains(document.activeElement)};
+""", "data-restored"),
+    ("restore_recents", r"""
+  cards()[0].click();
+  await until(() => setupPanel() && recentPairs().some((pair) => pair.includes(paths.library)), "the restored pair in Recents");
+  return {pairs: recentPairs()};
+""", None),
+    ("restore_history", r"""
+  document.querySelector(".nami-task-rail__history").click();
+  return {runs: await historyRuns("Restore")};
+""", None),
+    ("shrink", r"""
+  journey.height = innerHeight;
+  return {resize: __MINIMUM__};
+""", None),
+    ("minimum", r"""
+  await until(() => innerHeight < journey.height - 40, "the minimum window");
+  choose("data");
+  await until(settled, "the locations again");
+  await until(() => page().querySelectorAll(".nami-data__file-groups li").length > 0, "the files again");
+  library().querySelector("button").click();
+  await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
+  await sleep(400);
+  // Opened with the keyboard, the file details show where the files are.
+  const summary = page().querySelector(".nami-data__details > summary");
+  const layouts = layout();
+  summary.focus();
+  summary.click();
+  await until(() => inView(summary.nextElementSibling), "the folder in the file details");
+  return {notice: notice(), layout: layouts, details: text(summary.parentElement)};
+""", "data-minimum"),
 )
 
 

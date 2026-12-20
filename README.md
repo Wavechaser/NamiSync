@@ -68,7 +68,8 @@ progress, throughput and estimated time remaining. Filesystem completion,
 verification, database recording and audit results remain distinct: a successful
 copy does not conceal an unsuccessful verification or a failure to save evidence.
 The desktop's History page and the CLI show retained runs, and its Data page
-lists the folders the ledger tracks. The desktop and CLI use the same
+lists the folders the ledger tracks and checks, backs up and restores both
+databases. The desktop and CLI use the same
 underlying workflows.
 
 ## Current state
@@ -245,7 +246,8 @@ namisync forget --location-id 3
 
 Check the databases, back them up, or replace the ledger or history with a
 backup (the replaced database is kept; close NamiSync windows first when
-`namisync check` does not report it as `ok`):
+`namisync check` does not report it as `ok`). The desktop's Data page does the
+same for a database that passes its check:
 
 ```powershell
 namisync check
@@ -274,8 +276,7 @@ never hides the other result axes in rendered output.
 
 - No durable plan/session queue or restart-resume.
 - No cross-process desktop task visibility, background integrity, concurrent
-  file execution, a desktop page for database backup and restore (the command
-  line has them), or history retention controls.
+  file execution, or history retention controls.
 - No automatic execution or bypass of reviewed-plan confirmation.
 - The desktop host requires standard Windows permissions and refuses elevated
   launches before exposing commands. [Defense model](docs/DEFENSE.md#21-supported-environment-and-trusted-computing-base)

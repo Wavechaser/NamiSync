@@ -1216,6 +1216,10 @@ transaction, verified once, with one `backup-v4`.
   `HistoryStore` writers in tests and measurement tools have no ledger. The
   read rule below places a run with no stamp in an earlier ledger, except a
   restore.
+- A location id the desktop remembers outside the ledger travels with the
+  instance id it was read beside, and is used only in that ledger: a restore
+  gives the same numbers to other folders
+  ([BRIDGE](BRIDGE.md#slot-lifetime)).
 - **Restore lineage** (M2-A4, user decisions 2026-11-20 and 2026-11-25). Ledger
   v5 holds `ledger_lineage`, added to the unreleased schema in place with no
   new version or migration step. A `backup-cut` row `(X, T)` says that History
@@ -1958,7 +1962,8 @@ transaction and History's shared while they record themselves
   `Planning refused:` or `Execution refused:` for sync, or `Inventory refused:`, `Baseline refused:`,
   `Verify refused:` or `Rebaseline refused:`, with the claim's own message
   (`DatabaseMaintenanceActive`, or `DatabaseInUse` on first use), and exits 3. The desktop receives the
-  definitive fixed bridge error `database_maintenance`
+  definitive fixed bridge error `database_maintenance`, or
+  `ledger_restoring` or `ledger_restored` beside a ledger restore of its own
   ([BRIDGE](BRIDGE.md#fixed-errors)), whose path-free message the page shows
   for Setup inventory, inventory refresh, integrity and execution: no attempt is
   left pending or uncertain, the task keeps its prior state, execution's
@@ -2006,9 +2011,10 @@ transaction and History's shared while they record themselves
   use the location ([Forget](#forget)), and a ledger restore every task of its
   own window that holds anything read from the ledger. Setup's remembered
   folder choices are no task and do not block, although after a restore their
-  location id can name another folder: whoever runs a restore from the desktop
-  must drop them. The page does so for its own window's restore (M2-B3b
-  outcome 5, pending); a restore by another process is M2-B22's
+  location id can name another folder: each carries the instance id of the
+  ledger it was read from, and admission refuses it in any other
+  ([BRIDGE](BRIDGE.md#slot-lifetime)). A restore by another process while a
+  start is between its admission and its bind is M2-B22's
   ([Data Protection](#data-protection)).
 
 ## Data Protection
@@ -2018,8 +2024,8 @@ outcome 4 (2026-11-25) in `namisync/db/maintenance.py`, met for the pair in
 `namisync/workflows/database_maintenance.py`. The CLI commands `namisync check`,
 `namisync backup` and `namisync restore` are their first consumer (M2-A4
 outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)). The service of
-an open desktop can run all three too (M2-B3b outcome 3); its page follows in
-M2-B3b. Tests:
+an open desktop runs all three too (M2-B3b outcome 3), from its Data page
+([DESKTOP_UI](DESKTOP_UI.md#data-page)). Tests:
 `tests/database/test_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
 child processes: kills per stage, readers, writers, an idle desktop),
 `tests/interfaces/test_open_desktop_maintenance.py` (a service with both
@@ -2113,8 +2119,9 @@ restores killed midway, then the real entry point).
   pre-restore backups restore kept. Their name grammar is the one rotation
   removes by; the listing also requires a real date and, as for the others,
   ignores the database name's case. A name does not prove a usable backup: only
-  restore's own validation does. Neither check nor the Data page shows them yet
-  (M2-B3b).
+  restore's own validation does. Check does not show them; the Data page lists
+  them with the update backups, and a restore there looks its name up in a new
+  listing under both claims (`listed_backup`), refusing `backup-gone` otherwise.
 
   None of these changes a state, the pair contract or the exit code.
   `.replaced-` sets and the other database's own files (a custom path may be
@@ -2158,8 +2165,8 @@ restores killed midway, then the real entry point).
   `<main name>.backup-<stamp>Z` in that format, ASCII digits only. It keeps the
   new backup by path whatever its stamp, and the newest two others by stamp;
   it never removes or counts either live database main, which a custom path
-  may name like a backup of the other role; it reports each failed removal
-  and never raises. Migration backups
+  may name like a backup of the other role; it reports each failed removal,
+  apart from a folder it could not list, and never raises. Migration backups
   (`.backup-v<N>-…`) are never rotated: they are the only way back to the
   version that wrote them, and restore refuses a 0.1.0 one; check lists them.
   Temporaries, `.replaced-*` sets and every other name are left alone.

@@ -8,10 +8,13 @@ const STEPS = Object.freeze({
   forget: Object.freeze({ review: bridge.reviewForget, commit: bridge.commitForget }),
 });
 
+const RESTORED = Object.freeze({ state: "restored", guidance: Object.freeze([]), at: null });
+
 // The Data page's one owner (M2-B3a): the page of ledger locations it shows
 // with its place and the way back, each shown location's counts, the selected
-// location, the files listed beside the databases, and the one purge or forget
-// in progress with what the last one came to.
+// location, the files listed beside the databases, what the last check in this
+// window found of each database, and the one action in progress (purge, forget,
+// check, backup or restore) with what the last one came to.
 //
 // Reads lease "data-read", renewed by each entry, page move and Refresh, and
 // count only while the page shows, so an older reply drops. Counts are read one
@@ -25,12 +28,20 @@ const STEPS = Object.freeze({
 // list) is never confirmed; the list is read again instead. Leaving the page
 // drops a review; a commit runs on, and its result shows on return.
 //
+// A check, a backup and a restore (M2-B3b) are no task and poll nothing: the
+// reply says what each came to, and a lost one is never sent again. A restore
+// looks its backup up again for the confirmation, and the service does once
+// more as it runs. A check's finding is kept for the window's life, with its
+// time, until a restore replaces that database, or may have; the page then
+// says that it has not been checked since.
+// afterRestore(role) tells the rest of the window then.
+//
 // confirm(kind, review, {onConfirm, onCancel}) shows the confirmation;
 // taskName(id) names an open task, or answers null. render(model) receives a
 // frozen model of what to show.
-export function createDataCommands({ nav, render, confirm, taskName }) {
-  if (![render, confirm, taskName, nav?.go].every((value) => typeof value === "function")) {
-    throw new TypeError("Data commands need navigation, a render callback, a confirmation and task names");
+export function createDataCommands({ nav, render, confirm, taskName, afterRestore }) {
+  if (![render, confirm, taskName, afterRestore, nav?.go].every((value) => typeof value === "function")) {
+    throw new TypeError("Data commands need navigation, a render callback, a confirmation, task names and afterRestore");
   }
   const reads = slot("data-read");
   // after: the cursor of the page shown or asked for (null: the first page);
@@ -40,8 +51,12 @@ export function createDataCommands({ nav, render, confirm, taskName }) {
   let counts = new Map();
   let selected = null;
   let leftovers = { state: "idle", databases: null, delayed: false };
-  // The purge or forget in progress: {kind, id, text, step}, step "review",
-  // "confirm" or "commit"; and what the last one came to.
+  // Each database's last check here, by role: {state, guidance, at}; state
+  // "restored" when a restore replaced it since, or may have.
+  let checks = Object.freeze({ ledger: null, history: null });
+  // The action in progress: {kind, step}, step "review", "confirm" or "commit",
+  // with a purge's or forget's {id, text} or a restore's {role, name}; and
+  // what the last one came to.
   let action = null;
   let outcome = null;
   // Whether that outcome settled while the page showed: the next entry drops it.
@@ -61,6 +76,7 @@ export function createDataCommands({ nav, render, confirm, taskName }) {
       }),
       selected: rows.find((location) => location.location_id === selected) ?? null,
       leftovers: Object.freeze({ ...leftovers }),
+      checks,
       delayed: list.delayed,
       action: action === null ? null : Object.freeze({ ...action }),
       outcome,
@@ -136,21 +152,23 @@ export function createDataCommands({ nav, render, confirm, taskName }) {
     await countLocations(live);
   }
 
+  // The last listing stays shown until the next one replaces it.
   async function readLeftovers(live) {
-    leftovers = { state: "reading", databases: null, delayed: false };
+    const asked = { state: "reading", databases: leftovers.databases, delayed: false };
+    leftovers = asked;
     publish();
     let next;
     try {
       const reply = await bridge.listDatabaseLeftovers(() => {
-        if (!live()) return;
-        leftovers.delayed = true;
+        if (!live() || leftovers !== asked) return;
+        asked.delayed = true;
         publish();
       });
       next = { state: "listed", databases: reply.databases, delayed: false };
     } catch {
       next = { state: "failed", databases: null, delayed: false };
     }
-    if (!live()) return;
+    if (!live() || leftovers !== asked) return;
     leftovers = next;
     publish();
   }
@@ -200,10 +218,25 @@ export function createDataCommands({ nav, render, confirm, taskName }) {
   }
 
   function settle(kind, id, text, value) {
+    settled({ kind, id, text, ...value });
+  }
+
+  function settled(value) {
     action = null;
-    outcome = Object.freeze({ kind, id, text, ...value });
+    outcome = Object.freeze(value);
     outcomeShown = nav.location.page === "data";
   }
+
+  function begin(attempt) {
+    action = attempt;
+    outcome = null;
+    publish();
+  }
+
+  const taskNames = (reply) => ({
+    otherTasks: reply.other_tasks,
+    tasks: Object.freeze(reply.task_ids.map((task) => taskName(task) ?? "a task")),
+  });
 
   // Shows what an ended purge or forget left: the location counted again, or
   // the list read again when it may hold the location no more.
@@ -227,9 +260,7 @@ export function createDataCommands({ nav, render, confirm, taskName }) {
         || counts.get(selected).state === "gone") return;
     const { location_id: id, text } = location;
     const attempt = { kind, id, text, step: "review", delayed: false };
-    action = attempt;
-    outcome = null;
-    publish();
+    begin(attempt);
     let reply = null;
     try {
       reply = await STEPS[kind].review(id, () => delay(attempt));
@@ -295,18 +326,130 @@ export function createDataCommands({ nav, render, confirm, taskName }) {
     if (reply === null) settle(kind, id, text, { state: "unconfirmed" });
     else if (reply.state === "done") settle(kind, id, text, { state: "done", ...reply.result });
     else {
-      settle(kind, id, text, {
-        state: "refused", refusal: reply.refusal, otherTasks: reply.other_tasks,
-        tasks: Object.freeze(reply.task_ids.map((task) => taskName(task) ?? "a task")),
-      });
+      settle(kind, id, text, { state: "refused", refusal: reply.refusal, ...taskNames(reply) });
     }
     publish();
     reread(id, kind === "forget" || reply === null || reply.refusal === "unknown-location");
   }
 
+  // The backups and temporaries as an ended check, backup or restore left them.
+  function relist() {
+    if (nav.location.page !== "data") return;
+    const live = lease(reads);
+    void readLeftovers(() => live() && nav.location.page === "data");
+  }
+
+  async function check() {
+    if (action !== null || nav.location.page !== "data") return;
+    const attempt = { kind: "check", step: "commit", delayed: false };
+    begin(attempt);
+    let reply = null;
+    try {
+      reply = await bridge.checkDatabases(() => delay(attempt));
+    } catch {
+      // Nothing changed, but what it found is unknown.
+    }
+    if (reply?.state === "checked") {
+      const at = new Date().toISOString();
+      checks = Object.freeze(Object.fromEntries(
+        reply.databases.map(({ role, ...found }) => [role, Object.freeze({ ...found, at })])));
+    }
+    settled({
+      kind: "check", state: reply?.state ?? "unconfirmed",
+      unsound: Object.freeze((reply?.databases ?? []).filter(({ state }) => state !== "ok").map(({ role }) => role)),
+    });
+    publish();
+  }
+
+  async function backup() {
+    if (action !== null || nav.location.page !== "data") return;
+    const attempt = { kind: "backup", step: "commit", delayed: false };
+    begin(attempt);
+    let reply = null;
+    try {
+      reply = await bridge.backUpDatabases(() => delay(attempt));
+    } catch {
+      // A backup may have been made, so the listing is read again either way.
+    }
+    settled({ kind: "backup", ...(reply ?? { state: "unconfirmed" }) });
+    publish();
+    relist();
+  }
+
+  // One listed backup, by its role and name; both are resolved again.
+  async function restore(role, name) {
+    const listed = leftovers.databases?.find((database) => role === database.role)
+      ?.backups.find((item) => item.name === name);
+    if (action !== null || listed === undefined || nav.location.page !== "data") return;
+    const attempt = { kind: "restore", role, name, step: "review", delayed: false };
+    begin(attempt);
+    let reply = null;
+    try {
+      reply = await bridge.reviewRestore(role, name, () => delay(attempt));
+    } catch {
+      // Worded as a backup that could not be looked up.
+    }
+    if (action !== attempt) return;
+    if (nav.location.page !== "data") {
+      action = null;
+      return;
+    }
+    if (reply?.state !== "reviewed") {
+      const reason = { gone: "backup-gone", "maintenance-active": "database-in-use" }[reply?.state] ?? "review-failed";
+      settled({ kind: "restore", role, state: "refused", reason, guidance: [], kept: null });
+      publish();
+      relist();
+      return;
+    }
+    attempt.step = "confirm";
+    attempt.delayed = false;
+    publish();
+    confirm(`restore-${role}`, reply.review, {
+      onCancel() {
+        action = null;
+        publish();
+      },
+      onConfirm() { void commitRestore(attempt); },
+    });
+  }
+
+  async function commitRestore(attempt) {
+    const { role, name } = attempt;
+    attempt.step = "commit";
+    publish();
+    let reply = null;
+    try {
+      reply = await bridge.restoreDatabase(role, name, () => delay(attempt));
+    } catch {
+      // Whether the database was replaced is unknown.
+    }
+    settled({
+      kind: "restore", role,
+      ...(reply === null ? { state: "unconfirmed" } : { ...reply, ...taskNames(reply) }),
+    });
+    if (reply !== null && reply.state !== "done" && reply.reason !== "restore-unconfirmed") {
+      publish();
+      relist();
+      return;
+    }
+    // Replaced, or it may be: nothing read from the old one is shown as the new one's.
+    checks = Object.freeze({ ...checks, [role]: RESTORED });
+    if (role === "ledger") {
+      Object.assign(list, { after: null, earlier: [], page: null, state: "idle", reason: null });
+      counts = new Map();
+      selected = null;
+    }
+    publish();
+    if (nav.location.page === "data") {
+      if (role === "ledger") refresh();
+      else relist();
+    }
+    afterRestore(role);
+  }
+
   publish();
   return Object.freeze({
     enter, refresh, next, previous, select,
-    purge: () => start("purge"), forget: () => start("forget"),
+    purge: () => start("purge"), forget: () => start("forget"), check, backup, restore,
   });
 }

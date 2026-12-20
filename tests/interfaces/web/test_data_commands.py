@@ -1,15 +1,19 @@
-"""The Data page's commands (M2-B3a): exact ingress, in-band states, purge and forget."""
+"""The Data page's commands (M2-B3a, M2-B3b): exact ingress, in-band states, purge and
+forget, and the databases' check, backup and restore."""
 
 from __future__ import annotations
 
 from contextlib import closing
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
 import re
 import sqlite3
 from threading import Event, Thread
+from time import monotonic, sleep
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -17,7 +21,9 @@ from namisync.core.models import VolumeId
 from namisync.core.scalars import MAX_SAFE_INTEGER
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
 from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
-from namisync.db.maintenance import DatabaseLeftovers, DatabaseTemporary, MigrationBackup
+from namisync.db.maintenance import (
+    DatabaseCheckState, DatabaseLeftovers, DatabaseTemporary, MaintenanceBackup, MigrationBackup, rotate_backups,
+)
 from namisync.db.schema import DatabaseMigrationRequired, initialize_history, initialize_ledger
 from namisync.interfaces.cli import EXIT_SUCCESS, main
 from namisync.interfaces.service import NamiSyncService
@@ -43,7 +49,8 @@ from namisync.workflows import (
     PurgeResultView,
     PurgeReviewView,
 )
-from namisync.workflows.database_maintenance import DatabaseLeftoverListing
+from namisync.workflows.database_maintenance import DatabaseLeftoverListing, DatabasePairBackup, RestoreReview
+from namisync.workflows.database_pair import DatabasePairContract, DatabasePairState
 from namisync.workflows.models import ForgetTaskReference, HistoryRemedy, HistoryRemedyKind
 
 from _command_catalog import COMMAND_POLICY
@@ -58,7 +65,8 @@ HEX = "0123456789abcdef"
 WAIT_SECONDS = 20.0
 DATA_COMMANDS = (
     "list_locations", "read_location_counts", "review_purge", "commit_purge",
-    "review_forget", "commit_forget", "list_database_leftovers",
+    "review_forget", "commit_forget", "list_database_leftovers", "check_databases", "backup_databases",
+    "review_restore", "restore_database",
 )
 
 
@@ -101,11 +109,11 @@ def _rows(ledger: Path) -> list[tuple]:
         return connection.execute("SELECT location_id, rel_path FROM inventory ORDER BY id").fetchall()
 
 
-def _dispatcher(registry) -> BridgeDispatcher:
+def _dispatcher(registry, slots: FolderSlotTable | None = None) -> BridgeDispatcher:
     return BridgeDispatcher(
         document=SimpleNamespace(require_trusted=lambda: None),
         commands=production_command_specs(
-            picker=lambda: None, slots=FolderSlotTable(), registry=registry, cosmetics=object(),
+            picker=lambda: None, slots=slots or FolderSlotTable(), registry=registry, cosmetics=object(),
             shell_ready=lambda _generation: None,
             readiness_echo=lambda _generation, _challenge: False,
         ),
@@ -250,20 +258,43 @@ def test_a_location_an_open_task_uses_names_that_task(tmp_path: Path) -> None:
                 "state": "refused", "refusal": "tasks", "task_ids": [shell.task_id],
                 "other_tasks": 0, "result": None,
             }
+        # A plan stops no check or backup, and a ledger restore, which it does stop, names it.
+        assert _call(dispatcher, "check_databases", {})["state"] == "checked"
+        assert _call(dispatcher, "backup_databases", {})["state"] == "done"
+        [name] = _backups(dispatcher, "ledger")
+        assert _restore(dispatcher, "ledger", name) == {
+            "state": "refused", "reason": "tasks", "task_ids": [shell.task_id], "other_tasks": 0,
+            "guidance": [{"command": False, "text": "1 open task(s) in this window use the ledger. "
+                          "Close them, then restore again."}],
+            "kept": None, "history": None,
+        }
+        # A plan no task shows is only counted.
+        session = service.start_plan(str(source), str(target))
+        deadline = monotonic() + 10
+        while service.get_session(session.session_id).result is None:
+            assert monotonic() < deadline, "the plan did not finish"
+            sleep(0.01)
+        refused = _restore(dispatcher, "ledger", name)
+        assert (refused["reason"], refused["task_ids"], refused["other_tasks"]) == ("tasks", [shell.task_id], 1)
 
 
 def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path: Path) -> None:
     ledger, history = _databases(tmp_path)
     (tmp_path / f"ledger.db.migration-{HEX}.tmp").write_bytes(b"xx")
     (tmp_path / "history.db.backup-v8-20261125T010203456789Z").write_bytes(b"xxx")
-    (tmp_path / "history.db.backup-20261125T010203456789Z").write_bytes(b"x")  # not on the page yet
-    empty = {"temporary_count": 0, "temporaries": [], "update_backup_count": 0, "update_backups": []}
+    (tmp_path / "history.db.backup-20261126T010203456789Z").write_bytes(b"x")
+    (tmp_path / "history.db.backup-yesterday").write_bytes(b"x")  # no name NamiSync gives
+    empty = {"temporary_count": 0, "temporaries": [], "backup_count": 0, "backups": []}
     found = {"databases": [
-        {**empty, "role": "ledger", "state": "listed", "folder": str(tmp_path), "temporary_count": 1,
+        {**empty, "role": "ledger", "state": "listed", "folder": str(tmp_path), "name": "ledger.db",
+         "temporary_count": 1,
          "temporaries": [{"name": f"ledger.db.migration-{HEX}.tmp", "kind": "migration", "size": 2}]},
-        {**empty, "role": "history", "state": "listed", "folder": str(tmp_path), "update_backup_count": 1,
-         "update_backups": [{"name": "history.db.backup-v8-20261125T010203456789Z", "version": 8,
-                             "at": "2026-11-25T01:02:03.456789+00:00", "size": 3}]},
+        {**empty, "role": "history", "state": "listed", "folder": str(tmp_path), "name": "history.db",
+         "backup_count": 2, "backups": [
+             {"name": "history.db.backup-20261126T010203456789Z", "version": None,
+              "at": "2026-11-26T01:02:03.456789+00:00", "size": 1},
+             {"name": "history.db.backup-v8-20261125T010203456789Z", "version": 8,
+              "at": "2026-11-25T01:02:03.456789+00:00", "size": 3}]},
     ]}
     with NamiSyncService(ledger, history) as service:
         dispatcher = _dispatcher(TaskRegistry(service))
@@ -275,7 +306,8 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
         with acquire_database_claim(ledger, exclusive=True):
             listed = _call(dispatcher, "list_database_leftovers", {})["databases"]
         assert listed == [
-            {**empty, "role": "ledger", "state": "maintenance-active", "folder": str(tmp_path)},
+            {**empty, "role": "ledger", "state": "maintenance-active", "folder": str(tmp_path),
+             "name": "ledger.db"},
             found["databases"][1],
         ]
         assert _call(dispatcher, "list_database_leftovers", {}) == found
@@ -302,6 +334,332 @@ def test_a_folder_that_cannot_be_listed_is_unavailable_never_clean(
         monkeypatch.undo()
     assert [(entry["role"], entry["state"]) for entry in listed] == [
         ("ledger", "unavailable"), ("history", "listed")]
+
+
+# --- the databases' own actions (M2-B3b) -----------------------------------------
+
+
+def _open_pair(directory: Path) -> tuple[NamiSyncService, Path, Path]:
+    """A service as the desktop holds it, over a new pair it has open."""
+
+    directory.mkdir(parents=True, exist_ok=True)
+    ledger, history = directory / "ledger.db", directory / "history.db"
+    service = NamiSyncService(ledger, history)
+    assert service.initialize_database_contracts().state == "ready"
+    assert service.adopt_database_contracts().state == "ready"
+    service.list_locations(), service.list_history()
+    return service, ledger, history
+
+
+def _backups(dispatcher: BridgeDispatcher, role: str) -> list[str]:
+    databases = _call(dispatcher, "list_database_leftovers", {})["databases"]
+    return [backup["name"] for database in databases if database["role"] == role
+            for backup in database["backups"]]
+
+
+def _restore(dispatcher: BridgeDispatcher, role: str, name: str) -> dict[str, object]:
+    return _call(dispatcher, "restore_database", {"role": role, "backup": name})
+
+
+def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_path: Path) -> None:
+    service, ledger, history = _open_pair(tmp_path)
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        _location(ledger, "Before")
+        assert _call(dispatcher, "check_databases", {}) == {"state": "checked", "databases": [
+            {"role": role, "state": "ok", "guidance": []} for role in ("ledger", "history")]}
+        assert _call(dispatcher, "backup_databases", {}) == {
+            "state": "done", "reason": None, "guidance": [], "backed_up": ["ledger", "history"],
+            "removed": 0, "not_removed": [], "unlisted": []}
+        [name] = _backups(dispatcher, "ledger")
+        reviewed = _call(dispatcher, "review_restore", {"role": "ledger", "backup": name})
+        [listed] = _call(dispatcher, "list_database_leftovers", {})["databases"][0]["backups"]
+        assert reviewed == {"state": "reviewed", "review": {**listed, "history_problem": None}}
+        _location(ledger, "After")
+
+        restored = _restore(dispatcher, "ledger", name)
+
+        [kept, source] = _backups(dispatcher, "ledger")
+        assert source == name and restored == {
+            "state": "done", "reason": None, "guidance": [], "task_ids": [], "other_tasks": 0,
+            "kept": kept, "history": {"state": "recorded", "problem": None, "direction": None}}
+        assert [row["text"] for row in _call(dispatcher, "list_locations", {"after": None})["page"]["locations"]] == [
+            "E:\\Before"]
+        runs = _call(dispatcher, "list_history_runs",
+                     {"activity_kind": None, "since": None, "until": None, "after": None})["page"]["runs"]
+        assert [run["activity_kind"] for run in runs] == ["restore"]
+
+        [name] = _backups(dispatcher, "history")
+        assert _call(dispatcher, "review_restore", {"role": "history", "backup": name})["state"] == "reviewed"
+        assert _restore(dispatcher, "history", name)["state"] == "done"
+
+
+def test_a_restore_opens_only_what_the_listing_names(tmp_path: Path) -> None:
+    service, ledger, history = _open_pair(tmp_path / "data")
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        _call(dispatcher, "backup_databases", {})
+        [ours], [theirs] = _backups(dispatcher, "ledger"), _backups(dispatcher, "history")
+        real = ledger.with_name(ours).read_bytes()
+        # Another name's grammar, the other role's backup, a folder and a file removed since.
+        (ledger.parent / "other.db.backup-20261125T010203456789Z").write_bytes(real)
+        folder = ledger.with_name("ledger.db.backup-20261125T010203456789Z")
+        folder.mkdir()
+        removed = "ledger.db.backup-20261124T010203456789Z"
+        before = _rows(ledger)
+        for name in ("other.db.backup-20261125T010203456789Z", theirs, folder.name, removed):
+            for command, gone in (
+                ("review_restore", {"state": "gone", "review": None}),
+                ("restore_database", {"state": "refused", "reason": "backup-gone", "task_ids": [],
+                                      "other_tasks": 0, "kept": None, "history": None}),
+            ):
+                reply = _call(dispatcher, command, {"role": "ledger", "backup": name})
+                assert {key: reply[key] for key in gone} == gone, (command, name)
+        assert _rows(ledger) == before and _backups(dispatcher, "ledger") == [ours]
+        with acquire_database_claim(ledger, exclusive=True):
+            assert _call(dispatcher, "review_restore", {"role": "ledger", "backup": ours}) == {
+                "state": "maintenance-active", "review": None}
+            assert _restore(dispatcher, "ledger", ours)["reason"] == "database-in-use"
+            assert _call(dispatcher, "check_databases", {}) == {"state": "in-use", "databases": []}
+            assert _call(dispatcher, "backup_databases", {})["reason"] == "database-in-use"
+
+
+def test_each_unusable_backup_is_refused_with_restores_own_reason(tmp_path: Path) -> None:
+    service, ledger, history = _open_pair(tmp_path)
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        _call(dispatcher, "backup_databases", {})
+        [ours], [theirs] = _backups(dispatcher, "ledger"), _backups(dispatcher, "history")
+        ours, theirs = (ledger.with_name(name).read_bytes() for name in (ours, theirs))
+        name = "ledger.db.backup-v5-20261125T010203456789Z"
+
+        def newer(path: Path) -> None:
+            path.write_bytes(ours)
+            with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+                connection.execute("UPDATE schema_metadata SET value = '99' WHERE key = 'schema_version'")
+
+        for reason, write in (
+            ("backup-damaged", lambda path: path.write_bytes(b"x" * 4096)),
+            ("backup-wrong-role", lambda path: path.write_bytes(theirs)),
+            ("backup-newer", newer),
+        ):
+            write(ledger.with_name(name))
+            refused = _restore(dispatcher, "ledger", name)
+            assert (refused["state"], refused["reason"], refused["kept"], refused["history"]) == (
+                "refused", reason, None, None), refused
+
+
+def test_a_database_that_fails_its_check_gets_its_restore_as_a_command(tmp_path: Path) -> None:
+    service, ledger, history = _open_pair(tmp_path / "it's \u202e here")
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        _call(dispatcher, "backup_databases", {})
+        [name] = _backups(dispatcher, "ledger")
+        with closing(sqlite3.connect(ledger, isolation_level=None)) as connection:
+            connection.execute("PRAGMA foreign_keys = OFF")
+            connection.execute("INSERT INTO mappings(source_location_id, target_location_id, created_at) "
+                               "VALUES (1000, 2000, '2026-01-01T00:00:00.000000Z')")
+        before = {path.name for path in ledger.parent.iterdir()}
+        guidance = service.desktop_guidance()
+
+        [found, beside] = _call(dispatcher, "check_databases", {})["databases"]
+
+        assert (found["state"], beside) == (
+            "foreign-key-violations", {"role": "history", "state": "ok", "guidance": []})
+        assert [line["text"] for line in found["guidance"] if line["command"]] == [guidance.command("check")]
+        refused = _restore(dispatcher, "ledger", name)
+        # The exact text, its hidden character included: only that reaches the files.
+        assert (refused["reason"], refused["guidance"]) == ("target-held-open", [
+            {"command": True, "text": guidance.restore_command("ledger", ledger.with_name(name))}])
+        assert "\u202e" in refused["guidance"][0]["text"]
+        backup = _call(dispatcher, "backup_databases", {})
+        assert (backup["state"], backup["reason"], backup["backed_up"]) == ("refused", "backup-failed", [])
+        assert any(line["command"] for line in backup["guidance"])
+        assert {path.name for path in ledger.parent.iterdir()} == before
+
+
+def _choose(dispatcher: BridgeDispatcher, purpose: str, candidate: dict[str, object]) -> dict[str, object]:
+    return _call(dispatcher, "admit_location", {
+        "purpose": purpose, "candidate": {**candidate, "selected_mount": None}})
+
+
+def _start(dispatcher: BridgeDispatcher, command: str, **choices: str) -> dict[str, object]:
+    task = _call(dispatcher, "create_task", {"command_id": uuid4().hex})["task_id"]
+    more = {"options": _call(dispatcher, "read_setup", {"task_id": None})["snapshot"]["options"]
+            } if command == "start_plan" else {}
+    reply = _call(dispatcher, command, {"task_id": task, "command_id": uuid4().hex, **choices, **more})
+    assert ("session_id" in reply) is ("error" not in reply)
+    return reply
+
+
+def test_an_id_of_the_replaced_ledger_reaches_no_folder_and_no_start(tmp_path: Path) -> None:
+    """Two ledgers whose id 2 names different folders, and one window across their restore."""
+
+    service, ledger, history = _open_pair(tmp_path / "data")
+    folders = {name: tmp_path / name for name in ("source", "first", "second")}
+    for folder in folders.values():
+        folder.mkdir()
+    databases = ["--database", str(ledger), "--history-database", str(history)]
+
+    def sync(target: str) -> None:
+        output = io.StringIO()
+        pair = ["sync", str(folders["source"]), str(folders[target])]
+        assert main([*pair, "--plan-only", "--json", *databases], stdin=io.StringIO(), stdout=output,
+                    stderr=io.StringIO()) == EXIT_SUCCESS
+        assert main([*pair, "--commit", json.loads(output.getvalue())["token"], *databases],
+                    stdin=io.StringIO(), stdout=io.StringIO(), stderr=io.StringIO()) == EXIT_SUCCESS
+
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+
+        def recent_target() -> dict[str, object]:
+            [target] = _call(dispatcher, "read_setup", {"task_id": None})["recents"]["targets"]
+            return {"kind": "remembered_location", **{
+                key: target[key] for key in ("location_id", "ledger_instance")}}
+
+        (folders["source"] / "a.txt").write_text("a", encoding="utf-8")
+        _call(dispatcher, "backup_databases", {})
+        [empty] = _backups(dispatcher, "ledger")
+        sync("first")
+        first = recent_target()
+        kept = _restore(dispatcher, "ledger", empty)["kept"]
+        sync("second")
+        second = recent_target()
+        assert (first["location_id"], second["location_id"]) == ("2", "2")
+        assert first["ledger_instance"] != second["ledger_instance"]
+
+        typed = _choose(dispatcher, "source", {"kind": "literal_path", "path": str(folders["source"])})
+        slots = {purpose: _choose(dispatcher, purpose, second) for purpose in ("source", "target", "inventory")}
+        assert {choice["display"] for choice in slots.values()} == {str(folders["second"])}
+        slots = {purpose: choice["choice_id"] for purpose, choice in slots.items()}
+
+        assert _restore(dispatcher, "ledger", kept)["state"] == "done"
+
+        # Admitted after the restore: refused, whatever that id names now.
+        third = recent_target()
+        assert third["location_id"] == "2"
+        for candidate in (first, second):
+            for purpose in ("source", "target", "inventory"):
+                assert _choose(dispatcher, purpose, candidate) == {"error": "slot_unavailable"}
+        # Admitted before it: each start and each saved preset is refused, naming what lapsed.
+        assert _start(dispatcher, "start_plan", source_id=typed["choice_id"], target_id=slots["target"]) == {
+            "error": "target_choice_unavailable"}
+        assert _start(dispatcher, "start_plan", source_id=slots["source"], target_id=slots["target"]) == {
+            "error": "slot_unavailable"}
+        assert _start(dispatcher, "start_inventory", root_id=slots["inventory"]) == {"error": "slot_unavailable"}
+        assert _call(dispatcher, "save_preset", {
+            "kind": "inventory", "name": "Old", "root_id": slots["inventory"],
+        }) == {"error": "slot_unavailable"}
+        assert _call(dispatcher, "read_presets", {})["presets"] == []
+        # The same folder chosen again, and the typed one untouched, start.
+        chosen = _choose(dispatcher, "target", third)
+        assert chosen["display"] == str(folders["first"])
+        assert "session_id" in _start(
+            dispatcher, "start_plan", source_id=typed["choice_id"], target_id=chosen["choice_id"])
+
+
+def test_a_drive_chosen_for_a_remembered_folder_keeps_its_ledger(tmp_path: Path) -> None:
+    service, ledger, _history = _open_pair(tmp_path / "data")
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    with service:
+        # The folder's volume, mounted twice under one identity.
+        runtime = service._runtime
+        one_drive = runtime._mounted_volume_resolver
+
+        class TwoDrives:
+            probe_root = staticmethod(one_drive.probe_root)
+
+            def mounted_volumes(self, volume_id, hints=()):
+                [volume] = one_drive.mounted_volumes(volume_id, hints=hints)
+                return (volume, replace(volume, mount_path="Q:\\"))
+
+        binding = service.admit_location_candidate(LocationCandidate.literal(str(folder))).binding
+        location = _location(ledger, binding.volume_relative_path, binding.selected_mount)
+        with closing(sqlite3.connect(ledger)) as connection, connection:
+            connection.execute("UPDATE volumes SET serial = ?, fs_type = ?",
+                               (binding.volume_id.serial, binding.volume_id.fs_type))
+        runtime._mounted_volume_resolver = TwoDrives()
+        slots = FolderSlotTable()
+        dispatcher = _dispatcher(TaskRegistry(service), slots)
+        _call(dispatcher, "backup_databases", {})
+        [backup] = _backups(dispatcher, "ledger")
+        instance = service.remembered_locations().ledger_instance
+        remembered = {"kind": "remembered_location", "location_id": str(location), "ledger_instance": instance}
+
+        asked = _choose(dispatcher, "inventory", remembered)
+        assert (asked["state"], asked["choice_id"], asked["candidates"]) == (
+            "ambiguous", None, [binding.selected_mount, "Q:\\"])
+
+        # The page sends the folder again with its drive. A continuation, which only
+        # Browse makes today, names the retained folder instead.
+        candidate = LocationCandidate.remembered(location, ledger_instance=instance)
+        continuation = slots.store_continuation(
+            candidate, service.admit_location_candidate(candidate), purpose="inventory", admit=lambda _id, kept: kept)
+
+        def sent_again() -> dict[str, object]:
+            return _call(dispatcher, "admit_location", {"purpose": "inventory", "candidate": {
+                **remembered, "selected_mount": binding.selected_mount}})
+
+        def continued() -> dict[str, object]:
+            return _call(dispatcher, "admit_location", {
+                "purpose": "inventory", "continuation_id": continuation, "mount_index": 0})
+
+        chosen = []
+        for choose in (sent_again, continued):
+            reply = choose()
+            assert (reply["state"], reply["display"]) == ("resolved", str(folder))
+            candidate = slots.resolve(reply["choice_id"], purpose="inventory")
+            assert (candidate.selected_mount, candidate.ledger_instance) == (binding.selected_mount, instance)
+            chosen.append(reply["choice_id"])
+
+        assert _restore(dispatcher, "ledger", backup)["state"] == "done"
+        for choose in (sent_again, continued):
+            assert choose() == {"error": "slot_unavailable"}
+        for choice_id in chosen:
+            assert _start(dispatcher, "start_inventory", root_id=choice_id) == {"error": "slot_unavailable"}
+
+
+def test_a_restore_that_fails_midway_is_unknown() -> None:
+    backup = "ledger.db.backup-20261125T010203456789Z"
+    for role in ("ledger", "history"):
+        registry = _Registry(sqlite3.OperationalError("disk I/O error"))
+        assert _call(_dispatcher(registry), "restore_database", {"role": role, "backup": backup}) == {
+            "error": "internal_error"}
+    for command in ("check_databases", "backup_databases"):
+        assert _call(_dispatcher(_Registry(RuntimeError("closed"))), command, {}) == {"error": "internal_error"}
+
+
+def test_a_backup_says_what_it_made_and_what_it_could_not_remove(tmp_path: Path) -> None:
+    ready = DatabasePairContract(DatabasePairState.READY)
+    left = tuple((tmp_path / f"ledger.db.backup-{index}", "in use") for index in range(300))
+    reply = _call(_dispatcher(_Registry(DatabasePairBackup(ready, (), (tmp_path,) * 4, left))), "backup_databases", {})
+    assert (reply["state"], reply["removed"], len(reply["not_removed"]), reply["not_removed"][0]) == (
+        "done", 4, 256, "ledger.db.backup-0")
+
+
+@pytest.mark.parametrize("role", ["ledger", "history"])
+def test_a_folder_that_could_not_be_listed_names_no_file_to_remove(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str,
+) -> None:
+    service, _ledger, _history = _open_pair(tmp_path)
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        real = rotate_backups
+
+        def rotate(path, **options):
+            with monkeypatch.context() as patch:
+                if path.name == f"{role}.db":
+                    patch.setattr("namisync.db.maintenance.os.scandir", _denied)
+                return real(path, **options)
+
+        monkeypatch.setattr("namisync.workflows.database_maintenance.rotate_backups", rotate)
+        reply = _call(dispatcher, "backup_databases", {})
+    assert (reply["state"], reply["removed"], reply["not_removed"], reply["unlisted"]) == ("done", 0, [], [role])
+
+
+def _denied(_path: object) -> None:
+    raise PermissionError("denied")
 
 
 class _Registry:
@@ -375,6 +733,14 @@ def test_refusals_and_history_states_cross_exactly() -> None:
 BAD_IDS = (None, 1, True, "", "0", "01", "-1", "+1", " 1", "1\n", "1.0", "１", "1" * 20, str(MAX_SAFE_INTEGER + 1),
            "E:\\Photos", ["1"])
 BAD_TOKENS = (None, 1, "", "a" * 31, "a" * 33, "A" * 32, "g" * 32, "a" * 32 + "\n")
+STAMP = ".backup-20261125T010203456789Z"
+BACKUP = f"ledger.db{STAMP}"
+BAD_BACKUPS = (
+    None, 1, "", STAMP, "ledger.db", "ledger.db.backup-20261125", f"{BACKUP}\n", f"{BACKUP} ", f"{BACKUP}-wal",
+    f"C:\\Data\\{BACKUP}", f"..\\{BACKUP}", f"../{BACKUP}", f"{BACKUP}:stream", f"ledger.db:x{STAMP}",
+    "ledger.db.backup-v0-20261125T010203456789Z", "ledger.db.restore-0123456789abcdef.tmp",
+    "x" * 255 + STAMP, [BACKUP],
+)
 
 
 @pytest.mark.parametrize(("command", "payload"), [
@@ -388,8 +754,12 @@ BAD_TOKENS = (None, 1, "", "a" * 31, "a" * 33, "A" * 32, "g" * 32, "a" * 32 + "\
                       {"location_id": "1", "token": TOKEN, "confirmed": True},
                       *({"location_id": value, "token": TOKEN} for value in BAD_IDS),
                       *({"location_id": "1", "token": value} for value in BAD_TOKENS))),
-    ("list_database_leftovers", {"folder": "C:\\"}),
-    ("list_database_leftovers", []),
+    *((command, payload) for command in ("list_database_leftovers", "check_databases", "backup_databases")
+      for payload in ({"folder": "C:\\"}, {"role": "ledger"}, [], None)),
+    *((command, payload) for command in ("review_restore", "restore_database") for payload in (
+        {}, {"role": "ledger"}, {"backup": BACKUP}, {"role": "ledger", "backup": BACKUP, "confirmed": True},
+        *({"role": role, "backup": BACKUP} for role in (None, "", "Ledger", "both", ["ledger"])),
+        *({"role": "ledger", "backup": value} for value in BAD_BACKUPS))),
 ])
 def test_data_payloads_are_bounded_before_any_call(command: str, payload: object) -> None:
     registry = _Registry()
@@ -407,14 +777,15 @@ def test_the_largest_replies_fit_the_response_wall() -> None:
     files = DatabaseLeftovers(
         "ledger",
         tuple(DatabaseTemporary(Path(name), "migration", MAX_SAFE_INTEGER) for _ in range(5_000)),
-        tuple(MigrationBackup(Path(name), "ledger", 99, NOW, MAX_SAFE_INTEGER) for _ in range(5_000)),
+        tuple(MigrationBackup(Path(name), "ledger", 99, NOW, MAX_SAFE_INTEGER) for _ in range(2_500)),
+        tuple(MaintenanceBackup(Path(name), NOW, MAX_SAFE_INTEGER) for _ in range(2_500)),
     )
     for command, payload, value in (
         ("list_locations", {"after": None}, LedgerLocationPageView((location,) * 256, 256)),
         ("review_purge", {"location_id": "1"}, PurgeReviewView(
             1, location.volume_id, path, None, path, 1, 1, 1, "\u4e00" * 1024, TOKEN, "\u4e00" * 1024)),
         ("list_database_leftovers", {}, tuple(
-            DatabaseLeftoverListing(role, Path(path), "listed", files) for role in ("ledger", "history"))),
+            DatabaseLeftoverListing(role, Path(path), "listed", files, name) for role in ("ledger", "history"))),
     ):
         result = _call(_dispatcher(_Registry(value)), command, payload)
         assert "error" not in result, (command, result)
@@ -426,7 +797,7 @@ def test_the_largest_replies_fit_the_response_wall() -> None:
         if command == "list_database_leftovers":
             for database in result["databases"]:
                 assert (database["temporary_count"], len(database["temporaries"]),
-                        database["update_backup_count"], len(database["update_backups"])) == (
+                        database["backup_count"], len(database["backups"])) == (
                     5_000, 256, 5_000, 256)
 
 
@@ -511,6 +882,20 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
     photos = _location(ledger, "Photos", None, present=3, acknowledged=2)
     (tmp_path / f"ledger.db.create-{HEX}.tmp").write_bytes(b"xx")
     (tmp_path / "ledger.db.backup-v5-20261219T010203456789Z").write_bytes(b"xxx")
+    unsound = _open_pair(tmp_path / "unsound")
+    with unsound[0] as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        _call(dispatcher, "backup_databases", {})
+        with closing(sqlite3.connect(unsound[1], isolation_level=None)) as connection:
+            connection.execute("PRAGMA foreign_keys = OFF")
+            connection.execute("INSERT INTO mappings(source_location_id, target_location_id, created_at) "
+                               "VALUES (1000, 2000, '2026-01-01T00:00:00.000000Z')")
+        databases = {
+            "unsound": _call(dispatcher, "check_databases", {}),
+            "notBackedUp": _call(dispatcher, "backup_databases", {}),
+            "heldOpen": _restore(dispatcher, "ledger", _backups(dispatcher, "ledger")[0]),
+            "backupGone": _restore(dispatcher, "ledger", BACKUP),
+        }
     with NamiSyncService(ledger, history) as service:
         dispatcher = _dispatcher(TaskRegistry(service))
         replies = {
@@ -524,7 +909,20 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
             "refused": _on(dispatcher, "commit_purge", photos, token=TOKEN),
         }
         replies["purged"] = _on(dispatcher, "commit_purge", photos, token=replies["purge"]["review"]["token"])
-    assert replies["purged"]["state"] == "done"
+        replies |= databases | {
+            "checked": _call(dispatcher, "check_databases", {}),
+            "backedUp": _call(dispatcher, "backup_databases", {}),
+        }
+        name = _backups(dispatcher, "ledger")[0]
+        replies |= {
+            "files": _call(dispatcher, "list_database_leftovers", {}),
+            "reviewed": _call(dispatcher, "review_restore", {"role": "ledger", "backup": name}),
+            "restored": _restore(dispatcher, "ledger", name),
+        }
+        replies["restoreTasks"] = {**replies["restored"], "state": "refused", "reason": "tasks",
+                                   "task_ids": ["task-" + "1" * 32], "kept": None, "history": None}
+    assert [replies[key]["state"] for key in ("purged", "backedUp", "restored")] == ["done"] * 3
+    assert replies["heldOpen"]["reason"] == "target-held-open"
     fixture = tmp_path / "data_replies.json"
     fixture.write_text(json.dumps({
         "location": str(photos), "replies": replies,
@@ -542,5 +940,7 @@ def test_data_bounds_and_vocabularies_match_python_owners() -> None:
     source = (PROJECT_ROOT / ASSET_ROOT / "bridge.js").read_text(encoding="utf-8")
     assert re.findall(r"const LOCATION_PAGE_SIZE = (\d+);", source) == [str(commands._LOCATION_PAGE_SIZE)]
     assert re.findall(r"const LEFTOVER_LIMIT = (\d+);", source) == [str(commands._LEFTOVER_LIMIT)]
+    states = re.search(r"const CHECK_STATES = Object\.freeze\((\[[^\]]*\])\);", source)
+    assert sorted(json.loads(states.group(1))) == sorted(state.value for state in DatabaseCheckState)
     refusals = re.search(r"const LOCATION_REFUSALS = Object\.freeze\((\[[^\]]*\])\);", source)
     assert json.loads(refusals.group(1)) == [refusal.value for refusal in ForgetRefusal]

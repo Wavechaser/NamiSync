@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from namisync.interfaces.database_guidance import DesktopGuidance
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 
 from namisync.workflows import (
@@ -28,13 +29,20 @@ from namisync.workflows import (
     RetainedExecutionItemWindow,
     RetainedExecutionSummary,
     RetainedIntegrityItemWindow,
+    SessionAdmissionRefused,
     PlanProjection,
     InventoryProjection,
     InventoryPublication,
     InventoryDetails,
     RetainedInventoryIntegrity,
 )
-from namisync.workflows.database_maintenance import DatabaseLeftoverListing
+from namisync.workflows.database_maintenance import (
+    DatabaseLeftoverListing,
+    DatabasePairBackup,
+    DatabasePairCheck,
+    DatabasePairRestore,
+    RestoreReview,
+)
 from namisync.workflows.inventory import LocationCandidate
 from namisync.workflows.presets import (
     PresetApplicationView,
@@ -115,6 +123,14 @@ class TaskMaintenancePendingError(TimeoutError):
 
 class TaskDatabaseMaintenanceError(RuntimeError):
     """No session was admitted because database maintenance holds the pair."""
+
+
+class LedgerRestoringError(SessionAdmissionRefused):
+    """No session was admitted because this window is restoring the ledger."""
+
+
+class LedgerRestoredError(SessionAdmissionRefused):
+    """No session was admitted because the ledger it read was restored meanwhile."""
 
 
 class TaskIntentConflictError(RuntimeError):
@@ -446,6 +462,18 @@ class TaskLifecyclePort(Protocol):
     def commit_purge(self, location_id: int, token: str) -> PurgeResultView: ...
 
     def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]: ...
+
+    def check_databases(self) -> DatabasePairCheck: ...
+
+    def backup_databases(self) -> DatabasePairBackup: ...
+
+    def review_restore(self, role: str, backup: str) -> RestoreReview: ...
+
+    def restore_database(
+        self, role: str, backup: str, *, listed: bool,
+    ) -> DatabasePairRestore: ...
+
+    def desktop_guidance(self) -> DesktopGuidance: ...
 
     def start_task_setup_plan(
         self,

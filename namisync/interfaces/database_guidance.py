@@ -279,6 +279,8 @@ def _cli_direction(reason: str | None, facts) -> str | None:
 _CLOSE = "Close every NamiSync window and command"
 # Started as it was, a window opened on its own data folder opens that one again.
 _START_AGAIN = "start NamiSync again the same way"
+_SEE = "To see what is wrong"
+_SEE_AND_PUT_BACK = f"{_SEE} and how to put a backup in its place"
 
 
 def desktop_history(remedy) -> str | None:
@@ -321,12 +323,15 @@ class DesktopGuidance:
         pair.
         """
 
-        console = self._console()
         return " ".join((
-            "namisync" if console is None else f"& {powershell_quoted(console)}", *words,
+            self._program(), *words,
             "--database", powershell_quoted(self.ledger),
             "--history-database", powershell_quoted(self.history),
         ))
+
+    def _program(self) -> str:
+        console = self._console()
+        return "namisync" if console is None else f"& {powershell_quoted(console)}"
 
     @staticmethod
     def _console() -> Path | None:
@@ -346,6 +351,45 @@ class DesktopGuidance:
 
         step = None if contract.facts is None else self._direction(contract.reason, contract.facts)
         return _joined(contract.guidance, step)
+
+    def finding(self, check, contract) -> str | None:
+        """What to do about a database an open window checked, or None for a sound one.
+
+        ``contract`` is the pair's, from the same check. A window cannot put a
+        backup in the place of a database it holds open, so ``check`` is shown,
+        and promised to say how only where it does (``cli._check_meaning``).
+        """
+
+        if check.state == "ok":
+            return None
+        if check.state == "wrong-role":
+            return self._direction(check.state, check.facts)
+        if check.state == "newer":
+            return f"{_CLOSE}, then use the newer version of NamiSync, which can open it."
+        if check.state == "unavailable":
+            return (
+                "Close any other program that uses it and check access to its file, then "
+                "check again."
+            )
+        if check.state == "older" and not check.problems:
+            return f"{_CLOSE}, then {_START_AGAIN} to update it."
+        facts = contract.facts
+        tells_how = not check.released and (
+            check.state in ("damaged", "foreign-key-violations", "older", "is-backup")
+            or check.state == "missing" and not check.problems
+            or check.state == "unsupported" and contract.reason in RESET_REASONS
+            and facts.restorable and facts.peer not in ("unusable", "missing")
+        )
+        keep = "" if check.state == "missing" and not check.problems else ", and keep its files"
+        return f"{_CLOSE}{keep}.{self._check(None, _SEE_AND_PUT_BACK if tells_how else _SEE)}"
+
+    def lines(self, text: str | None) -> tuple[tuple[bool, str], ...]:
+        """A direction's lines, each with whether it is a command to run as it stands."""
+
+        program = f"{self._program()} "
+        return tuple(
+            (line.startswith(program), line) for line in (text or "").split("\n") if line
+        )
 
     def _direction(self, reason: str, facts) -> str | None:
         if reason == "database-damaged":
@@ -409,11 +453,10 @@ class DesktopGuidance:
 
     def _check(self, facts, purpose: str | None = None) -> str:
         if purpose is None:
-            purpose = "To see what is wrong"
             # Beside another unusable database or a missing one, check does
             # not say how to restore.
-            if facts.restorable and facts.peer not in ("unusable", "missing"):
-                purpose += " and how to put a backup in its place"
+            restorable = facts.restorable and facts.peer not in ("unusable", "missing")
+            purpose = _SEE_AND_PUT_BACK if restorable else _SEE
         text = f"\n\n{purpose}, run this in PowerShell:\n{self.command('check')}"
         if self._console() is None:
             return text

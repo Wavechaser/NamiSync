@@ -36,6 +36,8 @@ from namisync.interfaces.task_port import (
     TaskAdmissionBusyError,
     TaskDatabaseMaintenanceError,
     TaskMaintenancePendingError,
+    LedgerRestoredError,
+    LedgerRestoringError,
 )
 from namisync.workflows.views import (
     SemanticSettingsPatchView,
@@ -91,6 +93,8 @@ _START_FAILURE_TASK_UNAVAILABLE = "task_unavailable"
 _START_FAILURE_ADMISSION_BUSY = "admission_busy"
 _START_FAILURE_MAINTENANCE_PENDING = "maintenance_pending"
 _START_FAILURE_DATABASE_MAINTENANCE = "database_maintenance"
+_START_FAILURE_LEDGER_RESTORING = "ledger_restoring"
+_START_FAILURE_LEDGER_RESTORED = "ledger_restored"
 _START_FAILURE_INTERRUPTED = "interrupted"
 _START_FAILURE_GENERIC = "start_failed"
 _START_FAILURES = MappingProxyType(
@@ -115,6 +119,14 @@ _START_FAILURES = MappingProxyType(
             TaskDatabaseMaintenanceError,
             "database maintenance is in progress",
         ),
+        _START_FAILURE_LEDGER_RESTORING: (
+            LedgerRestoringError,
+            "the ledger is being restored",
+        ),
+        _START_FAILURE_LEDGER_RESTORED: (
+            LedgerRestoredError,
+            "the ledger was restored while the task was starting",
+        ),
         _START_FAILURE_INTERRUPTED: (
             KeyboardInterrupt,
             "task start was interrupted",
@@ -128,9 +140,14 @@ def _classify_start_failure(error: BaseException) -> str:
         return _START_FAILURE_ADMISSION_BUSY
     if isinstance(error, TaskMaintenancePendingError):
         return _START_FAILURE_MAINTENANCE_PENDING
+    # The service names its own ledger restore; every other admission refusal
+    # is database maintenance: a claim another operation holds, or this
+    # window's forget or purge. Their messages (some with a path) stay private.
+    if isinstance(error, LedgerRestoringError):
+        return _START_FAILURE_LEDGER_RESTORING
+    if isinstance(error, LedgerRestoredError):
+        return _START_FAILURE_LEDGER_RESTORED
     if isinstance(error, SessionAdmissionRefused):
-        # The composition root refuses admission only while database
-        # maintenance holds the pair; its message (with a path) stays private.
         return _START_FAILURE_DATABASE_MAINTENANCE
     if isinstance(error, ObservationConflictError):
         return _START_FAILURE_OBSERVATION_CONFLICT
@@ -848,6 +865,23 @@ class TaskRegistry:
 
     def list_database_leftovers(self):
         return self._lifecycle.list_database_leftovers()
+
+    # Its databases (M2-B3b) are the service's own work, and no task's either.
+
+    def check_databases(self):
+        return self._lifecycle.check_databases()
+
+    def backup_databases(self):
+        return self._lifecycle.backup_databases()
+
+    def review_restore(self, role, backup):
+        return self._lifecycle.review_restore(role, backup)
+
+    def restore_database(self, role, backup, *, listed):
+        return self._lifecycle.restore_database(role, backup, listed=listed)
+
+    def desktop_guidance(self):
+        return self._lifecycle.desktop_guidance()
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView:
         if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:

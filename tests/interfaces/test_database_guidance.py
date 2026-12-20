@@ -156,6 +156,53 @@ _CHECKED = (
 )
 
 
+def _both_damaged(pair: _Pair) -> None:
+    for role in ("ledger", "history"):
+        pair.replace_main(role, b"not SQLite" * 99)
+
+
+def _drop_role(pair: _Pair, role: str) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{pair.main(role)}{suffix}").unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("break_it", (
+    lambda pair: pair.replace_main("ledger", b"not SQLite" * 99),
+    lambda pair: damage_table_pages(pair.ledger),
+    lambda pair: _dangle(pair, "ledger"),
+    lambda pair: _drop_role(pair, "history"),
+    lambda pair: pair.replace_main("ledger", pair.backups["ledger"].read_bytes()),
+    lambda pair: _unusable(pair, "history"),
+    _both_damaged,
+    lambda pair: _both_unusable(pair, "ledger"),
+    lambda pair: _lone_unusable(pair, "ledger"),
+), ids=("damaged", "damaged-pages", "violations", "missing", "is-backup", "unusable", "both-damaged",
+        "both-unusable", "lone-unusable"))
+def test_the_check_a_window_s_finding_shows_says_how_to_restore_where_it_promises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, break_it,
+) -> None:
+    default = DefaultPair(tmp_path, monkeypatch)
+    pair = _Pair(tmp_path)
+    with pair.service() as service:
+        assert service.adopt_database_contracts().state == "ready"
+    break_it(pair)
+    with monkeypatch.context() as patched:
+        install(tmp_path, patched, "venv")
+        with pair.service() as service:
+            checked = service.check_databases()
+            guidance = service.desktop_guidance()
+            texts = {check.role: guidance.finding(check, checked.contract) for check in checked.checks}
+    unsound = {role: text for role, text in texts.items() if text is not None}
+    assert unsound
+    for role, text in unsound.items():
+        (command,) = commands_in(text)
+        assert [line for is_command, line in guidance.lines(text) if is_command] == [command]
+        ran = default.run(command)
+        assert ran.returncode == EXIT_FAILED
+        assert (f"namisync restore {role} <backup file>" in ran.stdout) is (_PUT_BACK in text), (
+            role, text, ran.stdout)
+
+
 _INSTALLED = pytest.mark.parametrize("installed", ("venv", "packaged", "on-path"))
 _IN_PLACE = (
     "\nIn any command it shows, type the & and the quoted program from that line in place "
@@ -352,6 +399,7 @@ def test_damaged_records_are_seen_by_the_page_and_not_at_start(tmp_path: Path) -
         assert service.adopt_database_contracts().state == "ready"
         assert _page_reason(service.list_history) == "damaged"
     with pair.service() as service:
+        # So the page names a backup beside the check, which may find nothing.
         assert [str(check.state) for check in service.check_databases().checks] == ["ok", "ok"]
 
 

@@ -487,14 +487,17 @@ def test_backup_rotation_is_reported_and_a_failed_removal_only_warns(tmp_path: P
     contract = DatabasePairContract(DatabasePairState.READY)
     result = DatabasePairBackup(
         contract, (), (), ((tmp_path / "old.backup", "PermissionError: denied"),),
+        (("history", tmp_path, "PermissionError: denied"),),
     )
     stdout, stderr = io.StringIO(), io.StringIO()
     assert cli_module._render_backup(result, stdout, stderr) == EXIT_SUCCESS
     assert stdout.getvalue() == ""
-    assert stderr.getvalue().startswith(
-        f"Warning: could not remove the older backup {tmp_path / 'old.backup'}: "
-        "PermissionError: denied."
-    )
+    assert stderr.getvalue().splitlines() == [
+        f"Warning: could not remove the older backup {tmp_path / 'old.backup'}: PermissionError: denied. "
+        "It is kept; remove it yourself if you no longer need it.",
+        f"Warning: could not look for older backups of the history in {tmp_path}: PermissionError: denied. "
+        "Check access to that folder.",
+    ]
 
 
 def test_a_pair_refused_while_every_role_reads_fine_is_reported_and_not_usable(

@@ -209,6 +209,7 @@ def test_runtime_projects_remembered_locations_from_one_repository_read() -> Non
         (RecentLocationSnapshot(source, NOW),),
         (RecentLocationSnapshot(target, NOW),),
         (RecentPairSnapshot(9, source, target, NOW),),
+        "a" * 32,
     )
 
     class Repository:
@@ -234,6 +235,7 @@ def test_runtime_projects_remembered_locations_from_one_repository_read() -> Non
     assert recent.sources[0].location_id == source.location_id
     assert recent.targets[0].location_id == target.location_id
     assert recent.pairs[0].mapping_id == 9
+    assert recent.ledger_instance == "a" * 32
     assert recent.pairs[0].source == recent.sources[0]
     assert recent.pairs[0].target == recent.targets[0]
 

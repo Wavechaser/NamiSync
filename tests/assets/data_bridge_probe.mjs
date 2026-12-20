@@ -76,6 +76,58 @@ for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
     "read_location_counts", { location_id: id });
 }
 
+// Its databases (M2-B3b).
+const { backups } = replies.files.databases[0];
+const name = backups[0].name;
+const restore = { role: "ledger", backup: name };
+await accepts(() => bridge.checkDatabases(), replies.checked, "check_databases", {});
+await accepts(() => bridge.checkDatabases(), replies.unsound, "check_databases", {});
+await accepts(() => bridge.checkDatabases(), { state: "in-use", databases: [] }, "check_databases", {});
+await accepts(() => bridge.backUpDatabases(), replies.backedUp, "backup_databases", {});
+await accepts(() => bridge.backUpDatabases(), replies.notBackedUp, "backup_databases", {});
+await accepts(() => bridge.reviewRestore("ledger", name), replies.reviewed, "review_restore", restore);
+for (const state of ["gone", "maintenance-active", "unavailable"]) {
+  await accepts(() => bridge.reviewRestore("ledger", name), { state, review: null }, "review_restore", restore);
+}
+for (const reply of [replies.restored, replies.heldOpen, replies.restoreTasks, replies.backupGone]) {
+  await accepts(() => bridge.restoreDatabase("ledger", name), reply, "restore_database", restore);
+}
+for (const state of ["partial", "not-recorded"]) {
+  await accepts(() => bridge.restoreDatabase("ledger", name),
+    { ...replies.restored, history: { state, problem: "History is in use", direction: "Do this." } }, "restore_database", restore);
+}
+await refuses(() => bridge.checkDatabases(), replies.unsound, {
+  "one database": (value) => { value.databases.pop(); },
+  "the roles exchanged": (value) => { value.databases.reverse(); },
+  "an unknown state": (value) => { value.databases[0].state = "fine"; },
+  "a finding without what to do": (value) => { value.databases[0].guidance = []; },
+  "a sound database with something to do": (value) => { value.databases[0].state = "ok"; },
+  "a line of another form": (value) => { value.databases[0].guidance[0] = "Do this."; },
+  "in use with a finding": (value) => { value.state = "in-use"; },
+});
+await refuses(() => bridge.backUpDatabases(), replies.backedUp, {
+  "done without History's": (value) => { value.backed_up.pop(); },
+  "done with a reason": (value) => { value.reason = "backup-failed"; },
+  "refused without a reason": (value) => { value.state = "refused"; },
+  "a removal without a name": (value) => { value.not_removed = [""]; },
+  "an unlisted folder of no database": (value) => { value.unlisted = ["settings"]; },
+});
+await refuses(() => bridge.reviewRestore("ledger", name), replies.reviewed, {
+  "another backup": (value) => { value.review.name += "x"; },
+  "no time": (value) => { value.review.at = null; },
+  "gone with a review": (value) => { value.state = "gone"; },
+  "an unknown state": (value) => { Object.assign(value, { state: "lost", review: null }); },
+});
+await refuses(() => bridge.restoreDatabase("ledger", name), replies.restored, {
+  "done without a record": (value) => { value.history = null; },
+  "refused with a record": (value) => { Object.assign(value, { state: "refused", reason: "tasks" }); },
+  "a recorded run with a problem": (value) => { value.history.problem = "x"; },
+  "a missing run without one": (value) => { value.history.state = "not-recorded"; },
+  "tasks without one": (value) => { value.reason = "tasks"; },
+  "a task with another reason": (value) => { value.task_ids = ["task-" + "1".repeat(32)]; },
+  "guidance without a reason": (value) => { value.guidance = [{ command: false, text: "Do this." }]; },
+  "a reason of another form": (value) => { value.reason = "C:\\x"; },
+});
 await refuses(() => bridge.listLocations(), replies.list, {
   "another field": (value) => { value.page.total = 33; },
   "a location out of order": (value) => { value.page.locations.reverse(); },
@@ -128,7 +180,9 @@ await refuses(() => bridge.listDatabaseLeftovers(), replies.files, {
   "a count its list does not hold": (value) => { value.databases[0].temporary_count = 2; },
   "files listed under maintenance": (value) => { value.databases[0].state = "maintenance-active"; },
   "an unknown kind": (value) => { value.databases[0].temporaries[0].kind = "copy"; },
-  "a backup without a time": (value) => { value.databases[0].update_backups[0].at = null; },
+  "a backup without a time": (value) => { value.databases[0].backups[0].at = null; },
+  "a version that is not a number": (value) => { value.databases[0].backups[0].version = "5"; },
+  "no database name": (value) => { value.databases[0].name = ""; },
 });
 
 // A wrong argument sends nothing.
@@ -143,11 +197,16 @@ for (const bad of [null, undefined, 1, "", "0", "01", "-1", "1 ", "9".repeat(20)
 for (const bad of [null, "", "a".repeat(31), "A".repeat(32), 1]) {
   for (const call of [bridge.commitPurge, bridge.commitForget]) assert.throws(() => call(id, bad), TypeError);
 }
+for (const call of [bridge.reviewRestore, bridge.restoreDatabase]) {
+  for (const role of [null, undefined, "", "Ledger", "both"]) assert.throws(() => call(role, name), TypeError);
+  for (const bad of [null, undefined, "", 1, "x".repeat(256)]) assert.throws(() => call("ledger", bad), TypeError);
+}
 assert.equal(requests.length, before);
 
 // A commit whose reply is lost is never sent again: its outcome is unknown.
 for (const call of [() => bridge.commitPurge(id, token), () => bridge.commitForget(id, token),
-  () => bridge.reviewPurge(id), () => bridge.listLocations()]) {
+  () => bridge.reviewPurge(id), () => bridge.listLocations(), () => bridge.restoreDatabase("ledger", name),
+  () => bridge.backUpDatabases(), () => bridge.checkDatabases()]) {
   const sent = requests.length;
   failures = 1;
   next = replies.purged;

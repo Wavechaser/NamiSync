@@ -310,7 +310,8 @@ upgrade_database_contracts(*, create)
 validate_database_paths() -> None   # ValueError for an invalid path
 check_databases() -> DatabasePairCheck
 backup_databases() -> DatabasePairBackup
-restore_database(role, backup) -> DatabasePairRestore
+review_restore(role, backup) -> RestoreReview   # a listed backup, by name
+restore_database(role, backup, *, listed=False) -> DatabasePairRestore
 list_database_leftovers() -> tuple[DatabaseLeftoverListing, ...]
 list_locations(*, after=None) -> LedgerLocationPageView
 read_location_counts(location_id) -> LocationCountsView | None
@@ -413,8 +414,10 @@ them and `history_holds`.
 
 The location methods and `list_database_leftovers` (M2-B3a) serve the desktop's
 Data page through the same port, again task-free
-([BRIDGE](BRIDGE.md#data-page-values)); the CLI uses the location methods and
-lists leftovers through `check_databases`. The service owns the in-window gates
+([BRIDGE](BRIDGE.md#data-page-values)), as do the check, backup, restore review
+and restore (M2-B3b), whose backup is `listed`: a name looked up among the
+backups beside the database, where the CLI passes a path. The CLI uses the
+location methods and lists leftovers through `check_databases`. The service owns the in-window gates
 of a forget, a purge ([DATABASE](DATABASE.md#forget)) and a ledger restore
 ([DATABASE](DATABASE.md#data-protection)), and runs these, a leftover listing,
 a check, a backup and a History restore one at a time, so none of them makes
@@ -540,9 +543,10 @@ are three more, made whether or not the process has the databases open and on th
 pair as found, never migrating, completing or creating: each returns the
 workflow's result (`DatabasePairCheck`, `DatabasePairBackup`,
 `DatabasePairRestore`, to which the service adds the command line for a
-restore that must wait until NamiSync is closed) to in-process callers only,
-none is exported from the service module, and no bridge shape carries them
-([COMMANDLINE](COMMANDLINE.md#maintenance-commands)). Sync and location CLI
+restore that must wait until NamiSync is closed), none exported from the service
+module. The CLI prints them
+([COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the bridge projects them
+for the Data page ([BRIDGE](BRIDGE.md#data-page-values)). Sync and location CLI
 compositions validate, and migrate a NamiSync 0.1.0 pair or complete an
 incomplete one, before their first admission; fresh sync review remains
 database-free until execution commitment.
@@ -585,7 +589,12 @@ are not themselves durable history loss.
 
 `admit_location_candidate()` exposes the workflow-owned typed candidate result
 for literal input or remembered identity; `remembered_locations()` returns its
-bounded source, target and pair suggestions. Their immutable types remain with
+bounded source, target and pair suggestions and, read in the same transaction,
+the instance id of the ledger they name locations of. A candidate remembered
+from them carries it, and admission raises `RememberedLocationReplaced` when the
+ledger it looks the id up in is another one; a restore changes that instance
+([DATABASE](DATABASE.md#ledger-instance-and-ids)). An id typed on the command
+line carries none. Their immutable types remain with
 the workflow owner rather than becoming a second service/bridge view registry.
 Fresh Plan and Inventory starts display their review shells as soon as the
 local attempt begins: Checking folders precedes dispatch, then Planning or
@@ -1239,12 +1248,21 @@ desktop (`DesktopGuidance`, `desktop_history`).
   selected. When it shows a command its last line says that Ctrl+C copies the
   message, which keeps each command on one line. The log records the same
   text.
-- **In the window**, History directions and the Data and History pages show no
-  command. For a database NamiSync does not admit they say to close NamiSync
+- **The Data page's databases** (M2-B3b) are the one place in the window that
+  shows a command: what a check found of a database that is not `ok`
+  (`DesktopGuidance.finding`), a failed backup, and a restore. `finding` gives
+  the plain step where starting again or waiting answers it; for any other state
+  it says to close every window and command, keep the files and run `check`, and
+  promises how to put a backup in its place only where `check` says it for that
+  state. `lines` splits a text into its command lines and the rest, so the page
+  shows each command as one line to copy.
+- **Elsewhere in the window**, History directions and the Data and History pages
+  show no command. For a database NamiSync does not admit they say to close NamiSync
   and start it again the same way, because starting refuses it too and says
   what to do. That start reads the schema and version only, so for damaged
-  records the pages promise nothing of it: they say to keep the files and that
-  restoring a backup made before the damage can bring the database back.
+  records the pages promise nothing of it: they say to keep the files and, on
+  the Data page, to check the databases and then restore a backup made before
+  the damage.
 
 ### Window frame
 

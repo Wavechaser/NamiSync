@@ -746,10 +746,11 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 /* The Data page (M2-B3a): its header and result line, the locations, the
-   selected one with its actions, and the files beside the databases. Its table,
-   pager and header are History's parts (page_parts.js). As there, the page
-   fills the work panel and only the table body and the file list scroll, so
-   Refresh, paging, Purge and Forget stay in view at every window size. */
+   selected one with its actions, and the databases with theirs (M2-B3b). Its
+   table, pager and header are History's parts (page_parts.js). As there, the
+   page fills the work panel and only the table body and the databases' list
+   scroll, so Refresh, paging, Purge, Forget, Check and Back up stay in view at
+   every window size. */
 .nami-work-panel:has(.nami-data) {
   overflow: hidden;
 }
@@ -763,12 +764,16 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   min-inline-size: 0;
 }
 
+/* The page itself scrolls only when a command in the result line leaves a
+   small window no room for the parts below it. */
 .nami-data {
   block-size: 100%;
+  overflow: hidden auto;
 }
 
 .nami-data__list {
   flex: 1 1 0;
+  min-block-size: 8rem;
 }
 
 .nami-data [hidden] {
@@ -783,6 +788,31 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   max-block-size: 4.5rem;
   overflow: auto;
   overflow-wrap: anywhere;
+}
+
+/* A command has to be read and copied, so it gets more of the page. */
+.nami-data__notice[data-command="true"] {
+  max-block-size: min(30vh, 14rem);
+}
+
+.nami-data__notice > p {
+  margin: 0;
+}
+
+.nami-data__command {
+  border: 1px solid var(--color-neutral-border-subtle);
+  border-radius: var(--radius-small);
+  color: var(--color-neutral-foreground);
+  display: block;
+  font-family: var(--font-family-monospace);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  margin-block: var(--space-2);
+  overflow-wrap: anywhere;
+  padding: var(--space-2) var(--space-3);
+  unicode-bidi: isolate;
+  user-select: all;
+  white-space: pre-wrap;
 }
 
 .nami-data h3 {
@@ -850,8 +880,8 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-data__location > :is(p, dl),
-.nami-data__files > :is(h3, p),
-.nami-data__file-groups > :is(p, ul) {
+.nami-data__files > p,
+.nami-data__actions > h3 {
   margin: 0;
 }
 
@@ -893,41 +923,109 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 /* The action that runs keeps focus, so it is aria-disabled, not :disabled. */
-.nami-data__actions .nami-button[aria-disabled="true"],
-.nami-data__actions .nami-button[aria-disabled="true"]:hover,
-.nami-data__actions .nami-button[aria-disabled="true"]:active {
+.nami-data :is(.nami-data__actions, .nami-data__backup) .nami-button[aria-disabled="true"],
+.nami-data :is(.nami-data__actions, .nami-data__backup) .nami-button[aria-disabled="true"]:hover,
+.nami-data :is(.nami-data__actions, .nami-data__backup) .nami-button[aria-disabled="true"]:active {
   background: var(--color-button-fill-disabled);
   border-color: var(--color-button-edge-flat);
   color: var(--color-neutral-foreground-disabled);
 }
 
+.nami-data__actions > h3 {
+  margin-inline-end: auto;
+}
+
 .nami-data__files {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-block-size: min(36vh, 20rem);
+  min-block-size: 7rem;
+}
+
+/* The two databases side by side where both fit, so what a check found of
+   either shows without scrolling past the other's backups. */
+.nami-data__file-groups {
   display: grid;
   flex: 0 1 auto;
-  gap: var(--space-2);
-  max-block-size: min(24vh, 11rem);
-  min-block-size: 3.5rem;
+  gap: var(--space-4) var(--space-6);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  min-block-size: 0;
   overflow: auto;
 }
 
-.nami-data__file-groups {
+.nami-data__database {
+  align-content: start;
   display: grid;
-  font-size: var(--font-size-caption);
   gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.nami-data__database :is(h4, p, ul) {
+  margin: 0;
+}
+
+.nami-data__database-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.nami-data__backups {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  padding: 0;
+}
+
+.nami-data__backup {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.nami-data__backup-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  min-inline-size: 0;
+}
+
+.nami-data__backup-words > span:first-child {
+  color: var(--color-neutral-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.nami-data__backup > .nami-button {
+  flex: none;
+}
+
+.nami-data__details {
+  font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
 }
 
-.nami-data__file-groups > ul {
-  padding-inline-start: var(--space-5);
+.nami-data__details > summary {
+  cursor: default;
+  inline-size: fit-content;
+}
+
+.nami-data__details > :not(summary) {
+  margin-block-start: var(--space-2);
 }
 
 @media (forced-colors: none) {
-  .nami-data__notice[data-tone="done"] {
+  .nami-data__notice[data-tone="done"],
+  .nami-data__database[data-state="ok"] .nami-data__finding {
     color: var(--integrity-positive-foreground);
   }
 
   .nami-data__notice[data-tone="attention"],
-  .nami-data__notice[data-tone="refused"] {
+  .nami-data__notice[data-tone="refused"],
+  .nami-data__database[data-state="attention"] .nami-data__finding {
     color: var(--lifecycle-attention-foreground);
   }
 }

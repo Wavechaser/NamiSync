@@ -1,4 +1,4 @@
-"""The Data page: its owner, view, confirmations and outcomes (M2-B3a)."""
+"""The Data page: its owner, view, confirmations and outcomes (M2-B3a, M2-B3b)."""
 
 import json
 import re
@@ -11,7 +11,7 @@ from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
 PROJECT_ROOT = Path(__file__).parents[3]
 DATA_SCENARIOS = (
     "list", "stale", "states", "purge", "forget", "outcomes", "leave", "recount", "recount_on_return", "paths",
-    "files", "focus", "hostile",
+    "files", "check", "backup", "restore", "restore_outcomes", "restore_leave", "commands", "focus", "hostile",
 )
 
 
@@ -45,18 +45,29 @@ def _rule(css: str, selector: str) -> dict[str, str]:
 
 def test_data_controls_stay_in_view_while_the_table_and_files_scroll() -> None:
     """The page fills the work panel, which does not scroll; only the location
-    table's body and the file list do. A static witness only: the installed
+    table's body and the databases' list do. A static witness only: the installed
     journey (test_data_headed.py) measures real layout."""
     app = (PROJECT_ROOT / ASSET_ROOT / "app.css").read_text(encoding="utf-8")
     source = (PROJECT_ROOT / ASSET_ROOT / "data.js").read_text(encoding="utf-8")
     assert _rule(app, ".nami-work-panel:has(.nami-data)") == {"overflow": "hidden"}
-    assert _rule(app, ".nami-data")["block-size"] == "100%"
+    page = _rule(app, ".nami-data")
+    assert (page["block-size"], page["overflow"]) == ("100%", "hidden auto")
     shared = _rule(app, ".nami-data,\n.nami-data__list")
     assert shared["display"] == "flex" and shared["flex-direction"] == "column" and shared["min-block-size"] == "0"
-    assert _rule(app, ".nami-data__list") == {"flex": "1 1 0"}
+    # The least height keeps the table off the selected location in a small window.
+    assert _rule(app, ".nami-data__list") == {"flex": "1 1 0", "min-block-size": "8rem"}
     assert _rule(app, ".nami-data__location")["flex"] == "none"
     files = _rule(app, ".nami-data__files")
-    assert files["flex"] == "0 1 auto" and files["overflow"] == "auto" and "max-block-size" in files
+    assert files["flex"] == "0 1 auto" and files["flex-direction"] == "column" and "max-block-size" in files
+    groups = _rule(app, ".nami-data__file-groups")
+    assert groups["overflow"] == "auto" and groups["min-block-size"] == "0"
     # The table is the frame History's tables use (test_history_frontend.py).
     assert source.count("pageTable(") == 1
     assert "<select" not in source and 'element("select"' not in source
+
+
+def test_the_page_names_the_backups_that_back_up_keeps() -> None:
+    from namisync.db.maintenance import BACKUP_KEEP
+
+    source = (PROJECT_ROOT / ASSET_ROOT / "data.js").read_text(encoding="utf-8")
+    assert re.findall(r"const BACKUPS_KEPT = (\d+);", source) == [str(BACKUP_KEEP)]

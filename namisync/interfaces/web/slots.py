@@ -178,6 +178,7 @@ class FolderSlotTable:
             candidate.path,
             candidate.location_id,
             candidate.selected_mount,
+            candidate.ledger_instance,
         )
         source_binding = result.binding
         retained_binding = LocationBinding(
@@ -324,6 +325,7 @@ def _continuation_projection(
             "path": candidate.path,
             "location_id": candidate.location_id,
             "selected_mount": candidate.selected_mount,
+            "ledger_instance": candidate.ledger_instance,
         },
         "binding": {
             "volume_id": {
@@ -354,7 +356,7 @@ def _continuation_from_projection(
     if (
         type(candidate_value) is not dict
         or set(candidate_value) != {
-            "kind", "path", "location_id", "selected_mount",
+            "kind", "path", "location_id", "selected_mount", "ledger_instance",
         }
         or type(binding_value) is not dict
         or set(binding_value) != {
@@ -373,7 +375,10 @@ def _continuation_from_projection(
         raise RuntimeError(message)
     try:
         if candidate_value["kind"] == "literal_path":
-            if candidate_value["location_id"] is not None:
+            if (
+                candidate_value["location_id"] is not None
+                or candidate_value["ledger_instance"] is not None
+            ):
                 raise ValueError(message)
             candidate = LocationCandidate.literal(
                 candidate_value["path"],
@@ -385,6 +390,7 @@ def _continuation_from_projection(
             candidate = LocationCandidate.remembered(
                 candidate_value["location_id"],
                 selected_mount=candidate_value["selected_mount"],
+                ledger_instance=candidate_value["ledger_instance"],
             )
         else:
             raise ValueError(message)

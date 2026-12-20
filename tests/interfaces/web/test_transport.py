@@ -28,6 +28,8 @@ from namisync.interfaces.task_lifecycle import (
 from namisync.interfaces.task_port import (
     TaskAdmissionBusyError,
     TaskCapacityError,
+    LedgerRestoredError,
+    LedgerRestoringError,
     TaskDatabaseMaintenanceError,
     TaskIntentConflictError,
     TaskListView,
@@ -148,6 +150,13 @@ ERRORS = {
     "maintenance_pending": "Renderer maintenance is still pending. Retry or restart NamiSync.",
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
+    ),
+    "ledger_restoring": (
+        "The ledger is being restored now. Wait for it to end, then start this again."
+    ),
+    "ledger_restored": (
+        "The ledger was restored while this was starting. Choose the folder again, "
+        "then start this again."
     ),
     "inventory_capacity": "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
     "observation_conflict": (
@@ -1663,6 +1672,8 @@ def test_br_g_32_picker_failure_uses_its_fixed_public_error() -> None:
         (TaskAdmissionBusyError("private admission"), "admission_busy"),
         (TaskMaintenancePendingError("private maintenance"), "maintenance_pending"),
         (TaskDatabaseMaintenanceError("C:\\private\\history.db"), "database_maintenance"),
+        (LedgerRestoringError("C:\\private\\ledger.db"), "ledger_restoring"),
+        (LedgerRestoredError("C:\\private\\ledger.db"), "ledger_restored"),
         (
             ObservationConflictError("private observation"),
             "observation_conflict",

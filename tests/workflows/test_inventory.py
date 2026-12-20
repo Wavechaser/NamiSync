@@ -94,6 +94,7 @@ from namisync.workflows.inventory import (
     InventoryRequest,
     InventoryWorkflowRequest,
     LocationCandidate,
+    LocationCandidateKind,
     LocationCandidateState,
     LocationBinding,
     MAX_MOUNT_CANDIDATES,
@@ -101,6 +102,7 @@ from namisync.workflows.inventory import (
     MountedVolume,
     NativeMountedVolumeResolver,
     RememberedLocation,
+    RememberedLocationReplaced,
     RememberedLocations,
     RememberedPair,
     VolumeResolution,
@@ -117,7 +119,7 @@ from namisync.workflows.inventory import (
     settle_failed_integrity,
 )
 
-from _db_fixtures import FakeClock, NOW, attestation, plan, setup_recorder
+from _db_fixtures import FakeClock, NOW, attestation, plan, replace_ledger_instance, setup_recorder
 
 
 VOLUME_ID = VolumeId("inventory-volume", "NTFS")
@@ -650,6 +652,55 @@ def test_missing_remembered_candidate_retains_requested_identity(tmp_path: Path)
     assert result.binding is None
 
 
+def test_a_remembered_id_is_looked_up_only_in_the_ledger_it_was_read_from(tmp_path: Path) -> None:
+    ledger_path = tmp_path / "ledger.db"
+    setup = setup_recorder(ledger_path, plan(()))
+    setup.recorder.close()
+    with LedgerRepository(ledger_path) as repository:
+        read_from = repository.ledger_instance_id()
+
+    def admit(location_id: int, ledger_instance: str | None) -> LocationCandidateState:
+        return admit_location_candidate(
+            LocationCandidate.remembered(location_id, ledger_instance=ledger_instance),
+            ledger_path=ledger_path, backend=SimpleNamespace(), resolver=SimpleNamespace(),
+        ).state
+
+    assert admit(999_999, read_from) is LocationCandidateState.MISSING
+    replace_ledger_instance(ledger_path)
+    # Whether or not the ledger there now has that id, and before any drive is asked.
+    for location_id in (setup.source_location_id, 999_999):
+        with pytest.raises(RememberedLocationReplaced) as refused:
+            admit(location_id, read_from)
+        assert refused.value.ledger_instance == read_from
+    assert admit(999_999, None) is LocationCandidateState.MISSING
+    with pytest.raises(ValueError, match="cannot name a ledger"):
+        LocationCandidate(LocationCandidateKind.LITERAL_PATH, "C:\\a", ledger_instance=read_from)
+    with pytest.raises(ValueError, match="instance id is malformed"):
+        LocationCandidate.remembered(1, ledger_instance="A" * 32)
+
+
+def test_a_restore_as_a_remembered_id_is_looked_up_refuses_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger_path = tmp_path / "ledger.db"
+    setup = setup_recorder(ledger_path, plan(()))
+    setup.recorder.close()
+    with LedgerRepository(ledger_path) as repository:
+        read_from = repository.ledger_instance_id()
+    looked_up = LedgerRepository.get_location
+
+    def restored_first(repository: LedgerRepository, location_id: int):
+        replace_ledger_instance(ledger_path)
+        return looked_up(repository, location_id)
+
+    monkeypatch.setattr(LedgerRepository, "get_location", restored_first)
+    with pytest.raises(RememberedLocationReplaced):
+        admit_location_candidate(
+            LocationCandidate.remembered(setup.source_location_id, ledger_instance=read_from),
+            ledger_path=ledger_path, backend=SimpleNamespace(), resolver=SimpleNamespace(),
+        )
+
+
 def test_remembered_location_collections_enforce_the_five_entry_boundary() -> None:
     location = RememberedLocation(
         1,
@@ -667,9 +718,9 @@ def test_remembered_location_collections_enforce_the_five_entry_boundary() -> No
     )
     pair = RememberedPair(1, location, target, NOW)
 
-    assert RememberedLocations((location,) * 5, (target,), (pair,)).sources
+    assert RememberedLocations((location,) * 5, (target,), (pair,), "a" * 32).sources
     with pytest.raises(ValueError, match="five-entry limit"):
-        RememberedLocations((location,) * 6, (), ())
+        RememberedLocations((location,) * 6, (), (), "a" * 32)
 
 
 def _context() -> RunContext:

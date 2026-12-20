@@ -100,6 +100,7 @@ from namisync.workflows.database_maintenance import (
     DatabasePairBackup,
     DatabasePairCheck,
     DatabasePairRestore,
+    RestoreReview,
 )
 from namisync.workflows.database_pair import DatabaseFacts, require_distinct_database_paths
 from namisync.workflows.disk_scheduling import read_disk_scheduling_keys
@@ -182,6 +183,8 @@ from namisync.interfaces.task_port import (
     TaskUnavailableError,
     TaskAdmissionBusyError,
     TaskMaintenancePendingError,
+    LedgerRestoredError,
+    LedgerRestoringError,
 )
 
 
@@ -664,8 +667,7 @@ class NamiSyncService:
         """Check each database as found, open here or not.
 
         Works on the pair as it is: it never migrates, completes or creates a
-        database. Returns the workflow's result for in-process callers; no
-        bridge shape carries it.
+        database.
         """
 
         self._require_open()
@@ -688,16 +690,30 @@ class NamiSyncService:
         """Back up a ready pair, open here or not, then rotate its backups.
 
         A pair that is not ready is refused with its contract and nothing is
-        written. In-process callers only.
+        written.
         """
 
         self._require_open()
         with self._claims("backup"):
             return self._runtime.backup_databases()
 
-    def restore_database(self, role: str, backup: str | Path) -> DatabasePairRestore:
+    def review_restore(self, role: str, backup: str) -> RestoreReview:
+        """Look a listed backup up again, by its file name, before it is restored.
+
+        Opens and writes nothing; says whether History can record a restore now.
+        """
+
+        self._require_open()
+        with self._claims("database file listing"):
+            return self._runtime.review_restore(role, backup)
+
+    def restore_database(
+        self, role: str, backup: str | Path, *, listed: bool = False,
+    ) -> DatabasePairRestore:
         """Restore ``role`` ("ledger" or "history") from a backup, open here or not.
 
+        ``backup`` is its path or, with ``listed``, a file name the backup
+        listing gave, looked up again under the claims (``backup-gone``).
         The replaced database is kept, as a backup or as renamed files; one
         that would have to be renamed is refused while this service has it
         open (``target-held-open``), with the line that restores it once
@@ -709,30 +725,32 @@ class NamiSyncService:
         session is admitted. Afterwards a task start (``start_task_*``, the
         only ones the desktop uses) that began before it is refused; a direct
         start is not, so its caller must not keep a location id across a
-        restore, nor may Setup its remembered choices. A History restore asks
+        restore. A folder remembered from the replaced ledger is refused
+        wherever it is admitted (``LocationCandidate.ledger_instance``). A
+        History restore asks
         neither; queued, running and paused sessions refuse both by their
-        claims. In-process callers only.
+        claims.
         """
 
         self._require_open()
         if role != "ledger":
             with self._claims("restore"):
-                result = self._runtime.restore_database(role, backup)
+                result = self._runtime.restore_database(role, backup, listed=listed)
                 self._log_awaited_restore(result)
-            return self._with_restore_command(role, backup, result)
+            return self._with_restore_command(role, backup, result, listed)
         with self._forget_gate:
             self._ledger_restores += 1
         replaced = True  # unless the result says the ledger is unchanged
         try:
             with self._claims("restore"):
                 result = self._runtime.restore_database(
-                    role, backup, task_references=self._task_references,
+                    role, backup, task_references=self._task_references, listed=listed,
                 )
                 self._log_awaited_restore(result)
             replaced = (
                 result.restore is not None or result.contract.reason == "restore-unconfirmed"
             )
-            return self._with_restore_command(role, backup, result)
+            return self._with_restore_command(role, backup, result, listed)
         finally:
             with self._forget_gate:
                 self._ledger_restores -= 1
@@ -748,14 +766,17 @@ class NamiSyncService:
             )
 
     def _with_restore_command(
-        self, role: str, backup: str | Path, result: DatabasePairRestore,
+        self, role: str, backup: str | Path, result: DatabasePairRestore, listed: bool,
     ) -> DatabasePairRestore:
         """The result, with the command a ``target-held-open`` refusal needs."""
 
         if result.contract.reason != "target-held-open":
             return result
-        return replace(result, command=self._desktop_guidance().restore_command(
-            role, Path(backup).absolute(),
+        guidance = self.desktop_guidance()
+        # A listed backup is a name beside its database; a path stays itself.
+        beside = (guidance.ledger if role == "ledger" else guidance.history).parent
+        return replace(result, command=guidance.restore_command(
+            role, (beside / backup if listed else Path(backup)).absolute(),
         ))
 
     def desktop_refusal(self, contract: DatabaseContractView | DatabasePairContract) -> str:
@@ -765,9 +786,11 @@ class NamiSyncService:
         pasted.
         """
 
-        return self._desktop_guidance().refusal(contract)
+        return self.desktop_guidance().refusal(contract)
 
-    def _desktop_guidance(self) -> DesktopGuidance:
+    def desktop_guidance(self) -> DesktopGuidance:
+        """The desktop's directions for this service's own pair."""
+
         return DesktopGuidance(self._runtime.ledger_path, self._runtime.history_path)
 
     def admit_location_candidate(
@@ -927,12 +950,12 @@ class NamiSyncService:
 
         with self._forget_gate:
             if self._ledger_restores:
-                raise SessionAdmissionRefused(
+                raise LedgerRestoringError(
                     "The ledger is being restored in this window. Try again when "
                     "it finishes."
                 )
             if ledger_epoch not in (None, self._ledger_epoch):
-                raise SessionAdmissionRefused(
+                raise LedgerRestoredError(
                     "The ledger was restored in this window while this was "
                     "starting. Choose the folder again, then start again."
                 )

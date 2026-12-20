@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from itertools import count
 from threading import Event, Lock, Thread
 
@@ -277,6 +278,7 @@ def test_br_g_32_ambiguity_continuation_shares_capacity_and_is_not_startable() -
             "path": r"C:\source",
             "location_id": None,
             "selected_mount": None,
+            "ledger_instance": None,
         },
         "binding": {
             "volume_id": {"serial": "serial", "fs_type": "NTFS"},
@@ -288,6 +290,22 @@ def test_br_g_32_ambiguity_continuation_shares_capacity_and_is_not_startable() -
         },
         "candidates": ("C:\\", "D:\\"),
     })]
+
+
+def test_a_remembered_choice_keeps_the_ledger_its_id_came_from() -> None:
+    table = FolderSlotTable(token=_tokens())
+    old, new = (LocationCandidate.remembered(7, ledger_instance=digit * 32) for digit in "ab")
+    first, _ = table.store(old, purpose="source", display="C:\\a")
+    second, _ = table.store(new, purpose="source", display="C:\\a")
+    _, result = _ambiguous()
+    continued = table.store_continuation(
+        old, replace(result, candidate=old), purpose="source", admit=lambda _id, kept: kept,
+    )
+
+    assert first != second
+    assert table.resolve(first, purpose="source").ledger_instance == "a" * 32
+    assert table.resolve(second, purpose="source").ledger_instance == "b" * 32
+    assert table.resolve_continuation(continued, purpose="source", mount_index=0)[0] == old
 
 
 def test_br_g_32_continuation_response_admission_precedes_eviction() -> None:

@@ -813,6 +813,8 @@ for (const code of ["internal_error", "response_too_large"]) {
 for (const [code, message] of [
   ["maintenance_pending", "Renderer maintenance is still pending. Retry or restart NamiSync."],
   ["database_maintenance", "Database maintenance is in progress. Wait for it to end, then start this again."],
+  ["ledger_restoring", "The ledger is being restored now. Wait for it to end, then start this again."],
+  ["ledger_restored", "The ledger was restored while this was starting. Choose the folder again, then start this again."],
   ["admission_busy", "NamiSync is busy starting or cleaning up a session. Try again in a moment."],
 ]) {
   let captured;

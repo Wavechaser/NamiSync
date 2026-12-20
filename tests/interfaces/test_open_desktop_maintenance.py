@@ -27,7 +27,9 @@ from namisync.core.session import Canceled, SessionAdmissionRefused
 from namisync.db.claims import DatabaseMaintenanceActive, acquire_database_claim
 from namisync.interfaces.powershell import powershell_quoted
 from namisync.interfaces.service import NamiSyncService
-from namisync.interfaces.task_port import TaskTerminalDelivery
+from namisync.interfaces.task_port import (
+    LedgerRestoredError, LedgerRestoringError, TaskTerminalDelivery,
+)
 from namisync.interfaces.web import host
 from namisync.interfaces.web.bridge import (
     BRIDGE_SCHEMA_VERSION, AdmissionGranted, BridgeDispatcher,
@@ -397,7 +399,7 @@ def test_reads_and_admissions_do_not_wait_for_a_held_restore(
             lambda: service.start_inventory(location_id=location),
         ):
             refused = _bounded(start)
-            assert (type(refused), str(refused)) == (SessionAdmissionRefused, _BEING_RESTORED)
+            assert (type(refused), str(refused)) == (LedgerRestoringError, _BEING_RESTORED)
         rows = service.list_inventory(location)
         written = _bounded(lambda: service.acknowledge_inventory(
             _command(), location, (rows[0].row_id,), changed_at=service._runtime.clock.now(),
@@ -583,6 +585,7 @@ def test_closing_the_window_waits_for_a_restore_past_the_handler_bound(
 @pytest.mark.parametrize(("runtime", "call", "work"), (
     ("check_databases", lambda service: service.check_databases(), "database check"),
     ("list_database_leftovers", lambda service: service.list_database_leftovers(), "database file listing"),
+    ("review_restore", lambda service: service.review_restore("ledger", "name"), "database file listing"),
     ("backup_databases", lambda service: service.backup_databases(), "backup"),
     ("restore_database", lambda service: service.restore_database("ledger", "backup"), "restore"),
     ("restore_database", lambda service: service.restore_database("history", "backup"), "restore"),
@@ -1078,7 +1081,7 @@ def test_a_start_that_read_the_ledger_before_a_restore_never_runs_after_it(
 
     monkeypatch.setattr(service._runtime, "admit_location_candidate", admit_then_restore)
     task = desktop.shell()
-    with pytest.raises(SessionAdmissionRefused) as refused:
+    with pytest.raises(LedgerRestoredError) as refused:
         if kind == "plan":
             desktop.start_plan(task)
         else:

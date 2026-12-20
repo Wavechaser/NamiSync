@@ -662,7 +662,10 @@ path is still quoted.
   `Backed up the history to <path>`, then `Removed N older backup(s): <paths>`
   when rotation kept three per database and removed any. A removal that failed
   is a warning on standard error naming the file and its error; the file is
-  kept and the command still exits `0`. Exit `3` when a database is in use or
+  kept and the command still exits `0`. A folder that could not be looked
+  through for older backups is a warning too, naming the folder, its error and
+  to check access to it, with nothing to remove; under `--json` it is an entry of
+  `removal_failures` whose `path` is the folder. Exit `3` when a database is in use or
   the pair is not ready (`Database pair refused: <reason>.` and the guidance:
   an older pair gets the update direction, an incomplete pair the creation
   direction, a damaged one the pointers above; a pair with no databases says

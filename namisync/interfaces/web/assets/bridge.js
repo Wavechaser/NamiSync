@@ -43,6 +43,10 @@ const COMMAND_POLICY_JSON = `{
   "review_forget": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "commit_forget": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "list_database_leftovers": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "check_databases": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "backup_databases": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "review_restore": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "restore_database": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_cosmetic_section": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "replace_cosmetic_section": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_plan": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -196,6 +200,15 @@ const LOCATION_PAGE_SIZE = 32;
 const LEFTOVER_LIMIT = 256;
 const TEMPORARY_KINDS = Object.freeze(["backup", "create", "restore", "migration"]);
 const LEFTOVER_STATES = Object.freeze(["listed", "maintenance-active", "unavailable"]);
+const DATABASE_ROLES = Object.freeze(["ledger", "history"]);
+const CHECK_STATES = Object.freeze(["ok", "foreign-key-violations", "missing", "damaged", "older", "newer",
+  "wrong-role", "unsupported", "is-backup", "unavailable"]);
+// Why a backup or restore did nothing: a code the page words, or one it does
+// not know and shows the guidance of.
+const REASON_PATTERN = /^[a-z][a-z-]{0,39}$/;
+// A direction's line: the longest command names three paths, every quote doubled.
+const GUIDANCE_LINES = 32;
+const GUIDANCE_UNITS = 262144;
 const LOCATION_REFUSALS = Object.freeze(["unknown-location", "changed", "ledger-in-use", "tasks"]);
 const MAINTENANCE_RECORDS = Object.freeze(["recorded", "partial", "not-recorded"]);
 const HISTORY_RUN_PAGE_SIZE = 25;
@@ -1858,6 +1871,78 @@ export function listDatabaseLeftovers(onDelayed = null) {
   return dispatchData("list_database_leftovers", {}, validateDatabaseLeftovers, onDelayed);
 }
 
+// Its databases (M2-B3b). A check, backup or restore takes as long as its
+// databases are large, so its reply itself says what it came to and a lost one
+// is never sent again. A backup is named as the listing named it, never by a
+// path, and the service looks it up again.
+export function checkDatabases(onDelayed = null) {
+  return dispatchData("check_databases", {}, validateDatabaseCheck, onDelayed);
+}
+
+export function backUpDatabases(onDelayed = null) {
+  return dispatchData("backup_databases", {}, validateDatabaseBackup, onDelayed);
+}
+
+export function reviewRestore(role, backup, onDelayed = null) {
+  return dispatchData("review_restore", restorePayload(role, backup), (value) => isExactObject(value, ["state", "review"])
+    && (value.state === "reviewed"
+      ? isBackup(value.review, ["history_problem"]) && value.review.name === backup
+        && (value.review.history_problem === null || isHistoryText(value.review.history_problem, 1024))
+      : value.review === null && isOneOf(value.state, ["gone", "maintenance-active", "unavailable"])), onDelayed);
+}
+
+export function restoreDatabase(role, backup, onDelayed = null) {
+  return dispatchData("restore_database", restorePayload(role, backup), validateDatabaseRestore, onDelayed);
+}
+
+function restorePayload(role, backup) {
+  if (!isOneOf(role, DATABASE_ROLES) || !isHistoryText(backup, 255)) throw new TypeError("a restore names a listed backup");
+  return { role, backup };
+}
+
+function isGuidance(value) {
+  return Array.isArray(value) && value.length <= GUIDANCE_LINES
+    && value.every((line) => isExactObject(line, ["command", "text"]) && typeof line.command === "boolean"
+      && isHistoryText(line.text, GUIDANCE_UNITS));
+}
+
+function isReason(value) {
+  return typeof value === "string" && REASON_PATTERN.test(value);
+}
+
+function validateDatabaseCheck(value) {
+  if (!isExactObject(value, ["state", "databases"]) || !Array.isArray(value.databases)) return false;
+  if (value.state === "in-use") return value.databases.length === 0;
+  return value.state === "checked" && value.databases.length === 2
+    && value.databases.every((database, index) => isExactObject(database, ["role", "state", "guidance"])
+      && DATABASE_ROLES[index] === database.role && isOneOf(database.state, CHECK_STATES)
+      && isGuidance(database.guidance) && (database.state === "ok") === (database.guidance.length === 0));
+}
+
+function validateDatabaseBackup(value) {
+  if (!isExactObject(value, ["state", "reason", "guidance", "backed_up", "removed", "not_removed", "unlisted"])
+      || !isGuidance(value.guidance) || !Array.isArray(value.backed_up) || !isNonnegativeInteger(value.removed)
+      || !Array.isArray(value.not_removed) || value.not_removed.length > LEFTOVER_LIMIT
+      || !value.not_removed.every((name) => isHistoryText(name, 255)) || !Array.isArray(value.unlisted)
+      || !["", "ledger", "history", "ledger,history"].includes(value.unlisted.join())) return false;
+  const roles = value.backed_up.join();
+  return value.state === "done" ? value.reason === null && value.guidance.length === 0 && roles === "ledger,history"
+    : value.state === "refused" && isReason(value.reason) && ["", "ledger", "ledger,history"].includes(roles);
+}
+
+function validateDatabaseRestore(value) {
+  if (!isExactObject(value, ["state", "reason", "guidance", "task_ids", "other_tasks", "kept", "history"])
+      || !(value.reason === null ? value.guidance.length === 0 : isReason(value.reason)) || !isGuidance(value.guidance)
+      || !isTaskIds(value.task_ids) || !isNonnegativeInteger(value.other_tasks)
+      || !(value.kept === null || isHistoryText(value.kept, 255))
+      || (value.reason === "tasks") !== (value.task_ids.length + value.other_tasks > 0)) return false;
+  const { history } = value;
+  if (value.state === "refused") return value.reason !== null && history === null;
+  return value.state === "done" && isExactObject(history, ["state", "problem", "direction"])
+    && isOneOf(history.state, MAINTENANCE_RECORDS)
+    && [history.problem, history.direction].every((text) => history.state === "recorded" ? text === null : isHistoryText(text, 1024));
+}
+
 // Ids ascend after the cursor; only a nonempty page continues, at its last id.
 function validateLocationPage(value, after) {
   if (!isExactObject(value, ["locations", "next_after"]) || !Array.isArray(value.locations)
@@ -1892,11 +1977,14 @@ function validateLocationReview(value, counts, notes) {
     && notes.every((field) => value[field] === null || isHistoryText(value[field], 1024));
 }
 
+function isTaskIds(value) {
+  return Array.isArray(value) && value.length <= TASK_CAPACITY
+    && value.every((id) => typeof id === "string" && TASK_PATTERN.test(id));
+}
+
 function validateLocationCommit(value) {
   if (!isExactObject(value, ["state", "refusal", "task_ids", "other_tasks", "result"])
-      || !Array.isArray(value.task_ids) || value.task_ids.length > TASK_CAPACITY
-      || !value.task_ids.every((id) => typeof id === "string" && TASK_PATTERN.test(id))
-      || !isNonnegativeInteger(value.other_tasks)) return false;
+      || !isTaskIds(value.task_ids) || !isNonnegativeInteger(value.other_tasks)) return false;
   const named = value.task_ids.length + value.other_tasks;
   if (value.state === "refused") {
     return isOneOf(value.refusal, LOCATION_REFUSALS) && value.result === null
@@ -1912,20 +2000,25 @@ function validateLocationCommit(value) {
 function validateDatabaseLeftovers(value) {
   return isExactObject(value, ["databases"]) && Array.isArray(value.databases) && value.databases.length === 2
     && value.databases.every((database, index) => {
-      if (!isExactObject(database, ["role", "state", "folder", "temporary_count", "temporaries",
-        "update_backup_count", "update_backups"])
-          || database.role !== ["ledger", "history"][index] || !isOneOf(database.state, LEFTOVER_STATES)
-          || !isBoundedPath(database.folder)) return false;
+      if (!isExactObject(database, ["role", "state", "folder", "name", "temporary_count", "temporaries",
+        "backup_count", "backups"])
+          || database.role !== DATABASE_ROLES[index] || !isOneOf(database.state, LEFTOVER_STATES)
+          || !isBoundedPath(database.folder) || !isHistoryText(database.name, 255)) return false;
       const bounded = (rows, count) => Array.isArray(rows) && isNonnegativeInteger(count)
         && rows.length === Math.min(count, LEFTOVER_LIMIT) && (database.state === "listed" || count === 0);
       return bounded(database.temporaries, database.temporary_count)
-        && bounded(database.update_backups, database.update_backup_count)
+        && bounded(database.backups, database.backup_count)
         && database.temporaries.every((file) => isExactObject(file, ["name", "kind", "size"])
           && isHistoryText(file.name, 255) && isOneOf(file.kind, TEMPORARY_KINDS) && isNonnegativeInteger(file.size))
-        && database.update_backups.every((file) => isExactObject(file, ["name", "version", "at", "size"])
-          && isHistoryText(file.name, 255) && isNonnegativeInteger(file.version) && isUtcTimestamp(file.at)
-          && isNonnegativeInteger(file.size));
+        && database.backups.every((file) => isBackup(file));
     });
+}
+
+// A listed backup; version is null unless an update kept it and named it.
+function isBackup(value, more = []) {
+  return isExactObject(value, ["name", "version", "at", "size", ...more]) && isHistoryText(value.name, 255)
+    && (value.version === null || isNonnegativeInteger(value.version)) && isUtcTimestamp(value.at)
+    && isNonnegativeInteger(value.size);
 }
 
 async function dispatchAttempt(
@@ -2509,8 +2602,8 @@ function validateRecents(value) {
 }
 
 function validateRecentLocation(value) {
-  return isExactObject(value, ["location_id", "display", "last_used_at"])
-    && isLocationId(value.location_id) && isValidUnicode(value.display)
+  return isExactObject(value, ["location_id", "ledger_instance", "display", "last_used_at"])
+    && isLocationId(value.location_id) && isLedgerInstance(value.ledger_instance) && isValidUnicode(value.display)
     && isUtcTimestamp(value.last_used_at);
 }
 
@@ -4077,9 +4170,14 @@ function isLocationCandidate(value) {
     return value.kind === "literal_path" && typeof value.path === "string" && value.path.length > 0
       && isValidUnicode(value.path) && isOptionalPath(value.selected_mount);
   }
-  return isExactObject(value, ["kind", "location_id", "selected_mount"])
+  return isExactObject(value, ["kind", "location_id", "ledger_instance", "selected_mount"])
     && value.kind === "remembered_location" && isLocationId(value.location_id)
-    && isOptionalPath(value.selected_mount);
+    && isLedgerInstance(value.ledger_instance) && isOptionalPath(value.selected_mount);
+}
+
+// The ledger a location id was read from: the id names a folder in no other.
+function isLedgerInstance(value) {
+  return typeof value === "string" && ID_PATTERN.test(value);
 }
 
 function isLocationContinuation(value) {

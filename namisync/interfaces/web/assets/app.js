@@ -13,7 +13,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
-import { bulkControlAvailability } from "./task_status.js";
+import { bulkControlAvailability, taskStatusDigest } from "./task_status.js";
 import { createNavigation } from "./navigation.js";
 import { taskLabel } from "./task_record.js";
 import { renderText } from "./render.js";
@@ -201,9 +201,21 @@ const dataConfirmations = Object.fromEntries(Object.entries(DATA_CONFIRMATIONS).
   document.body.append(confirmation.element);
   return [kind, confirmation];
 }));
+// A restore in this window, done or possibly done (M2-B3b): Setup reads its
+// recents again, and so does History when it shows. Every other page reads
+// afresh as it opens.
+function afterRestore(role) {
+  if (role === "ledger") void setup.loadDefaultSetup();
+  if (nav.location.page === "history") historyPage.enter();
+}
+// An open task as its rail card is announced: the card shows only the status.
+function taskName(id) {
+  const task = tasks.get(id);
+  return task === undefined ? null : `${taskLabel(task)}: ${taskStatusDigest(task, true).title}`;
+}
 // The Data page and its one owner (M2-B3a); the page builds its elements when first shown.
 const dataPage = createDataPage((render, confirm) => createDataCommands({
-  nav, render, confirm, taskName: (id) => taskLabel(tasks.get(id)) ?? null,
+  nav, render, confirm, taskName, afterRestore,
 }), dataConfirmations);
 const aboutNotices = installAboutNotices(settingsView, [app, themeOptions]);
 document.body.append(aboutNotices.element);

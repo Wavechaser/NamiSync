@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Protocol
 
-from namisync.interfaces.database_guidance import desktop_history
+from namisync.interfaces.database_guidance import DesktopGuidance, desktop_history
 from namisync.interfaces.ui_state import (
     APPEARANCE_VALUE_VERSION,
     MAX_JAVASCRIPT_SAFE_INTEGER,
@@ -99,9 +100,17 @@ from namisync.workflows import (
     PurgeRefused,
     PurgeResultView,
     PurgeReviewView,
+    RememberedLocationReplaced,
     SortDirection,
 )
-from namisync.workflows.database_maintenance import DatabaseLeftoverListing
+from namisync.workflows.database_maintenance import (
+    ROLES,
+    DatabaseLeftoverListing,
+    DatabasePairBackup,
+    DatabasePairCheck,
+    DatabasePairRestore,
+    RestoreReview,
+)
 from .plan_review import PLAN_FILTERS
 from .inventory_review import INVENTORY_FILTERS
 from namisync.workflows.inventory import (
@@ -336,6 +345,18 @@ class TaskAuthority(Protocol):
     def commit_purge(self, location_id: int, token: str) -> PurgeResultView: ...
 
     def list_database_leftovers(self) -> tuple[DatabaseLeftoverListing, ...]: ...
+
+    def check_databases(self) -> DatabasePairCheck: ...
+
+    def backup_databases(self) -> DatabasePairBackup: ...
+
+    def review_restore(self, role: str, backup: str) -> RestoreReview: ...
+
+    def restore_database(
+        self, role: str, backup: str, *, listed: bool,
+    ) -> DatabasePairRestore: ...
+
+    def desktop_guidance(self) -> DesktopGuidance: ...
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView: ...
 
@@ -817,6 +838,12 @@ class _LocationCommitPayload:
     token: str
 
 
+@dataclass(frozen=True, slots=True)
+class _RestorePayload:
+    role: str
+    backup: str
+
+
 def production_command_specs(
     *,
     picker: FolderPicker,
@@ -916,9 +943,10 @@ def production_command_specs(
         else:
             assert candidate.location_id is not None
             selected = LocationCandidate.remembered(
-                candidate.location_id, selected_mount=selected_mount
+                candidate.location_id, selected_mount=selected_mount,
+                ledger_instance=candidate.ledger_instance,
             )
-        fresh = registry.admit_location_candidate(selected)
+        fresh = _admit_candidate(registry, selected)
         if type(fresh) is not LocationCandidateResult:
             raise RuntimeError("location service returned invalid data")
         changed = (
@@ -960,9 +988,9 @@ def production_command_specs(
             for location in (pair.source, pair.target):
                 if location.location_id in states:
                     continue
-                result = registry.admit_location_candidate(
-                    LocationCandidate.remembered(location.location_id)
-                )
+                result = _admit_candidate(registry, LocationCandidate.remembered(
+                    location.location_id, ledger_instance=recents.ledger_instance,
+                ))
                 if type(result) is not LocationCandidateResult:
                     raise RuntimeError("location service returned invalid data")
                 states[location.location_id] = result.state.value
@@ -1042,11 +1070,15 @@ def production_command_specs(
             assert payload.source_id is not None and payload.target_id is not None
             assert payload.options is not None
             source, target = slots.resolve_pair(payload.source_id, payload.target_id)
-            result = registry.save_sync_preset(payload.name, source, target, payload.options)
+            with _replaced_ledger_lapses(source=source, target=target):
+                result = registry.save_sync_preset(
+                    payload.name, source, target, payload.options,
+                )
         else:
             assert payload.root_id is not None
             root = slots.resolve(payload.root_id, purpose="inventory")
-            result = registry.save_inventory_preset(payload.name, root)
+            with _replaced_ledger_lapses(inventory=root):
+                result = registry.save_inventory_preset(payload.name, root)
         return _preset_change_to_wire(result)
 
     def rename_preset(payload: object) -> object:
@@ -1321,6 +1353,91 @@ def production_command_specs(
             raise RuntimeError("ledger service returned invalid data")
         return {"databases": [_leftovers_to_wire(listing) for listing in listings]}
 
+    # The page's databases (M2-B3b). Each answers what it came to, or the code
+    # of why it did nothing, which the page words; the guidance's own lines
+    # come with what the page cannot act on itself. Any other failure is
+    # internal_error, as a commit's is: a restore may have completed.
+
+    def check_databases(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("check_databases received an unvalidated payload")
+        result = registry.check_databases()
+        if type(result) is not DatabasePairCheck:
+            raise RuntimeError("database service returned invalid data")
+        guidance = registry.desktop_guidance()
+        # No check means that the claims were refused: nothing was read.
+        return {
+            "state": "checked" if result.checks else "in-use",
+            "databases": [
+                {
+                    "role": check.role,
+                    "state": str(check.state),
+                    "guidance": _guidance_to_wire(
+                        guidance, guidance.finding(check, result.contract),
+                    ),
+                }
+                for check in result.checks
+            ],
+        }
+
+    def backup_databases(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("backup_databases received an unvalidated payload")
+        result = registry.backup_databases()
+        if type(result) is not DatabasePairBackup:
+            raise RuntimeError("database service returned invalid data")
+        contract = result.contract
+        done = contract.state == "ready"
+        return {
+            "state": "done" if done else "refused",
+            "reason": None if done else contract.reason or str(contract.state),
+            "guidance": [] if done else _refusal_to_wire(registry.desktop_guidance(), contract),
+            "backed_up": [backup.role for backup in result.backups],
+            "removed": len(result.removed),
+            "not_removed": [
+                path.name for path, _error in result.removal_failures[:_LEFTOVER_LIMIT]
+            ],
+            "unlisted": [role for role, _folder, _error in result.unlisted],
+        }
+
+    def review_restore(payload: object) -> object:
+        if type(payload) is not _RestorePayload:
+            raise TypeError("review_restore received an unvalidated payload")
+        review = registry.review_restore(payload.role, payload.backup)
+        if type(review) is not RestoreReview:
+            raise RuntimeError("database service returned invalid data")
+        return {
+            "state": "reviewed" if review.backup is not None else review.state,
+            "review": None if review.backup is None else {
+                **_backup_to_wire(review.backup), "history_problem": review.history_problem,
+            },
+        }
+
+    def restore_database(payload: object) -> object:
+        if type(payload) is not _RestorePayload:
+            raise TypeError("restore_database received an unvalidated payload")
+        result = registry.restore_database(payload.role, payload.backup, listed=True)
+        if type(result) is not DatabasePairRestore:
+            raise RuntimeError("database service returned invalid data")
+        contract, restore, record = result.contract, result.restore, result.history
+        ready = contract.state == "ready"
+        kept = result.kept if restore is None else restore.kept
+        return {
+            "state": "refused" if restore is None else "done",
+            "reason": None if ready else contract.reason or str(contract.state),
+            "guidance": (
+                [{"command": True, "text": result.command}] if result.command is not None
+                else [] if ready else _refusal_to_wire(registry.desktop_guidance(), contract)
+            ),
+            "task_ids": _task_ids(result.tasks),
+            "other_tasks": _other_tasks(result.tasks),
+            "kept": None if kept is None else kept.name,
+            "history": None if record is None else {
+                "state": record.state, "problem": record.problem,
+                "direction": desktop_history(record.remedy),
+            },
+        }
+
     def start_plan(payload: object) -> object:
         if not isinstance(payload, _StartPlanPayload):
             raise TypeError("start_plan received an unvalidated payload")
@@ -1339,6 +1456,15 @@ def production_command_specs(
                         payload.source_id,
                         payload.target_id,
                     )
+                    with _replaced_ledger_lapses(source=source, target=target):
+                        result = registry.start_setup_plan(
+                            payload.task_id,
+                            source,
+                            target,
+                            payload.options,
+                            command_id=payload.command_id,
+                            wire_intent=wire_intent,
+                        )
                 except SlotUnavailableError as error:
                     result = registry.replay_start(payload.command_id, wire_intent)
                     if result is None:
@@ -1348,15 +1474,6 @@ def production_command_specs(
                                 error.purposes[0]
                             ) from error
                         raise
-                else:
-                    result = registry.start_setup_plan(
-                        payload.task_id,
-                        source,
-                        target,
-                        payload.options,
-                        command_id=payload.command_id,
-                        wire_intent=wire_intent,
-                    )
         except (CommandIdConflictError, TaskIntentConflictError) as error:
             raise CommandConflictError(
                 "start_plan command id conflicts with retained intent"
@@ -1382,17 +1499,17 @@ def production_command_specs(
             if result is None:
                 try:
                     root = slots.resolve(payload.root_id, purpose="inventory")
+                    with _replaced_ledger_lapses(inventory=root):
+                        result = registry.start_setup_inventory(
+                            payload.task_id,
+                            root,
+                            command_id=payload.command_id,
+                            wire_intent=wire_intent,
+                        )
                 except SlotUnavailableError:
                     result = registry.replay_start(payload.command_id, wire_intent)
                     if result is None:
                         raise
-                else:
-                    result = registry.start_setup_inventory(
-                        payload.task_id,
-                        root,
-                        command_id=payload.command_id,
-                        wire_intent=wire_intent,
-                    )
         except (CommandIdConflictError, TaskIntentConflictError) as error:
             raise CommandConflictError(
                 "start_inventory command id conflicts with retained intent"
@@ -2079,9 +2196,49 @@ def production_command_specs(
                 retry=CommandRetry.NONE,
             ),
             "list_database_leftovers": CommandSpec(
-                validate_payload=_validate_list_database_leftovers,
+                validate_payload=_validate_no_fields("list_database_leftovers"),
                 handler=list_database_leftovers,
                 access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            # Its databases (M2-B3b). A check, backup or restore takes as long as
+            # its databases are large (a restore of 1.3 GiB took 76 s), so, as
+            # with a commit, the reply itself says what it came to, and a lost
+            # one is never sent again.
+            "check_databases": CommandSpec(
+                validate_payload=_validate_no_fields("check_databases"),
+                handler=check_databases,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "backup_databases": CommandSpec(
+                validate_payload=_validate_no_fields("backup_databases"),
+                handler=backup_databases,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "review_restore": CommandSpec(
+                validate_payload=_validate_restore("review_restore"),
+                handler=review_restore,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "restore_database": CommandSpec(
+                validate_payload=_validate_restore("restore_database"),
+                handler=restore_database,
+                access=CommandAccess.MUTATING,
                 command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN,
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
@@ -2743,6 +2900,12 @@ _LOCATION_PAGE_SIZE = 32
 _LEFTOVER_LIMIT = 256
 # A location id as the browser holds it: canonical, positive, 64-bit.
 _LOCATION_ID = re.compile(r"[1-9][0-9]{0,18}")
+# A backup as the listing names it: one file name ending in NamiSync's own
+# backup suffix (db/maintenance.py), never a path.
+_FILE_NAME_LENGTH = 255
+_BACKUP_NAME = re.compile(
+    r'[^\\/:*?"<>|\x00-\x1f]+\.backup-(?:v[1-9][0-9]{0,5}-)?[0-9]{8}T[0-9]{12}Z'
+)
 
 
 def _location_id(value: object, command: str) -> int:
@@ -2782,20 +2945,48 @@ def _validate_location_commit(command: str) -> Callable[[object], _LocationCommi
     return validate
 
 
-def _validate_list_database_leftovers(value: object) -> None:
-    if type(value) is not dict or value:
-        raise CommandPayloadError("list_database_leftovers payload is invalid")
+def _validate_no_fields(command: str) -> Callable[[object], None]:
+    def validate(value: object) -> None:
+        if type(value) is not dict or value:
+            raise CommandPayloadError(f"{command} payload is invalid")
+
+    return validate
+
+
+def _validate_restore(command: str) -> Callable[[object], _RestorePayload]:
+    def validate(value: object) -> _RestorePayload:
+        if type(value) is not dict or set(value) != {"role", "backup"}:
+            raise CommandPayloadError(f"{command} payload is invalid")
+        role, backup = value["role"], value["backup"]
+        if (
+            type(role) is not str
+            or role not in ROLES
+            or type(backup) is not str
+            or len(backup) > _FILE_NAME_LENGTH
+            or _BACKUP_NAME.fullmatch(backup) is None
+        ):
+            raise CommandPayloadError(f"{command} payload is invalid")
+        return _RestorePayload(role, backup)
+
+    return validate
+
+
+def _task_ids(tasks) -> list[str]:
+    # The browser names its own tasks by id; work in this window that no open
+    # task shows is only counted.
+    return sorted({task.task_id for task in tasks if task.task_id is not None})
+
+
+def _other_tasks(tasks) -> int:
+    return sum(1 for task in tasks if task.task_id is None)
 
 
 def _location_refusal(error: ForgetRefused | PurgeRefused) -> dict[str, object]:
-    # The browser words the refusal and names its own tasks by id; work in this
-    # window that no open task shows is only counted.
-    task_ids = sorted({task.task_id for task in error.tasks if task.task_id is not None})
     return {
         "state": "refused",
         "refusal": error.refusal.value,
-        "task_ids": task_ids,
-        "other_tasks": sum(1 for task in error.tasks if task.task_id is None),
+        "task_ids": _task_ids(error.tasks),
+        "other_tasks": _other_tasks(error.tasks),
         "result": None,
     }
 
@@ -2814,24 +3005,43 @@ def _location_result(
     }
 
 
+def _guidance_to_wire(guidance: DesktopGuidance, text: str | None) -> list[dict[str, object]]:
+    return [{"command": command, "text": line} for command, line in guidance.lines(text)]
+
+
+def _refusal_to_wire(guidance: DesktopGuidance, contract) -> list[dict[str, object]]:
+    return _guidance_to_wire(guidance, guidance.refusal(contract))
+
+
+def _backup_to_wire(backup) -> dict[str, object]:
+    # Only an update's backup names its version; the listing opens no file.
+    return {
+        "name": backup.path.name, "version": getattr(backup, "version", None),
+        "at": backup.at, "size": backup.size,
+    }
+
+
 def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
     files = listing.files
     temporaries = () if files is None else files.temporaries
-    backups = () if files is None else files.migration_backups
+    # Newest first, and never called the best: after a restore the first is
+    # the database it replaced.
+    backups = () if files is None else sorted(
+        (*files.maintenance_backups, *files.migration_backups),
+        key=lambda backup: (backup.at, backup.path.name), reverse=True,
+    )
     return {
         "role": listing.role,
         "state": listing.state,
         "folder": str(listing.folder),
+        "name": listing.name,
         "temporary_count": len(temporaries),
         "temporaries": [
             {"name": item.path.name, "kind": item.kind, "size": item.size}
             for item in temporaries[:_LEFTOVER_LIMIT]
         ],
-        "update_backup_count": len(backups),
-        "update_backups": [
-            {"name": item.path.name, "version": item.version, "at": item.at, "size": item.size}
-            for item in backups[:_LEFTOVER_LIMIT]
-        ],
+        "backup_count": len(backups),
+        "backups": [_backup_to_wire(backup) for backup in backups[:_LEFTOVER_LIMIT]],
     }
 
 
@@ -3565,6 +3775,7 @@ def _validate_location_candidate(value: object) -> LocationCandidate:
             "kind",
             "location_id",
             "selected_mount",
+            "ledger_instance",
         }:
             location_id = value["location_id"]
             if (
@@ -3576,13 +3787,40 @@ def _validate_location_candidate(value: object) -> LocationCandidate:
                 or int(location_id) > (1 << 63) - 1
             ):
                 raise ValueError("remembered location id is invalid")
+            if value["ledger_instance"] is None:
+                raise ValueError("remembered location names no ledger")
             return LocationCandidate.remembered(
                 int(location_id),
                 selected_mount=selected_mount,
+                ledger_instance=value["ledger_instance"],
             )
     except (TypeError, ValueError, UnicodeError) as error:
         raise CommandPayloadError("admit_location payload is invalid") from error
     raise CommandPayloadError("admit_location payload is invalid")
+
+
+@contextmanager
+def _replaced_ledger_lapses(**candidates: LocationCandidate) -> Iterator[None]:
+    """A choice whose id came from a ledger restored since is no longer available.
+
+    The other choices given from the same ledger lapsed with it, so the
+    refusal names each of them, by purpose.
+    """
+
+    try:
+        yield
+    except RememberedLocationReplaced as error:
+        raise SlotUnavailableError(purposes=tuple(
+            purpose for purpose, candidate in candidates.items()
+            if candidate.ledger_instance == error.ledger_instance
+        )) from error
+
+
+def _admit_candidate(
+    registry: TaskAuthority, candidate: LocationCandidate,
+) -> LocationCandidateResult:
+    with _replaced_ledger_lapses():
+        return registry.admit_location_candidate(candidate)
 
 
 def _admit_location_choice(
@@ -3595,7 +3833,7 @@ def _admit_location_choice(
     allow_continuation: bool = False,
 ) -> dict[str, object]:
     result = (
-        registry.admit_location_candidate(candidate)
+        _admit_candidate(registry, candidate)
         if admitted is None
         else admitted
     )
@@ -3782,6 +4020,7 @@ def _remembered_locations_to_wire(value: RememberedLocations) -> dict[str, objec
             display = item.mount_hint
         return {
             "location_id": str(item.location_id),
+            "ledger_instance": value.ledger_instance,
             "display": display,
             "last_used_at": item.last_used_at.isoformat(),
         }

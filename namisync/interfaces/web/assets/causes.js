@@ -13,7 +13,7 @@ export const TASK_CAPACITY = 128;
 // What a page says of a database whose records it cannot read. Starting again
 // would not show it: that check reads no records.
 export const DAMAGED_RECORDS =
-  "Its records look damaged. Keep its files: restoring a backup made before the damage can bring it back.";
+  "Its records look damaged. Keep its files: on the Data page, select Check databases, then restore a backup made before the damage.";
 
 // What a page says of a database NamiSync does not admit (another version, role
 // or format, or a backup copied into place), which starting refuses as well.
@@ -46,6 +46,9 @@ export const ERROR_MESSAGES = Object.freeze({
   maintenance_pending: "Renderer maintenance is still pending. Retry or restart NamiSync.",
   database_maintenance:
     "Database maintenance is in progress. Wait for it to end, then start this again.",
+  ledger_restoring: "The ledger is being restored now. Wait for it to end, then start this again.",
+  ledger_restored:
+    "The ledger was restored while this was starting. Choose the folder again, then start this again.",
   inventory_capacity: "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
   observation_conflict:
     "That desktop task is already observing different work.",

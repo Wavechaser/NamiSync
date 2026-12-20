@@ -1,4 +1,5 @@
-"""Installed-wheel headed journey for the Data page's purge and forget (M2-B3a O5)."""
+"""Installed-wheel headed journey for the Data page: purge and forget (M2-B3a O5), and the
+databases' check, backup and restore (M2-B3b O5)."""
 
 from __future__ import annotations
 
@@ -38,7 +39,8 @@ def _cli(installed: HeadedInstalledWheel, root: Path, databases: tuple[str, ...]
 
 
 def _assert_layout(measured: dict[str, object], *, scrolls: bool) -> None:
-    assert measured["overflows"] == {"document": False, "panel": False, "page": False, "place": False}, measured
+    assert measured["overflows"] == {"document": False, "panel": False, "page": False, "list": False,
+                                     "place": False}, measured
     assert all(measured["controls"].values()) and all(measured["scrolled"]["controls"].values()), measured
     assert measured["files"]["in_view"] is True, measured
     body = measured["body"]
@@ -55,7 +57,7 @@ def _assert_layout(measured: dict[str, object], *, scrolls: bool) -> None:
 
 @pytest.mark.headed
 @pytest.mark.background_headed
-def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
+def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
 ) -> None:
     from namisync.interfaces.web.paths import AppPaths
@@ -69,6 +71,9 @@ def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
         directory.mkdir(parents=True)
     for index in range(6):
         (library / f"file-{index}.txt").write_bytes(b"NamiSync Data journey\r\n")
+
+    source, plan_target = others[0], others[1]
+    (source / "new.txt").write_bytes(b"to plan")
 
     # A synced pair whose source then lost two files, seen and acknowledged.
     paths = AppPaths.from_root(data)
@@ -95,7 +100,8 @@ def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
     args = (
         headed_installed_wheel.python, _CHILD, "--data-dir", data,
         "--evidence-dir", evidence, "--screenshot-dir", screenshots,
-        "--paths", json.dumps({"library": str(library)}), "--mutex", rf"Local\NamiSync.Data.{token}", "--title", title,
+        "--paths", json.dumps(
+            {"library": str(library), "source": str(source), "target": str(plan_target)}), "--mutex", rf"Local\NamiSync.Data.{token}", "--title", title,
     )
     with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(300.0)) as (_, initial):
         report = initial["report"]
@@ -109,8 +115,19 @@ def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
     assert opened["row"][0] == str(library) and opened["row"][3:] == ["6", "0", "2"]
     assert {name: opened["counts"][name] for name in ("Rows", "Missing", "Acknowledged", "Sync pairings")} == {
         "Rows": "6", "Missing": "0", "Acknowledged": "2", "Sync pairings": "1"}
-    files = " ".join(opened["files"])
-    assert _LEFTOVER in files and _UPDATE_BACKUP in files and "version 5" in files
+    ledger_files, history_files = (" ".join(group) for group in opened["files"])
+    assert "1 leftover file, safe to delete" in ledger_files and "Before update" in ledger_files
+    assert "No backups" in history_files
+    assert all(group[0].endswith("Not checked") for group in opened["files"])
+
+    checked = report["checked"]
+    assert checked["notice"] == "Both databases passed." and checked["focus_kept"] is True
+    assert all("Passed check · " in group[0] for group in checked["databases"])
+    backed_up = report["backed_up"]
+    assert backed_up["notice"] == "Backed up both databases."
+    assert [len(backups) for backups in backed_up["backups"]] == [2, 1]
+    backup = paths.ledger.with_name(backed_up["backup"])
+    assert backup.is_file() and backup.name.startswith("ledger.db.backup-2")
 
     # One dialog holds the place, the count and the paired-rows warning.
     asked = report["purge_asked"]
@@ -125,12 +142,6 @@ def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
     assert purged["focus_on_page"] is True
     assert report["purge_history"]["runs"][0][:3] == ["Purge", "Purge completed", f"Recorded at {library}"]
 
-    minimum = report["minimum"]
-    assert minimum["notice"] == "", "a result seen is not shown on the next visit"
-    _assert_layout(opened["layout"], scrolls=False)  # measured; may or may not scroll
-    _assert_layout(minimum["layout"], scrolls=True)
-    assert minimum["layout"]["viewport"][0] <= child.MINIMUM[0] and minimum["layout"]["viewport"][1] <= child.MINIMUM[1]
-
     asked = report["forget_asked"]
     assert asked["open_dialogs"] == 1
     assert asked["lines"] == [str(library), "4 inventory rows · 1 sync pairing · 4 file pairs"]
@@ -144,8 +155,40 @@ def test_data_page_purges_and_forgets_a_location_and_history_shows_both(
     assert runs[0][:3] == ["Forget", "Forget completed", was]
     assert runs[1][:3] == ["Purge", "Purge completed", was]
 
-    # The ledger alone changed, and only for that location.
+    # The open plan is named, and nothing is replaced; its close lets the restore run.
+    planned = report["plan_open"]
+    assert not any(str(library) in pair for pair in planned["pairs"]), "a forgotten location leaves Recents"
+    for asked in (report["refusal_asked"], report["restore_asked"]):
+        assert asked["open_dialogs"] == 1 and asked["cancel_focused"] is True
+        assert asked["lines"][0] == "" and asked["lines"][1].startswith("Backup of ")
+        assert len(asked["notes"]) == 3 and asked["notes"][1].startswith("Close every open plan")
+    refused = report["refused"]
+    assert refused["notice"] == f"Close “{planned['named']}” first, then restore again."
+    assert refused["listed"] == opened["listed"] - 1 and refused["backups"] == 2 and refused["focus_on_page"] is True
+    restored = report["restored"]
+    assert restored["notice"] == "Ledger restored. The previous one is now the newest backup."
+    assert restored["focus_on_page"] is True
+    assert restored["row"][0] == str(library) and restored["row"][3:] == ["6", "0", "2"], "purged and forgotten rows are back"
+    assert restored["listed"] == opened["listed"]
+    # The newest backup is the ledger the restore replaced.
+    assert len(restored["backups"]) == 3 and restored["backups"][1] == backup.name
+    assert paths.ledger.with_name(restored["backups"][0]).is_file()
+    assert "Not checked since restore" in restored["databases"][0][0]
+    assert "Passed check · " in restored["databases"][1][0]
+    assert any(str(library) in pair and str(target) in pair for pair in report["restore_recents"]["pairs"])
+    runs = report["restore_history"]["runs"]
+    assert runs[0][:3] == ["Restore", "Restore completed", f"Ledger restored from {backup.name}"]
+    assert {"Forget", "Purge"} <= {run[0] for run in runs}, "the ledger's restore replaces no run"
+
+    minimum = report["minimum"]
+    assert minimum["notice"] == "", "a result seen is not shown on the next visit"
+    assert str(paths.ledger.parent) in minimum["details"] and _LEFTOVER in minimum["details"]
+    _assert_layout(opened["layout"], scrolls=False)  # measured; may or may not scroll
+    _assert_layout(minimum["layout"], scrolls=True)
+    assert minimum["layout"]["viewport"][0] <= child.MINIMUM[0] and minimum["layout"]["viewport"][1] <= child.MINIMUM[1]
+
+    # The ledger alone changed.
     assert {path.name: path.read_bytes() for path in library.iterdir()} == library_files
     assert {path.relative_to(target): path.read_bytes() for path in target.rglob("*") if path.is_file()} == target_files
     listed = cli("locations")
-    assert str(library) not in json.dumps(listed, ensure_ascii=False).replace("\\\\", "\\")
+    assert str(library) in json.dumps(listed, ensure_ascii=False).replace("\\\\", "\\")

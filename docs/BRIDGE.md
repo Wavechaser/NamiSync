@@ -551,6 +551,8 @@ service shutdown retryable.
 | `admission_busy` | NamiSync is busy starting or cleaning up a session. Try again in a moment. |
 | `maintenance_pending` | Renderer maintenance is still pending. Retry or restart NamiSync. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
+| `ledger_restoring` | The ledger is being restored now. Wait for it to end, then start this again. |
+| `ledger_restored` | The ledger was restored while this was starting. Choose the folder again, then start this again. |
 | `observation_conflict` | That desktop task is already observing different work. |
 | `bridge_busy` | NamiSync is busy. Try this action again. |
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
@@ -587,6 +589,13 @@ returns to its prior state, execution's selection returns to review, and no
 uncertain-result recovery runs. The page shows the fixed message and retry can
 succeed once maintenance ends. The message names no path.
 
+`ledger_restoring` and `ledger_restored` are the same refusal for a start that
+meets a ledger restore in this window (M2-B3b), a plan or an inventory of
+another folder included. The second means the start was admitted before the restore and
+submitted after it, so retrying it unchanged is not offered: the
+folder is chosen again. A folder remembered from the replaced ledger is refused
+earlier, as a choice no longer available ([Slot lifetime](#slot-lifetime)).
+
 ## Implemented command map
 
 These rows are active in `namisync/interfaces/web/commands.py` and mirrored by
@@ -622,6 +631,10 @@ BOOTSTRAP rows, commands require OPEN.
 | `review_forget` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|ForgetReview}` | 5 s feedback; no deadline or automatic retry |
 | `commit_forget` | `{location_id:LocationId,token:HexId}` | `LocationCommit` | 5 s feedback; no deadline; no mutation replay |
 | `list_database_leftovers` | `{}` | `{databases:[DatabaseLeftovers,DatabaseLeftovers]}` | 5 s feedback; no deadline or automatic retry |
+| `check_databases` | `{}` | `{state:"checked"\|"in-use",databases:[DatabaseFinding]}` | 5 s feedback; no deadline or automatic retry |
+| `backup_databases` | `{}` | `DatabaseBackupResult` | 5 s feedback; no deadline; no mutation replay |
+| `review_restore` | `{role:"ledger"\|"history",backup:BackupName}` | `{state:"reviewed"\|"gone"\|"maintenance-active"\|"unavailable",review:null\|RestoreReview}` | 5 s feedback; no deadline or automatic retry |
+| `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
 | `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1122,6 +1135,17 @@ except that `start_plan`, when exactly one of its two choices is unavailable
 and no equal start replays, names it as `source_choice_unavailable` or
 `target_choice_unavailable`; Setup then unchecks that folder and asks for it
 again. `start_inventory`'s one choice keeps `slot_unavailable`.
+A remembered candidate carries the instance id of the ledger its location id was
+read from. Every admission of it, when the folder is chosen, a continuation
+resolved, a recent pair probed, a preset saved or a session started, compares it
+with the ledger the id was just looked up in, on the same connection, and
+another ledger's is the same `slot_unavailable` (or its named one). So an old id
+admitted after a restore, whoever made it, never reaches the folder that has its
+number in the new ledger, whatever still holds it. A restore made in this window
+during a start, between its admission and its submit, refuses that start
+([Fixed errors](#fixed-errors)); one made by another process there is M2-B22's
+and not covered here. A slot keeps the candidate with its instance, so none is
+dropped by a restore. A literal path carries none and is unaffected.
 The browser cannot promote display to path authority. Workflow admission
 reprobes candidates at a real start; the slot does not preserve mount authority.
 
@@ -1151,7 +1175,9 @@ The read does not certify the original save outcome. Defaults changes do not
 rewrite existing drafts, queued pairs, frozen Setup or Plan-again values.
 
 `LocationCandidate` is exactly `{kind:"literal_path",path,selected_mount}` or
-`{kind:"remembered_location",location_id,selected_mount}`. A mount is null or
+`{kind:"remembered_location",location_id,ledger_instance,selected_mount}`, its
+`ledger_instance` the 32 lowercase hexadecimal digits that came with the recent
+location. A mount is null or
 an explicit current choice; location ids use Scalar64 encoding. `LocationChoice`
 has exactly `purpose`, `state`, `choice_id`, `continuation_id`, `display`, `location_id`,
 `candidates`, and `detail`. Only `resolved` supplies a slot id. Other states are
@@ -1189,7 +1215,7 @@ returns defaults and recent sources,
 targets and pairs; a task id returns one exact snapshot and null recents.
 `RecentLocations` has exactly `sources`, `targets`, and `pairs` arrays, each
 with at most five entries. Each recent location has exactly `location_id`,
-`display`, `last_used_at`; each pair has exactly
+`ledger_instance`, `display`, `last_used_at`; each pair has exactly
 `mapping_id`, `source`, `target`, `last_used_at`. Timestamps use UTC encoding;
 no persisted drive hint crosses the bridge as a current mount.
 
@@ -1359,8 +1385,8 @@ asked, inside the watermark, more only after a full page.
 
 ### Data page values
 
-The Data page's commands (M2-B3a) expose the ledger's location read model and
-the purge and forget that [DATABASE](DATABASE.md#forget) owns; the page is in
+The Data page's commands (M2-B3a, M2-B3b) expose the ledger's location read
+model, the two databases' files and maintenance, and the purge and forget that [DATABASE](DATABASE.md#forget) owns; the page is in
 [DESKTOP_UI](DESKTOP_UI.md#data-page). Ingress requires exact keys; a
 `LocationId` here is a canonical positive decimal string no greater than the
 largest safe integer, and a commit's token is a `HexId`, the form every review
@@ -1393,14 +1419,50 @@ the History problem met, at most 1,024 characters, worded for the window
 of this window's other work. Any other failure is `internal_error`; the delete
 may then have committed, so the page reads the ledger again and never repeats
 it. `DatabaseLeftovers`, the ledger's then History's, is exactly
-`{role,state,folder,temporary_count,temporaries:[{name,kind,size}],update_backup_count,update_backups:[{name,version,at,size}]}`,
-at most 256 files of each kind beside the true count, with `state` `listed`,
+`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size}],backup_count,backups:[{name,version,at,size}]}`,
+`name` the database's own file name and `backups` its maintenance and update
+backups together, newest first, `version` null for a maintenance backup, whose
+name does not say it. At most 256 files of each kind stand beside the true
+count, with `state` `listed`,
 `maintenance-active` (another operation holds that database exclusively) or
 `unavailable` (its claim could not be taken or its folder not listed).
 
-All seven are direct calls. A direct call runs on its own native thread, so a
-commit that takes seconds holds one exchange and delays neither another command
-nor the window. While it holds the ledger's exclusive claim, new sessions are
+The database commands (M2-B3b) check, back up and restore
+([DATABASE](DATABASE.md#data-protection)). A `BackupName` is a file name of the
+backup grammar, at most 255 characters, never a path: ingress refuses any
+separator, colon or other suffix, and the service looks the name up again among
+the backups beside that role's database, for the review under its shared claim
+and for the restore under both exclusive claims. A name no longer listed is
+`gone`, or the refusal `backup-gone`; nothing else is ever opened.
+
+A `Guidance` is at most 32 lines `{command,text}`, worded by the service
+([INTERFACES](INTERFACES.md#database-guidance)); a `command` line is the exact
+text to copy. `DatabaseFinding`, the ledger's then History's, is exactly
+`{role,state,guidance}`, `state` a `DatabaseCheckState` and the guidance empty
+exactly when it is `ok`; `in-use` carries none. `DatabaseBackupResult` is
+exactly `{state:"done"|"refused",reason,guidance,backed_up,removed,not_removed,unlisted}`:
+the roles backed up, the count of older backups rotation removed, the names
+it could not, and the roles whose folder could not be looked through for older
+backups, which names nothing to remove. `RestoreReview` is exactly `{name,version,at,size,history_problem}`,
+the last null or the reason History cannot record a ledger restore now.
+`DatabaseRestoreResult` is exactly
+`{state:"done"|"refused",reason,guidance,task_ids,other_tasks,kept,history}`:
+`reason` is null or the pair operation's own reason, `kept` null or the name of
+the replaced database's file, and `history` null unless `done`, then exactly
+`{state:"recorded"|"partial"|"not-recorded",problem,direction}`. `done` can
+still carry a reason and guidance, about the pair as the restore left it.
+`target-held-open` is the one refusal whose guidance is a restore command.
+A bridge string cannot ask for a file outside the listing, and the page cannot
+ask for a restore of an unsound database.
+
+These are feedback-only and outlive a 5-second wait as a commit does: the reply
+carries the result, so no event kind is added. A lost reply or
+`internal_error` leaves a backup or restore unknown. The page says that it could
+not be confirmed, sends nothing again and names the check.
+
+All eleven are direct calls. A direct call runs on its own native thread, so a
+commit that takes seconds, or a restore that takes a minute, holds one exchange
+and delays neither another command nor the window. While it holds the ledger's exclusive claim, new sessions are
 refused as under any maintenance, and this window's leftover listing waits for
 it.
 

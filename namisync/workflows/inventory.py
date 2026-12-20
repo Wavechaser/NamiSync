@@ -166,10 +166,19 @@ class LocationCandidateState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class LocationCandidate:
+    """One folder to admit: a literal path, or a ledger location's id.
+
+    An id names a folder only in the ledger instance it was read from, so a
+    remembered candidate carries that instance in ``ledger_instance`` and is
+    admitted by no other (``RememberedLocationReplaced``). None is for an id
+    that was not read from a ledger here, such as one given on the command line.
+    """
+
     kind: LocationCandidateKind
     path: str | None = None
     location_id: int | None = None
     selected_mount: str | None = None
+    ledger_instance: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.kind) is not LocationCandidateKind:
@@ -184,12 +193,16 @@ class LocationCandidate:
                 raise ValueError("location candidate path is required")
             if self.location_id is not None:
                 raise ValueError("literal location candidate cannot contain an id")
+            if self.ledger_instance is not None:
+                raise ValueError("literal location candidate cannot name a ledger")
             return
         if self.path is not None:
             raise ValueError("remembered location candidate cannot contain a path")
         require_safe_int(self.location_id, "remembered location id")
         if self.location_id < 1:  # type: ignore[operator]
             raise ValueError("remembered location id must be positive")
+        if self.ledger_instance is not None:
+            _require_ledger_instance(self.ledger_instance)
 
     @classmethod
     def literal(
@@ -199,13 +212,18 @@ class LocationCandidate:
 
     @classmethod
     def remembered(
-        cls, location_id: int, *, selected_mount: str | None = None
+        cls,
+        location_id: int,
+        *,
+        selected_mount: str | None = None,
+        ledger_instance: str | None = None,
     ) -> LocationCandidate:
         return cls(
             LocationCandidateKind.REMEMBERED_LOCATION,
             None,
             location_id,
             selected_mount,
+            ledger_instance,
         )
 
 
@@ -293,11 +311,15 @@ class RememberedPair:
 
 @dataclass(frozen=True, slots=True)
 class RememberedLocations:
+    """Recent folders and pairs, and the ledger instance their ids belong to."""
+
     sources: tuple[RememberedLocation, ...]
     targets: tuple[RememberedLocation, ...]
     pairs: tuple[RememberedPair, ...]
+    ledger_instance: str
 
     def __post_init__(self) -> None:
+        _require_ledger_instance(self.ledger_instance)
         for field_name, values, expected in (
             ("sources", self.sources, RememberedLocation),
             ("targets", self.targets, RememberedLocation),
@@ -551,6 +573,18 @@ class VolumeResolutionRequired(ValueError):
         self.resolution = resolution
 
 
+class RememberedLocationReplaced(LookupError):
+    """A remembered location's id was read from another ledger than the one open now.
+
+    A ledger restored since may give that id to another folder, so nothing is
+    looked up by it. ``ledger_instance`` is the one the candidate carries.
+    """
+
+    def __init__(self, ledger_instance: str) -> None:
+        super().__init__("remembered location belongs to a replaced ledger")
+        self.ledger_instance = ledger_instance
+
+
 class RememberedLocationGone(ValueError):
     """The ledger holds no location with the id a request names."""
 
@@ -666,12 +700,8 @@ class IntegrityWorkflowRequest:
         _require_workflow_request(self.request_id, self.binding)
         if type(self.mode) is not IntegrityMode:
             raise TypeError("integrity mode has the wrong type")
-        if self.ledger_instance_id is not None and (
-            type(self.ledger_instance_id) is not str
-            or len(self.ledger_instance_id) != 32
-            or self.ledger_instance_id.strip("0123456789abcdef")
-        ):
-            raise ValueError("integrity ledger instance id is malformed")
+        if self.ledger_instance_id is not None:
+            _require_ledger_instance(self.ledger_instance_id)
         if type(self.selected_paths) is not tuple:
             raise TypeError("integrity selected_paths must be a tuple")
         if exceeds_population_wall(
@@ -1128,12 +1158,18 @@ def admit_location_candidate(
         raise TypeError("location admission requires LocationCandidate")
     if candidate.kind is LocationCandidateKind.REMEMBERED_LOCATION:
         assert candidate.location_id is not None
-        try:
-            with LedgerRepository(
-                ledger_path, database=None if database is None else database(),
-            ) as repository:
+        with LedgerRepository(
+            ledger_path, database=None if database is None else database(),
+        ) as repository:
+            try:
                 location = repository.get_location(candidate.location_id)
-        except KeyError:
+            except KeyError:
+                location = None
+            # Read after the location: every restore mints an instance and none
+            # returns, so this one still being there means it answered above.
+            if candidate.ledger_instance not in (None, repository.ledger_instance_id()):
+                raise RememberedLocationReplaced(candidate.ledger_instance)
+        if location is None:
             return LocationCandidateResult(
                 candidate,
                 LocationCandidateState.MISSING,
@@ -1419,7 +1455,7 @@ def remembered_locations(
         )
         for value in snapshot.pairs
     )
-    return RememberedLocations(sources, targets, pairs)
+    return RememberedLocations(sources, targets, pairs, snapshot.instance_id)
 
 
 def validate_location_candidate_pair(
@@ -3181,6 +3217,11 @@ def _join_volume_root(mount: str, relative: str) -> str:
 
 def _path_key(path: str) -> str:
     return os.path.normcase(os.path.abspath(path)).rstrip("\\/")
+
+
+def _require_ledger_instance(value: object) -> None:
+    if type(value) is not str or len(value) != 32 or value.strip("0123456789abcdef"):
+        raise ValueError("ledger instance id is malformed")
 
 
 def _require_utc(value: datetime, field_name: str) -> None:

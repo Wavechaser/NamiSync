@@ -108,10 +108,15 @@ class DatabaseCheck:
 
 @dataclass(frozen=True, slots=True)
 class BackupRotation:
-    """Rotated backups removed, and each removal that failed with its error."""
+    """Rotated backups removed, and each removal that failed with its error.
+
+    ``unlisted`` is the folder and the error when it could not be looked
+    through for older backups, so none was removed or failed.
+    """
 
     removed: tuple[Path, ...] = ()
     failures: tuple[tuple[Path, str], ...] = ()
+    unlisted: tuple[Path, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -577,7 +582,7 @@ def rotate_backups(
     match. Each ``protect`` path (the new backup, and both live database mains,
     whose custom names may match the pattern) is never removed or counted;
     beside the new backup, the newest ``keep - 1`` others by stamp are kept.
-    A failed removal is reported, never raised.
+    A failed removal or listing is reported, never raised.
     """
 
     if keep < 1:
@@ -587,7 +592,7 @@ def rotate_backups(
     try:
         entries = list(os.scandir(resolved.parent))
     except OSError as error:
-        return BackupRotation((), ((resolved.parent, f"{type(error).__name__}: {error}"),))
+        return BackupRotation(unlisted=(resolved.parent, f"{type(error).__name__}: {error}"))
     others: list[tuple[str, Path]] = []
     for entry in entries:
         if not entry.name.startswith(resolved.name):

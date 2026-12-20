@@ -424,6 +424,30 @@ assert.deepEqual(
   "typed ambiguity needs no picker continuation",
 );
 
+// A remembered id crosses only with the ledger it was read from, both ways.
+const ledgerInstance = "0123456789abcdef".repeat(2);
+const recentSource = {
+  location_id: "2", ledger_instance: ledgerInstance, display: "C:\\Recent", last_used_at: "2026-09-11T00:00:00+00:00",
+};
+const recentsRead = (source) => ({
+  task_id: null, snapshot: defaultSetup, recents: { sources: [source], targets: [], pairs: [] },
+});
+testWindow.queueResults("read_setup", recentsRead(recentSource));
+assert.deepEqual(await bridge.readSetup(), recentsRead(recentSource));
+const remembered = (patch) => ({
+  kind: "remembered_location", location_id: "2", ledger_instance: ledgerInstance, selected_mount: null, ...patch,
+});
+testWindow.queueResults("admit_location", typedAmbiguous);
+await bridge.admitLocation("source", remembered());
+for (const instance of [undefined, null, "", ledgerInstance.toUpperCase(), ledgerInstance.slice(1)]) {
+  const read = recentsRead({ ...recentSource, ledger_instance: instance });
+  testWindow.queueResults("read_setup", read, read);
+  await assert.rejects(bridge.readSetup(), { name: "BridgeTransportError" }, `recents of ledger ${instance}`);
+  const before = testWindow.requests.length;
+  await assert.rejects(async () => bridge.admitLocation("source", remembered({ ledger_instance: instance })), TypeError);
+  assert.equal(testWindow.requests.length, before, "an id without its ledger is not sent");
+}
+
 const planAgainCandidates = Array.from(
   { length: 53 },
   (_, index) => `C:\\mount-${index}`,

@@ -6,6 +6,7 @@ const { formatLocalDateTime } = await import(`data:text/javascript;base64,${Buff
 
 process.env.TZ = "UTC";
 assert.equal(formatLocalDateTime("2026-10-05T23:04:59.999999+00:00"), "2026-10-05 23:04");
+assert.equal(formatLocalDateTime("2026-10-05T23:04:59.999999+00:00", true), "2026-10-05 23:04:59");
 assert.equal(formatLocalDateTime(0), "1970-01-01 00:00");
 assert.equal(formatLocalDateTime(Number(9223372036854775807n / 1000000n)), "2262-04-11 23:47");
 assert.equal(formatLocalDateTime("0001-01-01T00:00:00+00:00"), "0001-01-01 00:00");

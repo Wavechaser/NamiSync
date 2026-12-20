@@ -3880,8 +3880,13 @@ def _render_backup(
     _record("pair", cli_contract(contract))
     _record("backups", result.backups)
     _record("removed", result.removed)
+    # The JSON lists a folder that could not be looked through among the removals
+    # that failed, with the folder as its path.
     _record("removal_failures", [
-        {"path": path, "error": reason} for path, reason in result.removal_failures
+        {"path": path, "error": reason}
+        for path, reason in (
+            *result.removal_failures, *((folder, error) for _, folder, error in result.unlisted),
+        )
     ])
     for backup in result.backups:
         print(f"Backed up the {backup.role} to {_safe(backup.path)}", file=stdout)
@@ -3896,6 +3901,12 @@ def _render_backup(
             f"Warning: could not remove the older backup {_safe(path)}: "
             f"{_safe(reason)}. It is kept; remove it yourself if you no longer "
             "need it.",
+            file=stderr,
+        )
+    for role, folder, reason in result.unlisted:
+        print(
+            f"Warning: could not look for older backups of the {role} in {_safe(folder)}: "
+            f"{_safe(reason)}. Check access to that folder.",
             file=stderr,
         )
     state = str(contract.state)

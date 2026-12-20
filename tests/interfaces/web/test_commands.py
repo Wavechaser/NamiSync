@@ -114,6 +114,7 @@ SOURCE_ID = "slot-11111111111111111111111111111111"
 TARGET_ID = "slot-22222222222222222222222222222222"
 COMMAND_ID = "a3" * 16
 TASK_ID = "task-" + "3" * 32
+LEDGER = "c" * 32
 SESSION_ID = "5" * 32
 
 
@@ -237,7 +238,7 @@ def test_read_setup_routes_default_and_task_snapshots_without_start_effects(
 
     def recents():
         reads.append("recents")
-        return RememberedLocations((), (), ())
+        return RememberedLocations((), (), (), LEDGER)
 
     def task_setup(value):
         reads.append(value)
@@ -350,7 +351,7 @@ class _Service:
         return value
 
     def remembered_locations(self):
-        return RememberedLocations((), (), ())
+        return RememberedLocations((), (), (), LEDGER)
 
     def admit_location_candidate(self, candidate):
         path = candidate.path or r"C:\remembered"
@@ -1920,7 +1921,7 @@ def test_probe_recent_pairs_deduplicates_bounded_locations_and_projects_raw_stat
             self.admissions: list[LocationCandidate] = []
 
         def remembered_locations(self):
-            return RememberedLocations((), (), pairs)
+            return RememberedLocations((), (), pairs, LEDGER)
 
         def admit_location_candidate(self, candidate):
             self.admissions.append(candidate)
@@ -1953,7 +1954,7 @@ def test_probe_recent_pairs_deduplicates_bounded_locations_and_projects_raw_stat
         ]
     }
     assert service.admissions == [
-        LocationCandidate.remembered(index)
+        LocationCandidate.remembered(index, ledger_instance=LEDGER)
         for index in (1, 6, 2, 3, 8, 4, 9, 5, 10)
     ]
     assert slots.stored == []
@@ -2232,12 +2233,12 @@ def test_br_g_32_admit_location_validates_exact_keys_before_indexing(
             LocationCandidate.literal(r"C:\typed 🌊"),
         ),
         (
-            {"kind": "remembered_location", "location_id": "1", "selected_mount": None},
-            LocationCandidate.remembered(1),
+            {"kind": "remembered_location", "location_id": "1", "ledger_instance": LEDGER, "selected_mount": None},
+            LocationCandidate.remembered(1, ledger_instance=LEDGER),
         ),
         (
-            {"kind": "remembered_location", "location_id": str(MAX_JAVASCRIPT_SAFE_INTEGER), "selected_mount": None},
-            LocationCandidate.remembered(MAX_JAVASCRIPT_SAFE_INTEGER),
+            {"kind": "remembered_location", "location_id": str(MAX_JAVASCRIPT_SAFE_INTEGER), "ledger_instance": LEDGER, "selected_mount": None},
+            LocationCandidate.remembered(MAX_JAVASCRIPT_SAFE_INTEGER, ledger_instance=LEDGER),
         ),
     ],
 )
@@ -2290,9 +2291,14 @@ def test_admit_location_routes_valid_typed_candidates_before_storing_choice(
         {"kind": "literal_path", "path": "", "selected_mount": None},
         {"kind": "literal_path", "path": "\ud800", "selected_mount": None},
         {"kind": "remembered_location", "location_id": "1"},
-        {"kind": "remembered_location", "location_id": "1", "selected_mount": None, "extra": None},
+        {"kind": "remembered_location", "location_id": "1", "ledger_instance": LEDGER, "selected_mount": None, "extra": None},
+        {"kind": "remembered_location", "location_id": "1", "selected_mount": None},
         *(
-            {"kind": "remembered_location", "location_id": value, "selected_mount": None}
+            {"kind": "remembered_location", "location_id": "1", "ledger_instance": value, "selected_mount": None}
+            for value in (None, "", "a" * 31, "A" * 32, "a" * 33, "g" * 32, 1, True)
+        ),
+        *(
+            {"kind": "remembered_location", "location_id": value, "ledger_instance": LEDGER, "selected_mount": None}
             for value in ("0", "-1", "01", "+1", " 1", "1 ", "١", str(MAX_JAVASCRIPT_SAFE_INTEGER + 1), str((1 << 63) - 1), str(1 << 63), 1, True, None)
         ),
     ],

@@ -2,14 +2,25 @@ import { CHECKED_AT_START, DAMAGED_RECORDS } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { button, cell, createPaging, element, pageTable } from "./page_parts.js";
-import { renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
+import { hidesCharacters, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 
 const ROW_HEIGHT = 40;
 const numeral = (count) => count.toLocaleString("en-US");
 const counted = (count, word, plural = `${word}s`) => `${numeral(count)} ${count === 1 ? word : plural}`;
 
+const NAMES = Object.freeze({ ledger: "the ledger", history: "History" });
+const TITLES = Object.freeze({ ledger: "Ledger", history: "History" });
+const capital = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
+// The newest backups of each database that Back up keeps (db/maintenance.py's BACKUP_KEEP).
+export const BACKUPS_KEPT = 3;
+const restoring = (role, lost) => Object.freeze({
+  id: `restore-${role}-confirmation`, heading: "Confirm Restore", confirm: "Confirm Restore",
+  consequence: `Replaces ${NAMES[role]} with this backup. ${lost}`,
+  count: (value, detail) => detail,
+});
+
 // The counted confirmation of each action (execution_confirmation.js); the
-// location, the counts and the warnings come with its review.
+// location or backup, the counts and the warnings come with its review.
 export const DATA_CONFIRMATIONS = Object.freeze({
   purge: Object.freeze({
     id: "purge-confirmation", heading: "Confirm Purge", confirm: "Confirm Purge",
@@ -23,11 +34,30 @@ export const DATA_CONFIRMATIONS = Object.freeze({
       + "use it, and their file pairs. No file is touched. A later scan of the folder starts its record again.",
     count: (value, detail) => `${counted(value, "inventory row")} · ${detail}`,
   }),
+  "restore-ledger": restoring("ledger", "Anything not in this backup is lost: locations, inventory rows, "
+    + "integrity results and sync pairings. Your files are not touched."),
+  "restore-history": restoring("history", "Every run not in this backup is lost. Your files are not touched."),
+});
+const RESTORE_NOTES = Object.freeze({
+  "restore-ledger": Object.freeze([
+    "The current ledger is kept as a backup. History is not replaced.",
+    "Close every open plan, sync, Inventory view and integrity result first.",
+    "Folders chosen from Recents have to be chosen again.",
+  ]),
+  "restore-history": Object.freeze(["The current History is kept as a backup. The ledger is not replaced."]),
 });
 
 // What the confirmation shows of a review: its own location and counts, and one
 // line for each warning. A broken History is a line here, never another dialog.
 export function confirmationRequest(kind, review) {
+  const restore = RESTORE_NOTES[kind];
+  if (restore !== undefined) {
+    return {
+      destructiveOperationCount: 1, countDetail: `Backup of ${backupFacts(review)}`,
+      notes: review.history_problem === null ? restore
+        : [...restore, `History cannot record this restore (${review.history_problem}).`],
+    };
+  }
   const pairs = counted(review.correspondence_pairs, "file pair");
   const removed = review.removed_mappings > 0 ? `${counted(review.removed_mappings, "removed pairing")} · ` : "";
   const notes = kind === "purge" ? [review.paired_warning] : [review.run_rows === 0 ? null
@@ -60,8 +90,25 @@ const VERBS = Object.freeze({
   forget: Object.freeze({ name: "Forget", running: "Forgetting", done: "Forgot" }),
 });
 
-// The one line about the purge or forget in progress.
+// What waits while a check, backup or restore holds the databases: a plan needs
+// neither, except while the ledger itself is replaced.
+const HOLDS = "no inventory, sync or integrity check can start meanwhile.";
+const DATABASE_RUNNING = Object.freeze({
+  check: () => `Checking both databases; ${HOLDS}`,
+  backup: () => `Backing up both databases; ${HOLDS}`,
+  restore: (role) => `Restoring ${NAMES[role]}; ${role === "ledger" ? "no task can start meanwhile." : HOLDS}`,
+});
+
+// The one line about the action in progress.
 export function actionText(action) {
+  const databases = DATABASE_RUNNING[action.kind];
+  if (action.step === "commit" && databases !== undefined) {
+    const text = databases(action.role);
+    return action.delayed ? `${text} Still working; large databases can take a minute or more.` : text;
+  }
+  if (action.kind === "restore") {
+    return action.step === "confirm" ? "Confirm Restore in the dialog." : "Looking up the backup…";
+  }
   const { name, running } = VERBS[action.kind];
   if (action.step === "confirm") return `Confirm ${name} in the dialog.`;
   const review = action.step === "review";
@@ -70,11 +117,13 @@ export function actionText(action) {
   return `${text} ${review ? "Still counting" : "Still working"}; a large location can take several seconds.`;
 }
 
-// What an ended purge or forget came to, and what to do next. tone: "done",
-// "attention" (it stands, and something needs a look) or "refused" (nothing
-// was deleted, or that is not known).
+// What an ended action came to, and what to do next. tone: "done", "attention"
+// (it stands, and something needs a look) or "refused" (nothing was changed, or
+// that is not known). guidance: the service's own lines after it, if any.
 export function outcomeStatement(outcome) {
   const { kind, text } = outcome;
+  const ofDatabases = DATABASE_OUTCOMES[kind];
+  if (ofDatabases !== undefined) return ofDatabases(outcome);
   const { name, done } = VERBS[kind];
   const refused = (sentence) => ({ tone: "refused", text: `${name} did not run on ${text}. ${sentence} Nothing was deleted.` });
   if (outcome.state === "done") {
@@ -108,6 +157,129 @@ export function outcomeStatement(outcome) {
   return refused("The ledger no longer holds this location, so the locations are read again.");
 }
 
+// What the last check of one database found (DatabaseCheckState).
+const FINDINGS = Object.freeze({
+  ok: "Passed check",
+  "foreign-key-violations": "Some records refer to records that are not there",
+  missing: "The file is missing",
+  damaged: "The records look damaged",
+  older: "An earlier version of NamiSync wrote it",
+  newer: "A newer version of NamiSync wrote it, and this one cannot use it",
+  "wrong-role": "The file holds another NamiSync database",
+  unsupported: "This version of NamiSync cannot use it",
+  "is-backup": "The file is a copy of a backup, which cannot be used as the ledger",
+  unavailable: "The file could not be read",
+});
+const findingText = (found) => found === null ? "Not checked" : found.state === "restored" ? "Not checked since restore"
+  : `${FINDINGS[found.state]} · ${formatLocalDateTime(found.at)}`;
+
+const databasesInUse = (verb) => "The databases are in use by other NamiSync work: an unfinished task, or another window or "
+  + `command. Let it finish or cancel it, then ${verb} again.`;
+
+function checkOutcome({ state, unsound }) {
+  if (state === "in-use") return { tone: "refused", text: `Not checked. ${databasesInUse("check")}` };
+  if (state === "unconfirmed") {
+    return { tone: "refused", text: "The check could not be confirmed. Select Check databases again." };
+  }
+  if (unsound.length === 0) return { tone: "done", text: "Both databases passed." };
+  const names = unsound.map((role) => NAMES[role]).join(" and ");
+  return { tone: "attention",
+    text: `${capital(names)} need${unsound.length === 1 ? "s" : ""} attention. See Databases below.` };
+}
+
+function backupOutcome({ state, reason, guidance, backed_up: backedUp, removed, not_removed: notRemoved, unlisted }) {
+  if (state === "unconfirmed") {
+    return { tone: "refused", text: "The backup could not be confirmed. Any backup it made is listed below." };
+  }
+  if (state === "done") {
+    const sentences = ["Backed up both databases."];
+    if (removed > 0) sentences.push(`${counted(removed, "older backup")} removed.`);
+    if (notRemoved.length > 0) {
+      const one = notRemoved.length === 1;
+      sentences.push(`${counted(notRemoved.length, "older backup")} could not be removed: ${notRemoved.join(", ")}. `
+        + `Delete ${one ? "it" : "them"} yourself if you no longer need ${one ? "it" : "them"}.`);
+    }
+    if (unlisted.length > 0) {
+      sentences.push(`Could not look for older backups of ${unlisted.map((role) => NAMES[role]).join(" and ")}. `
+        + `Check access to ${unlisted.length === 1 ? "its folder" : "their folders"}.`);
+    }
+    return { tone: notRemoved.length + unlisted.length === 0 ? "done" : "attention", text: sentences.join(" ") };
+  }
+  const lead = ["Not backed up.", "The ledger was backed up, but History was not.",
+    "Both databases were backed up, but removing older backups did not finish."][backedUp.length];
+  if (reason === "database-in-use") return { tone: "refused", text: `${lead} ${databasesInUse("back up")}` };
+  return { tone: backedUp.length === 0 ? "refused" : "attention", text: lead,
+    guidance: guidance.length > 0 ? guidance
+      : [{ command: false, text: "Select Check databases to see what they need." }] };
+}
+
+// Why a listed backup was refused, or could not be restored from this window.
+const RESTORE_REFUSALS = Object.freeze({
+  "target-held-open": () => "It did not pass its check, so its files have to be moved aside first. Close every NamiSync "
+    + "window and command, then run this in PowerShell:",
+  "review-failed": () => "The backup could not be looked up. Select Refresh, then try again.",
+  "backup-gone": () => "That backup is gone. Choose another.",
+  "backup-unavailable": () => "The backup could not be read, or a -wal or -journal file beside it shows that it is in use. "
+    + "Close any program that has it open, or choose another.",
+  "backup-damaged": () => "The backup is damaged. Choose another.",
+  "backup-wrong-role": (role) => `The file is not a backup of ${NAMES[role]}. Choose another.`,
+  "backup-newer": () => "A newer version of NamiSync made the backup. Choose another.",
+  "backup-unsupported": () => "This version of NamiSync cannot restore the file. Choose another.",
+  "backup-older": () => "The backup is from NamiSync 0.1.0, which restore does not take. Keep it: it is the way back to "
+    + "that version. Choose another.",
+  "backup-unstamped": () => "The file does not record when it was made, so NamiSync did not write it as a backup. Choose "
+    + "another.",
+});
+
+function restoreOutcome(outcome) {
+  const { role, state, reason, guidance, kept, history } = outcome;
+  const title = TITLES[role];
+  const keeps = kept === null ? "" : ` ${capital(NAMES[role])} as it was is kept as ${kept}.`;
+  if (state === "unconfirmed") {
+    return { tone: "refused", text: `The restore of ${NAMES[role]} could not be confirmed and may have completed. Select Check `
+      + "databases to see what state both are in." };
+  }
+  if (state === "done") {
+    const sentences = [`${title} restored.`];
+    if (kept !== null) sentences.push("The previous one is now the newest backup.");
+    if (history.state !== "recorded") {
+      sentences.push(`${history.state === "partial" ? "The History record is partial" : "History did not record it"} `
+        + `(${history.problem}). ${history.direction}`);
+    }
+    if (reason !== null) sentences.push("The databases still need attention.");
+    return { tone: reason === null && history.state === "recorded" ? "done" : "attention", text: sentences.join(" "), guidance };
+  }
+  if (reason === "restore-unconfirmed") {
+    return { tone: "refused", text: `The restore of ${NAMES[role]} could not be confirmed.${keeps}`, guidance };
+  }
+  if (reason === "tasks") return { tone: "refused", text: closeFirst(outcome) };
+  const refused = (sentence) => ({ tone: "refused", text: `${title} not restored.${sentence && ` ${sentence}`}${keeps}` });
+  if (reason === "database-in-use") return refused(databasesInUse("restore"));
+  const words = RESTORE_REFUSALS[reason];
+  // The service words every other reason itself. Its lines for these repeat
+  // what is said here, except the one command.
+  if (words !== undefined) return { ...refused(words(role)), guidance: guidance.filter((line) => line.command) };
+  return { ...refused(kept === null ? "Nothing was changed." : ""), guidance };
+}
+
+// What has to be closed before the ledger can be restored.
+function closeFirst({ tasks, otherTasks }) {
+  const named = tasks.slice(0, NAMED_TASKS).map((task) => `“${task}”`);
+  if (tasks.length > NAMED_TASKS) named.push(`${tasks.length - NAMED_TASKS} more`);
+  const sentences = [];
+  if (named.length > 0) {
+    const last = named.pop();
+    sentences.push(`Close ${named.length === 0 ? last : `${named.join(", ")} and ${last}`} first, then restore again.`);
+  }
+  if (otherTasks > 0) {
+    sentences.push(`${counted(otherTasks, "other plan or scan", "other plans or scans")} in this window may use the ledger. `
+      + `Let the work finish, close or discard it${tasks.length === 0 ? ", then restore again" : ""}.`);
+  }
+  return sentences.join(" ");
+}
+
+const DATABASE_OUTCOMES = Object.freeze({ check: checkOutcome, backup: backupOutcome, restore: restoreOutcome });
+
 const NAMED_TASKS = 3;
 function tasksSentence({ tasks, otherTasks }, kind) {
   const sentences = [];
@@ -124,42 +296,25 @@ function tasksSentence({ tasks, otherTasks }, kind) {
   return sentences.join(" ");
 }
 
-// The files beside each database, as sentences with the files they list. A
-// temporary is one no running NamiSync operation can still be writing
-// (DATABASE.md); an update backup is information only.
-export function leftoverGroups(databases) {
-  const groups = [];
-  for (const { role, state, folder, ...files } of databases) {
-    const name = role === "ledger" ? "Ledger" : "History";
-    if (state === "maintenance-active") {
-      groups.push({ text: `${name}: another NamiSync operation is working on this database, so its files were not listed. `
-        + "Select Refresh when it ends.", files: [] });
-    } else if (state === "unavailable") {
-      groups.push({ text: `${name}: the files could not be listed. Check access to ${folder}, then select Refresh.`, files: [] });
-    }
-    if (files.temporary_count > 0) {
-      const one = files.temporary_count === 1;
-      groups.push({
-        text: `${name}: ${one ? "1 file left by an interrupted NamiSync operation"
-          : `${numeral(files.temporary_count)} files left by interrupted NamiSync operations`} and never used, in ${folder}. `
-          + `Delete ${one ? "it" : "them"} to reclaim the space; nothing will use ${one ? "it" : "them"}.`,
-        files: listedFiles(files.temporaries, files.temporary_count,
-          (file) => `${file.name} (${formatByteCount(file.size)})`),
-      });
-    }
-    if (files.update_backup_count > 0) {
-      groups.push({
-        text: `${name}: kept from updates, never removed automatically, in ${folder}.`,
-        files: listedFiles(files.update_backups, files.update_backup_count,
-          (file) => `${file.name} (version ${file.version}, ${formatLocalDateTime(file.at)}, ${formatByteCount(file.size)})`),
-      });
-    }
-  }
-  return groups;
-}
+// A backup's time and size, and that an update kept it.
+const backupWords = ({ at, version, size }) => [
+  formatLocalDateTime(at, true), formatByteCount(size), ...(version === null ? [] : ["Before update"]),
+];
+const backupFacts = (backup) => backupWords(backup).join(" · ");
 
-function listedFiles(files, count, text) {
-  return [...files.map(text), ...(count > files.length ? [`${numeral(count - files.length)} more not shown`] : [])];
+const more = (files, count) => count > files.length ? `${numeral(count - files.length)} more not shown` : null;
+
+// What a database's listing says of itself, its backups and its temporaries. A
+// temporary is one no running NamiSync operation can still be writing
+// (DATABASE.md), so it is safe to delete.
+export function databaseTexts({ state, folder, name, backup_count: backups, temporary_count: temporaries }) {
+  return {
+    place: `${name} in ${folder}`,
+    backups: state === "maintenance-active" ? "Other NamiSync work is using its files. Select Refresh when it ends."
+      : state === "unavailable" ? `Its files could not be listed. Check access to ${folder}, then select Refresh.`
+        : backups === 0 ? "No backups" : null,
+    leftovers: temporaries === 0 ? null : `${counted(temporaries, "leftover file")}, safe to delete`,
+  };
 }
 
 const volumeText = (location) => location.volume_label
@@ -189,7 +344,8 @@ const COUNTS = Object.freeze([
 ]);
 
 // The Data page (M2-B3a): the ledger's locations with their counts, purge and
-// forget of the selected one, and the files left beside the databases. It
+// forget of the selected one, and the two databases with what a check found of
+// each, their backups and the files left beside them (M2-B3b). It
 // renders the owner's published model (data_commands.js) and builds its elements
 // the first time the page is shown. createCommands(render, confirm) makes that
 // owner; confirmations holds each action's dialog (DATA_CONFIRMATIONS).
@@ -204,7 +360,11 @@ export function createDataPage(createCommands, confirmations) {
     ...confirmationRequest(kind, review),
     // Where focus goes as the dialog ends: the action, or, when its location is
     // gone by then, the next usable control.
-    returnFocus: () => usable(view[kind]) ? view[kind] : focusTarget(),
+    returnFocus: () => {
+      const origin = kind.startsWith("restore-")
+        ? view.restores.get(restoreKey(kind.slice("restore-".length), review.name)) : view[kind];
+      return usable(origin) ? origin : kind.startsWith("restore-") ? view.check : focusTarget();
+    },
     ...handlers,
   }));
 
@@ -217,7 +377,7 @@ export function createDataPage(createCommands, confirmations) {
       commands.refresh();
     });
     header.append(element("h2", "", "Data"), refresh);
-    const notice = element("p", "nami-data__notice");
+    const notice = element("div", "nami-data__notice");
     notice.setAttribute("role", "status");
 
     const list = element("div", "nami-data__list");
@@ -264,16 +424,30 @@ export function createDataPage(createCommands, confirmations) {
     card.append(place, facts, counts, actions);
 
     const files = element("section", "nami-data__files");
-    files.ariaLabel = "Files beside the databases";
+    files.ariaLabel = "Databases";
+    const filesHeader = element("div", "nami-data__actions");
+    const [check, backup] = [["Check databases", "check"], ["Back up databases", "backup"]].map(([text, kind]) => {
+      const value = button(text);
+      value.dataset.action = kind;
+      value.addEventListener("click", () => {
+        if (value.ariaDisabled === "true") return;
+        paging.release();
+        commands[kind]();
+      });
+      return value;
+    });
+    backup.title = `Keeps the newest ${BACKUPS_KEPT} backups of each and removes older ones, except those an update kept`;
+    filesHeader.append(element("h3", "", "Databases"), check, backup);
     const filesMessage = element("p", "nami-data__files-message");
     filesMessage.setAttribute("role", "status");
     const groups = element("div", "nami-data__file-groups");
-    files.append(element("h3", "", "Files beside the databases"), filesMessage, groups);
+    files.append(filesHeader, filesMessage, groups);
 
     root.append(header, notice, list, card, files);
     view = {
       root, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
-      place, facts, counts, values, hint, purge, forget, filesMessage, groups,
+      place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, groups, restores: new Map(),
+      details: new Map(),
     };
   }
 
@@ -333,16 +507,48 @@ export function createDataPage(createCommands, confirmations) {
     paintList();
     paintLocation();
     paintFiles();
-    if (held && !usable(focused)) focusTarget().focus();
+    if (held && !usable(document.activeElement)) focusTarget().focus();
   }
 
   function paintNotice() {
     const statement = model.action !== null ? { tone: "running", text: actionText(model.action) }
       : model.outcome !== null ? outcomeStatement(model.outcome) : null;
-    updateText(view.notice, statement?.text ?? "", true);
+    const guidance = statement?.guidance ?? [];
+    // Rewritten only as it changes, so it is announced once and a command in it
+    // stays selected.
+    const key = JSON.stringify([statement?.text ?? "", guidance]);
+    if (key !== shownNotice) {
+      shownNotice = key;
+      const line = element("p");
+      renderFilesystemText(line, statement?.text ?? "");
+      view.notice.replaceChildren(...(statement === null ? [] : [line, ...guidanceLines(guidance)]));
+      view.notice.scrollTop = 0;
+    }
+    view.notice.dataset.command = String(guidance.some(({ command }) => command));
     view.notice.hidden = statement === null;
     if (statement === null) delete view.notice.dataset.tone;
     else view.notice.dataset.tone = statement.tone;
+  }
+
+  let shownNotice = null;
+
+  // The service's lines as they are. A command is one element of its own, which
+  // a click or focus selects whole, and keeps the exact text that has to be
+  // copied; when that holds characters that do not show, a line names them.
+  function guidanceLines(guidance) {
+    return guidance.flatMap(({ command, text }) => {
+      if (!command) {
+        const line = element("p");
+        renderFilesystemText(line, text);
+        return [line];
+      }
+      const value = element("code", "nami-data__command", text);
+      value.tabIndex = 0;
+      value.addEventListener("focus", () => document.getSelection().selectAllChildren(value));
+      if (!hidesCharacters(text)) return [value];
+      return [value, element("p", "", "Copy this command rather than type it: it holds characters that do not show. "
+        + `With each one named, it is ${visibleFilesystemText(text)}`)];
+    });
   }
 
   function paintList() {
@@ -388,32 +594,110 @@ export function createDataPage(createCommands, confirmations) {
     }
   }
 
+  const restoreKey = (role, name) => `${role}/${name}`;
+
   function paintFiles() {
     const { state, databases, delayed } = model.leftovers;
-    const groups = state === "listed" ? leftoverGroups(databases) : [];
-    const message = state === "failed" ? "The files beside the databases could not be listed. Select Refresh to try again."
-      : state === "listed" ? (groups.length === 0 ? "No leftover temporary files or update backups." : "")
-        : delayed ? "Still looking…" : "Looking…";
+    const message = state === "failed" ? "The backups could not be listed. Select Refresh to try again."
+      : state === "listed" ? "" : delayed ? "Still looking for backups…" : "Looking for backups…";
     updateText(view.filesMessage, message);
     view.filesMessage.hidden = message === "";
-    // Rebuilt only when the listing changes, so counts arriving keep its scroll place.
-    if (shownDatabases === databases) return;
-    shownDatabases = databases;
-    view.groups.replaceChildren(...groups.flatMap(({ text, files }) => {
-      const heading = element("p");
-      renderFilesystemText(heading, text);
-      if (files.length === 0) return [heading];
-      const list = element("ul");
-      for (const file of files) {
-        const item = element("li");
-        renderFilesystemText(item, file);
-        list.append(item);
-      }
-      return [heading, list];
-    }));
-    view.groups.hidden = groups.length === 0;
+    // Rebuilt only when a listing or a check replaces it, so counts arriving
+    // keep its scroll place. Focus on a backup's Restore stays with that backup,
+    // and a database's file details stay open and focused.
+    if (shownDatabases !== databases || shownChecks !== model.checks) {
+      const held = [...view.restores].find(([, value]) => value === document.activeElement)?.[0];
+      const heldDetails = [...view.details].find(([, value]) => value.summary === document.activeElement)?.[0];
+      shownDatabases = databases;
+      shownChecks = model.checks;
+      view.restores.clear();
+      view.groups.replaceChildren(...["ledger", "history"].map((role) => databaseGroup(
+        role, databases?.find((database) => role === database.role) ?? null, model.checks[role])));
+      paintDatabaseActions();
+      if (held !== undefined) (view.restores.get(held) ?? view.check).focus();
+      if (heldDetails !== undefined) (view.details.get(heldDetails)?.summary ?? view.check).focus();
+      return;
+    }
+    paintDatabaseActions();
   }
   let shownDatabases = undefined;
+  let shownChecks = null;
+
+  // One action at a time: the one that runs keeps focus, every other waits.
+  function paintDatabaseActions() {
+    const { action } = model;
+    const running = action?.kind !== "restore" ? action?.kind : restoreKey(action.role, action.name);
+    for (const [key, value] of [["check", view.check], ["backup", view.backup], ...view.restores]) {
+      value.disabled = action !== null && running !== key;
+      value.ariaDisabled = running === key ? "true" : null;
+    }
+  }
+
+  function databaseGroup(role, database, found) {
+    const group = element("div", "nami-data__database");
+    const line = (text, className = "") => {
+      const value = element("p", className);
+      renderFilesystemText(value, text);
+      return value;
+    };
+    const list = (className, files, count, row) => {
+      const value = element("ul", className);
+      value.append(...files.map(row));
+      const rest = more(files, count);
+      if (rest !== null) value.append(element("li", "", rest));
+      return value;
+    };
+    const head = element("div", "nami-data__database-head");
+    head.append(element("h4", "", TITLES[role]), line(findingText(found), "nami-data__finding"));
+    group.append(head, ...guidanceLines(found?.guidance ?? []));
+    if (found !== null && found.state !== "restored") group.dataset.state = found.state === "ok" ? "ok" : "attention";
+    const open = view.details.get(role)?.details.open === true;
+    view.details.delete(role);
+    if (database === null) return group;
+    const texts = databaseTexts(database);
+    if (texts.backups !== null) group.append(line(texts.backups));
+    else {
+      const backups = list("nami-data__backups", database.backups, database.backup_count, (file) => backupRow(role, file));
+      backups.ariaLabel = `Backups of ${NAMES[role]}, newest first`;
+      group.append(backups);
+    }
+    const details = element("details", "nami-data__details");
+    const summary = element("summary", "", ["File details", texts.leftovers].filter((text) => text !== null).join(" · "));
+    details.open = open;
+    // Opened at the foot of a small list, it would show nothing until scrolled.
+    summary.addEventListener("click", () => requestAnimationFrame(() => details.scrollIntoView({ block: "nearest" })));
+    details.append(summary, line(texts.place));
+    if (texts.leftovers !== null) {
+      details.append(line("Left by interrupted operations and never used:"),
+        list("", database.temporaries, database.temporary_count, (file) => {
+          const item = element("li");
+          renderFilesystemText(item, `${file.name} (${formatByteCount(file.size)})`);
+          return item;
+        }));
+    }
+    view.details.set(role, { details, summary });
+    group.append(details);
+    return group;
+  }
+
+  function backupRow(role, file) {
+    const item = element("li", "nami-data__backup");
+    const name = visibleFilesystemText(file.name);
+    const words = element("span", "nami-data__backup-words");
+    words.title = name;
+    words.append(...backupWords(file).map((text) => element("span", "", text)));
+    const value = button("Restore…");
+    value.title = name;
+    value.ariaLabel = `Restore ${NAMES[role]} from the backup of ${formatLocalDateTime(file.at, true)}`;
+    value.addEventListener("click", () => {
+      if (value.ariaDisabled === "true") return;
+      paging.release();
+      commands.restore(role, file.name);
+    });
+    view.restores.set(restoreKey(role, file.name), value);
+    item.append(words, value);
+    return item;
+  }
 
   return Object.freeze({
     // The page's element, built the first time it is shown.

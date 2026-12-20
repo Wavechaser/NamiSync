@@ -17,6 +17,13 @@ function lapsedChoiceRows(code, kind) {
   return [];
 }
 
+// What a queued pair says when its admission or its start was refused.
+function pairRefusal(error) {
+  const lapsed = lapsedChoiceRows(error?.code, "sync-plan");
+  return lapsed.length > 0 ? lapsedChoiceCause(lapsed, "sync-plan")
+    : taskStartFailureMessage(error, "batch_pair_refused");
+}
+
 function lapsedChoiceCause(rowNames, kind) {
   return cause(kind === "inventory" ? "folder_choice_unavailable"
     : rowNames.length === 2 ? "slot_unavailable" : `${rowNames[0]}_choice_unavailable`);
@@ -106,6 +113,8 @@ export function createSetupCommands({
     };
   }
 
+  // A frozen snapshot's folders are shown and never sent again, so no form starts
+  // with a candidate.
   function createForm(snapshot, recents) {
     const root = (value) => ({
       text: value?.display ?? "",
@@ -116,9 +125,7 @@ export function createSetupCommands({
         continuation_id: null,
         detail: null,
       },
-      candidate: value?.location_id === null || value === null ? null : {
-        kind: "remembered_location", location_id: value.location_id, selected_mount: null,
-      },
+      candidate: null,
       continuationId: null,
       mountIndex: null,
       revision: 0,
@@ -179,9 +186,12 @@ export function createSetupCommands({
 
   function samePair(a, b) {
     return a.mapping_id === b.mapping_id && a.source.location_id === b.source.location_id
-      && a.target.location_id === b.target.location_id;
+      && a.target.location_id === b.target.location_id && a.source.ledger_instance === b.source.ledger_instance;
   }
 
+  // Read again after a ledger restore too (M2-B3b). A choice already made from
+  // the recents read before it needs no clearing: it names the ledger it came
+  // from, and using it is refused (lapseChoice).
   async function loadDefaultSetup() {
     const read = {};
     defaultRead = read;
@@ -426,7 +436,7 @@ export function createSetupCommands({
         row.recovery = null;
         row.message = error?.code === "task_capacity"
           ? capacityRefusal(error, requestToken, fallback)
-          : taskStartFailureMessage(error, "batch_pair_refused");
+          : pairRefusal(error);
       }
     }
   }
@@ -587,7 +597,7 @@ export function createSetupCommands({
         acceptLocation(row, result);
         return result;
       } catch (error) {
-        if (current()) form.actionMessage = cause("folder_unconfirmed_review");
+        if (current() && !lapseChoice(form, rowName, error)) form.actionMessage = cause("folder_unconfirmed_review");
         throw error;
       } finally {
         if (current()) {
@@ -599,6 +609,14 @@ export function createSetupCommands({
     })();
     renderTasks();
     return row.admissionPromise;
+  }
+
+  // The service no longer takes this choice, however often it is sent: the text
+  // stays, and the folder has to be chosen again.
+  function lapseChoice(form, rowName, error) {
+    if (error?.code !== "slot_unavailable") return false;
+    Object.assign(form[rowName], { location: null, candidate: null, continuationId: null, mountIndex: null });
+    return refuseLapsedRows(form, form.mode === "inventory" ? ["source"] : ["source", "target"], form.mode);
   }
 
   async function validateLocation(purpose) {
@@ -656,7 +674,10 @@ export function createSetupCommands({
   function useRecent(row, recent) {
     row.text = recent.display;
     clearLocationChoice(row);
-    row.candidate = { kind: "remembered_location", location_id: recent.location_id, selected_mount: null };
+    row.candidate = {
+      kind: "remembered_location", location_id: recent.location_id,
+      ledger_instance: recent.ledger_instance, selected_mount: null,
+    };
     row.revision += 1;
   }
 
@@ -780,8 +801,8 @@ export function createSetupCommands({
           && row.continuationId === continuationId && row.mountIndex === mountIndex) {
         acceptLocation(row, result);
       }
-    } catch (_error) {
-      if (current()) {
+    } catch (error) {
+      if (current() && !lapseChoice(form, rowName, error)) {
         row.mountIndex = null;
         form.actionMessage = cause("mount_unconfirmed");
       }
@@ -847,11 +868,11 @@ export function createSetupCommands({
       && !closeHoldsReview(task) && !attempt.dispatched && form.revision === revision;
   }
 
-  // A named folder (Create checks its text first) with neither a choice nor a
-  // candidate to check again, as a lapsed picked or applied folder is, makes
-  // Create say to choose it again.
+  // A named folder with neither a choice nor a candidate to check again, as a
+  // lapsed one is, makes Create say to choose it again.
   function refuseLapsedRows(form, rowNames, kind) {
-    const lapsed = rowNames.filter((rowName) => form[rowName].location === null && form[rowName].candidate === null);
+    const lapsed = rowNames.filter((rowName) => form[rowName].text
+      && form[rowName].location === null && form[rowName].candidate === null);
     if (lapsed.length === 0) return false;
     form.actionMessage = lapsedChoiceCause(lapsed, kind);
     renderTasks();
@@ -882,7 +903,12 @@ export function createSetupCommands({
       }
       form.attempt = null;
       const lapsed = lapsedChoiceRows(error?.code, attempt.kind);
-      for (const rowName of lapsed) clearLocationChoice(form[rowName]);
+      for (const rowName of lapsed) {
+        const row = form[rowName];
+        clearLocationChoice(row);
+        // Typed text is checked again; a remembered folder has to be chosen again.
+        if (row.candidate?.kind === "remembered_location") row.candidate = null;
+      }
       if (lapsed.length > 0) form.revision += 1;
       form.actionMessage = lapsed.length > 0
         ? lapsedChoiceCause(lapsed, attempt.kind)
@@ -964,7 +990,8 @@ export function createSetupCommands({
     } catch (error) {
       if (attempt.dispatched) throw error;
       if (currentFormAttempt(task, form, attempt)) {
-        form.actionMessage = TASK_START_REFUSED;
+        // A lapsed choice said so as its check was refused.
+        if (error?.code !== "slot_unavailable") form.actionMessage = TASK_START_REFUSED;
         void loadTaskSetup(task);
       }
     } finally {
@@ -995,7 +1022,7 @@ export function createSetupCommands({
       } else {
         row.state = "refused";
         row.recovery = null;
-        row.message = taskStartFailureMessage(error, "batch_pair_refused");
+        row.message = pairRefusal(error);
       }
       return;
     }

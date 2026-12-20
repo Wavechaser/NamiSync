@@ -4,12 +4,12 @@ export function historyTime(run) {
   return { time, description: `${label} ${time}` };
 }
 
-export function formatLocalDateTime(value) {
+export function formatLocalDateTime(value, seconds = false) {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
   const pad = (part) => String(part).padStart(2, "0");
-  return `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}${seconds ? `:${pad(date.getSeconds())}` : ""}`;
 }
 
 const BYTE_UNITS = Object.freeze(["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]);

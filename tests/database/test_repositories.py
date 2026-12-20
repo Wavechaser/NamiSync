@@ -42,6 +42,7 @@ from _db_fixtures import (
     file_stat,
     operation,
     plan,
+    replace_ledger_instance,
     setup_recorder,
 )
 
@@ -359,6 +360,22 @@ def _seed_recent_sync_pairs(path: Path):
     finally:
         writer.close()
     return identities
+
+
+def test_recents_name_the_ledger_they_were_read_from(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.db"
+    _seed_recent_sync_pairs(path)
+
+    def restore_as_the_snapshot_ends(statement: str) -> None:
+        if statement == "ROLLBACK":
+            replaced.append(replace_ledger_instance(path))
+
+    replaced: list[str] = []
+    with LedgerRepository(path) as repository:
+        read_from = repository.ledger_instance_id()
+    with LedgerRepository(path, trace_callback=restore_as_the_snapshot_ends) as repository:
+        assert repository.get_recent_sync_activity().instance_id == read_from
+        assert repository.ledger_instance_id() == replaced[0] != read_from
 
 
 def test_recent_sync_activity_is_bounded_ordered_and_provenance_complete(

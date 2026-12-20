@@ -312,6 +312,21 @@ def test_a_failed_removal_is_reported_and_the_rest_rotate(tmp_path: Path) -> Non
     assert all(path.exists() for path in paths[2:])
 
 
+def test_a_folder_that_cannot_be_listed_is_no_failed_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    main = _touch(tmp_path / "ledger.db")
+
+    def denied(_path: object) -> None:
+        raise PermissionError("denied")
+
+    with hold_maintenance_claims(main, tmp_path / "history.db") as claims:
+        monkeypatch.setattr("namisync.db.maintenance.os.scandir", denied)
+        rotation = rotate_backups(main, claim=claims.ledger, keep=3, protect=(main,))
+    assert (rotation.removed, rotation.failures) == ((), ())
+    assert rotation.unlisted == (tmp_path, "PermissionError: denied")
+
+
 # --- check -------------------------------------------------------------------
 
 

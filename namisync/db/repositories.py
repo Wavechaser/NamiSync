@@ -304,6 +304,7 @@ class RecentSyncActivitySnapshot:
     sources: tuple[RecentLocationSnapshot, ...]
     targets: tuple[RecentLocationSnapshot, ...]
     pairs: tuple[RecentPairSnapshot, ...]
+    instance_id: str  # the ledger instance these location ids belong to
 
 
 @dataclass(frozen=True, slots=True)
@@ -1334,7 +1335,9 @@ class LedgerRepository:
                     (RECENT_SYNC_ACTIVITY_LIMIT,),
                 )
             )
-            return RecentSyncActivitySnapshot(sources, targets, pairs)
+            return RecentSyncActivitySnapshot(
+                sources, targets, pairs, ledger_instance_id(self._connection),
+            )
         finally:
             self._connection.rollback()
 

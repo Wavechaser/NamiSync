@@ -25,6 +25,8 @@ from namisync.db.maintenance import (
     DatabaseRestore,
     DatabaseRestoreFailed,
     DatabaseRestoreRefused,
+    MaintenanceBackup,
+    MigrationBackup,
     backup_database,
     check_database,
     database_is_older,
@@ -71,13 +73,28 @@ class DatabaseLeftoverListing:
     ``state`` is "listed", "maintenance-active" (another operation holds the
     database exclusively, and may still be writing a temporary) or
     "unavailable" (its claim could not be taken or its folder not listed);
-    ``files`` only when listed.
+    ``files`` only when listed. ``name`` is the database's own file name.
     """
 
     role: str
     folder: Path
     state: str
     files: DatabaseLeftovers | None
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreReview:
+    """A listed backup looked up again before its restore is confirmed.
+
+    ``state`` is the listing's own, or "gone" when it no longer lists the
+    backup; ``backup`` only when "listed". ``history_problem`` says why
+    History cannot record a restore of the ledger now, or None.
+    """
+
+    state: str
+    backup: MaintenanceBackup | MigrationBackup | None
+    history_problem: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +109,8 @@ class DatabaseBackup:
 class DatabasePairBackup:
     """Backups published, rotated backups removed, and removals that failed.
 
+    ``unlisted`` names each role whose folder could not be looked through for
+    older backups, with the folder and the error.
     A refused or failed call changed nothing but the ``backups`` it lists.
     """
 
@@ -99,6 +118,7 @@ class DatabasePairBackup:
     backups: tuple[DatabaseBackup, ...] = ()
     removed: tuple[Path, ...] = ()
     removal_failures: tuple[tuple[Path, str], ...] = ()
+    unlisted: tuple[tuple[str, Path, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,8 +309,19 @@ def list_pair_leftovers(
             state = "maintenance-active"
         except OSError:
             pass
-        listings.append(DatabaseLeftoverListing(role, main.parent, state, files))
+        listings.append(DatabaseLeftoverListing(role, main.parent, state, files, main.name))
     return tuple(listings)
+
+
+def listed_backup(
+    files: DatabaseLeftovers, name: str,
+) -> MaintenanceBackup | MigrationBackup | None:
+    """The listed backup of exactly this file name, or None."""
+
+    return next((
+        backup for backup in (*files.maintenance_backups, *files.migration_backups)
+        if backup.path.name == name
+    ), None)
 
 
 def backup_database_pair(
@@ -321,6 +352,7 @@ def backup_database_pair(
                 )))
             removed: list[Path] = []
             failures: list[tuple[Path, str]] = []
+            unlisted: list[tuple[str, Path, str]] = []
             for role, path, claim in (
                 ("ledger", ledger, claims.ledger), ("history", history, claims.history),
             ):
@@ -331,6 +363,8 @@ def backup_database_pair(
                 )
                 removed.extend(rotation.removed)
                 failures.extend(rotation.failures)
+                if rotation.unlisted is not None:
+                    unlisted.append((role, *rotation.unlisted))
     except DatabaseClaimRefused as error:
         return DatabasePairBackup(_in_use(error), tuple(backups))
     except DatabaseBackupFailed as error:
@@ -339,7 +373,9 @@ def backup_database_pair(
         )
     except (sqlite3.Error, OSError) as error:
         return DatabasePairBackup(_unavailable("backup-failed", error), tuple(backups))
-    return DatabasePairBackup(contract, tuple(backups), tuple(removed), tuple(failures))
+    return DatabasePairBackup(
+        contract, tuple(backups), tuple(removed), tuple(failures), tuple(unlisted),
+    )
 
 
 def restore_database_from_backup(
@@ -351,8 +387,13 @@ def restore_database_from_backup(
     clock: Clock,
     held_open: bool = False,
     task_references: Callable[[], tuple[ForgetTaskReference, ...]] | None = None,
+    listed: bool = False,
 ) -> DatabasePairRestore:
     """Restore the ledger or History from a backup, updated in its image if older.
+
+    With ``listed``, ``backup`` is a file name the backup listing gave: it is
+    looked up in that listing again under both claims, and no other file is
+    ever opened for it (``backup-gone``).
 
     The pair need not be ready: restore also replaces a database that fails
     admission. A ledger is not restored beside a History of another role or
@@ -384,10 +425,23 @@ def restore_database_from_backup(
                 refusal = _ledger_restore_refusal(ledger, history, claims)
                 if refusal is not None:
                     return DatabasePairRestore(refusal)
+            main, other, claim = (
+                (ledger, history, claims.ledger) if role == "ledger"
+                else (history, ledger, claims.history)
+            )
+            if listed:
+                found = listed_backup(find_database_leftovers(
+                    main, history=role == "history", claim=claim, other=other,
+                ), str(backup))
+                if found is None:
+                    return DatabasePairRestore(_refused("backup-gone", guidance=(
+                        f"The backup {backup} is no longer beside the {role} database."
+                    )))
+                backup = found.path
             restored = restore_database(
-                ledger if role == "ledger" else history, backup,
+                main, backup,
                 history=role == "history",
-                claim=claims.ledger if role == "ledger" else claims.history,
+                claim=claim,
                 now=now,
                 held_open=held_open,
             )

@@ -26,7 +26,7 @@ from namisync.workflows.views import (
 from namisync.interfaces.task_port import (
     TaskAdmissionBusyError,
     TaskCapacityError, TaskUnavailableError, TaskMaintenancePendingError,
-    TaskDatabaseMaintenanceError,
+    TaskDatabaseMaintenanceError, LedgerRestoredError, LedgerRestoringError,
 )
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 
@@ -118,6 +118,13 @@ _ERROR_MESSAGES = {
     "maintenance_pending": "Renderer maintenance is still pending. Retry or restart NamiSync.",
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
+    ),
+    "ledger_restoring": (
+        "The ledger is being restored now. Wait for it to end, then start this again."
+    ),
+    "ledger_restored": (
+        "The ledger was restored while this was starting. Choose the folder again, "
+        "then start this again."
     ),
     "inventory_capacity": "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
     "observation_conflict": (
@@ -1042,6 +1049,12 @@ class BridgeDispatcher:
         except TaskDatabaseMaintenanceError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "database_maintenance")
+        except LedgerRestoringError as error:
+            retire_exception_graph(error)
+            return self._failure(request_id, name, "ledger_restoring")
+        except LedgerRestoredError as error:
+            retire_exception_graph(error)
+            return self._failure(request_id, name, "ledger_restored")
         except InventoryCommandCapacityError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "inventory_capacity")

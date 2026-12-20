@@ -42,6 +42,11 @@ export function formatFilesystemPath(root, relativePath) {
 const FILESYSTEM_LAYOUT_CONTROL =
   /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u27e6-\u27e7]/gu;
 
+// Whether filesystem text holds a character that does not show as itself.
+export function hidesCharacters(text) {
+  return text.search(FILESYSTEM_LAYOUT_CONTROL) !== -1;
+}
+
 // Filesystem text as shown: layout and control characters become visible codes.
 export function visibleFilesystemText(text) {
   if (typeof text !== "string") {

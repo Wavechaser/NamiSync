@@ -367,7 +367,7 @@ def test_a_corrupt_presets_file_leaves_setup_defaults_planning_and_recents_uncha
                 saved,
                 runtime.read_setup_options(),
                 request.options,
-                runtime.remembered_locations(),
+                replace(runtime.remembered_locations(), ledger_instance="0" * 32),
                 (folder / "settings.json").read_bytes(),
             )
             presets = runtime.read_presets()

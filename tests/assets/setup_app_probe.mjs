@@ -335,11 +335,12 @@ async function loadScenario({
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
-    "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){}}; };',
+    "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){ globalThis.setupAppHarness.historyEntries = (globalThis.setupAppHarness.historyEntries ?? 0) + 1; }}; };',
     // History's owner as app.js composes it: the probe acts as History's Open in Setup.
     "history_commands.js": 'export function createHistoryCommands(deps) { globalThis.setupAppHarness.history = deps; return {enter(){}}; }',
-    "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = () => ({element:new HTMLElement("section",document),enter(){}});',
-    "data_commands.js": 'export const createDataCommands = () => ({});',
+    "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = (createCommands) => { createCommands(() => {}, () => {}); return {element:new HTMLElement("section",document),enter(){}}; };',
+    // Data's owner as app.js composes it: the probe acts as a restore that ended.
+    "data_commands.js": 'export const createDataCommands = (deps) => { globalThis.setupAppHarness.data = deps; return {}; };',
     "about.js": 'export const installAboutNotices = () => ({element:new HTMLElement("div",document)});',
     "view_selector.js": 'export const createViewSelector = () => ({element:new HTMLElement("div",document),render(){}});',
     "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,
@@ -527,6 +528,225 @@ cases.set("recent-pairs-reload-when-setup-opens", async () => {
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.task?.id === TASK_B, "closing the selected task selects the next setup");
   await until(() => pairIds(TASK_B) === "6,9", "a setup selected by a close re-reads recents");
+});
+
+// M2-B3b: an id from Recents names a folder only in the ledger it was read from,
+// and the service refuses another's, so no page copy has to be found and cleared.
+const LEDGERS = Object.freeze({ old: "a".repeat(32), restored: "b".repeat(32) });
+const ledgerPair = (digit, ledger) => ({
+  mapping_id: digit,
+  source: { location_id: `${digit}1`, ledger_instance: ledger, display: `S:\\${digit}`, last_used_at: "2026-09-11T00:00:00+00:00" },
+  target: { location_id: `${digit}2`, ledger_instance: ledger, display: `T:\\${digit}`, last_used_at: "2026-09-11T00:00:00+00:00" },
+  last_used_at: "2026-09-11T00:00:00+00:00",
+});
+// The service as the page meets it: the ledger open now, a slot per admitted
+// choice with the ledger it came from, and one refusal for another ledger's.
+async function ledgerScenario() {
+  const harness = await loadScenario({ recents: { sources: [], targets: [], pairs: [ledgerPair("7", LEDGERS.old)] } });
+  await until(() => harness.model.setup.recents.pairs.length === 1, "startup recents");
+  let ledger = LEDGERS.old;
+  const slots = new Map();
+  const lapsed = (code) => Promise.reject(Object.assign(new Error(code), { code }));
+  const admitted = (purpose, candidate) => {
+    if (candidate.ledger_instance !== undefined && candidate.ledger_instance !== ledger) return lapsed("slot_unavailable");
+    const id = `slot-${String(slots.size).padStart(32, "0")}`;
+    slots.set(id, candidate.ledger_instance);
+    return Promise.resolve({ ...choice(purpose, "1",
+      candidate.path ?? `${purpose === "target" ? "T" : "S"}:\\${candidate.location_id[0]}`), choice_id: id });
+  };
+  harness.admitLocation = (purpose, candidate) => {
+    harness.calls.push(["admit", purpose, structuredClone(candidate)]);
+    return admitted(purpose, candidate);
+  };
+  const { startPlan, startInventory } = harness;
+  harness.startPlan = (task, source, target, ...rest) => {
+    const stale = [["source", source], ["target", target]]
+      .filter(([, id]) => slots.get(id) !== undefined && slots.get(id) !== ledger).map(([name]) => name);
+    if (stale.length > 0) return lapsed(stale.length === 2 ? "slot_unavailable" : `${stale[0]}_choice_unavailable`);
+    return startPlan(task, source, target, ...rest);
+  };
+  harness.startInventory = (task, root, ...rest) =>
+    slots.get(root) !== undefined && slots.get(root) !== ledger ? lapsed("slot_unavailable") : startInventory(task, root, ...rest);
+  return { harness, callbacks: harness.callbacks, admitted,
+    restore() {
+      ledger = LEDGERS.restored;
+      harness.recents = { sources: [], targets: [], pairs: [ledgerPair("7", LEDGERS.restored)] };
+      harness.data.afterRestore("ledger");
+    },
+    starts: () => harness.calls.filter(([name]) => name === "start-plan" || name === "start-inventory").length };
+}
+const bothAgain = /Choose both folders again/;
+
+cases.set("ledger-restored-draft", async () => {
+  const { harness, callbacks, restore, starts } = await ledgerScenario();
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  const form = harness.model;
+  assert.equal(form.source.candidate.ledger_instance, LEDGERS.old, "the choice names the ledger it came from");
+  const availability = harness.recentProbes;
+  restore();
+  await until(() => form.setup.recents.pairs[0]?.source.ledger_instance === LEDGERS.restored, "the restored ledger's recents");
+  assert.equal(harness.recentProbes, availability + 1, "the same ids from another ledger are checked again");
+  // A pair listed before the restore selects nothing, though its ids are listed still.
+  const admissions = harness.calls.length;
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), form);
+  assert.equal(harness.calls.length, admissions);
+
+  // Created however often, the old choice is refused and asked for again; its text stays.
+  const create = async (expected) => {
+    callbacks.onStartPlan();
+    await until(() => form.attempt === null && form.actionMessage !== null, "a refused start");
+    assert.match(wording(form.actionMessage), expected);
+  };
+  await create(bothAgain);
+  for (const row of [form.source, form.target]) assert.deepEqual([row.candidate, row.location], [null, null]);
+  assert.deepEqual([form.source.text, form.target.text], ["S:\\7", "T:\\7"]);
+  const sent = harness.calls.length;
+  await create(bothAgain);
+  assert.equal(harness.calls.length, sent, "one refusal: a lapsed choice is not sent again");
+  callbacks.onEdit("source", "C:\\typed");
+  await create(/target folder selection is no longer available. Choose it again/);
+  assert.equal(starts(), 0);
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.restored), form);
+  callbacks.onStartPlan();
+  await until(() => starts() === 1, "the folders chosen again start");
+});
+
+cases.set("ledger-restored-typed-and-inventory", async () => {
+  const { harness, callbacks, restore, starts } = await ledgerScenario();
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  const form = harness.model;
+  // Inventory never uses the target, so its old choice is not spoken of.
+  callbacks.onMode("inventory");
+  callbacks.onEdit("source", "C:\\typed");
+  await callbacks.onValidate("source");
+  restore();
+  await turns();
+  assert.equal(form.actionMessage, null);
+  callbacks.onStartInventory();
+  await until(() => starts() === 1, "a typed root is unaffected");
+  assert.equal(form.actionMessage, null);
+});
+
+cases.set("ledger-restored-remembered-root", async () => {
+  const { harness, callbacks, restore, starts } = await ledgerScenario();
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  const form = harness.model;
+  callbacks.onMode("inventory");
+  restore();
+  await turns();
+  for (const _again of [1, 2]) {
+    callbacks.onStartInventory();
+    await until(() => form.attempt === null && form.actionMessage !== null, "a refused root");
+    assert.equal(wording(form.actionMessage), "That folder selection is no longer available. Choose it again.");
+  }
+  assert.equal(starts(), 0);
+});
+
+cases.set("ledger-restored-cancelled-browse", async () => {
+  const { harness, callbacks, restore, starts } = await ledgerScenario();
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  callbacks.onEdit("target", "D:\\typed");
+  await callbacks.onValidate("target");
+  const form = harness.model;
+  const browse = deferred();
+  harness.pickFolder = () => browse.promise;
+  const picking = callbacks.onPick("source");
+  await turns();
+  restore();
+  await turns();
+  browse.resolve(null);
+  await picking;
+  assert.equal(form.source.candidate.ledger_instance, LEDGERS.old, "cancelling puts the old choice back");
+  for (const _again of [1, 2, 3]) {
+    callbacks.onStartPlan();
+    await until(() => form.attempt === null && form.actionMessage !== null, "a refused start");
+    assert.match(wording(form.actionMessage), /source folder selection is no longer available. Choose it again/);
+  }
+  assert.equal(starts(), 0);
+});
+
+// A remembered folder on two drives: the drive chosen after the restore is of the old ledger's id.
+cases.set("ledger-restored-drive-choice", async () => {
+  const { harness, callbacks, admitted, restore, starts } = await ledgerScenario();
+  harness.admitLocation = async (purpose, candidate) => {
+    harness.calls.push(["admit", purpose, structuredClone(candidate)]);
+    const reply = await admitted(purpose, candidate);
+    return purpose === "target" || candidate.selected_mount !== null ? reply
+      : { ...reply, state: "ambiguous", choice_id: null, candidates: ["S:\\", "U:\\"], detail: "Choose a mount." };
+  };
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  const form = harness.model;
+  assert.equal(form.source.location.state, "ambiguous");
+  restore();
+  await turns();
+  callbacks.onMount("source", 1);
+  await until(() => form.actionMessage !== null && !form.source.pending, "a refused drive choice");
+  assert.deepEqual(harness.calls.findLast(([name]) => name === "admit").slice(1), ["source", {
+    kind: "remembered_location", location_id: "71", ledger_instance: LEDGERS.old, selected_mount: "U:\\" }]);
+  assert.match(wording(form.actionMessage), /source folder selection is no longer available. Choose it again/);
+  assert.deepEqual([form.source.candidate, form.source.location, form.source.mountIndex], [null, null, null],
+    "the drives of the old folder are no longer offered");
+  assert.equal(starts(), 0);
+});
+
+cases.set("ledger-restored-queued-pairs", async () => {
+  const { harness, callbacks, admitted, restore, starts } = await ledgerScenario();
+  // Three pairs: one whose folders are being checked as the restore ends, one not
+  // checked yet, and one typed.
+  harness.admitLocation = () => Promise.reject(new Error("slow"));
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  callbacks.onAddPair();
+  callbacks.onAddPair();
+  const checking = deferred();
+  let checks = 0;
+  harness.admitLocation = (purpose, candidate) => {
+    checks += 1;
+    const reply = admitted(purpose, candidate);
+    return checks === 1 ? checking.promise.then(() => reply) : reply;
+  };
+  callbacks.onEdit("source", "C:\\typed");
+  callbacks.onEdit("target", "D:\\typed");
+  callbacks.onAddPair();
+  callbacks.onStartBatch();
+  await until(() => checks === 1, "the first pair's source is being checked");
+  restore();
+  checking.resolve();
+  await until(() => !harness.setup.batchRunning, "the batch");
+  const [inflight, unchecked, typed] = harness.setup.batch;
+  for (const row of [inflight, unchecked]) {
+    assert.equal(row.state, "refused");
+    assert.match(wording(row.message), bothAgain);
+  }
+  assert.equal(typed.state, "created");
+  assert.equal(starts(), 1, "only the typed pair started");
+  // A refused pair is never started again by itself.
+  callbacks.onStartBatch();
+  await turns();
+  assert.equal(starts(), 1);
+});
+
+cases.set("ledger-restored-checked-pair", async () => {
+  const { harness, callbacks, restore, starts } = await ledgerScenario();
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  callbacks.onAddPair();
+  restore();
+  callbacks.onStartBatch();
+  await until(() => harness.setup.batch[0]?.state === "refused", "a choice admitted before the restore");
+  assert.match(wording(harness.setup.batch[0].message), bothAgain);
+  assert.equal(starts(), 0);
+});
+
+cases.set("history-restored", async () => {
+  const { harness, callbacks } = await ledgerScenario();
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  const reads = harness.recentProbes;
+  harness.data.afterRestore("history");
+  await turns();
+  assert.equal(harness.recentProbes, reads, "History's own restore touches no Setup");
+  const entered = harness.historyEntries ?? 0;
+  harness.railCallbacks.onHistory();
+  harness.data.afterRestore("history");
+  assert.equal(harness.historyEntries, entered + 2, "a shown History page reads again");
 });
 
 cases.set("create-check-original", async () => {
@@ -969,8 +1189,8 @@ cases.set("gesture-and-retry-owner", async () => {
 
   const pair = {
     mapping_id: "21",
-    source: { location_id: "22", display: "S:\\recent", last_used_at: "2026-09-11T00:00:00+00:00" },
-    target: { location_id: "23", display: "T:\\recent", last_used_at: "2026-09-11T00:00:00+00:00" },
+    source: { location_id: "22", ledger_instance: "c".repeat(32), display: "S:\\recent", last_used_at: "2026-09-11T00:00:00+00:00" },
+    target: { location_id: "23", ledger_instance: "c".repeat(32), display: "T:\\recent", last_used_at: "2026-09-11T00:00:00+00:00" },
     last_used_at: "2026-09-11T00:00:00+00:00",
   };
   harness.recents.pairs.push(pair);
@@ -981,8 +1201,8 @@ cases.set("gesture-and-retry-owner", async () => {
   await until(() => firstModel.target.location?.state === "resolved", "recent pair admission");
   const recentAdmissions = harness.calls.filter((call) => call[0] === "admit").slice(-2);
   assert.deepEqual(recentAdmissions.map((call) => call.slice(1)), [
-    ["source", { kind: "remembered_location", location_id: "22", selected_mount: null }],
-    ["target", { kind: "remembered_location", location_id: "23", selected_mount: null }],
+    ["source", { kind: "remembered_location", location_id: "22", ledger_instance: "c".repeat(32), selected_mount: null }],
+    ["target", { kind: "remembered_location", location_id: "23", ledger_instance: "c".repeat(32), selected_mount: null }],
   ]);
 });
 
@@ -1089,7 +1309,7 @@ cases.set("frozen-inventory", async () => {
   const harness = await loadScenario({ snapshot: inventorySnapshot });
   assert.equal(harness.model.mode, "inventory");
   assert.equal(harness.model.source.text, "R:\\library");
-  assert.equal(harness.model.source.candidate.location_id, "31");
+  assert.equal(harness.model.source.candidate, null, "a frozen folder is shown, never sent");
   assert.equal(harness.model.target.text, "");
 });
 
@@ -1482,6 +1702,7 @@ for (const [kind, code] of [
   ["inventory", "admission_busy"], ["sync-plan", "admission_busy"],
   ["inventory", "maintenance_pending"], ["sync-plan", "maintenance_pending"],
   ["plan-again", "maintenance_pending"], ["inventory", "database_maintenance"],
+  ["inventory", "ledger_restoring"], ["sync-plan", "ledger_restored"],
   ["plan-again", "task_capacity"],
 ]) {
   cases.set(`maintenance-refusal-${kind}-${code}`, async () => {

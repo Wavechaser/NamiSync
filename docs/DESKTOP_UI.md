@@ -1365,8 +1365,8 @@ kept, all from the run's own fields ([HISTORY](HISTORY.md#incomplete-runs)).
 
 A read that fails ends with words and Refresh, never an automatic retry: History
 in use ("Wait a moment, then select Refresh."), damaged ("Its records look
-damaged. Keep its files: restoring a backup made before the damage can bring it
-back."), needing attention ("Close NamiSync and start it again the same way: it
+damaged. Keep its files: on the Data page, select Check databases, then restore a
+backup made before the damage."), needing attention ("Close NamiSync and start it again the same way: it
 checks its databases as it starts and, if it cannot use one, says what to do."),
 unreadable files (the Data page says the same of the ledger, M2-B23), a run
 History no
@@ -1416,12 +1416,13 @@ parsed as markup.
 
 ### Data page
 
-M2-B3a. `data_commands.js` is the page's one owner: the page of locations shown
-with its place, each one's counts, the selected location, the files listed
-beside the databases, and the one purge or forget in progress with what the last
-one came to; `data.js` renders what it publishes, with the table frame and page
+M2-B3a, M2-B3b. `data_commands.js` is the page's one owner: the page of locations
+shown with its place, each one's counts, the selected location, the files listed
+beside the databases, what the last check in this window found of each, and the
+one purge, forget, check, backup or restore in progress with what the last one
+came to; `data.js` renders what it publishes, with the table frame and page
 buttons it shares with History (`page_parts.js`). It reaches the ledger only
-through the seven Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
+through the Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
 
 Locations is a row-action table (Location, Volume, Last recorded, Rows, Missing,
 Acknowledged) that scrolls inside its frame, so Previous, Next, the selected
@@ -1457,21 +1458,79 @@ not a rail task and has no Cancel, being one transaction. The same line then
 says what it came to and what to do next: the rows and "History lists the run.";
 "the History record is partial" or "History did not record it" with what to do
 about that exact problem, as the command line says it; or why nothing was deleted: records changed after the review (select the
-action again), the ledger in use, the open tasks that use the location by name
-(close them), or a location the ledger no longer holds. A reply lost after
+action again), the ledger in use, the open tasks that use the location, named as
+their rail cards are announced ("Task 1: Plan ready"; close them), or a location the ledger no longer holds. A reply lost after
 Confirm is "could not be confirmed", never a success or a failure, and the
 locations are read again to show which. Leaving the page drops a review that has
 not asked yet; a commit runs on and its result shows on return.
 
-Files beside the databases lists, each time the page opens and on Refresh, the
-temporary files interrupted operations left and the backups kept from updates
-([DATABASE](DATABASE.md#data-protection)). A listed temporary is one no
-running NamiSync operation can still be writing, so the page says to delete it;
-an update backup is stated without advice. The page removes neither. A database
-another operation holds exclusively lists nothing and says to Refresh when that
+Databases (M2-B3b) shows the ledger and History side by side, in rows rather than
+sentences. Beside each name stands what the last check in this window found:
+"Passed check · 2026-12-20 10:02", a finding that needs action in full with its
+steps and command below it, "Not checked", or "Not checked since restore"; never a
+word on health without a check. Each backup is one row, its time to the second, its
+size, "Before update" when an update kept it, and Restore; newest first, and no
+entry is called the best or latest good one, because right after a restore the
+newest is the database just replaced. "N more not shown" counts those beyond the
+listed ones, "No backups" stands for none. The row's and Restore's tooltip is the
+backup's file name. Back up databases' tooltip says how many backups it keeps.
+
+One closed disclosure under each database, File details, holds what nobody needs to
+act: the database's file and folder, and the names and sizes of the temporary files
+interrupted operations left ([DATABASE](DATABASE.md#data-protection)). It is a
+disclosure because a tooltip on text that takes no focus reaches neither the
+keyboard nor a screen reader. Its closed line says "1 leftover file, safe to
+delete" when there is one: a listed temporary is one no running NamiSync operation
+can still be writing, and the page does not remove it. It stays open when the list
+is read again.
+
+Check databases and Back up databases act on both at once and ask nothing.
+Restore on a backup looks it up again, then asks once, in the same dialog as
+Purge and in a few short lines: what is lost (anything not in the backup, never
+said by date, since after an earlier restore it may lack older records too) and that
+no file of the user's is touched, the backup's time and size, that the current
+database is kept as a backup and the other one not replaced, and, for the ledger,
+that open plans, syncs, Inventory views and integrity results must be closed first,
+that folders chosen from Recents have to be chosen again, and why History cannot
+record it if it cannot. They share the one action and the status line with Purge and
+Forget. While one runs the line says in one sentence what cannot start meanwhile,
+and the page stays readable. It is no rail task: Pause all leaves it alone, and a
+closing window waits for it.
+
+The line then says what it came to and the next step, and no more. A restore reads
+"Ledger restored. The previous one is now the newest backup.", the second sentence
+only when one was kept, with History only when it did not record it; a refusal for open tasks "Close “Task 1: Plan ready”
+first, then restore again.", with the first three names and "N more". The others
+name a backup that is gone, unreadable, damaged, newer, of the other database or
+not one NamiSync restores; the databases in use; one database backed up and the
+other not; older backups that could not be removed, by name; or a folder that could
+not be looked through for them, with nothing to remove. A lost reply "could not be
+confirmed", and after a restore names Check databases. A database that does not
+pass its check is not restored from the window: its result is the restore command
+to run once NamiSync is closed, and a check's finding shows the check command
+under that database ([INTERFACES](INTERFACES.md#database-guidance)). A command
+is a focusable block of its own, selected whole on focus or click, that keeps its
+exact text; when it holds characters that do not show, the next line names them
+and says to copy rather than type.
+
+A check's finding stays for the window's life with its time, also after leaving
+the page, until a restore replaces that database or may have. After a ledger
+restore the locations, their counts, Recents and Setup's options are read again. A
+folder chosen from Recents before it, in an open Setup or a queued pair, stays
+shown until it is used; then it is refused once, the page says to choose it again,
+and it is not sent again ([BRIDGE](BRIDGE.md#slot-lifetime)). A typed path is
+unaffected. After History's, a shown
+History page reads again. Starting a task while the ledger is restored, or one
+admitted before it ended, refuses with its own message
+([BRIDGE](BRIDGE.md#fixed-errors)).
+
+Only the databases' list scrolls in this part, so its two actions stay in view.
+A command in the status line makes the line taller; in a small window the page
+itself then scrolls. A database another operation holds exclusively lists nothing and says to Refresh when that
 ends, and a folder that cannot be listed says so, never that nothing is there.
-Nothing on the page polls; entering, Refresh, a page move and the end of a
-purge or forget are its only reads. A count read before a purge or forget of its
+Nothing on the page polls; entering, Refresh, a page move and the end of an
+action are its only reads, so a backup another process made or removed shows at
+the next of these. One removed meanwhile is refused and the list is read again. A count read before a purge or forget of its
 location ended is dropped and read again.
 
 ### Live execution controls

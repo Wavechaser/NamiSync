@@ -106,6 +106,11 @@ ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
      "fold_validated_path(binding.volume_relative_path) == path_key"): (
         1, "a plan request binding's ledger key against a ledger location's key",
     ),
+    ("namisync/workflows/database_maintenance.py", "listed_backup",
+     "backup.path.name == name"): (
+        1, "a file name against one folder listing's own names, never a comparison of "
+           "two places; the listing's path is then used",
+    ),
     ("namisync/interfaces/cli.py", "_run_maintenance",
      "ledger.resolve() == history.resolve()"): (
         1, "early wording for the plain same-path case; NamiSyncService then refuses "
@@ -287,7 +292,7 @@ def test_guarded_scopes_compare_no_path_spellings_beyond_the_counted_allowlist()
     assert not stale, "allowlist entries no longer found: " + "; ".join(
         f"{m} {s}: {t}" for (m, s, t) in stale
     )
-    assert sum(allowed.values()) == 25  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 26  # growing it is a reviewed decision
 
 
 def test_every_guarded_function_still_exists() -> None:

@@ -16,7 +16,8 @@ import { slot } from "./read_token.js";
 const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
 
 // Fixed bridge refusals before session admission carry their own guidance.
-export const START_ADMISSION_REFUSALS = new Set(["admission_busy", "maintenance_pending", "database_maintenance", "inventory_capacity", "task_capacity"]);
+export const START_ADMISSION_REFUSALS = new Set(["admission_busy", "maintenance_pending", "database_maintenance",
+  "ledger_restoring", "ledger_restored", "inventory_capacity", "task_capacity"]);
 
 export function taskStartFailureMessage(error, fallback) {
   return cause(START_ADMISSION_REFUSALS.has(error?.code) ? error.code : fallback);

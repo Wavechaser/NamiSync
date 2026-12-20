@@ -1,8 +1,8 @@
 // The Data page (M2-B3a) against a bridge whose every call the probe answers:
 // the location list and its pages, counts read one location at a time, purge
 // and forget from review through one confirmation to what they came to, each
-// refusal's next step, the files beside the databases, leaving the page in each
-// step, focus and hostile text. argv: the asset root, then a scenario (or --list).
+// refusal's next step, the two databases with their check, backup and restore
+// (M2-B3b), leaving the page in each step, focus and hostile text. argv: the asset root, then a scenario (or --list).
 import assert from "node:assert/strict";
 import { assetModules } from "./asset_modules.mjs";
 import { FakeElement, installFakeDom } from "./fake_dom.mjs";
@@ -30,7 +30,11 @@ const modules = await assetModules(process.argv[2], {
     export const commitPurge = call("commit purge");
     export const reviewForget = call("review forget");
     export const commitForget = call("commit forget");
-    export const listDatabaseLeftovers = call("files");`,
+    export const listDatabaseLeftovers = call("files");
+    export const checkDatabases = call("check");
+    export const backUpDatabases = call("backup");
+    export const reviewRestore = call("review restore");
+    export const restoreDatabase = call("restore");`,
 });
 const { createNavigation } = await modules.load("navigation.js");
 const { createDataCommands } = await modules.load("data_commands.js");
@@ -79,8 +83,25 @@ const DIRECTION = "Do exactly this before the next run.";
 const done = (rows, history = "recorded") => ({ state: "done", refusal: null, task_ids: [], other_tasks: 0,
   result: { rows, history, history_direction: history === "recorded" ? null : DIRECTION } });
 const refused = (refusal, patch = {}) => ({ state: "refused", refusal, task_ids: [], other_tasks: 0, result: null, ...patch });
-const database = (role, patch = {}) => ({ role, state: "listed", folder: "C:\\Data", temporary_count: 0, temporaries: [],
-  update_backup_count: 0, update_backups: [], ...patch });
+const database = (role, patch = {}) => ({ role, state: "listed", folder: "C:\\Data", name: `${role}.db`,
+  temporary_count: 0, temporaries: [], backup_count: patch.backups?.length ?? 0, backups: [], ...patch });
+const backupOf = (role, day, patch = {}) => ({ name: `${role}.db.backup-202612${day}T010203456789Z`, version: null,
+  at: `2026-12-${day}T01:02:03.456789Z`, size: 4096, ...patch });
+const BACKUPS = { databases: [
+  database("ledger", { backups: [backupOf("ledger", "19"), backupOf("ledger", "18")] }),
+  database("history", { backups: [backupOf("history", "19")] }),
+] };
+const OLDEST = BACKUPS.databases[0].backups[1];
+const line = (text) => ({ command: false, text });
+const command = (text) => ({ command: true, text });
+const CHECKED = (ledger = "ok", history = "ok", guidance = [line("Do this."), command("& 'C:\\N\\namisync.exe' check")]) => ({
+  state: "checked", databases: [["ledger", ledger], ["history", history]].map(([role, state]) => (
+    { role, state, guidance: state === "ok" ? [] : guidance })) });
+const restoreReview = (backup = OLDEST, patch = {}) => ({ state: "reviewed", review: { ...backup, history_problem: null, ...patch } });
+const RECORDED = { state: "recorded", problem: null, direction: null };
+const restoredReply = (patch = {}) => ({ state: "done", reason: null, guidance: [], task_ids: [], other_tasks: 0,
+  kept: "ledger.db.backup-20261220T010203456789Z", history: RECORDED, ...patch });
+const restoreRefused = (reason, patch = {}) => restoredReply({ state: "refused", reason, kept: null, history: null, ...patch });
 const NO_FILES = { databases: [database("ledger"), database("history")] };
 const TASKS = { ["task-" + "1".repeat(32)]: "Photos", ["task-" + "2".repeat(32)]: "Music",
   ["task-" + "3".repeat(32)]: "Video", ["task-" + "4".repeat(32)]: "Books" };
@@ -91,6 +112,7 @@ function dataApp() {
   const nav = createNavigation(() => {});
   let model = null;
   const dialogs = [];
+  const restored = [];
   const confirmations = Object.fromEntries(Object.entries(DATA_CONFIRMATIONS).map(([kind, presentation]) => [kind, {
     show(request) {
       assert.ok(request.destructiveOperationCount >= (presentation.least ?? 1), "the dialog admits the count");
@@ -98,12 +120,12 @@ function dataApp() {
     },
   }]));
   const page = createDataPage((render, confirm) => createDataCommands({
-    nav, confirm, taskName: (id) => TASKS[id] ?? null,
+    nav, confirm, taskName: (id) => TASKS[id] ?? null, afterRestore: (role) => restored.push(role),
     render: (value) => { model = value; render(value); },
   }), confirmations);
   let root = null;
   const view = {
-    nav, dialogs,
+    nav, dialogs, restored,
     get model() { return model; },
     get root() { return root; },
     async enter() {
@@ -133,12 +155,22 @@ function dataApp() {
       return value.hidden ? null : Object.fromEntries(value.children.map((pair) =>
         [pair.children[0].textContent, pair.children[1].textContent]));
     },
-    files: () => {
+    looking: () => {
       const message = byClass(root, "nami-data__files-message");
-      return [...(message.hidden ? [] : [message.textContent]),
-        ...byClass(root, "nami-data__file-groups").children.map((value) => value.tagName === "UL"
-          ? value.children.map((item) => item.textContent) : value.textContent)];
+      return message.hidden ? null : message.textContent;
     },
+    // One database's parts: what a check found, then each line, the backups as a
+    // list of rows, and the closed file details as {details: [...]}.
+    database: (role = "ledger") => {
+      const [head, ...rest] = byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1].children;
+      const words = (value) => value.tagName === "UL"
+        ? value.children.map((item) => item.children[0]?.children.map((part) => part.textContent).join(" · ") ?? item.textContent)
+        : value.tagName === "DETAILS" ? { details: value.children.map(words) } : value.textContent;
+      return [head.children[1].textContent, ...rest.map(words)];
+    },
+    details: (role = "ledger") => walk(byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1])
+      .find(({ tagName }) => tagName === "DETAILS"),
+    restores: () => walk(root).filter((value) => value.tagName === "BUTTON" && value.textContent === "Restore…"),
     offered: () => ["Purge…", "Forget…"].map((text) => !view.button(text).disabled),
   };
   return view;
@@ -156,6 +188,27 @@ async function onePage(locations = [located(1)], counts = counted()) {
   view.select(0);
   await flush();
   return view;
+}
+
+// A page whose databases have the backups above, with nothing left to answer.
+async function backupsPage() {
+  const view = await onePage();
+  view.button("Refresh").click();
+  await answer("list", listed([located(1)]));
+  await answer("counts", counted());
+  await answer("files", BACKUPS);
+  return view;
+}
+
+// Reviews, confirms and answers a restore of the ledger's older backup.
+async function restoreOldest(view, reply) {
+  view.restores()[1].click();
+  assert.deepEqual(await answer("review restore", restoreReview()), ["ledger", OLDEST.name]);
+  view.dialogs.at(-1).onConfirm();
+  await flush();
+  if (reply === null) await fail("restore");
+  else assert.deepEqual(await answer("restore", reply), ["ledger", OLDEST.name], "a restore names a role and a listed file");
+  return view.dialogs.at(-1);
 }
 
 // Reviews, confirms and answers one purge or forget of the selected location.
@@ -232,7 +285,8 @@ const cases = {
     files.resolve({ databases: [database("ledger", { state: "unavailable" }), database("history")] });
     await flush();
     assert.equal(view.rows().length, 0, "a superseded location list reply is dropped");
-    assert.deepEqual(view.files(), ["Looking…"], "a superseded file listing is dropped");
+    assert.deepEqual([view.looking(), view.database()], ["Looking for backups…", ["Not checked"]],
+      "a superseded file listing is dropped");
     await answer("list", listed([located(1), located(2)], "2"));
     const counts = take("counts");
     // The files still being read belong to the page, so a page move reads them again.
@@ -263,7 +317,7 @@ const cases = {
     list.resolve({ state: "unreadable", reason: "busy", page: null });
     await flush();
     assert.equal(view.message(), "The ledger is in use by another writer or maintenance. Wait a moment, then select Refresh.");
-    for (const [reason, words] of [["damaged", "The ledger could not be read. Its records look damaged. Keep its files: restoring a backup made before the damage can bring it back."], ["admission-refused", "needs attention before it can be read. Close NamiSync and start it again the same way"],
+    for (const [reason, words] of [["damaged", "The ledger could not be read. Its records look damaged. Keep its files: on the Data page, select Check databases, then restore a backup made before the damage."], ["admission-refused", "needs attention before it can be read. Close NamiSync and start it again the same way"],
       ["unavailable", "Check access to the NamiSync data folder"]]) {
       view.button("Refresh").click();
       await answer("files", NO_FILES);
@@ -564,44 +618,363 @@ const cases = {
     assert.deepEqual(placeParts("E:\\Photos"), ["", "E:", "\\Photos"]);
   },
 
+  // Each database with its backups, newest first and none called the best, and
+  // the files an interrupted operation left.
   async files() {
     const view = await onePage();
-    assert.deepEqual(view.files(), ["No leftover temporary files or update backups."]);
+    assert.equal(view.looking(), null);
+    const bare = (role) => ["Not checked", "No backups", { details: ["File details", `${role}.db in C:\\Data`] }];
+    assert.deepEqual([view.database("ledger"), view.database("history")], [bare("ledger"), bare("history")]);
+    assert.deepEqual(byClass(view.root, "nami-data__file-groups").children.map((group) => group.children[0].children[0].textContent),
+      ["Ledger", "History"]);
+    assert.equal(view.button("Back up databases").title,
+      "Keeps the newest 3 backups of each and removes older ones, except those an update kept");
     view.button("Refresh").click();
     const files = take("files");
     files.delay();
-    assert.deepEqual(view.files(), ["Still looking…"]);
+    assert.equal(view.looking(), "Still looking for backups…");
+    assert.deepEqual(view.database(), bare("ledger"), "the last listing stays until the next one");
     files.resolve({ databases: [
       database("ledger", {
         temporary_count: 2, temporaries: [{ name: "ledger.db.migration-0123456789abcdef.tmp", kind: "migration", size: 2048 },
           { name: "ledger.db.backup-0123456789abcdef.tmp", kind: "backup", size: 0 }],
-        update_backup_count: 300, update_backups: [{ name: "ledger.db.backup-v5-20261219T010203456789Z", version: 5,
-          at: "2026-12-19T01:02:03.456789Z", size: 4096 }],
+        backup_count: 300, backups: [backupOf("ledger", "19"),
+          backupOf("ledger", "18", { name: "ledger.db.backup-v5-20261218T010203456789Z", version: 5 })],
       }),
       database("history", { state: "maintenance-active", folder: "D:\\History" }),
     ] });
     await flush();
-    const [leftText, left, keptText, kept, historyText, ...rest] = view.files();
-    assert.equal(leftText, "Ledger: 2 files left by interrupted NamiSync operations and never used, in C:\\Data. "
-      + "Delete them to reclaim the space; nothing will use them.");
-    assert.deepEqual(left, ["ledger.db.migration-0123456789abcdef.tmp (2.00 KiB)", "ledger.db.backup-0123456789abcdef.tmp (0 B)"]);
-    // Update backups are information only.
-    assert.equal(keptText, "Ledger: kept from updates, never removed automatically, in C:\\Data.");
-    assert.deepEqual(kept, ["ledger.db.backup-v5-20261219T010203456789Z (version 5, 2026-12-19 01:02, 4.00 KiB)", "299 more not shown"]);
-    assert.equal(historyText, "History: another NamiSync operation is working on this database, so its files were not "
-      + "listed. Select Refresh when it ends.");
-    assert.deepEqual(rest, []);
+    assert.deepEqual(view.database().slice(1), [
+      ["2026-12-19 01:02:03 · 4.00 KiB", "2026-12-18 01:02:03 · 4.00 KiB · Before update", "298 more not shown"],
+      { details: ["File details · 2 leftover files, safe to delete", "ledger.db in C:\\Data",
+        "Left by interrupted operations and never used:",
+        ["ledger.db.migration-0123456789abcdef.tmp (2.00 KiB)", "ledger.db.backup-0123456789abcdef.tmp (0 B)"]] }]);
+    assert.deepEqual(view.restores().map((value) => [value.ariaLabel, value.title]), [
+      ["Restore the ledger from the backup of 2026-12-19 01:02:03", "ledger.db.backup-20261219T010203456789Z"],
+      ["Restore the ledger from the backup of 2026-12-18 01:02:03", "ledger.db.backup-v5-20261218T010203456789Z"]]);
+    assert.equal(view.database("history")[1], "Other NamiSync work is using its files. Select Refresh when it ends.");
+    // Opened details stay open, and focused, when the listing is read again.
+    assert.ok(!view.details().open, "the file details start closed");
+    view.details().open = true;
+    view.details().children[0].focus();
     view.button("Refresh").click();
     await answer("files", { databases: [database("ledger", { temporary_count: 1,
-      temporaries: [{ name: "ledger.db.create-0123456789abcdef.tmp", kind: "create", size: 1 }] }), database("history")] });
-    assert.equal(view.files()[0], "Ledger: 1 file left by an interrupted NamiSync operation and never used, in C:\\Data. "
-      + "Delete it to reclaim the space; nothing will use it.");
-    view.button("Refresh").click();
-    await answer("files", { databases: [database("ledger"), database("history", { state: "unavailable", folder: "D:\\History" })] });
-    assert.deepEqual(view.files(), ["History: the files could not be listed. Check access to D:\\History, then select Refresh."]);
+      temporaries: [{ name: "ledger.db.create-0123456789abcdef.tmp", kind: "create", size: 1 }] }),
+    database("history", { state: "unavailable", folder: "D:\\History" })] });
+    assert.deepEqual([view.details().open, view.details("history").open], [true, false]);
+    assertSameNode(document.activeElement, view.details().children[0]);
+    assert.equal(view.details().children[0].textContent, "File details · 1 leftover file, safe to delete");
+    assert.equal(view.database("history")[1], "Its files could not be listed. Check access to D:\\History, then select Refresh.");
     view.button("Refresh").click();
     await fail("files");
-    assert.deepEqual(view.files(), ["The files beside the databases could not be listed. Select Refresh to try again."]);
+    assert.equal(view.looking(), "The backups could not be listed. Select Refresh to try again.");
+    assert.deepEqual(view.database(), ["Not checked"]);
+    assert.ok(!/\b(best|latest|good|recommended)\b/i.test(byClass(view.root, "nami-data__files").textContent));
+  },
+
+  // A check says what it found of each database and when, and what to do; its
+  // finding outlives the visit, and nothing is said of health before one.
+  async check() {
+    const view = await backupsPage();
+    view.button("Check databases").focus();
+    view.button("Check databases").click();
+    assert.deepEqual(sent(), [["check"]]);
+    const holds = "no inventory, sync or integrity check can start meanwhile.";
+    assert.deepEqual(view.notice(), ["running", `Checking both databases; ${holds}`]);
+    calls[0].delay();
+    assert.ok(view.notice()[1].endsWith("Still working; large databases can take a minute or more."));
+    // One action at a time, and the page stays usable for reading.
+    assert.deepEqual([...["Back up databases", "Purge…", "Forget…"].map((text) => view.button(text)), ...view.restores()]
+      .map((value) => value.disabled), [true, true, true, true, true, true]);
+    assert.deepEqual([view.button("Refresh").disabled, view.button("Check databases").ariaDisabled], [false, "true"]);
+    await answer("check", CHECKED());
+    assert.deepEqual(view.notice(), ["done", "Both databases passed."]);
+    assert.match(view.database()[0], /^Passed check · \d{4}-\d\d-\d\d \d\d:\d\d$/);
+    assertSameNode(document.activeElement, view.button("Check databases"));
+    assert.deepEqual(sent(), [], "a check changes nothing, so nothing is read again");
+    view.button("Check databases").click();
+    await answer("check", CHECKED("damaged"));
+    assert.deepEqual(view.notice(), ["attention", "The ledger needs attention. See Databases below."]);
+    assert.deepEqual([view.database()[0].replace(/\d{4}-.{11}/, "TIME"), ...view.database().slice(1, 3)],
+      ["The records look damaged · TIME", "Do this.", "& 'C:\\N\\namisync.exe' check"]);
+    view.button("Check databases").click();
+    await answer("check", CHECKED("missing", "older", [line("Do this.")]));
+    assert.ok(view.notice()[1].startsWith("The ledger and History need attention."));
+    for (const [state, words] of Object.entries({
+      "foreign-key-violations": "Some records refer to records that are not there",
+      missing: "The file is missing", older: "An earlier version of NamiSync wrote it",
+      newer: "A newer version of NamiSync wrote it, and this one cannot use it",
+      "wrong-role": "The file holds another NamiSync database", unsupported: "This version of NamiSync cannot use it",
+      "is-backup": "The file is a copy of a backup, which cannot be used as the ledger",
+      unavailable: "The file could not be read",
+    })) {
+      view.button("Check databases").click();
+      await answer("check", CHECKED("ok", state));
+      assert.ok(view.database("history")[0].startsWith(`${words} · 2`), view.database("history")[0]);
+    }
+    const found = view.database("history")[0];
+    view.button("Check databases").click();
+    await answer("check", { state: "in-use", databases: [] });
+    assert.deepEqual(view.notice(), ["refused", "Not checked. The databases are in use by other NamiSync work: an unfinished "
+      + "task, or another window or command. Let it finish or cancel it, then check again."]);
+    view.button("Check databases").click();
+    await fail("check");
+    assert.deepEqual(view.notice(), ["refused",
+      "The check could not be confirmed. Select Check databases again."]);
+    assert.equal(view.database("history")[0], found, "an unanswered check replaces no finding");
+    view.leave();
+    await view.enter();
+    assert.equal(view.notice(), null);
+    assert.equal(view.database("history")[0], found, "a finding is shown again on return, with its own time");
+  },
+
+  // What a backup came to, whole, partly or unknown; the listing is read again.
+  async backup() {
+    const view = await backupsPage();
+    const run = async (reply) => {
+      view.button("Back up databases").click();
+      assert.ok(view.notice()[1].startsWith("Backing up both databases;"));
+      if (reply === null) await fail("backup");
+      else await answer("backup", reply);
+      assert.deepEqual(sent(), [["files"]], "the backups are read again");
+      await answer("files", BACKUPS);
+      return view.notice();
+    };
+    const done = { state: "done", reason: null, guidance: [], backed_up: ["ledger", "history"], removed: 0, not_removed: [],
+      unlisted: [] };
+    assert.deepEqual(await run(done), ["done", "Backed up both databases."]);
+    assert.deepEqual(await run({ ...done, removed: 1 }), ["done", "Backed up both databases. 1 older backup removed."]);
+    assert.deepEqual(await run({ ...done, removed: 2, not_removed: ["old"] }), ["attention",
+      "Backed up both databases. 2 older backups removed. 1 older backup could not be removed: old. Delete it yourself if you "
+        + "no longer need it."]);
+    assert.ok((await run({ ...done, not_removed: ["a", "b"] }))[1].endsWith("2 older backups could not be removed: a, b. "
+      + "Delete them yourself if you no longer need them."));
+    // A folder it could not look through holds nothing known to remove.
+    assert.deepEqual(await run({ ...done, unlisted: ["history"] }), ["attention",
+      "Backed up both databases. Could not look for older backups of History. Check access to its folder."]);
+    assert.ok((await run({ ...done, unlisted: ["ledger", "history"] }))[1].endsWith(
+      "Could not look for older backups of the ledger and History. Check access to their folders."));
+    const refused = { ...done, state: "refused", reason: "backup-failed", guidance: [line("Free some space.")] };
+    assert.deepEqual(await run({ ...refused, backed_up: ["ledger"] }),
+      ["attention", "The ledger was backed up, but History was not.Free some space."]);
+    assert.deepEqual(await run({ ...refused, backed_up: [] }), ["refused", "Not backed up.Free some space."]);
+    assert.equal((await run(refused))[1],
+      "Both databases were backed up, but removing older backups did not finish.Free some space.");
+    assert.equal((await run({ ...refused, reason: "fresh", guidance: [], backed_up: [] }))[1],
+      "Not backed up.Select Check databases to see what they need.");
+    assert.ok((await run({ ...refused, reason: "database-in-use", backed_up: [] }))[1].startsWith(
+      "Not backed up. The databases are in use by other NamiSync work"));
+    assert.deepEqual(await run(null), ["refused",
+      "The backup could not be confirmed. Any backup it made is listed below."]);
+  },
+
+  // One listed backup, looked up again, one confirmation with every warning in
+  // it, then the restore; everything read from the old ledger is read again.
+  async restore() {
+    const view = await backupsPage();
+    view.button("Check databases").click();
+    await answer("check", CHECKED());
+    const button = view.restores()[1];
+    button.focus();
+    button.click();
+    assert.deepEqual(sent(), [["review restore", "ledger", OLDEST.name]]);
+    assert.deepEqual(view.notice(), ["running", "Looking up the backup…"]);
+    assert.equal(button.ariaDisabled, "true");
+    button.click();
+    assert.equal(calls.length, 1);
+    await answer("review restore", restoreReview(OLDEST, { history_problem: "History does not exist" }));
+    const [dialog] = view.dialogs;
+    assert.deepEqual([dialog.kind, dialog.subject, dialog.count],
+      ["restore-ledger", undefined, "Backup of 2026-12-18 01:02:03 · 4.00 KiB"]);
+    assert.equal(DATA_CONFIRMATIONS["restore-ledger"].consequence, "Replaces the ledger with this backup. Anything not "
+      + "in this backup is lost: locations, inventory rows, integrity results and sync pairings. Your files are not touched.");
+    assert.deepEqual(dialog.notes, [
+      "The current ledger is kept as a backup. History is not replaced.",
+      "Close every open plan, sync, Inventory view and integrity result first.",
+      "Folders chosen from Recents have to be chosen again.",
+      "History cannot record this restore (History does not exist)."]);
+    assert.deepEqual([view.dialogs.length, sent()], [1, []], "one dialog, and nothing restored before it is confirmed");
+    assert.equal(view.notice()[1], "Confirm Restore in the dialog.");
+    assertSameNode(dialog.returnFocus(), button);
+    dialog.onCancel();
+    assert.deepEqual([view.notice(), sent(), view.restored], [null, [], []]);
+    button.click();
+    await answer("review restore", restoreReview());
+    view.dialogs[1].onConfirm();
+    assert.deepEqual(view.notice(), ["running",
+      "Restoring the ledger; no task can start meanwhile."]);
+    await answer("restore", restoredReply());
+    assert.deepEqual(view.notice(), ["done", "Ledger restored. The previous one is now the newest backup."]);
+    assert.deepEqual(view.restored, ["ledger"]);
+    assert.deepEqual(sent(), [["list", null], ["files"]], "the locations and the backups are read again");
+    assert.equal(view.rows().length, 0, "no row of the replaced ledger stays");
+    assert.equal(view.database()[0], "Not checked since restore", "a finding about the replaced ledger is dropped");
+    assert.match(view.database("history")[0], /^Passed check/);
+    const kept = backupOf("ledger", "20");
+    await answer("files", { databases: [database("ledger", { backups: [kept, ...BACKUPS.databases[0].backups] }),
+      BACKUPS.databases[1]] });
+    assertSameNode(document.activeElement, view.restores()[2], "focus stays with the backup that was restored");
+    await answer("list", listed([located(5)]));
+    await answer("counts", counted());
+
+    // History's own: no task stops it, and the ledger's pages stay as read.
+    view.restores()[3].click();
+    const [own] = BACKUPS.databases[1].backups;
+    assert.deepEqual(await answer("review restore", restoreReview(own)), ["history", own.name]);
+    assert.equal(view.dialogs[2].kind, "restore-history");
+    assert.equal(DATA_CONFIRMATIONS["restore-history"].consequence,
+      "Replaces History with this backup. Every run not in this backup is lost. Your files are not touched.");
+    assert.deepEqual(view.dialogs[2].notes, ["The current History is kept as a backup. The ledger is not replaced."]);
+    view.dialogs[2].onConfirm();
+    assert.equal(view.notice()[1], "Restoring History; no inventory, sync or integrity check can start meanwhile.");
+    assert.deepEqual(await answer("restore", restoredReply({ kept: "history.db.backup-20261220T010203456789Z" })),
+      ["history", own.name]);
+    assert.equal(view.notice()[1], "History restored. The previous one is now the newest backup.");
+    assert.equal(view.database("history")[0], "Not checked since restore");
+    assert.deepEqual([view.restored, sent()], [["ledger", "history"], [["files"]]]);
+  },
+
+  // Every other way a restore ends, in plain words with what to do next.
+  async restore_outcomes() {
+    const [one, two, three, four] = Object.keys(TASKS);
+    const lead = "Ledger not restored.";
+    const inUse = "The databases are in use by other NamiSync work";
+    const shown = [
+      [restoreRefused("tasks", { task_ids: [one] }), "Close “Photos” first, then restore again."],
+      [restoreRefused("tasks", { task_ids: [one, two] }), "Close “Photos” and “Music” first, then restore again."],
+      [restoreRefused("tasks", { task_ids: [one, two, three, four], other_tasks: 2 }), "Close “Photos”, “Music”, “Video” and "
+        + "1 more first, then restore again. 2 other plans or scans in this window may use the ledger. Let the work finish, "
+        + "close or discard it."],
+      [restoreRefused("tasks", { other_tasks: 1 }), "1 other plan or scan in this window may use the ledger. Let the work "
+        + "finish, close or discard it, then restore again."],
+      [restoreRefused("database-in-use"), `${lead} ${inUse}: an unfinished task, or another window or command. Let it finish `
+        + "or cancel it, then restore again."],
+      [restoreRefused("backup-gone"), `${lead} That backup is gone. Choose another.`],
+      [restoreRefused("backup-damaged"), `${lead} The backup is damaged. Choose another.`],
+      [restoreRefused("backup-wrong-role"), `${lead} The file is not a backup of the ledger. Choose another.`],
+      [restoreRefused("backup-newer"), `${lead} A newer version of NamiSync made the backup. Choose another.`],
+      [restoreRefused("backup-unsupported"), `${lead} This version of NamiSync cannot restore the file. Choose another.`],
+      [restoreRefused("backup-older"), `${lead} The backup is from NamiSync 0.1.0, which restore does not take. Keep it: it is `
+        + "the way back to that version. Choose another."],
+      [restoreRefused("backup-unstamped"), `${lead} The file does not record when it was made, so NamiSync did not write it as `
+        + "a backup. Choose another."],
+      [restoreRefused("backup-unavailable"), `${lead} The backup could not be read, or a -wal or -journal file beside it shows `
+        + "that it is in use. Close any program that has it open, or choose another."],
+      // A reason with no words of its own here keeps the service's.
+      [restoreRefused("restore-failed", { guidance: [line("Check its folder.")] }), `${lead} Nothing was changed.Check its folder.`],
+      [restoreRefused("restore-failed", { kept: "kept.db", guidance: [line("Check its folder.")] }),
+        `${lead} The ledger as it was is kept as kept.db.Check its folder.`],
+    ];
+    for (const [reply, text] of shown) {
+      const view = await backupsPage();
+      await restoreOldest(view, reply);
+      assert.deepEqual(view.notice(), ["refused", text]);
+      assert.deepEqual([sent(), view.restored], [[["files"]], []], "a refused restore changed nothing to drop");
+      assert.ok(!view.restores()[1].disabled, "it can be tried again");
+    }
+
+    // A database that did not pass its check: the command is its own line.
+    const held = await backupsPage();
+    const text = "& 'C:\\N\\namisync.exe' restore ledger 'C:\\Data\\x' --database 'C:\\Data\\ledger.db'";
+    await restoreOldest(held, restoreRefused("target-held-open", { guidance: [command(text)] }));
+    const notice = byClass(held.root, "nami-data__notice");
+    assert.equal(notice.children[0].textContent, `${lead} It did not pass its check, so its files have to be moved aside first. `
+      + "Close every NamiSync window and command, then run this in PowerShell:");
+    assert.deepEqual([notice.children.length, notice.children[1].tagName, notice.children[1].textContent], [2, "CODE", text]);
+    assert.equal(notice.dataset.command, "true");
+
+    // Unknown: what was read from the old ledger may no longer hold.
+    for (const reply of [null, restoreRefused("restore-unconfirmed", { kept: "kept.db", guidance: [line("Keep every file.")] })]) {
+      const view = await backupsPage();
+      view.button("Check databases").click();
+      await answer("check", CHECKED());
+      await restoreOldest(view, reply);
+      assert.deepEqual(view.notice(), ["refused", reply === null ? "The restore of the ledger could not be confirmed and may have "
+        + "completed. Select Check databases to see what state both are in."
+        : "The restore of the ledger could not be confirmed. The ledger as it was is kept as kept.db.Keep every file."]);
+      assert.deepEqual([view.database()[0], view.database("history")[0].slice(0, 12), view.rows().length],
+        ["Not checked since restore", "Passed check", 0], "nothing read from the old ledger is shown as the new one's");
+      assert.ok(!/not restored|nothing was changed/i.test(view.notice()[1]));
+      assert.deepEqual([sent(), view.restored], [[["list", null], ["files"]], ["ledger"]]);
+    }
+
+    // There was no database to keep: nothing is said to be a backup now.
+    const none = await backupsPage();
+    await restoreOldest(none, restoredReply({ kept: null }));
+    assert.deepEqual(none.notice(), ["done", "Ledger restored."]);
+
+    // It stands, and something needs a look.
+    for (const [state, words] of [["not-recorded", "History did not record it"], ["partial", "The History record is partial"]]) {
+      const view = await backupsPage();
+      await restoreOldest(view, restoredReply({ history: { state, problem: "its file is read-only", direction: DIRECTION } }));
+      assert.equal(view.notice()[0], "attention");
+      assert.ok(view.notice()[1].endsWith(`newest backup. ${words} (its file is read-only). ${DIRECTION}`), view.notice()[1]);
+    }
+    const beside = await backupsPage();
+    await restoreOldest(beside, restoredReply({ reason: "history-contract", guidance: [line("Look at History.")] }));
+    assert.deepEqual([beside.notice()[0], beside.notice()[1].endsWith("The databases still need attention.Look at History.")],
+      ["attention", true]);
+
+    // The backup looked up for the confirmation.
+    for (const [reply, words] of [[{ state: "gone", review: null }, "That backup is gone"],
+      [{ state: "maintenance-active", review: null }, inUse], [{ state: "unavailable", review: null }, "could not be looked up"],
+      [null, "could not be looked up"]]) {
+      const view = await backupsPage();
+      view.restores()[1].click();
+      if (reply === null) await fail("review restore");
+      else await answer("review restore", reply);
+      assert.ok(view.notice()[1].startsWith(lead) && view.notice()[1].includes(words), view.notice()[1]);
+      assert.deepEqual([view.dialogs.length, sent()], [0, [["files"]]]);
+    }
+  },
+
+  // Left while a restore runs: it runs on, and returning shows it, then its
+  // result; a lookup left behind asks nothing.
+  async restore_leave() {
+    const view = await backupsPage();
+    view.restores()[1].click();
+    view.leave();
+    await answer("review restore", restoreReview());
+    assert.deepEqual([view.dialogs.length, sent()], [0, []]);
+    const entered = async () => {
+      await view.enter();
+      await answer("files", BACKUPS);
+      await answer("list", listed([located(1)]));
+      await answer("counts", counted());
+    };
+    await entered();
+    assert.equal(view.notice(), null);
+    view.restores()[1].click();
+    await answer("review restore", restoreReview());
+    view.dialogs[0].onConfirm();
+    view.leave();
+    await entered();
+    assert.ok(view.notice()[1].startsWith("Restoring the ledger;"));
+    view.leave();
+    await answer("restore", restoredReply());
+    assert.deepEqual([sent(), view.restored], [[], ["ledger"]], "a page left reads nothing, and the window still hears of it");
+    await entered();
+    assert.ok(view.notice()[1].startsWith("Ledger restored."));
+  },
+
+  // A command keeps its exact text, whatever its paths hold; what does not show
+  // is named beside it.
+  async commands() {
+    const view = await backupsPage();
+    const text = "& 'C:\\N\\namisync.exe' check --database 'C:\\\u202eatad\\<b>\\ledger.db'";
+    view.button("Check databases").click();
+    await answer("check", CHECKED("damaged", "ok", [command(text), command("namisync check")]));
+    const shown = walk(view.root).filter((value) => value.tagName === "CODE");
+    assert.deepEqual(shown.map((value) => value.textContent), [text, "namisync check"]);
+    assert.ok(shown.every((value) => value.tabIndex === 0));
+    const lines = view.database().flat();
+    assert.equal(lines[lines.indexOf(text) + 1], "Copy this command rather than type it: it holds characters that do not "
+      + `show. With each one named, it is ${text.replace("\u202e", "⟦U+202E⟧")}`);
+    assert.equal(lines[lines.indexOf("namisync check") + 1], "2026-12-19 01:02:03 · 4.00 KiB");
+    let selected = null;
+    document.getSelection = () => ({ selectAllChildren(node) { selected = node; } });
+    shown[0].dispatch("focus");
+    assertSameNode(selected, shown[0], "focus selects the whole command");
   },
 
   // Focus never falls to nothing: after a dialog it returns to the action, or

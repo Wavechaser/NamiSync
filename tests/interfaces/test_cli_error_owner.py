@@ -398,7 +398,9 @@ def test_the_table_counts() -> None:
     kinds = Counter(type(entry).__name__ for entry in TABLE.values())
     # M2-B3a added three Sites: ForgetRefused and PurgeRefused, each raised by one
     # command, and RememberedLocationGone, raised only at a location's start.
-    assert kinds == {"Row": 25, "Site": 14, "Unreachable": 28}
+    # M2-B3b added an Unreachable: RememberedLocationReplaced, for a choice only
+    # the desktop remembers.
+    assert kinds == {"Row": 25, "Site": 14, "Unreachable": 29}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

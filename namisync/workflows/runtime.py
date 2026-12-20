@@ -204,6 +204,7 @@ from .execution_review import (
 )
 from .database_maintenance import (
     DatabaseLeftoverListing,
+    RestoreReview,
     DatabasePairBackup,
     DatabasePairCheck,
     DatabasePairRestore,
@@ -212,6 +213,7 @@ from .database_maintenance import (
     backup_database_pair,
     check_database_pair,
     list_pair_leftovers,
+    listed_backup,
     restore_database_from_backup,
 )
 from .database_pair import (
@@ -771,6 +773,26 @@ class LocalWorkflowRuntime:
         self._require_open()
         return list_pair_leftovers(self.ledger_path, self.history_path)
 
+    def review_restore(self, role: str, backup: str) -> RestoreReview:
+        """What restoring a listed backup would use, and whether History can record it.
+
+        Looks the backup's file name up in a new listing; opens no backup and
+        writes nothing. What is wrong with a History about to be replaced says
+        nothing of the one that will record its restore.
+        """
+
+        listing = next(
+            listing for listing in self.list_database_leftovers() if listing.role == role
+        )
+        state, found = listing.state, None
+        if listing.files is not None:
+            found = listed_backup(listing.files, backup)
+            if found is None:
+                state = "gone"
+        return RestoreReview(
+            state, found, self._history_problem_note() if role == "ledger" else None,
+        )
+
     def backup_databases(self) -> DatabasePairBackup:
         """Back up a ready pair under both exclusive claims, then rotate backups.
 
@@ -789,6 +811,7 @@ class LocalWorkflowRuntime:
         backup: str | Path,
         *,
         task_references: Callable[[], tuple[ForgetTaskReference, ...]] | None = None,
+        listed: bool = False,
     ) -> DatabasePairRestore:
         """Restore ``role`` (ledger or history) from a backup, updated in its image if older.
 
@@ -797,6 +820,7 @@ class LocalWorkflowRuntime:
         restored content next. A database that would be renamed aside is
         refused while this runtime holds it. ``task_references`` (the
         desktop's in-process check) names what refuses a ledger restore.
+        ``listed`` says ``backup`` is a name the backup listing gave.
         A completed restore, and no other, is then recorded in History, with
         the claims released; the result's ``history`` says how that went.
         """
@@ -807,7 +831,7 @@ class LocalWorkflowRuntime:
                 owner = self._ledger_database if role == "ledger" else self._history_database
             result = restore_database_from_backup(
                 self.ledger_path, self.history_path, role, backup, clock=self.clock,
-                held_open=owner is not None, task_references=task_references,
+                held_open=owner is not None, task_references=task_references, listed=listed,
             )
             if result.restore is None:
                 return result
