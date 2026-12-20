@@ -236,7 +236,7 @@ const cases = {
     await answer("list", fullPage(1, "32"));
     assert.equal(view.rows().length, 32);
     assert.deepEqual(sent(), [["counts", "1"]], "one location is counted at a time");
-    assert.deepEqual(view.cells(), ["E:\\Folder 1", "Archive", "2026-12-01 10:00", "…", "…", "…"]);
+    assert.deepEqual(view.cells(), ["E:\\Folder 1", "Archive 5E36F328", "2026-12-01 10:00", "…", "…", "…"]);
     assert.equal(view.place(), "No location selected");
     assert.deepEqual(view.offered(), [false, false]);
     await answer("counts", counted());
@@ -251,7 +251,7 @@ const cases = {
     await answer("counts", counted({ mappings: 0 }));
     assert.deepEqual(view.counts(), { Rows: "1,200", Verified: "1,000", Unverified: "150", Modified: "30", Mismatch: "20",
       Missing: "4", Acknowledged: "7", "Sync pairings": "0" });
-    assert.equal(view.facts(), "Volume Archive (5E36F328) · Last recorded 2026-12-01 10:00");
+    assert.equal(view.facts(), "Volume Archive 5E36F328 · Last recorded 2026-12-01 10:00");
     assert.deepEqual(view.offered(), [true, true]);
     const left = take("counts");
     assert.deepEqual([view.button("Previous").disabled, view.button("Next").disabled], [true, false]);
@@ -616,8 +616,10 @@ const cases = {
     assert.deepEqual(shown(1), [base.slice(0, -1), "\\2025", "\\Photos"]);
     const select = byClass(view.rows()[0], "nami-history__open");
     assert.equal(select.title, `${base}2024\\Photos`, "the tooltip keeps the whole path");
-    assert.equal(select.ariaLabel, `${base}2024\\Photos, volume Archive (5E36F328)`);
+    assert.equal(select.ariaLabel, `${base}2024\\Photos, volume Archive 5E36F328`);
     const samePath = await onePage([located(1, base), located(2, base, { volume_serial: "ABCDEF00" })]);
+    assert.equal(samePath.cells(1)[1], "Archive ABCDEF00");
+    assert.equal(samePath.rows()[1].children[1].title, "Archive ABCDEF00");
     const card = byClass(samePath.root, "nami-data__location");
     const path = byClass(card, "nami-data__place");
     card.scrollTop = path.scrollTop = 80;

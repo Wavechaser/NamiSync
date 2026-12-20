@@ -329,8 +329,8 @@ export function databaseTexts({ state, folder, name, backup_count: backups, temp
   };
 }
 
-const volumeText = (location) => location.volume_label
-  ? `${location.volume_label} (${location.volume_serial})` : location.volume_serial;
+const volumeLabel = (location) => location.volume_label ? `${location.volume_label} ` : "";
+const volumeText = (location) => volumeLabel(location) + location.volume_serial;
 // A location the ledger no longer holds is shown as gone, never as a place.
 const placeText = (location) => location.state === "gone" ? `Gone (was ${location.text})` : location.text;
 
@@ -482,7 +482,9 @@ export function createDataPage(createCommands, confirmations) {
       text.append(shown[0], tail);
       select.append(text);
       place.append(select);
-      const cells = [cell(), cell(), ...["rows", "missing", "acknowledged"].map(() => cell("nami-data__number"))];
+      const volume = cell("nami-data__volume");
+      volume.append(element("span"), element("span"));
+      const cells = [volume, cell(), ...["rows", "missing", "acknowledged"].map(() => cell("nami-data__number"))];
       row.append(place, ...cells);
       select.addEventListener("click", () => commands.select(parts.get(row).id));
       parts.set(row, { id: location.location_id, select, shown, cells });
@@ -496,7 +498,8 @@ export function createDataPage(createCommands, confirmations) {
     select.ariaPressed = String(chosen);
     row.dataset.selected = String(chosen);
     const [volume, recorded, rows, missing, acknowledged] = cells;
-    renderFilesystemText(volume, location.volume_label || location.volume_serial);
+    renderFilesystemText(volume.children[0], volumeLabel(location));
+    renderFilesystemText(volume.children[1], location.volume_serial);
     volume.title = visibleFilesystemText(volumeText(location));
     renderText(recorded, formatLocalDateTime(location.last_recorded_at) ?? "-");
     recorded.title = "When an inventory or a sync last recorded this location";

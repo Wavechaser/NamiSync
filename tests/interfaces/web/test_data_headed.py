@@ -43,6 +43,7 @@ def _assert_layout(measured: dict[str, object], *, scrolls: bool) -> None:
                                      "place": False}, measured
     assert all(measured["controls"].values()) and all(measured["scrolled"]["controls"].values()), measured
     assert measured["beside"] is True and measured["longPath"] is True, measured
+    assert measured["serials"] is True and measured["separated"] is True, measured
     assert measured["headings"] == ["Location", "Volume", "Last recorded", "Rows", "Missing", "Acknowledged"], measured
     body = measured["body"]
     assert body["scroll_width"] <= body["client_width"], measured

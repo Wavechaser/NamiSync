@@ -851,6 +851,19 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   padding: 0;
 }
 
+/* The serial can take the second line. Only the label gives up space. */
+.nami-data__table .nami-data-table__cell.nami-data__volume {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: start;
+}
+
+.nami-data__volume > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
 /* A location's path gives way from its start: the lead first, then the parent,
    the folder's own name last; the lead keeps a quarter for its drive. */
 .nami-data__path,

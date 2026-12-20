@@ -74,7 +74,7 @@
   --history-run-columns: minmax(8rem, 0.8fr) minmax(7rem, 0.6fr) minmax(10rem, 1.3fr) minmax(12rem, 2fr) minmax(7rem, 0.8fr);
   --history-item-columns: 4rem minmax(14rem, 3fr) minmax(6rem, 0.7fr) minmax(7rem, 0.9fr) minmax(8rem, 1fr);
   --data-location-columns: minmax(10rem, 3fr) minmax(6rem, 0.8fr) minmax(8.5rem, 0.9fr) minmax(4rem, 0.5fr) minmax(4rem, 0.5fr) minmax(6.5rem, 0.6fr);
-  --data-location-compact-columns: minmax(0, 1fr) 3.75rem 6.75rem 3.5rem 3.5rem 5.5rem;
+  --data-location-compact-columns: minmax(0, 1fr) 4.75rem 6.75rem 3.5rem 3.5rem 5.5rem;
 
   /* Instant reduction and the progress cycle are NamiSync behavior tokens. */
   --motion-duration-instant: 0ms;

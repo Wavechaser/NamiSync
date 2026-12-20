@@ -122,9 +122,27 @@ function layout() {
   const list = page().querySelector(".nami-data__list").getBoundingClientRect();
   const card = page().querySelector(".nami-data__location").getBoundingClientRect();
   const headings = [...page().querySelectorAll(".nami-history__heading")];
+  // Force a short label and enough room for one line even on an unlabelled test disk.
+  const volume = rows()[0].children[1];
+  const [label, serial] = volume.children;
+  const originalLabel = label.textContent;
+  volume.style.inlineSize = "14rem";
+  label.textContent = "A ";
+  const spaced = serial.getBoundingClientRect();
+  label.textContent = "A";
+  const adjacent = serial.getBoundingClientRect();
+  label.textContent = originalLabel;
+  volume.style.removeProperty("inline-size");
   const result = {
+    separated: spaced.top === adjacent.top && spaced.left > adjacent.left,
     beside: card.left > list.right && card.top === list.top && card.bottom === list.bottom,
     headings: headings.filter((cell) => !overflows(cell)).map(text),
+    serials: rows().every((row) => {
+      const volume = row.children[1];
+      const serial = volume.lastElementChild;
+      return /^[0-9A-F]{8}$/.test(text(serial)) && !overflows(volume) && !overflows(serial)
+        && volume.textContent === volume.title;
+    }),
     viewport: [innerWidth, innerHeight],
     overflows: {document: overflows(document.scrollingElement), panel: overflows(document.querySelector(".nami-work-panel")),
       page: overflows(page()), list: overflows(page().querySelector(".nami-data__list")), place: overflows(page().querySelector(".nami-data__place"))},

@@ -1436,7 +1436,11 @@ Locations is a row-action table (Location, Volume, Last recorded, Rows, Missing,
 Acknowledged) that scrolls inside its frame, with Previous and Next below it.
 The selected location occupies a right-hand card that scrolls independently.
 A long path wraps and scrolls within the card to leave room for the actions.
-The table uses tighter spacing at narrow widths. A location is named
+The table uses tighter spacing at narrow widths. Volume shows the recorded
+label followed by the serial (`Windows 5E36F328`), or just the serial without
+a label. The serial can wrap to its own line. Long labels shorten in the
+table and remain available in the tooltip and details. No drive lookup is
+needed, including for disconnected volumes. A location is named
 as forget's and purge's reviews name it: where it was last mounted, or its path
 and volume serial. Unlike a labeled Source or Target path, which elides its end,
 a path too long for its column gives way from the start, then its parent folder,
