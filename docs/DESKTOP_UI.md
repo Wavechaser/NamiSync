@@ -314,7 +314,8 @@ column tracks; the viewport alone reserves a stable vertical gutter even if rows
 fit. Horizontal scrollbar reduces usable row height. Reveal reserves the header,
 and file-column resize keeps its initial width snapshot. Setup/generic tables
 instead use vertically scrolling bodies below fixed headers, matched gutters and
-outer horizontal scrolling. No width-measuring/correcting JavaScript.
+outer horizontal scrolling. CSS matches the gutters. The Runs and Locations
+separators measure tracks for resizing and accessible values.
 
 Scrolling stays browser-owned. M1 CSS approximates Fluent with fixed gutter,
 thin resting thumb widened on hover/drag, subtle track and no extra pressed/fade/

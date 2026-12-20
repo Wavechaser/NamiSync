@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G3](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G6](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -1950,19 +1950,19 @@ development window closed. At `fe2e0da6`, 10069 ordinary tests passed and
 The installed Locations journey checks keyboard travel to an offscreen
 row, activation, Tab exit and serial visibility at both window sizes.
 
-Next polish batch (2026-12-21). Each row is one desktop commit with
-[desktop behavior](DESKTOP_UI.md), affected probes and installed journeys.
-Keep G2 navigation, G3 identity, commands and confirmation boundaries.
-Use the existing stop rules and finish with integrated review and the headed gate.
+- **M2-G4 Record pages** (complete 2026-12-21, `134c6643`). The three
+  pages use cards. Runs and Locations share tree resize controls, with
+  Folders and Location absorbing both drag and window changes. Presets
+  and Recent pairs have no handles.
+- **M2-G5 Database icons** (complete 2026-12-21, `444d09c4`). Database
+  Settings marks the entrance. Restore and Delete keep their dialogs.
+- **M2-G6 Preset editing** (complete 2026-12-21, `60f81be5`). Edit fills
+  when active. The rename controls fit the same width as Availability.
+  Delete arms for five seconds and requires a second activation.
 
-- **G4 Record pages.** Page frames own cards. The shared column controller
-  owns drag, keyboard and minimums for runs and locations. Check path
-  flexibility and narrow layouts. Presets and Recents have no handles.
-- **G5 Database icons.** The pinned catalog, rail and Database file actions
-  own icon selection. Check gallery, names and existing guarded actions.
-- **G6 Preset editing.** Presets owns stable action width, rename icons
-  and two-click deletion. Check filled Edit, disarm, focus and single
-  submission in the preset probes and installed editor. No store changes.
+G4–G6 passed independent and integrated review. All 59 headed tests passed at `60f81be5` after
+rerunning the frame and default task-shell checks. The ordinary suite
+passed 10069 tests with 6 skipped.
 
 ### Segment S — Simplify The Desktop
 

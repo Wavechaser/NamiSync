@@ -23,6 +23,17 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Resize record columns and edit presets in place (2026-12-21)
+
+History, Locations and Database now sit on cards. Drag a divider or use
+Left and Right on it to resize a column. Folders and Location take up the
+remaining space as the window changes. The rail uses Database Settings,
+and Restore and Delete use icons with file-specific tooltips.
+
+Preset actions fit the Availability column. Edit uses a filled pencil while
+active. Rename offers Save and Cancel icons. Press Delete twice within
+five seconds to remove a preset, or press Escape to disarm it.
+
 #### Navigate table rows and identify volumes (2026-12-21)
 
 Tab enters History runs, Locations, Presets or Recent pairs once. Use
