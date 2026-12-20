@@ -16,7 +16,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-20).** [G1](#segment-g--gui-polish) is complete.
-B3c and B22 remain on hold for the user.
+Pause Segment B for [maintenance simplification](#maintenance-simplification)
+in Segment S. B3c and B22 remain on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1966,8 +1967,9 @@ review. New maintenance functions and B3b bug fixes stay outside this segment.
   the user approves, what happens, what they believe happened or how they
   can recover needs an explicit contract. Losing input or acting on a
   different target is substantive.
-- **Non-goals.** No B features, new frontend stack, general state framework,
-  wire redesign for its own sake, sync engine rewrite, CLI-wide conversion
+- **Non-goals.** [S29–S31](#database-file-cleanup) are the only additions
+  to maintenance functionality. No other B features, new frontend stack,
+  general state framework, wire redesign for its own sake, sync engine rewrite, CLI-wide conversion
   or sweep of BUGS or Set Aside. The existing B16 identity and B17 CLI
   owners stay. Use specific typed outcomes for affected operations where
   adapters need to distinguish effect, refusal and uncertainty.
@@ -1981,6 +1983,10 @@ review. New maintenance functions and B3b bug fixes stay outside this segment.
   decision at its owner. Keep independent checks of what each user sees.
 - **Closed** again on 2026-12-18 after [S19–S22](#test-consolidation)
   and [renewed S18](#renewed-segment-close).
+- **Reopened** (user direction, 2026-12-20). After B3a, B23, B3b and G1,
+  [S23–S28](#maintenance-simplification) reduce the work of explaining
+  maintenance failures. [S29–S31](#database-file-cleanup) cover rotation
+  and user-directed cleanup separately. S18 closes again after both.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 Compare against A and the B ledger, including B5/B15 travel and
@@ -2567,11 +2573,131 @@ all shared support. Compared with `72960b0f`, tests went from 239,936
 to 239,118 (−818). Product stayed at 100,357. The unrelated +12 in
 tools brings the checkout total from 365,754 to 364,948.
 
+#### Maintenance simplification
+
+Start from G1 (`94c5eadd`). Apply [proportionate error handling](DEFENSE.md#33-proportionate-error-handling)
+and [SCOPE](procedures/SCOPE.md#scope-and-completion). Before changing each
+behavior, update its owning contract and identify the branches, state and
+tests that can go. Remove them with the change. Keep the existing gates
+for effects, recovery and compatibility. No general error framework,
+new retry policy, B3c pruning, B22 work or sweep of database findings.
+
+- **M2-S23 Database guidance** (proposed, after G1). Keep B23's command
+  composer. Remove the desktop's prediction of what CLI `check` will say
+  and the page's replacement of service guidance in `restoreOutcome`.
+  Give guidance where the consequence warrants it. The page
+  owns presentation and local interaction failures. An unavailable
+  database can simply be reported as unavailable. No obligation to
+  distinguish a hold, permissions or storage by investigation.
+  [BUG-0441](BUGS.md#bug-0441) stays deferred.
+  - **Check** startup, Database and CLI with a selected pair beside a
+    healthy default pair. Run the displayed commands as printed. Keep
+    correct targets and quoting, a safe first diagnostic, explicit
+    preservation and reset advice where required, and no choice of backup
+    on the user's behalf. Rewording a CLI explanation should leave the
+    desktop unchanged.
+- **M2-S24 Advisory History recording** (proposed, after S23). Give
+  Forget, Purge and Restore one workflow result for recorded, partial
+  and absent records. Render it once per interface. Keep nonmutating
+  admission, the warning at review when known and applicable, and the
+  actual recording attempt's outcome. Remove probes whose only purpose
+  is to suggest a repair after recording fails. Preserve public JSON and
+  exit behavior, including differences between operations.
+  - **Check** unavailable History before review, a writer encountered
+    only at recording and a failure after a durable start. A missing
+    History stays missing. A ledger change stands independently of
+    recording. Purge and Forget still record their start before the
+    transaction when possible. Restore records only a confirmed swap.
+    A failed recording never triggers another mutation attempt.
+- **M2-S25 Forget and Purge commands** (proposed, after S24). Share
+  CLI admission, token handling, prompting, commit and reporting. Keep
+  separate reviews, warnings, digests and transactions. Combine the
+  matching CLI cases and child setup as the duplicate paths go.
+  - **Check** both commands interactively and in JSON, including cancel,
+    stale and cross-operation tokens, empty Purge with a supplied token,
+    contention and interruption. Keep real transaction kills for both,
+    Forget's cascade checks and Purge's move-evidence cases.
+- **M2-S26 Incomplete maintenance runs** (proposed, after S24). Stop
+  using later runs and current ledger contents to infer the outcome of
+  an unfinished Forget in [History](HISTORY.md#incomplete-runs). Show the
+  missing outcome as unknown, as for Purge. Current tracking status may
+  appear separately. Keep finalized facts, recorded paths, forgotten
+  location display, lineage checks and Restore's confirmed-before-recording
+  rule. Remove only lookups no remaining consumer needs.
+  - **Check** CLI and History before and after a later Forget and a
+    ledger replacement. Neither event settles the old incomplete run.
+    Preserve the incomplete record and any supported public fields.
+- **M2-S27 Desktop maintenance actions** (proposed, after S25–S26).
+  Keep paging, counts and selection with Locations, listings and dated
+  checks with Database. Share review, cancellation and settlement for
+  Purge, Forget and Restore. Retire stale views after a possible
+  replacement and reread on display. Keep G1's unseen result on its
+  originating page and B3b's restore block and close wait.
+  - **Check** leaving during review, switching pages during a commit,
+    a lost reply, restore with stale reads and closing during work.
+    Never replay or act on a stale target. Retained results still say
+    what was recorded at the time. Exercise the installed page journey.
+- **M2-S28 Maintenance test consolidation** (proposed, after S27).
+  Review the remaining guidance text and command matrices, History lock
+  and advisory cases, and affected CLI and browser probes. Separate
+  executable discovery and quoting from diagnosis. Keep real command
+  execution for distinct targeting risks. Keep exact expectations for
+  promised CLI compatibility and consequential instructions. Retire
+  duplicate checks of incidental phrasing under [TESTS](TESTS.md#revising-tests).
+  - **Check** that a harmless rewording passes and that the surviving
+    checks still catch a wrong pair, unsafe recovery advice, a false
+    outcome or a hidden recording failure. Use existing witnesses where
+    sufficient. No new harness.
+
+#### Database file cleanup
+
+These are separately reviewable product changes. S29 can proceed
+independently of the simplification. S30 and S31 use G1's Database page,
+S27's action handling and the [database owner's listing and claims](DATABASE.md#data-protection).
+Keep deletion limited to the reviewed files. Revalidate eligibility and
+identity under the owning claim before removal. Reject a changed target,
+links, either live database and its sidecars. Accept no arbitrary path.
+Keep migration backups and replaced sets out of both controls. Leave
+B3c's migration backup question with B3c.
+
+- **M2-S29 Backup rotation after a clock change** (proposed, after G1).
+  Address [BUG-0444](BUGS.md#bug-0444) in rotation and the restore result.
+  Identify the kept file without assuming it sorts first. Reproduce a
+  backward clock, restore, then back up again. Verify that the only copy
+  of the replaced database survives that rotation and ordinary retention
+  still works. Revisit the design before changing the retention contract.
+- **M2-S30 Delete a selected backup** (proposed, after S29). Also needs
+  S27. Allow one listed maintenance backup, including a pre-restore
+  backup, to be removed after explicit confirmation of the database,
+  file and loss of that recovery copy. Refresh the listing. No automatic
+  selection, bulk deletion, integrity scan or new History protocol.
+  - **Check** the installed control, cancel, successful removal, a file
+    replaced or rotated away since review, a protected custom database
+    name, refusal and lost reply. Only the confirmed file may disappear.
+- **M2-S31 Remove abandoned temporaries** (proposed, after S30). Reuse
+  the same one-file confirmation and removal path for temporaries identified
+  as abandoned by Check. Prove a live writer excludes cleanup and that
+  unrecognized neighbors survive. Check the refreshed listing after a
+  successful removal and an access failure. No folder-wide cleanup.
+
+#### Maintenance close
+
+- **M2-S18 Segment close** (proposed, after S23–S31). Reopened on
+  2026-12-20. Review the removed obligations and their remaining consumers.
+  Run the ordinary suite, import checks and affected installed History,
+  maintenance and close journeys. Reuse unaffected evidence under
+  [CLOSEOUT](procedures/CLOSEOUT.md#review). Carry open findings to their
+  owners and report remaining gaps before returning to B.
+  - **Size.** Use the [S9 method](#test-simplification-and-exit) against
+    `94c5eadd`. Record each row's change, including shared helpers.
+    Require a net reduction in product and total lines for S23–S28.
+    Report S29–S31 and unrelated changes separately, then give the
+    integrated total. Preserve the earlier closes against their own baselines.
+
 #### Renewed segment close
 
-- **M2-S18 Segment close** (complete, 2026-12-18). Reviewed `887b1a4b`
-  after S19–S22. The [first close](#original-s18-close) covers S1–S17.
-  B6 History is the next proposal.
+The 2026-12-18 close (`525f7fda`) reviewed `887b1a4b` after S19–S22.
+  The [first close](#original-s18-close) covers S1–S17.
 
   **What B6 can reuse.** Mount the shell with `installTaskShell`, give each
   app its own `pageSnapshots()` stream and observe the rail through

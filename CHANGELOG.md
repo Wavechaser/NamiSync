@@ -32,6 +32,16 @@ pages keeps an operation in progress and its result on the page it came from.
 
 ### M2 Segment S
 
+#### Reopen Segment S for maintenance simplification (2026-12-20)
+
+[DEFENSE §3.3](docs/DEFENSE.md#33-proportionate-error-handling) and the
+scope procedure distinguish reporting a failure from diagnosing it,
+guiding the user and recovering automatically. Each responsibility
+depends on the consequence and the cost of the response.
+[S23–S31](docs/M2_PLAN.md#maintenance-simplification) propose simplifying
+maintenance and its tests, correcting backup rotation and adding
+user-directed cleanup. S18 is open again. Product behavior is unchanged.
+
 #### Consolidate desktop tests (2026-12-18)
 
 - [S19–S22](docs/M2_PLAN.md#test-consolidation) share browser setup and

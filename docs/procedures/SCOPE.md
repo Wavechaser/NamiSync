@@ -21,9 +21,12 @@ expand authority or relax repository gates.
   owner; every other place reads or derives it. Before adding state or a
   guard, name the existing owner and the smallest consequential failure
   its tests could miss. First consider removing the behavior or deriving
-  the fact. Keep this proportional
-  to the outcome; routine in-bound choices need no new approval. Explicit
-  exclusions remain binding. Quantified criteria need a finite domain,
+  the fact. Before expanding error handling, ask what the additional
+  distinction would change for the product or its user. Consider whether
+  recognizing, containing or reporting the failure already satisfies the
+  obligation ([DEFENSE §3.3](../DEFENSE.md#33-proportionate-error-handling)).
+  Keep the review proportional to the outcome. Routine in-bound choices need
+  no new approval. Explicit exclusions remain binding. Quantified criteria need a finite domain,
   procedure and terminal observation; discovery may instead close over a named
   corpus/method without authorizing fixes.
 - Continue through implementation, correction of introduced regressions, required

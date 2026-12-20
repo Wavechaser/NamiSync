@@ -339,7 +339,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 ### M2 Segment S
 
 [Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
-[closed again](docs/M2_PLAN.md#renewed-segment-close) after B7 and B8.
+has reopened after G1. The [maintenance plan](docs/M2_PLAN.md#maintenance-simplification)
+separates simpler error reporting and shared operations from proposed
+backup and temporary file cleanup.
+
+The [previous close](docs/M2_PLAN.md#renewed-segment-close) followed B7 and B8.
 The [test consolidation](docs/M2_PLAN.md#test-consolidation) shared browser
 and installed desktop setup, grouped repeated Verify and CLI cases and
 made design checks less sensitive to CSS grouping.

@@ -684,7 +684,7 @@ classes separately decide what disposition is allowed.
 | Class | Meaning | Required product behavior | Representative outcomes |
 | --- | --- | --- | --- |
 | **T0 — hard invariant** | No tolerance under supported assumptions | Prevent or refuse before effect; if a native effect may already have committed, settle conservatively and expose uncertainty | unreviewed or out-of-root mutation, silent permanent byte loss, partial live publication, false durable truth, duplicate mutation, executable-data injection, unbounded valid-scale work |
-| **T1 — safe degradation** | Bounded failure is acceptable | Keep independent safe work isolated, report the affected axis and actionable recovery, and preserve exact owned artifacts | refusal, bounded retry, stale-plan re-review, per-item failure, partial run, degraded recording/audit, explicit progress gap, renderer restart, exact temp/trash retention |
+| **T1 — safe degradation** | Bounded failure is acceptable | Keep independent safe work isolated, report the affected outcome and any necessary recovery action, and preserve exact owned artifacts | refusal, bounded retry, stale-plan re-review, per-item failure, partial run, degraded recording/audit, explicit progress gap, renderer restart, exact temp/trash retention |
 | **T2 — disclosed capability limit** | The platform or selected mode cannot supply a promised semantic | Refuse, warn before commitment, or require explicit opt-in; never imply preservation or verification that was not delivered | unsupported reparse/network behavior, unavailable metadata semantics, unproved power-loss durability, over-scale request |
 | **T3 — equal/higher-authority actor outside model** | Prevention is not promised against an already compromised or stronger authority | Do not amplify authority; keep the exclusion explicit and reopen the model if the architecture adds a boundary | same-user code compromise, administrator/kernel/driver compromise, tampered trusted assets, post-final-guard external race outside the quiescent baseline |
 | **T4 — informed user authorization** | The trusted UI accurately showed the exact consequence and the user approved it | Preserve commitment integrity, safe defaults, promised recovery, and truthful outcome; do not reinterpret informed intent | knowingly replacing or trashing reviewed files, explicit rebaseline, choosing a lossy but accurately disclosed option |
@@ -715,10 +715,45 @@ clear reference to its owning mechanism:
 2. what failure is allowed;
 3. the maximum data consequence;
 4. the user-visible signal; and
-5. the recovery or next action.
+5. the recovery or next action, which may be that none is needed.
 
 Without all five, "best effort" is an unresolved requirement, not an accepted
 tolerance.
+
+### 3.3 Proportionate error handling
+
+An error is handled when NamiSync preserves its guarantees and the user
+understands what matters to their goal. Each responsibility below stands
+on its own. Meeting one does not automatically require the next.
+
+| Responsibility | When warranted |
+| --- | --- |
+| Recognize the failure | It affects the correctness of the operation or the result the user expects. |
+| Contain the failure | Continuing could compromise a guarantee or disrupt independent safe work. |
+| Communicate the failure | It changes what the user can rely on, decide or do. |
+| Diagnose the cause | Knowing the cause materially changes the safe response or the user's decision. |
+| Provide a resolution | The user needs guidance to avoid harm, or a reliable remedy justifies its cost under §2.5. |
+| Recover automatically | Recovery is safe, proportionate and within the operation's contract. |
+
+Before adding a distinction, ask what NamiSync would do differently, what
+the user would decide differently and how reliably guidance would help.
+Different causes with the same practical consequence can share one response.
+Recognizing and reporting that an operation could not finish may be enough.
+
+Even a useful remedy can reasonably be left to the user. Weigh how often
+the problem arises, its consequences and the effort of handling it manually
+against the cost and risk of building, maintaining and verifying a response.
+For example, a rare database reset can be offered through the CLI alone
+even when a desktop control would be convenient. Keep available diagnostics
+for troubleshooting where appropriate. Avoid extra probes, state, contracts
+and tests solely to explain every possible cause.
+
+Prefer the least burdensome response that meets the applicable guarantees.
+Uncertainty about the cause never excuses ambiguity about what took effect
+or what remains unknown. Preserve reviewed scope, required warnings,
+recording gaps, recovery artifacts and instructions needed to prevent harm.
+Keep retries within the operation's bounds and never replay an uncertain
+effect to discover its outcome.
 
 ---
 
@@ -981,7 +1016,7 @@ Every residual entry records:
 - stable id and owning operation/component;
 - supported precondition and triggering capability;
 - maximum consequence and affected hard wall, if any;
-- visible signal and recovery path;
+- required signal and any recovery obligations, including when no further action is needed;
 - current mitigation rung and next closing rung;
 - disposition: `accepted-safe-degradation`, `disclosed-capability-limit`,
   `out-of-supported-model`, or `open-defect`; and
@@ -1003,8 +1038,9 @@ Future findings use this triage:
    as §2.2 scopes them; a live race proceeds to the supported-assumption test.
    Either way, the trigger must be plausible under §2.5.
 2. **Which hard wall and consequence?** A supported T0 path is a defect.
-3. **Which tolerance class?** T1/T2 require the exact signal and recovery;
-   T3 requires the excluding precondition; T4 requires accurate commitment.
+3. **Which tolerance class?** For T1/T2, specify the required signal and
+   whether any recovery action is needed (§3.3). T3 requires the excluding
+   precondition. T4 requires accurate commitment.
 4. **Which rung closes it?** Record the next real mitigation rather than an
    unspecified promise to harden later.
 

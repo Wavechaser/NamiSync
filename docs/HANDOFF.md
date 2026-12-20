@@ -5,26 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-G1 GUI polish — 2026-12-20, against `08cacba6`
+## M2-S maintenance simplification plan — 2026-12-20, against `94c5eadd`
 
-**Next** — Discuss keyboard navigation and drive letters with the user.
-B3c and B22 stay on hold. The page for pruning remains undecided.
-Automatic pruning needs discussion before implementation.
+**Next** — [S23](M2_PLAN.md#maintenance-simplification) is the first
+proposal. [S29](M2_PLAN.md#database-file-cleanup) can proceed independently.
+Settle each row with the user before implementation. B3c and B22 remain
+on hold. G1's keyboard and drive letter discussion remains open.
 
-**Done** — [G1](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
-The page split landed in `d92ca839`, the right pane in `51470ac2`.
+**Done** — Reopened S18 on `milestone2` and proposed S23–S31.
+[DEFENSE §3.3](DEFENSE.md#33-proportionate-error-handling) and SCOPE
+separate error handling responsibilities. T1 and §6 now require
+recovery guidance only where necessary.
 
-**Verified** — At `51470ac2`, 10083 ordinary tests passed, 6 skipped and
-all 59 headed tests passed. Independent review ran the installed History
-and maintenance journeys. After the wording correction in `08cacba6`,
-268 affected checks and the installed maintenance journey passed again.
+**Verified** — Rendered the 97-row plan board and checked the S rows,
+links and diff. The two earlier S18 closes remain in the register.
 
-**Context** — The four affected tables share row-action mode in
-`data_table.js`. Only Locations has a Volume column. History already
-shows recorded paths. Leave the fallback alone. B3b findings BUG-0444
-through BUG-0446 remain open for later review. Start with
-[backup eviction after a clock change](BUGS.md#bug-0444).
+**Context** — BUG-0441 stays deferred. S29 takes BUG-0444. BUG-0445
+and BUG-0446 remain open. B3c still needs the pruning page decision
+and a discussion before automatic pruning.
 
 **In flight** — None. Nothing pushed.
 
-**Not verified** — A packaged release build, screen reader behavior and forced 200% WebView zoom on Locations.
+**Not verified** — Documentation only. No product tests or GUI runs
+in this session. G1's packaged build, screen reader and forced 200% zoom
+on Locations remain unverified.
