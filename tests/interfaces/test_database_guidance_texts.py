@@ -1,8 +1,4 @@
-"""M2-B23: what each interface says to do after a database problem, word for word.
-
-Written out, so a changed sentence must be changed here too; the command line's
-are read by scripts and by users who saved them.
-"""
+"""CLI compatibility and desktop recovery instructions for the selected pair."""
 
 from __future__ import annotations
 
@@ -323,13 +319,11 @@ _FINDINGS = (
      ("NamiSync keeps its ledger at D:\\N\\ledger.db and its History at D:\\N\\history.db. "
       f"{_CLOSE}, put the right file back at each path, with its own -wal and -shm sidecars "
       "if it has any, then start NamiSync again the same way.")),
-    ("unavailable", {"problems": ("x",)},
-     "Close any other program that uses it and check access to its file, then check again."),
 )
 
 
 @pytest.mark.parametrize(("state", "more", "text"), _FINDINGS)
-def test_each_finding_of_a_window_s_check_is_worded_exactly(
+def test_database_findings_keep_recovery_steps_and_command_lines(
     state: str, more: dict, text: str | None,
 ) -> None:
     check = DatabaseCheck("ledger", DatabaseCheckState(state), **more)
@@ -341,8 +335,13 @@ def test_each_finding_of_a_window_s_check_is_worded_exactly(
     )
 
 
-def test_every_state_a_check_can_find_has_a_text() -> None:
-    assert {state for state, *_ in _FINDINGS} == {str(state) for state in DatabaseCheckState}
+def test_unavailable_is_reported_without_a_recovery_command() -> None:
+    states = {state for state, *_ in _FINDINGS}
+    assert states | {"unavailable"} == {str(state) for state in DatabaseCheckState}
+    check = DatabaseCheck("ledger", DatabaseCheckState.UNAVAILABLE, ("Unavailable.",))
+    guidance = DesktopGuidance(_LEDGER, _HISTORY)
+    lines = guidance.lines(guidance.finding(check))
+    assert lines and all(text.strip() and not command for command, text in lines)
 
 
 # Remedy, the command line's text and the desktop's.
@@ -391,18 +390,6 @@ def test_each_history_remedy_is_worded_exactly() -> None:
         remedy = HistoryRemedy(HistoryRemedyKind(kind), "history.db")
         assert (cli_history(remedy), desktop_history(remedy)) == (cli, desktop)
     assert (cli_history(None), desktop_history(None)) == (None, None)
-
-
-def test_a_command_beside_the_program_is_named_by_its_file(tmp_path: Path) -> None:
-    (tmp_path / "namisync.exe").touch()
-    contract = DatabasePairContract(
-        DatabasePairState.REFUSED, "database-damaged", DatabaseFacts("ledger"), "Condition.",
-    )
-    assert DesktopGuidance(_LEDGER, _HISTORY).refusal(contract).endswith(
-        f"run this in PowerShell:\n& '{tmp_path / 'namisync.exe'}' check {_OPTIONS}\n"
-        "In any command it shows, type the & and the quoted program from that line in "
-        "place of the word namisync."
-    )
 
 
 _SWAPPED = DatabaseFacts("ledger", cause=DatabaseCause.SWAPPED)

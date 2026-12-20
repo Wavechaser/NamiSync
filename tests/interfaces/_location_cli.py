@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from contextlib import closing
@@ -14,6 +15,7 @@ from namisync.db.connections import connect_ledger_reader
 from namisync.interfaces.cli import EXIT_REFUSED, EXIT_SUCCESS, main
 
 from _child_process import Child, WAIT_SECONDS
+from _db_fixtures import NOW
 from _maintenance_children import HOLD
 
 
@@ -66,6 +68,18 @@ def _databases(tmp_path: Path) -> tuple[str, ...]:
 
 def _texts(result: dict) -> str:
     return "\n".join(message["text"] for message in result["messages"])
+
+
+def seed_acknowledged_location(ledger: Path) -> None:
+    at = NOW.isoformat()
+    with closing(sqlite3.connect(ledger)) as c, c:
+        c.execute("INSERT INTO volumes (serial, fs_type, device_id, first_seen_at, last_seen_at) "
+                  "VALUES ('AB12', 'NTFS', 'E:\\', ?, ?)", (at, at))
+        c.execute("INSERT INTO locations (volume_id, volume_relative_path, volume_relative_path_key, "
+                  "created_at, last_seen_at) VALUES (1, 'Photos', 'photos', ?, ?)", (at, at))
+        c.execute("INSERT INTO inventory (location_id, rel_path, rel_path_key, entry_kind, presence, "
+                  "last_observed_at, scope_token, missing_since, acknowledged_at) "
+                  "VALUES (1, 'a', 'A', 'file', 'missing', ?, 's', ?, ?)", (at, at, at))
 
 
 def _dump(tmp_path: Path) -> dict[str, list[tuple]]:

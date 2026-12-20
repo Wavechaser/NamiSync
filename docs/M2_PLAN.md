@@ -2616,17 +2616,23 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
   then 23 frontend and API checks passed after changing comparison order
   to avoid an assignment check's false match. All three installed Data,
   History and close journeys passed again. Net −37 product, +3 tests.
-- **M2-S28 Maintenance test consolidation** (accepted 2026-12-20, after S27).
-  Review the remaining guidance text and command matrices, History lock
-  and advisory cases, and affected CLI and browser probes. Separate
-  executable discovery and quoting from diagnosis. Keep real command
-  execution for distinct targeting risks. Keep exact expectations for
-  promised CLI compatibility and consequential instructions. Retire
-  duplicate checks of incidental phrasing under [TESTS](TESTS.md#revising-tests).
-  - **Check** that a harmless rewording passes and that the surviving
-    checks still catch a wrong pair, unsafe recovery advice, a false
-    outcome or a hidden recording failure. Use existing witnesses where
-    sufficient. No new harness.
+- **M2-S28 Maintenance test consolidation** (complete, 2026-12-20,
+  accepted 2026-12-20). Separated installed program discovery from
+  diagnosis, retaining real commands for all three layouts. Shared
+  CLI and lock setup. The independent matrix passed 181 cases. After
+  tightening nonblank guidance, all 51 wording cases passed. In an
+  isolated checkout of `01f418d9` with the new tests, rewording the
+  unavailable hint passed. The guidance tests rejected swapping in the
+  ledger path for History and changing preservation to deletion. The
+  Data probe rejected partial recording shown as recorded and unknown
+  Restore shown as successful. Net −58 tests.
+
+**Integrated through S29.** Against `94c5eadd`, [S9 counting](#test-simplification-and-exit)
+gives S23–S28 −333 product and −180 tests (−513 total). S29 adds 19
+product and 31 tests. No tools or unrelated code delta. Integrated
+109,350 product, 254,776 tests and 25,740 tools, 389,866 total (−463).
+Ordinary 12-worker run 10,052 passed, six skipped (five link privilege,
+one exFAT). All 13 import contracts passed. S18 remains open.
 
 #### Database file cleanup
 

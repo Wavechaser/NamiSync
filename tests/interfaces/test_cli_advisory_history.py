@@ -7,7 +7,6 @@ exactly as it was found.
 from __future__ import annotations
 
 import io
-import json
 import os
 import shutil
 import sqlite3
@@ -27,11 +26,10 @@ from namisync.interfaces.cli import (
     EXIT_REFUSED,
     EXIT_SUCCESS,
     EXIT_USAGE,
-    main,
 )
 from namisync.interfaces.service import NamiSyncService
 
-from _db_fixtures import NOW
+from tests.interfaces._location_cli import _cli, _json, _texts, seed_acknowledged_location
 from _released_fixture import copy_released_pair
 
 
@@ -45,28 +43,6 @@ def _no_default_pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
 
 
-class _NoInput(io.StringIO):
-    def readline(self, *args) -> str:
-        raise AssertionError("the command read standard input")
-
-
-def _cli(*arguments: str, stdin: io.StringIO | None = None) -> tuple[int, str, str]:
-    stdout, stderr = io.StringIO(), io.StringIO()
-    code = main(list(arguments), stdin=stdin or _NoInput(), stdout=stdout, stderr=stderr)
-    return code, stdout.getvalue(), stderr.getvalue()
-
-
-def _json(*arguments: str) -> tuple[int, dict]:
-    code, output, errors = _cli(*arguments, "--json")
-    result = json.loads(output)
-    assert result["exit_code"] == code, (output, errors)
-    return code, result
-
-
-def _texts(result: dict) -> str:
-    return "\n".join(message["text"] for message in result["messages"])
-
-
 def _pair(tmp_path: Path) -> tuple[Path, Path, tuple[str, ...]]:
     """A pair in two folders, with one location holding an acknowledged-missing row."""
 
@@ -75,21 +51,9 @@ def _pair(tmp_path: Path) -> tuple[Path, Path, tuple[str, ...]]:
     ledger, history = tmp_path / "l" / "ledger.db", tmp_path / "h" / "history.db"
     initialize_ledger(ledger)
     initialize_history(history)
-    _seed(ledger)
+    seed_acknowledged_location(ledger)
     return ledger, history, (
         "--database", str(ledger), "--history-database", str(history), "--location-id", "1")
-
-
-def _seed(ledger: Path) -> None:
-    at = NOW.isoformat()
-    with closing(sqlite3.connect(ledger)) as c, c:
-        c.execute("INSERT INTO volumes (serial, fs_type, device_id, first_seen_at, last_seen_at) "
-                  "VALUES ('AB12', 'NTFS', 'E:\\', ?, ?)", (at, at))
-        c.execute("INSERT INTO locations (volume_id, volume_relative_path, volume_relative_path_key, "
-                  "created_at, last_seen_at) VALUES (1, 'Photos', 'photos', ?, ?)", (at, at))
-        c.execute("INSERT INTO inventory (location_id, rel_path, rel_path_key, entry_kind, presence, "
-                  "last_observed_at, scope_token, missing_since, acknowledged_at) "
-                  "VALUES (1, 'a', 'A', 'file', 'missing', ?, 's', ?, ?)", (at, at, at))
 
 
 def _counts(ledger: Path) -> tuple[int, int]:

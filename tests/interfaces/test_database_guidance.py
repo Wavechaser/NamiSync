@@ -136,24 +136,6 @@ def _unconfirmed(pair: _Pair, role: str) -> str:
             return service.desktop_refusal(refused)
 
 
-_SEE = "To see what is wrong, run this in PowerShell:\n"
-_STATE = "To see what state the databases are in, run this in PowerShell:\n"
-_CHECKED = (
-    ("damaged", "ledger", _damaged, _SEE),
-    ("damaged", "history", _damaged, _SEE),
-    ("is-backup", "ledger", _is_backup, _SEE),
-    ("unusable", "ledger", _unusable, _SEE),
-    ("unusable", "history", _unusable, _SEE),
-    ("both-unusable", "ledger", _both_unusable, _SEE),
-    ("lone-unusable", "ledger", _lone_unusable, _SEE),
-    ("lone-unusable", "history", _lone_unusable, _SEE),
-    ("backup-of-violations", "ledger", _dangling_backup, _SEE),
-    ("backup-of-violations", "history", _dangling_backup, _SEE),
-    ("backup-of-damage", "ledger", _damaged_backup, _SEE),
-    ("unconfirmed", "ledger", _unconfirmed, _STATE),
-)
-
-
 def _both_damaged(pair: _Pair) -> None:
     for role in ("ledger", "history"):
         pair.replace_main(role, b"not SQLite" * 99)
@@ -207,31 +189,30 @@ _IN_PLACE = (
 )
 
 
-@_INSTALLED
-@pytest.mark.parametrize(
-    ("role", "shown", "purpose"), [condition[1:] for condition in _CHECKED],
-    ids=[f"{name}-{role}" for name, role, *_ in _CHECKED],
-)
+@pytest.mark.parametrize(("role", "shown"), (
+    ("ledger", _damaged), ("history", _damaged), ("ledger", _is_backup),
+    ("ledger", _unusable), ("history", _unusable), ("ledger", _both_unusable),
+    ("ledger", _lone_unusable), ("history", _lone_unusable),
+    ("ledger", _dangling_backup), ("history", _dangling_backup),
+    ("ledger", _damaged_backup), ("ledger", _unconfirmed),
+))
 def test_what_the_desktop_shows_first_changes_neither_pair(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str, shown, purpose: str,
-    installed: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str, shown,
 ) -> None:
     default = DefaultPair(tmp_path, monkeypatch)
     pair = _Pair(tmp_path)
     with monkeypatch.context() as patched:
-        program = install(tmp_path, patched, installed)
+        program = install(tmp_path, patched, "venv")
         text = shown(pair, role)
 
     check, *helps = commands_in(text)
-    assert check.startswith(f"{program} check --database ") and purpose + check in text, text
-    assert (check + _IN_PLACE in text) is (installed != "on-path")
+    options = f"--database {powershell_quoted(pair.ledger)} --history-database {powershell_quoted(pair.history)}"
+    assert check == f"{program} check {options}"
     needs_help = shown in (_both_unusable, _lone_unusable)
-    assert [command.startswith(f"{program} restore --help ") for command in helps] == (
-        [True] if needs_help else []
-    ), text
+    assert helps == ([f"{program} restore --help {options}"] if needs_help else [])
     # Nobody is told to discard a database before a backup could replace it.
     discard = text.find("archive or delete")
-    assert (discard != -1) is ("unusable" in shown.__name__)
+    assert (discard != -1) is (needs_help or shown is _unusable)
     assert discard == -1 or all(text.index(command) < discard for command in (check, *helps))
     before = maintenance_file_bytes(pair.ledger.parent)
     ran = default.run(check)
@@ -268,8 +249,11 @@ def test_a_damaged_ledger_is_restored_by_following_check_from_either_interface(
     default = DefaultPair(tmp_path, monkeypatch)
     pair = _Pair(tmp_path)
     with monkeypatch.context() as patched:
-        install(tmp_path, patched, installed)
-        (from_desktop,) = commands_in(_damaged(pair, "ledger"))
+        program = install(tmp_path, patched, installed)
+        text = _damaged(pair, "ledger")
+    (from_desktop,) = commands_in(text)
+    assert from_desktop.startswith(f"{program} check --database ")
+    assert (from_desktop + _IN_PLACE in text) is (installed != "on-path")
     before = maintenance_file_bytes(pair.ledger.parent)
     refused = default.run(from_desktop.replace(" check ", " backup ", 1))
     from_cli = printed_command(refused.stderr, "namisync check", from_desktop)

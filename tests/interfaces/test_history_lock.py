@@ -7,8 +7,6 @@ not opened yet and on one it has open.
 from __future__ import annotations
 
 from contextlib import closing
-import io
-import json
 from pathlib import Path
 import sqlite3
 
@@ -16,11 +14,11 @@ import pytest
 
 import namisync.workflows.runtime as runtime_module
 from namisync.db.schema import initialize_history, initialize_ledger
-from namisync.interfaces.cli import EXIT_DEGRADED, EXIT_SUCCESS, main
+from namisync.interfaces.cli import EXIT_DEGRADED, EXIT_SUCCESS
 from namisync.interfaces.database_guidance import desktop_history
 from namisync.interfaces.service import NamiSyncService
 
-from _db_fixtures import NOW
+from tests.interfaces._location_cli import _databases, _json, seed_acknowledged_location
 
 
 BUSY = "other work is changing History"
@@ -42,15 +40,7 @@ def _pair(tmp_path: Path) -> tuple[Path, Path]:
     ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
     initialize_ledger(ledger)
     initialize_history(history)
-    at = NOW.isoformat()
-    with closing(sqlite3.connect(ledger)) as c, c:
-        c.execute("INSERT INTO volumes (serial, fs_type, device_id, first_seen_at, last_seen_at) "
-                  "VALUES ('AB12', 'NTFS', 'E:\\', ?, ?)", (at, at))
-        c.execute("INSERT INTO locations (volume_id, volume_relative_path, volume_relative_path_key, "
-                  "created_at, last_seen_at) VALUES (1, 'Photos', 'photos', ?, ?)", (at, at))
-        c.execute("INSERT INTO inventory (location_id, rel_path, rel_path_key, entry_kind, presence, "
-                  "last_observed_at, scope_token, missing_since, acknowledged_at) "
-                  "VALUES (1, 'a', 'A', 'file', 'missing', ?, 's', ?, ?)", (at, at, at))
+    seed_acknowledged_location(ledger)
     return ledger, history
 
 
@@ -61,23 +51,15 @@ def _held(history: Path, lock: str) -> closing:
     return closing(holder)
 
 
-def _json(ledger: Path, history: Path, *arguments: str) -> dict:
-    output = io.StringIO()
-    code = main([*arguments, "--database", str(ledger), "--history-database", str(history),
-                 "--json"], stdout=output, stderr=io.StringIO())
-    result = json.loads(output.getvalue())
-    assert result["exit_code"] == code
-    return result
-
-
 @pytest.mark.parametrize("lock", LOCKS)
 @pytest.mark.parametrize("kind", ("forget", "purge"))
 def test_a_lock_met_at_a_cold_open_means_wait(tmp_path: Path, kind: str, lock: str) -> None:
-    ledger, history = _pair(tmp_path)
+    _, history = _pair(tmp_path)
     with _held(history, lock):
-        reviewed = _json(ledger, history, kind, "--location-id", "1", "--review-only")["review"]
-        done = _json(ledger, history, kind, "--location-id", "1", "--commit", reviewed["token"])
-    assert reviewed["history_problem"] == BUSY
+        args = (kind, "--location-id", "1", *_databases(tmp_path))
+        _, reviewed = _json(*args, "--review-only")
+        _, done = _json(*args, "--commit", reviewed["review"]["token"])
+    assert reviewed["review"]["history_problem"] == BUSY
     assert done["exit_code"] == EXIT_DEGRADED
     result = done[kind]
     assert (result["history"], result["history_problem"], result["history_direction"]) == (
@@ -86,13 +68,11 @@ def test_a_lock_met_at_a_cold_open_means_wait(tmp_path: Path, kind: str, lock: s
 
 @pytest.mark.parametrize("lock", LOCKS)
 def test_a_restore_that_met_the_lock_says_the_same(tmp_path: Path, lock: str) -> None:
-    ledger, history = _pair(tmp_path)
-    (backup,) = [
-        item["path"] for item in _json(ledger, history, "backup")["backups"]
-        if item["role"] == "ledger"
-    ]
+    _, history = _pair(tmp_path)
+    _, backed_up = _json("backup", *_databases(tmp_path))
+    (backup,) = [item["path"] for item in backed_up["backups"] if item["role"] == "ledger"]
     with _held(history, lock):
-        done = _json(ledger, history, "restore", "ledger", backup)
+        _, done = _json("restore", "ledger", backup, *_databases(tmp_path))
     assert done["exit_code"] == EXIT_SUCCESS
     assert done["history"] == {
         "state": "not-recorded", "run": None, "problem": BUSY, "direction": WAIT}
@@ -114,13 +94,11 @@ def test_a_lock_that_leaves_an_open_history_readable_is_met_by_recording(
         with _held(history, "writing"):
             if operation == "restore":
                 record = service.restore_database("ledger", backup).history
-                said = (record.state, record.problem, desktop_history(record.remedy))
             else:
                 review = getattr(service, f"review_{operation}")(1)
                 assert review.history_problem is None
-                result = getattr(service, f"commit_{operation}")(1, review.token)
-                said = (result.history.state, result.history.problem, desktop_history(result.history.remedy))
-    assert said == ("not-recorded", BUSY, WAIT)
+                record = getattr(service, f"commit_{operation}")(1, review.token).history
+    assert (record.state, record.problem, desktop_history(record.remedy)) == ("not-recorded", BUSY, WAIT)
 
 
 def test_another_failure_to_record_is_not_called_a_lock(tmp_path: Path) -> None:
