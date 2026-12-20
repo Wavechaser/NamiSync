@@ -5,27 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-S maintenance simplification plan — 2026-12-20, against `94c5eadd`
+## M2-S database maintenance — 2026-12-20, against `f5c7799f`
 
-**Next** — [S23](M2_PLAN.md#maintenance-simplification) is the first
-proposal. [S29](M2_PLAN.md#database-file-cleanup) can proceed independently.
-Settle each row with the user before implementation. B3c and B22 remain
-on hold. G1's keyboard and drive letter discussion remains open.
+**Next** — [S30 and S31](M2_PLAN.md#database-file-cleanup) are deferred by
+the user. S18 remains open. B3c and B22 remain on hold. G1's keyboard
+and drive letter discussion remains open.
 
-**Done** — Reopened S18 on `milestone2` and proposed S23–S31.
-[DEFENSE §3.3](DEFENSE.md#33-proportionate-error-handling) and SCOPE
-separate error handling responsibilities. T1 and §6 now require
-recovery guidance only where necessary.
+**Done** — [S23–S28](M2_PLAN.md#maintenance-simplification) and S29 are
+integrated on `milestone2`. BUG-0444 is fixed. Generations order backups
+and confer no authority to delete them. BUG-0441 stays deferred and
+BUG-0445 and BUG-0446 remain open.
 
-**Verified** — Rendered the 97-row plan board and checked the S rows,
-links and diff. The two earlier S18 closes remain in the register.
+**Verified** — Ordinary parallel suite 10,052 passed, six skipped. All
+13 import contracts and the installed Data, History and restore close
+journeys passed. The final guidance assertion passed its 51-case suite
+and isolated controls. Net −463 nonblank lines including S29.
 
-**Context** — BUG-0441 stays deferred. S29 takes BUG-0444. BUG-0445
-and BUG-0446 remain open. B3c still needs the pruning page decision
-and a discussion before automatic pruning.
+**In flight** — None. Removed the temporary S29 and fault-control
+worktrees and S29 branch. Nothing pushed.
 
-**In flight** — None. Nothing pushed.
-
-**Not verified** — Documentation only. No product tests or GUI runs
-in this session. G1's packaged build, screen reader and forced 200% zoom
-on Locations remain unverified.
+**Not verified** — Five link cases lacked Windows privileges and no
+exFAT volume was mounted. No serial close gate, packaged build, screen
+reader or forced 200% zoom run.

@@ -32,15 +32,19 @@ pages keeps an operation in progress and its result on the page it came from.
 
 ### M2 Segment S
 
-#### Reopen Segment S for maintenance simplification (2026-12-20)
+#### Simplify database maintenance (2026-12-20)
 
 [DEFENSE §3.3](docs/DEFENSE.md#33-proportionate-error-handling) and the
 scope procedure distinguish reporting a failure from diagnosing it,
 guiding the user and recovering automatically. Each responsibility
 depends on the consequence and the cost of the response.
-[S23–S31](docs/M2_PLAN.md#maintenance-simplification) propose simplifying
-maintenance and its tests, correcting backup rotation and adding
-user-directed cleanup. S18 is open again. Product behavior is unchanged.
+[S23–S28](docs/M2_PLAN.md#maintenance-simplification) share CLI and
+desktop confirmation flows, show service guidance and report what History
+recorded without retrying a change. Unfinished Forget and Purge outcomes
+stay unknown. Tests separate executable discovery from recovery advice.
+[S29](docs/M2_PLAN.md#database-file-cleanup) orders backups by disposable
+generation and names the file kept before Restore. Earlier timestamp-only
+backups remain usable. S30 and S31 are deferred.
 
 #### Consolidate desktop tests (2026-12-18)
 

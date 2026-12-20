@@ -339,9 +339,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 ### M2 Segment S
 
 [Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
-has reopened after G1. The [maintenance plan](docs/M2_PLAN.md#maintenance-simplification)
-separates simpler error reporting and shared operations from proposed
-backup and temporary file cleanup.
+continued after G1. [Maintenance](docs/M2_PLAN.md#maintenance-simplification)
+now shares confirmation, guidance and History reporting. Backup rotation
+uses generation numbers so a clock change cannot reorder new copies.
+User-directed cleanup remains deferred.
 
 The [previous close](docs/M2_PLAN.md#renewed-segment-close) followed B7 and B8.
 The [test consolidation](docs/M2_PLAN.md#test-consolidation) shared browser

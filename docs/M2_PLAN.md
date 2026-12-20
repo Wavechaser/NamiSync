@@ -16,8 +16,9 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-20).** [G1](#segment-g--gui-polish) is complete.
-Pause Segment B for [maintenance simplification](#maintenance-simplification)
-in Segment S. B3c and B22 remain on hold for the user.
+[Maintenance simplification](#maintenance-simplification) and S29 are
+complete. The user deferred [S30 and S31](#database-file-cleanup).
+S18 remains open. B3c and B22 remain on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -2627,7 +2628,10 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
   Data probe rejected partial recording shown as recorded and unknown
   Restore shown as successful. Net −58 tests.
 
-**Integrated through S29.** Against `94c5eadd`, [S9 counting](#test-simplification-and-exit)
+**Integrated through S29.** S23–S28 landed as `b3bab0e7`, `7844a67d`,
+`a4a42549`, `37b3e5d6`, `01f418d9` and `f5c7799f`. S29 was developed
+from `b3bab0e7` as `2f308d5f` and cherry-picked as `f5a32202`.
+Against `94c5eadd`, [S9 counting](#test-simplification-and-exit)
 gives S23–S28 −333 product and −180 tests (−513 total). S29 adds 19
 product and 31 tests. No tools or unrelated code delta. Integrated
 109,350 product, 254,776 tests and 25,740 tools, 389,866 total (−463).
