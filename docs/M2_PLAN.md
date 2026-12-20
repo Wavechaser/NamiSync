@@ -1192,20 +1192,36 @@ Checkpoints:
        stage removes all file details past the date.
     2. Archive-and-reset, for either database, is on the command line only.
   - **Design** (design consult at `e99cd993`, 2026-12-20, before those
-    decisions; nothing built). The staged rule needs its own pass first: what
-    a run holding only part of its items does to paging, the item watermark,
-    `history_holds` and `verify --run`. Observed on scratch databases unless
-    marked inferred.
+    decisions, and a second pass on the staged rule at `4c78ca50`; nothing
+    built). Observed on scratch databases unless marked inferred.
     - *Growth.* About 1 KB a file a run: each sync and verify records one
       receipt for every file in scope. In a copy of the development History,
       1,924 of 2,343 item receipts are a sync's unchanged files. Weekly syncs
       of 100,000 files come to about 5 GiB a year (arithmetic).
     - *Pruning* keeps the run, its headline and its counts by kind, result and
-      reason. It runs only when asked, never by itself (the consult's default,
-      not yet put to the user). Unfinished runs and runs without items are
+      reason. Unfinished runs and runs without items are
       never candidates. At v9 one run without its items makes the whole list
       unreadable and its headline is computed from those rows, so History needs
-      a v10 step that only adds: a mark per pruned run and its counts.
+      a v10 step that only adds: marks keyed by run and stage, and append-only
+      counts of what each pass removed. Both stages use it.
+    - *Stage one* removes a sync's `noop` receipts and any duplicate or rejected
+      receipt linked to one. At v9 a run missing only some items reads short
+      without an error, or fails the list if its last item is gone.
+      Kept items are therefore shown numbered by position, so paging and the
+      bridge's checks stay as they are. `verify --run` reads only copies, so
+      it stays available after stage one and refuses after stage two.
+      FEATURES' History Replay ends for a run at stage one, since its scope
+      includes unchanged files.
+    - *Both dates* are given in one review and one confirmation that counts each
+      stage; the token covers both.
+    - *Verdict on size*: staged, not very big (about 400 to 500 product lines
+      over a single stage, estimated). Fall back to one stage if the prune's
+      review finds a reader that needs a partly held run's original order
+      numbers.
+    - *Open for the user*: whether stage one also removes the `verified`
+      receipts of verify runs, one per file per run, which dominate them;
+      whether pruning ever runs by itself; whether a prune backs History up
+      first (recommended: yes, no, no).
     - *The delete triggers* stay for every ordinary connection; the prune
       deletes on a private connection with triggers off, in batches, each
       committed with its counts and mark, then compacts. At 1,000 MiB a prune
@@ -1221,7 +1237,8 @@ Checkpoints:
     - *Migration backups*: the consult advises against a control; whether one is
       safe to delete takes a full check, and even then a 0.1.0 backup may hold
       the only copy of rows the update removed.
-    - *Order*: v10; prune and its reads; the workflow and its record;
+    - *Order* (the first four and archive-and-reset need nothing from B3b's
+      outcome 5): v10; prune and its reads; the workflow and its record;
       `verify --run`'s refusal; the prune command; the History page;
       archive-and-reset and its command; the Data page's prune control;
       documents. The commands' guidance follows M2-B23, and the Data page
