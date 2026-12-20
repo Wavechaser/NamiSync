@@ -281,11 +281,17 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   await newTask();
   await until(() => presetCard().rows.length === 2, "both presets in a new task");
   const listed = presetCard();
+  const card = setup().querySelector(".nami-presets");
+  const width = () => [...card.querySelectorAll(".nami-presets__heading:last-child")]
+    .find(shown).getBoundingClientRect().width;
+  const availability = width();
+  if (card.querySelector('[role="separator"]')) throw new Error("Unexpected preset resizer");
   setup().querySelector(".nami-presets__edit").click();
   const editing = await until(() => {
     const value = presetCard();
     return value.editing && value.edit_rows.length === 2 ? value : null;
   }, "edit mode");
+  if (width() !== availability || !card.querySelector(".nami-icon--edit-filled")) throw new Error("Edit mode layout");
   editRow("Nightly").querySelector(".nami-presets__rename").click();
   const input = await until(() => {
     const value = editRow("Nightly")?.querySelector(".nami-presets__new-name");
@@ -309,12 +315,14 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     const value = presetCard();
     return value.edit_rows.some((item) => item.name === "Gone" && item.question === "Delete 'Gone'?") ? value : null;
   }, "the delete confirmation");
-  const cancelFocus = document.activeElement === editRow("Gone").querySelector(".nami-presets__edit-cancel");
+  const armed = editRow("Gone").querySelector(".nami-presets__delete");
+  const deleteFocus = document.activeElement === armed && armed.ariaPressed === "true"
+    && !!armed.querySelector(".nami-icon--delete-filled");
   setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
-  return {renamed, renamed_focus: renamedFocus, confirming, cancel_focus: cancelFocus};
+  return {renamed, renamed_focus: renamedFocus, confirming, delete_focus: deleteFocus};
 """, "edit-delete"),
         ("edit_confirm", r"""
-  editRow("Gone").querySelector(".nami-presets__confirm").click();
+  editRow("Gone").querySelector(".nami-presets__delete").click();
   await until(() => presetCard().status === "Deleted 'Gone'." && presetCard().edit_rows.length === 1, "the delete");
   const deleted = presetCard();
   setup().querySelector(".nami-presets__edit").click();

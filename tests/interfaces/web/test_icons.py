@@ -56,9 +56,12 @@ def test_supplemental_node_icon_registry_rejects_unknown_authority() -> None:
 def test_sh_g_14_receipt_matches_catalog_and_packaged_bytes() -> None:
     assert ICON_CATALOG["filled"] == {
         "chevron-down-filled": "chevron-down",
+        "delete-filled": "delete",
+        "edit-filled": "edit",
         "filter-filled": "filter",
         "location-arrow-filled": "location-arrow",
         "play-filled": "play",
+        "save-filled": "save",
         "stop-filled": "stop",
     }
     assert {path.name for path in ICON_ROOT.iterdir()} == ICON_DIRECTORY_FILES

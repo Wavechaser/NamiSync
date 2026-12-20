@@ -381,7 +381,7 @@ def _presets_sample() -> dict[str, object]:
             ]),
             card("Setup: edit mode, delete confirmation", rows=[
                 [*daily, "Rename 'Daily backup' | Delete 'Daily backup'", ""],
-                ["Delete 'Offsite copy'?", offsite[1], "Delete | Cancel", ""],
+                ["Delete 'Offsite copy'?", offsite[1], "Rename 'Offsite copy' | Confirm deletion of 'Offsite copy'", ""],
             ]),
         ],
     }

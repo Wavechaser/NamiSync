@@ -157,8 +157,8 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     change = b["edit_delete"]
     assert [row["name"] for row in change["renamed"]["edit_rows"]] == ["Nightly 2", "Gone"]
     assert change["renamed_focus"] is True, "focus follows the renamed row"
-    assert change["confirming"]["edit_rows"][1]["actions"] == ["Delete 'Gone'", "Cancel"]
-    assert change["cancel_focus"] is True, "the delete confirmation starts on Cancel"
+    assert change["confirming"]["edit_rows"][1]["actions"] == ["Rename 'Gone'", "Confirm deletion of 'Gone'"]
+    assert change["delete_focus"] is True, "the armed button retains focus"
     confirm = b["edit_confirm"]
     assert [row["name"] for row in confirm["deleted"]["edit_rows"]] == ["Nightly 2"]
     after = confirm["after"]

@@ -2162,17 +2162,17 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   background: var(--color-selection-highlight-pressed);
 }
 
-/* Pressed, Edit presets is filled as a pressed chip is, forced colors included. */
-.nami-presets__edit[aria-pressed="true"] {
+/* Pressed Edit and armed Delete keep the accent in forced colors too. */
+:is(.nami-presets__edit, .nami-presets__delete)[aria-pressed="true"] {
   background: var(--color-accent-fill);
   color: var(--color-accent-fill-foreground);
 }
 
-.nami-presets__edit[aria-pressed="true"]:not(:disabled):hover {
+:is(.nami-presets__edit, .nami-presets__delete)[aria-pressed="true"]:not(:disabled):hover {
   background: var(--color-accent-fill-hover);
 }
 
-.nami-presets__edit[aria-pressed="true"]:not(:disabled):active {
+:is(.nami-presets__edit, .nami-presets__delete)[aria-pressed="true"]:not(:disabled):active {
   background: var(--color-accent-fill-pressed);
 }
 
@@ -2187,7 +2187,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 @media (forced-colors: active) {
-  .nami-presets__edit[aria-pressed="true"]:not(:disabled) {
+  :is(.nami-presets__edit, .nami-presets__delete)[aria-pressed="true"]:not(:disabled) {
     background: var(--color-accent-fill);
     color: var(--color-accent-fill-foreground);
     forced-color-adjust: none;
@@ -2301,13 +2301,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   display: grid;
   gap: var(--space-2);
   grid-template-columns: 3.5em minmax(0, 1fr);
-}
-
-/* Edit mode: the name cell holds the name, or while open the new name or
-   the delete question; the actions cell its icon buttons, or Save or Delete
-   and Cancel. */
-.nami-presets__table--edit {
-  --nami-table-columns: var(--setup-presets-edit-columns);
 }
 
 .nami-presets__table .nami-data-table__cell.nami-presets__edit-name {

@@ -409,7 +409,8 @@ Every icon on a control whose role is accented uses Filled artwork, kept while
 a pending request disables the control; elsewhere icons are Regular unless
 named. A control that switches between an accented and a neutral role switches
 its artwork with it: Resume's Play, an armed Cancel's Stop, Autoscroll's
-location arrow while off, and an active Filter trigger's filter and chevron.
+location arrow while off, an active Filter trigger's filter and chevron,
+Edit presets while on and Delete while armed.
 Hover, press and forced-colors fills are states, not roles, and change no
 artwork.
 
@@ -670,21 +671,24 @@ the card and cannot dismiss a reopened name editor.
 Presets are renamed and deleted in place. Edit presets, an icon toggle
 (`edit`) between Save as preset and Refresh, pressed while on and then filled
 with the accent as a pressed chip is (forced colors included), swaps the table
-for one of Name, Folders and Actions, without availability, over the same
+for one of Name, Folders and Actions, with Actions the width of Availability, over the same
 type's presets, offline ones included. Each row's Actions hold Rename
 (`rename`) and Delete (`delete`), icon buttons whose name and tooltip quote
 the marked preset name ("Rename 'Nightly'"). Rename edits the name inline in
 its row (Enter or Save sends the trimmed name, Escape or Cancel restores; the
 identical name closes without sending, while a change of case is a rename).
-Delete asks "Delete 'Nightly'?" in place of the name with focus on Cancel, and
-deletes only on its confirm; Escape or Cancel closes it. While editing, rows
+Rename uses Save and Dismiss icons for Save and Cancel. Delete asks
+"Delete 'Nightly'?" in place of the name and arms the same button for five
+seconds. Only a second activation during that interval deletes. Holding
+Enter cannot confirm. Escape in the card, another row action, Refresh,
+replacement of the preset or leaving the page disarms it. While editing, rows
 are not applied and Save as preset is off; entering closes its name row. One
-action runs at a time and is never resent: while it runs, its row stays open
+action runs at a time and is never resent. Submission disarms Delete
 and another rename, delete or the toggle does nothing. Every attempt reads the
 list again, which reconciles an unconfirmed
 outcome. A refused name stays editable;
 a preset no longer listed closes its row. Focus stays on the toggle; opening
-goes to the name or Cancel, closing back to the row's Rename or Delete; a
+goes to the name or Delete, closing back to the row's Rename or Delete; a
 renamed row's Rename or the row after a deleted one takes it once, on the
 paint that settles that change and only if focus is still in the card; a
 focused control that vanishes hands it to Edit presets. Leaving edit mode

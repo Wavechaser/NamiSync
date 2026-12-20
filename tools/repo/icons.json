@@ -32,9 +32,11 @@
     "database-settings",
     "document-add",
     "delete",
+    "delete-filled",
     "dismiss",
     "dismiss-circle",
     "edit",
+    "edit-filled",
     "error-circle",
     "eye",
     "filter",
@@ -65,6 +67,7 @@
     "rename",
     "replay",
     "save",
+    "save-filled",
     "scan-dash",
     "search",
     "settings",
@@ -78,9 +81,12 @@
   ],
   "filled": {
     "chevron-down-filled": "chevron-down",
+    "delete-filled": "delete",
+    "edit-filled": "edit",
     "filter-filled": "filter",
     "location-arrow-filled": "location-arrow",
     "play-filled": "play",
+    "save-filled": "save",
     "stop-filled": "stop"
   },
   "fallbacks": {

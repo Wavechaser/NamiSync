@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { assetModules } from "./asset_modules.mjs";
 import { FakeDocument, FakeElement } from "./fake_dom.mjs";
+import { assertSameNode } from "./fake_dom_assertions.mjs";
 
 globalThis.document = new FakeDocument();
 globalThis.HTMLElement = FakeElement;
@@ -135,7 +136,7 @@ const iconOf = (control) => control.children.find((child) => child.dataset?.icon
 const folders = (row) => allByClass(row, "nami-presets__path").map((item) => item.textContent);
 
 // Setup's card with its edit mode's rows: each row's controls by preset name
-// (rename, delete, confirm, new-name, rename-save, edit-cancel, question).
+// (rename, delete, new-name, rename-save, edit-cancel, question).
 async function editing(patch = {}, options = {}) {
   const view = await card(patch, options);
   const rows = () => allByClass(view.element, "nami-presets__edit-row");
@@ -709,6 +710,7 @@ const cases = {
     toggle.click();
     assert.equal(toggle.ariaPressed, "true");
     assert.equal(active(), toggle, "the toggle keeps focus");
+    assert.equal(iconOf(toggle), "edit-filled");
     assert.equal(view.part("viewport").hidden, true, "the table of availability gives way");
     assert.equal(view.part("edit-viewport").hidden, false);
     assert.deepEqual(view.names(), ["Mark⟦U+202E⟧d", "Off"], "this type's presets, names marked, offline ones too");
@@ -748,7 +750,7 @@ const cases = {
     assert.equal(view.part("edit-viewport").hidden, true);
     assert.equal(view.part("save-as").disabled, false);
     toggle.click();
-    assert.equal(view.control("Mark⟦U+202E⟧d", "confirm").hidden, true, "re-entering opens nothing");
+    assert.equal(view.control("Mark⟦U+202E⟧d", "delete").ariaPressed, "false", "re-entering opens nothing");
     assert.equal(view.control("Mark⟦U+202E⟧d", "name-value").hidden, false);
     view.view.render(view.context);
     assert.equal(toggle.ariaPressed, "true", "a render of the same Setup keeps edit mode");
@@ -851,6 +853,8 @@ const cases = {
     assert.equal(view.control("Home", "name-value").hidden, true);
     assert.equal(view.control("Home", "rename").hidden, true);
     assert.equal(view.control("Home", "rename-save").hidden, false);
+    assert.equal(iconOf(view.control("Home", "rename-save")), "save-filled");
+    assert.equal(iconOf(view.control("Home", "edit-cancel")), "dismiss");
     view.row("Home").dispatch("keydown", { key: "Escape" });
     assert.equal(input.hidden, true, "Escape cancels");
     assert.equal(view.part("edit").ariaPressed, "true", "and stays in edit mode");
@@ -898,7 +902,7 @@ const cases = {
     view.toggle();
     assert.deepEqual(names(), [], "a running rename is not sent twice, and starts nothing else");
     assert.equal(input.hidden, false, "the running rename keeps its row");
-    assert.equal(view.control("Away", "confirm").hidden, true, "no delete starts while it runs");
+    assert.equal(view.control("Away", "delete").ariaPressed, "false", "no delete starts while it runs");
     assert.equal(view.part("edit").ariaPressed, "true", "nor does edit mode end");
     first.resolve(refused("name-taken"));
     await flush();
@@ -998,25 +1002,54 @@ const cases = {
     view.control("B", "delete").click();
     assert.equal(view.control("B", "question").hidden, false);
     assert.equal(view.control("B", "question").textContent, "Delete 'B'?");
-    assert.equal(view.control("B", "confirm").hidden, false);
-    assert.equal(view.control("B", "confirm").ariaLabel, "Delete 'B'");
-    assert.equal(view.control("B", "delete").hidden, true);
-    assert.equal(active(), view.control("B", "edit-cancel"), "the two-step starts on Cancel");
-    view.control("B", "edit-cancel").click();
-    assert.equal(view.control("B", "confirm").hidden, true, "Cancel deletes nothing");
-    assert.equal(active(), view.control("B", "delete"));
-    view.control("B", "delete").click();
+    const remove = view.control("B", "delete");
+    assert.equal(remove.ariaPressed, "true");
+    assert.equal(remove.ariaLabel, "Confirm deletion of 'B'");
+    assert.equal(iconOf(remove), "delete-filled");
+    let blocked = false;
+    remove.dispatch("keydown", {key: "Enter", repeat: true, preventDefault() { blocked = true; }});
+    assert.equal(blocked, true, "holding Enter cannot confirm deletion");
+    assertSameNode(active(), remove);
     view.row("B").dispatch("keydown", { key: "Escape" });
-    assert.equal(view.control("B", "confirm").hidden, true, "nor does Escape");
-    assert.equal(active(), view.control("B", "delete"));
+    assert.equal(remove.ariaPressed, "false", "Escape disarms");
+    assert.equal(iconOf(remove), "delete");
+    const schedule = globalThis.setTimeout;
+    let expire;
+    globalThis.setTimeout = (callback, delay) => {
+      assert.equal(delay, 5000);
+      expire = callback;
+    };
+    remove.click();
+    globalThis.setTimeout = schedule;
+    expire();
+    assert.equal(remove.ariaPressed, "false", "the timer resets the button");
+    remove.click();
+    view.part("refresh").click();
+    assert.equal(remove.ariaPressed, "false", "Refresh disarms");
+    await settle([sync("A"), sync("B"), sync("C")]);
+    remove.click();
+    view.element.dispatch("keydown", {key: "Escape"});
+    assert.equal(remove.ariaPressed, "false", "Escape elsewhere in the card disarms");
+    const original = globalThis.performance;
+    let now = 0;
+    globalThis.performance = { now: () => now };
+    remove.click();
+    now = 5000;
+    remove.click();
+    assert.equal(remove.ariaPressed, "true", "an expired second click only rearms");
+    globalThis.performance = original;
+    view.control("A", "delete").click();
+    assert.equal(remove.ariaPressed, "false", "arming a different row disarms B");
+    remove.focus();
+    assertSameNode(active(), view.control("B", "delete"));
     assert.deepEqual(calls, []);
 
     view.control("B", "delete").click();
-    view.control("B", "confirm").focus();
-    view.control("B", "confirm").click();
+    view.control("B", "delete").focus();
+    view.control("B", "delete").click();
     const request = take("delete");
     assert.deepEqual(request.args.slice(0, 1), ["B"]);
-    view.control("B", "confirm").click();
+    view.control("B", "delete").click();
     view.control("A", "rename").click();
     view.toggle();
     assert.deepEqual(names(), [], "a running delete is not sent twice, and starts nothing else");
@@ -1025,33 +1058,33 @@ const cases = {
     request.resolve(changed("deleted"));
     await flush();
     assert.equal(view.status(), "Deleted 'B'.");
-    assert.equal(active(), view.control("C", "rename"), "focus moves to the next row");
+    assertSameNode(active(), view.control("C", "rename"), "focus moves to the next row");
     await settle([sync("A"), sync("C")]);
     assert.deepEqual(view.names(), ["A", "C"]);
 
     view.control("C", "delete").click();
-    view.control("C", "confirm").focus();
-    view.control("C", "confirm").click();
+    view.control("C", "delete").focus();
+    view.control("C", "delete").click();
     take("delete").resolve(changed("deleted"));
     await flush();
-    assert.equal(active(), view.part("edit"), "after the last row, focus moves to Edit presets");
+    assertSameNode(active(), view.part("edit"), "after the last row, focus moves to Edit presets");
     await settle([sync("A")]);
 
     view.control("A", "delete").click();
-    view.control("A", "confirm").click();
+    view.control("A", "delete").click();
     take("delete").reject(new BridgeTransportError("lost"));
     await flush();
     assert.equal(view.status(), "Could not confirm; the list shows what is saved.");
     assert.deepEqual(names(), ["read"], "an uncertain delete is reconciled by reading again");
     await settle([sync("A")]);
     view.control("A", "delete").click();
-    view.control("A", "confirm").click();
+    view.control("A", "delete").click();
     take("delete").resolve(refused("not-found"));
     await flush();
     assert.equal(view.status(), "'A' no longer exists. The list shows what is saved.");
     await settle([sync("A")]);
     view.control("A", "delete").click();
-    view.control("A", "confirm").click();
+    view.control("A", "delete").click();
     take("delete").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
     await flush();
     assert.equal(view.status(), NOT_CHANGED);
@@ -1061,21 +1094,21 @@ const cases = {
     // elsewhere meanwhile is not pulled back by a later Refresh.
     await settle([sync("A"), sync("B")]);
     view.control("A", "delete").click();
-    view.control("A", "confirm").click();
+    view.control("A", "delete").click();
     const away = globalThis.document.createElement("button");
     away.focus();
     take("delete").resolve(changed("deleted"));
     await flush();
-    assert.equal(active(), away, "focus elsewhere stays elsewhere");
+    assertSameNode(active(), away, "focus elsewhere stays elsewhere");
     await settle([sync("B")]);
     view.part("refresh").focus();
     view.part("refresh").click();
     await settle([sync("B")]);
-    assert.equal(active(), view.part("refresh"), "a later Refresh keeps its focus");
+    assertSameNode(active(), view.part("refresh"), "a later Refresh keeps its focus");
 
     // Deleting this type's last preset ends edit mode: focus goes to Refresh.
     view.control("B", "delete").click();
-    view.control("B", "confirm").click();
+    view.control("B", "delete").click();
     take("delete").resolve(changed("deleted"));
     await flush();
     await settle([inventory("Inv")]);
@@ -1256,7 +1289,7 @@ const cases = {
 
     view.toggle();
     view.control("Away", "delete").click();
-    view.control("Away", "confirm").click();
+    view.control("Away", "delete").click();
     take("delete").resolve(changed("deleted"));
     await flush();
     await answer("read", ready([sync("Trip"), sync("Fresh", "elsewhere", "other")]));
@@ -1326,7 +1359,7 @@ const cases = {
   async "edit-status"() {
     const view = await edit([sync("A"), sync("Gone")]);
     view.control("Gone", "delete").click();
-    view.control("Gone", "confirm").click();
+    view.control("Gone", "delete").click();
     take("delete").resolve(changed("deleted"));
     await flush();
     await settle([sync("A")]);
@@ -1354,7 +1387,7 @@ const cases = {
 
     const deleting = await edit([sync("Home")]);
     deleting.control("Home", "delete").click();
-    deleting.control("Home", "confirm").click();
+    deleting.control("Home", "delete").click();
     await failReread(deleting, "delete", changed("deleted"), "Deleted 'Home'.");
   },
 
@@ -1510,7 +1543,7 @@ const cases = {
       async delete(error) {
         const view = await edit([sync("Home")]);
         view.control("Home", "delete").click();
-        view.control("Home", "confirm").click();
+        view.control("Home", "delete").click();
         take("delete").reject(error);
         await flush();
         const shown = view.status();
@@ -1728,7 +1761,7 @@ const cases = {
       const editor = await edit([home, sync("Next")]);
       editor.control("Home", command).click();
       editor.control("Home", "new-name").value = "Trip";
-      editor.control("Home", command === "rename" ? "rename-save" : "confirm").click();
+      editor.control("Home", command === "rename" ? "rename-save" : "delete").click();
       editor.view.suspend();
       editor.view.render(editor.context);
       const refresh = editor.part("refresh");
@@ -1795,7 +1828,7 @@ const cases = {
     // its delay and answer.
     const editView = await edit([sync("A"), sync("B")]);
     editView.control("A", "delete").click();
-    editView.control("A", "confirm").click();
+    editView.control("A", "delete").click();
     const deleting = take("delete");
     const taskC = { ...editView.context, model: { revision: 0 } };
     editView.view.render(taskC);

@@ -322,11 +322,19 @@ function presetsTable(headings) {
   return { viewport, table, body };
 }
 
-function iconButton(icon, classes) {
-  const value = button("", `nami-button nami-button--subtle nami-button--icon ${classes}`);
+function iconButton(icon, classes, role = "subtle") {
+  const value = button("", `nami-button nami-button--${role} nami-icon-button ${classes}`);
   value.append(createIcon(document, icon, "sm"));
   return value;
 }
+
+function paintPressed(control, glyph, pressed) {
+  if (control.ariaPressed === String(pressed)) return;
+  control.ariaPressed = String(pressed);
+  control.replaceChildren(createIcon(document, pressed ? `${glyph}-filled` : glyph, "sm"));
+}
+
+const DELETE_CONFIRM_MS = 5000;
 
 // The Setup card. onApplyPreset(application, model) receives a validated application
 // of the clicked preset whose every location is resolved, only while Setup is
@@ -396,7 +404,6 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   nameRow.append(nameLabel, nameSave, nameCancel);
   stateLine.classList.add("nami-field__hint", "nami-presets__state");
   edit.viewport.classList.add("nami-presets__edit-viewport");
-  edit.table.classList.add("nami-presets__table--edit");
   const rows = createTree(list.body, {
     mode: "row-action", slots: 5,
     rowKey: ({ preset }) => preset.name,
@@ -466,8 +473,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   // An edit row: the name (or, while open, its new name or the delete
-  // question), the folders, and Rename and Delete (or, while open, Save or
-  // Delete, and Cancel).
+  // question), the folders, and Rename and Delete (or Save and Cancel).
   function decorateEditRow(row, { preset, locations, mode, enabled }, kept) {
     if (!kept) {
       const nameCell = document.createElement("div");
@@ -478,9 +484,10 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       const actions = document.createElement("div");
       const rename = iconButton("rename", "nami-presets__rename");
       const remove = iconButton("delete", "nami-presets__delete");
-      const confirm = button("Delete", "nami-button nami-button--primary nami-presets__confirm");
-      const save = button("Save", "nami-button nami-button--primary nami-presets__rename-save");
-      const cancel = button("Cancel", "nami-button nami-presets__edit-cancel");
+      const save = iconButton("save-filled", "nami-presets__rename-save", "primary");
+      const cancel = iconButton("dismiss", "nami-presets__edit-cancel");
+      save.ariaLabel = save.title = "Save";
+      cancel.ariaLabel = cancel.title = "Cancel";
       row.classList.add("nami-presets__edit-row");
       nameCell.classList.add("nami-presets__edit-name");
       name.classList.add("nami-presets__name-value");
@@ -492,13 +499,15 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       nameCell.append(name, input, question);
       folders.classList.add("nami-presets__folders");
       actions.classList.add("nami-presets__edit-actions");
-      actions.append(rename, remove, confirm, save, cancel);
+      actions.append(rename, remove, save, cancel);
       row.append(nameCell, folders, actions);
       const current = () => parts.get(row).preset;
       rename.addEventListener("click", () => begin(current(), "rename"));
-      remove.addEventListener("click", () => begin(current(), "delete"));
+      remove.addEventListener("click", () => deletePreset(current()));
+      remove.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && event.repeat) event.preventDefault();
+      });
       save.addEventListener("click", () => { renamePreset(current()); });
-      confirm.addEventListener("click", () => { deletePreset(current()); });
       cancel.addEventListener("click", () => end(current()));
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
@@ -511,7 +520,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
         event.preventDefault();
         end(current());
       });
-      parts.set(row, { name, input, question, folders, rename, remove, confirm, save, cancel, preset, mode });
+      parts.set(row, { name, input, question, folders, rename, remove, save, cancel, preset, mode });
     }
     const retained = parts.get(row);
     const marked = quoted(preset.name);
@@ -529,17 +538,17 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     render.renderText(retained.question, `Delete ${marked}?`);
     retained.question.title = `Delete ${marked}?`;
     retained.question.hidden = mode !== "delete";
-    retained.rename.hidden = mode !== null;
-    retained.remove.hidden = mode !== null;
-    retained.confirm.hidden = mode !== "delete";
+    retained.rename.hidden = mode === "rename";
+    retained.remove.hidden = mode === "rename";
     retained.save.hidden = mode !== "rename";
-    retained.cancel.hidden = mode === null;
+    retained.cancel.hidden = mode !== "rename";
     retained.rename.ariaLabel = `Rename ${marked}`;
     retained.rename.title = `Rename ${marked}`;
-    retained.remove.ariaLabel = `Delete ${marked}`;
-    retained.remove.title = `Delete ${marked}`;
-    retained.confirm.ariaLabel = `Delete ${marked}`;
-    for (const control of [retained.rename, retained.remove, retained.confirm, retained.save, retained.input]) {
+    const armed = mode === "delete";
+    paintPressed(retained.remove, "delete", armed);
+    retained.remove.ariaLabel = armed ? `Confirm deletion of ${marked}` : `Delete ${marked}`;
+    retained.remove.title = armed ? `Click Delete again within 5 seconds to delete ${marked}.` : retained.remove.ariaLabel;
+    for (const control of [retained.rename, retained.remove, retained.save, retained.input]) {
       control.disabled = !enabled;
     }
   }
@@ -550,9 +559,14 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     return row === undefined ? null : parts.get(row)[part];
   }
 
+  function closeEdit() {
+    if (editing?.mode === "delete") clearTimeout(editing.timer);
+    editing = null;
+  }
+
   function leaveEditMode() {
     editMode = false;
-    editing = null;
+    closeEdit();
     focusName = null;
   }
 
@@ -576,7 +590,8 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     // preset leaves the list, unless an action is running.
     const editAllowed = enabled && shown.length > 0;
     if (editMode && !editAllowed && !status.busy) leaveEditMode();
-    if (editing !== null && !status.busy && !shown.some((preset) => preset.name === editing.name)) editing = null;
+    if (editing !== null && !status.busy && !shown.some((preset) =>
+      editing.mode === "delete" ? preset === editing.preset : preset.name === editing.name)) closeEdit();
     const items = shown.map(preset => ({ preset, locations: store.locationsOf(preset), selectable: enabled }));
     rows.setRows(items);
     editRows.setRows(editMode ? items.map(({ preset, locations }) => ({
@@ -602,7 +617,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     const savable = enabled && !editMode && listing === "ready";
     saveAs.disabled = !savable;
     editButton.disabled = !editAllowed;
-    editButton.ariaPressed = String(editMode);
+    paintPressed(editButton, "edit", editMode);
     refreshButton.disabled = !enabled;
     // A failed reread disables Save but never discards a typed draft.
     if (editMode) naming = false;
@@ -658,6 +673,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   function retireVisit() {
+    if (editing?.mode === "delete") closeEdit();
     status.leave();
     nameInput.readOnly = false;
     focusName = null;
@@ -732,10 +748,19 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
 
   function begin(preset, mode) {
     if (status.busy || store.listing !== "ready") return;
+    closeEdit();
     editing = { name: preset.name, mode };
+    if (mode === "delete") {
+      editing.preset = preset;
+      editing.deadline = performance.now() + DELETE_CONFIRM_MS;
+      editing.timer = setTimeout(() => {
+        closeEdit();
+        paint();
+      }, DELETE_CONFIRM_MS);
+    }
     focusName = null;
     status.clear();
-    const target = controlOf(preset.name, mode === "rename" ? "input" : "cancel");
+    const target = controlOf(preset.name, mode === "rename" ? "input" : "remove");
     if (mode === "rename") target.value = preset.name;
     target.focus();
   }
@@ -743,7 +768,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   function end(preset) {
     if (status.busy || editing?.name !== preset.name) return;
     const mode = editing.mode;
-    editing = null;
+    closeEdit();
     paint();
     controlOf(preset.name, mode === "rename" ? "rename" : "remove")?.focus();
   }
@@ -773,12 +798,17 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   function deletePreset(preset) {
-    if (editing?.name !== preset.name || editing.mode !== "delete") return;
+    if (status.busy || !editMode || !editable() || store.listing !== "ready") return;
+    if (editing?.name !== preset.name || editing.mode !== "delete" || performance.now() >= editing.deadline) {
+      begin(preset, "delete");
+      return;
+    }
+    closeEdit();
     const shown = [...edit.body.children].map((row) => parts.get(row)?.preset.name).filter((name) => name !== undefined);
     const next = shown[shown.indexOf(preset.name) + 1] ?? null;
     void status.run("delete", preset, (onDelayed) => store.remove(preset.name, onDelayed), {
       settle() {
-        editing = null;
+        if (next === null && document.activeElement === controlOf(preset.name, "remove")) editButton.focus();
         aim(next);
       },
     });
@@ -797,7 +827,14 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     }
   });
   editButton.addEventListener("click", toggleEditMode);
+  card.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || editing?.mode !== "delete") return;
+    event.preventDefault();
+    closeEdit();
+    paint();
+  });
   refreshButton.addEventListener("click", () => {
+    if (editing?.mode === "delete") closeEdit();
     if (editable()) store.refresh();
   });
   recover.addEventListener("click", recoverFile);
@@ -829,5 +866,8 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     paint();
   }
 
-  return Object.freeze({ element: card, render: renderCard, suspend, dispose: unsubscribe });
+  return Object.freeze({ element: card, render: renderCard, suspend, dispose() {
+    closeEdit();
+    unsubscribe();
+  }});
 }
