@@ -227,8 +227,8 @@ def test_backups_made_by_backup_and_kept_by_restore_are_listed_newest_first(
     found = _list(main, other, history=history)
 
     assert found.maintenance_backups == (
-        MaintenanceBackup(restored.kept, restored_at, restored.kept.stat().st_size),
-        MaintenanceBackup(backup, backed_up_at, backup.stat().st_size),
+        MaintenanceBackup(restored.kept, restored_at, restored.kept.stat().st_size, generation=2),
+        MaintenanceBackup(backup, backed_up_at, backup.stat().st_size, generation=1),
     )
     assert found.temporaries == () and found.migration_backups == ()
     # The other database's listing has none of them.

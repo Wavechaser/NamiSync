@@ -4470,15 +4470,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0444"></a>
 
-- MODERATE - OPEN (2026-12-20). Backward clock backup eviction. With the clock
-  behind the newest backups (tested by setting it back one day), a restore says
-  the previous database is now the newest backup, though it is listed below the
-  later stamps, and the next backup removes it while keeping two older copies:
-  the only copy of what the restore replaced is gone. Cause: `rotate_backups`
-  (`db/maintenance.py`) keeps the newest by the stamp in the name and protects
-  only the backup just written; the sentence (`data.js`) assumes stamps follow
-  the order of events. Needs a clock that moved back. Found at M2-B3b's
-  checkpoint review.
+- MODERATE - FIXED (2026-12-20). Backward clock backup eviction. After a
+  clock rollback, restore called the previous database the newest backup.
+  The next backup could remove its only copy because rotation ranked files
+  by UTC stamp. Maintenance now numbers publications under the exclusive
+  claim and rotates by generation. The desktop names the kept copy.
+  The workflow regression restores one day back and checks the saved bytes
+  after the next backup.
 
 <a id="bug-0443"></a>
 

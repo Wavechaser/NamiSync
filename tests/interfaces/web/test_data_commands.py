@@ -283,6 +283,7 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
     (tmp_path / f"ledger.db.migration-{HEX}.tmp").write_bytes(b"xx")
     (tmp_path / "history.db.backup-v8-20261125T010203456789Z").write_bytes(b"xxx")
     (tmp_path / "history.db.backup-20261126T010203456789Z").write_bytes(b"x")
+    (tmp_path / "history.db.backup-g10-20261121T010203456789Z").write_bytes(b"x")
     (tmp_path / "history.db.backup-yesterday").write_bytes(b"x")  # no name NamiSync gives
     empty = {"temporary_count": 0, "temporaries": [], "backup_count": 0, "backups": []}
     found = {"databases": [
@@ -290,7 +291,9 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
          "temporary_count": 1,
          "temporaries": [{"name": f"ledger.db.migration-{HEX}.tmp", "kind": "migration", "size": 2}]},
         {**empty, "role": "history", "state": "listed", "folder": str(tmp_path), "name": "history.db",
-         "backup_count": 2, "backups": [
+         "backup_count": 3, "backups": [
+             {"name": "history.db.backup-g10-20261121T010203456789Z", "version": None,
+              "at": "2026-11-21T01:02:03.456789+00:00", "size": 1},
              {"name": "history.db.backup-20261126T010203456789Z", "version": None,
               "at": "2026-11-26T01:02:03.456789+00:00", "size": 1},
              {"name": "history.db.backup-v8-20261125T010203456789Z", "version": 8,

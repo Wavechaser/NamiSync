@@ -2116,12 +2116,10 @@ restores killed midway, then the real entry point).
     the version and time read from the name and the size from the entry,
     given as facts only ([Migration limits](#migration-limits)).
 
-  The same listing returns the *maintenance backups* named
-  `<main name>.backup-<UTC stamp>Z`, newest first, with the time read from the
-  name and the size from the entry: those `namisync backup` made and the
-  pre-restore backups restore kept. Their name grammar is the one rotation
-  removes by; the listing also requires a real date and, as for the others,
-  ignores the database name's case. A name does not prove a usable backup: only
+  The same listing returns *maintenance backups* in rotation order, including
+  the copies kept before restore. It reads the time from the name and size
+  from the entry. Like rotation it requires a real date. Listing ignores the
+  database name's case. A name does not prove a usable backup: only
   restore's own validation does. Check does not show them; the Database page lists
   them with the update backups, and a restore there looks its name up in a new
   listing under both claims (`listed_backup`), refusing `backup-gone` otherwise.
@@ -2149,7 +2147,13 @@ restores killed midway, then the real entry point).
   ledger must end in exactly `LedgerIsBackup`; every table's row count equal
   to the source's, `ledger_lineage` one more; the cut naming the copy's
   instance), flushed and renamed, never replacing a file, to
-  `<main>.backup-<UTC yyyymmddThhmmss + microseconds>Z`. Migration publishes
+  `<main>.backup-g<generation>-<UTC yyyymmddThhmmss + microseconds>Z`.
+  Under the exclusive claim, both backup and pre-restore publication use
+  one plus the highest generation in matching names for this database,
+  starting at one. This scan skips the other live database and needs no
+  file metadata.
+  The number orders files only and can be reused as files disappear.
+  Migration publishes
   through the same helper (`publish_verified_copy`). The source main is never
   written; the read-only connection may leave SQLite's own `-wal` and `-shm`.
   A failure publishes nothing and rotates nothing, with migration's split of
@@ -2164,10 +2168,12 @@ restores killed midway, then the real entry point).
   with foreign key violations is not backed up (`backup-failed`).
 - **Rotation** keeps three backups per database and runs only after both new
   backups are published. Its population is regular files (not links,
-  junctions or directories) beside the main named exactly
-  `<main name>.backup-<stamp>Z` in that format, ASCII digits only. It keeps the
-  new backup by path whatever its stamp, and the newest two others by stamp;
-  it never removes or counts either live database main, which a custom path
+  junctions or directories) beside the main named
+  as above with ASCII digits and no leading zero in the generation. Keep the
+  highest generations first. Older `<main>.backup-<stamp>Z` files follow
+  in descending timestamp order without renaming. Only those older names
+  require the exact case of the main name for rotation. Rotation never removes
+  or counts either live database main, which a custom path
   may name like a backup of the other role; it reports each failed removal,
   apart from a folder it could not list, and never raises. Migration backups
   (`.backup-v<N>-…`) are never rotated: they are the only way back to the

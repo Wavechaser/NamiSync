@@ -2633,23 +2633,22 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
 
 #### Database file cleanup
 
-Deferred by the user on 2026-12-20, including BUG-0444. Before reopening
-S29 settle whether to suspend rotation during clock rollback or change
-which three files survive. S30 and S31 wait with it. S29 can proceed
-independently of the simplification. S30 and S31 use G1's Database page,
-S27's action handling and the [database owner's listing and claims](DATABASE.md#data-protection).
+S30 and S31 remain deferred. They use G1's Database page, S27's action
+handling and the [database owner's listing and claims](DATABASE.md#data-protection).
 Keep deletion limited to the reviewed files. Revalidate eligibility and
 identity under the owning claim before removal. Reject a changed target,
 links, either live database and its sidecars. Accept no arbitrary path.
 Keep migration backups and replaced sets out of both controls. Leave
 B3c's migration backup question with B3c.
 
-- **M2-S29 Backup rotation after a clock change** (proposed, after G1).
-  Address [BUG-0444](BUGS.md#bug-0444) in rotation and the restore result.
-  Identify the kept file without assuming it sorts first. Reproduce a
-  backward clock, restore, then back up again. Verify that the only copy
-  of the replaced database survives that rotation and ordinary retention
-  still works. Revisit the design before changing the retention contract.
+- **M2-S29 Backup rotation after a clock change** (complete, 2026-12-20,
+  accepted 2026-12-20). [Rotation](DATABASE.md#data-protection) uses
+  disposable generations from names, retaining three by generation.
+  No stored counter. Restore names the kept file. Legacy copies remain
+  eligible below numbered copies. [BUG-0444](BUGS.md#bug-0444) reproduced
+  and fixed. 2,524 passed, one symlink privilege skip. Independent checks
+  passed 11 cases including rollback, equal times, exclusions and 9 to 10.
+  Net +23 product, +36 tests.
 - **M2-S30 Delete a selected backup** (proposed, after S29). Also needs
   S27. Allow one listed maintenance backup, including a pre-restore
   backup, to be removed after explicit confirmation of the database,

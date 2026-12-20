@@ -334,6 +334,7 @@ def backup_database_pair(
             ):
                 backups.append(DatabaseBackup(role, backup_database(
                     path, history=role == "history", claim=claim, now=now,
+                    other=history if role == "ledger" else ledger,
                 )))
             removed: list[Path] = []
             failures: list[tuple[Path, str]] = []
@@ -341,10 +342,9 @@ def backup_database_pair(
             for role, path, claim in (
                 ("ledger", ledger, claims.ledger), ("history", history, claims.history),
             ):
-                published = next(backup.path for backup in backups if backup.role == role)
                 # A custom main may be named like the other role's backups.
                 rotation = rotate_backups(
-                    path, claim=claim, keep=BACKUP_KEEP, protect=(published, ledger, history),
+                    path, claim=claim, keep=BACKUP_KEEP, protect=(ledger, history),
                 )
                 removed.extend(rotation.removed)
                 failures.extend(rotation.failures)
@@ -428,7 +428,7 @@ def restore_database_from_backup(
                 history=role == "history",
                 claim=claim,
                 now=now,
-                held_open=held_open,
+                held_open=held_open, other=other,
             )
             contract = validate_database_pair(ledger, history)
             instance_id = (

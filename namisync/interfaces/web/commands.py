@@ -2902,7 +2902,7 @@ _LOCATION_ID = re.compile(r"[1-9][0-9]{0,18}")
 # backup suffix (db/maintenance.py), never a path.
 _FILE_NAME_LENGTH = 255
 _BACKUP_NAME = re.compile(
-    r'[^\\/:*?"<>|\x00-\x1f]+\.backup-(?:v[1-9][0-9]{0,5}-)?[0-9]{8}T[0-9]{12}Z'
+    r'[^\\/:*?"<>|\x00-\x1f]+\.backup-(?:v[1-9][0-9]{0,5}-|g[1-9][0-9]*-)?[0-9]{8}T[0-9]{12}Z'
 )
 
 
@@ -3022,11 +3022,9 @@ def _backup_to_wire(backup) -> dict[str, object]:
 def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
     files = listing.files
     temporaries = () if files is None else files.temporaries
-    # Newest first, and never called the best: after a restore the first is
-    # the database it replaced.
-    backups = () if files is None else sorted(
-        (*files.maintenance_backups, *files.migration_backups),
-        key=lambda backup: (backup.at, backup.path.name), reverse=True,
+    backups = () if files is None else (
+        *files.maintenance_backups,
+        *sorted(files.migration_backups, key=lambda backup: (backup.at, backup.path.name), reverse=True),
     )
     return {
         "role": listing.role,

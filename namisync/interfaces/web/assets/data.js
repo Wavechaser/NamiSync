@@ -229,7 +229,7 @@ function restoreOutcome(outcome) {
   }
   if (state === "done") {
     const sentences = [`${title} restored.`];
-    if (kept !== null) sentences.push("The previous one is now the newest backup.");
+    if (kept !== null) sentences.push(`The previous one is kept as ${kept}.`);
     if (history.state !== "recorded") {
       sentences.push(recordingWarning(history.state, history.direction, history.problem, "restore"));
     }
@@ -652,7 +652,7 @@ export function createDataPage(createCommands, confirmations) {
     if (texts.backups !== null) group.append(line(texts.backups));
     else {
       const backups = list("nami-data__backups", database.backups, database.backup_count, (file) => backupRow(role, file));
-      backups.ariaLabel = `Backups of ${NAMES[role]}, newest first`;
+      backups.ariaLabel = `Backups of ${NAMES[role]}`;
       group.append(backups);
     }
     const details = element("details", "nami-data__details");

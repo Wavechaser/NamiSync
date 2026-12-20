@@ -70,8 +70,8 @@ _PROBLEM_LINES = 20
 _COPY_PAGES = 1024
 _SIDECARS = ("-wal", "-shm", "-journal")
 _STAMP = "%Y%m%dT%H%M%S%f"
-# backup_database's published name after its main's: the UTC stamp, ASCII digits only.
-_MAINTENANCE_BACKUP = re.compile(r"\.backup-([0-9]{8}T[0-9]{12})Z")
+# Earlier maintenance backups carry only the UTC stamp.
+_MAINTENANCE_BACKUP = re.compile(r"\.backup-(?:g([1-9][0-9]*)-)?([0-9]{8}T[0-9]{12})Z")
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 _Result = TypeVar("_Result")
 
@@ -486,10 +486,35 @@ def _backup_failed(role: str, path: Path, error: BaseException) -> DatabaseBacku
     )
 
 
+def _maintenance_order(main: str, name: str) -> tuple[int, datetime] | None:
+    if os.path.normcase(name[:len(main)]) != os.path.normcase(main):
+        return None
+    match = _MAINTENANCE_BACKUP.fullmatch(name[len(main):])
+    if match is None:
+        return None
+    try:
+        at = datetime.strptime(match[2], _STAMP).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return int(match[1] or 0), at
+
+
+def _next_generation(main: Path, other: Path | None) -> int:
+    # Count matching names even when stat would fail. Only rotation decides
+    # which entries are eligible for removal.
+    highest = 0
+    for name in os.listdir(main.parent):
+        order = _maintenance_order(main.name, name)
+        if order is not None and main.parent / name != other:
+            highest = max(highest, order[0])
+    return highest + 1
+
+
 def backup_database(
     path: str | Path, *, history: bool, claim: DatabaseClaim, now: datetime,
+    other: Path | None = None,
 ) -> Path:
-    """Publish a verified backup beside a current database, named for ``now``.
+    """Publish a verified backup beside a current database in the next generation.
 
     ``now`` must be read after both maintenance claims are held. A ledger
     backup's copy, and only the copy, gains a ``backup-cut`` row naming its
@@ -500,7 +525,7 @@ def backup_database(
 
     resolved = _require_claim(path, claim)
     role = _role(history)
-    name = resolved.with_name(f"{resolved.name}.backup-{_stamp(now)}")
+    stamp = _stamp(now)
     cut_at = encode_utc(now)
     try:
         source = _open_read_only(resolved)
@@ -508,6 +533,8 @@ def backup_database(
         raise _backup_failed(role, resolved, error) from error
     try:
         try:
+            generation = _next_generation(resolved, other)
+            name = resolved.with_name(f"{resolved.name}.backup-g{generation}-{stamp}")
             # A backup in place, an older or unusable source refuses typed.
             _validate_reader_contract(source, history=history)
             counts = _row_counts(source, _tables(source))
@@ -576,29 +603,25 @@ def rotate_backups(
     """Remove the oldest maintenance backups beyond ``keep``, never a ``protect`` path.
 
     ``claim`` must be this database's held exclusive maintenance claim. The
-    population is regular files beside the database named exactly
-    ``<main>.backup-<UTC stamp>Z`` in the maintenance backup's own format
-    (ASCII digits only); migration backups, temporaries and replaced sets never
-    match. Each ``protect`` path (the new backup, and both live database mains,
-    whose custom names may match the pattern) is never removed or counted;
-    beside the new backup, the newest ``keep - 1`` others by stamp are kept.
+    population is regular files in the maintenance grammar. Legacy names
+    retain their exact main spelling requirement. Exclude protected live paths.
     A failed removal or listing is reported, never raised.
     """
 
     if keep < 1:
-        raise ValueError("rotation keeps at least the new backup")
+        raise ValueError("rotation keeps at least one backup")
     resolved = _require_claim(path, claim)
     protected = {os.path.normcase(validate_database_path(kept)) for kept in protect}
     try:
         entries = list(os.scandir(resolved.parent))
     except OSError as error:
         return BackupRotation(unlisted=(resolved.parent, f"{type(error).__name__}: {error}"))
-    others: list[tuple[str, Path]] = []
+    others: list[tuple[int, datetime, Path]] = []
     for entry in entries:
-        if not entry.name.startswith(resolved.name):
+        order = _maintenance_order(resolved.name, entry.name)
+        if order is None or (not order[0] and not entry.name.startswith(resolved.name)):
             continue
-        match = _MAINTENANCE_BACKUP.fullmatch(entry.name[len(resolved.name):])
-        if match is None or os.path.normcase(resolved.parent / entry.name) in protected:
+        if os.path.normcase(resolved.parent / entry.name) in protected:
             continue
         try:
             observed = entry.stat(follow_symlinks=False)
@@ -608,11 +631,11 @@ def rotate_backups(
             getattr(observed, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT
         ):
             continue
-        others.append((match.group(1), resolved.parent / entry.name))
+        others.append((*order, resolved.parent / entry.name))
     others.sort(reverse=True)
     removed: list[Path] = []
     failures: list[tuple[Path, str]] = []
-    for _, candidate in others[keep - 1:]:
+    for _, _, candidate in others[keep:]:
         try:
             candidate.unlink()
         except OSError as error:
@@ -664,6 +687,7 @@ class MaintenanceBackup:
     path: Path
     at: datetime
     size: int
+    generation: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -715,9 +739,9 @@ def find_database_leftovers(
         rest = entry.name[len(resolved.name):]
         temporary = _TEMPORARY.fullmatch(rest)
         migration = _MIGRATION_BACKUP.fullmatch(rest)
-        backup = migration or _MAINTENANCE_BACKUP.fullmatch(rest)
+        order = _maintenance_order(resolved.name, entry.name)
         found = resolved.parent / entry.name
-        if (temporary is None and backup is None) or os.path.normcase(found) in kept:
+        if (temporary is None and migration is None and order is None) or os.path.normcase(found) in kept:
             continue
         try:
             observed = entry.stat(follow_symlinks=False)
@@ -730,18 +754,18 @@ def find_database_leftovers(
         if temporary is not None:
             temporaries.append(DatabaseTemporary(found, temporary.group(1), observed.st_size))
             continue
-        try:
-            # Either grammar's last group is the stamp.
-            at = datetime.strptime(backup[backup.lastindex], _STAMP).replace(tzinfo=timezone.utc)
-        except ValueError:
+        if order is not None:
+            generation, at = order
+            maintenance.append(MaintenanceBackup(found, at, observed.st_size, generation))
             continue
-        if migration is None:
-            maintenance.append(MaintenanceBackup(found, at, observed.st_size))
+        try:
+            at = datetime.strptime(migration[2], _STAMP).replace(tzinfo=timezone.utc)
+        except ValueError:
             continue
         backups.append(MigrationBackup(
             found, role, int(migration.group(1)), at, observed.st_size,
         ))
-    maintenance.sort(key=lambda item: item.at, reverse=True)
+    maintenance.sort(key=lambda item: (item.generation, item.at), reverse=True)
     return DatabaseLeftovers(role, tuple(temporaries), tuple(backups), tuple(maintenance))
 
 
@@ -1156,6 +1180,7 @@ def restore_database(
     claim: DatabaseClaim,
     now: datetime,
     held_open: bool = False,
+    other: Path | None = None,
 ) -> DatabaseRestore:
     """Replace one database with a verified image of a backup, updated if older.
 
@@ -1224,7 +1249,7 @@ def restore_database(
     if in_place:
         # No backup, no change. Not followed by rotation, so a restore never
         # removes its own source.
-        backup_kept = backup_database(resolved, history=history, claim=claim, now=now)
+        backup_kept = backup_database(resolved, history=history, claim=claim, now=now, other=other)
     kept, kept_as = backup_kept, ("backup" if in_place else None)
 
     instance_id = None if history else new_instance_id()

@@ -62,7 +62,7 @@ pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing an
 UTC = timezone.utc
 _T1 = datetime(2026, 11, 25, 9, 30, 1, 250000, tzinfo=UTC)
 _T2 = datetime(2026, 11, 25, 10, 0, 0, tzinfo=UTC)
-_BACKUP_NAME = re.compile(r"(ledger|history)\.db\.backup-(\d{8}T\d{12})Z")
+_BACKUP_NAME = re.compile(r"(ledger|history)\.db\.backup-g[1-9][0-9]*-(\d{8}T\d{12})Z")
 
 
 def _pair(directory: Path, *, recorded: bool = True) -> tuple[Path, Path]:
@@ -112,7 +112,7 @@ def test_ledger_backup_records_its_own_cut_and_leaves_the_source_main_unchanged(
     with hold_maintenance_claims(ledger, history) as claims:
         backup = backup_database(ledger, history=False, claim=claims.ledger, now=_T1)
 
-    assert backup == ledger.with_name("ledger.db.backup-20261125T093001250000Z")
+    assert backup == ledger.with_name("ledger.db.backup-g1-20261125T093001250000Z")
     assert _BACKUP_NAME.fullmatch(backup.name)
     # The source main is byte-identical; a -wal that existed keeps its bytes.
     # A read-only connection may leave SQLite's own empty -wal and -shm behind.
@@ -145,7 +145,7 @@ def test_history_backup_is_an_exact_current_copy(tmp_path: Path) -> None:
     with hold_maintenance_claims(ledger, history) as claims:
         backup = backup_database(history, history=True, claim=claims.history, now=_T1)
 
-    assert backup.name == "history.db.backup-20261125T093001250000Z"
+    assert backup.name == "history.db.backup-g1-20261125T093001250000Z"
     assert history.read_bytes() == main_before
     assert _counts(backup) == counts
     assert _query(backup, "SELECT run_token FROM history_runs") == [("seeded",)]
@@ -193,11 +193,11 @@ def test_a_failed_backup_publishes_nothing(
 
 def test_a_backup_never_replaces_a_file_at_its_name(tmp_path: Path) -> None:
     ledger, history = _pair(tmp_path)
-    occupied = _touch(tmp_path / "ledger.db.backup-20261125T093001250000Z", b"someone else's")
+    occupied = _touch(tmp_path / "ledger.db.backup-g1-20261125T093001250000Z", b"someone else's")
 
     with hold_maintenance_claims(ledger, history) as claims:
         with pytest.raises(DatabaseBackupFailed):
-            backup_database(ledger, history=False, claim=claims.ledger, now=_T1)
+            backup_database(ledger, history=False, claim=claims.ledger, now=_T1, other=occupied)
 
     assert occupied.read_bytes() == b"someone else's"
     assert not list(tmp_path.glob("*.tmp"))
@@ -246,9 +246,8 @@ def test_rotation_removes_only_the_oldest_recognized_backups(tmp_path: Path) -> 
         "20261123T000000000000", "20261124T000000000000",
     ]
     recognized = [_touch(tmp_path / f"ledger.db.backup-{stamp}Z") for stamp in stamps]
-    # The newly published backup carries an older stamp than two others
-    # (a clock set back): it is kept anyway, with the newest two others.
-    published = _touch(tmp_path / "ledger.db.backup-20261119T000000000000Z")
+    # A numbered backup outranks every older-format file despite the earlier stamp.
+    published = _touch(tmp_path / "ledger.db.backup-g1-20261119T000000000000Z")
     target = tmp_path / "elsewhere"
     target.mkdir()
     (tmp_path / "ledger.db.backup-20261130T000000000000Z").mkdir()
@@ -274,7 +273,7 @@ def test_rotation_removes_only_the_oldest_recognized_backups(tmp_path: Path) -> 
     before = _files(tmp_path)
 
     with hold_maintenance_claims(main, tmp_path / "history.db") as claims:
-        rotation = rotate_backups(main, claim=claims.ledger, keep=3, protect=(published,))
+        rotation = rotate_backups(main, claim=claims.ledger, keep=3, protect=(main,))
 
     assert rotation.failures == ()
     assert sorted(path.name for path in rotation.removed) == sorted(
@@ -303,7 +302,7 @@ def test_a_failed_removal_is_reported_and_the_rest_rotate(tmp_path: Path) -> Non
     )
     try:
         with hold_maintenance_claims(tmp_path / "ledger.db", main) as claims:
-            rotation = rotate_backups(main, claim=claims.history, keep=3, protect=(paths[4],))
+            rotation = rotate_backups(main, claim=claims.history, keep=3, protect=(main,))
     finally:
         _winapi.CloseHandle(handle)
     assert [path.name for path, _ in rotation.failures] == [names[0]]
@@ -506,7 +505,7 @@ def test_ledger_restore_in_place_issues_a_new_instance_and_keeps_the_lineage(
     result = _restore(ledger, history, backup)
 
     assert (result.role, result.kept_as, result.source) == ("ledger", "backup", backup)
-    assert result.kept == ledger.with_name("ledger.db.backup-20261125T100000000000Z")
+    assert result.kept == ledger.with_name("ledger.db.backup-g2-20261125T100000000000Z")
     assert (result.restored_instance_id, result.cut_at) == (old_instance, _T1)
     assert result.instance_id not in (None, old_instance)
     assert ledger.stat().st_ino == inode
@@ -597,7 +596,7 @@ def test_a_database_failing_integrity_check_is_set_aside(tmp_path: Path) -> None
 
     assert result.kept_as == "replaced"
     assert result.kept.read_bytes() == broken
-    assert not list(tmp_path.glob("ledger.db.backup-20261125T100000000000Z"))
+    assert not list(tmp_path.glob("ledger.db.backup-g2-20261125T100000000000Z"))
     assert _check(ledger, history).state is DatabaseCheckState.OK
 
 
@@ -710,7 +709,7 @@ def test_a_restore_image_that_fails_verification_restores_nothing(
         _restore(ledger, history, backup)
     assert not failed.value.unconfirmed
     # The pre-restore backup was published first; the failure carries it.
-    assert failed.value.kept == ledger.with_name("ledger.db.backup-20261125T100000000000Z")
+    assert failed.value.kept == ledger.with_name("ledger.db.backup-g2-20261125T100000000000Z")
     assert failed.value.kept.exists() and str(failed.value.kept) not in str(failed.value)
     assert _instance(ledger) == instance_id
     assert not list(tmp_path.glob("*.restore-*"))
@@ -856,7 +855,7 @@ def test_a_step_breaking_its_post_conditions_in_the_image_restores_nothing(
     assert "free space" not in message and "write access" not in message
     assert not failed.value.unconfirmed
     # The pre-restore backup was published first; the failure carries it.
-    assert failed.value.kept == ledger.with_name("ledger.db.backup-20261125T100000000000Z")
+    assert failed.value.kept == ledger.with_name("ledger.db.backup-g1-20261125T100000000000Z")
     assert ledger.read_bytes() == main and _ledger_facts(ledger) == facts
     assert not list(ledger.parent.glob("*.restore-*"))
 

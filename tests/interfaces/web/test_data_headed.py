@@ -130,7 +130,7 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert backed_up["notice"] == "Backed up both databases."
     assert [len(backups) for backups in backed_up["backups"]] == [2, 1]
     backup = paths.ledger.with_name(backed_up["backup"])
-    assert backup.is_file() and backup.name.startswith("ledger.db.backup-2")
+    assert backup.is_file() and backup.name.startswith("ledger.db.backup-g1-")
 
     # One dialog holds the place, the count and the paired-rows warning.
     asked = report["purge_asked"]
@@ -170,7 +170,7 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert "Close them, then restore again." in refused["notice"]
     assert refused["listed"] == opened["listed"] - 1 and refused["backups"] == 2 and refused["focus_on_page"] is True
     restored = report["restored"]
-    assert restored["notice"] == "Ledger restored. The previous one is now the newest backup."
+    assert restored["notice"] == f"Ledger restored. The previous one is kept as {restored['backups'][0]}."
     assert restored["focus_on_page"] is True
     assert restored["row"][0] == str(library) and restored["row"][3:] == ["6", "0", "2"], "purged and forgotten rows are back"
     assert restored["listed"] == opened["listed"]

@@ -252,7 +252,7 @@ same for a database that passes its check:
 ```powershell
 namisync check
 namisync backup
-namisync restore ledger $env:LOCALAPPDATA\NamiSync\ledger.db.backup-20260101T120000000000Z
+namisync restore ledger $env:LOCALAPPDATA\NamiSync\ledger.db.backup-g1-20260101T120000000000Z
 ```
 
 `trash` is the default deletion policy; `additive` is public, while `mirror`

@@ -814,7 +814,7 @@ const cases = {
     assert.deepEqual(view.notice(), ["running",
       "Restoring the ledger; no task can start meanwhile."]);
     await answer("restore", restoredReply());
-    assert.deepEqual(view.notice(), ["done", "Ledger restored. The previous one is now the newest backup."]);
+    assert.deepEqual(view.notice(), ["done", "Ledger restored. The previous one is kept as ledger.db.backup-20261220T010203456789Z."]);
     assert.deepEqual(view.restored, ["ledger"]);
     assert.deepEqual(sent(), [["files"]], "only the backups are read again");
     assert.equal(view.rows().length, 0, "no row of the replaced ledger stays");
@@ -838,7 +838,7 @@ const cases = {
     assert.equal(view.notice()[1], "Restoring History; no inventory, sync or integrity check can start meanwhile.");
     assert.deepEqual(await answer("restore", restoredReply({ kept: "history.db.backup-20261220T010203456789Z" })),
       ["history", own.name]);
-    assert.equal(view.notice()[1], "History restored. The previous one is now the newest backup.");
+    assert.equal(view.notice()[1], "History restored. The previous one is kept as history.db.backup-20261220T010203456789Z.");
     assert.equal(view.database("history")[0], "Not checked since restore");
     assert.deepEqual([view.restored, sent()], [["ledger", "history"], [["files"]]]);
   },
@@ -904,7 +904,7 @@ const cases = {
       const view = await backupsPage();
       await restoreOldest(view, restoredReply({ history: { state, problem: "its file is read-only", direction: DIRECTION } }));
       assert.equal(view.notice()[0], "attention");
-      assert.ok(view.notice()[1].endsWith(`newest backup. ${words} (its file is read-only). ${DIRECTION}`), view.notice()[1]);
+      assert.ok(view.notice()[1].endsWith(`ledger.db.backup-20261220T010203456789Z. ${words} (its file is read-only). ${DIRECTION}`), view.notice()[1]);
     }
     const beside = await backupsPage();
     await restoreOldest(beside, restoredReply({ reason: "history-contract", guidance: [line("Look at History.")] }));

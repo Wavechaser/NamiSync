@@ -322,6 +322,40 @@ def test_backup_refuses_an_incomplete_pair_with_the_completion_direction(
     assert _files(tmp_path) == before
 
 
+def test_restore_then_backup_after_clock_rollback_preserves_previous_ledger(tmp_path: Path) -> None:
+    ledger, history = _pair(tmp_path)
+    copies = [
+        _backup(ledger, history, clock=_Clock(_T1 + timedelta(minutes=i)))["ledger"]
+        for i in range(3)
+    ]
+    _add_run(ledger)
+    clock = _Clock(_T1 - timedelta(days=1))
+    result = restore_database_from_backup(ledger, history, "ledger", copies[0], clock=clock)
+    kept = result.restore.kept
+    previous = kept.read_bytes()
+
+    clock.value += timedelta(minutes=1)
+    latest = _backup(ledger, history, clock=clock)["ledger"]
+    assert kept.read_bytes() == previous
+    listed = list_pair_leftovers(ledger, history)[0].files.maintenance_backups
+    assert [item.path for item in listed] == [latest, kept, copies[2]]
+
+
+def test_equal_timestamps_rotate_by_numeric_generation(tmp_path: Path) -> None:
+    ledger, history = _pair(tmp_path)
+    for generation in (6, 7):
+        (tmp_path / f"LEDGER.DB.backup-g{generation}-20261125T090000000000Z").touch()
+    # A matching name advances the number even when it cannot enter rotation.
+    folder = tmp_path / "LEDGER.DB.backup-g8-20261125T090000000000Z"
+    folder.mkdir()
+    clock = _Clock(_T1)
+    for _ in range(2):
+        _backup(ledger, history, clock=clock)
+    listed = list_pair_leftovers(ledger, history)[0].files.maintenance_backups
+    assert [item.generation for item in listed] == [10, 9, 7]
+    assert folder.is_dir()
+
+
 def test_backups_rotate_to_three_and_leave_migration_backups(tmp_path: Path) -> None:
     ledger, history = copy_released_pair(tmp_path / "data")
     migrated = upgrade_database_pair(ledger, history, create=True).backups
@@ -336,17 +370,17 @@ def test_backups_rotate_to_three_and_leave_migration_backups(tmp_path: Path) -> 
         published.append(result)
     assert [len(result.removed) for result in published] == [0, 0, 0, 2, 2]
     for role in ("ledger", "history"):
-        assert sorted(path.name for path in ledger.parent.glob(f"{role}.db.backup-2*")) == [
-            f"{role}.db.backup-20261125T09{minute:02d}00000000Z" for minute in (2, 3, 4)
+        assert sorted(path.name for path in ledger.parent.glob(f"{role}.db.backup-g*")) == [
+            f"{role}.db.backup-g{minute + 1}-20261125T09{minute:02d}00000000Z" for minute in (2, 3, 4)
         ]
     assert all(path.exists() for path in migrated)
 
 
 def test_rotation_never_removes_a_live_database_named_like_a_backup(tmp_path: Path) -> None:
     # A valid custom History path that matches the ledger's backup pattern,
-    # with the oldest stamp of all.
+    # with a generation above any of the ledger backups.
     ledger = tmp_path / "ledger.db"
-    history = tmp_path / "ledger.db.backup-20200101T000000000000Z"
+    history = tmp_path / "ledger.db.backup-g99-20200101T000000000000Z"
     assert initialize_database_pair(ledger, history).state is DatabasePairState.READY
     history_bytes = history.read_bytes()
 
@@ -359,8 +393,8 @@ def test_rotation_never_removes_a_live_database_named_like_a_backup(tmp_path: Pa
 
     assert history.read_bytes() == history_bytes
     # History is not counted toward the three kept ledger backups.
-    assert sorted(path.name for path in tmp_path.glob("ledger.db.backup-2026*")) == [
-        f"ledger.db.backup-20261125T09{minute:02d}00000000Z" for minute in (2, 3, 4)
+    assert sorted(path.name for path in tmp_path.glob("ledger.db.backup-g?-2026*")) == [
+        f"ledger.db.backup-g{minute + 1}-20261125T09{minute:02d}00000000Z" for minute in (2, 3, 4)
     ]
     assert check_database_pair(ledger, history).contract.state is DatabasePairState.READY
 

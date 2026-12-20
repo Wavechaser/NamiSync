@@ -1420,7 +1420,9 @@ may then have committed, so the page reads the ledger again and never repeats
 it. `DatabaseLeftovers`, the ledger's then History's, is exactly
 `{role,state,folder,name,temporary_count,temporaries:[{name,kind,size}],backup_count,backups:[{name,version,at,size}]}`,
 `name` the database's own file name and `backups` its maintenance and update
-backups together, newest first, `version` null for a maintenance backup, whose
+backups together. Maintenance backups come first in
+[rotation order](DATABASE.md#data-protection), then update backups by descending
+timestamp. `version` is null for a maintenance backup, whose
 name does not say it. At most 256 files of each kind stand beside the true
 count, with `state` `listed`,
 `maintenance-active` (another operation holds that database exclusively) or

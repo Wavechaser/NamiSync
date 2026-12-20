@@ -1468,9 +1468,8 @@ sentences. Beside each name stands what the last check in this window found:
 "Passed check · 2026-12-20 10:02", a finding that needs action in full with its
 steps and command below it, "Not checked", or "Not checked since restore"; never a
 word on health without a check. Each backup is one row, its time to the second, its
-size, "Before update" when an update kept it, and Restore; newest first, and no
-entry is called the best or latest good one, because right after a restore the
-newest is the database just replaced. "N more not shown" counts those beyond the
+size, "Before update" when an update kept it, and Restore. The page keeps
+[the listing order](BRIDGE.md) without recommending any copy. "N more not shown" counts those beyond the
 listed ones, "No backups" stands for none. The row's and Restore's tooltip is the
 backup's file name. Back up databases' tooltip says how many backups it keeps.
 
@@ -1497,7 +1496,7 @@ and the page stays readable. It is no rail task: Pause all leaves it alone, and 
 closing window waits for it.
 
 The line then says what it came to and the next step, and no more. A restore reads
-"Ledger restored. The previous one is now the newest backup.", the second sentence
+"Ledger restored. The previous one is kept as `<filename>`.", the second sentence
 only when one was kept, with History only when it did not record it; a refusal for open tasks "Close “Task 1: Plan ready”
 first, then restore again.", with the first three names and "N more". The others
 name a backup that is gone, unreadable, damaged, newer, of the other database or
