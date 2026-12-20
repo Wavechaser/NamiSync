@@ -2609,16 +2609,13 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
   Independent CLI, workflow and History checks passed 255 cases including
   a killed Forget, later Forget and changed ledger instance.
   Net −62 product, −16 tests.
-- **M2-S27 Desktop maintenance actions** (accepted 2026-12-20, after S25–S26).
-  Keep paging, counts and selection with Locations, listings and dated
-  checks with Database. Share review, cancellation and settlement for
-  Purge, Forget and Restore. Retire stale views after a possible
-  replacement and reread on display. Keep G1's unseen result on its
-  originating page and B3b's restore block and close wait.
-  - **Check** leaving during review, switching pages during a commit,
-    a lost reply, restore with stale reads and closing during work.
-    Never replay or act on a stale target. Retained results still say
-    what was recorded at the time. Exercise the installed page journey.
+- **M2-S27 Desktop maintenance actions** (complete, 2026-12-20, accepted
+  2026-12-20). [Locations and Database](DESKTOP_UI.md#locations-and-database)
+  share confirmation and settlement. The original page keeps unseen
+  results. Stale callbacks cannot commit. Integrated S29. 4,015 passed,
+  then 23 frontend and API checks passed after changing comparison order
+  to avoid an assignment check's false match. All three installed Data,
+  History and close journeys passed again. Net −37 product, +3 tests.
 - **M2-S28 Maintenance test consolidation** (accepted 2026-12-20, after S27).
   Review the remaining guidance text and command matrices, History lock
   and advisory cases, and affected CLI and browser probes. Separate
@@ -2648,7 +2645,7 @@ B3c's migration backup question with B3c.
   eligible below numbered copies. [BUG-0444](BUGS.md#bug-0444) reproduced
   and fixed. 2,524 passed, one symlink privilege skip. Independent checks
   passed 11 cases including rollback, equal times, exclusions and 9 to 10.
-  Net +23 product, +36 tests.
+  Net +19 product, +31 tests.
 - **M2-S30 Delete a selected backup** (proposed, after S29). Also needs
   S27. Allow one listed maintenance backup, including a pre-restore
   backup, to be removed after explicit confirmation of the database,

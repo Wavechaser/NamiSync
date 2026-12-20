@@ -1413,6 +1413,9 @@ parsed as markup.
 Entry and Refresh read only the page in view. Switching pages discards
 an unanswered review. A commit continues and both pages show its progress.
 Its result waits on the originating page so the next step is available there.
+Purge, Forget and Restore share one review and confirmation flow. Only the
+current confirmation may send its reviewed operation, once. A possible
+replacement retires the affected reads before actions resume.
 M2-B3a, M2-B3b, M2-G1. `data_commands.js` owns both pages: the page of locations
 shown with its place, each one's counts, the selected location, the files listed
 beside the databases, what the last check in this window found of each, and the
@@ -1497,8 +1500,9 @@ closing window waits for it.
 
 The line then says what it came to and the next step, and no more. A restore reads
 "Ledger restored. The previous one is kept as `<filename>`.", the second sentence
-only when one was kept, with History only when it did not record it; a refusal for open tasks "Close “Task 1: Plan ready”
-first, then restore again.", with the first three names and "N more". The others
+only when one was kept, with History only when it did not record it; a refusal for
+open tasks names up to three, gives the remaining count and displays the
+service's instructions. The others
 name a backup that is gone, unreadable, damaged, newer, of the other database or
 not one NamiSync restores; the databases in use; one database backed up and the
 other not; older backups that could not be removed, by name; or a folder that could

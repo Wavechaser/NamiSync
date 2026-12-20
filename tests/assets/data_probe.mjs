@@ -382,6 +382,8 @@ const cases = {
       "History cannot record this purge now (its files look damaged). It still proceeds if you confirm, and History will not list it."]);
     assert.deepEqual(sent(), [], "nothing is committed before the confirmation");
     dialog.onConfirm();
+    dialog.onConfirm();
+    dialog.onCancel();
     assert.deepEqual(sent(), [["commit purge", "1", TOKEN]], "the commit is of the reviewed location, not the selected one");
     assert.deepEqual(view.notice(), ["running", "Purging E:\\Folder 1…"]);
     calls[0].delay();
@@ -807,6 +809,7 @@ const cases = {
     assert.equal(view.notice()[1], "Confirm Restore in the dialog.");
     assertSameNode(dialog.returnFocus(), button);
     dialog.onCancel();
+    dialog.onConfirm();
     assert.deepEqual([view.notice(), sent(), view.restored], [null, [], []]);
     button.click();
     await answer("review restore", restoreReview());

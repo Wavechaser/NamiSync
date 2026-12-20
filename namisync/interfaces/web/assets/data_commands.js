@@ -213,17 +213,14 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     publish();
   }
 
-  function settle(kind, id, text, value) {
-    settled({ kind, id, text, ...value });
-  }
-
   function settled(value) {
+    results[action.page] = { value: Object.freeze(value), shown: false };
     action = null;
-    const page = STEPS[value.kind] ? "locations" : "database";
-    results[page] = { value: Object.freeze(value), shown: false };
+    publish();
   }
 
   function begin(attempt) {
+    attempt.page = nav.location.page;
     action = attempt;
     results[nav.location.page] = null;
     publish();
@@ -249,57 +246,73 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     void countLocations(() => live() && nav.location.page === "locations");
   }
 
-  // One purge or forget at a time, for the selected location.
-  async function start(kind) {
+  function start(kind) {
     const location = locationOf(selected);
     if (action !== null || location === null || nav.location.page !== "locations"
         || counts.get(selected).state === "gone") return;
-    const { location_id: id, text } = location;
-    const attempt = { kind, id, text, step: "review", delayed: false };
+    return review({ kind, id: selected, text: location.text });
+  }
+
+  function restore(role, name) {
+    const database = leftovers.databases?.find((item) => role === item.role);
+    if (action !== null || nav.location.page !== "database"
+        || !database?.backups.some((item) => item.name === name)) return;
+    return review({ kind: "restore", role, name });
+  }
+
+  async function review(target) {
+    const { kind, role, name, id, text } = target;
+    const attempt = { ...target, step: "review", delayed: false };
     begin(attempt);
     let reply = null;
     try {
-      reply = await STEPS[kind].review(id, () => delay(attempt));
+      const delayed = () => delay(attempt);
+      reply = kind === "restore" ? await bridge.reviewRestore(role, name, delayed)
+        : await STEPS[kind].review(id, delayed);
     } catch {
-      // Worded below as a review that could not be read.
+      // An unreadable review cannot be confirmed.
     }
-    // The page was left while the review ran, even if it shows again: nothing
-    // to confirm, or to say.
     if (action !== attempt) return;
-    if (nav.location.page !== "locations") {
+    if (nav.location.page !== attempt.page) {
       action = null;
       return;
     }
     if (reply?.state !== "reviewed") {
       const gone = reply?.state === "gone";
-      settle(kind, id, text, gone ? { state: "refused", refusal: "unknown-location" }
-        : { state: "unreadable", reason: reply?.reason ?? null });
-      publish();
-      if (gone) reread(id, true);
+      if (kind === "restore") {
+        const reason = { gone: "backup-gone", "maintenance-active": "database-in-use" }[reply?.state] ?? "review-failed";
+        settled({ kind, role, state: "refused", reason, guidance: [], kept: null });
+        relist();
+      } else {
+        settled({ ...target, ...(gone ? { state: "refused", refusal: "unknown-location" }
+          : { state: "unreadable", reason: reply?.reason ?? null }) });
+        if (gone) reread(id, true);
+      }
       return;
     }
     const { review } = reply;
-    if (review.text !== text) {
-      settle(kind, id, text, { state: "moved" });
-      publish();
+    if (kind !== "restore" && review.text !== text) {
+      settled({ ...target, state: "moved" });
       reread(id, true);
       return;
     }
     if (kind === "purge" && review.rows === 0) {
-      settle(kind, id, text, { state: "nothing" });
-      publish();
+      settled({ ...target, state: "nothing" });
       reread(id, false);
       return;
     }
     attempt.step = "confirm";
     attempt.delayed = false;
     publish();
-    confirm(kind, review, {
+    confirm(kind === "restore" ? `restore-${role}` : kind, review, {
       onCancel() {
+        if (action !== attempt || attempt.step !== "confirm") return;
         action = null;
         publish();
       },
-      onConfirm() { void commit(attempt, review.token); },
+      onConfirm() {
+        if (action === attempt && attempt.step === "confirm") void commit(attempt, review.token);
+      },
     });
   }
 
@@ -310,21 +323,25 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   }
 
   async function commit(attempt, token) {
-    const { kind, id, text } = attempt;
+    const { kind, id, text, role, name } = attempt;
     attempt.step = "commit";
     publish();
     let reply = null;
     try {
-      reply = await STEPS[kind].commit(id, token, () => delay(attempt));
+      const delayed = () => delay(attempt);
+      reply = kind === "restore" ? await bridge.restoreDatabase(role, name, delayed)
+        : await STEPS[kind].commit(id, token, delayed);
     } catch {
-      // Whether the delete committed is unknown, so the page looks again.
+      // A lost reply may follow a commit. Reread without replay.
     }
-    if (reply === null) settle(kind, id, text, { state: "unconfirmed" });
-    else if (reply.state === "done") settle(kind, id, text, { state: "done", ...reply.result });
-    else {
-      settle(kind, id, text, { state: "refused", refusal: reply.refusal, ...taskNames(reply) });
+    if (kind === "restore") {
+      finishRestore(role, reply);
+      return;
     }
-    publish();
+    const result = reply === null ? { state: "unconfirmed" }
+      : reply.state === "done" ? { state: "done", ...reply.result }
+      : { state: "refused", refusal: reply.refusal, ...taskNames(reply) };
+    settled({ kind, id, text, ...result });
     reread(id, kind === "forget" || reply === null || reply.refusal === "unknown-location");
   }
 
@@ -354,7 +371,6 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       kind: "check", state: reply?.state ?? "unconfirmed",
       unsound: Object.freeze((reply?.databases ?? []).filter(({ state }) => state !== "ok").map(({ role }) => role)),
     });
-    publish();
   }
 
   async function backup() {
@@ -368,77 +384,24 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       // A backup may have been made, so the listing is read again either way.
     }
     settled({ kind: "backup", ...(reply ?? { state: "unconfirmed" }) });
-    publish();
     relist();
   }
 
-  // One listed backup, by its role and name; both are resolved again.
-  async function restore(role, name) {
-    const listed = leftovers.databases?.find((database) => role === database.role)
-      ?.backups.find((item) => item.name === name);
-    if (action !== null || listed === undefined || nav.location.page !== "database") return;
-    const attempt = { kind: "restore", role, name, step: "review", delayed: false };
-    begin(attempt);
-    let reply = null;
-    try {
-      reply = await bridge.reviewRestore(role, name, () => delay(attempt));
-    } catch {
-      // Worded as a backup that could not be looked up.
+  function finishRestore(role, reply) {
+    const replaced = reply === null || reply.state === "done" || reply.reason === "restore-unconfirmed";
+    if (replaced) {
+      checks = Object.freeze({ ...checks, [role]: RESTORED });
+      if (role === "ledger") {
+        Object.assign(list, { after: null, earlier: [], page: null, state: "idle", reason: null });
+        counts = new Map();
+        selected = null;
+      }
     }
-    if (action !== attempt) return;
-    if (nav.location.page !== "database") {
-      action = null;
-      return;
-    }
-    if (reply?.state !== "reviewed") {
-      const reason = { gone: "backup-gone", "maintenance-active": "database-in-use" }[reply?.state] ?? "review-failed";
-      settled({ kind: "restore", role, state: "refused", reason, guidance: [], kept: null });
-      publish();
-      relist();
-      return;
-    }
-    attempt.step = "confirm";
-    attempt.delayed = false;
-    publish();
-    confirm(`restore-${role}`, reply.review, {
-      onCancel() {
-        action = null;
-        publish();
-      },
-      onConfirm() { void commitRestore(attempt); },
-    });
-  }
-
-  async function commitRestore(attempt) {
-    const { role, name } = attempt;
-    attempt.step = "commit";
-    publish();
-    let reply = null;
-    try {
-      reply = await bridge.restoreDatabase(role, name, () => delay(attempt));
-    } catch {
-      // Whether the database was replaced is unknown.
-    }
-    settled({
-      kind: "restore", role,
-      ...(reply === null ? { state: "unconfirmed" } : { ...reply, ...taskNames(reply) }),
-    });
-    if (reply !== null && reply.state !== "done" && reply.reason !== "restore-unconfirmed") {
-      publish();
-      relist();
-      return;
-    }
-    // Replaced, or it may be: nothing read from the old one is shown as the new one's.
-    checks = Object.freeze({ ...checks, [role]: RESTORED });
-    if (role === "ledger") {
-      Object.assign(list, { after: null, earlier: [], page: null, state: "idle", reason: null });
-      counts = new Map();
-      selected = null;
-    }
-    publish();
-    if (role === "ledger" && nav.location.page === "locations") refresh();
+    settled({ kind: "restore", role,
+      ...(reply === null ? { state: "unconfirmed" } : { ...reply, ...taskNames(reply) }) });
+    if (replaced && role === "ledger" && nav.location.page === "locations") refresh();
     else relist();
-    afterRestore(role);
+    if (replaced) afterRestore(role);
   }
 
   publish();
