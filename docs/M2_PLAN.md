@@ -1195,6 +1195,11 @@ Checkpoints:
        Unchanged, verified and baselined files, and everything else, become a
        count.
     2. Archive-and-reset, for either database, is on the command line only.
+    3. Manual pruning comes first. The two dates are a setting.
+    4. Automatic pruning joins this row after it, not instead of it. How it
+       runs needs more design and discussion with the user before any build.
+       The user leans toward startup, when nothing is running, within a fixed
+       time, pruning as much as fits.
   - **Design** (design consult at `e99cd993`, 2026-12-20, before those
     decisions, and a second pass on the staged rule at `4c78ca50`; nothing
     built). Observed on scratch databases unless marked inferred.
@@ -1229,11 +1234,16 @@ Checkpoints:
       over a single stage, estimated). Fall back to one stage if the prune's
       review finds a reader that needs a partly held run's original order
       numbers.
-    - *Open for the user*: whether pruning can also run by itself, which the
-      user leans toward for its experience and expects to cost more
-      (recommended: manual first, then a switch that is off until turned on, as
-      this row's last outcome); whether a prune backs History up first
-      (recommended: no).
+    - *Automatic pruning, to discuss.* Batched deletion took about 1 s per
+      100,000 receipts, and needs no compaction, since later runs reuse the
+      freed space. A fixed time falls behind when a start's share is larger
+      than what was added since the last one, and an app left open or used
+      only from the command line has no start. Inferred: turning it on through
+      an ordinary counted prune would clear the backlog and be the consent.
+      Alternative to a fixed time: prune just after the window opens, batch by
+      batch, and stop when a task starts.
+    - *Open for the user*: whether a prune backs History up first (recommended:
+      no).
     - *The delete triggers* stay for every ordinary connection; the prune
       deletes on a private connection with triggers off, in batches, each
       committed with its counts and mark, then compacts. At 1,000 MiB a prune
@@ -1253,7 +1263,7 @@ Checkpoints:
       outcome 5): v10; prune and its reads; the workflow and its record;
       `verify --run`'s refusal; the prune command; the History page;
       archive-and-reset and its command; the Data page's prune control;
-      documents. The commands' guidance follows M2-B23, and the Data page
+      automatic pruning, once designed; documents. The commands' guidance follows M2-B23, and the Data page
       control follows B3b's outcome 5.
     - *Assumptions to attack.* Nothing writes to a finalized run after its
       observer closes; the counts carry everything a headline needs; pruning
