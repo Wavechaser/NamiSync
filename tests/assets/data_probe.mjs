@@ -172,7 +172,8 @@ function dataApp() {
     },
     details: (role = "ledger") => walk(byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1])
       .find(({ tagName }) => tagName === "DETAILS"),
-    restores: () => walk(root).filter((value) => value.tagName === "BUTTON" && value.textContent === "Restore…"),
+    restores: () => walk(root).filter((value) => value.tagName === "BUTTON" && byClass(value, "nami-icon--history")),
+    remove: () => walk(root).find((value) => value.tagName === "BUTTON" && byClass(value, "nami-icon--delete")),
     offered: () => ["Purge…", "Forget…"].map((text) => !view.button(text).disabled),
   };
   return view;
@@ -665,7 +666,7 @@ const cases = {
       { details: ["File details · 2 leftover files, safe to delete", "ledger.db in C:\\Data",
         "Left by interrupted operations and never used:",
         ["ledger.db.migration-0123456789abcdef.tmp (2.00 KiB)", "ledger.db.backup-0123456789abcdef.tmp (0 B)"]] }]);
-    assert.deepEqual(view.restores().map((value) => [value.ariaLabel, value.title]), [
+    assert.deepEqual(view.restores().map((value) => [value.ariaLabel, value.title.split("\n")[1]]), [
       ["Restore the ledger from the backup of 2026-12-19 01:02:03", "ledger.db.backup-20261219T010203456789Z"],
       ["Restore the ledger from the backup of 2026-12-18 01:02:03", "ledger.db.backup-v5-20261218T010203456789Z"]]);
     assert.equal(view.database("history")[1], "Other NamiSync work is using its files. Select Refresh when it ends.");
@@ -853,7 +854,9 @@ const cases = {
   async deletion() {
     for (const state of ["done", "gone", "database-in-use", "unavailable", null]) {
       const view = await backupsPage();
-      const remove = view.button("Delete…");
+      const remove = view.remove();
+      assert.equal(remove.textContent, "");
+      assert.ok(remove.title.startsWith("Delete backup"));
       remove.click();
       const asked = view.dialogs[0];
       assert.equal(asked.subject, OLDEST.name);

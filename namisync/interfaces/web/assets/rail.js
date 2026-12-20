@@ -77,7 +77,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     value.addEventListener("click", onClick);
     return value;
   }
-  const history = pageButton("nami-task-rail__history", "history", "History and Data", onHistory);
+  const history = pageButton("nami-task-rail__history", "database-settings", "History and Data", onHistory);
   const settings = pageButton("nami-task-rail__settings", "settings", "Settings", onSettings);
   rail.append(header, list, history, settings);
   const entries = new Map();

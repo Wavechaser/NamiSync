@@ -11,6 +11,14 @@ export function element(tag, className = "", text = null) {
   return value;
 }
 
+export function iconButton(icon, label, file) {
+  const value = button("", "nami-button nami-icon-button");
+  value.append(createIcon(document, icon, "sm"));
+  value.ariaLabel = label;
+  value.title = file ? `${label}\n${file}` : label;
+  return value;
+}
+
 export function button(text, className = "nami-button", icon = null) {
   const value = element("button", className, icon === null ? text : null);
   value.type = "button";

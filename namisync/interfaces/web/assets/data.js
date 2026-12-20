@@ -1,7 +1,7 @@
 import { CHECKED_AT_START, DAMAGED_RECORDS } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
-import { button, cell, createPaging, element, pageTable } from "./page_parts.js";
+import { button, cell, createPaging, element, iconButton, pageTable } from "./page_parts.js";
 import { hidesCharacters, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 
 const ROW_HEIGHT = 40;
@@ -721,9 +721,7 @@ export function createDataPage(createCommands, confirmations) {
     const words = element("span", "nami-data__backup-words");
     words.title = name;
     words.append(...backupWords(file).map((text) => element("span", "", text)));
-    const value = button("Restore…");
-    value.title = name;
-    value.ariaLabel = `Restore ${NAMES[role]} from the backup of ${formatLocalDateTime(file.at, true)}`;
+    const value = iconButton("history", `Restore ${NAMES[role]} from the backup of ${formatLocalDateTime(file.at, true)}`, name);
     value.addEventListener("click", () => {
       if (value.ariaDisabled === "true") return;
       paging.release();
@@ -736,10 +734,9 @@ export function createDataPage(createCommands, confirmations) {
 
   function withDelete(item, role, file) {
     if (file.deletion) {
-      const remove = button("Delete…");
-      remove.title = visibleFilesystemText(file.name);
-      remove.ariaLabel = file.kind ? `Delete temporary file ${remove.title}`
-        : `Delete backup of ${NAMES[role]} from ${formatLocalDateTime(file.at, true)}`;
+      const name = visibleFilesystemText(file.name);
+      const remove = file.kind ? iconButton("delete", `Delete temporary file ${name}`)
+        : iconButton("delete", `Delete backup of ${NAMES[role]} from ${formatLocalDateTime(file.at, true)}`, name);
       remove.addEventListener("click", () => {
         if (remove.ariaDisabled === "true") return;
         paging.release();

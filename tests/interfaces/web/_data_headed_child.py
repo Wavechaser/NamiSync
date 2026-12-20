@@ -72,8 +72,8 @@ const groups = () => [...page().querySelectorAll(".nami-data__database")];
 const backups = () => groups().map((group) => [...group.querySelectorAll(".nami-data__backup")]);
 const databases = () => groups().map((group) => [...group.children].map(text));
 async function askRestore() {
-  const restore = backups()[0].map((item) => item.querySelector("button"))
-    .find((button) => button.title === journey.backup);
+  const restore = backups()[0].find((item) => item.firstElementChild.title === journey.backup).querySelector("button");
+  if (!restore.querySelector(".nami-icon--history") || restore.textContent) throw new Error("Restore icon");
   restore.focus();
   restore.click();
   await until(() => dialog("restore-ledger").open, "the restore confirmation");
@@ -179,6 +179,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   // The window opens on a new task's Setup; leave it once it is there.
   await until(() => [...document.querySelectorAll(".nami-setup")].some(shown), "the first task's Setup");
   const entrance = document.querySelector(".nami-task-rail__history");
+  if (!entrance.querySelector(".nami-icon--database-settings")) throw new Error("History and Data icon");
   entrance.click();
   await until(() => shown(selector()), "the History and Data selector");
   choose("locations");
@@ -234,7 +235,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
     ("backed_up", r"""
   action("backup").click();
   await until(() => notice().startsWith("Backed up") && backups().every((items) => items.length > 0), "the backup's result");
-  journey.backup = backups()[0][0].querySelector("button").title;
+  journey.backup = backups()[0][0].firstElementChild.title;
   return {notice: notice(), backups: backups().map((items) => items.map(text)), backup: journey.backup};
 """, None),
     ("purge_asked", r"""
@@ -332,9 +333,10 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(() => notice().startsWith("Ledger restored") && backups()[0]?.length === 3, "the restore's result");
   await until(() => !dialog("restore-ledger").open, "the restore dialog to close");
   const restored = {notice: notice(), databases: databases(),
-    backups: backups()[0].map((item) => item.querySelector("button").title), focus_on_page: page().contains(document.activeElement)};
+    backups: backups()[0].map((item) => item.firstElementChild.title), focus_on_page: page().contains(document.activeElement)};
   const remove = backups()[1][0].querySelectorAll("button")[1];
-  restored.deleted = remove.title;
+  if (!remove.querySelector(".nami-icon--delete") || remove.textContent) throw new Error("Delete icon");
+  restored.deleted = backups()[1][0].firstElementChild.title;
   remove.click();
   await until(() => dialog("delete").open, "the delete confirmation");
   restored.asked = asked("delete");

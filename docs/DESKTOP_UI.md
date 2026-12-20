@@ -1178,7 +1178,7 @@ only. It never repeats Create, Plan again or a stopped pair.
 ### Navigation
 
 The rail's "History and Data" button above Settings opens History. Its
-History icon and current marker serve all three pages. The title strip uses
+Database Settings icon and current marker serve all three pages. The title strip uses
 the task function selector described below, named "History and Data" here.
 History, Locations and Database are always available in that order (M2-G1).
 Each page sits on a card. Runs and Locations share the review tables'
@@ -1490,8 +1490,10 @@ steps and command below it, "Not checked", or "Not checked since restore"; never
 word on health without a check. Each backup is one row, its time to the second, its
 size, "Before update" when an update kept it, and Restore. The page keeps
 [the listing order](BRIDGE.md) without recommending any copy. "N more not shown" counts those beyond the
-listed ones, "No backups" stands for none. The row's and Restore's tooltip is the
-backup's file name. Back up databases' tooltip says how many backups it keeps.
+listed ones, "No backups" stands for none. The row's tooltip gives the file name.
+Restore (History icon) and Delete (Delete icon) have accessible action names
+and tooltips identifying the action and file. Back up databases' tooltip says
+how many backups it keeps.
 
 One closed disclosure under each database, File details, holds
 the database's file and folder, and the names and sizes of the temporary files
