@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Navigate table rows and identify volumes (2026-12-21)
+
+Tab enters History runs, Locations, Presets or Recent pairs once. Use
+Up, Down, Home and End to browse, then Enter or Space to act. Locations
+shows the volume serial alongside the recorded label when available.
+
 #### Separate location and database maintenance (2026-12-20)
 
 History and Data now opens a three-way switcher. Locations shows the

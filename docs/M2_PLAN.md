@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-20).** [G1](#segment-g--gui-polish) is complete.
+**Work order (2026-12-21).** [G1–G3](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -1934,19 +1934,21 @@ review. New maintenance functions and B3b bug fixes stay outside this segment.
   what History recorded at the time ([BUG-0447](BUGS.md#bug-0447), `08cacba6`).
   All 268 affected checks and the installed maintenance journey passed again.
   No bridge, ledger, CLI or keyboard behavior changed.
-- **M2-G2 Keyboard navigation** (accepted 2026-12-21). One commit in
-  `data_table.js` for History runs, Locations, Presets and Recent pairs.
-  Keep one row action in the Tab order. Move focus without activation.
-  Challenge reordered and disabled rows in the tree probe and offscreen
-  travel in the installed Locations journey. Preserve native buttons,
-  preset editing, flat tables and tree navigation.
-- **M2-G3 Volume identity** (accepted 2026-12-21). After G2, one commit
-  in the Locations view and styles. Use the existing recorded label and
-  serial. Check missing labels in the Data probe and the serial at minimum
-  width in the installed journey. No drive lookup, path or bridge changes.
-  Both rows update [desktop behavior](DESKTOP_UI.md), with focused checks,
-  independent review and the ordinary and headed suites on integration.
-  Repository stops apply. B3b's open findings stay in BUGS.
+- **M2-G2 Keyboard navigation** (complete 2026-12-21, `49afd5df`). History
+  runs, Locations, Presets and Recent pairs share one Tab stop per table.
+  Up, Down, Home and End move focus. Enter and Space activate the button.
+  The preset editor, plain tables and tree keep their keyboard behavior.
+- **M2-G3 Volume identity** (complete 2026-12-21, `3560f4a8`). Locations
+  shows the recorded label when present and always the serial. The recorded
+  path remains unchanged. Drive letter resolution stays deferred.
+  See [Locations and Database](DESKTOP_UI.md#locations-and-database).
+
+Both changes passed independent review. All 59 headed tests passed at `3560f4a8`
+after rerunning frame and isolation checks with the desktop idle and the
+development window closed. At `fe2e0da6`, 10069 ordinary tests passed and
+6 skipped.
+The installed Locations journey checks keyboard travel to an offscreen
+row, activation, Tab exit and serial visibility at both window sizes.
 
 ### Segment S — Simplify The Desktop
 
