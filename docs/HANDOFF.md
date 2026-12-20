@@ -5,24 +5,22 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-S database file cleanup — 2026-12-20, against `7f17a75e`
+## M2-S segment close — 2026-12-20, against `fb2f148a`
 
-**Next** — S18 remains open. B3c and B22 remain on hold. G1's keyboard
-and drive letter discussion remains open.
+**Next** — [Segment S is closed](M2_PLAN.md#maintenance-close). No S work
+is pending. B3c and B22 remain on hold. G1's keyboard and drive letter
+discussion remains open.
 
-**Done** — [S30 and S31](M2_PLAN.md#database-file-cleanup) add individual
-confirmed deletion of maintenance backups and abandoned temporaries.
-Automatic rotation is unchanged. BUG-0441 stays deferred and BUG-0445
-and BUG-0446 remain open.
+**Done** — Reviewed S23–S31 and reconciled the size counts against G1.
+Net −134 nonblank lines. BUG-0441 stays deferred and BUG-0445 and
+BUG-0446 remain open outside S.
 
-**Verified** — The installed Data journey passed with both controls.
-All 13 import contracts passed. Ordinary parallel run had 10,068 passes,
-six skips and one stale port expectation. Updated that expectation and
-reran its whole module with 58 passes. No product changes since the run.
-Independent checks covered same-size replacements, rotation and busy claims.
+**Verified** — Serial ordinary suite 10,069 passed, six skipped. All
+13 import contracts and three installed journeys passed (Data, History
+and close during Restore).
 
-**In flight** — None. No extra worktrees or branches. Nothing pushed.
+**In flight** — None. Nothing pushed.
 
 **Not verified** — Five link cases lacked Windows privileges and no
-exFAT volume was mounted. No serial close gate, packaged build, screen
-reader or forced 200% zoom run.
+exFAT volume was mounted. No packaged build, screen reader or forced
+200% zoom run.

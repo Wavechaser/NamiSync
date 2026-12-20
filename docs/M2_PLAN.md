@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (2026-12-20).** [G1](#segment-g--gui-polish) is complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
-S18 remains open. B3c and B22 remain on hold for the user.
+[Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1987,7 +1987,8 @@ review. New maintenance functions and B3b bug fixes stay outside this segment.
 - **Reopened** (user direction, 2026-12-20). After B3a, B23, B3b and G1,
   [S23–S28](#maintenance-simplification) reduce the work of explaining
   maintenance failures. [S29–S31](#database-file-cleanup) cover rotation
-  and user-directed cleanup separately. S18 closes again after both.
+  and user-directed cleanup separately.
+- **Closed** on 2026-12-20 after [S23–S31](#maintenance-close).
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 Compare against A and the B ledger, including B5/B15 travel and
@@ -2636,7 +2637,7 @@ gives S23–S28 −333 product and −180 tests (−513 total). S29 adds 19
 product and 31 tests. No tools or unrelated code delta. Integrated
 109,350 product, 254,776 tests and 25,740 tools, 389,866 total (−463).
 Ordinary 12-worker run 10,052 passed, six skipped (five link privilege,
-one exFAT). All 13 import contracts passed. S18 remains open.
+one exFAT). All 13 import contracts passed.
 
 #### Database file cleanup
 
@@ -2662,7 +2663,7 @@ sets stay protected. B3c retains its migration backup question.
   Tests covered cancel, pre-restore copies, same-name replacement, a
   protected custom database, refusal and lost replies. Independent review
   also exercised a rotated-away selection. Net +155 product, +106 tests.
-- **M2-S31 Remove abandoned temporaries** (complete, 2026-12-20).
+- **M2-S31 Remove abandoned temporaries** (complete, 2026-12-20, `fb2f148a`).
   File details uses the same action for temporaries identified by Check.
   The installed confirmation and refreshed list passed. A live restore
   excluded deletion. Denied access left the list intact and the successful
@@ -2671,17 +2672,40 @@ sets stay protected. B3c retains its migration backup question.
 
 #### Maintenance close
 
-- **M2-S18 Segment close** (proposed, after S23–S31). Reopened on
-  2026-12-20. Review the removed obligations and their remaining consumers.
-  Run the ordinary suite, import checks and affected installed History,
-  maintenance and close journeys. Reuse unaffected evidence under
-  [CLOSEOUT](procedures/CLOSEOUT.md#review). Carry open findings to their
-  owners and report remaining gaps before returning to B.
-  - **Size.** Use the [S9 method](#test-simplification-and-exit) against
-    `94c5eadd`. Record each row's change, including shared helpers.
-    Require a net reduction in product and total lines for S23–S28.
-    Report S29–S31 and unrelated changes separately, then give the
-    integrated total. Preserve the earlier closes against their own baselines.
+**M2-S18 Segment close** (complete, 2026-12-20). Reviewed `94c5eadd`
+through `fb2f148a`. The earlier closes below keep their own baselines.
+
+- **Guidance and recording.** Desktop guidance still targets the selected
+  database pair. Check owns CLI diagnosis. Forget and Purge share CLI
+  confirmation and result handling but keep distinct review tokens and
+  transactions. Both adapters read the same advisory History result without
+  a second diagnosis. History keeps the location lookup for other runs.
+  An unfinished Forget or Purge remains unknown even if a later run ends.
+  Only Restore begins recording after its effect is confirmed.
+- **Desktop actions.** Locations and Database share confirmation and
+  settlement. A lost reply prompts a fresh read without replay. The tests
+  still distinguish wrong command targets and false success from rewording.
+  Rotation uses generation for order only. Individual deletion uses the
+  listed file's identity under the owning claim. No bulk or update backup
+  deletion was added.
+- **Size.** [S9 counts](#test-simplification-and-exit) include shared
+  helpers. Per-row deltas are above. S23–S28 met both reduction targets.
+  S29–S31 are reported separately. No unrelated code changed.
+
+  | Scope | Product | Tests | Tools | Total |
+  | --- | ---: | ---: | ---: | ---: |
+  | G1 `94c5eadd` | 109,664 | 254,925 | 25,740 | 390,329 |
+  | S23–S28 | −333 | −180 | 0 | −513 |
+  | S29–S31 | +199 | +180 | 0 | +379 |
+  | Integrated `fb2f148a` | 109,530 | 254,925 | 25,740 | 390,195 |
+  | Net | −134 | 0 | 0 | −134 |
+
+- **Verification.** Serial ordinary suite 10,069 passed, six skipped
+  (five link privilege cases and one exFAT case). All 13 import contracts and the installed
+  Data, History and restore-on-close journeys passed.
+- **Outside S.** [BUG-0441](BUGS.md#bug-0441) remains deferred.
+  [BUG-0445](BUGS.md#bug-0445) and [BUG-0446](BUGS.md#bug-0446)
+  remain open. B3c and B22 stay on hold.
 
 #### Renewed segment close
 

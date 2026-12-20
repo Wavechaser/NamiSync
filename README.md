@@ -344,7 +344,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 continued after G1. [Maintenance](docs/M2_PLAN.md#maintenance-simplification)
 now shares confirmation, guidance and History reporting. Backup rotation
 uses generation numbers so a clock change cannot reorder new copies.
-User-directed cleanup remains deferred.
+The Database page can delete one confirmed maintenance backup or abandoned
+temporary file at a time. [Segment S closed](docs/M2_PLAN.md#maintenance-close)
+after this work.
 
 The [previous close](docs/M2_PLAN.md#renewed-segment-close) followed B7 and B8.
 The [test consolidation](docs/M2_PLAN.md#test-consolidation) shared browser
