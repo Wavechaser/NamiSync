@@ -972,8 +972,11 @@ touched.
   and, when one does not, for adding a file to the folder, because SQLite
   opens a read-only database without complaint) and its contract. A History
   with a known problem is not opened for recording, so a missing one stays
-  missing and another file at its path is left as it is. A full disk and a
-  write lock another program takes through SQLite are found only by recording.
+  missing and another file at its path is left as it is. A SQLite lock another
+  program holds that keeps History from being read is found here, and reads as
+  other work changing History, with the direction to wait. A full disk, and a
+  write lock that leaves History readable, are found only by recording, where
+  the lock reads the same.
 - **Admission** needs the ledger alone
   (`LocalWorkflowRuntime.classify_ledger_contract`). An older pair is still
   updated together first. Beside a current ledger a missing, damaged, newer,

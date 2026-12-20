@@ -42,6 +42,7 @@ UNRECORDED_LEDGER = (
     "Ledger: not recorded (no ledger could be identified when this restore was recorded)"
 )
 CHECK = "Run namisync check to see what History needs before the next run."
+WAIT = "Nothing needs repair: History can record again once that work ends."
 UNENDED = (
     "History has no recorded end for this restore. The database had already been restored: "
     "a restore is recorded only after it is confirmed."
@@ -281,8 +282,8 @@ def test_a_history_another_program_is_writing_keeps_the_restores_result(tmp_path
     assert (restored["exit_code"], restored["restore"]["role"]) == (EXIT_SUCCESS, "ledger")
     history = restored["history"]
     assert (history["state"], history["run"]) == ("not-recorded", None)
-    assert history["problem"] == "History cannot be opened (DatabaseAdmissionError)"
-    assert history["direction"] == CHECK
+    assert history["problem"] == "other work is changing History"
+    assert history["direction"] == WAIT
     assert pair.restores() == []
 
 

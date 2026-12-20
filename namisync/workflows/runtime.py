@@ -145,7 +145,7 @@ from namisync.db.schema import (
     DatabaseMigrationRequired, DatabaseNewerVersion, DatabaseRoleMismatch,
     SchemaResetRequired,
 )
-from namisync.db.writer import DEFAULT_RETRY_TIMEOUT_SECONDS
+from namisync.db.writer import DEFAULT_RETRY_TIMEOUT_SECONDS, RecordingBusyError
 from namisync.modules.executor import (
     ExecutorPolicies,
     NativeCopyBackend,
@@ -1370,8 +1370,9 @@ class LocalWorkflowRuntime:
         """Why History cannot record maintenance now, or None; writes and creates nothing.
 
         Sees a missing, unusable, held or unwritable History (its claim, files
-        and folder). A disk with no room and a write lock another program
-        takes through SQLite are found only by recording.
+        and folder), and a SQLite lock of another program that keeps it from
+        being read. A disk with no room, and a write lock that leaves History
+        readable, are found only by recording.
         """
 
         history = self.history_path
@@ -1416,10 +1417,12 @@ class LocalWorkflowRuntime:
                 _HISTORY_CHECK,
             )
         except DatabaseBusyError:
-            return _HistoryProblem("other work is changing History", _HISTORY_WAIT)
+            return _HISTORY_BUSY
         except OSError as error:
             return _history_access_problem(error, history)
         except Exception as error:
+            if _holds_sqlite_lock(error):
+                return _HISTORY_BUSY
             return _HistoryProblem(
                 f"History cannot be opened ({type(error).__name__})", _HISTORY_CHECK,
             )
@@ -4357,7 +4360,32 @@ _HISTORY_UPDATE = (
     "Close other NamiSync windows and commands, then start NamiSync, or run a sync "
     "or namisync inventory ROOT, once to update it."
 )
+_HISTORY_BUSY = _HistoryProblem("other work is changing History", _HISTORY_WAIT)
 _ERROR_SHARING_VIOLATION = 32
+
+
+def _holds_sqlite_lock(error: BaseException | None) -> bool:
+    """Whether History failed to open or to record because of another program's SQLite lock.
+
+    SQLite reports one as busy, and the writer as ``RecordingBusyError`` once
+    its wait ends. A cold open reads the files themselves first and meets the
+    bytes of ``-shm`` that SQLite locks: Windows denies that read through a
+    handle it granted, so the error carries only an errno and names no file,
+    unlike a denied open.
+    """
+
+    while error is not None:
+        if (
+            isinstance(error, RecordingBusyError)
+            or (getattr(error, "sqlite_errorcode", 0) & 0xFF) == sqlite3.SQLITE_BUSY
+            or (
+                isinstance(error, PermissionError)
+                and error.filename is None and error.winerror is None
+            )
+        ):
+            return True
+        error = error.__cause__
+    return False
 
 
 def _history_access_problem(error: OSError, path: Path) -> _HistoryProblem:
@@ -4473,6 +4501,8 @@ class _MaintenanceRecording:
         """Keep why recording failed: what is wrong with History now, else the error."""
 
         known = self._runtime._history_recording_problem()
+        if known is None and _holds_sqlite_lock(error):
+            known = _HISTORY_BUSY
         if known is None:
             known = _HistoryProblem(
                 f"History could not record ({type(error).__name__})",

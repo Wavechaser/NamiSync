@@ -208,7 +208,7 @@ def require_database_writable(main: str | Path) -> None:
     and, when one does not, adding a file to the folder. Each handle opens
     only what exists and is closed unused. The error's ``filename`` is the
     file or folder denied. It cannot see a full disk or a lock another
-    program takes through SQLite; only writing finds those.
+    program takes through SQLite; reading or writing the database finds those.
     """
 
     main = validate_database_path(main)
