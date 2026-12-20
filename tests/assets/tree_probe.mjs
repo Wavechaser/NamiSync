@@ -3852,6 +3852,8 @@ assert.equal(documentListenerCount(), 0);
   batchRoot.dispatch("keydown", {key: "ArrowDown", preventDefault: () => { flatPrevented = true; }});
   batchRoot.dispatch("keydown", {key: "End", preventDefault: () => { flatPrevented = true; }});
   assert.equal(flatPrevented, false, "a flat table has no arrow travel");
+  dispatchUnconsumedKey(firstBatchRows[0].children[1], "ArrowDown");
+  dispatchUnconsumedKey(firstBatchRows[0].children[1], "Home");
   assert.ok(batchRoot.children.every((child) => child.dataset.active === undefined));
   assert.equal(batchRoot.getAttribute("aria-activedescendant"), null);
 
