@@ -820,7 +820,7 @@ maximum ends empty and must omit its watermark again when it later checks for
 newly committed history. No public repository method materializes all detail
 for a run.
 
-The location read model (M2-B3a: the Data page and `namisync locations`) is
+The location read model (M2-B3a: Locations and `namisync locations`) is
 two ledger reads. `LedgerRepository.list_locations(after_location_id=)`
 returns at most `LOCATION_PAGE_SIZE` (256) locations after an id, in id
 order, each joined to its volume (serial, filesystem, label, mount hint) with
@@ -2024,8 +2024,8 @@ outcome 4 (2026-11-25) in `namisync/db/maintenance.py`, met for the pair in
 `namisync/workflows/database_maintenance.py`. The CLI commands `namisync check`,
 `namisync backup` and `namisync restore` are their first consumer (M2-A4
 outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)). The service of
-an open desktop runs all three too (M2-B3b outcome 3), from its Data page
-([DESKTOP_UI](DESKTOP_UI.md#data-page)). Tests:
+an open desktop runs all three too (M2-B3b outcome 3), from its Database page
+([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)). Tests:
 `tests/database/test_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
 child processes: kills per stage, readers, writers, an idle desktop),
 `tests/interfaces/test_open_desktop_maintenance.py` (a service with both
@@ -2119,7 +2119,7 @@ restores killed midway, then the real entry point).
   pre-restore backups restore kept. Their name grammar is the one rotation
   removes by; the listing also requires a real date and, as for the others,
   ignores the database name's case. A name does not prove a usable backup: only
-  restore's own validation does. Check does not show them; the Data page lists
+  restore's own validation does. Check does not show them; the Database page lists
   them with the update backups, and a restore there looks its name up in a new
   listing under both claims (`listed_backup`), refusing `backup-gone` otherwise.
 
@@ -2127,9 +2127,9 @@ restores killed midway, then the real entry point).
   `.replaced-` sets and the other database's own files (a custom path may be
   named like these) are not listed. A folder that cannot
   be listed is never reported as an empty one: check leaves that role out of
-  `files` and prints nothing about it, and the Data page says it could not be
+  `files` and prints nothing about it, and the Database page says it could not be
   listed. Ownership records and automatic removal are
-  not part of this. The desktop's Data page (M2-B3a) lists the same files while
+  not part of this. The desktop's Database page (M2-B3a) lists the same files while
   tasks run (`list_pair_leftovers`), each role under its own shared claim held
   only for the listing. That keeps the guarantee: no exclusive claim is held
   beside a shared one, so no writer's temporary can exist meanwhile. A role

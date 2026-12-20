@@ -13,7 +13,7 @@ export const TASK_CAPACITY = 128;
 // What a page says of a database whose records it cannot read. Starting again
 // would not show it: that check reads no records.
 export const DAMAGED_RECORDS =
-  "Its records look damaged. Keep its files: on the Data page, select Check databases, then restore a backup made before the damage.";
+  "Its records look damaged. Keep its files: on the Database page, select Check databases, then restore a backup made before the damage.";
 
 // What a page says of a database NamiSync does not admit (another version, role
 // or format, or a backup copied into place), which starting refuses as well.

@@ -762,7 +762,7 @@ namisync history [--kind KIND] [--since DATE] [--after CURSOR] [--limit N]
 ```
 
 These bring the desktop's Setup defaults, recent locations, inventory review
-and filtered History to the command line (M2-B12e), and the Data page's
+and filtered History to the command line (M2-B12e), and the Locations page's
 locations, forget and purge (M2-B3a). Each accepts
 `--database PATH` and `--history-database PATH`, and for `settings` and
 `missing` the options follow the action word. The CLI parses, calls the

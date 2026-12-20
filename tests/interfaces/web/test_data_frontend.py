@@ -58,7 +58,7 @@ def test_data_controls_stay_in_view_while_the_table_and_files_scroll() -> None:
     assert _rule(app, ".nami-data__list") == {"flex": "1 1 0", "min-block-size": "8rem"}
     assert _rule(app, ".nami-data__location")["flex"] == "none"
     files = _rule(app, ".nami-data__files")
-    assert files["flex"] == "0 1 auto" and files["flex-direction"] == "column" and "max-block-size" in files
+    assert files["flex"] == "0 1 auto" and files["flex-direction"] == "column" and "max-block-size" not in files
     groups = _rule(app, ".nami-data__file-groups")
     assert groups["overflow"] == "auto" and groups["min-block-size"] == "0"
     # The table is the frame History's tables use (test_history_frontend.py).

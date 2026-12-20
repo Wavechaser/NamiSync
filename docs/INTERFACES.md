@@ -4,7 +4,7 @@ This document owns the implemented CLI and desktop adapters, service/task lifecy
 
 `BRIDGE.md` owns external desktop protocol, transport, retry/recovery, and its exact evidence. `PRESENTATION.md` owns tree/view/search/sort/selection behavior and visual scale evidence. The frozen v1 event-and-transport custody result is scoped to its bridge evidence and does not establish whole-runtime containment. The former BR-G-45 aggregate terminal-artifact model is retired. SH-G-15 is a scoped release criterion defined below, accepted for the R4 candidate.
 
-The active service and CLI support sync, inventory, baseline, verify and rebaseline. The desktop exposes the bounded host/transport foundation and process-live tasks with frozen Setup, typed/picker/recent locations, plan and standalone inventory starts, Plan again, navigation, reconstruction, and explicit close. Plan review supplies bounded hierarchy, sibling sorting, server-owned selection, destructive confirmation and same-task execution with live controls and retained result review. Inventory read projections, whole/selected Refresh, missing-item visibility and standalone integrity selection/controls use the same-task bridge actions. Same-task copied-file verification uses ordinary Inventory scan/Verify over workflow-admitted copied paths. Settings exposes saved Setup defaults and theme preferences. The History page reads recorded runs, and the Data page lists ledger locations, purges and forgets. Further settings remain unrealized outcomes. Their delivery register is [M2_PLAN.md](M2_PLAN.md).
+The active service and CLI support sync, inventory, baseline, verify and rebaseline. The desktop exposes the bounded host/transport foundation and process-live tasks with frozen Setup, typed/picker/recent locations, plan and standalone inventory starts, Plan again, navigation, reconstruction, and explicit close. Plan review supplies bounded hierarchy, sibling sorting, server-owned selection, destructive confirmation and same-task execution with live controls and retained result review. Inventory read projections, whole/selected Refresh, missing-item visibility and standalone integrity selection/controls use the same-task bridge actions. Same-task copied-file verification uses ordinary Inventory scan/Verify over workflow-admitted copied paths. Settings exposes saved Setup defaults and theme preferences. The History page reads recorded runs, and Locations lists ledger locations, purges and forgets. Database checks, backs up and restores the databases. Further settings remain unrealized outcomes. Their delivery register is [M2_PLAN.md](M2_PLAN.md).
 
 
 ## Purpose
@@ -413,7 +413,7 @@ recorded or forgotten path beside the id; its `--json` summaries hold all of
 them and `history_holds`.
 
 The location methods and `list_database_leftovers` (M2-B3a) serve the desktop's
-Data page through the same port, again task-free
+Locations and Database pages through the same port, again task-free
 ([BRIDGE](BRIDGE.md#data-page-values)), as do the check, backup, restore review
 and restore (M2-B3b), whose backup is `listed`: a name looked up among the
 backups beside the database, where the CLI passes a path. The CLI uses the
@@ -546,7 +546,7 @@ workflow's result (`DatabasePairCheck`, `DatabasePairBackup`,
 restore that must wait until NamiSync is closed), none exported from the service
 module. The CLI prints them
 ([COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the bridge projects them
-for the Data page ([BRIDGE](BRIDGE.md#data-page-values)). Sync and location CLI
+for the Locations and Database pages ([BRIDGE](BRIDGE.md#data-page-values)). Sync and location CLI
 compositions validate, and migrate a NamiSync 0.1.0 pair or complete an
 incomplete one, before their first admission; fresh sync review remains
 database-free until execution commitment.
@@ -1248,7 +1248,7 @@ desktop (`DesktopGuidance`, `desktop_history`).
   selected. When it shows a command its last line says that Ctrl+C copies the
   message, which keeps each command on one line. The log records the same
   text.
-- **The Data page's databases** (M2-B3b) are the one place in the window that
+- **The Database page** (M2-B3b) is the one place in the window that
   shows a command: what a check found of a database that is not `ok`
   (`DesktopGuidance.finding`), a failed backup, and a restore. `finding` gives
   the plain step where starting again or waiting answers it; for any other state
@@ -1256,12 +1256,12 @@ desktop (`DesktopGuidance`, `desktop_history`).
   promises how to put a backup in its place only where `check` says it for that
   state. `lines` splits a text into its command lines and the rest, so the page
   shows each command as one line to copy.
-- **Elsewhere in the window**, History directions and the Data and History pages
+- **Elsewhere in the window**, History directions and the Locations and History pages
   show no command. For a database NamiSync does not admit they say to close NamiSync
   and start it again the same way, because starting refuses it too and says
   what to do. That start reads the schema and version only, so for damaged
   records the pages promise nothing of it: they say to keep the files and, on
-  the Data page, to check the databases and then restore a backup made before
+  the Database page, to check the databases and then restore a backup made before
   the damage.
 
 ### Window frame

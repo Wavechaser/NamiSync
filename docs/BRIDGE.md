@@ -1385,9 +1385,9 @@ asked, inside the watermark, more only after a full page.
 
 ### Data page values
 
-The Data page's commands (M2-B3a, M2-B3b) expose the ledger's location read
-model, the two databases' files and maintenance, and the purge and forget that [DATABASE](DATABASE.md#forget) owns; the page is in
-[DESKTOP_UI](DESKTOP_UI.md#data-page). Ingress requires exact keys; a
+The Locations and Database commands (M2-B3a, M2-B3b) expose the ledger's location read
+model, the two databases' files and maintenance, and the purge and forget that [DATABASE](DATABASE.md#forget) owns; both pages are in
+[DESKTOP_UI](DESKTOP_UI.md#locations-and-database). Ingress requires exact keys; a
 `LocationId` here is a canonical positive decimal string no greater than the
 largest safe integer, and a commit's token is a `HexId`, the form every review
 writes. An id only says which location to read or review. The token is what a

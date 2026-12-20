@@ -172,7 +172,7 @@ const panel = createWorkPanel({
 // page is (renderTasks).
 const taskFunction = createViewSelector("Task function", (id) => switchTaskPane(currentTask(), id));
 // History and Data share the rail's entrance; this selector switches them.
-const recordPages = createViewSelector("History and Data", (id) => { if (id === "data") showData(); else showHistory(); });
+const recordPages = createViewSelector("History and Data", (id) => { if (id === "history") showHistory(); else showData(id); });
 titleSelector.append(taskFunction.element, recordPages.element);
 const rail = createTaskRail({
   onCreate: () => { void createBlankTask(); },
@@ -253,20 +253,22 @@ function renderTasks() {
   let task = null;
   if (nav.location.page === "settings") panel.renderSettings();
   else if (nav.location.page === "history") panel.renderHistory(historyPage.element);
-  else if (nav.location.page === "data") panel.renderData(dataPage.element);
+  else if (nav.location.page === "locations" || nav.location.page === "database") {
+    panel.renderData(dataPage.element, nav.location.page === "locations" ? "Locations" : "Database");
+  }
   else {
     task = nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
     panel.render(task, task === null ? null : views.get(task.id));
   }
   const onReview = task !== null && panel.reviewShown;
   const { page } = nav.location;
-  const onRecords = page === "history" || page === "data";
+  const onRecords = page === "history" || page === "locations" || page === "database";
   titleSelector.hidden = !onReview && !onRecords;
   taskFunction.element.hidden = !onReview;
   recordPages.element.hidden = !onRecords;
   if (onReview) taskFunction.render(taskFunctionOptions(task));
   if (onRecords) {
-    recordPages.render([["history", "History"], ["data", "Data"]].map(([id, label]) => (
+    recordPages.render([["history", "History"], ["locations", "Locations"], ["database", "Database"]].map(([id, label]) => (
       { id, label, available: true, current: id === page, reason: null })));
   }
 }
@@ -293,11 +295,9 @@ function showHistory() {
   historyPage.enter();
 }
 
-// Data reads its locations, their counts and the files beside the databases
-// afresh on each entry.
-function showData() {
-  if (nav.location.page === "data") return;
-  nav.go({ page: "data" });
+function showData(page) {
+  if (nav.location.page === page) return;
+  nav.go({ page });
   renderTasks();
   dataPage.enter();
 }

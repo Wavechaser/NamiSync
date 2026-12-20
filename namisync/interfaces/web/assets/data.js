@@ -376,7 +376,8 @@ export function createDataPage(createCommands, confirmations) {
       paging.release();
       commands.refresh();
     });
-    header.append(element("h2", "", "Data"), refresh);
+    const heading = element("h2");
+    header.append(heading, refresh);
     const notice = element("div", "nami-data__notice");
     notice.setAttribute("role", "status");
 
@@ -445,7 +446,7 @@ export function createDataPage(createCommands, confirmations) {
 
     root.append(header, notice, list, card, files);
     view = {
-      root, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
+      root, heading, list, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
       place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, groups, restores: new Map(),
       details: new Map(),
     };
@@ -503,6 +504,9 @@ export function createDataPage(createCommands, confirmations) {
   function paint() {
     const focused = document.activeElement;
     const held = focused !== null && focused !== undefined && view.root.contains(focused);
+    renderText(view.heading, model.database ? "Database" : "Locations");
+    view.list.hidden = view.card.hidden = model.database;
+    view.files.hidden = !model.database;
     paintNotice();
     paintList();
     paintLocation();

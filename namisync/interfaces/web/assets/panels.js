@@ -115,7 +115,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     element: panel, render,
     renderSettings: () => renderPage("Settings", settings),
     renderHistory: (page) => renderPage("History", page),
-    renderData: (page) => renderPage("Data", page),
+    renderData: (page, label) => renderPage(label, page),
     userGesture: () => (content === review.element ? review : inventory).userGesture?.(),
     // Whether a task review page, Plan or Integrity, is shown.
     get reviewShown() { return content === review.element || content === inventory.element; },

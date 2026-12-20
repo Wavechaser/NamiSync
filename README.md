@@ -67,8 +67,8 @@ The desktop presents searchable Plan and Inventory views, file-level details,
 progress, throughput and estimated time remaining. Filesystem completion,
 verification, database recording and audit results remain distinct: a successful
 copy does not conceal an unsuccessful verification or a failure to save evidence.
-The desktop's History page and the CLI show retained runs, and its Data page
-lists the folders the ledger tracks and checks, backs up and restores both
+The desktop's History page and the CLI show retained runs, and Locations
+lists the folders the ledger tracks. Database checks, backs up and restores both
 databases. The desktop and CLI use the same
 underlying workflows.
 
@@ -246,7 +246,7 @@ namisync forget --location-id 3
 
 Check the databases, back them up, or replace the ledger or history with a
 backup (the replaced database is kept; close NamiSync windows first when
-`namisync check` does not report it as `ok`). The desktop's Data page does the
+`namisync check` does not report it as `ok`). The desktop's Database page does the
 same for a database that passes its check:
 
 ```powershell
@@ -371,9 +371,9 @@ ticks, refreshes and reorders, and row stripes no longer swap as the list
 scrolls. Every key now starts from the active row, which stays on its item
 through scrolls, view changes and rereads, and Autoscroll yields for as long as
 the user scrolls. A History page shows recorded runs and their items and opens a
-recorded pair in a new Setup. A Data page lists the ledger's locations and can
+recorded pair in a new Setup. Locations lists the ledger's locations and can
 purge acknowledged missing rows or forget a location, each recorded in History.
-It also checks, backs up and restores both databases; a ledger restore names the
+Database checks, backs up and restores both databases. A ledger restore names the
 open tasks that stand in its way.
 Database updates now run in stages behind a visible startup window.
 

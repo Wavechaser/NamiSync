@@ -2,7 +2,7 @@
 
 This is the visual and interaction contract for M1's Windows desktop: process-live
 Setup/tasks, Plan/execution review, Inventory/integrity, ordinary copied-file Verify
-and Settings, plus M2's History and Data pages. Durable task/restart recovery remains deferred.
+and Settings, plus M2's History, Locations and Database pages. Durable task/restart recovery remains deferred.
 UI presentation never decides sync policy, computes plans, writes SQLite, mutates
 files or creates a second domain lifecycle.
 
@@ -1169,22 +1169,16 @@ only. It never repeats Create, Plan again or a stopped pair.
 
 ### Navigation
 
-Decided by the user on 2026-12-14 (M2-B4). The rail bottom keeps Settings and
-has one entrance shared by History and Data; once entered, the title strip's
-selector switches between them, whether they end up as two pages or two views
-of one. This model is tried first and revisited if it does not hold up in use.
-The entrance shipped with History (M2-B6) and is shared since Data (M2-B3a):
-one rail-bottom button reading "History and Data", with the History icon, right
-above Settings, marked current while either page shows. It opens History; they
-are two pages, and the strip's selector, the same component as the task
-function's below under the name "History and Data", switches between them. Both
-options are always available.
+The rail's "History and Data" button above Settings opens History. Its
+History icon and current marker serve all three pages. The title strip uses
+the task function selector described below, named "History and Data" here.
+History, Locations and Database are always available in that order (M2-G1).
 
 On a task review page (the Plan or Integrity review) the strip's selector
 switches the task's function. The shell renders one selector
 (`view_selector.js`, generic: options in, choice out) in the header strip right
 after the title, leaving room for the development badge between them, and
-shows it only while a task review page shows (History and Data show their own
+shows it only while a task review page shows (History, Locations and Database show their own
 in its place); Setup, Settings and an empty work
 area hide both. It is a radiogroup named "Task function" always holding Sync then
 Integrity, from `taskFunctionOptions` in `review_commands.js`: each option's availability,
@@ -1215,7 +1209,7 @@ release. The selector is one element whichever review page shows, so focus on
 it survives the page swap.
 
 `navigation.js` alone holds the location: the page shown (a task's, Settings,
-History or Data), the selected task, which the other pages keep, and History's
+History, Locations or Database), the selected task, which the other pages keep, and History's
 selected run (its run token, or none for the run list), which the other pages
 keep. Every move, including the fallback when the selected task is dropped,
 goes through its `go()`: the task left stops its automatic review and reads,
@@ -1228,7 +1222,7 @@ leaves History in place, does not strand them. A static check
 (`test_frontend_static.py`) keeps the location and token there.
 Task pages, Settings and History move among each other from the rail: a task
 card opens its task, and the Settings button does nothing while its own page
-shows, nor the entrance while History does. From Data the entrance opens
+shows, nor the entrance while History does. From Locations or Database the entrance opens
 History.
 
 After a pane change, Settings visit or task switch, reopen only the visible
@@ -1365,10 +1359,10 @@ kept, all from the run's own fields ([HISTORY](HISTORY.md#incomplete-runs)).
 
 A read that fails ends with words and Refresh, never an automatic retry: History
 in use ("Wait a moment, then select Refresh."), damaged ("Its records look
-damaged. Keep its files: on the Data page, select Check databases, then restore a
+damaged. Keep its files: on the Database page, select Check databases, then restore a
 backup made before the damage."), needing attention ("Close NamiSync and start it again the same way: it
 checks its databases as it starts and, if it cannot use one, says what to do."),
-unreadable files (the Data page says the same of the ledger, M2-B23), a run
+unreadable files (Locations says the same of the ledger, M2-B23), a run
 History no
 longer holds, a run that changed under the traversal ("History changed while
 reading this run. Select Refresh to read it again.") or a cursor it cannot
@@ -1414,9 +1408,12 @@ the hidden table keeps no rows. History's text (paths, contexts, errors) renders
 as filesystem text, so layout controls show as visible codes and nothing is
 parsed as markup.
 
-### Data page
+### Locations and Database
 
-M2-B3a, M2-B3b. `data_commands.js` is the page's one owner: the page of locations
+Entry and Refresh read only the page in view. Switching pages discards
+an unanswered review. A commit continues and both pages show its progress.
+Its result waits on the originating page so the next step is available there.
+M2-B3a, M2-B3b, M2-G1. `data_commands.js` owns both pages: the page of locations
 shown with its place, each one's counts, the selected location, the files listed
 beside the databases, what the last check in this window found of each, and the
 one purge, forget, check, backup or restore in progress with what the last one
@@ -1426,7 +1423,7 @@ through the Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
 
 Locations is a row-action table (Location, Volume, Last recorded, Rows, Missing,
 Acknowledged) that scrolls inside its frame, so Previous, Next, the selected
-location and the files stay visible at every window size. A location is named
+location stay visible at every window size. A location is named
 as forget's and purge's reviews name it: where it was last mounted, or its path
 and volume serial. Unlike a labeled Source or Target path, which elides its end,
 a path too long for its column gives way from the start, then its parent folder,
@@ -1464,7 +1461,7 @@ Confirm is "could not be confirmed", never a success or a failure, and the
 locations are read again to show which. Leaving the page drops a review that has
 not asked yet; a commit runs on and its result shows on return.
 
-Databases (M2-B3b) shows the ledger and History side by side, in rows rather than
+Database (M2-B3b) shows the ledger and History side by side, in rows rather than
 sentences. Beside each name stands what the last check in this window found:
 "Passed check · 2026-12-20 10:02", a finding that needs action in full with its
 steps and command below it, "Not checked", or "Not checked since restore"; never a
@@ -1515,7 +1512,7 @@ and says to copy rather than type.
 
 A check's finding stays for the window's life with its time, also after leaving
 the page, until a restore replaces that database or may have. After a ledger
-restore the locations, their counts, Recents and Setup's options are read again. A
+restore Locations reads fresh rows and counts when shown. Recents and Setup's options are read again. A
 folder chosen from Recents before it, in an open Setup or a queued pair, stays
 shown until it is used; then it is refused once, the page says to choose it again,
 and it is not sent again ([BRIDGE](BRIDGE.md#slot-lifetime)). A typed path is
@@ -1528,9 +1525,8 @@ Only the databases' list scrolls in this part, so its two actions stay in view.
 A command in the status line makes the line taller; in a small window the page
 itself then scrolls. A database another operation holds exclusively lists nothing and says to Refresh when that
 ends, and a folder that cannot be listed says so, never that nothing is there.
-Nothing on the page polls; entering, Refresh, a page move and the end of an
-action are its only reads, so a backup another process made or removed shows at
-the next of these. One removed meanwhile is refused and the list is read again. A count read before a purge or forget of its
+Neither page polls. Database lists backups on entry, Refresh and after a
+backup or restore. One removed meanwhile is refused and the list is read again. A count read before a purge or forget of its
 location ended is dropped and read again.
 
 ### Live execution controls

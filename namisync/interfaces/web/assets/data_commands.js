@@ -10,7 +10,7 @@ const STEPS = Object.freeze({
 
 const RESTORED = Object.freeze({ state: "restored", guidance: Object.freeze([]), at: null });
 
-// The Data page's one owner (M2-B3a): the page of ledger locations it shows
+// The shared owner of Locations and Database (M2-B3a): the page of ledger locations it shows
 // with its place and the way back, each shown location's counts, the selected
 // location, the files listed beside the databases, what the last check in this
 // window found of each database, and the one action in progress (purge, forget,
@@ -58,14 +58,16 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   // with a purge's or forget's {id, text} or a restore's {role, name}; and
   // what the last one came to.
   let action = null;
-  let outcome = null;
-  // Whether that outcome settled while the page showed: the next entry drops it.
-  let outcomeShown = false;
+  // Each page keeps its own result until shown. Working on the other page
+  // must not erase an unseen result or put its directions beside the wrong controls.
+  const results = { locations: null, database: null };
 
   const shownLocations = () => list.page?.locations ?? [];
   const locationOf = (id) => shownLocations().find((location) => location.location_id === id) ?? null;
 
   function publish() {
+    const result = results[nav.location.page];
+    if (result && action === null) result.shown = true;
     const listed = list.state === "listed";
     const row = (location) => Object.freeze({ ...location, ...counts.get(location.location_id) });
     const rows = shownLocations().map(row);
@@ -74,19 +76,21 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
         state: list.state, reason: list.reason, rows: Object.freeze(rows),
         previous: list.earlier.length > 0, next: listed && list.page.next_after !== null,
       }),
+      database: nav.location.page === "database",
       selected: rows.find((location) => location.location_id === selected) ?? null,
       leftovers: Object.freeze({ ...leftovers }),
       checks,
       delayed: list.delayed,
       action: action === null ? null : Object.freeze({ ...action }),
-      outcome,
+      outcome: result?.value ?? null,
     }));
   }
 
   function renewed() {
     reads.renew();
     const live = lease(reads);
-    return () => live() && nav.location.page === "data";
+    const page = nav.location.page;
+    return () => live() && nav.location.page === page;
   }
 
   function settleCounts(id, value) {
@@ -176,39 +180,31 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   // Everything the page shows, read afresh at the place it is at.
   function refresh() {
     const live = renewed();
-    void readList(live);
-    void readLeftovers(live);
+    if (nav.location.page === "database") void readLeftovers(live);
+    else void readList(live);
   }
 
   // Entering the page from another one: its first page of locations. A review
   // left behind is dropped, and so is an outcome already shown.
   function enter() {
     if (action?.step === "review") action = null;
-    if (outcomeShown) outcome = null;
-    outcomeShown = outcome !== null;
-    Object.assign(list, { after: null, earlier: [], page: null });
+    const page = nav.location.page;
+    if (results[page]?.shown) results[page] = null;
+    Object.assign(list, { after: null, earlier: [], page: null, state: "idle", delayed: false });
     refresh();
-  }
-
-  // A page move reads the locations only; a leftover listing still running
-  // belongs to the page and is read again rather than dropped.
-  function move() {
-    const live = renewed();
-    void readList(live);
-    if (leftovers.state === "reading") void readLeftovers(live);
   }
 
   function next() {
     if (list.state !== "listed" || list.page.next_after === null) return;
     list.earlier.push(list.after);
     list.after = list.page.next_after;
-    move();
+    refresh();
   }
 
   function previous() {
     if (list.state === "reading" || list.earlier.length === 0) return;
     list.after = list.earlier.pop();
-    move();
+    refresh();
   }
 
   function select(id) {
@@ -223,13 +219,13 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
 
   function settled(value) {
     action = null;
-    outcome = Object.freeze(value);
-    outcomeShown = nav.location.page === "data";
+    const page = STEPS[value.kind] ? "locations" : "database";
+    results[page] = { value: Object.freeze(value), shown: false };
   }
 
   function begin(attempt) {
     action = attempt;
-    outcome = null;
+    results[nav.location.page] = null;
     publish();
   }
 
@@ -241,22 +237,22 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   // Shows what an ended purge or forget left: the location counted again, or
   // the list read again when it may hold the location no more.
   function reread(id, relist) {
-    if (nav.location.page !== "data") return;
+    if (nav.location.page !== "locations") return;
     if (relist) {
-      move();
+      refresh();
       return;
     }
     if (!counts.has(id)) return;
     settleCounts(id);
     publish();
     const live = lease(reads);
-    void countLocations(() => live() && nav.location.page === "data");
+    void countLocations(() => live() && nav.location.page === "locations");
   }
 
   // One purge or forget at a time, for the selected location.
   async function start(kind) {
     const location = locationOf(selected);
-    if (action !== null || location === null || nav.location.page !== "data"
+    if (action !== null || location === null || nav.location.page !== "locations"
         || counts.get(selected).state === "gone") return;
     const { location_id: id, text } = location;
     const attempt = { kind, id, text, step: "review", delayed: false };
@@ -270,7 +266,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     // The page was left while the review ran, even if it shows again: nothing
     // to confirm, or to say.
     if (action !== attempt) return;
-    if (nav.location.page !== "data") {
+    if (nav.location.page !== "locations") {
       action = null;
       return;
     }
@@ -334,13 +330,13 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
 
   // The backups and temporaries as an ended check, backup or restore left them.
   function relist() {
-    if (nav.location.page !== "data") return;
+    if (nav.location.page !== "database") return;
     const live = lease(reads);
-    void readLeftovers(() => live() && nav.location.page === "data");
+    void readLeftovers(() => live() && nav.location.page === "database");
   }
 
   async function check() {
-    if (action !== null || nav.location.page !== "data") return;
+    if (action !== null || nav.location.page !== "database") return;
     const attempt = { kind: "check", step: "commit", delayed: false };
     begin(attempt);
     let reply = null;
@@ -362,7 +358,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   }
 
   async function backup() {
-    if (action !== null || nav.location.page !== "data") return;
+    if (action !== null || nav.location.page !== "database") return;
     const attempt = { kind: "backup", step: "commit", delayed: false };
     begin(attempt);
     let reply = null;
@@ -380,7 +376,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   async function restore(role, name) {
     const listed = leftovers.databases?.find((database) => role === database.role)
       ?.backups.find((item) => item.name === name);
-    if (action !== null || listed === undefined || nav.location.page !== "data") return;
+    if (action !== null || listed === undefined || nav.location.page !== "database") return;
     const attempt = { kind: "restore", role, name, step: "review", delayed: false };
     begin(attempt);
     let reply = null;
@@ -390,7 +386,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       // Worded as a backup that could not be looked up.
     }
     if (action !== attempt) return;
-    if (nav.location.page !== "data") {
+    if (nav.location.page !== "database") {
       action = null;
       return;
     }
@@ -440,10 +436,8 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       selected = null;
     }
     publish();
-    if (nav.location.page === "data") {
-      if (role === "ledger") refresh();
-      else relist();
-    }
+    if (role === "ledger" && nav.location.page === "locations") refresh();
+    else relist();
     afterRestore(role);
   }
 

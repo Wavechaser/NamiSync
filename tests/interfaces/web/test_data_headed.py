@@ -18,7 +18,7 @@ from tests.conftest import HeadedInstalledWheel
 
 _CHILD = Path(__file__).with_name("_data_headed_child.py")
 # Enough locations for the table to scroll at the minimum window.
-_OTHERS = 12
+_OTHERS = 24
 _LEFTOVER = "ledger.db.migration-0123456789abcdef.tmp"
 _UPDATE_BACKUP = "ledger.db.backup-v5-20261219T010203456789Z"
 

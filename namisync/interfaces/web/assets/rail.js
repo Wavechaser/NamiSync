@@ -10,7 +10,7 @@ const BULK_ACTIONS = Object.freeze({
 });
 
 // The pages a render can name; any other value is a caller's mistake.
-const PAGES = Object.freeze(["task", "settings", "history", "data"]);
+const PAGES = Object.freeze(["task", "settings", "history", "locations", "database"]);
 
 export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll }) {
   if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll]
@@ -112,7 +112,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       : wording(bulkControl?.message) ?? "");
   }
 
-  // page: the page shown ("task", "settings", "history" or "data"); a task is current
+  // page: the page shown ("task", "settings", "history", "locations" or "database"); a task is current
   // only on the task page. views: each task's render view from app.js, by task id.
   function render(tasks, selectedTaskId, createAttempt, page = "task", bulkControl = null, views = new Map(), listRecovery = null) {
     if (!PAGES.includes(page)) throw new TypeError(`unknown page ${page}`);
@@ -124,7 +124,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     emptySlot.disabled = create.disabled;
     emptySlot.ariaLabel = create.ariaLabel;
     emptySlot.title = create.title;
-    history.ariaCurrent = page === "history" || page === "data" ? "page" : "false";
+    history.ariaCurrent = page === "history" || page === "locations" || page === "database" ? "page" : "false";
     settings.ariaCurrent = page === "settings" ? "page" : "false";
     renderBulkControl(tasks, bulkControl);
     recovery = listRecovery;

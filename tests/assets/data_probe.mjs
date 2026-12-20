@@ -128,8 +128,8 @@ function dataApp() {
     nav, dialogs, restored,
     get model() { return model; },
     get root() { return root; },
-    async enter() {
-      nav.go({ page: "data" });
+    async enter(destination = "locations") {
+      nav.go({ page: destination });
       root = page.element;
       page.enter();
       await flush();
@@ -183,7 +183,7 @@ async function onePage(locations = [located(1)], counts = counted()) {
   await view.enter();
   await answer("list", listed(locations));
   for (let index = 0; index < locations.length; index += 1) await answer("counts", counts);
-  await answer("files", NO_FILES);
+
   assert.deepEqual(sent(), []);
   view.select(0);
   await flush();
@@ -193,9 +193,7 @@ async function onePage(locations = [located(1)], counts = counted()) {
 // A page whose databases have the backups above, with nothing left to answer.
 async function backupsPage() {
   const view = await onePage();
-  view.button("Refresh").click();
-  await answer("list", listed([located(1)]));
-  await answer("counts", counted());
+  await view.enter("database");
   await answer("files", BACKUPS);
   return view;
 }
@@ -230,9 +228,9 @@ const cases = {
     calls.length = 0;
     const view = dataApp();
     await view.enter();
-    assert.deepEqual(sent(), [["list", null], ["files"]], "entry reads the first page and the files, no counts");
+    assert.deepEqual(sent(), [["list", null]], "entry reads only the first page, no counts");
     assert.equal(view.message(), null);
-    await answer("files", NO_FILES);
+
     await answer("list", fullPage(1, "32"));
     assert.equal(view.rows().length, 32);
     assert.deepEqual(sent(), [["counts", "1"]], "one location is counted at a time");
@@ -279,30 +277,34 @@ const cases = {
     const view = dataApp();
     await view.enter();
     const first = take("list");
-    const files = take("files");
     view.button("Refresh").click();
     first.resolve(listed([located(9)]));
-    files.resolve({ databases: [database("ledger", { state: "unavailable" }), database("history")] });
     await flush();
     assert.equal(view.rows().length, 0, "a superseded location list reply is dropped");
+    await view.enter("database");
+    const files = take("files");
+    view.button("Refresh").click();
+    files.resolve({ databases: [database("ledger", { state: "unavailable" }), database("history")] });
+    await flush();
     assert.deepEqual([view.looking(), view.database()], ["Looking for backups…", ["Not checked"]],
       "a superseded file listing is dropped");
+    await view.enter();
+    take("list").resolve(listed([]));
+    await answer("files", NO_FILES);
     await answer("list", listed([located(1), located(2)], "2"));
     const counts = take("counts");
-    // The files still being read belong to the page, so a page move reads them again.
     view.button("Next").click();
-    assert.deepEqual(sent().map(([name]) => name), ["files", "list", "files"]);
-    take("files").resolve(NO_FILES);
+    assert.deepEqual(sent(), [["list", "2"]]);
     await answer("list", listed([located(3)]));
     counts.resolve(counted());
     await flush();
     assert.equal(view.model.list.rows[0].state, "reading");
-    await answer("files", NO_FILES);
+
     view.leave();
     await answer("counts", counted());
     assert.equal(view.model.list.rows[0].state, "reading", "a reply for a page left is dropped");
     await view.enter();
-    assert.deepEqual(sent(), [["list", null], ["files"]], "returning reads the first page afresh");
+    assert.deepEqual(sent(), [["list", null]], "returning reads the first page afresh");
   },
 
   // Each way the ledger may not answer, and a location that is gone.
@@ -310,26 +312,26 @@ const cases = {
     calls.length = 0;
     const view = dataApp();
     await view.enter();
-    await answer("files", NO_FILES);
+
     const list = take("list");
     list.delay();
     assert.equal(view.message(), "Still reading the ledger…");
     list.resolve({ state: "unreadable", reason: "busy", page: null });
     await flush();
     assert.equal(view.message(), "The ledger is in use by another writer or maintenance. Wait a moment, then select Refresh.");
-    for (const [reason, words] of [["damaged", "The ledger could not be read. Its records look damaged. Keep its files: on the Data page, select Check databases, then restore a backup made before the damage."], ["admission-refused", "needs attention before it can be read. Close NamiSync and start it again the same way"],
+    for (const [reason, words] of [["damaged", "The ledger could not be read. Its records look damaged. Keep its files: on the Database page, select Check databases, then restore a backup made before the damage."], ["admission-refused", "needs attention before it can be read. Close NamiSync and start it again the same way"],
       ["unavailable", "Check access to the NamiSync data folder"]]) {
       view.button("Refresh").click();
-      await answer("files", NO_FILES);
+
       await answer("list", { state: "unreadable", reason, page: null });
       assert.ok(view.message().includes(words), view.message());
     }
     view.button("Refresh").click();
-    await answer("files", NO_FILES);
+
     await fail("list");
     assert.equal(view.message(), "The ledger could not be read. Select Refresh to try again.");
     view.button("Refresh").click();
-    await answer("files", NO_FILES);
+
     await answer("list", listed([located(1), located(2), located(3), located(4)]));
     assert.equal(view.message(), null);
     view.select(0);
@@ -435,7 +437,7 @@ const cases = {
     calls.length = 0;
     const paged = dataApp();
     await paged.enter();
-    await answer("files", NO_FILES);
+
     await answer("list", listed([located(8)], "8"));
     await answer("counts", counted());
     paged.button("Next").click();
@@ -516,7 +518,7 @@ const cases = {
     const view = await onePage();
     const entered = async () => {
       await view.enter();
-      await answer("files", NO_FILES);
+
       await answer("list", listed([located(1)]));
       await answer("counts", counted());
       view.select(0);
@@ -565,7 +567,7 @@ const cases = {
       const view = await onePage();
       view.button("Refresh").click();
       await answer("list", listed([located(1)]));
-      await answer("files", NO_FILES);
+
       const before = take("counts");
       await run(view, "purge", purgeReview(), reply);
       assert.deepEqual(sent(), [], "one count at a time");
@@ -588,7 +590,7 @@ const cases = {
     view.dialogs[0].onConfirm();
     view.leave();
     await view.enter();
-    await answer("files", NO_FILES);
+
     await answer("list", listed([located(1)]));
     view.select(0);
     const before = take("counts");
@@ -622,6 +624,8 @@ const cases = {
   // the files an interrupted operation left.
   async files() {
     const view = await onePage();
+    await view.enter("database");
+    await answer("files", NO_FILES);
     assert.equal(view.looking(), null);
     const bare = (role) => ["Not checked", "No backups", { details: ["File details", `${role}.db in C:\\Data`] }];
     assert.deepEqual([view.database("ledger"), view.database("history")], [bare("ledger"), bare("history")]);
@@ -723,7 +727,7 @@ const cases = {
       "The check could not be confirmed. Select Check databases again."]);
     assert.equal(view.database("history")[0], found, "an unanswered check replaces no finding");
     view.leave();
-    await view.enter();
+    await view.enter("database");
     assert.equal(view.notice(), null);
     assert.equal(view.database("history")[0], found, "a finding is shown again on return, with its own time");
   },
@@ -806,7 +810,7 @@ const cases = {
     await answer("restore", restoredReply());
     assert.deepEqual(view.notice(), ["done", "Ledger restored. The previous one is now the newest backup."]);
     assert.deepEqual(view.restored, ["ledger"]);
-    assert.deepEqual(sent(), [["list", null], ["files"]], "the locations and the backups are read again");
+    assert.deepEqual(sent(), [["files"]], "only the backups are read again");
     assert.equal(view.rows().length, 0, "no row of the replaced ledger stays");
     assert.equal(view.database()[0], "Not checked since restore", "a finding about the replaced ledger is dropped");
     assert.match(view.database("history")[0], /^Passed check/);
@@ -814,8 +818,7 @@ const cases = {
     await answer("files", { databases: [database("ledger", { backups: [kept, ...BACKUPS.databases[0].backups] }),
       BACKUPS.databases[1]] });
     assertSameNode(document.activeElement, view.restores()[2], "focus stays with the backup that was restored");
-    await answer("list", listed([located(5)]));
-    await answer("counts", counted());
+
 
     // History's own: no task stops it, and the ledger's pages stay as read.
     view.restores()[3].click();
@@ -895,7 +898,7 @@ const cases = {
       assert.deepEqual([view.database()[0], view.database("history")[0].slice(0, 12), view.rows().length],
         ["Not checked since restore", "Passed check", 0], "nothing read from the old ledger is shown as the new one's");
       assert.ok(!/not restored|nothing was changed/i.test(view.notice()[1]));
-      assert.deepEqual([sent(), view.restored], [[["list", null], ["files"]], ["ledger"]]);
+      assert.deepEqual([sent(), view.restored], [[["files"]], ["ledger"]]);
     }
 
     // There was no database to keep: nothing is said to be a backup now.
@@ -933,14 +936,13 @@ const cases = {
   async restore_leave() {
     const view = await backupsPage();
     view.restores()[1].click();
-    view.leave();
+    await view.enter();
+    await answer("list", listed([]));
     await answer("review restore", restoreReview());
     assert.deepEqual([view.dialogs.length, sent()], [0, []]);
     const entered = async () => {
-      await view.enter();
+      await view.enter("database");
       await answer("files", BACKUPS);
-      await answer("list", listed([located(1)]));
-      await answer("counts", counted());
     };
     await entered();
     assert.equal(view.notice(), null);
@@ -955,6 +957,34 @@ const cases = {
     assert.deepEqual([sent(), view.restored], [[], ["ledger"]], "a page left reads nothing, and the window still hears of it");
     await entered();
     assert.ok(view.notice()[1].startsWith("Ledger restored."));
+    view.restores()[1].click();
+    await answer("review restore", restoreReview());
+    view.dialogs.at(-1).onConfirm();
+    await view.enter();
+    await answer("list", listed([located(1)]));
+    await answer("counts", counted());
+    view.select();
+    assert.ok(view.notice()[1].startsWith("Restoring the ledger;"));
+    assert.deepEqual(view.offered(), [false, false]);
+    view.button("Refresh").click();
+    const stale = take("list");
+    await answer("restore", restoredReply());
+    assert.deepEqual(sent(), [["list", null]]);
+    stale.resolve(listed([located(9)]));
+    await answer("list", listed([located(5)]));
+    await answer("counts", counted());
+    assert.equal(view.cells()[0], "E:\\Folder 5");
+    assert.equal(view.notice(), null);
+    view.select();
+    view.button("Purge…").click();
+    await answer("review purge", purgeReview({ text: "E:\\Folder 5" }));
+    view.dialogs.at(-1).onConfirm();
+    await entered();
+    assert.equal(view.button("Check databases").disabled, true);
+    await answer("commit purge", done(7));
+    assert.ok(view.notice()[1].startsWith("Ledger restored."));
+    await view.enter();
+    assert.ok(view.notice()[1].startsWith("Purged 7 rows"));
   },
 
   // A command keeps its exact text, whatever its paths hold; what does not show

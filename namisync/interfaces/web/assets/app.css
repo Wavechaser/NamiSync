@@ -940,7 +940,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   flex: 0 1 auto;
   flex-direction: column;
   gap: var(--space-2);
-  max-block-size: min(36vh, 20rem);
   min-block-size: 7rem;
 }
 

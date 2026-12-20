@@ -105,10 +105,10 @@ function whole(element) {
 // every control stays in view whatever they hold.
 function layout() {
   const body = page().querySelector(".nami-table__body");
-  const files = page().querySelector(".nami-data__files");
+  if (shown(action("check"))) throw new Error("Database controls on Locations");
   const refresh = [...page().querySelectorAll("button")].find((item) => item.textContent === "Refresh");
   const controls = () => Object.fromEntries(Object.entries({refresh, purge: action("purge"), forget: action("forget"),
-    counts: page().querySelector(".nami-data__counts"), selector: selector(), check: action("check"), backup: action("backup")}).map(([name, item]) => [name, inView(item)]));
+    counts: page().querySelector(".nami-data__counts"), selector: selector()}).map(([name, item]) => [name, inView(item)]));
   const result = {
     viewport: [innerWidth, innerHeight],
     overflows: {document: overflows(document.scrollingElement), panel: overflows(document.querySelector(".nami-work-panel")),
@@ -118,13 +118,19 @@ function layout() {
     leaves: rows().map((row) => row.querySelector(".nami-data__path-leaf"))
       .map((leaf) => [leaf.textContent, whole(leaf)]),
     lead: rows()[0].querySelector(".nami-data__path-lead").clientWidth,
-    files: {client_height: files.clientHeight, scroll_height: files.scrollHeight, in_view: inView(files)},
     controls: controls(),
   };
   body.scrollTop = body.scrollHeight;
   result.scrolled = {top: body.scrollTop, controls: controls()};
   body.scrollTop = 0;
   return result;
+}
+async function openDatabase(layout) {
+  choose("database");
+  await until(() => backups()[0]?.length > 0, "the backups");
+  if (shown(action("purge"))) throw new Error("Location controls on Database");
+  layout.files = {in_view: inView(page().querySelector(".nami-data__files"))
+    && inView(action("check")) && inView(action("backup"))};
 }
 """
 
@@ -135,16 +141,17 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   const entrance = document.querySelector(".nami-task-rail__history");
   entrance.click();
   await until(() => shown(selector()), "the History and Data selector");
-  choose("data");
+  choose("locations");
   await until(settled, "every listed location's counts");
-  await until(() => page().querySelectorAll(".nami-data__file-groups li").length > 0, "the files beside the databases");
   const row = library();
   if (row === null) throw new Error("the list lacks the library");
   row.querySelector("button").click();
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
-  return {entrance: entrance.innerText.trim(), current: entrance.ariaCurrent, row: cells(library()), counts: counts(),
+  const opened = {entrance: entrance.innerText.trim(), current: entrance.ariaCurrent, row: cells(library()), counts: counts(),
     listed: rows().length, notice: notice(),
-    files: databases(), layout: layout()};
+    layout: layout()};
+  await openDatabase(opened.layout);
+  return {...opened, files: databases()};
 """, "data-default"),
     ("checked", r"""
   action("check").focus();
@@ -159,6 +166,9 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return {notice: notice(), backups: backups().map((items) => items.map(text)), backup: journey.backup};
 """, None),
     ("purge_asked", r"""
+  choose("locations");
+  await until(settled, "locations after backup");
+  library().querySelector("button").click();
   action("purge").focus();
   action("purge").click();
   await until(() => dialog("purge")?.open, "the purge confirmation");
@@ -178,7 +188,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return {runs: await historyRuns("Purge")};
 """, None),
     ("forget_asked", r"""
-  choose("data");
+  choose("locations");
   await until(settled, "the locations again");
   library().querySelector("button").click();
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
@@ -221,8 +231,11 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
     ("refusal_asked", r"""
   document.querySelector(".nami-task-rail__history").click();
   await until(() => shown(selector()), "the selector");
-  choose("data");
-  await until(() => settled() && backups()[0].length > 0, "the locations and backups");
+  choose("locations");
+  await until(settled, "the locations before restore");
+  journey.beforeRestore = rows().length;
+  choose("database");
+  await until(() => backups()[0]?.length === 2, "the backups");
   return await askRestore();
 """, "restore-confirmation"),
     ("refusal_confirm", r"""
@@ -231,7 +244,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
     ("refused", r"""
   await until(() => notice().startsWith("Close "), "the refusal");
   await sleep(200);
-  return {notice: notice(), listed: rows().length, backups: backups()[0].length,
+  return {notice: notice(), listed: journey.beforeRestore, backups: backups()[0].length,
     focus_on_page: page().contains(document.activeElement)};
 """, "restore-refused"),
     ("restore_asked", r"""
@@ -244,10 +257,13 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return {click: point(dialog("restore-ledger").querySelector("[data-confirm-execution]"))};
 """, None),
     ("restored", r"""
-  await until(() => notice().startsWith("Ledger restored") && settled() && library() !== null, "the restore's result");
+  await until(() => notice().startsWith("Ledger restored") && backups()[0]?.length === 3, "the restore's result");
   await sleep(200);
-  return {notice: notice(), row: cells(library()), listed: rows().length, databases: databases(),
+  const restored = {notice: notice(), databases: databases(),
     backups: backups()[0].map((item) => item.querySelector("button").title), focus_on_page: page().contains(document.activeElement)};
+  choose("locations");
+  await until(() => settled() && library() !== null, "restored locations");
+  return {...restored, row: cells(library()), listed: rows().length};
 """, "data-restored"),
     ("restore_recents", r"""
   cards()[0].click();
@@ -264,15 +280,15 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
 """, None),
     ("minimum", r"""
   await until(() => innerHeight < journey.height - 40, "the minimum window");
-  choose("data");
+  choose("locations");
   await until(settled, "the locations again");
-  await until(() => page().querySelectorAll(".nami-data__file-groups li").length > 0, "the files again");
   library().querySelector("button").click();
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
   await sleep(400);
   // Opened with the keyboard, the file details show where the files are.
-  const summary = page().querySelector(".nami-data__details > summary");
   const layouts = layout();
+  await openDatabase(layouts);
+  const summary = page().querySelector(".nami-data__details > summary");
   summary.focus();
   summary.click();
   await until(() => inView(summary.nextElementSibling), "the folder in the file details");

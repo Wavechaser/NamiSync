@@ -1158,20 +1158,23 @@ assert.equal(titleSelector.hidden, true, "Setup hides the title strip's selector
   const { selector, recordPages, dataPage } = globalThis.taskHarness;
   const shownSelector = () => [titleSelector.hidden, selector.element.hidden, recordPages.element.hidden,
     recordPages.options.map(({ id, label, available, current }) => [id, label, available, current])];
-  assert.deepEqual(shownSelector(), [false, true, false,
-    [["history", "History", true, true], ["data", "Data", true, false]]], "History offers Data beside it");
-  recordPages.onSelect("data");
-  assert.equal(probe.page, "data", "the selector moves to Data");
-  assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["page", "false"], "the entrance is Data's too");
-  assert.ok(walk(app).includes(dataPage.element), "the work area shows Data's page");
-  assert.deepEqual(shownSelector()[3], [["history", "History", true, false], ["data", "Data", true, true]]);
-  assert.equal(probe.selected, selected, "Data keeps the selected task");
-  recordPages.onSelect("data");
-  assert.equal(dataPage.entries, 1, "choosing the page shown does nothing");
+  const choices = (page) => ["history", "locations", "database"].map((id) =>
+    [id, id[0].toUpperCase() + id.slice(1), true, id === page]);
+  assert.deepEqual(shownSelector(), [false, true, false, choices("history")]);
+  for (const id of ["locations", "database"]) {
+    recordPages.onSelect(id);
+    assert.equal(probe.page, id);
+    assert.deepEqual([history.ariaCurrent, settingsButton().ariaCurrent], ["page", "false"]);
+    assert.ok(walk(app).includes(dataPage.element));
+    assert.deepEqual(shownSelector()[3], choices(id));
+    assert.equal(probe.selected, selected);
+    recordPages.onSelect(id);
+  }
+  assert.equal(dataPage.entries, 2, "choosing the page shown does nothing");
   recordPages.onSelect("history");
   assert.equal(probe.page, "history");
-  recordPages.onSelect("data");
-  assert.equal(dataPage.entries, 2, "each entry reads Data again");
+  recordPages.onSelect("locations");
+  assert.equal(dataPage.entries, 3, "each entry reads Locations again");
   history.click();
   assert.equal(probe.page, "history", "the entrance leads to History");
   page.entries = 1;

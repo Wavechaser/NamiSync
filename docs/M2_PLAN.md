@@ -15,9 +15,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-19).** B7, B8, the [renewed Segment S close](#renewed-segment-close)
-B6 History and B21 staged migration are complete. B3a is next (user,
-2026-12-18).
+**Work order (2026-12-20).** After B3b, [G1](#segment-g--gui-polish)
+comes first. B3c and B22 are on hold.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -967,7 +966,7 @@ Checkpoints:
   - **O4** (`a7cb913c`). `namisync purge`: the same path for the location's
     acknowledged-missing rows and their correspondence
     ([DATABASE](DATABASE.md#purge)).
-  - **O5** (`398e388d`). The page ([DESKTOP_UI](DESKTOP_UI.md#data-page)),
+  - **O5** (`398e388d`). The page ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)),
     behind "History and Data" on the rail: locations 32 to a page, counts per
     location, one confirmation each for purge and forget, leftover temporaries
     and update backups.
@@ -1042,7 +1041,7 @@ Checkpoints:
     the tasks.
   - **O4** (`23766d43`). A confirmed restore is its own History run.
   - **O5** (`a32ecc7d`). The page's databases
-    ([DESKTOP_UI](DESKTOP_UI.md#data-page)), with one confirmation, for
+    ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)), with one confirmation, for
     restore only. A folder chosen from Recents carries the instance of the
     ledger it was read from, and admission refuses it in any other. Text was
     cut on the user's review: details sit in a closed disclosure.
@@ -1916,6 +1915,30 @@ Checkpoints:
   - **Deferred** (user, 2026-12-15). S6 takes the two Space cases and
     late highlight paging. Inventory's unchecked restore index remains
     Unowned and forced-colors highlight text stays with B14.
+
+### Segment G — GUI Polish
+
+Make existing desktop work easier to find and inspect. Enter after B3b.
+Close each accepted row with its installed window journey and independent
+review. New maintenance functions and B3b bug fixes stay outside this segment.
+
+- **M2-G1 History and Data** (accepted, 2026-12-20). Two commits in order,
+  sharing the desktop Data view, its Node probe, installed journey and
+  [desktop contract](DESKTOP_UI.md). No bridge, ledger or CLI changes.
+  1. Keep the rail entrance. Offer History, Locations and Database in the
+     title switcher. Keep purge and forget on Locations. Move checks, backups,
+     file details and restores to Database. Cover app, navigation, rail,
+     panels, data commands, view, CSS and damage directions with the shell,
+     History and Data probes and their direct consumers. Switch during a
+     read, review and commit to challenge stale replies and single action
+     ownership. Check restore invalidation across pages.
+  2. Put selected location details beside the list in the view and CSS.
+     Challenge clipping with long paths and the minimum window.
+  Keep Volume unchanged. History uses the last recorded mount when available.
+  Review drive letters for Locations after G1.
+  Gate each change on affected interface tests and review, then the ordinary
+  and headed suites and fresh integrated review for G1. Repository stops
+  apply. Table arrow travel is for discussion only.
 
 ### Segment S — Simplify The Desktop
 
@@ -3188,7 +3211,7 @@ safety are settled here, and the rest are deferred to the owning segment.
   - Maintenance that touches files still takes volume custody through the dispatcher.
 - **History page.** The desktop form of the [History Dialog](FEATURES.md) feature: a run list and paged run detail over the existing history readers, with an activity-kind filter, so inventory and later pages need no history page of their own. [INTERFACES](INTERFACES.md) SH-G-9 applies. User decisions (2026-11-19): History storage stays as it is. A reopened run is a static record page, not a revived task: it shows the summary and per-item outcomes it retains (history keeps outcomes, not the plan's review tree), and only the summary once detail retention prunes items. It offers no Retry. “Open in Setup” opens a new task's Setup draft with the run's paths entered as typed paths, admitted by the ordinary checks, and settings at the current defaults, which the page says. Run settings are not stored: storing them would need a schema change and compatibility rules for every later settings change, to save a few clicks. History is permanent, so it would carry those rules forever, unlike the recovery store, which may discard a mismatch. FEATURES' [Restorable Task Setup](FEATURES.md) is narrowed to paths when this design is accepted. Recording location ids for the paths stays negotiable; sync runs already share a `run_token` with the ledger's run row.
 - **Task annotations.** Implements FEATURES' [Task Annotations](FEATURES.md#history) over [Generic Annotations](FEATURES.md#files-ledger) (added 2026-11-20). A note attaches to a History run, so replacing a task in place strands nothing, and the lineage link shows the chain. Only the ledger's `annotations` table exists today (`namisync/db/schema.py`); there is no repository, writer path, workflow or bridge command. Because the table is in the ledger while runs live in History, a ledger restore or archive-and-reset would roll back or lose notes on runs History keeps, and after a History restore, reused History run ids could attach notes to the wrong runs. Both favor moving the table to History through Schema migration; decide at design. Where the note box goes is open; History's run detail is the likely first home.
-- **Data page.** Location-level ledger management plus database maintenance, without per-record browsing. Each tracked location shows its row count, last scan and verified, unverified, stale, missing and acknowledged counts. Actions: purge acknowledged-missing rows, forget a location (with the sync pairings that use it), and the [Data Protection](DATABASE.md#data-protection) maintenance sessions: check, backup, restore and history pruning; archive-and-reset is on the command line only (user decision, 2026-12-20). Purging is irreversible evidence loss. User decisions (2026-11-19): it asks for confirmation in a modal with the count, like destructive confirmations; the modal need not offer a backup, since Backup is a separate action beside it. It deletes in one transaction under the ledger's exclusive claim, as forgetting does, and refuses while any run holds the ledger (user decision, 2026-12-19, replacing volume custody and batches). Forgetting is the user's explicit choice: a later scan that includes the folder records it again, and a preset's filters are the way to keep it out, since exclusions belong to one run. Forgetting is an immediate, non-restorable delete behind the same counted confirmation modal as purge, since it loses more evidence than a purge (user decisions, 2026-11-20); FEATURES' [Location Forgetting](FEATURES.md#data-protection) owns the product statement. History keeps referring to forgotten locations, by ids that are never reused (Schema migration). Maintenance sessions are not rail tasks: their progress shows on the Data page. Pause all leaves them alone, and a restore never stops mid-swap, so Stop all and closing the app wait for it (user decision, 2026-11-20). Reclaiming file space, purging and pruning take the Database maintenance gate. Restore returns the ledger to the backup's state (user decision, 2026-11-20): evidence the backup does not hold, including mismatches and missing files, is gone until the next scan or Verify finds it again, as with any restored file. The restored ledger gets a new instance id with a lineage link to the one it replaced (Schema migration), so History never resolves later runs against reused ids. That is behind, not wrong, because every attestation is a dated claim. Evidence is therefore shown with its date: Inventory's details already show Last observed and Last verified, which stays as is.
+- **Locations and Database.** Location-level ledger management plus database maintenance, without per-record browsing. Each tracked location shows its row count, last scan and verified, unverified, stale, missing and acknowledged counts. Actions: purge acknowledged-missing rows, forget a location (with the sync pairings that use it), and the [Data Protection](DATABASE.md#data-protection) maintenance sessions: check, backup and restore, with history pruning's placement still open; archive-and-reset is on the command line only (user decision, 2026-12-20). Purging is irreversible evidence loss. User decisions (2026-11-19): it asks for confirmation in a modal with the count, like destructive confirmations; the modal need not offer a backup, since Backup is a separate action on Database. It deletes in one transaction under the ledger's exclusive claim, as forgetting does, and refuses while any run holds the ledger (user decision, 2026-12-19, replacing volume custody and batches). Forgetting is the user's explicit choice: a later scan that includes the folder records it again, and a preset's filters are the way to keep it out, since exclusions belong to one run. Forgetting is an immediate, non-restorable delete behind the same counted confirmation modal as purge, since it loses more evidence than a purge (user decisions, 2026-11-20); FEATURES' [Location Forgetting](FEATURES.md#data-protection) owns the product statement. History keeps referring to forgotten locations, by ids that are never reused (Schema migration). Maintenance sessions are not rail tasks: their progress shows on the Database page. Pause all leaves them alone, and a restore never stops mid-swap, so Stop all and closing the app wait for it (user decision, 2026-11-20). Reclaiming file space, purging and pruning take the Database maintenance gate. Restore returns the ledger to the backup's state (user decision, 2026-11-20): evidence the backup does not hold, including mismatches and missing files, is gone until the next scan or Verify finds it again, as with any restored file. The restored ledger gets a new instance id with a lineage link to the one it replaced (Schema migration), so History never resolves later runs against reused ids. That is behind, not wrong, because every attestation is a dated claim. Evidence is therefore shown with its date: Inventory's details already show Last observed and Last verified, which stays as is.
 - **Recent locations.** Sync recents are a bounded ledger query (five each) over sync runs that started execution on active mappings; they are not a stored list and do not use history. History is the wrong source, because it stores path text instead of volume identity and has its own retention. Inventory roots have no ledger run row. To study: one ledger-owned last-used record per location and purpose (sync source or target, inventory root, browse), written only by runs, as FEATURES' Run-Derived Recent Locations requires. Planned pairs that never executed are not recorded (user decision, 2026-11-20): Durable task recovery already keeps their reviewed plans across restarts. It is a schema change, so it follows Schema migration. Read-only use of the Browse page (disk usage scans, and comparisons with the ledger switch off) keeps no recents (user decision, 2026-11-19), as the disk usage [Non-Goals](#non-goals) already state; a comparison with the switch on records last-used paths as Inventory does. The write itself would be harmless (one small upsert behind SQLite's single writer, invisible to WAL readers), but it would make a read-only page create and write the ledger, and tie it to Schema migration and the Data page's forget and purge. If they are wanted later, they belong in UI state, not the ledger.
 - **Shared review surface.** Plan and Inventory each build their own header, view switcher, status card, table and details pane (Plan composes the table controller directly, Inventory through `tree.js`), and they drifted repeatedly in M1. Examples: switcher labels Plan/Verify versus Sync/Integrity, and differing details empty-state and missing-value text. Build one review component that owns the shared chrome, the table and the details fact list and its states. Pages supply columns, cells, facts, a data source and actions; any deviation is an explicit option. Guard it with a parity test that renders both pages from one fixture against a documented list of allowed differences, plus a static check that pages do not assemble shared parts directly. The gallery shows the real component. It lands before any new M2 table.
   - **One table component** (user decision, 2026-11-19). Two table families exist today and share only base scroll and layout classes: Recent pairs and the batch table are native tables with 56 px two-line rows, five fixed slots and about 40 Setup-specific style rules; the review tables are windowed `div` rows of 24 px with sorting, selection and details. Having two families is itself the defect. Every table becomes one component built on the windowed review substrate, which can also render a few rows; the review chrome is a layer above it. Each instance configures row height and line count, wrapping, columns, sorting (available to small tables too), growth (fixed slots that scroll, or filling the page) and row interaction (a click runs an action, or selects and shows details). The row-action hover and press behavior Recent pairs needed many fixes to get right is solved once in the component. Recent pairs and the batch table move onto it before the Volume overview lands.
