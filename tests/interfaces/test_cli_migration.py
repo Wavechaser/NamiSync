@@ -15,7 +15,7 @@ import pytest
 
 import namisync.interfaces.cli as cli_module
 from namisync.db.claims import acquire_database_claim
-from namisync.db.contracts import database_damaged_direction, probe_database_file_contract
+from namisync.db.contracts import probe_database_file_contract
 from namisync.db.migration import migrate_database
 from namisync.db.schema import (
     LEDGER_V6_INDEXES,
@@ -475,8 +475,11 @@ def test_a_damaged_older_ledger_is_refused_as_damaged_and_restore_recovers_it(
         "Database pair refused: database-damaged.",
         f"The ledger database {ledger} is damaged (DatabaseError: database disk image "
         "is malformed), so NamiSync could not update it and left it unchanged. "
+        "Close every NamiSync process. Keep both database files and all of their sidecars "
+        "for inspection. Run namisync check to see which database is affected."
         # No backup made by namisync backup can exist for a 0.1.0 ledger.
-        + database_damaged_direction("ledger", restorable=version != "v4"),
+        + (" With a backup made by namisync backup, namisync restore ledger <backup file> "
+           "replaces it and keeps the damaged files beside it." if version != "v4" else ""),
     ]
     assert "could not be safely read" not in refused.stderr
     assert ledger.read_bytes() == main_before

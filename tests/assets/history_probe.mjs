@@ -206,8 +206,8 @@ async function openedRun(run, through = 3) {
 const READ_FAILED = "History could not be read. Select Refresh to try again.";
 const UNREADABLE = {
   busy: "History is in use by another reader, writer or maintenance. Wait a moment, then select Refresh.",
-  damaged: "History could not be read because its files look damaged. Keep the files for inspection and run namisync check.",
-  "admission-refused": "History needs repair before it can be read. Run namisync check to see whether to migrate, restore or reset it.",
+  damaged: "History could not be read. Its records look damaged. Keep its files: restoring a backup made before the damage can bring it back.",
+  "admission-refused": "History needs attention before it can be read. Close NamiSync and start it again the same way: it checks its databases as it starts and, if it cannot use one, says what to do.",
   unavailable: "History's files could not be read. Check access to the NamiSync data folder, then select Refresh.",
 };
 

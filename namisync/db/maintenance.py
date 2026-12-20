@@ -42,6 +42,8 @@ from .schema import (
     RELEASED_HISTORY_SCHEMA_VERSION,
     RELEASED_LEDGER_SCHEMA_VERSION,
     DatabaseAdmissionError,
+    DatabaseCause,
+    DatabaseFacts,
     DatabaseNewerVersion,
     DatabaseRoleMismatch,
     LedgerIsBackup,
@@ -100,6 +102,8 @@ class DatabaseCheck:
     # Classified as NamiSync 0.1.0's version of its role, before any problem
     # was met: no backup made by namisync backup can exist for it.
     released: bool = False
+    # What decides the next step of a state whose problem is its refusal.
+    facts: DatabaseFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,8 +142,10 @@ class DatabaseRestoreRefused(DatabaseAdmissionError):
     The message does not say that nothing changed: the type does.
     """
 
-    def __init__(self, reason: str, message: str, path: Path) -> None:
-        super().__init__(message)
+    def __init__(
+        self, reason: str, message: str, path: Path, facts: DatabaseFacts | None = None,
+    ) -> None:
+        super().__init__(message, facts=facts)
         self.reason = reason
         self.path = path
 
@@ -154,8 +160,9 @@ class DatabaseRestoreFailed(DatabaseAdmissionError):
 
     def __init__(
         self, message: str, path: Path, *, unconfirmed: bool, kept: Path | None = None,
+        facts: DatabaseFacts | None = None,
     ) -> None:
-        super().__init__(message)
+        super().__init__(message, facts=facts)
         self.path = path
         self.unconfirmed = unconfirmed
         self.kept = kept
@@ -321,9 +328,11 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
     # The version classified before SQLite's checks, kept when they then raise.
     classified: list[int] = []
 
-    def result(state: DatabaseCheckState, *problems: str) -> DatabaseCheck:
+    def result(
+        state: DatabaseCheckState, *problems: str, facts: DatabaseFacts | None = None,
+    ) -> DatabaseCheck:
         released = bool(classified) and classified[-1] == released_version
-        return DatabaseCheck(role, state, tuple(problems), released)
+        return DatabaseCheck(role, state, tuple(problems), released, facts)
 
     try:
         if not _exists(resolved):
@@ -361,12 +370,12 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
     try:
         version, integrity, violations, is_backup = _read_cold(resolved, inspect)
     except DatabaseRoleMismatch as error:
-        return result(DatabaseCheckState.WRONG_ROLE, str(error))
+        return result(DatabaseCheckState.WRONG_ROLE, str(error), facts=error.facts)
     except DatabaseNewerVersion as error:
         return result(DatabaseCheckState.NEWER, str(error))
     except SchemaResetRequired as error:
-        # What was found only: the pair decides which databases a reset discards.
-        return result(DatabaseCheckState.UNSUPPORTED, error.finding)
+        # No facts: the pair decides which databases a reset discards.
+        return result(DatabaseCheckState.UNSUPPORTED, str(error))
     except (DatabaseAdmissionError, OSError, sqlite3.Error, ValueError) as error:
         if _damage(error):
             return result(DatabaseCheckState.DAMAGED, f"{type(error).__name__}: {error}")
@@ -444,10 +453,9 @@ def _backup_failed(role: str, path: Path, error: BaseException) -> DatabaseBacku
             "there (foreign key violations), so no backup was written: restore "
             "would refuse a copy of it, and keeping one could displace an earlier "
             "backup that restores. Keep the database files and their -wal and -shm "
-            "sidecars. Run namisync check to list the violations. With an earlier "
-            f"backup made by namisync backup, namisync restore {role} <backup file> "
-            "replaces it and keeps these files beside it.",
+            "sidecars.",
             path,
+            DatabaseFacts(role, cause=DatabaseCause.FOREIGN_KEYS),
         )
     if isinstance(error, _BackupVerificationFailed) or _damage(error):
         # The backup is a page-for-page copy, so it fails only for a damaged
@@ -459,11 +467,9 @@ def _backup_failed(role: str, path: Path, error: BaseException) -> DatabaseBacku
         return DatabaseBackupFailed(
             f"The {role} database {path} failed SQLite's integrity check ({detail}) "
             "while NamiSync was backing it up, so no backup was written. Keep the "
-            "database files and their -wal and -shm sidecars for inspection. Run "
-            "namisync check to see which database is affected. With an earlier "
-            f"backup made by namisync backup, namisync restore {role} <backup file> "
-            "replaces it and keeps the damaged files beside it.",
+            "database files and their -wal and -shm sidecars for inspection.",
             path,
+            DatabaseFacts(role, cause=DatabaseCause.DAMAGED),
         )
     return DatabaseBackupFailed(
         f"NamiSync could not write a verified backup of the {role} database {path} "
@@ -471,6 +477,7 @@ def _backup_failed(role: str, path: Path, error: BaseException) -> DatabaseBacku
         "access to that folder and its free space (a backup needs as much free "
         "space as the database), then try again.",
         path,
+        DatabaseFacts(role),
     )
 
 
@@ -830,9 +837,11 @@ def _not_created(role: str, path: Path, error: BaseException) -> DatabaseCreatio
 # --- restore -----------------------------------------------------------------
 
 
-def _refused(reason: str, message: str, path: Path) -> DatabaseRestoreRefused:
+def _refused(
+    reason: str, message: str, path: Path, facts: DatabaseFacts | None = None,
+) -> DatabaseRestoreRefused:
     # The type says nothing changed; callers render that, not the message.
-    return DatabaseRestoreRefused(reason, message, path)
+    return DatabaseRestoreRefused(reason, message, path, facts)
 
 
 def _validate_restore_source(source: Path, *, history: bool) -> _SourceFacts:
@@ -905,9 +914,9 @@ def _validate_restore_source(source: Path, *, history: bool) -> _SourceFacts:
                 f"The file {source} is a NamiSync 0.1.0 {role} database ({role} "
                 f"v{released}). Restore takes only backups of later versions, so it "
                 "cannot restore this one. If it is the backup an update kept, it stays "
-                "the way back to NamiSync 0.1.0. Choose a later backup, such as one "
-                "made by namisync backup.",
+                "the way back to NamiSync 0.1.0.",
                 source,
+                DatabaseFacts(role),
             )
         # After classification, so a backup of another role or version is
         # named as that rather than as damaged.
@@ -1172,8 +1181,9 @@ def restore_database(
         raise _refused(
             "target-wrong-role",
             f"The {role} database path {resolved} holds a database of another role; "
-            "the database paths look swapped. Check them, then restore again.",
+            "the database paths look swapped.",
             resolved,
+            DatabaseFacts(role, cause=DatabaseCause.SWAPPED, restoring=True),
         )
     if target.state is DatabaseCheckState.MISSING and target.problems:
         raise _refused(
@@ -1333,9 +1343,8 @@ def _unconfirmed(
 ) -> DatabaseRestoreFailed:
     return DatabaseRestoreFailed(
         f"Restoring the {role} database {path} from {source} could not be confirmed "
-        f"({type(error).__name__}: {error}). It may already be restored or only partly "
-        "moved; run check before using NamiSync, and keep every file beside it.",
-        path, unconfirmed=True, kept=kept,
+        f"({type(error).__name__}: {error}).",
+        path, unconfirmed=True, kept=kept, facts=DatabaseFacts(role),
     )
 
 
@@ -1346,7 +1355,6 @@ def _sidecars_moved(
         f"Restoring the {role} database {path} from {source} stopped partway "
         f"({type(error).__name__}: {error}). These files of it were moved aside: "
         f"{', '.join(str(file) for file in moved)}. The database itself is still at "
-        f"{path}, without them. Run check before using NamiSync, and keep every file "
-        "beside it.",
-        path, unconfirmed=True,
+        f"{path}, without them.",
+        path, unconfirmed=True, facts=DatabaseFacts(role, cause=DatabaseCause.SIDECARS_MOVED),
     )

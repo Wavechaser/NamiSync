@@ -412,7 +412,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "format.js": [],
         "history.js": ["./causes.js", "./data_table.js", "./format.js", "./page_parts.js", "./render.js", "./task_status.js", "./theme.js"],
         "history_commands.js": ["./bridge.js", "./format.js", "./read_token.js"],
-        "data.js": ["./data_table.js", "./format.js", "./page_parts.js", "./render.js"],
+        "data.js": ["./causes.js", "./data_table.js", "./format.js", "./page_parts.js", "./render.js"],
         "data_commands.js": ["./bridge.js", "./read_token.js"],
         "page_parts.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],

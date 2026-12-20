@@ -32,6 +32,8 @@ import namisync.db.migration as migration
 from namisync.db.migration import DatabaseBackupFailed, MigrationStep, _BackupVerificationFailed
 from namisync.db.schema import (
     LEDGER_SCHEMA_VERSION,
+    DatabaseCause,
+    DatabaseFacts,
     LedgerIsBackup,
     classify_database,
     validate_history_reader_contract,
@@ -165,12 +167,7 @@ def test_a_failed_backup_publishes_nothing(
         with pytest.raises(DatabaseBackupFailed, match="failed SQLite's integrity check") as failed:
             backup_database(ledger, history=False, claim=claims.ledger, now=_T1)
     assert "Keep the database files" in str(failed.value)
-    # A damaged source points to check and, given a backup, to restore.
-    assert "Run namisync check to see which database is affected" in str(failed.value)
-    assert (
-        "namisync restore ledger <backup file> replaces it and keeps the damaged "
-        "files beside it"
-    ) in str(failed.value)
+    assert failed.value.facts == DatabaseFacts("ledger", cause=DatabaseCause.DAMAGED)
     assert not re.search(r"delete|archive|reset", str(failed.value), re.IGNORECASE)
     assert "free space" not in str(failed.value)
     monkeypatch.undo()
@@ -547,8 +544,7 @@ def test_a_database_with_foreign_key_violations_is_not_backed_up(tmp_path: Path)
     assert "foreign key violations" in message
     assert "integrity check" not in message
     assert "Keep the database files" in message
-    assert "Run namisync check" in message
-    assert "namisync restore ledger <backup file> replaces it" in message
+    assert failed.value.facts == DatabaseFacts("ledger", cause=DatabaseCause.FOREIGN_KEYS)
     assert "free space" not in message
     assert not re.search(r"delete|archive|reset", message, re.IGNORECASE)
     after = _files(tmp_path)

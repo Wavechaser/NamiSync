@@ -1364,9 +1364,12 @@ the backup records it and "Replaced database was kept at:" when a file was
 kept, all from the run's own fields ([HISTORY](HISTORY.md#incomplete-runs)).
 
 A read that fails ends with words and Refresh, never an automatic retry: History
-in use ("Wait a moment, then select Refresh."), damaged ("Keep the files for
-inspection and run namisync check."), needing repair ("Run namisync check to see
-whether to migrate, restore or reset it."), unreadable files, a run History no
+in use ("Wait a moment, then select Refresh."), damaged ("Its records look
+damaged. Keep its files: restoring a backup made before the damage can bring it
+back."), needing attention ("Close NamiSync and start it again the same way: it
+checks its databases as it starts and, if it cannot use one, says what to do."),
+unreadable files (the Data page says the same of the ledger, M2-B23), a run
+History no
 longer holds, a run that changed under the traversal ("History changed while
 reading this run. Select Refresh to read it again.") or a cursor it cannot
 follow ("Select Newest."). An absent History lists no runs. A read slower than

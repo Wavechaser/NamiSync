@@ -344,18 +344,20 @@ class _Service:
         return SimpleNamespace(
             state=self.state,
             reason="history-contract" if self.state == "refused" else None,
-            reset_direction=(
+            guidance=(
                 "Reset both database files together."
                 if self.state == "refused"
                 else None
             ),
-            guidance=None,
         )
 
     def initialize_database_contracts(self):
         self.order.append("initialize_databases")
         self.state = "ready"
-        return SimpleNamespace(state="ready", reason=None, reset_direction=None)
+        return SimpleNamespace(state="ready", reason=None, guidance=None)
+
+    def desktop_refusal(self, contract):
+        return contract.guidance or ""
 
     def finish_maintenance(self, waiting):
         """No database work runs here."""
@@ -1854,10 +1856,7 @@ class _BlockedUpgradeService(_Service):
         contract = SimpleNamespace(
             state=self.state,
             reason="history-contract" if self.refused else None,
-            reset_direction=(
-                "Reset both database files together." if self.refused else None
-            ),
-            guidance=None,
+            guidance="Reset both database files together." if self.refused else None,
         )
         return contract, (), ()
 
@@ -2200,6 +2199,9 @@ class _RecordedService:
         assert create  # Desktop startup may create a missing database.
         self._order.append("upgrade_databases")
         return self._service.upgrade_database_contracts(create=create, report=report)
+
+    def desktop_refusal(self, contract):
+        return self._service.desktop_refusal(contract)
 
     def finish_maintenance(self, waiting):
         self._service.finish_maintenance(waiting)
@@ -2820,7 +2822,8 @@ def test_startup_refuses_a_ledger_backup_copied_into_place_before_binding(
     assert labels.index("create_window") < labels.index("validate_databases")
     assert len(reports) == 1
     assert "NamiSync database pair refused (ledger-is-backup)" in reports[0]
-    assert "namisync restore ledger <backup file>" in reports[0]
+    assert f" check --database '{paths.ledger}' --history-database" in reports[0]
+    assert reports[0].count(" --history-database ") == 1
     assert not any(word in reports[0].lower() for word in ("delete", "archive", "reset"))
     assert {
         path.name: path.read_bytes() for path in paths.root.iterdir()
@@ -2838,7 +2841,6 @@ def test_startup_refuses_a_damaged_older_ledger_with_the_damaged_direction(
     from _db_fixtures import damage_table_pages
     from _released_fixture import copy_released_pair
     from _v5_fixture import copy_v5_pair
-    from namisync.db.contracts import database_damaged_direction
 
     paths, order, _webview, _document, reports = _patch_primary(monkeypatch, tmp_path)
     (copy_released_pair if version == "v4" else copy_v5_pair)(paths.root)
@@ -2856,11 +2858,62 @@ def test_startup_refuses_a_damaged_older_ledger_with_the_damaged_direction(
     assert "path_lease.bind_databases" not in labels
     assert len(reports) == 1
     assert "NamiSync database pair refused (database-damaged)" in reports[0]
-    assert reports[0].endswith(
-        database_damaged_direction("ledger", restorable=version != "v4")
-    )
+    assert f" check --database '{paths.ledger}' --history-database" in reports[0]
+    # No backup NamiSync made can exist for a 0.1.0 ledger, so none is promised.
+    assert ("how to put a backup in its place" in reports[0]) is (version != "v4")
+    assert reports[0].count(" --history-database ") == 1
     assert "could not be safely read" not in reports[0]
     assert not list(paths.root.glob("*.backup-v*"))
+
+
+@pytest.mark.parametrize(("broken", "reason"), (
+    ("damaged", "database-damaged"),
+    ("is-backup", "ledger-is-backup"),
+    ("unusable", "ledger-contract"),
+))
+def test_following_the_startup_dialog_repairs_the_windows_own_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str, reason: str,
+) -> None:
+    # M2-B23: the dialog named no database, so following it for a pair of
+    # --data-dir checked and restored the healthy default pair.
+    from contextlib import closing
+    import sqlite3
+
+    from _db_fixtures import maintenance_file_bytes
+    from _desktop_commands import DefaultPair, commands_in, printed_command
+    from namisync.interfaces.service import NamiSyncService
+
+    default = DefaultPair(tmp_path, monkeypatch)
+    paths, order, _webview, _document, reports = _patch_primary(monkeypatch, tmp_path)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        assert service.initialize_database_contracts().state == "ready"
+        backup = service.backup_databases().backups[0].path
+    if broken == "unusable":
+        with closing(sqlite3.connect(paths.ledger, isolation_level=None)) as connection:
+            connection.execute("DELETE FROM schema_metadata WHERE key = 'format.numeric'")
+    else:
+        paths.ledger.write_bytes(
+            backup.read_bytes() if broken == "is-backup" else b"not SQLite" * 99
+        )
+    monkeypatch.setattr(
+        host, "_create_service",
+        lambda actual: order.append("create_service") or _RecordedService(actual, order),
+    )
+
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 1
+
+    assert f"NamiSync database pair refused ({reason})" in reports[0]
+    (command,) = commands_in(reports[0])
+    assert reports[0].endswith("press Ctrl+C.")
+    before = maintenance_file_bytes(paths.root)
+    checked = default.run(command)
+    assert maintenance_file_bytes(paths.root) == before
+    ran = default.run(printed_command(
+        checked.stdout, "namisync restore ledger <backup file>", command, backup,
+    ))
+    assert ran.returncode == 0, (checked.stdout, ran.stderr)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        assert service.adopt_database_contracts().state == "ready"
 
 
 def test_startup_directs_discarding_only_an_empty_history_beside_a_healthy_ledger(
@@ -2892,7 +2945,7 @@ def test_startup_directs_discarding_only_an_empty_history_beside_a_healthy_ledge
     assert f"archive or delete the history database file {history} and its" in reports[0]
     assert f"Keep the ledger database {ledger} as it is" in reports[0]
     assert all(
-        str(ledger) not in sentence for sentence in reports[0].split(". ")
+        str(ledger) not in sentence for sentence in re.split(r"\. |\n", reports[0])
         if "archive" in sentence or "delete" in sentence
     )
     assert {
@@ -3064,14 +3117,17 @@ def test_a_database_changed_before_adoption_is_refused_with_the_cold_classificat
     probe = NamiSyncService(paths.ledger, paths.history, settings_path=paths.settings)
     try:
         cold = probe.validate_database_contracts()
+        refusal = probe.desktop_refusal(cold)
     finally:
         probe.close()
     assert cold.reason == {
         "ledger-swapped": "ledger-is-backup", "history-edited": "history-newer",
     }[change]
     assert reports == [
-        f"NamiSync database pair refused ({cold.reason}). "
-        f"{cold.guidance or cold.reset_direction}"
+        f"NamiSync database pair refused ({cold.reason}). {refusal}" + (
+            "\n\nTo copy this message, its commands included, press Ctrl+C."
+            if "\n" in refusal else ""
+        )
     ]
     after = _database_files(paths)
     assert {name: after[name] for name in changed} == changed

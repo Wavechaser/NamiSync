@@ -48,9 +48,9 @@ refusals without reset guidance, as is a database at the other role's path
 (the two paths look swapped) or one whose `role` this version does not know,
 and a ledger backup copied into place by hand (`ledger-is-backup`).
 If SQLite reports corruption or an invalid database file during cold admission,
-the refusal identifies the affected role and directs the user to preserve both
-databases and their sidecars for inspection, to run `namisync check`, and,
-given a backup made by `namisync backup`, to restore it
+the refusal identifies the affected role, and each interface directs the user to
+preserve both databases and their sidecars for inspection, to check them, and,
+given a backup NamiSync made, to restore it
 ([Data Protection](#data-protection)).
 Only a stable confirmed unsupported
 database — a pre-release version or contract id, missing or
@@ -62,12 +62,31 @@ peer, the direction names only the unsupported database and its path, says to
 keep the peer, and says that the next start creates a new one
 ([Migration](#migration)); it also offers `namisync restore` of a backup except
 for a stamped `format.path-key` that differs, since every backup of that ledger
-carries the same stamp and would be refused. Startup never
+carries the same stamp and would be refused. The desktop puts its check before
+the discarding, since a backup may replace the database. Startup never
 repairs or deletes artifacts. A standalone read-only history command may open
 one current history database without creating or requiring its ledger peer; it
 still validates role, version, formats and complete topology through the shared
 nonmutating file preflight, and it refuses an older history with direction to
 start NamiSync once.
+
+**Conditions here, next steps in the interfaces (M2-B23).** Nothing below
+`interfaces` names a `namisync` command or tells the user to start NamiSync,
+because neither is right everywhere. An error or pair contract states the
+condition in its text and carries its reason code and, where the next step
+depends on the interface, `DatabaseFacts` (`db/schema.py`): the role, whether a
+backup NamiSync made could replace it (never one at 0.1.0), what else is wrong
+with the pair (`PeerState`), which of a reason's causes applied
+(`DatabaseCause`: why a backup failed where the step depends on it, swapped
+paths, only sidecars moved),
+whether a restore met it and, where a discard must name them, both paths. A
+History record that failed carries a `HistoryRemedy` kind
+(`workflows/models.py`) the same way. `namisync/interfaces/database_guidance.py`
+turns them into the command line's sentences and the desktop's
+([INTERFACES](INTERFACES.md#database-guidance)); a direction in this document
+that says what to run, discard or start is that module's. A text without facts
+is complete as it stands, in both interfaces. A test scans the literals below
+`interfaces` for such phrases; a phrase split across strings escapes it.
 
 Pre-release epochs are history. Epoch 6 separated the corrected
 identity-bearing hash preimages from epoch 5's numeric file-index preimages
@@ -1395,7 +1414,7 @@ needs it; otherwise the whole classification repeats (bounded, ending in
 `database-busy`). Both needing it gets reason `ledger-contract` and the
 direction to discard both, naming each main by its path. One
 needing it beside a peer validated as current or older gets reason
-`<role>-contract` with a direction (`reset_direction` and `guidance`) naming
+`<role>-contract` with a direction naming
 only that database's path and sidecars, to keep the peer's path as it is, and
 what follows: the pair is then [incomplete](#one-database-missing), so the
 next start or sync or inventory command creates a new one (a new ledger
@@ -1433,15 +1452,14 @@ call, with History unstamped if the ledger had already migrated. Neither
 adapter's migration notice says whether History was stamped: the rule above
 decides it, and History readers show each run's membership. Its refusals
 return a `refused` contract with
-guidance and no reset direction: `database-in-use` (a claim or an open
+guidance and no direction to reset: `database-in-use` (a claim or an open
 handle), `database-damaged` (the database to be updated is itself damaged:
 SQLite reports it corrupt or not a database while step 2 reads its tables or
 copies it, or step 2's check of the copy fails; B21 closure, 2026-12-19),
 `backup-failed` (step 2 could not write its backup), `migration-failed` (the
 rollback below, naming the backup) or `migration-unavailable` (an access or
-stability failure). `database-damaged` carries the same direction as a
-damaged database refused cold (`database_damaged_direction` in
-`db/contracts.py`): keep both databases and their sidecars, run `namisync
+stability failure). `database-damaged` gets the same direction as a
+damaged database refused cold: keep both databases and their sidecars, run `namisync
 check`, and with a backup made by `namisync backup` run `namisync restore
 <role> <backup file>` (left out for a 0.1.0 database, of which no such
 backup can exist); its text also names the database's path and what SQLite
@@ -1724,8 +1742,8 @@ cases in `tests/workflows/test_database_maintenance.py`.
   only the present database file and its sidecars and says where the other
   was looked for, so a mistyped path is noticed. Current or
   older and supported, the pair is `incomplete` with reason `ledger-missing`
-  or `history-missing` and guidance naming the missing database, how to
-  create it (start NamiSync, or run a sync or inventory command, once) and
+  or `history-missing`; the interface says how to create it (start NamiSync,
+  or run a sync or inventory command, once) and
   that the other is kept; an older present database adds that it is updated
   first with a backup beside it. Orphan sidecars and journals stay
   `inconsistent-pair`. Classification still writes nothing.
@@ -2015,8 +2033,8 @@ restores killed midway, then the real entry point).
 
 - **The CLI** calls the pair operations below through the service, before any
   database is opened, on the pair as found: it never migrates, completes or
-  creates, and it creates no folder. A refusal prints the workflow's own
-  guidance, then a closing line decided from the result, and exits `3`.
+  creates, and it creates no folder. A refusal prints the condition and its
+  next step, then a closing line decided from the result, and exits `3`.
   `backup-failed` exits `4` from `backup`, but `3`
   from `restore` (the pre-restore backup could not be written, so nothing was
   restored); `restore-failed` and `restore-unconfirmed` exit `4`. `check`
@@ -2024,9 +2042,9 @@ restores killed midway, then the real entry point).
   for any other state, a missing role included; a folder that does not exist
   is an input error (`2`) unless both are missing.
 - **Pointers to the commands.** A damaged database refused at cold admission
-  or by an update (`DatabaseDamagedError`, one text from
-  `database_damaged_direction`) and a backup that fails verification because its
-  source is damaged both keep their direction to keep the files and add: run
+  or by an update (`DatabaseDamagedError`) and a backup that fails verification
+  because its source is damaged say to keep the files, and the command line adds
+  (the desktop gives the same steps as lines that name the databases): run
   `namisync check` to see which database is affected, and with a backup made by
   `namisync backup`, `namisync restore <role> <backup file>` replaces it and
   keeps the damaged files beside it. A backup refused for foreign key
@@ -2251,10 +2269,9 @@ restores killed midway, then the real entry point).
     the database open says so (`held_open`) and is refused as
     `target-held-open` before any write, with direction to close NamiSync and
     restore from the command line. The service adds the exact line as the
-    result's `command`, for a page to offer as a copyable line of its own: it
-    always names both databases, since without them it would restore the
-    default pair, and every path is quoted by the command line's own rule
-    (`powershell_quoted`). Its `-wal`, `-shm` and
+    result's `command`, for a page to offer as a copyable line of its own,
+    composed as every command the desktop shows
+    ([INTERFACES](INTERFACES.md#database-guidance)). Its `-wal`, `-shm` and
     `-journal`, then its main, are renamed to `<main>.replaced-<stamp>Z` with
     each sidecar keeping its suffix; the set is kept, never deleted. The
     image, converted to the WAL header with no sidecars left (a stray
@@ -2266,7 +2283,7 @@ restores killed midway, then the real entry point).
   contract, every table's row count against the backup (History has no
   instance id, so its counts tell restored content from replaced) and, for a
   ledger, the new id. A failure after the point of no return is
-  `restore-unconfirmed` (could not be confirmed; run check), never reported as
+  `restore-unconfirmed` (each interface directs to check), never reported as
   unchanged. Every refusal or failure after the pre-restore backup, or after
   the set-aside main's rename, carries the kept file in the result. A
   set-aside that stops after only sidecars moved keeps no file in the result;

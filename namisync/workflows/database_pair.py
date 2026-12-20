@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
@@ -44,10 +44,12 @@ from namisync.db.migration import (
 from namisync.db.schema import (
     RELEASED_LEDGER_SCHEMA_VERSION,
     DatabaseAdmissionError,
+    DatabaseFacts,
     DatabaseMigrationRequired,
     DatabaseNewerVersion,
     DatabaseRoleMismatch,
     LedgerIsBackup,
+    PeerState,
     SchemaResetRequired,
     _initialize_reserved_history,
     _initialize_reserved_ledger,
@@ -59,33 +61,9 @@ from namisync.workflows._database_pair_native import (
 )
 
 
-DATABASE_MIGRATION_DIRECTION = (
+DATABASE_OLDER = (
     "At least one database of this pair was written by an earlier version of "
-    "NamiSync, so the pair must be updated before use. Start NamiSync, or run a "
-    "sync or inventory command, once to update it; a backup of each database it "
-    "updates is kept beside that database."
-)
-# What the user is told about the other database once a missing one is created.
-_KEPT_BESIDE_NEW = {
-    "ledger": (
-        "the existing History is kept, and its runs are shown as belonging to an "
-        "earlier ledger."
-    ),
-    "history": "the existing ledger is kept.",
-}
-_DATABASE_MISSING_DIRECTION = {
-    "ledger": (
-        "The ledger database is missing. Start NamiSync, or run a sync or "
-        f"inventory command, once to create a new one; {_KEPT_BESIDE_NEW['ledger']}"
-    ),
-    "history": (
-        "The History database is missing. Start NamiSync, or run a sync or "
-        f"inventory command, once to create a new one; {_KEPT_BESIDE_NEW['history']}"
-    ),
-}
-_OLDER_KEPT = (
-    " The existing {} was written by an earlier version of NamiSync and is "
-    "updated first; a backup of it is kept beside it."
+    "NamiSync, so the pair must be updated before use."
 )
 _ARTIFACT_NATIVE: ArtifactNative = WindowsArtifactNative()
 
@@ -102,9 +80,16 @@ class DatabasePairState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class DatabasePairContract:
+    """The pair's state and, unless it is fresh or ready, why.
+
+    ``guidance`` states the condition. With ``facts`` the next step depends on
+    the interface, which words it from them and ``reason``; without, the text
+    is complete.
+    """
+
     state: DatabasePairState
     reason: str | None = None
-    reset_direction: str | None = None
+    facts: DatabaseFacts | None = None
     guidance: str | None = None
 
 
@@ -152,8 +137,7 @@ class DatabasePairRefusedError(RuntimeError):
         ):
             raise ValueError("database refusal requires a refused pair contract")
         super().__init__(
-            f"database pair refused ({contract.reason}). "
-            f"{contract.guidance or contract.reset_direction}"
+            f"database pair refused ({contract.reason}). {contract.guidance}"
         )
         self.contract = contract
 
@@ -203,7 +187,7 @@ def validate_database_pair(
     except DatabaseBusyError as error:
         return _refused("database-busy", guidance=str(error))
     except DatabaseDamagedError as error:
-        return _refused("database-damaged", guidance=str(error))
+        return _refused(error.reason, guidance=str(error), facts=error.facts)
     except (DatabaseAdmissionError, OSError):
         return _refused("database-unavailable")
 
@@ -244,7 +228,7 @@ def _validate_database_pair_once(
 
     evidence: list[DatabaseFileEvidence] = []
     older: list[str] = []
-    reset: list[tuple[str, Path, bool, DatabaseConnectionOwner | None, bool]] = []
+    reset: list[tuple[str, Path, bool, DatabaseConnectionOwner | None, DatabaseFacts]] = []
     for role, path, is_history, database in (
         ("ledger", ledger, False, ledger_database),
         ("history", history, True, history_database),
@@ -255,14 +239,14 @@ def _validate_database_pair_once(
             # The other role is classified first: a newer or misplaced one is
             # reported instead, and one that validates decides that only this
             # database is discarded.
-            reset.append((role, path, is_history, database, error.backup_usable))
+            reset.append((role, path, is_history, database, error.facts))
             continue
         except DatabaseNewerVersion as error:
             return _refused(f"{role}-newer", guidance=str(error))
         except DatabaseRoleMismatch as error:
-            return _refused(f"{role}-wrong-role", guidance=str(error))
+            return _refused(f"{role}-wrong-role", guidance=str(error), facts=error.facts)
         except LedgerIsBackup as error:
-            return _refused("ledger-is-backup", guidance=str(error))
+            return _refused(error.reason, guidance=str(error), facts=error.facts)
         except DatabaseMigrationRequired:
             older.append(role)
             continue
@@ -284,25 +268,34 @@ def _validate_database_pair_once(
             pass
         raise DatabaseArtifactsChanged(f"{role} database changed during validation")
     if len(reset) == 2:
-        direction = _reset_both_direction(ledger, history)
-        return DatabasePairContract(
-            DatabasePairState.REFUSED, "ledger-contract", direction, direction,
+        return _refused(
+            "ledger-contract",
+            guidance=(
+                f"This NamiSync cannot use the ledger database {ledger} or the history "
+                f"database {history}."
+            ),
+            facts=DatabaseFacts(
+                "ledger", restorable=any(facts.restorable for *_, facts in reset),
+                peer=PeerState.UNUSABLE, path=ledger, peer_path=history,
+            ),
         )
     if reset:
         # The other database was validated as current or supported older.
-        role = reset[0][0]
-        direction = _reset_one_direction(
-            role, ledger, history, peer_older=bool(older), backup_usable=reset[0][4],
-        )
-        return DatabasePairContract(
-            DatabasePairState.REFUSED, f"{role}-contract", direction, direction,
+        role, path, is_history, _, facts = reset[0]
+        return _refused(
+            f"{role}-contract",
+            guidance=f"This NamiSync cannot use the {role} database {path}.",
+            facts=replace(
+                facts, peer=PeerState.OLDER if older else None, path=path,
+                peer_path=ledger if is_history else history,
+            ),
         )
     if older:
         return DatabasePairContract(
             DatabasePairState.MIGRATION_REQUIRED,
             f"{'pair' if len(older) == 2 else older[0]}-older",
-            None,
-            DATABASE_MIGRATION_DIRECTION,
+            DatabaseFacts(older[0]),
+            DATABASE_OLDER,
         )
     return DatabasePairContract(DatabasePairState.READY)
 
@@ -318,72 +311,35 @@ def _validate_lone_role(
     evidence = None
     try:
         evidence = _validate_role(present, history=history, database=database)
-    except SchemaResetRequired:
-        # Name only what exists, and where the other was looked for, so a
-        # mistyped path is noticed before anything is discarded.
-        direction = (
-            f"Close every NamiSync process, then archive or delete the {role} "
-            f"database file {present} and its -wal, -shm, and -journal sidecars "
-            f"before restarting NamiSync. The {other} database is missing at "
-            f"{missing}; if it should be there, check that path first."
-        )
-        return DatabasePairContract(
-            DatabasePairState.REFUSED, f"{role}-contract", direction, direction,
+    except SchemaResetRequired as error:
+        # Where the other was looked for too, so a mistyped path is noticed
+        # before anything is discarded.
+        return _refused(
+            f"{role}-contract",
+            guidance=(
+                f"This NamiSync cannot use the {role} database {present}, and the "
+                f"{other} database is missing at {missing}."
+            ),
+            facts=replace(
+                error.facts, peer=PeerState.MISSING, path=present, peer_path=missing,
+            ),
         )
     except DatabaseNewerVersion as error:
         return _refused(f"{role}-newer", guidance=str(error))
     except DatabaseRoleMismatch as error:
-        return _refused(f"{role}-wrong-role", guidance=str(error))
+        return _refused(f"{role}-wrong-role", guidance=str(error), facts=error.facts)
     except LedgerIsBackup as error:
-        return _refused("ledger-is-backup", guidance=str(error))
+        return _refused(error.reason, guidance=str(error), facts=error.facts)
     except DatabaseMigrationRequired:
         older = True
     if evidence is not None:
         evidence.require_unchanged()
     if any(_entry_exists(path) for path in (missing, *_sidecars(missing))):
         raise DatabaseArtifactsChanged(f"{other} database appeared during validation")
-    guidance = _DATABASE_MISSING_DIRECTION[other]
-    if older:
-        guidance += _OLDER_KEPT.format("History" if history else "ledger")
     return DatabasePairContract(
-        DatabasePairState.INCOMPLETE, f"{other}-missing", None, guidance,
-    )
-
-
-def _reset_both_direction(ledger: Path, history: Path) -> str:
-    """Discard both databases, each named by its path."""
-
-    return (
-        "Close every NamiSync process, then archive or delete both database main "
-        f"files, the ledger database {ledger} and the history database {history}, "
-        "and all of their -wal, -shm, and -journal sidecars together before "
-        "restarting NamiSync."
-    )
-
-
-def _reset_one_direction(
-    role: str, ledger: Path, history: Path, *, peer_older: bool,
-    backup_usable: bool = True,
-) -> str:
-    """Discard only ``role``'s database; the other was validated and is kept."""
-
-    path, other, other_path = (
-        (history, "ledger", ledger) if role == "history" else (ledger, "history", history)
-    )
-    direction = (
-        f"Close every NamiSync process, then archive or delete the {role} database "
-        f"file {path} and its -wal, -shm, and -journal sidecars. Keep the {other} "
-        f"database {other_path} as it is. Then start NamiSync, or run "
-        f"a sync or inventory command, once to create a new {role}; "
-        f"{_KEPT_BESIDE_NEW[role]}"
-    )
-    if peer_older:
-        direction += _OLDER_KEPT.format("History" if other == "history" else "ledger")
-    if not backup_usable:
-        return direction
-    return direction + (
-        f" With a backup made by namisync backup, namisync restore {role} <backup "
-        f"file> replaces the {role} instead and keeps the unusable files beside it."
+        DatabasePairState.INCOMPLETE, f"{other}-missing",
+        DatabaseFacts(other, peer=PeerState.OLDER if older else None),
+        f"The {'ledger' if history else 'History'} database is missing.",
     )
 
 
@@ -486,7 +442,7 @@ def _publish_fresh_pair(
         )
         incomplete = (
             "NamiSync database initialization cleanup was incomplete. "
-            f"{_reset_both_direction(ledger, history)}"
+            f"Files it made for {ledger} and {history} may remain."
         )
         if cleanup_interrupt is not None and isinstance(error, Exception):
             cleanup_interrupt.add_note(incomplete)
@@ -511,7 +467,7 @@ def _publish_fresh_pair(
     if release_interrupt is not None:
         release_interrupt.add_note(
             "NamiSync database initialization succeeded, but ownership-handle "
-            "release was incomplete. Restart NamiSync before retrying."
+            "release was incomplete."
         )
         raise release_interrupt
     if release_errors:
@@ -667,7 +623,7 @@ def upgrade_database_pair(
     leave empty claim files, and the exclusive open an empty ``-wal``. A
     database found damaged under the claims (SQLite reports it corrupt, or
     the page-for-page copy made before updating it fails verification) is
-    refused as ``database-damaged`` with the damaged direction.
+    refused as ``database-damaged``.
 
     ``report`` is told each phase as it starts: ``CHECKING`` before every
     classification, ``CREATING`` before a missing database is created, and
@@ -767,14 +723,10 @@ def upgrade_database_pair(
             contract = validate_database_pair(ledger, history)
     except DatabaseClaimRefused as error:
         contract = _refused("database-in-use", guidance=str(error))
-    except DatabaseDamagedError as error:
-        # The database to be updated is itself damaged: no retry helps, so the
-        # damaged direction (keep, check, restore) replaces the access advice.
-        contract = _refused("database-damaged", guidance=str(error))
-    except DatabaseBackupFailed as error:
-        contract = _refused("backup-failed", guidance=str(error))
-    except DatabaseMigrationFailed as error:
-        contract = _refused("migration-failed", guidance=str(error))
+    except (DatabaseDamagedError, DatabaseBackupFailed, DatabaseMigrationFailed) as error:
+        # A database to be updated that is itself damaged gets the damaged
+        # reason (keep, check, restore): no retry helps it.
+        contract = _refused(error.reason, guidance=str(error), facts=error.facts)
     except DatabaseCreationFailed as error:
         contract = _refused("creation-failed", guidance=str(error))
     except (sqlite3.Error, OSError) as error:
@@ -931,5 +883,6 @@ def _entry_exists(path: Path) -> bool:
 
 def _refused(
     reason: str, *, guidance: str = DATABASE_UNAVAILABLE_DIRECTION,
+    facts: DatabaseFacts | None = None,
 ) -> DatabasePairContract:
-    return DatabasePairContract(DatabasePairState.REFUSED, reason, None, guidance)
+    return DatabasePairContract(DatabasePairState.REFUSED, reason, facts, guidance)

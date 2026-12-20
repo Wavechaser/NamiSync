@@ -1296,9 +1296,15 @@ def run_desktop(
                     # cold again nor adopts it (B21 O2c).
                     contract = service.adopt_database_contracts()
                 if contract.state != "ready":
-                    direction = contract.guidance or contract.reset_direction or (
+                    direction = service.desktop_refusal(contract) or (
                         "Close NamiSync and correct the local database pair, then retry."
                     )
+                    if "\n" in direction:
+                        # Only commands take lines of their own. The dialog is a
+                        # message box, whose text cannot be selected.
+                        direction += (
+                            "\n\nTo copy this message, its commands included, press Ctrl+C."
+                        )
                     reason = contract.reason or contract.state
                     raise DesktopStartupError(
                         f"NamiSync database pair refused ({reason}). {direction}"

@@ -1,3 +1,4 @@
+import { CHECKED_AT_START, DAMAGED_RECORDS } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { button, cell, createPaging, element, pageTable } from "./page_parts.js";
@@ -47,8 +48,8 @@ export function confirmationRequest(kind, review) {
 // Why the ledger could not be read, and what to do next (BRIDGE.md Data page values).
 const UNREADABLE = Object.freeze({
   busy: "The ledger is in use by another writer or maintenance. Wait a moment, then select Refresh.",
-  damaged: "The ledger could not be read because its files look damaged. Keep the files for inspection and run namisync check.",
-  "admission-refused": "The ledger needs repair before it can be read. Run namisync check to see whether to migrate, restore or reset it.",
+  damaged: `The ledger could not be read. ${DAMAGED_RECORDS}`,
+  "admission-refused": `The ledger needs attention before it can be read. ${CHECKED_AT_START}`,
   unavailable: "The ledger's files could not be read. Check access to the NamiSync data folder, then select Refresh.",
 });
 const READ_FAILED = "The ledger could not be read. Select Refresh to try again.";

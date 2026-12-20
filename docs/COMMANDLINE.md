@@ -608,7 +608,7 @@ path is still quoted.
   is `is-backup` at an earlier version too, never `older`. An `unsupported` role's problems
   say only what was found, never to archive or delete it. When every role
   reads fine alone but the pair is not ready, or the pair needs a reset
-  (`unsupported`), a `Pair: <reason>.` line with the workflow's guidance
+  (`unsupported`), a `Pair: <reason>.` line with its guidance
   follows; for a reset it says what to archive or delete: both databases, each
   by path, when both are unsupported; otherwise only the unsupported one, by
   path, with direction to keep the other present one or, if the other is
@@ -719,7 +719,7 @@ path is still quoted.
   damaged, unreadable or 0.1.0 history, so with both damaged either can be
   restored first.
   Exit `4` for `restore-failed` and `restore-unconfirmed`. Every refusal prints
-  the workflow's own guidance, then one line decided from the result, never
+  its guidance, then one line decided from the result, never
   from the text: `Kept: <path>, the database as it was before this restore
   (with any -wal and -shm files beside it).` when the call kept a file, or
   `Nothing was changed.` when it changed nothing; `restore-unconfirmed`

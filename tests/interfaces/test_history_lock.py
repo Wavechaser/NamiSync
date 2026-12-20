@@ -17,6 +17,7 @@ import pytest
 import namisync.workflows.runtime as runtime_module
 from namisync.db.schema import initialize_history, initialize_ledger
 from namisync.interfaces.cli import EXIT_DEGRADED, EXIT_SUCCESS, main
+from namisync.interfaces.database_guidance import desktop_history
 from namisync.interfaces.service import NamiSyncService
 
 from _db_fixtures import NOW
@@ -113,12 +114,12 @@ def test_a_lock_that_leaves_an_open_history_readable_is_met_by_recording(
         with _held(history, "writing"):
             if operation == "restore":
                 record = service.restore_database("ledger", backup).history
-                said = (record.state, record.problem, record.direction)
+                said = (record.state, record.problem, desktop_history(record.remedy))
             else:
                 review = getattr(service, f"review_{operation}")(1)
                 assert review.history_problem is None
                 result = getattr(service, f"commit_{operation}")(1, review.token)
-                said = (result.history, result.history_problem, result.history_direction)
+                said = (result.history, result.history_problem, desktop_history(result.history_remedy))
     assert said == ("not-recorded", BUSY, WAIT)
 
 

@@ -7,6 +7,8 @@ import json
 import re
 import secrets
 import sqlite3
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
@@ -86,35 +88,76 @@ _INSTANCE_ID = re.compile("[0-9a-f]{32}")
 MAX_HISTORY_PHASE_NAME_BYTES = 1_024
 MAX_HISTORY_ERROR_TYPE_BYTES = 1_024
 MAX_HISTORY_ERROR_MESSAGE_BYTES = 1_024
-# One database's own refusal: whether its peer goes too is the pair's decision.
-_RESET_DIRECTION = (
-    "Close every NamiSync process, then archive or delete this database main "
-    "file and all of its -wal, -shm, and -journal sidecars before restarting."
-)
+
+
+class DatabaseCause(StrEnum):
+    """What went wrong, where one reason has more than one next step."""
+
+    # Why a backup was not written.
+    FOREIGN_KEYS = "foreign-keys"
+    DAMAGED = "damaged"
+    # The backup an update makes before it changes anything could not be written.
+    UPDATE_UNWRITTEN = "update-unwritten"
+    # The path holds the other role's database, not one of an unknown role.
+    SWAPPED = "swapped"
+    # A restore moved only the database's sidecars.
+    SIDECARS_MOVED = "sidecars-moved"
+
+
+class PeerState(StrEnum):
+    """What else is wrong with the pair: the state of the other database."""
+
+    OLDER = "older"
+    UNUSABLE = "unusable"
+    MISSING = "missing"
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseFacts:
+    """What decides the next step after a database problem, beside its reason.
+
+    A message or guidance text below ``interfaces`` states the condition only;
+    each interface words the step, from these and the reason.
+    """
+
+    role: str
+    # Whether a backup NamiSync made could replace it. Never one of NamiSync
+    # 0.1.0, which is also the only database an update rebuilds.
+    restorable: bool = True
+    # None where the other database is usable or does not matter.
+    peer: PeerState | None = None
+    cause: DatabaseCause | None = None
+    # Met by a restore, which then changed nothing.
+    restoring: bool = False
+    # The two databases, where a discard must name them.
+    path: Path | None = None
+    peer_path: Path | None = None
 
 
 class DatabaseAdmissionError(sqlite3.DatabaseError):
     """Database admission could not safely establish a usable contract."""
 
+    reason: str | None = None
+
+    def __init__(self, *arguments: object, facts: DatabaseFacts | None = None) -> None:
+        super().__init__(*arguments)
+        self.facts = facts
+
 
 class SchemaResetRequired(DatabaseAdmissionError):
     """An unsupported schema can only be archived and recreated, never migrated.
 
-    ``finding`` says only what was found. The message adds this database's own
-    reset direction for a reader of it alone; where both roles are classified,
-    the pair decides what is discarded.
+    It speaks of one database; where both roles are classified, the pair
+    decides what is discarded.
     """
 
-    def __init__(self, finding: str, *, backup_usable: bool = True) -> None:
-        super().__init__(f"{finding} {_RESET_DIRECTION}")
-        self.finding = finding
-        # False where every backup of this database carries the same refused
-        # content, so a restore cannot replace it.
-        self.backup_usable = backup_usable
+    reason = "database-unsupported"
 
 
 class DatabaseMigrationRequired(DatabaseAdmissionError):
     """A supported older database must be migrated before ordinary use."""
+
+    reason = "database-older"
 
 
 class DatabaseNewerVersion(DatabaseAdmissionError):
@@ -124,6 +167,8 @@ class DatabaseNewerVersion(DatabaseAdmissionError):
 class DatabaseRoleMismatch(DatabaseAdmissionError):
     """The path holds the other role (paths look swapped) or a role this version does not know."""
 
+    reason = "wrong-role"
+
 
 class LedgerIsBackup(DatabaseAdmissionError):
     """A live ledger whose lineage names its own instance: a backup copied into place by hand.
@@ -132,6 +177,8 @@ class LedgerIsBackup(DatabaseAdmissionError):
     from v5 on (in place of ``DatabaseMigrationRequired``), so a caller that
     validates a current backup file may accept exactly this refusal.
     """
+
+    reason = "ledger-is-backup"
 
 
 def _statements(script: str) -> tuple[str, ...]:
@@ -1230,7 +1277,9 @@ def _topology_digest(topology: list[_SchemaObject]) -> str:
 
 
 def _refuse_topology(history: bool) -> None:
-    raise SchemaResetRequired(f"unsupported {_role(history)} schema topology.")
+    raise SchemaResetRequired(
+        f"unsupported {_role(history)} schema topology.", facts=DatabaseFacts(_role(history)),
+    )
 
 
 def _validate_schema_topology(
@@ -1283,10 +1332,10 @@ def _raise_newer(history: bool, detail: str) -> None:
     )
 
 
-def _refuse_metadata(history: bool, detail: str, *, backup_usable: bool = True) -> None:
+def _refuse_metadata(history: bool, detail: str, *, restorable: bool = True) -> None:
     raise SchemaResetRequired(
         f"unsupported {_role(history)} schema metadata ({detail}).",
-        backup_usable=backup_usable,
+        facts=DatabaseFacts(_role(history), restorable=restorable),
     )
 
 
@@ -1311,17 +1360,16 @@ def classify_database(connection: sqlite3.Connection, *, history: bool) -> int:
     ):
         raise DatabaseRoleMismatch(
             f"The {_role(history)} database path holds a {_role(not history)} "
-            "database: the ledger and history database paths look swapped. Check "
-            "the two database paths (for the command line, --database and "
-            "--history-database), then start again."
+            "database: the ledger and history database paths look swapped.",
+            facts=DatabaseFacts(_role(history), cause=DatabaseCause.SWAPPED),
         )
     if role is not None and role != _role(history):
         # Only a newer NamiSync could write a role this version does not know.
         raise DatabaseRoleMismatch(
             f"The file at the {_role(history)} database path is not a NamiSync "
             f"{_role(history)} database this version knows (its role is "
-            f"{role!r}). Check the database path (for the command line, "
-            "--database and --history-database), then start again."
+            f"{role!r}).",
+            facts=DatabaseFacts(_role(history)),
         )
     current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
     if version > current:
@@ -1390,7 +1438,7 @@ def _require_metadata(
         )
         # A backup copies the stamped path-key format, so none can replace it.
         _refuse_metadata(
-            history, ", ".join(differing), backup_usable="format.path-key" not in differing,
+            history, ", ".join(differing), restorable="format.path-key" not in differing,
         )
 
 
@@ -1502,7 +1550,8 @@ def _raise_reset_required(version: object, *, history: bool) -> None:
         f"{_older_versions(RELEASED_LEDGER_SCHEMA_VERSION, LEDGER_SCHEMA_VERSION)} and "
         "history "
         f"{_older_versions(RELEASED_HISTORY_SCHEMA_VERSION, HISTORY_SCHEMA_VERSION)}, "
-        f"the oldest being those of NamiSync 0.1.0."
+        "the oldest being those of NamiSync 0.1.0.",
+        facts=DatabaseFacts(_role(history)),
     )
 
 
@@ -1517,10 +1566,8 @@ def _validate_reader_contract(
             _refuse_live_backup(connection)
         raise DatabaseMigrationRequired(
             f"The {_role(history)} database was written by an earlier version of "
-            "NamiSync and must be updated before use. Start NamiSync, or run a sync or "
-            f"inventory command, once to update it together with its "
-            f"{_role(not history)} database, which is created new if it is "
-            "missing; a backup of each updated database is kept beside it."
+            "NamiSync and must be updated before use.",
+            facts=DatabaseFacts(_role(history)),
         )
     if not history:
         _refuse_live_backup(connection)
@@ -1574,10 +1621,8 @@ def _refuse_live_backup(connection: sqlite3.Connection) -> None:
             "The ledger database is a NamiSync backup copied into place by hand: "
             "its lineage records a backup of its own ledger instance. NamiSync "
             "does not use a backup as the live ledger, because History runs "
-            "recorded after the backup was made would count as its own. Put back "
-            "the ledger it replaced, or restore the backup with the command "
-            "namisync restore ledger <backup file>, which gives the restored "
-            "ledger a new instance."
+            "recorded after the backup was made would count as its own.",
+            facts=DatabaseFacts("ledger"),
         )
 
 

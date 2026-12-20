@@ -515,8 +515,9 @@ encoding follows bridge/defense domains and identity remains non-arithmetic.
 Execution evidence is an atomic ledger view, never later-start authority; exact
 classification lives in the bridge and [DATABASE.md](DATABASE.md).
 
-`DatabaseContractView` contains primitive `state`, `reason`, `guidance`, and
-`reset_direction` fields. Workflow-owned guidance explains a refusal; reset
+`DatabaseContractView` contains `state`, `reason`, `facts` and `guidance`, for
+in-process callers only: no bridge command returns it. The guidance states the
+condition, and [each interface words the next step](#database-guidance); reset
 directions are reserved for confirmed incompatibility on stable evidence.
 Observed cold-file drift receives bounded validation retries and then retry
 guidance without reset advice. Its validation method is strictly read-only and
@@ -1194,6 +1195,56 @@ what a killed restore leaves.
 Publishing native closing or retry guidance also reveals the status label that
 ordinary Ready hides. Text is written before revealing it, so a failed write
 cannot expose stale Ready as close feedback.
+
+### Database guidance
+
+`namisync/interfaces/database_guidance.py` is the one owner of what to do after
+a database or History problem (M2-B23). The layers below state the condition
+with its reason and typed facts
+([DATABASE](DATABASE.md#persistence-versions)); this module
+words the next step, once for the command line (`cli_*`) and once for the
+desktop (`DesktopGuidance`, `desktop_history`).
+
+- **Command line.** Its directions name commands without databases, and the
+  command prints the selected databases' options below them
+  ([COMMANDLINE](COMMANDLINE.md#maintenance-commands)). `--json` keeps
+  `reset_direction`, `guidance`, `direction` and `history_direction`.
+- **Desktop.** `NamiSyncService.desktop_refusal` words a contract for a window
+  or the startup dialog. Each command is a line of its own that names both
+  databases, quotes every path and runs as pasted in PowerShell from any
+  folder. Where `namisync.exe` is beside the running program, as in the
+  documented `.venv` install and in a packaged build, the command is that
+  file's full path, because its folder is seldom on PATH; otherwise it is bare
+  `namisync`. The command line's own texts name commands bare, so beside a
+  check line with a full path one sentence says what to type in place of the
+  word.
+- **The check comes first.** For a damaged database, a backup copied into place,
+  an unusable database (one or both), a failed backup of a damaged database or
+  one with foreign key violations, and a restore that could not be confirmed,
+  the desktop shows `check` on this pair. It changes nothing and
+  says what is wrong and, where a backup could help, how to restore one with
+  which options. The desktop chooses no backup and does not say whether one
+  exists. Only `target-held-open` shows a restore line, because the user chose
+  that backup. For two unusable databases, or one whose peer is missing,
+  `check` says nothing of restoring that database, so there, and only there,
+  the desktop promises only what is wrong and shows a second command,
+  `restore --help`, which changes nothing either. Both come before any advice
+  to archive or delete.
+- **Swapped files.** A desktop user gave no database paths, so the text says
+  where NamiSync keeps each database and to put the right file back at each
+  path with its own sidecars.
+- **Start again "the same way".** Closing and starting NamiSync as before
+  reaches the same data folder, so no desktop direction names the option.
+- **The startup dialog** is a Windows message box, whose text cannot be
+  selected. When it shows a command its last line says that Ctrl+C copies the
+  message, which keeps each command on one line. The log records the same
+  text.
+- **In the window**, History directions and the Data and History pages show no
+  command. For a database NamiSync does not admit they say to close NamiSync
+  and start it again the same way, because starting refuses it too and says
+  what to do. That start reads the schema and version only, so for damaged
+  records the pages promise nothing of it: they say to keep the files and that
+  restoring a backup made before the damage can bring the database back.
 
 ### Window frame
 

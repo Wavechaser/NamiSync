@@ -22,6 +22,7 @@ from namisync.workflows import (
     PurgeRefused,
     UnfinishedRunView,
 )
+from namisync.workflows.models import HistoryRemedy, HistoryRemedyKind
 from namisync.workflows.runtime import _MaintenanceRecording
 
 from _child_process import Child
@@ -409,7 +410,7 @@ def test_a_close_that_fails_after_the_end_is_recorded_leaves_nothing_to_do(
     monkeypatch.setattr(HistoryObserver, "close", failing)
     with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
         result = runtime.commit_forget(photos, runtime.review_forget(photos).token)
-    assert (result.history, result.history_problem, result.history_direction) == ("recorded", None, None)
+    assert (result.history, result.history_problem, result.history_remedy) == ("recorded", None, None)
 
 
 def _acknowledged(ledger: Path, location_id: int) -> None:
@@ -530,7 +531,6 @@ def test_a_history_that_breaks_during_the_forget_is_named_not_guessed(
             result = runtime.commit_forget(photos, token)
         finally:
             history.chmod(0o666)
-    assert (result.history, result.history_problem, result.history_direction) == (
+    assert (result.history, result.history_problem, result.history_remedy) == (
         "partial", "NamiSync cannot write to History's file history.db (PermissionError)",
-        "Make history.db writable before the next run: clear its read-only attribute, or correct "
-        "its permissions.")
+        HistoryRemedy(HistoryRemedyKind.ALLOW_FILE, "history.db"))

@@ -133,7 +133,7 @@ def test_live_database_damage_refuses_before_writer_configuration(
     monkeypatch.setattr(contracts_module, f"connect_{role}_writer", unexpected_writer)
     contract = runtime.validate_database_contracts()
     assert contract.state == "refused"
-    assert (contract.reset_direction is not None) == (damage in {"marker", "topology"})
+    assert contract.reason.endswith("-contract") == (damage in {"marker", "topology"})
     with pytest.raises(SchemaResetRequired if damage in {"marker", "topology"} else DatabaseAdmissionError):
         (LedgerRecorder if role == "ledger" else HistoryStore)(
             path, clock=FakeClock(), database=database,

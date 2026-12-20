@@ -416,7 +416,7 @@ def test_superseded_history_versions_are_refused_without_mutation(
 
     with pytest.raises(
         SchemaResetRequired,
-        match="history v9.*archive or delete this database main file",
+        match="unsupported history schema version .*history v9",
     ):
         initialize_history(path)
 
@@ -457,7 +457,7 @@ def test_superseded_ledger_versions_are_refused_without_mutation(
 
     with pytest.raises(
         SchemaResetRequired,
-        match="ledger v6 and history v9.*archive or delete",
+        match="unsupported ledger schema version .*ledger v6 and history v9",
     ):
         initialize_ledger(path)
 
@@ -641,7 +641,7 @@ def test_transitional_current_version_without_contract_is_refused_read_only(
 
     with pytest.raises(
         SchemaResetRequired,
-        match="archive or delete this database main file",
+        match=f"unsupported {name} schema",
     ):
         initializer(path)
 
@@ -1087,7 +1087,7 @@ def test_read_repositories_refuse_incompatible_contracts_without_mutation(
     before = _sqlite_artifact_snapshot(path)
 
     with pytest.raises(
-        SchemaResetRequired, match="archive or delete this database main file"
+        SchemaResetRequired, match="unsupported (ledger|history) schema"
     ):
         repository_type(path)
 

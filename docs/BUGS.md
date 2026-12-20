@@ -4435,6 +4435,67 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0443"></a>
+
+- MODERATE - OPEN (2026-12-20). Set-aside WAL omission. A restore over a
+  database that fails its check moves the sidecars aside before the main file.
+  When the main file's rename then failed (forced in a test), the result was
+  `restore-unconfirmed` and named the moved `-wal`, but `namisync check`, which
+  it says to run, then reported `ok`: rows committed only in that WAL were gone
+  from the ledger, and the violations that had made it fail its check with
+  them. No text says to put the WAL back, so a user would continue on the older
+  content; the file is kept, so the rows can be recovered by hand. Cause:
+  `_set_aside` in `db/maintenance.py` does not put back what it moved, and the
+  main file alone is a valid, older database that `check` cannot tell from a
+  whole one. Found at M2-B23's checkpoint review.
+
+<a id="bug-0442"></a>
+
+- MODERATE - OPEN (2026-12-20). Undecodable schema damage misclassification.
+  With bytes that are not UTF-8 inside a trigger's text in History's schema,
+  SQLite's Python binding raises `OperationalError: Could not decode to UTF-8`.
+  `check` then says `unavailable` and to check access to the file, and
+  `restore history` from a good backup refuses with `restore-failed` and the
+  same advice, on every attempt; nothing is changed. Moving the file and its
+  sidecars away first lets the restore run. Cause: `_damage`
+  (`db/maintenance.py`) recognizes damage by SQLite's error codes, and this
+  error carries none. Found at M2-B23's checkpoint review.
+
+<a id="bug-0441"></a>
+
+- MINOR - OPEN (2026-12-20). Database condition access conflation. Three
+  harmless or repairable conditions are worded as an access or space problem on
+  the command line. While another program writes to History, `history`, `backup`
+  and the closing note of a `restore ledger` say that the files could not be
+  safely read and to check access permissions, though waiting is enough. While
+  one writes to the ledger, `backup` says the same or, when the lock is
+  exclusive, to check write access and free space. With an empty
+  `ledger.db-journal` beside the ledger, `backup` gives the access advice
+  (`inconsistent-pair`), though `check` names the file and `restore` repairs
+  the pair. Display only: each command refuses or finishes as it should and
+  nothing is changed. Cause: `database-unavailable`, `inconsistent-pair` and a
+  backup that could not be written each have one direction for every cause
+  (`workflows/database_pair.py`, `db/contracts.py`, `db/maintenance.py`). Found
+  at M2-B23's checkpoint review.
+
+<a id="bug-0440"></a>
+
+- MODERATE - FIXED (2026-12-20). Database guidance selection mismatch. The
+  desktop's directions after a database problem named commands without its
+  databases. Following the startup dialog of a window opened with `--data-dir`
+  replaced the healthy default ledger with a restored backup (the old one was
+  kept), a failed backup's directions would do the same, and the one complete
+  restore line named a command a packaged install does not have on its path.
+  A History locked by another program was also sent to `namisync check` instead
+  of being waited for. Cause: layers that cannot know the interface or the
+  selected databases wrote the instruction. Those layers now state the
+  condition with typed facts, and `interfaces/database_guidance.py` words the
+  step for each interface (M2-B23); the desktop shows `check` on its own pair,
+  by its full path where it is beside the program, as in the documented
+  install, and leaves the choice of a backup to the user. Siblings checked: every
+  reason and History remedy, by running each command the desktop shows beside
+  a healthy default pair.
+
 <a id="bug-0436"></a>
 
 - MODERATE - FIXED (2026-12-20). Advisory History admission conflation. On the

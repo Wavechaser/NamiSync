@@ -22,6 +22,8 @@ from namisync.db.schema import DatabaseMigrationRequired, initialize_history, in
 import namisync.workflows.database_pair as database_pair
 from namisync.workflows.database_pair import (
     CreatedDatabase,
+    DatabaseFacts,
+    PeerState,
     DatabasePairRefusedError,
     DatabasePairState,
     upgrade_database_pair,
@@ -242,18 +244,12 @@ def test_a_lone_database_needing_a_reset_names_only_itself_and_where_the_other_w
     contract = validate_database_pair(ledger, history)
 
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "ledger-contract")
-    assert contract.guidance == contract.reset_direction
-    assert f"archive or delete the ledger database file {ledger} and its" in contract.guidance
-    assert f"The history database is missing at {history}" in contract.guidance
-    assert "both" not in contract.guidance
+    assert contract.facts == DatabaseFacts(
+        "ledger", peer=PeerState.MISSING, path=ledger, peer_path=history,
+    )
+    assert f"the history database is missing at {history}." in contract.guidance
     assert upgrade_database_pair(ledger, history, create=True).created == ()
     assert _files(tmp_path) == files
-
-
-def _discarding(guidance: str) -> list[str]:
-    """The sentences of a direction that tell the user to discard something."""
-
-    return [sentence for sentence in guidance.split(". ") if re.search("archive|delete", sentence)]
 
 
 @pytest.mark.parametrize("peer", ("current", "released"))
@@ -279,18 +275,13 @@ def test_a_reset_beside_a_usable_database_names_only_itself_and_keeps_the_other(
 
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, f"{role}-contract")
     guidance = contract.guidance
-    assert guidance == contract.reset_direction
-    discarding = _discarding(guidance)
-    assert len(discarding) == 1
-    assert f"the {role} database file {unusable} and its" in discarding[0]
-    assert str(kept) not in discarding[0] and "both" not in guidance
-    assert f"Keep the {other} database {kept} as it is." in guidance
+    assert guidance == f"This NamiSync cannot use the {role} database {unusable}."
     # Only its contract was read, not its integrity: no claim about its health.
     assert not re.search(r"\b(usable|healthy)\b", guidance)
-    assert f"once to create a new {role}" in guidance
-    assert ("earlier ledger" in guidance) is (role == "ledger")
-    assert ("written by an earlier version of NamiSync" in guidance) is (peer == "released")
-    assert f"namisync restore {role} <backup file>" in guidance
+    assert contract.facts == DatabaseFacts(
+        role, peer=PeerState.OLDER if peer == "released" else None,
+        path=unusable, peer_path=kept,
+    )
     with pytest.raises(DatabasePairRefusedError) as raised:
         ensure_database_pair(ledger, history)
     assert guidance in str(raised.value)
@@ -326,8 +317,7 @@ def test_a_reset_beside_an_unusable_ledger_reports_the_ledger_and_discards_nothi
     contract = validate_database_pair(ledger, history)
 
     assert contract.reason == ("database-damaged" if peer == "damaged" else "ledger-is-backup")
-    assert contract.reset_direction is None
-    assert _discarding(contract.guidance) == []
+    assert contract.facts.role == "ledger"
 
 
 def test_upgrade_returns_a_fresh_or_ready_pair_unchanged_without_a_claim(tmp_path: Path) -> None:
@@ -376,7 +366,7 @@ def test_lone_released_ledger_migrates_and_gains_a_new_history(tmp_path: Path) -
     old = carried_rows(ledger, tmp_path / "old", history=False)
     contract = validate_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (DatabasePairState.INCOMPLETE, "history-missing")
-    assert "written by an earlier version of NamiSync and is updated first" in contract.guidance
+    assert contract.facts == DatabaseFacts("history", peer=PeerState.OLDER)
 
     result = upgrade_database_pair(ledger, history, create=True)
 
@@ -403,8 +393,7 @@ def test_lone_released_history_migrates_then_gains_a_new_ledger(tmp_path: Path) 
     old = carried_rows(history, tmp_path / "old", history=True)
     contract = validate_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (DatabasePairState.INCOMPLETE, "ledger-missing")
-    assert "runs are shown as belonging to an earlier ledger" in contract.guidance
-    assert "written by an earlier version of NamiSync and is updated first" in contract.guidance
+    assert contract.facts == DatabaseFacts("ledger", peer=PeerState.OLDER)
 
     result = upgrade_database_pair(ledger, history, create=True)
 
@@ -528,7 +517,6 @@ def test_completion_refuses_while_another_process_holds_the_pair(
         assert (result.contract.state, result.contract.reason) == (
             DatabasePairState.REFUSED, "database-in-use",
         )
-        assert result.contract.reset_direction is None
         assert "delete" not in result.contract.guidance.lower()
         assert (result.created, result.migrated) == ((), ())
         assert _bytes(present) == before
@@ -639,7 +627,7 @@ def test_killed_completion_leaves_the_database_missing_or_complete_and_a_rerun_f
     assert carried_rows(present, tmp_path / "killed", history=present_history) == old
     contract = validate_database_pair(ledger, history)
     # Never a reset, never an empty or partial main at the missing name.
-    assert contract.reset_direction is None
+    assert not (contract.reason or "").endswith("-contract")
     if created:
         assert contract.state is DatabasePairState.READY, contract
     else:

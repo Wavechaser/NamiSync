@@ -40,6 +40,8 @@ from namisync.db.writer import TokenConflictError
 from namisync.core.formats import FORMAT_VERSIONS
 import namisync.workflows.database_pair as database_pair
 from namisync.workflows.database_pair import (
+    DatabaseFacts,
+    PeerState,
     DatabasePairContract,
     DatabasePairRefusedError,
     DatabasePairState,
@@ -541,7 +543,7 @@ def test_a_v5_backup_copied_into_place_refuses_the_pair_before_any_backup(
         DatabasePairState.REFUSED, "ledger-is-backup",
     )
     assert "backup copied into place" in result.contract.guidance
-    assert result.contract.reset_direction is None and result.migrated == ()
+    assert result.migrated == ()
     assert _entries(ledger.parent) == before
 
 
@@ -606,7 +608,6 @@ def test_migration_refuses_while_another_process_holds_either_database(
         result = upgrade_database_pair(ledger, history, create=True)
         assert result.contract.state is DatabasePairState.REFUSED
         assert result.contract.reason == "database-in-use"
-        assert result.contract.reset_direction is None
         assert "delete" not in result.contract.guidance.lower()
         assert "in use" in result.contract.guidance or "open in another" in result.contract.guidance
         # Claims refuse before any file is touched, and both main files are
@@ -637,8 +638,7 @@ def test_classifying_released_and_migrated_pairs_writes_nothing(tmp_path: Path) 
         assert (contract.state, contract.reason) == (
             DatabasePairState.MIGRATION_REQUIRED, "pair-older",
         )
-        assert contract.reset_direction is None
-        assert "Start NamiSync, or run a sync or inventory command, once" in contract.guidance
+        assert contract.facts == DatabaseFacts("ledger")
         assert _entries(ledger.parent) == before
     assert not list(ledger.parent.glob("*.claim"))
 
@@ -668,7 +668,6 @@ def test_newer_role_refuses_pair_admission_without_reset_or_change(
 
     contract = validate_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "history-newer")
-    assert contract.reset_direction is None
     assert "newer NamiSync" in contract.guidance
     assert not re.search(r"delete|archive|reset", contract.guidance, re.IGNORECASE)
     assert {name: value for name, value in _entries(data).items() if not name.endswith(".claim")} == before
@@ -714,7 +713,6 @@ def test_reset_required_ledger_never_brings_reset_advice_to_a_newer_or_misplaced
             DatabasePairState.REFUSED,
             "history-newer" if other == "newer" else "history-wrong-role",
         )
-        assert contract.reset_direction is None
         assert not re.search(r"delete|archive|reset", contract.guidance, re.IGNORECASE)
     with pytest.raises(DatabasePairRefusedError) as raised:
         ensure_database_pair(ledger, history)
@@ -729,8 +727,26 @@ def test_reset_required_ledger_never_brings_reset_advice_to_a_newer_or_misplaced
     initialize_history(history)
     contract = validate_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "ledger-contract")
-    assert f"the ledger database file {ledger.resolve()} and its" in contract.reset_direction
-    assert f"Keep the history database {history.resolve()} as it is" in contract.reset_direction
+    assert contract.facts == DatabaseFacts(
+        "ledger", path=ledger.resolve(), peer_path=history.resolve(),
+    )
+
+
+def test_two_unusable_databases_are_restorable_while_a_backup_can_replace_one(
+    tmp_path: Path,
+) -> None:
+    # Every backup of this ledger carries its path-key stamp, so none replaces
+    # it; one of History does.
+    ledger = initialize_ledger(tmp_path / "ledger.db")
+    history = initialize_history(tmp_path / "history.db")
+    for main, statement in (
+        (ledger, "UPDATE schema_metadata SET value = '1' WHERE key = 'format.path-key'"),
+        (history, "DELETE FROM schema_metadata WHERE key = 'format.numeric'"),
+    ):
+        with closing(sqlite3.connect(main)) as connection, connection:
+            assert connection.execute(statement).rowcount == 1
+    facts = validate_database_pair(ledger, history).facts
+    assert (facts.peer, facts.restorable) == (PeerState.UNUSABLE, True)
 
 
 def test_both_reset_verdicts_are_rechecked_before_the_both_files_direction(
@@ -749,8 +765,8 @@ def test_both_reset_verdicts_are_rechecked_before_the_both_files_direction(
                     "SELECT key, value FROM schema_metadata WHERE key = 'format.numeric'"
                 ).fetchone()
                 connection.execute("DELETE FROM schema_metadata WHERE key = 'format.numeric'")
-    both = database_pair._reset_both_direction(ledger, history)
-    assert validate_database_pair(ledger, history).reset_direction == both
+    both = validate_database_pair(ledger, history).facts
+    assert both.peer is PeerState.UNUSABLE
 
     probe = database_pair.probe_database_file_contract
     probed: list[bool] = []
@@ -771,11 +787,9 @@ def test_both_reset_verdicts_are_rechecked_before_the_both_files_direction(
     contract = validate_database_pair(ledger, history)
 
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "ledger-contract")
-    assert contract.reset_direction != both
     # History's recheck saw the change and the classification repeated.
     assert probed[:4] == [False, True, False, True] and len(probed) > 4
-    assert f"the ledger database file {ledger.resolve()} and its" in contract.reset_direction
-    assert f"Keep the history database {history.resolve()} as it is." in contract.reset_direction
+    assert contract.facts == replace(both, peer=None)
 
 
 def test_reset_verdict_that_no_longer_holds_is_not_returned(
@@ -842,7 +856,7 @@ def test_planning_refuses_a_pair_that_still_needs_migration(tmp_path: Path) -> N
         request = runtime.create_plan_request(
             "request-1", str(tmp_path / "source"), str(tmp_path / "target"),
         )
-        with pytest.raises(DatabasePairRefusedError, match="Start NamiSync") as raised:
+        with pytest.raises(DatabasePairRefusedError, match="so the pair must be updated before use") as raised:
             runtime.prepare_plan(request)
     assert raised.value.contract.state is DatabasePairState.MIGRATION_REQUIRED
     assert _entries(ledger.parent) == before
@@ -856,11 +870,11 @@ def test_ensure_never_migrates_and_the_explicit_call_does(tmp_path: Path) -> Non
     owner = DatabaseConnectionOwner(ledger, history=False)
     try:
         before = _bytes(ledger, history)
-        with pytest.raises(DatabasePairRefusedError, match="Start NamiSync"):
+        with pytest.raises(DatabasePairRefusedError, match="so the pair must be updated before use"):
             ensure_database_pair(ledger, history, ledger_database=owner)
     finally:
         owner.close()
-    with pytest.raises(DatabasePairRefusedError, match="Start NamiSync") as raised:
+    with pytest.raises(DatabasePairRefusedError, match="so the pair must be updated before use") as raised:
         ensure_database_pair(ledger, history)
     assert raised.value.contract.state is DatabasePairState.MIGRATION_REQUIRED
     assert _bytes(ledger, history) == before
@@ -892,7 +906,6 @@ def test_swapped_pair_is_refused_as_swapped_and_nothing_is_written(
     ):
         contract = classify()
         assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "ledger-wrong-role")
-        assert contract.reset_direction is None
         assert "look swapped" in contract.guidance
         assert not re.search(r"newer|delete|archive|reset", contract.guidance, re.IGNORECASE)
     with pytest.raises(DatabasePairRefusedError, match="look swapped"):

@@ -494,7 +494,8 @@ with sqlite3.connect(root / "history.db") as connection:
         guidance = message.casefold()
         # Only History is unusable, so only History is to be discarded.
         for fragment in (
-            "close every namisync process",
+            "close every namisync window and command",
+            " check --database",
             "archive or delete the history database file",
             "keep the ledger database",
             "start namisync",

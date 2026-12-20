@@ -30,6 +30,8 @@ from namisync.db.history import HistoryRepository
 from namisync.db.repositories import LedgerRepository
 from namisync.db.schema import (
     DatabaseAdmissionError,
+    DatabaseFacts,
+    PeerState,
     SchemaResetRequired,
     initialize_history,
     initialize_ledger,
@@ -76,7 +78,6 @@ def test_cold_pair_retries_observed_drift_before_classifying_schema_failure(
 
     assert result.state == ("refused" if persistent else "ready")
     assert attempts == (3 if persistent else 2)
-    assert result.reset_direction is None
     if persistent:
         assert result.reason == "database-busy"
         assert "retry" in result.guidance.lower()
@@ -108,7 +109,6 @@ def test_pair_retries_final_peer_drift_as_one_complete_attempt(
     result = database_pair.validate_database_pair(ledger, history)
     assert result.state == ("refused" if persistent else "ready")
     assert roles == [False, True] * (3 if persistent else 2)
-    assert result.reset_direction is None
     if persistent:
         assert result.reason == "database-busy"
 
@@ -175,7 +175,7 @@ def test_owned_pair_availability_refusal_has_no_reset_advice(
             monkeypatch.setattr(owner, "_validate_connection", fail_validation)
         result = database_pair.validate_database_pair(ledger, history, ledger_database=owner)
         assert result.state == "refused"
-        assert result.reset_direction is None
+        assert not result.reason.endswith("-contract")
         assert "delete" not in result.guidance
     finally:
         owner.close()
@@ -218,7 +218,6 @@ def test_database_contract_preflight_is_read_only_for_fresh_pair(
     assert first == second
     assert first.state == "fresh"
     assert first.reason is None
-    assert first.reset_direction is None
     assert not root.exists()
     service.close()
 
@@ -240,7 +239,6 @@ def test_orphan_database_sidecar_refuses_without_mutation(
 
     assert result.state == "refused"
     assert result.reason == "inconsistent-pair"
-    assert result.reset_direction is None
     assert "preserve" in result.guidance
     assert _snapshot(ledger, history) == before
     service.close()
@@ -262,9 +260,8 @@ def test_exactly_one_database_main_refuses_without_creating_peer(
 
     assert result.state == "refused"
     assert result.reason == "database-damaged"
-    assert result.reset_direction is None
     assert f"The {present_role} database is corrupt" in result.guidance
-    assert "for inspection" in result.guidance
+    assert result.facts == DatabaseFacts(present_role)
     assert _snapshot(ledger, history) == before
     assert not missing.exists()
     service.close()
@@ -285,8 +282,8 @@ def test_exactly_one_valid_database_main_is_incomplete_and_nothing_is_written(
     result = service.validate_database_contracts()
 
     assert (result.state, result.reason) == ("incomplete", f"{missing_role}-missing")
-    assert result.reset_direction is None
-    assert "once to create a new one" in result.guidance
+    assert result.facts == DatabaseFacts(missing_role)
+    assert result.guidance.endswith(" database is missing.")
     assert not re.search(r"delete|archive|reset", result.guidance, re.IGNORECASE)
     assert (sorted(path.name for path in tmp_path.iterdir()), _snapshot(ledger, history)) == before
     service.close()
@@ -302,7 +299,6 @@ def test_empty_database_pair_refuses_read_only(tmp_path: Path) -> None:
 
     assert result.state == "refused"
     assert result.reason == "ledger-contract"
-    assert result.reset_direction is not None
     assert _snapshot(ledger, history) == before
     service.close()
 
@@ -318,15 +314,11 @@ def test_ensure_database_pair_refuses_empty_mains_without_mutation(tmp_path: Pat
 
     assert raised.value.contract.state is database_pair.DatabasePairState.REFUSED
     assert raised.value.contract.reason == "ledger-contract"
-    # Both need the reset, and the direction names each main by its path.
-    direction = raised.value.contract.reset_direction
-    assert direction == raised.value.contract.guidance
-    assert (
-        "archive or delete both database main files, the ledger database "
-        f"{ledger.resolve()} and the history database {history.resolve()}, and all of "
-        "their -wal, -shm, and -journal sidecars together"
-    ) in direction
-    assert direction in str(raised.value)
+    # Both need the reset, and it names each main by its path.
+    assert raised.value.contract.facts == DatabaseFacts(
+        "ledger", peer=PeerState.UNUSABLE, path=ledger.resolve(), peer_path=history.resolve(),
+    )
+    assert raised.value.contract.guidance in str(raised.value)
     assert _snapshot(ledger, history) == before
 
 
@@ -358,7 +350,6 @@ def test_wrong_role_contract_marker_refuses_read_only(
     # Neither an unknown role (only a newer NamiSync could write one) nor the
     # other role is a reason to discard data: check the path instead.
     assert result.reason == f"{wrong_role}-wrong-role"
-    assert result.reset_direction is None
     assert ("look swapped" in result.guidance) is (marker == "other-role")
     assert ("is not a NamiSync" in result.guidance) is (marker == "unknown")
     assert not re.search(r"newer|delete|archive|reset", result.guidance, re.IGNORECASE)
@@ -400,7 +391,6 @@ def test_old_or_mixed_database_epoch_refuses_without_mutation(
     assert first == second
     assert first.state == "refused"
     assert first.reason == f"{role}-contract"
-    assert first.reset_direction is not None
     assert _snapshot(ledger, history) == before
     service.close()
 
@@ -431,11 +421,10 @@ def test_reset_guidance_offers_restore_only_where_a_backup_can_replace_the_ledge
 
     assert contract.state == "refused"
     assert contract.reason == "ledger-contract"
-    direction = contract.reset_direction
-    assert direction is not None
-    assert f"archive or delete the ledger database file {ledger}" in direction
-    assert ("namisync restore ledger <backup file>" in direction) is restore_offered
-    assert ("namisync backup" in direction) is restore_offered
+    assert contract.guidance == f"This NamiSync cannot use the ledger database {ledger}."
+    assert contract.facts == DatabaseFacts(
+        "ledger", restorable=restore_offered, path=ledger, peer_path=history,
+    )
     assert _snapshot(ledger, history) == before
     service.close()
 
@@ -465,7 +454,6 @@ def test_released_data_epoch_is_not_read(
 
     assert result.state == "migration-required"
     assert result.reason == f"{role}-older"
-    assert result.reset_direction is None
     assert _snapshot(ledger, history) == before
     service.close()
 
@@ -480,7 +468,6 @@ def test_matching_database_pair_is_ready_and_read_only(tmp_path: Path) -> None:
 
     assert result.state == "ready"
     assert result.reason is None
-    assert result.reset_direction is None
     assert _snapshot(ledger, history) == before
     service.close()
 
@@ -582,31 +569,22 @@ def _assert_epoch_pair_refused_without_mutation(
         ):
             with pytest.raises(
                 SchemaResetRequired,
-                match="ledger v6 and history v9.*archive or delete this database main file",
+                match="ledger v6 and history v9",
             ) as raised:
                 consumer(selected)
-            assert "Close every NamiSync process" in str(raised.value)
-            assert all(suffix in str(raised.value) for suffix in _SIDECAR_SUFFIXES)
+            assert raised.value.facts == DatabaseFacts(role)
             assert _snapshot(ledger, history) == before
 
     expected_reason = "ledger-contract" if "ledger" in refused_roles else "history-contract"
     first = database_pair.validate_database_pair(ledger, history)
     assert first.state == "refused"
     assert first.reason == expected_reason
-    if len(refused_roles) == 2:
-        assert (
-            f"the ledger database {ledger.resolve()} and the history database "
-            f"{history.resolve()},"
-        ) in first.reset_direction
-    else:
-        # Beside a usable database only the refused one is to be discarded.
-        (role,) = refused_roles
-        refused = (ledger if role == "ledger" else history).resolve()
-        assert (
-            f"archive or delete the {role} database file {refused} and its"
-            in first.reset_direction
-        )
-        assert "both" not in first.reset_direction
+    # Beside a usable database only the refused one is to be discarded.
+    role = "ledger" if "ledger" in refused_roles else "history"
+    paths = [ledger.resolve(), history.resolve()]
+    refused, beside = paths if role == "ledger" else reversed(paths)
+    assert (first.facts.role, first.facts.path, first.facts.peer_path) == (role, refused, beside)
+    assert (first.facts.peer is PeerState.UNUSABLE) is (len(refused_roles) == 2)
     assert _snapshot(ledger, history) == before
     assert database_pair.validate_database_pair(ledger, history) == first
     assert _snapshot(ledger, history) == before
@@ -745,15 +723,15 @@ def test_current_markers_do_not_admit_or_repair_invalid_topology(
     repository = LedgerRepository if role == "ledger" else HistoryRepository
     initialize = initialize_ledger if role == "ledger" else initialize_history
 
-    with pytest.raises(SchemaResetRequired, match="archive or delete this database main file"):
+    with pytest.raises(SchemaResetRequired, match=f"unsupported {role} schema"):
         file_contracts.probe_database_file_contract(selected, history=role == "history")
     assert _snapshot(ledger, history) == before
     result = database_pair.validate_database_pair(ledger, history)
     assert result.state == "refused"
     assert result.reason == f"{role}-contract"
-    assert f"the {role} database file {selected.resolve()} and its" in result.guidance
+    assert (result.facts.role, result.facts.path) == (role, selected.resolve())
     for consumer in (repository, initialize):
-        with pytest.raises(SchemaResetRequired, match="archive or delete this database main file"):
+        with pytest.raises(SchemaResetRequired, match=f"unsupported {role} schema"):
             consumer(selected)
         assert _snapshot(ledger, history) == before
 
@@ -1130,7 +1108,6 @@ def test_pair_rechecks_ledger_after_history_validation(
 
     assert result.state == "refused"
     assert result.reason == "database-unavailable"
-    assert result.reset_direction is None
     assert _snapshot(ledger, history) == after_external_change
 
 
@@ -1627,7 +1604,6 @@ def test_role_contract_counterexamples_refuse_without_mutation(
         "database-damaged" if shape == "malformed" else
         f"{role}-{'wrong-role' if shape == 'swapped-marker' else 'contract'}"
     )
-    assert (first.reset_direction is None) is (shape != "unversioned")
     assert _snapshot(ledger, history) == before
     service.close()
 
@@ -2039,7 +2015,7 @@ def test_database_initialization_interrupt_reports_incomplete_cleanup_without_wr
     assert raised.value is interruption
     assert raised.value.__notes__ == [
         "NamiSync database initialization cleanup was incomplete. "
-        f"{database_pair._reset_both_direction(ledger.resolve(), history.resolve())}"
+        f"Files it made for {ledger.resolve()} and {history.resolve()} may remain."
     ]
     assert str(ledger.resolve()) in raised.value.__notes__[0]
     assert str(history.resolve()) in raised.value.__notes__[0]
@@ -2071,7 +2047,7 @@ def test_cleanup_interrupt_is_not_wrapped_after_ordinary_publication_failure(
     assert raised.value is interruption
     assert raised.value.__notes__ == [
         "NamiSync database initialization cleanup was incomplete. "
-        f"{database_pair._reset_both_direction(ledger.resolve(), history.resolve())}"
+        f"Files it made for {ledger.resolve()} and {history.resolve()} may remain."
     ]
     service.close()
 
@@ -2138,7 +2114,7 @@ def test_successful_publication_does_not_wrap_a_release_interrupt(
     assert raised.value is interruption
     assert raised.value.__notes__ == [
         "NamiSync database initialization succeeded, but ownership-handle "
-        "release was incomplete. Restart NamiSync before retrying."
+        "release was incomplete."
     ]
     assert database_pair.validate_database_pair(ledger, history).state == "ready"
     service.close()

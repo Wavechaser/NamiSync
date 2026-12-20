@@ -201,7 +201,7 @@ def test_an_open_service_records_each_role_and_reports_it(tmp_path: Path) -> Non
         assert service.adopt_database_contracts().state == "ready"
         assert len(service.list_history()) == 1
         ledger = service.restore_database("ledger", pair.backups["ledger"])
-        assert (ledger.history.state, ledger.history.problem, ledger.history.direction) == (
+        assert (ledger.history.state, ledger.history.problem, ledger.history.remedy) == (
             "recorded", None, None,
         )
         # The same readers read it.

@@ -25,6 +25,7 @@ from namisync.db.claims import hold_maintenance_claims
 from namisync.db.contracts import DatabaseDamagedError, probe_database_file_contract
 from namisync.db.maintenance import DatabaseCheckState, backup_database
 from namisync.db.migration import _BackupVerificationFailed
+from namisync.db.schema import DatabaseCause, DatabaseFacts, PeerState
 from namisync.core.session import SessionAdmissionRefused
 from namisync.interfaces.cli import EXIT_REFUSED, EXIT_SUCCESS, main
 from namisync.interfaces.service import NamiSyncService
@@ -316,7 +317,7 @@ def test_backup_refuses_an_incomplete_pair_with_the_completion_direction(
     assert (result.contract.state, result.contract.reason) == (
         DatabasePairState.INCOMPLETE, f"{missing}-missing",
     )
-    assert "run a sync or inventory command, once to create a new one" in result.contract.guidance
+    assert result.contract.facts == DatabaseFacts(missing)
     assert result.backups == ()
     assert _files(tmp_path) == before
 
@@ -509,7 +510,6 @@ def test_restore_refusals_leave_both_databases_byte_identical(tmp_path: Path) ->
         # The result says nothing changed; the guidance does not repeat it.
         assert (result.restore, result.kept) == (None, None), expected
         assert "Nothing was changed" not in result.contract.guidance, expected
-        assert result.contract.reset_direction is None
         assert result.restore is None
         assert _bytes(ledger, history) == before, expected
         assert _files(ledger.parent) == files, expected
@@ -558,7 +558,7 @@ def test_a_restore_that_cannot_be_confirmed_is_never_reported_unchanged(
         DatabasePairState.REFUSED, "restore-unconfirmed",
     )
     assert "could not be confirmed" in result.contract.guidance
-    assert "run check" in result.contract.guidance
+    assert result.contract.facts == DatabaseFacts("ledger")
     assert "nothing was restored" not in result.contract.guidance.lower()
     assert result.restore is None
     assert not list(tmp_path.glob("*.restore-*"))
@@ -988,10 +988,7 @@ def test_a_healthy_v0_1_0_pair_is_updated_before_its_ledger_is_restored(tmp_path
     assert (refused.contract.state, refused.contract.reason) == (
         DatabasePairState.REFUSED, "pair-older",
     )
-    assert (
-        "Start NamiSync, or run a sync or inventory command, once to update the pair"
-        in refused.contract.guidance
-    )
+    assert refused.contract.facts == DatabaseFacts("ledger", peer=PeerState.OLDER, restoring=True)
     assert "Nothing was changed" not in refused.contract.guidance
     assert (refused.restore, refused.kept) == (None, None)
     assert _files(ledger.parent) == files
@@ -1033,7 +1030,7 @@ def test_a_healthy_v5_ledger_beside_a_current_history_is_updated_before_it_is_re
         guidance = refused.contract.guidance
         assert guidance.startswith("The ledger was written by an earlier NamiSync"), guidance
         assert "History" not in guidance
-        assert "once to update it, then restore the ledger" in guidance
+        assert refused.contract.facts == DatabaseFacts("ledger", restoring=True)
         assert (refused.restore, refused.kept) == (None, None)
         assert _files(ledger.parent) == files
 
@@ -1282,6 +1279,7 @@ def test_a_set_aside_failure_after_a_sidecar_moved_is_unconfirmed_and_keeps_ever
     assert named == {str(ledger), str(backup), f"{kept}-wal", f"{kept}-shm"}
     assert all(Path(path).exists() for path in named)
     assert f"The database itself is still at {ledger}" in guidance
+    assert result.contract.facts == DatabaseFacts("ledger", cause=DatabaseCause.SIDECARS_MOVED)
 
 
 def test_a_handle_opened_while_the_image_is_prepared_refuses_with_nothing_moved(

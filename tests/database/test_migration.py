@@ -31,7 +31,6 @@ from namisync.db.claims import (
 from namisync.db.connections import connect_history_writer
 from namisync.db.contracts import (
     DatabaseDamagedError,
-    database_damaged_direction,
     probe_database_file_contract,
 )
 from namisync.db.history import HistoryRepository
@@ -50,6 +49,8 @@ from namisync.db.schema import (
     LEDGER_SCHEMA_VERSION,
     RELEASED_HISTORY_SCHEMA_VERSION,
     RELEASED_LEDGER_SCHEMA_VERSION,
+    DatabaseCause,
+    DatabaseFacts,
     DatabaseMigrationRequired,
     DatabaseNewerVersion,
     DatabaseRoleMismatch,
@@ -60,6 +61,8 @@ from namisync.db.schema import (
     initialize_ledger,
 )
 from namisync.db.timestamps import decode_utc
+
+from namisync.interfaces.database_guidance import cli_error
 
 from _child_process import WAIT_SECONDS, Child, run_child
 from _db_fixtures import damage_table_pages
@@ -212,7 +215,7 @@ def test_released_database_classifies_older_and_altered_topology_is_refused(
 ) -> None:
     main = copy_released_role(tmp_path / "data", history=history)
     before = _bytes(main)
-    with pytest.raises(DatabaseMigrationRequired, match="Start NamiSync, or run a sync"):
+    with pytest.raises(DatabaseMigrationRequired, match="must be updated before use"):
         probe_database_file_contract(main, history=history)
     assert _bytes(main) == before
     with closing(sqlite3.connect(main)) as connection:
@@ -299,7 +302,7 @@ def test_current_metadata_is_newer_or_refused_without_change(
             assert ("is not a namisync" in text) is (change == "unknown-role")
             assert not {"delete", "archive", "reset"} & set(text.replace(".", " ").split())
         else:
-            assert "archive or delete" in text
+            assert "unsupported" in text and raised.value.facts is not None
             if change == "path-key-1":
                 assert "(format.path-key)" in text
         assert _bytes(main) == before
@@ -955,15 +958,15 @@ def test_a_v5_ledger_that_is_not_exactly_v5_is_refused_unchanged(
         probe_database_file_contract(ledger, history=False)
 
     assert type(raised.value) is SchemaResetRequired
-    assert str(raised.value).startswith({
+    assert str(raised.value) == {
         "topology": "unsupported ledger schema topology.",
         "role": "unsupported ledger schema metadata (role).",
         "path-key-1": "unsupported ledger schema metadata (format.path-key).",
         "format": "unsupported ledger schema metadata (format.event).",
-    }[change] + " Close every NamiSync process")
+    }[change]
     # Never a version this NamiSync says it updates.
     assert "schema version" not in str(raised.value)
-    assert raised.value.backup_usable is (change != "path-key-1")
+    assert raised.value.facts.restorable is (change != "path-key-1")
     assert _bytes(ledger) == files
 
 
@@ -1020,7 +1023,9 @@ def test_backup_never_replaces_an_existing_file(
     assert type(raised.value.__cause__) is FileExistsError
     assert "could not write a verified backup" in str(raised.value)
     assert "changed nothing" in str(raised.value)
-    assert "three times the database's size" in str(raised.value)
+    assert raised.value.facts == DatabaseFacts(
+        "ledger", restorable=False, cause=DatabaseCause.UPDATE_UNWRITTEN,
+    )
     assert occupied.read_bytes() == b"someone else's file"
     assert _bytes(released_ledger) == before
     assert sorted(path.name for path in released_ledger.parent.iterdir()) == sorted(
@@ -1049,10 +1054,8 @@ def test_a_v5_backup_failure_asks_for_little_more_than_the_database_size(
         with pytest.raises(DatabaseBackupFailed) as raised:
             migrate_database(ledger, history=False, claim=claim)
     assert type(raised.value.__cause__) is FileExistsError
-    assert "updating needs a little more than the database's size beside it" in str(
-        raised.value
-    )
-    assert "three times" not in str(raised.value)
+    assert raised.value.facts == DatabaseFacts("ledger", cause=DatabaseCause.UPDATE_UNWRITTEN)
+    assert "a little more than the database's size beside it" in cli_error(raised.value)
     assert occupied.read_bytes() == b"someone else's file"
     assert _bytes(ledger) == before
 
@@ -1391,8 +1394,7 @@ def test_foreign_key_violation_in_the_source_refuses_and_keeps_the_old_database(
     # Found on the backup copy, so no backup is published for it (B21 closure).
     assert "(foreign key violations)" in str(raised.value)
     # No backup made by namisync backup can exist for a 0.1.0 ledger.
-    assert "namisync check" in str(raised.value)
-    assert "namisync restore" not in str(raised.value)
+    assert raised.value.facts == DatabaseFacts("ledger", restorable=False)
     assert not list(released_ledger.parent.glob("*.backup-v*"))
     assert _classify_cold(released_ledger, history=False) == "older"
     assert carried_rows(released_ledger, tmp_path / "after", history=False) == old
@@ -1432,9 +1434,9 @@ def test_backup_that_fails_verification_publishes_and_migrates_nothing(
     text = str(raised.value)
     assert text == (
         f"The ledger database {main} is damaged (its backup copy failed SQLite's "
-        "integrity check), so NamiSync could not update it and left it unchanged. "
-        + database_damaged_direction("ledger", restorable=False)
+        "integrity check), so NamiSync could not update it and left it unchanged."
     )
+    assert raised.value.facts == DatabaseFacts("ledger", restorable=False)
     assert not re.search(r"free space|three times|write access|delete|archive|reset", text, re.I)
     assert _bytes(main) == before
     assert _classify_cold(main, history=False) == "older"
@@ -1460,9 +1462,9 @@ def test_table_damage_the_cold_classification_never_reads_refuses_as_damaged(
 
     assert str(raised.value) == (
         f"The ledger database {main} is damaged (DatabaseError: database disk image is "
-        "malformed), so NamiSync could not update it and left it unchanged. "
-        + database_damaged_direction("ledger", restorable=version != "v4")
+        "malformed), so NamiSync could not update it and left it unchanged."
     )
+    assert raised.value.facts == DatabaseFacts("ledger", restorable=version != "v4")
     # Its contents are as they were; the exclusive open may leave an empty -wal.
     assert _bytes(main) == {**before, "-wal": _bytes(main)["-wal"]}
     assert _bytes(main)["-wal"] in (None, b"")
@@ -1490,8 +1492,9 @@ def test_a_source_with_dangling_references_refuses_as_damaged_before_any_backup(
     assert str(raised.value) == (
         f"The ledger database {main} is damaged (some of its rows refer to rows that "
         "are not there (foreign key violations)), so NamiSync could not update it and "
-        "left it unchanged. " + database_damaged_direction("ledger")
+        "left it unchanged."
     )
+    assert raised.value.facts == DatabaseFacts("ledger")
     assert _bytes(main) == {**before, "-wal": _bytes(main)["-wal"]}
     assert _bytes(main)["-wal"] in (None, b"")
     assert not list(main.parent.glob("*.backup-v*"))
@@ -1529,7 +1532,10 @@ def test_swapped_paths_are_refused_as_swapped_without_reset_or_newer(
         with pytest.raises(DatabaseRoleMismatch) as raised:
             probe_database_file_contract(path, history=expected_history)
         text = str(raised.value).lower()
-        assert "look swapped" in text and "--database and --history-database" in text
+        assert "look swapped" in text and "--" not in text
+        assert raised.value.facts == DatabaseFacts(
+            "history" if expected_history else "ledger", cause=DatabaseCause.SWAPPED,
+        )
         assert not re.search(r"newer|delete|archive|reset", text)
     assert (_bytes(ledger), _bytes(history)) == before
 

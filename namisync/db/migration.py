@@ -34,7 +34,7 @@ from namisync.core.pathing import fold_validated_path, to_extended_length_path
 
 from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
 from .connections import validate_database_path
-from .contracts import DatabaseDamagedError, database_damaged_direction
+from .contracts import DatabaseDamagedError
 from .schema import (
     HISTORY_SCHEMA_VERSION,
     LEDGER_SCHEMA_VERSION,
@@ -42,6 +42,8 @@ from .schema import (
     RELEASED_HISTORY_SCHEMA_VERSION,
     RELEASED_LEDGER_SCHEMA_VERSION,
     DatabaseAdmissionError,
+    DatabaseCause,
+    DatabaseFacts,
     _FROZEN_VERSIONS,
     _frozen_metadata_rows,
     _frozen_statements,
@@ -451,8 +453,12 @@ MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep | ReleasedImport] = {
 class DatabaseMigrationFailed(DatabaseAdmissionError):
     """Migration rolled back or could not be confirmed; its backup is kept."""
 
-    def __init__(self, message: str, path: Path, backup: Path | None) -> None:
-        super().__init__(message)
+    reason = "migration-failed"
+
+    def __init__(
+        self, message: str, path: Path, backup: Path | None, facts: DatabaseFacts | None = None,
+    ) -> None:
+        super().__init__(message, facts=facts)
         self.path = path
         self.backup = backup
 
@@ -460,8 +466,10 @@ class DatabaseMigrationFailed(DatabaseAdmissionError):
 class DatabaseBackupFailed(DatabaseAdmissionError):
     """No verified backup could be published, so nothing was migrated."""
 
-    def __init__(self, message: str, path: Path) -> None:
-        super().__init__(message)
+    reason = "backup-failed"
+
+    def __init__(self, message: str, path: Path, facts: DatabaseFacts) -> None:
+        super().__init__(message, facts=facts)
         self.path = path
 
 
@@ -559,19 +567,15 @@ def migrate_database(
                     role, resolved, version,
                     str(error) if verification else f"{type(error).__name__}: {error}",
                 ) from error
-            # The 0.1.0 import rebuilds the database inside the WAL; a later
-            # step changes it in place and needs little beyond the backup.
-            space = (
-                "roughly three times the database's size" if _rebuilds(role, version)
-                else "a little more than the database's size"
-            )
             raise DatabaseBackupFailed(
                 f"NamiSync could not write a verified backup of the {role} "
                 f"database {resolved} ({type(error).__name__}: {error}), so it "
-                "changed nothing. Check write access to that folder and its free "
-                f"space (updating needs {space} beside it), then start NamiSync "
-                "again.",
+                "changed nothing.",
                 resolved,
+                DatabaseFacts(
+                    role, restorable=not _rebuilds(role, version),
+                    cause=DatabaseCause.UPDATE_UNWRITTEN,
+                ),
             ) from error
         report(DatabaseWorkPhase.UPDATING, role)
         try:
@@ -593,11 +597,10 @@ def migrate_database(
             raise DatabaseMigrationFailed(
                 f"Updating the {role} database {resolved} failed and it was "
                 f"left unchanged ({type(error).__name__}: {error}). Its backup is "
-                f"{backup}. Close every other NamiSync window and command, then "
-                "start NamiSync again; if this repeats, keep both files for "
-                "inspection.",
+                f"{backup}.",
                 resolved,
                 backup,
+                DatabaseFacts(role),
             ) from error
         # Closing now checkpoints the committed WAL into the main file and
         # removes it; v0.1.0's stale -shm is reinitialized by the next opener.
@@ -620,17 +623,18 @@ def _is_damage(error: BaseException) -> bool:
 def _source_damaged(
     role: str, path: Path, version: int | None, detail: str,
 ) -> DatabaseDamagedError:
-    """The database to be updated is itself damaged: the damaged direction, not a retry.
+    """The database to be updated is itself damaged, so no retry helps.
 
-    Restore is not offered for a NamiSync 0.1.0 database, of which no backup
-    made by ``namisync backup`` can exist.
+    A NamiSync 0.1.0 database is not restorable: NamiSync's own backups are
+    of later versions.
     """
 
-    restorable = version is None or not _rebuilds(role, version)
     return DatabaseDamagedError(
         f"The {role} database {path} is damaged ({detail}), so NamiSync could not "
-        f"update it and left it unchanged. "
-        f"{database_damaged_direction(role, restorable=restorable)}"
+        "update it and left it unchanged.",
+        facts=DatabaseFacts(
+            role, restorable=version is None or not _rebuilds(role, version),
+        ),
     )
 
 

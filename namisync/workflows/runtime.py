@@ -253,6 +253,8 @@ from .models import (
     ForgetResultView,
     ForgetReviewView,
     ForgetTaskReference,
+    HistoryRemedy,
+    HistoryRemedyKind,
     LedgerLocationPageView,
     LedgerLocationView,
     LedgerReferences,
@@ -838,7 +840,7 @@ class LocalWorkflowRuntime:
         finally:
             recording.close()
         return RestoreRecord(
-            recording.state, recording.run_token, recording.problem, recording.direction,
+            recording.state, recording.run_token, recording.problem, recording.remedy,
         )
 
     def _ensure_database_contracts(self) -> DatabasePairContract:
@@ -1197,7 +1199,7 @@ class LocalWorkflowRuntime:
             recording.state,
             recording.run_token,
             recording.problem,
-            recording.direction,
+            recording.remedy,
         )
 
     def commit_purge(
@@ -1250,7 +1252,7 @@ class LocalWorkflowRuntime:
             recording.state,
             recording.run_token,
             recording.problem,
-            recording.direction,
+            recording.remedy,
         )
 
     def _commit_location_maintenance(
@@ -1392,14 +1394,17 @@ class LocalWorkflowRuntime:
                             "only other files of History are there, not its database",
                             _HISTORY_CHECK,
                         )
-                return _HistoryProblem("History does not exist", _HISTORY_CREATE)
+                return _HistoryProblem(
+                    "History does not exist", HistoryRemedy(HistoryRemedyKind.CREATE),
+                )
             if not stat.S_ISREG(mode):
                 return _HistoryProblem("what is at History's path is not a file", _HISTORY_CHECK)
             require_database_writable(history)
             self._database(history=True).validate()
         except DatabaseMigrationRequired:
             return _HistoryProblem(
-                "History was written by an earlier version of NamiSync", _HISTORY_UPDATE,
+                "History was written by an earlier version of NamiSync",
+                HistoryRemedy(HistoryRemedyKind.UPDATE),
             )
         except DatabaseNewerVersion:
             return _HistoryProblem(
@@ -4344,22 +4349,14 @@ def _request_binds_location(
 
 @dataclass(frozen=True, slots=True)
 class _HistoryProblem:
-    """Why History cannot record, and what to do about exactly that."""
+    """Why History cannot record, and what would let it."""
 
     text: str
-    direction: str
+    remedy: HistoryRemedy
 
 
-_HISTORY_WAIT = "Nothing needs repair: History can record again once that work ends."
-_HISTORY_CHECK = "Run namisync check to see what History needs before the next run."
-_HISTORY_CREATE = (
-    "Check History's path if it should be there; otherwise start NamiSync, or run "
-    "a sync or namisync inventory ROOT, once to create a new one."
-)
-_HISTORY_UPDATE = (
-    "Close other NamiSync windows and commands, then start NamiSync, or run a sync "
-    "or namisync inventory ROOT, once to update it."
-)
+_HISTORY_WAIT = HistoryRemedy(HistoryRemedyKind.WAIT)
+_HISTORY_CHECK = HistoryRemedy(HistoryRemedyKind.CHECK)
 _HISTORY_BUSY = _HistoryProblem("other work is changing History", _HISTORY_WAIT)
 _ERROR_SHARING_VIOLATION = 32
 
@@ -4397,18 +4394,16 @@ def _history_access_problem(error: OSError, path: Path) -> _HistoryProblem:
     if denied.is_dir():
         return _HistoryProblem(
             f"NamiSync cannot create files in History's folder ({type(error).__name__})",
-            "Correct the permissions of History's folder so NamiSync can create files "
-            "in it before the next run.",
+            HistoryRemedy(HistoryRemedyKind.ALLOW_FOLDER),
         )
     if getattr(error, "winerror", None) == _ERROR_SHARING_VIOLATION:
         return _HistoryProblem(
             f"another program holds History's file {denied.name}",
-            f"Close the program that holds {denied.name} before the next run.",
+            HistoryRemedy(HistoryRemedyKind.RELEASE_FILE, denied.name),
         )
     return _HistoryProblem(
         f"NamiSync cannot write to History's file {denied.name} ({type(error).__name__})",
-        f"Make {denied.name} writable before the next run: clear its read-only "
-        "attribute, or correct its permissions.",
+        HistoryRemedy(HistoryRemedyKind.ALLOW_FILE, denied.name),
     )
 
 
@@ -4439,12 +4434,12 @@ class _MaintenanceRecording:
         self.state = "not-recorded"
         self.run_token: str | None = None
         self.problem: str | None = None
-        self.direction: str | None = None
+        self.remedy: HistoryRemedy | None = None
         self._runtime = runtime
         self._observer: HistoryObserver | None = None
         known = runtime._history_recording_problem()
         if known is not None:
-            self.problem, self.direction = known.text, known.direction
+            self.problem, self.remedy = known.text, known.remedy
             return
         run_token = uuid4().hex
         session_id = SessionId(uuid4().hex)
@@ -4506,11 +4501,9 @@ class _MaintenanceRecording:
         if known is None:
             known = _HistoryProblem(
                 f"History could not record ({type(error).__name__})",
-                "Another program may have held History, or its disk may be full: close "
-                "other programs that use it and check the disk's free space before the "
-                "next run.",
+                HistoryRemedy(HistoryRemedyKind.FREE),
             )
-        self.problem, self.direction = known.text, known.direction
+        self.problem, self.remedy = known.text, known.remedy
 
     def close(self) -> None:
         """Release History; a run not ended stays without a recorded end."""

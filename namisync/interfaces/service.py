@@ -101,7 +101,7 @@ from namisync.workflows.database_maintenance import (
     DatabasePairCheck,
     DatabasePairRestore,
 )
-from namisync.workflows.database_pair import require_distinct_database_paths
+from namisync.workflows.database_pair import DatabaseFacts, require_distinct_database_paths
 from namisync.workflows.disk_scheduling import read_disk_scheduling_keys
 from namisync.workflows.presets import (
     PresetApplicationView,
@@ -145,7 +145,7 @@ from namisync.workflows.views import (
     terminal_result_event_data,
 )
 
-from namisync.interfaces.powershell import powershell_quoted
+from namisync.interfaces.database_guidance import DesktopGuidance
 from namisync.interfaces.session_observer import (
     SessionObserver,
     SessionSink,
@@ -310,7 +310,7 @@ class LocationResolutionView:
 class DatabaseContractView:
     state: str
     reason: str | None
-    reset_direction: str | None
+    facts: DatabaseFacts | None
     guidance: str | None
 
 
@@ -750,19 +750,25 @@ class NamiSyncService:
     def _with_restore_command(
         self, role: str, backup: str | Path, result: DatabasePairRestore,
     ) -> DatabasePairRestore:
-        """The result, with the command a ``target-held-open`` refusal needs.
-
-        It always names both databases: without them it would restore the
-        default pair.
-        """
+        """The result, with the command a ``target-held-open`` refusal needs."""
 
         if result.contract.reason != "target-held-open":
             return result
-        return replace(result, command=" ".join((
-            "namisync restore", role, powershell_quoted(Path(backup).absolute()),
-            "--database", powershell_quoted(self._runtime.ledger_path),
-            "--history-database", powershell_quoted(self._runtime.history_path),
-        )))
+        return replace(result, command=self._desktop_guidance().restore_command(
+            role, Path(backup).absolute(),
+        ))
+
+    def desktop_refusal(self, contract: DatabaseContractView | DatabasePairContract) -> str:
+        """What the desktop says of a pair that is not ready and what to do next.
+
+        Each command is on a line of its own, names both databases and runs as
+        pasted.
+        """
+
+        return self._desktop_guidance().refusal(contract)
+
+    def _desktop_guidance(self) -> DesktopGuidance:
+        return DesktopGuidance(self._runtime.ledger_path, self._runtime.history_path)
 
     def admit_location_candidate(
         self,
@@ -3919,7 +3925,7 @@ def _database_contract_view(
     return DatabaseContractView(
         state=contract.state.value,
         reason=contract.reason,
-        reset_direction=contract.reset_direction,
+        facts=contract.facts,
         guidance=contract.guidance,
     )
 
@@ -4024,7 +4030,6 @@ __all__ = [
     "CommitTokenError",
     "CommitTokenMismatch",
     "ControlView",
-    "DatabaseContractView",
     "DatabaseAdmissionError",
     "ExecutionAdmissionView",
     "ExecutionSession",

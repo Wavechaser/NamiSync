@@ -7,7 +7,7 @@ writes either database meanwhile and new work is refused at admission.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import sqlite3
 from typing import Callable
@@ -34,6 +34,7 @@ from namisync.db.maintenance import (
     rotate_backups,
 )
 from namisync.db.migration import DatabaseBackupFailed
+from namisync.db.schema import DatabaseCause, DatabaseFacts, PeerState
 
 from .database_pair import (
     DatabasePairContract,
@@ -42,7 +43,7 @@ from .database_pair import (
     require_distinct_database_paths,
     validate_database_pair,
 )
-from .models import ForgetTaskReference
+from .models import ForgetTaskReference, HistoryRemedy
 
 
 ROLES = ("ledger", "history")
@@ -105,14 +106,14 @@ class RestoreRecord:
     """What History recorded of a completed restore; the restore stands whatever it says.
 
     ``state`` is "recorded" (``run`` names the run), "partial" (``run`` has no
-    recorded end) or "not-recorded"; the last two have ``problem`` and the
-    ``direction`` for it.
+    recorded end) or "not-recorded"; the last two have ``problem`` and its
+    ``remedy``.
     """
 
     state: str
     run: str | None
     problem: str | None
-    direction: str | None
+    remedy: HistoryRemedy | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,12 +152,13 @@ _LEDGER_RESTORE_HISTORY = {
         "history-newer",
         "The History database beside this ledger was written by a newer NamiSync. "
         "Restore the ledger with that NamiSync version.",
+        None,
     ),
     DatabaseCheckState.WRONG_ROLE: (
         "history-wrong-role",
         "The History database path does not hold a History database; the database "
-        "paths look swapped. Check them (for the command line, --database and "
-        "--history-database), then restore again.",
+        "paths look swapped.",
+        DatabaseFacts("history", cause=DatabaseCause.SWAPPED, restoring=True),
     ),
 }
 # Advice, not protection: a healthy older ledger needs updating, and replacing
@@ -168,15 +170,14 @@ _LEDGER_RESTORE_HISTORY = {
 _LEDGER_RESTORE_OLDER_PAIR = (
     "pair-older",
     "The ledger and History databases were written by an earlier NamiSync and "
-    "are not updated yet, and the ledger reads cleanly. Start NamiSync, or run a "
-    "sync or inventory command, once to update the pair, then restore the ledger "
-    "if it is still needed.",
+    "are not updated yet, and the ledger reads cleanly.",
+    DatabaseFacts("ledger", peer=PeerState.OLDER, restoring=True),
 )
 _LEDGER_RESTORE_OLDER_LEDGER = (
     "pair-older",
     "The ledger was written by an earlier NamiSync and is not updated yet, and it "
-    "reads cleanly. Start NamiSync, or run a sync or inventory command, once to "
-    "update it, then restore the ledger if it is still needed.",
+    "reads cleanly.",
+    DatabaseFacts("ledger", restoring=True),
 )
 
 
@@ -196,7 +197,10 @@ def _ledger_restore_refusal(
             _LEDGER_RESTORE_OLDER_PAIR if _healthy_older(beside)
             else _LEDGER_RESTORE_OLDER_LEDGER
         )
-    return None if refusal is None else _refused(refusal[0], guidance=refusal[1])
+    if refusal is None:
+        return None
+    reason, guidance, facts = refusal
+    return _refused(reason, guidance=guidance, facts=facts)
 
 
 def _healthy_older(check: DatabaseCheck) -> bool:
@@ -330,7 +334,9 @@ def backup_database_pair(
     except DatabaseClaimRefused as error:
         return DatabasePairBackup(_in_use(error), tuple(backups))
     except DatabaseBackupFailed as error:
-        return DatabasePairBackup(_refused("backup-failed", guidance=str(error)), tuple(backups))
+        return DatabasePairBackup(
+            _refused(error.reason, guidance=str(error), facts=error.facts), tuple(backups),
+        )
     except (sqlite3.Error, OSError) as error:
         return DatabasePairBackup(_unavailable("backup-failed", error), tuple(backups))
     return DatabasePairBackup(contract, tuple(backups), tuple(removed), tuple(failures))
@@ -399,14 +405,18 @@ def restore_database_from_backup(
             return DatabasePairRestore(_tasks_hold_ledger(tasks), tasks=tasks)
         return DatabasePairRestore(_in_use(error), kept=kept)
     except DatabaseRestoreRefused as error:
-        return DatabasePairRestore(_refused(error.reason, guidance=str(error)))
+        return DatabasePairRestore(
+            _refused(error.reason, guidance=str(error), facts=error.facts)
+        )
     except DatabaseBackupFailed as error:
-        return DatabasePairRestore(_refused("backup-failed", guidance=(
-            f"{error} The {role} database was not restored."
-        )))
+        return DatabasePairRestore(_refused(
+            error.reason, guidance=str(error), facts=replace(error.facts, restoring=True),
+        ))
     except DatabaseRestoreFailed as error:
         reason = "restore-unconfirmed" if error.unconfirmed else "restore-failed"
-        return DatabasePairRestore(_refused(reason, guidance=str(error)), kept=error.kept)
+        return DatabasePairRestore(
+            _refused(reason, guidance=str(error), facts=error.facts), kept=error.kept,
+        )
     except (sqlite3.Error, OSError) as error:
         # Met before the point of no return: restore_database reports any
         # later failure as unconfirmed.

@@ -1,4 +1,4 @@
-import { wording } from "./causes.js";
+import { CHECKED_AT_START, DAMAGED_RECORDS, wording } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { formatLocalDateTime, historyTime } from "./format.js";
 import { button, cell, createPaging, element, pageTable } from "./page_parts.js";
@@ -67,8 +67,8 @@ export function historyDateRange(since, until) {
 // What to do next for each reason History could not be read (BRIDGE.md History values).
 const UNREADABLE = Object.freeze({
   busy: "History is in use by another reader, writer or maintenance. Wait a moment, then select Refresh.",
-  damaged: "History could not be read because its files look damaged. Keep the files for inspection and run namisync check.",
-  "admission-refused": "History needs repair before it can be read. Run namisync check to see whether to migrate, restore or reset it.",
+  damaged: `History could not be read. ${DAMAGED_RECORDS}`,
+  "admission-refused": `History needs attention before it can be read. ${CHECKED_AT_START}`,
   unavailable: "History's files could not be read. Check access to the NamiSync data folder, then select Refresh.",
 });
 const READ_FAILED = "History could not be read. Select Refresh to try again.";

@@ -1386,7 +1386,8 @@ both warnings null or text. `gone` says the ledger holds no such location.
 `done` carries
 `result:{rows,history:"recorded"|"partial"|"not-recorded",history_direction}`,
 `history_direction` null exactly when `recorded`, otherwise what to do about
-the History problem met, at most 1,024 characters, shown as it is.
+the History problem met, at most 1,024 characters, worded for the window
+([INTERFACES](INTERFACES.md#database-guidance)) and shown as it is.
 `refused` deleted nothing and carries `refusal`: `unknown-location`, `changed`,
 `ledger-in-use` or `tasks`, the last alone with the open tasks' ids and a count
 of this window's other work. Any other failure is `internal_error`; the delete

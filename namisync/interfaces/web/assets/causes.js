@@ -10,6 +10,16 @@
 // The bridge's wire task bound (mirrors Python TASK_EFFECT_CAPACITY); kept here because the error vocabulary interpolates it.
 export const TASK_CAPACITY = 128;
 
+// What a page says of a database whose records it cannot read. Starting again
+// would not show it: that check reads no records.
+export const DAMAGED_RECORDS =
+  "Its records look damaged. Keep its files: restoring a backup made before the damage can bring it back.";
+
+// What a page says of a database NamiSync does not admit (another version, role
+// or format, or a backup copied into place), which starting refuses as well.
+export const CHECKED_AT_START =
+  "Close NamiSync and start it again the same way: it checks its databases as it starts and, if it cannot use one, says what to do.";
+
 // The bridge's wire error vocabulary; the bridge checks that every error
 // envelope carries its code's text.
 export const ERROR_MESSAGES = Object.freeze({

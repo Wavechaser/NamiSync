@@ -11,6 +11,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Protocol
 
+from namisync.interfaces.database_guidance import desktop_history
 from namisync.interfaces.ui_state import (
     APPEARANCE_VALUE_VERSION,
     MAX_JAVASCRIPT_SAFE_INTEGER,
@@ -40,7 +41,6 @@ from namisync.interfaces.service import (
     BulkControlView,
     CommandIdConflictError,
     ControlView,
-    DatabaseContractView,
     ExecutionAdmissionView,
     ExecutionSession,
     InventoryDetailsView,
@@ -129,7 +129,6 @@ SERVICE_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
     {
         BulkControlView,
         ControlView,
-        DatabaseContractView,
         ExecutionAdmissionView,
         ExecutionSession,
         InventoryDetailsView,
@@ -1299,7 +1298,7 @@ def production_command_specs(
             return _location_refusal(error)
         if type(result) is not PurgeResultView:
             raise RuntimeError("ledger service returned invalid data")
-        return _location_result(result.rows, result.history, result.history_direction)
+        return _location_result(result.rows, result.history, desktop_history(result.history_remedy))
 
     def commit_forget(payload: object) -> object:
         if type(payload) is not _LocationCommitPayload:
@@ -1311,7 +1310,7 @@ def production_command_specs(
         if type(result) is not ForgetResultView:
             raise RuntimeError("ledger service returned invalid data")
         return _location_result(
-            result.inventory_rows, result.history, result.history_direction,
+            result.inventory_rows, result.history, desktop_history(result.history_remedy),
         )
 
     def list_database_leftovers(payload: object) -> object:

@@ -263,7 +263,7 @@ const cases = {
     list.resolve({ state: "unreadable", reason: "busy", page: null });
     await flush();
     assert.equal(view.message(), "The ledger is in use by another writer or maintenance. Wait a moment, then select Refresh.");
-    for (const [reason, words] of [["damaged", "run namisync check"], ["admission-refused", "migrate, restore or reset"],
+    for (const [reason, words] of [["damaged", "The ledger could not be read. Its records look damaged. Keep its files: restoring a backup made before the damage can bring it back."], ["admission-refused", "needs attention before it can be read. Close NamiSync and start it again the same way"],
       ["unavailable", "Check access to the NamiSync data folder"]]) {
       view.button("Refresh").click();
       await answer("files", NO_FILES);

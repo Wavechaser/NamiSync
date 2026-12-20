@@ -25,6 +25,16 @@ from namisync.interfaces.command_ingress import (
     arguments_within_ingress_bound,
     ingress_bytes,
 )
+from namisync.interfaces.database_guidance import (
+    RESET_REASONS,
+    cli_check,
+    cli_contract,
+    cli_error,
+    cli_history,
+    cli_problems,
+    cli_recorded,
+    cli_refusal,
+)
 from namisync.interfaces.powershell import powershell_quoted as _powershell_quoted
 from namisync.interfaces.service import (
     HISTORY_ACTIVITY_KINDS,
@@ -358,7 +368,7 @@ def _typed_end(
     lead, reason, code = row.lead, row.reason, row.exit
     if not unchanged and code == EXIT_REFUSED:
         lead, reason, code = "Could not finish", "could-not-finish", EXIT_FAILED
-    print(f"{lead}: {_safe(error)}", file=stderr)
+    print(f"{lead}: {_safe(cli_error(error))}", file=stderr)
     print(row.guidance, file=stderr)
     if unchanged:
         print(nothing, file=stderr)
@@ -1954,7 +1964,7 @@ def _run_history(
             )
         return EXIT_SUCCESS
     except DatabaseAdmissionError as error:
-        print(f"History admission refused: {_safe(error)}", file=stderr)
+        print(f"History admission refused: {_safe(cli_error(error))}", file=stderr)
         # Its direction (retry, start NamiSync, check, restore, archive) is
         # followed with the options given here, and only those.
         given = _given_databases(namespace, ledger, history, stderr)
@@ -2257,7 +2267,7 @@ def _ledger_refused(
 ) -> int:
     """A ledger a read-only command could not admit; nothing was read or changed."""
 
-    print(f"Ledger admission refused: {_safe(error)}", file=stderr)
+    print(f"Ledger admission refused: {_safe(cli_error(error))}", file=stderr)
     selected = _selected_databases(namespace, ledger, history)
     if selected is not None:
         print(selected(stderr), file=stderr)
@@ -2586,7 +2596,7 @@ def _run_forget(
             print(unknown, file=stderr)
             _reason("could-not-finish", type(error).__name__)
             return EXIT_FAILED
-        _record("forget", result)
+        _record("forget", cli_recorded(result, "history_remedy", "history_direction"))
         done = f"Forgot location {location_id} ({result.inventory_rows:,} row(s))"
         if result.history == "recorded":
             print(f"{done}: {_safe(result.location_text)}.", file=stdout)
@@ -2606,7 +2616,7 @@ def _run_forget(
                 file=stderr,
             )
         print(
-            f"The forget stands. {_safe(result.history_direction)}", file=stderr,
+            f"The forget stands. {_safe(cli_history(result.history_remedy))}", file=stderr,
         )
         if selected is not None:
             print(selected(stderr), file=stderr)
@@ -2786,7 +2796,7 @@ def _run_purge(
             print(unknown, file=stderr)
             _reason("could-not-finish", type(error).__name__)
             return EXIT_FAILED
-        _record("purge", result)
+        _record("purge", cli_recorded(result, "history_remedy", "history_direction"))
         done = f"Purged {result.rows:,} row(s) from location {location_id}"
         if result.history == "recorded":
             print(f"{done}: {_safe(result.location_text)}.", file=stdout)
@@ -2806,7 +2816,7 @@ def _run_purge(
                 file=stderr,
             )
         print(
-            f"The purge stands. {_safe(result.history_direction)}", file=stderr,
+            f"The purge stands. {_safe(cli_history(result.history_remedy))}", file=stderr,
         )
         if selected is not None:
             print(selected(stderr), file=stderr)
@@ -3222,7 +3232,7 @@ def _terminal_items(
         print(
             "Itemized terminal detail could not be reconstructed from "
             "healthy history; showing observed live items only: "
-            f"{type(error).__name__}: {_safe(error)}",
+            f"{type(error).__name__}: {_safe(cli_error(error))}",
             file=errors,
         )
         return live_items
@@ -3315,7 +3325,7 @@ def _database_refusal(
         )
     elif contract.state == "refused":
         print(f"Database pair refused: {_safe(contract.reason)}.", file=stderr)
-        print(_safe(contract.guidance or contract.reset_direction), file=stderr)
+        print(_safe(cli_refusal(contract)), file=stderr)
     else:
         return None
     if selected is not None:
@@ -3781,8 +3791,8 @@ def _render_check(
     *, selected: Callable[[TextIO], str] | None = None,
 ) -> int:
     contract = result.contract
-    _record("pair", contract)
-    _record("checks", result.checks)
+    _record("pair", cli_contract(contract))
+    _record("checks", [cli_check(check) for check in result.checks])
     # Not the maintenance backups, which check does not report.
     _record("files", [
         {
@@ -3811,12 +3821,12 @@ def _render_check(
     # Every role reads fine on its own, so nothing below explains the pair; or
     # the pair decides which databases a reset discards.
     pair_line = str(contract.state) != "ready" and (
-        not explained or contract.reset_direction is not None
+        not explained or contract.reason in RESET_REASONS
     )
     usable = not pair_line and all(state == "ok" for state in states)
     for check, state in zip(result.checks, states):
         print(f"{check.role}: {state}", file=stdout)
-        for problem in check.problems:
+        for problem in cli_problems(check):
             print(f"  - {_safe(problem)}", file=stdout)
         meaning = _check_meaning(
             check.role, state, bool(check.problems), pair_decides=pair_line,
@@ -3828,7 +3838,7 @@ def _render_check(
             _render_leftovers(files[check.role], stdout)
     if pair_line:
         print(f"Pair: {_safe(contract.reason)}.", file=stdout)
-        print(_safe(contract.guidance or contract.reset_direction), file=stdout)
+        print(_safe(cli_refusal(contract)), file=stdout)
     if not usable and selected is not None:
         print(selected(stdout), file=stdout)
     if not usable:
@@ -3847,7 +3857,7 @@ def _print_refusal(
     ``selected`` names a custom pair last.
     """
 
-    guidance = contract.guidance or contract.reset_direction
+    guidance = cli_refusal(contract)
     print(f"Database pair refused: {_safe(contract.reason)}.", file=errors)
     if guidance:
         print(_safe(guidance), file=errors)
@@ -3867,7 +3877,7 @@ def _render_backup(
     selected: Callable[[TextIO], str] | None = None,
 ) -> int:
     contract = result.contract
-    _record("pair", contract)
+    _record("pair", cli_contract(contract))
     _record("backups", result.backups)
     _record("removed", result.removed)
     _record("removal_failures", [
@@ -3916,11 +3926,11 @@ def _render_restore(
 ) -> int:
     contract = result.contract
     restore = result.restore
-    _record("pair", contract)
+    _record("pair", cli_contract(contract))
     _record("restore", restore)
     _record("kept", result.kept)
     record = result.history
-    _record("history", record)
+    _record("history", cli_recorded(record, "remedy", "direction"))
     if restore is None:
         # Every refusal here is the maintenance workflow's own: its result,
         # not its guidance, says what changed.
@@ -3999,12 +4009,12 @@ def _render_restore(
                 if record.state == "partial"
                 else "History could not record this restore"
             )
-            + f" ({_safe(record.problem)}). The restore stands. {_safe(record.direction)}",
+            + f" ({_safe(record.problem)}). The restore stands. {_safe(cli_history(record.remedy))}",
             file=stdout,
         )
     if str(contract.state) != "ready":
         print(f"Note: the database pair is not ready yet ({_safe(contract.reason)}).", file=stdout)
-        print(_safe(contract.guidance or contract.reset_direction), file=stdout)
+        print(_safe(cli_refusal(contract)), file=stdout)
     elif record.state == "recorded":
         return EXIT_SUCCESS
     if selected is not None:

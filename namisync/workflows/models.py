@@ -265,6 +265,32 @@ class ForgetRefused(Exception):
         self.tasks = tasks
 
 
+class HistoryRemedyKind(StrEnum):
+    """What would let History record maintenance again; each interface words it."""
+
+    # Other work ends by itself.
+    WAIT = "wait"
+    # Only a check of the databases says what History needs.
+    CHECK = "check"
+    # History is missing: created, or its path corrected.
+    CREATE = "create"
+    # An earlier version wrote it.
+    UPDATE = "update"
+    # Windows denies creating files in its folder, or writing ``file``.
+    ALLOW_FOLDER = "allow-folder"
+    ALLOW_FILE = "allow-file"
+    # Another program holds ``file``, or may have held or filled its disk.
+    RELEASE_FILE = "release-file"
+    FREE = "free"
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryRemedy:
+    kind: HistoryRemedyKind
+    # The name of the History file concerned, where one is.
+    file: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class ForgetResultView:
     """A committed forget: what was removed, and what History recorded of it.
@@ -274,7 +300,7 @@ class ForgetResultView:
     (History holds nothing of it); ``history_run`` is the run's token when
     History holds any of it. The delete stands whatever History recorded.
     Unless it is "recorded", ``history_problem`` says why and
-    ``history_direction`` what to do about exactly that.
+    ``history_remedy`` what would let History record again.
     """
 
     location_id: int
@@ -287,7 +313,7 @@ class ForgetResultView:
     history: str
     history_run: str | None
     history_problem: str | None
-    history_direction: str | None
+    history_remedy: HistoryRemedy | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,7 +379,7 @@ class PurgeResultView:
     history: str
     history_run: str | None
     history_problem: str | None
-    history_direction: str | None
+    history_remedy: HistoryRemedy | None
 
 
 @dataclass(frozen=True, slots=True)

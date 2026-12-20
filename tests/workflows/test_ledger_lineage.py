@@ -28,6 +28,7 @@ from namisync.db.recorder import LedgerRecorder
 from namisync.db.repositories import LedgerCut, LedgerLineage, LedgerRepository
 from namisync.db.schema import (
     LEDGER_SCHEMA_VERSION,
+    DatabaseFacts,
     DatabaseNewerVersion,
     LedgerIsBackup,
     SchemaResetRequired,
@@ -149,7 +150,6 @@ def test_a_ledger_with_the_withdrawn_marker_kind_is_refused_with_reset(
         probe_database_file_contract(ledger, history=False)
     contract = validate_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "ledger-contract")
-    assert contract.reset_direction is not None
     assert upgrade_database_pair(ledger, history, create=True).contract == contract
     assert _files(tmp_path) == before
 
@@ -205,15 +205,12 @@ def test_old_shape_schema_5_ledger_is_refused_as_reset_required_unchanged(
     contract = validate_database_pair(ledger, history)
 
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "ledger-contract")
-    assert contract.reset_direction is not None
     assert _files(tmp_path) == before
 
 
 def _assert_backup_refusal(contract) -> None:
     assert (contract.state, contract.reason) == (DatabasePairState.REFUSED, "ledger-is-backup")
-    assert contract.reset_direction is None
-    assert "namisync restore ledger <backup file>" in contract.guidance
-    assert "Put back the ledger it replaced" in contract.guidance
+    assert contract.facts == DatabaseFacts("ledger")
     for word in ("delete", "archive", "reset"):
         assert word not in contract.guidance.lower()
     # Whether anything changed is the renderer's to say, from the result.

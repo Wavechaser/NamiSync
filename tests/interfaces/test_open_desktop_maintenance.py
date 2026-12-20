@@ -25,6 +25,7 @@ import namisync.workflows.database_maintenance as pair_maintenance
 import namisync.workflows.runtime as runtime_module
 from namisync.core.session import Canceled, SessionAdmissionRefused
 from namisync.db.claims import DatabaseMaintenanceActive, acquire_database_claim
+from namisync.interfaces.powershell import powershell_quoted
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_port import TaskTerminalDelivery
 from namisync.interfaces.web import host
@@ -858,13 +859,6 @@ def _damage(path: Path, role: str) -> None:
         )
 
 
-# ``namisync`` as the installed console script runs it.
-_CONSOLE_SCRIPT = (
-    "function namisync { & $env:NAMISYNC_TEST_PYTHON -m namisync @args }\n"
-    "%s\nexit $LASTEXITCODE"
-)
-
-
 @pytest.mark.parametrize("role", ("ledger", "history"))
 def test_a_restore_that_must_set_the_open_database_aside_gives_the_line_that_does_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str,
@@ -875,6 +869,9 @@ def test_a_restore_that_must_set_the_open_database_aside_gives_the_line_that_doe
     pwsh = shutil.which("pwsh")
     if pwsh is None:
         pytest.skip("pwsh is not on PATH")
+    console = Path(sys.executable).with_name("namisync.exe")
+    if not console.is_file():
+        pytest.skip("the namisync console script is not installed beside Python")
     appdata = tmp_path / "appdata"
     monkeypatch.setenv("LOCALAPPDATA", str(appdata))
     default_ledger, default_history = default_database_paths()
@@ -904,7 +901,7 @@ def test_a_restore_that_must_set_the_open_database_aside_gives_the_line_that_doe
         )
         data = str(desktop.data).replace("'", "''")
         assert refused.command == (
-            f"namisync restore {role} '{data}\\{backup.relative_to(desktop.data)}' "
+            f"& {powershell_quoted(console)} restore {role} '{data}\\{backup.relative_to(desktop.data)}' "
             f"--database '{data}\\ledger.db' --history-database '{data}\\history.db'"
         )
         assert desktop.files() == before
@@ -915,10 +912,10 @@ def test_a_restore_that_must_set_the_open_database_aside_gives_the_line_that_doe
     outside.mkdir()
     ran = subprocess.run(
         [pwsh, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(
-            (_CONSOLE_SCRIPT % refused.command).encode("utf-16-le"),
+            f"{refused.command}\nexit $LASTEXITCODE".encode("utf-16-le"),
         ).decode("ascii")],
         cwd=outside,
-        env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT), "NAMISYNC_TEST_PYTHON": sys.executable},
+        env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT)},
         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT_SECONDS * 6,
     )
     assert ran.returncode == 0, (ran.stdout, ran.stderr)

@@ -188,7 +188,7 @@ class LeaseNative:
 
 class Service:
     def validate_database_contracts(self):
-        return SimpleNamespace(state="ready", reason=None, reset_direction=None)
+        return SimpleNamespace(state="ready", reason=None, guidance=None)
 
     adopt_database_contracts = validate_database_contracts
 

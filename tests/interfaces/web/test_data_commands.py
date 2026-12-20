@@ -44,7 +44,7 @@ from namisync.workflows import (
     PurgeReviewView,
 )
 from namisync.workflows.database_maintenance import DatabaseLeftoverListing
-from namisync.workflows.models import ForgetTaskReference
+from namisync.workflows.models import ForgetTaskReference, HistoryRemedy, HistoryRemedyKind
 
 from _command_catalog import COMMAND_POLICY
 from _db_fixtures import NOW, replace_ledger_instance
@@ -361,9 +361,12 @@ def test_refusals_and_history_states_cross_exactly() -> None:
             "state": "refused", "refusal": "tasks", "task_ids": [task], "other_tasks": 1, "result": None}
         assert registry.calls == [(command, 1, TOKEN)]
     for history in ("recorded", "partial", "not-recorded"):
-        direction = None if history == "recorded" else "Do this."
-        purged = PurgeResultView(1, "E:\\Photos", 7, 3, history, None, None, direction)
-        forgotten = ForgetResultView(1, "E:\\Photos", 7, 1, 0, 3, 2, history, None, None, direction)
+        remedy = None if history == "recorded" else HistoryRemedy(HistoryRemedyKind.WAIT)
+        direction = None if remedy is None else (
+            "Nothing needs repair: History can record again once that work ends."
+        )
+        purged = PurgeResultView(1, "E:\\Photos", 7, 3, history, None, None, remedy)
+        forgotten = ForgetResultView(1, "E:\\Photos", 7, 1, 0, 3, 2, history, None, None, remedy)
         for command, result in (("commit_purge", purged), ("commit_forget", forgotten)):
             assert _call(_dispatcher(_Registry(result)), command, {"location_id": "1", "token": TOKEN})[
                 "result"] == {"rows": 7, "history": history, "history_direction": direction}
