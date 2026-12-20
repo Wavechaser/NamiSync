@@ -4435,6 +4435,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0447"></a>
+
+- MINOR - FIXED (2026-12-20). Retained History result misdirection.
+  A purge that finished while Database was open could say "History lists
+  the run" on return to Locations even after an older History backup was
+  restored. Cause: the desktop described a recording receipt as a current
+  listing. The shared purge and forget message now reports what History
+  recorded at the time, including partial recording. The action, History
+  contents and unconfirmed results are unchanged.
+
 <a id="bug-0446"></a>
 
 - MINOR - OPEN (2026-12-20). Damaged ledger access misdirection. With some

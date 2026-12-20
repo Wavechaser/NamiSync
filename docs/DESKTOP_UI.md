@@ -1454,8 +1454,8 @@ disabled, with the reason beside it, once the counts show nothing acknowledged.
 One purge or forget runs at a time, and the page's status line says which and
 where it is (reviewing, waiting for the dialog, purging or forgetting); it is
 not a rail task and has no Cancel, being one transaction. The same line then
-says what it came to and what to do next: the rows and "History lists the run.";
-"the History record is partial" or "History did not record it" with what to do
+says what it came to and what to do next: the rows and "History recorded the run.";
+"History recorded only part of the run" or "History did not record it" with what to do
 about that exact problem, as the command line says it; or why nothing was deleted: records changed after the review (select the
 action again), the ledger in use, the open tasks that use the location, named as
 their rail cards are announced ("Task 1: Plan ready"; close them), or a location the ledger no longer holds. A reply lost after

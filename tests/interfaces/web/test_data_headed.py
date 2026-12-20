@@ -139,7 +139,7 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert len(asked["notes"]) == 1 and asked["notes"][0].startswith(
         "2 of these rows still have recorded file correspondence as the source side of a sync")
     purged = report["purged"]
-    assert purged["notice"] == f"Purged 2 rows from {library}. History lists the run."
+    assert purged["notice"] == f"Purged 2 rows from {library}. History recorded the run."
     assert (purged["counts"]["Rows"], purged["counts"]["Acknowledged"]) == ("4", "0")
     assert purged["listed"] == opened["listed"] and purged["purge_offered"] is False
     assert purged["focus_on_page"] is True
@@ -150,7 +150,7 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert asked["lines"] == [str(library), "4 inventory rows · 1 sync pairing · 4 file pairs"]
     assert asked["notes"] == ["1 recorded run keeps its other side, with this location cleared."]
     forgot = report["forgot"]
-    assert forgot["notice"] == f"Forgot {library} (4 rows). History lists the run."
+    assert forgot["notice"] == f"Forgot {library} (4 rows). History recorded the run."
     assert forgot["listed"] == opened["listed"] - 1 and forgot["place"] == "No location selected"
     assert forgot["focus_on_page"] is True
     runs = report["forget_history"]["runs"]

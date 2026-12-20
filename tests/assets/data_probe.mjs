@@ -387,7 +387,7 @@ const cases = {
     calls[0].delay();
     assert.ok(view.notice()[1].endsWith("Still working; a large location can take several seconds."));
     await answer("commit purge", done(7));
-    assert.deepEqual(view.notice(), ["done", "Purged 7 rows from E:\\Folder 1. History lists the run."]);
+    assert.deepEqual(view.notice(), ["done", "Purged 7 rows from E:\\Folder 1. History recorded the run."]);
     assert.deepEqual(sent(), [["counts", "1"]], "the purged location is counted again");
     await answer("counts", counted({ rows: 1193, unverified: 143, acknowledged: 0 }));
     assert.deepEqual(view.cells().slice(3), ["1,193", "4", "0"]);
@@ -418,7 +418,7 @@ const cases = {
     const dialog = await run(view, "forget", forgetReview(), done(1200));
     assert.equal(dialog.count, "1,200 inventory rows · 2 sync pairings · 1 removed pairing · 900 file pairs");
     assert.deepEqual(dialog.notes, ["5 recorded runs keep their other side, with this location cleared."]);
-    assert.deepEqual(view.notice(), ["done", "Forgot E:\\Folder 1 (1,200 rows). History lists the run."]);
+    assert.deepEqual(view.notice(), ["done", "Forgot E:\\Folder 1 (1,200 rows). History recorded the run."]);
     assert.deepEqual(sent(), [["list", null]], "the list is read again without it");
     await answer("list", listed([]));
     assert.equal(view.rows().length, 0);
@@ -479,7 +479,7 @@ const cases = {
     assert.ok(gone.notice()[1].includes("no longer holds this location"));
     assert.deepEqual(sent(), [["list", null]]);
 
-    for (const [history, words] of [["partial", "the History record is partial"], ["not-recorded", "History did not record it"]]) {
+    for (const [history, words] of [["partial", "History recorded only part of the run"], ["not-recorded", "History did not record it"]]) {
       const view = await onePage();
       await run(view, "purge", purgeReview(), done(7, history));
       assert.deepEqual(view.notice(), ["attention", `Purged 7 rows from E:\\Folder 1; ${words}. The purge stands. `
@@ -544,7 +544,7 @@ const cases = {
     await answer("commit purge", done(7));
     assert.deepEqual(sent(), [], "a page left reads nothing");
     await entered();
-    assert.equal(view.notice()[1], "Purged 7 rows from E:\\Folder 1. History lists the run.");
+    assert.equal(view.notice()[1], "Purged 7 rows from E:\\Folder 1. History recorded the run.");
     // Still running on return: the page shows it, then its result.
     view.button("Forget…").click();
     await answer("review forget", forgetReview());
@@ -989,8 +989,14 @@ const cases = {
     assert.equal(view.button("Check databases").disabled, true);
     await answer("commit purge", done(7));
     assert.ok(view.notice()[1].startsWith("Ledger restored."));
+    view.restores().at(-1).click();
+    await answer("review restore", restoreReview(BACKUPS.databases[1].backups[0]));
+    assert.equal(view.dialogs.at(-1).kind, "restore-history");
+    view.dialogs.at(-1).onConfirm();
+    await answer("restore", restoredReply({ kept: "history.db.backup-20261220T010203456789Z" }));
+    assert.ok(view.notice()[1].startsWith("History restored."));
     await view.enter();
-    assert.ok(view.notice()[1].startsWith("Purged 7 rows"));
+    assert.equal(view.notice()[1], "Purged 7 rows from E:\\Folder 5. History recorded the run.");
   },
 
   // A command keeps its exact text, whatever its paths hold; what does not show

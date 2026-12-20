@@ -129,9 +129,9 @@ export function outcomeStatement(outcome) {
   if (outcome.state === "done") {
     const subject = kind === "purge" ? `${done} ${counted(outcome.rows, "row")} from ${text}`
       : `${done} ${text} (${counted(outcome.rows, "row")})`;
-    if (outcome.history === "recorded") return { tone: "done", text: `${subject}. History lists the run.` };
+    if (outcome.history === "recorded") return { tone: "done", text: `${subject}. History recorded the run.` };
     return { tone: "attention", text: `${subject}; ${outcome.history === "partial"
-      ? "the History record is partial" : "History did not record it"}. The ${kind} stands. ${outcome.history_direction}` };
+      ? "History recorded only part of the run" : "History did not record it"}. The ${kind} stands. ${outcome.history_direction}` };
   }
   if (outcome.state === "nothing") {
     return { tone: "done", text: `Nothing to purge in ${text}: Inventory shows no acknowledged-missing row there.` };
