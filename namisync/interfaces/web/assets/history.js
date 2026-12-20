@@ -193,7 +193,7 @@ export function createHistoryPage(createCommands) {
   });
 
   function build() {
-    const root = element("section", "nami-history");
+    const root = element("section", "nami-card nami-history");
     const header = element("div", "nami-history__header");
     const heading = element("h2", "", "History");
     // Activity: the shared single-choice combobox (theme.js), its popup in
@@ -274,6 +274,7 @@ export function createHistoryPage(createCommands) {
     const runs = pageTable("Runs", ["Time", "Activity", "Outcome", "Folders", "Items"], "nami-history__table--runs");
     const runRows = createTree(runs.body, {
       mode: "row-action", rowKey: (run) => run.run_token, decorateRow: decorateRun,
+      columns: { ...runs, flexible: 3, minimums: [8, 6, 8, 10, 4], widths: [10, 8, 12, null, 7] },
     }, RUN_ROW_HEIGHT);
     const listPager = element("div", "nami-history__pager");
     const newest = paging.button("Newest", () => commands.newest());

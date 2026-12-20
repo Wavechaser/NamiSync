@@ -1181,6 +1181,11 @@ The rail's "History and Data" button above Settings opens History. Its
 History icon and current marker serve all three pages. The title strip uses
 the task function selector described below, named "History and Data" here.
 History, Locations and Database are always available in that order (M2-G1).
+Each page sits on a card. Runs and Locations share the review tables'
+column separators. Drag or use Left and Right to trade space with Folders
+or Location down to each minimum. Those paths also absorb window changes.
+The table scrolls horizontally when its tracks no longer fit. Items,
+Presets and Recent pairs have no resize handles.
 
 On a task review page (the Plan or Integrity review) the strip's selector
 switches the task's function. The shell renders one selector

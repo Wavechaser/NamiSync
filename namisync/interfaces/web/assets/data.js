@@ -383,7 +383,7 @@ export function createDataPage(createCommands, confirmations) {
   }));
 
   function build() {
-    const root = element("section", "nami-data");
+    const root = element("section", "nami-card nami-data");
     const header = element("div", "nami-history__header");
     const refresh = button("Refresh", "nami-button nami-data__refresh", "arrow-clockwise");
     refresh.addEventListener("click", () => {
@@ -402,6 +402,8 @@ export function createDataPage(createCommands, confirmations) {
       ["Location", "Volume", "Last recorded", "Rows", "Missing", "Acknowledged"], "nami-data__table");
     const rows = createTree(locations.body, {
       mode: "row-action", rowKey: (location) => location.location_id, decorateRow: decorateLocation,
+      columns: { ...locations, flexible: 0, minimums: [6, 5.5, 6.75, 3.5, 4, 6.5],
+        widths: [null, 5.5, 7.25, 3.5, 4, 6.5] },
     }, ROW_HEIGHT);
     const pager = element("div", "nami-history__pager");
     const previous = paging.button("Previous", () => commands.previous());

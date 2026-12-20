@@ -1,4 +1,4 @@
-export function createTableColumns(grid, headerCells, columnNames, columnMinimums, filenameIndex, donorIndex) {
+export function createTableColumns(grid, headerCells, columnNames, columnMinimums, flexibleIndex, donorIndex) {
   const resizers = headerCells.slice(0, -1).map(
     (cell) => cell.querySelector(".nami-file-list__column-resizer"),
   );
@@ -12,14 +12,14 @@ export function createTableColumns(grid, headerCells, columnNames, columnMinimum
   function applyColumnWidths() {
     if (columnWidths === null) return;
     for (const [index, name] of columnNames.entries()) {
-      if (index === filenameIndex) continue;
+      if (index === flexibleIndex) continue;
       grid.style.setProperty(`--nami-file-column-${name}`, `${columnWidths[index].toFixed(3)}px`);
     }
     grid.dataset.columnsFrozen = "true";
   }
 
   function refreshResizers() {
-    const donorWidth = columnWidths?.[donorIndex] ?? headerCells[donorIndex].getBoundingClientRect().width;
+    const donorWidth = headerCells[donorIndex].getBoundingClientRect().width;
     for (const resizer of resizers) {
       const index = Number(resizer.dataset.columnIndex);
       const currentWidth = headerCells[index].getBoundingClientRect().width;
@@ -37,14 +37,20 @@ export function createTableColumns(grid, headerCells, columnNames, columnMinimum
     applyColumnWidths();
   }
 
-  function resizeColumn(index, requestedDelta, startWidths, startNameWidth) {
-    const minimumDelta = index === filenameIndex
-      ? minimumWidth(filenameIndex) - startNameWidth
-      : minimumWidth(index) - startWidths[index];
+  function snapshot() {
+    const widths = [...columnWidths];
+    widths[flexibleIndex] = headerCells[flexibleIndex].getBoundingClientRect().width;
+    return widths;
+  }
+
+  function resizeColumn(index, movement, startWidths) {
+    // On the far side of the donor, moving the divider right shrinks its column.
+    const requestedDelta = index < donorIndex ? movement : -movement;
+    const minimumDelta = minimumWidth(index) - startWidths[index];
     const maximumDelta = startWidths[donorIndex] - minimumWidth(donorIndex);
     const delta = Math.max(minimumDelta, Math.min(maximumDelta, requestedDelta));
     columnWidths = [...startWidths];
-    if (index !== filenameIndex) columnWidths[index] += delta;
+    columnWidths[index] += delta;
     columnWidths[donorIndex] -= delta;
     applyColumnWidths();
     refreshResizers();
@@ -57,27 +63,27 @@ export function createTableColumns(grid, headerCells, columnNames, columnMinimum
       freezeColumns();
       if (columnWidths === null) return;
       const startX = event.clientX;
-      const startWidths = [...columnWidths];
-      const startNameWidth = headerCells[filenameIndex].getBoundingClientRect().width;
+      const startWidths = snapshot();
       const move = (moveEvent) => resizeColumn(
-        index, moveEvent.clientX - startX, startWidths, startNameWidth,
+        index, moveEvent.clientX - startX, startWidths,
       );
       finishResize?.();
       finishResize = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", finishResize);
+        window.removeEventListener("pointercancel", finishResize);
         finishResize = null;
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", finishResize);
+      window.addEventListener("pointercancel", finishResize);
     });
     resizer.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       freezeColumns();
       if (columnWidths === null) return;
-      resizeColumn(index, event.key === "ArrowRight" ? 8 : -8,
-        [...columnWidths], headerCells[filenameIndex].getBoundingClientRect().width);
+      resizeColumn(index, event.key === "ArrowRight" ? 8 : -8, snapshot());
     });
   }
   return Object.freeze({ freeze: freezeColumns, refresh: refreshResizers, dispose: () => finishResize?.() });

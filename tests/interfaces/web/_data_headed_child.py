@@ -187,7 +187,18 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   if (rows().at(-1).getBoundingClientRect().top < body.getBoundingClientRect().bottom) {
     throw new Error("the final row must start offscreen");
   }
-  page().querySelector(".nami-data__refresh").focus();
+  const handles = page().querySelectorAll('[role="separator"]');
+  if (handles.length !== 5 || !page().classList.contains("nami-card")) throw new Error("Locations frame");
+  const widths = () => [...rows()[0].children].map(cell => cell.getBoundingClientRect().width);
+  const initial = widths();
+  const key = key => handles[1].dispatchEvent(new KeyboardEvent("keydown", {key}));
+  key("ArrowRight");
+  const resized = widths();
+  if (resized.some((width, i) => Math.abs(width - initial[i] - [8, 0, -8, 0, 0, 0][i]) > 0.1)) {
+    throw new Error(`Location donor ${initial} -> ${resized}, available ${body.clientWidth}`);
+  }
+  key("ArrowLeft");
+  handles[4].focus();
   return {key: "Tab"};
 """, None),
     ("first_row", 'focusedRow(0); return {key: "End"};', None),

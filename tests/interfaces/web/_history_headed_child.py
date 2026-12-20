@@ -173,6 +173,20 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
     await sleep(250);
   }
   await sleep(200);
+  const handles = list().querySelectorAll('[role="separator"]');
+  if (handles.length !== 4 || !page().classList.contains("nami-card")) throw new Error("History frame");
+  const widths = () => [...runRows()[0].children].map(cell => cell.getBoundingClientRect().width);
+  for (const [index, delta] of [[0, [-16, 0, 0, 16, 0]], [3, [0, 0, 0, 16, -16]]]) {
+    const initial = widths();
+    handles[index].dispatchEvent(new PointerEvent("pointerdown", {clientX: 100}));
+    window.dispatchEvent(new PointerEvent("pointermove", {clientX: index ? 116 : 84}));
+    if (widths().some((width, i) => Math.abs(width - initial[i] - delta[i]) > 0.1)) throw new Error("Folders donor");
+    window.dispatchEvent(new PointerEvent("pointermove", {clientX: index ? -5000 : 5000}));
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    if (Math.abs(widths()[3] - 10 * rem) > 0.1) throw new Error("Folders minimum");
+    window.dispatchEvent(new PointerEvent("pointermove", {clientX: 100}));
+    window.dispatchEvent(new PointerEvent("pointerup"));
+  }
   return {layout: layout(), activities: runRows().map((row) => row.children[1].textContent)};
 """, None),
     ("detail_default", r"""

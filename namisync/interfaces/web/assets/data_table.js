@@ -19,6 +19,19 @@ export function selectPaintedRow(callbacks, review, window, nodeId, checked) {
   else callbacks.onSelect?.(review, row, checked);
 }
 
+function appendResizer(cell, index, name, label) {
+  const resizer = cell.ownerDocument.createElement("div");
+  resizer.classList.add("nami-file-list__column-resizer");
+  resizer.dataset.columnIndex = String(index);
+  resizer.dataset.column = name;
+  resizer.setAttribute("role", "separator");
+  resizer.ariaOrientation = "vertical";
+  resizer.ariaLabel = `Resize ${label} column`;
+  resizer.tabIndex = 0;
+  cell.append(resizer);
+  return resizer;
+}
+
 // The header row: one cell per column, given as {name, label, minimum} plus
 // either sort (the server's sort key) or control (a page element, such as a
 // select-all checkbox). One column is flexible; the last donates width. A sort
@@ -64,16 +77,7 @@ export function createTableHeader(header, grid, columns, onSort, disabledFocus =
       sorts.push(named.sort);
     }
     if (index < columns.length - 1) {
-      const resizer = document.createElement("div");
-      resizer.classList.add("nami-file-list__column-resizer");
-      resizer.dataset.columnIndex = String(index);
-      resizer.dataset.column = column.name;
-      resizer.setAttribute("role", "separator");
-      resizer.ariaOrientation = "vertical";
-      resizer.ariaLabel = `Resize ${column.label} column`;
-      resizer.tabIndex = 0;
-      cell.append(resizer);
-      named.resizer = resizer;
+      named.resizer = appendResizer(cell, index, column.name, column.label);
     }
     return cell;
   });
@@ -815,7 +819,22 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
 
 const INTERRUPT_EVENTS = Object.freeze(["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]);
 const FLAT_MODES = Object.freeze(["flat", "row-action"]);
-const FLAT_OPTIONS = Object.freeze(["mode", "slots", "rowKey", "decorateRow"]);
+const FLAT_OPTIONS = Object.freeze(["mode", "slots", "rowKey", "decorateRow", "columns"]);
+
+function actionColumns({table, headerRow, minimums, widths, flexible}) {
+  const cells = [...headerRow.children];
+  const names = cells.map((_, index) => String(index));
+  const tracks = cells.map((cell, index) => {
+    if (index < cells.length - 1) {
+      const target = index < flexible ? index : index + 1;
+      appendResizer(cell, target, names[target], cells[target].textContent);
+    }
+    return index === flexible ? `minmax(${minimums[index]}rem, 1fr)`
+      : `var(--nami-file-column-${index}, ${widths[index]}rem)`;
+  });
+  table.style.setProperty("--nami-table-columns", tracks.join(" "));
+  return createTableColumns(table, cells, names, minimums, flexible, flexible);
+}
 const MAX_FLAT_ROWS = 256;
 
 // The flat root is a row group with no Tab stop. Plain rows keep their own
@@ -841,6 +860,7 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
   const rowKey = optionalCallback(options, "rowKey");
   const decorateRow = optionalCallback(options, "decorateRow");
   const rowAction = options.mode === "row-action";
+  const sizing = rowAction && options.columns ? actionColumns(options.columns) : null;
   let enabled = [];
   let tabStop = null;
 
@@ -855,6 +875,7 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
   const fillers = [];
   const table = createTableController(viewport, rowHeight, topInset, {
     requestIndex: () => { throw new Error("a flat table never asks for another window"); },
+    resized: () => sizing?.refresh(),
   });
 
   function remember(button) {
@@ -975,7 +996,10 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
     }, false);
   }
 
-  return Object.freeze({setRows, dispose: table.dispose});
+  return Object.freeze({setRows, dispose() {
+    sizing?.dispose();
+    table.dispose();
+  }});
 }
 
 // A flat row's data-row-action controls, in document order.

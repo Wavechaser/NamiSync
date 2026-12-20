@@ -1935,7 +1935,7 @@ review. New maintenance functions and B3b bug fixes stay outside this segment.
   All 268 affected checks and the installed maintenance journey passed again.
   No bridge, ledger, CLI or keyboard behavior changed.
 - **M2-G2 Keyboard navigation** (complete 2026-12-21, `49afd5df`). History
-  runs, Locations, Presets and Recent pairs share one Tab stop per table.
+  runs, Locations, Presets and Recent pairs have one Tab stop for row actions per table.
   Up, Down, Home and End move focus. Enter and Space activate the button.
   The preset editor, plain tables and tree keep their keyboard behavior.
 - **M2-G3 Volume identity** (complete 2026-12-21, `3560f4a8`). Locations
@@ -1949,6 +1949,20 @@ development window closed. At `fe2e0da6`, 10069 ordinary tests passed and
 6 skipped.
 The installed Locations journey checks keyboard travel to an offscreen
 row, activation, Tab exit and serial visibility at both window sizes.
+
+Next polish batch (2026-12-21). Each row is one desktop commit with
+[desktop behavior](DESKTOP_UI.md), affected probes and installed journeys.
+Keep G2 navigation, G3 identity, commands and confirmation boundaries.
+Use the existing stop rules and finish with integrated review and the headed gate.
+
+- **G4 Record pages.** Page frames own cards. The shared column controller
+  owns drag, keyboard and minimums for runs and locations. Check path
+  flexibility and narrow layouts. Presets and Recents have no handles.
+- **G5 Database icons.** The pinned catalog, rail and Database file actions
+  own icon selection. Check gallery, names and existing guarded actions.
+- **G6 Preset editing.** Presets owns stable action width, rename icons
+  and two-click deletion. Check filled Edit, disarm, focus and single
+  submission in the preset probes and installed editor. No store changes.
 
 ### Segment S — Simplify The Desktop
 

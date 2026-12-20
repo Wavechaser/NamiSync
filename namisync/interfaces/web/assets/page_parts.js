@@ -38,7 +38,7 @@ export function pageTable(label, headings, modifier) {
   const body = element("div", "nami-table__body");
   table.append(head, body);
   viewport.append(table);
-  return { viewport, body };
+  return { viewport, body, table, headerRow };
 }
 
 export function cell(className = "") {
