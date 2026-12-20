@@ -21,6 +21,15 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment G
+
+#### Separate location and database maintenance (2026-12-20)
+
+History and Data now opens a three-way switcher. Locations shows the
+selected folder's counts, Purge and Forget beside the table. Database lists
+the backups and file details alongside Check, Back up and Restore. Switching
+pages keeps an operation in progress and its result on the page it came from.
+
 ### M2 Segment S
 
 #### Consolidate desktop tests (2026-12-18)

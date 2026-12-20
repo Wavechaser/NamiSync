@@ -5,38 +5,26 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-B3b Maintenance in the desktop — 2026-12-20, against `c65011f0`
+## M2-G1 GUI polish — 2026-12-20, against `08cacba6`
 
-**Next** — Stopped for the user, who asked for a recap after B3b and makes
-page changes before B3c or B22. The largest: checking, backing up and
-restoring the databases moves to a page of its own, in a row the user writes.
-Suggested in discussion, not decided: the title switcher reads History,
-Locations, Databases; purge and forget stay on Locations, and pruning goes to
-History. That comes before M2-B3c, whose prune control needs a page. B3c then
-starts with manual staged pruning and archive-and-reset; automatic pruning
-needs a discussion with the user before any build. B22 is proposed only.
+**Next** — Discuss keyboard navigation and drive letters with the user.
+B3c and B22 stay on hold. The page for pruning remains undecided.
+Automatic pruning needs discussion before implementation.
 
-**Done** — On `milestone2`, M2-B3b and M2-B23 are closed. Their rows in
-[M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened) hold commits,
-decisions and limits.
+**Done** — [G1](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
+The page split landed in `d92ca839`, the right pane in `51470ac2`.
 
-**Verified** — Ordinary suite at `a32ecc7d`: 10083 passed, 6 skipped;
-`lint-imports` 13 kept; the Data page journey in a real window; a black-box
-review of B3b with real kills and no blocking defect.
+**Verified** — At `51470ac2`, 10083 ordinary tests passed, 6 skipped and
+all 59 headed tests passed. Independent review ran the installed History
+and maintenance journeys. After the wording correction in `08cacba6`,
+268 affected checks and the installed maintenance journey passed again.
 
-**Context** — Directions after a database problem belong in
-`interfaces/database_guidance.py` only, with their exact texts in its table
-test. `causes.js` names "the Data page" once, for damaged records; the page
-split has to change it. A ledger id kept anywhere must carry the ledger
-instance it was read from. Three small findings of the final review are open:
-BUG-0444 to BUG-0446; the first can cost a backup, but only after the clock
-moved back.
+**Context** — The four affected tables share row-action mode in
+`data_table.js`. Only Locations has a Volume column. History already
+shows recorded paths. Leave the fallback alone. B3b findings BUG-0444
+through BUG-0446 remain open for later review. Start with
+[backup eviction after a clock change](BUGS.md#bug-0444).
 
 **In flight** — None. Nothing pushed.
 
-**Not verified** — The interactive `-m headed` set was not run for B3b: the
-page changes would make it stale, so it runs after them. It opens windows on
-the desktop and refuses in part while a NamiSync development window is open.
-A real packaged build, a real sign-out or shutdown, a full disk and a network
-share. One Data journey run once missed its startup deadline; not seen again
-in later runs, cause unknown.
+**Not verified** — A packaged release build, screen reader behavior and forced 200% WebView zoom on Locations.

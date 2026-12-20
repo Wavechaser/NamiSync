@@ -15,8 +15,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-20).** After B3b, [G1](#segment-g--gui-polish)
-comes first. B3c and B22 are on hold.
+**Work order (2026-12-20).** [G1](#segment-g--gui-polish) is complete.
+B3c and B22 remain on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -550,7 +550,7 @@ copied-fact mechanism too.
 
 - **Resumed** after [test consolidation](#test-consolidation) and S18
   on 2026-12-18. B6 and B21 completed on 2026-12-19, B3a, B23 and B3b on
-  2026-12-20; the user's page changes come next, then B3c. Recheck pending
+  2026-12-20. G1 followed B3b. Recheck pending
   designs against the new owners before accepting them, including B20's
   runner and estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
@@ -1202,8 +1202,8 @@ Checkpoints:
     - *Order* (the first four and archive-and-reset need nothing from B3b's
       outcome 5): v10; prune and its reads; the workflow and its record;
       `verify --run`'s refusal; the prune command; the History page;
-      archive-and-reset and its command; the Data page's prune control;
-      automatic pruning, once designed; documents. The commands' guidance follows M2-B23, and the Data page
+      archive-and-reset and its command; the desktop prune control (page undecided),
+      automatic pruning, once designed; documents. The commands' guidance follows M2-B23, and the desktop
       control follows B3b's outcome 5.
     - *Assumptions to attack.* Nothing writes to a finalized run after its
       observer closes; the counts carry everything a headline needs; pruning
@@ -1922,23 +1922,20 @@ Make existing desktop work easier to find and inspect. Enter after B3b.
 Close each accepted row with its installed window journey and independent
 review. New maintenance functions and B3b bug fixes stay outside this segment.
 
-- **M2-G1 History and Data** (accepted, 2026-12-20). Two commits in order,
-  sharing the desktop Data view, its Node probe, installed journey and
-  [desktop contract](DESKTOP_UI.md). No bridge, ledger or CLI changes.
-  1. Keep the rail entrance. Offer History, Locations and Database in the
-     title switcher. Keep purge and forget on Locations. Move checks, backups,
-     file details and restores to Database. Cover app, navigation, rail,
-     panels, data commands, view, CSS and damage directions with the shell,
-     History and Data probes and their direct consumers. Switch during a
-     read, review and commit to challenge stale replies and single action
-     ownership. Check restore invalidation across pages.
-  2. Put selected location details beside the list in the view and CSS.
-     Challenge clipping with long paths and the minimum window.
-  Keep Volume unchanged. History uses the last recorded mount when available.
-  Review drive letters for Locations after G1.
-  Gate each change on affected interface tests and review, then the ordinary
-  and headed suites and fresh integrated review for G1. Repository stops
-  apply. Table arrow travel is for discussion only.
+- **M2-G1 History and Data** (complete, 2026-12-20). The shared entrance
+  opens History. Locations owns purge and forget. Database owns checks,
+  backups, file details and restore (`d92ca839`). Location details now sit
+  beside the table (`51470ac2`). See [desktop behavior](DESKTOP_UI.md#locations-and-database).
+  Both changes were reviewed independently. At `51470ac2`, 10083 ordinary
+  tests passed, 6 skipped and all 59 headed tests passed. Integrated review
+  found stale wording after a History restore. Retained results now say
+  what History recorded at the time ([BUG-0447](BUGS.md#bug-0447), `08cacba6`).
+  All 268 affected checks and the installed maintenance journey passed again.
+  No bridge, ledger, CLI or keyboard behavior changed.
+- **For discussion only.** Arrow travel on History runs, Locations, Presets
+  and Recent pairs. Drive letters in Locations' Volume column remain deferred.
+  Keep recorded paths and the volume serial fallback. B3b's open findings
+  stay in BUGS.
 
 ### Segment S — Simplify The Desktop
 
