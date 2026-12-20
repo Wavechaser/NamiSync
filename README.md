@@ -69,7 +69,8 @@ verification, database recording and audit results remain distinct: a successful
 copy does not conceal an unsuccessful verification or a failure to save evidence.
 The desktop's History page and the CLI show retained runs, and Locations
 lists the folders the ledger tracks. Database checks, backs up and restores both
-databases. It can also delete one confirmed maintenance backup at a time.
+databases. It can also delete one confirmed maintenance backup or
+abandoned temporary file at a time.
 The desktop and CLI use the same
 underlying workflows.
 

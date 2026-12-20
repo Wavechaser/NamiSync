@@ -1349,6 +1349,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "review_purge",
         "commit_purge",
         "list_database_leftovers",
+        "delete_database_file",
         "check_databases",
         "backup_databases",
         "review_restore",

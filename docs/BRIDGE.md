@@ -1419,7 +1419,7 @@ the History problem met, at most 1,024 characters, worded for the window
 of this window's other work. Any other failure is `internal_error`; the delete
 may then have committed, so the page reads the ledger again and never repeats
 it. `DatabaseLeftovers`, the ledger's then History's, is exactly
-`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size}],backup_count,backups:[{name,version,at,size,deletion}]}`,
+`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size,deletion}],backup_count,backups:[{name,version,at,size,deletion}]}`,
 `name` the database's own file name and `backups` its maintenance and update
 backups together. Maintenance backups come first in
 [rotation order](DATABASE.md#data-protection), then update backups by descending
@@ -1429,7 +1429,7 @@ count, with `state` `listed`,
 `maintenance-active` (another operation holds that database exclusively) or
 `unavailable` (its claim could not be taken or its folder not listed).
 
-A listed backup's `deletion` is null when protected, otherwise the 32 lowercase
+A listed backup or temporary file's `deletion` is null when protected, otherwise the 32 lowercase
 hex digits identifying the reviewed file for deletion. The command takes no
 path. A changed or ineligible file returns `gone`. An unreadable reply leaves
 the outcome unknown. Refresh the listing without replay.

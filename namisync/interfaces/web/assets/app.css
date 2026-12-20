@@ -1010,6 +1010,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   padding: 0;
 }
 
+.nami-data__temporary,
 .nami-data__backup {
   align-items: center;
   display: flex;
@@ -1030,6 +1031,11 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   font-variant-numeric: tabular-nums;
 }
 
+.nami-data__temporary > span {
+  overflow-wrap: anywhere;
+}
+
+.nami-data__temporary > .nami-button,
 .nami-data__backup > .nami-button {
   flex: none;
 }

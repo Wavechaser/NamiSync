@@ -314,7 +314,15 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   summary.focus();
   summary.click();
   await until(() => inView(summary.nextElementSibling), "the folder in the file details");
-  return {...files, notice: notice(), details: text(summary.parentElement)};
+  const before = {...files, notice: notice(), details: text(summary.parentElement)};
+  summary.parentElement.querySelector("button").click();
+  await until(() => dialog("delete-temporary").open, "temporary file confirmation");
+  before.asked = asked("delete-temporary");
+  dialog("delete-temporary").querySelector("[data-confirm-execution]").click();
+  await until(() => notice().startsWith("Deleted") && !page().querySelector(".nami-data__temporary"),
+    "the refreshed temporary list");
+  await until(() => !dialog("delete-temporary").open, "the temporary dialog to close");
+  return before;
 """, "data-minimum"),
 )
 

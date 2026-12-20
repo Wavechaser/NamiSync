@@ -263,8 +263,8 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   function remove(role, file) {
     const database = leftovers.databases?.find((item) => role === item.role);
     if (action !== null || nav.location.page !== "database"
-        || !file.deletion || !database?.backups.includes(file)) return;
-    const attempt = { kind: "delete", step: "confirm", role, token: file.deletion, delayed: false };
+        || !file.deletion || !(database?.backups.includes(file) || database?.temporaries.includes(file))) return;
+    const attempt = { kind: "delete", step: "confirm", role, token: file.deletion, temporary: !!file.kind, delayed: false };
     begin(attempt);
     ask(attempt, { ...file, role });
   }
@@ -318,7 +318,8 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
 
   function ask(attempt, review) {
     const { kind, role } = attempt;
-    confirm(kind === "restore" ? `restore-${role}` : kind, review, {
+    const dialog = attempt.temporary ? "delete-temporary" : kind === "restore" ? `restore-${role}` : kind;
+    confirm(dialog, review, {
       onCancel() {
         if (action !== attempt || attempt.step !== "confirm") return;
         action = null;
@@ -350,7 +351,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       // A lost reply may follow a commit. Reread without replay.
     }
     if (kind === "delete") {
-      settled({ kind, role, state: reply?.state ?? "unconfirmed" });
+      settled({ kind, role, temporary: attempt.temporary, state: reply?.state ?? "unconfirmed" });
       relist();
       return;
     }

@@ -2017,7 +2017,8 @@ function validateDatabaseLeftovers(value) {
         && rows.length === Math.min(count, LEFTOVER_LIMIT) && (database.state === "listed" || count === 0);
       return bounded(database.temporaries, database.temporary_count)
         && bounded(database.backups, database.backup_count)
-        && database.temporaries.every((file) => isExactObject(file, ["name", "kind", "size"])
+        && database.temporaries.every((file) => isExactObject(file, ["name", "kind", "size", "deletion"])
+          && (file.deletion === null || isDeletionToken(file.deletion))
           && isHistoryText(file.name, 255) && isOneOf(file.kind, TEMPORARY_KINDS) && isNonnegativeInteger(file.size))
         && database.backups.every((file) => isBackup(file, ["deletion"])
           && (file.deletion === null || (file.version === null && isDeletionToken(file.deletion))));

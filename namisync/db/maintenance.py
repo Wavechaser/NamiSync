@@ -676,6 +676,7 @@ class DatabaseTemporary:
     path: Path
     kind: str
     size: int
+    deletion: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -770,17 +771,19 @@ def find_database_leftovers(
             continue
         if not _regular_file(observed):
             continue
+        token = None
+        if for_deletion and (
+            temporary is not None or order is not None and _removable_spelling(resolved.name, entry.name, order[0])
+        ):
+            try:
+                token = _deletion_token(found, role, observed.st_size)
+            except OSError:
+                pass  # Still list files whose identity could not be read.
         if temporary is not None:
-            temporaries.append(DatabaseTemporary(found, temporary.group(1), observed.st_size))
+            temporaries.append(DatabaseTemporary(found, temporary.group(1), observed.st_size, token))
             continue
         if order is not None:
             generation, at = order
-            token = None
-            if for_deletion and _removable_spelling(resolved.name, entry.name, generation):
-                try:
-                    token = _deletion_token(found, role, observed.st_size)
-                except OSError:
-                    pass  # Still list the backup for restore.
             maintenance.append(MaintenanceBackup(found, at, observed.st_size, generation, token))
             continue
         try:
@@ -801,7 +804,7 @@ def delete_database_file(
 
     _require_claim(path, claim)
     files = find_database_leftovers(path, history=history, claim=claim, other=other, for_deletion=True)
-    for item in files.maintenance_backups:
+    for item in (*files.maintenance_backups, *files.temporaries):
         if item.deletion is not None and item.deletion == token:
             if _deletion_token(item.path, files.role, item.size) != token:
                 return False

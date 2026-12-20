@@ -290,7 +290,7 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
     found = {"databases": [
         {**empty, "role": "ledger", "state": "listed", "folder": str(tmp_path), "name": "ledger.db",
          "temporary_count": 1,
-         "temporaries": [{"name": f"ledger.db.migration-{HEX}.tmp", "kind": "migration", "size": 2}]},
+         "temporaries": [{"name": f"ledger.db.migration-{HEX}.tmp", "kind": "migration", "size": 2, "deletion": ANY}]},
         {**empty, "role": "history", "state": "listed", "folder": str(tmp_path), "name": "history.db",
          "backup_count": 3, "backups": [
              {"name": "history.db.backup-g10-20261121T010203456789Z", "version": None,
@@ -441,6 +441,32 @@ def test_delete_excludes_live_peer_links_and_legacy_case_mismatch(tmp_path: Path
         assert [(item.path.name, item.deletion) for item in backups] == [(link.name, None), (legacy.name, None)]
         assert service.delete_database_file("ledger", TOKEN) == "gone"
         assert peer.read_bytes() == link.read_bytes() == b"live"
+
+
+def test_temporary_deletion_refreshes_after_denial_and_removes_only_one_file(tmp_path: Path) -> None:
+    service, ledger, history = _open_pair(tmp_path)
+    target = tmp_path / f"history.db.create-{HEX}.tmp"
+    journal = Path(f"{target}-journal")
+    neighbor = Path(f"{target}.other")
+    for path in (target, journal, neighbor):
+        path.write_bytes(b"test")
+    with service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+
+        def listed():
+            files = _call(dispatcher, "list_database_leftovers", {})["databases"][1]
+            return {item["name"]: item["deletion"] for item in files["temporaries"]}
+
+        before = listed()
+        assert before.keys() == {target.name, journal.name}
+        selected = {"role": "history", "token": before[target.name]}
+        with target.open("rb"):
+            assert _call(dispatcher, "delete_database_file", selected) == {"state": "unavailable"}
+            assert listed() == before
+        assert _call(dispatcher, "delete_database_file", selected) == {"state": "done"}
+        assert listed() == {journal.name: before[journal.name]}
+        assert not target.exists() and journal.read_bytes() == neighbor.read_bytes() == b"test"
+        assert ledger.exists() and history.exists()
 
 
 def test_a_restore_opens_only_what_the_listing_names(tmp_path: Path) -> None:
@@ -829,7 +855,7 @@ def test_the_largest_replies_fit_the_response_wall() -> None:
                                   None, NOW, NOW)
     files = DatabaseLeftovers(
         "ledger",
-        tuple(DatabaseTemporary(Path(name), "migration", MAX_SAFE_INTEGER) for _ in range(5_000)),
+        tuple(DatabaseTemporary(Path(name), "migration", MAX_SAFE_INTEGER, TOKEN) for _ in range(5_000)),
         tuple(MigrationBackup(Path(name), "ledger", 99, NOW, MAX_SAFE_INTEGER) for _ in range(2_500)),
         tuple(MaintenanceBackup(Path(name), NOW, MAX_SAFE_INTEGER, deletion=TOKEN) for _ in range(2_500)),
     )

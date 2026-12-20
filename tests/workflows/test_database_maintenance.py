@@ -32,6 +32,7 @@ from namisync.interfaces.service import NamiSyncService
 from namisync.workflows.database_maintenance import (
     backup_database_pair,
     check_database_pair,
+    delete_listed_file,
     list_pair_leftovers,
     restore_database_from_backup,
 )
@@ -1530,6 +1531,9 @@ def test_a_temporary_is_listed_only_once_its_writer_is_gone(
 
     ledger, history = _pair(tmp_path)
     backup = _backup(ledger, history)["ledger"]
+    abandoned = tmp_path / "ledger.db.create-0123456789abcdef.tmp"
+    abandoned.write_bytes(b"old")
+    [selected] = list_pair_leftovers(ledger, history)[0].files.temporaries
     child = Child(_RESTORE, str(ledger), str(history), "ledger", str(backup), stage, "0")
     try:
         assert child.read() == "ready"
@@ -1537,13 +1541,17 @@ def test_a_temporary_is_listed_only_once_its_writer_is_gone(
         written = [path.name for path in tmp_path.glob("ledger.db.restore-*.tmp")]
         assert len(written) == (0 if kind is None else 1)
         assert _temporaries(ledger, history) == [("maintenance-active", []), ("maintenance-active", [])]
+        assert delete_listed_file(ledger, history, "ledger", selected.deletion) == "database-in-use"
+        assert abandoned.read_bytes() == b"old"
     finally:
         child.kill()
 
     deadline = monotonic() + WAIT_SECONDS
     while (listed := _temporaries(ledger, history))[0][0] != "listed" and monotonic() < deadline:
         sleep(0.05)  # a killed holder's claim may outlive it briefly
-    assert listed == [("listed", [] if kind is None else [kind]), ("listed", [])]
+    assert listed == [("listed", ["create"] if kind is None else ["create", kind]), ("listed", [])]
+    assert delete_listed_file(ledger, history, "ledger", selected.deletion) == "done"
+    assert _temporaries(ledger, history) == [("listed", [] if kind is None else [kind]), ("listed", [])]
 
 
 def test_check_has_no_files_entry_for_a_folder_it_could_not_list(

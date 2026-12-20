@@ -165,7 +165,8 @@ function dataApp() {
     database: (role = "ledger") => {
       const [head, ...rest] = byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1].children;
       const words = (value) => value.tagName === "UL"
-        ? value.children.map((item) => item.children[0]?.children.map((part) => part.textContent).join(" · ") ?? item.textContent)
+        ? value.children.map((item) => item.children[0]?.children.map((part) => part.textContent).join(" · ")
+          || item.children[0]?.textContent || item.textContent)
         : value.tagName === "DETAILS" ? { details: value.children.map(words) } : value.textContent;
       return [head.children[1].textContent, ...rest.map(words)];
     },

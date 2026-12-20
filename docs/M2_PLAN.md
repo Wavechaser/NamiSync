@@ -16,8 +16,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 ## Checkpoint Register
 
 **Work order (2026-12-20).** [G1](#segment-g--gui-polish) is complete.
-[Maintenance simplification](#maintenance-simplification) and S29 are
-complete. The user reopened [S30 and S31](#database-file-cleanup).
+[Maintenance simplification](#maintenance-simplification) and
+[database file cleanup](#database-file-cleanup) are complete.
 S18 remains open. B3c and B22 remain on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -2640,20 +2640,13 @@ one exFAT). All 13 import contracts passed. S18 remains open.
 
 #### Database file cleanup
 
-S30 and S31 are accepted. Each ships as one commit with its checks below.
-The db listing owns eligibility and file identity. Workflows hold the claim,
-the service serializes maintenance and the bridge accepts only a bounded
-listing token and role. Database page tests cover confirmation, settlement
-and refresh. Challenge stale identity with a same-name replacement and
-claim exclusion with a concurrent holder. Preserve automatic rotation,
-CLI and History. DATABASE and BRIDGE own the contracts. Stop on any
-unreviewed removal under the repository rules. They use G1's Database page, S27's action
-handling and the [database owner's listing and claims](DATABASE.md#data-protection).
-Keep deletion limited to the reviewed files. Revalidate eligibility and
-identity under the owning claim before removal. Reject a changed target,
-links, either live database and its sidecars. Accept no arbitrary path.
-Keep migration backups and replaced sets out of both controls. Leave
-B3c's migration backup question with B3c.
+S30 and S31 use G1's Database page, S27's action handling and the
+[database owner's listing and claims](DATABASE.md#data-protection).
+One confirmation selects one file. The owning database's exclusive
+claim covers a fresh listing and identity check. No arbitrary paths,
+bulk actions, integrity scans, automatic rotation changes or History
+writes. Links, live databases and sidecars, update backups and replaced
+sets stay protected. B3c retains its migration backup question.
 
 - **M2-S29 Backup rotation after a clock change** (complete, 2026-12-20,
   accepted 2026-12-20). [Rotation](DATABASE.md#data-protection) uses
@@ -2663,18 +2656,18 @@ B3c's migration backup question with B3c.
   and fixed. 2,524 passed, one symlink privilege skip. Independent checks
   passed 11 cases including rollback, equal times, exclusions and 9 to 10.
   Net +19 product, +31 tests.
-- **M2-S30 Delete a selected backup** (complete, 2026-12-20, after S27 and S29). Allow one listed maintenance backup, including a pre-restore
-  backup, to be removed after explicit confirmation of the database,
-  file, date, size and loss of that recovery copy. Refresh the listing. No automatic
-  selection, bulk deletion, integrity scan or new History protocol.
-  - **Check** the installed control, cancel, successful removal, a file
-    replaced or rotated away since review, a protected custom database
-    name, refusal and lost reply. Only the confirmed file may disappear.
-- **M2-S31 Remove abandoned temporaries** (accepted, after S30). Reuse
-  the same one-file confirmation and removal path for temporaries identified
-  as abandoned by Check. Prove a live writer excludes cleanup and that
-  unrecognized neighbors survive. Check the refreshed listing after a
-  successful removal and an access failure. No folder-wide cleanup.
+- **M2-S30 Delete a selected backup** (complete, 2026-12-20, `7f17a75e`).
+  Delete beside Restore identifies the database, file, date, size and
+  loss of the recovery copy. Installed deletion and refresh passed.
+  Tests covered cancel, pre-restore copies, same-name replacement, a
+  protected custom database, refusal and lost replies. Independent review
+  also exercised a rotated-away selection. Net +155 product, +106 tests.
+- **M2-S31 Remove abandoned temporaries** (complete, 2026-12-20).
+  File details uses the same action for temporaries identified by Check.
+  The installed confirmation and refreshed list passed. A live restore
+  excluded deletion. Denied access left the list intact and the successful
+  retry preserved the adjacent journal and lookalike. Net +25 product,
+  +43 tests including the shared port assertion.
 
 #### Maintenance close
 

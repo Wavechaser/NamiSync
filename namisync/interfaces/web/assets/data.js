@@ -22,6 +22,11 @@ const restoring = (role, lost) => Object.freeze({
 // The counted confirmation of each action (execution_confirmation.js); the
 // location or backup, the counts and the warnings come with its review.
 export const DATA_CONFIRMATIONS = Object.freeze({
+  "delete-temporary": Object.freeze({
+    id: "delete-temporary-confirmation", heading: "Delete temporary file?", confirm: "Delete file",
+    consequence: "This permanently deletes the file left by an interrupted operation.",
+    count: (value, detail) => detail,
+  }),
   delete: Object.freeze({
     id: "delete-confirmation", heading: "Delete backup?", confirm: "Delete backup",
     consequence: "This permanently deletes this recovery copy. The current database stays unchanged.",
@@ -55,10 +60,11 @@ const RESTORE_NOTES = Object.freeze({
 // What the confirmation shows of a review: its own location and counts, and one
 // line for each warning. A broken History is a line here, never another dialog.
 export function confirmationRequest(kind, review) {
-  if (kind === "delete") {
+  if (kind === "delete" || kind === "delete-temporary") {
+    const date = review.kind ? "" : ` · ${formatLocalDateTime(review.at, true)}`;
     return {
       destructiveOperationCount: 1, subject: review.name,
-      countDetail: `${TITLES[review.role]} · ${formatLocalDateTime(review.at, true)} · ${counted(review.size, "byte")}`,
+      countDetail: `${TITLES[review.role]}${date} · ${counted(review.size, "byte")}`,
     };
   }
   const restore = RESTORE_NOTES[kind];
@@ -112,7 +118,7 @@ const DATABASE_RUNNING = Object.freeze({
 
 // The one line about the action in progress.
 export function actionText(action) {
-  if (action.kind === "delete") return action.step === "confirm" ? "Confirm deletion in the dialog." : "Deleting backup…";
+  if (action.kind === "delete") return action.step === "confirm" ? "Confirm deletion in the dialog." : "Deleting file…";
   const databases = DATABASE_RUNNING[action.kind];
   if (action.step === "commit" && databases !== undefined) {
     const text = databases(action.role);
@@ -265,8 +271,9 @@ function restoreOutcome(outcome) {
   return { ...refused(kept === null ? "Nothing was changed." : ""), guidance };
 }
 
-function deletionOutcome({ state, role }) {
-  if (state === "done") return { tone: "done", text: `Deleted one backup of ${NAMES[role]}.` };
+function deletionOutcome({ state, role, temporary }) {
+  if (state === "done") return { tone: "done", text: temporary
+    ? `Deleted one temporary file for ${NAMES[role]}.` : `Deleted one backup of ${NAMES[role]}.` };
   const text = {
     gone: "That file changed or is no longer available for deletion. Review the current list.",
     "database-in-use": `File not deleted. ${databasesInUse("try")}`,
@@ -366,9 +373,11 @@ export function createDataPage(createCommands, confirmations) {
     // Where focus goes as the dialog ends: the action, or, when its location is
     // gone by then, the next usable control.
     returnFocus: () => {
-      const origin = kind === "delete" ? view.fileActions.get(review.deletion) : kind.startsWith("restore-")
-        ? view.fileActions.get(restoreKey(kind.slice("restore-".length), review.name)) : view[kind];
-      return usable(origin) ? origin : kind === "delete" || kind.startsWith("restore-") ? view.check : focusTarget();
+      if (kind === "forget" || kind === "purge") return usable(view[kind]) ? view[kind] : focusTarget();
+      const key = kind.startsWith("restore-")
+        ? restoreKey(kind.slice("restore-".length), review.name) : review.deletion;
+      const origin = view.fileActions.get(key);
+      return usable(origin) ? origin : view.check;
     },
     ...handlers,
   }));
@@ -689,9 +698,11 @@ export function createDataPage(createCommands, confirmations) {
     if (texts.leftovers !== null) {
       details.append(line("Left by interrupted operations and never used:"),
         list("", database.temporaries, database.temporary_count, (file) => {
-          const item = element("li");
-          renderFilesystemText(item, `${file.name} (${formatByteCount(file.size)})`);
-          return item;
+          const item = element("li", "nami-data__temporary");
+          const label = element("span");
+          renderFilesystemText(label, `${file.name} (${formatByteCount(file.size)})`);
+          item.append(label);
+          return withDelete(item, role, file);
         }));
     }
     view.details.set(role, { details, summary });
@@ -715,10 +726,15 @@ export function createDataPage(createCommands, confirmations) {
     });
     view.fileActions.set(restoreKey(role, file.name), value);
     item.append(words, value);
+    return withDelete(item, role, file);
+  }
+
+  function withDelete(item, role, file) {
     if (file.deletion) {
       const remove = button("Delete…");
-      remove.title = name;
-      remove.ariaLabel = `Delete backup of ${NAMES[role]} from ${formatLocalDateTime(file.at, true)}`;
+      remove.title = visibleFilesystemText(file.name);
+      remove.ariaLabel = file.kind ? `Delete temporary file ${remove.title}`
+        : `Delete backup of ${NAMES[role]} from ${formatLocalDateTime(file.at, true)}`;
       remove.addEventListener("click", () => {
         if (remove.ariaDisabled === "true") return;
         paging.release();

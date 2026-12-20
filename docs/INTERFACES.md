@@ -313,6 +313,7 @@ backup_databases() -> DatabasePairBackup
 review_restore(role, backup) -> RestoreReview   # a listed backup, by name
 restore_database(role, backup, *, listed=False) -> DatabasePairRestore
 list_database_leftovers() -> tuple[DatabaseLeftoverListing, ...]
+delete_database_file(role, token) -> str   # one reviewed backup or temporary
 list_locations(*, after=None) -> LedgerLocationPageView
 read_location_counts(location_id) -> LocationCountsView | None
 review_forget(location_id) -> ForgetReviewView | None
@@ -419,7 +420,7 @@ and restore (M2-B3b), whose backup is `listed`: a name looked up among the
 backups beside the database, where the CLI passes a path. The CLI uses the
 location methods and lists leftovers through `check_databases`. The service owns the in-window gates
 of a forget, a purge ([DATABASE](DATABASE.md#forget)) and a ledger restore
-([DATABASE](DATABASE.md#data-protection)), and runs these, a leftover listing,
+([DATABASE](DATABASE.md#data-protection)), and runs these, a leftover listing or deletion,
 a check, a backup and a History restore one at a time, so none of them makes
 another refuse as in use.
 

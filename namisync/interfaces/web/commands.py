@@ -3065,7 +3065,7 @@ def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
         "name": listing.name,
         "temporary_count": len(temporaries),
         "temporaries": [
-            {"name": item.path.name, "kind": item.kind, "size": item.size}
+            {"name": item.path.name, "kind": item.kind, "size": item.size, "deletion": item.deletion}
             for item in temporaries[:_LEFTOVER_LIMIT]
         ],
         "backup_count": len(backups),

@@ -1476,14 +1476,14 @@ size, "Before update" when an update kept it, and Restore. The page keeps
 listed ones, "No backups" stands for none. The row's and Restore's tooltip is the
 backup's file name. Back up databases' tooltip says how many backups it keeps.
 
-One closed disclosure under each database, File details, holds what nobody needs to
-act: the database's file and folder, and the names and sizes of the temporary files
+One closed disclosure under each database, File details, holds
+the database's file and folder, and the names and sizes of the temporary files
 interrupted operations left ([DATABASE](DATABASE.md#data-protection)). It is a
 disclosure because a tooltip on text that takes no focus reaches neither the
 keyboard nor a screen reader. Its closed line says "1 leftover file, safe to
 delete" when there is one: a listed temporary is one no running NamiSync operation
-can still be writing, and the page does not remove it. It stays open when the list
-is read again.
+can still be writing. Delete on an eligible temporary asks once, naming the
+file, database and size. File details stays open when the list is read again.
 
 Delete beside Restore applies only to an eligible maintenance backup.
 Its confirmation names the database, file, backup date and size and warns

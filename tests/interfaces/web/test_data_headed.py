@@ -193,6 +193,9 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert files["in_view"] is True
     assert files["notice"] == "", "a result seen is not shown on the next visit"
     assert str(paths.ledger.parent) in files["details"] and _LEFTOVER in files["details"]
+    assert files["asked"]["lines"] == [_LEFTOVER, "Ledger · 2,048 bytes"]
+    assert files["asked"]["cancel_focused"] and not paths.ledger.with_name(_LEFTOVER).exists()
+    assert paths.ledger.with_name(_UPDATE_BACKUP).is_file()
     _assert_layout(opened["layout"], scrolls=False)  # measured; may or may not scroll
     _assert_layout(minimum["layout"], scrolls=True)
     assert minimum["layout"]["viewport"][0] <= child.MINIMUM[0] and minimum["layout"]["viewport"][1] <= child.MINIMUM[1]

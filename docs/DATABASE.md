@@ -2139,7 +2139,9 @@ restores killed midway, then the real entry point).
   request from another process in that moment (`check`, a forget) refuses as in
   use and succeeds when repeated.
 - **Delete one listed file** on the Database page uses the same listing
-  and maintenance claim. Maintenance backups, including pre-restore copies,
+  and maintenance claim. An abandoned temporary identified as above can
+  be deleted individually, including a listed temporary sidecar. Selecting
+  one never deletes its neighbors. Maintenance backups, including pre-restore copies,
   must meet rotation's filename and regular-file rules. Update backups and
   replaced sets are excluded. For desktop deletion only, a non-following
   metadata read binds the review to the role, path, volume, file index,

@@ -46,6 +46,7 @@ stay unknown. Tests separate executable discovery from recovery advice.
 generation and names the file kept before Restore. Earlier timestamp-only
 backups remain usable. S30 adds Delete beside Restore for individual
 maintenance backups, with confirmation and a fresh identity check.
+S31 uses the same action for abandoned temporary files in File details.
 
 #### Consolidate desktop tests (2026-12-18)
 
