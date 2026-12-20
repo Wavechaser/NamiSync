@@ -238,6 +238,18 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Safe directions after a database problem (2026-12-20)
+
+- When NamiSync cannot use a database at startup, its dialog shows one
+  command: `check`, naming the databases that window uses, written so that it
+  runs as pasted. It used to name commands without databases, so a window
+  opened with `--data-dir` could lead the user to replace the default ledger
+  ([BUG-0440](docs/BUGS.md#bug-0440)).
+- Forget, purge and restore say to wait when another program is writing to
+  History, instead of suggesting a repair.
+- The Data and History pages no longer promise that a restart explains
+  damage that startup does not look for.
+
 #### Data page, purge and forget (2026-12-19 – 2026-12-20)
 
 - [B3a](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) adds the

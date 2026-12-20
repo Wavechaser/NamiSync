@@ -588,7 +588,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-15 | B15 | A retired highlight receipt counts as a run's base only in named cases, so input after an accepted but unpainted gesture is refused as a conflict | review highlight runs | BUG-0386 (M2-B5), BUG-0395 (B2 build, pre-existing; joined click step and Escape) | met (2026-12-15, `d48ba096`, outcome B2): any newer receipt for the same publication and view that is not a conflict is the base; the B2 review found no further instance and confirmed conflict receipts carry the current state |
 | 2026-12-19 | B3a checkpoint review | A statement about a past event is derived from the ledger's present state, not from the event's own record, so a later event makes it false | History and command-line wording for forget, purge, verify and recent | BUG-0437; checkpoint review findings 2, 3, 5, 6, 8 (B3a row) | met (2026-12-20, `fe0a3703`): the user approved one correction; one verdict in the workflows layer reads the run's own record, and its fresh review found no further instance. Akin to the carried line and to the B7 line |
 | 2026-12-19 | B3a checkpoint review | An optional dependency is admitted through a gate that requires it, or its unusable state is missed until the work is done, and the direction then names a step that does not address it | command-line forget and purge, History's start check | BUG-0436; checkpoint review findings 1, 4, 7 (B3a row) | met after a second decision (2026-12-20, `fe0a3703`): the correction's fresh review found one further instance, a line of its own blaming History for a ledger's refusal; the user approved removing it, and its confirmation found no other. Its directions are akin to A6a's line and the B12d, B12e line |
-| 2026-12-20 | B3b | Guidance for a refusal or failure names a step that does not address the condition, or is unsafe where it is read | database maintenance and History guidance, window and command line | outcome 3's review: a restore command that named no database and so restored the default pair (fixed in `4f616f06`), and a failed backup's guidance that names none; outcome 4's review: a History another program is writing is directed to `namisync check`; the design study (2026-12-20, reproduced): the startup refusal of a damaged ledger opened with `--data-dir` names `namisync restore ledger` without databases, which replaces the healthy default ledger, and the Data and History pages name `namisync check` the same way | open: the user approved one correction as its own row, M2-B23 (2026-12-20), built before B3b's outcome 5 |
+| 2026-12-20 | B3b | Guidance for a refusal or failure names a step that does not address the condition, or is unsafe where it is read | database maintenance and History guidance, window and command line | outcome 3's review: a restore command that named no database and so restored the default pair (fixed in `4f616f06`), and a failed backup's guidance that names none; outcome 4's review: a History another program is writing is directed to `namisync check`; the design study (2026-12-20, reproduced): the startup refusal of a damaged ledger opened with `--data-dir` names `namisync restore ledger` without databases, which replaces the healthy default ledger, and the Data and History pages name `namisync check` the same way | met (2026-12-20, `75e09fe0`): the user approved one correction as its own row, M2-B23. Every command the desktop shows is run as printed beside a healthy default pair; its first build's choice of a backup was withdrawn, not refined |
 
 Checkpoints:
 
@@ -1130,43 +1130,36 @@ Checkpoints:
     an ended task's observer closes promptly; plan sessions are the only work
     that can run beside maintenance. Found false in outcome 3: a Setup draft
     shows the path it will plan after a restore.
-- **M2-B23 One owner for database guidance** (accepted by the user,
-  2026-12-20, to run before B3b's outcome 5). Closes the mechanism ledger
-  line of B3b's pause: guidance for a database condition that does not
-  address it, or is unsafe where it is read.
-  - **Cause.** Layers that cannot know the interface, the selected databases
-    or what is open write the instruction, and each interface prints it as it
-    is. The command line adds "Add the same options"; the desktop adds nothing.
-  - **Rule.** Nothing below `interfaces` names a `namisync` command or tells
-    the user to start NamiSync. It states the condition and carries a typed
-    code. Each interface has one owner that turns code and context into the
-    direction. Every command the desktop shows names both databases and runs
-    as printed, in a packaged install too.
-  - **Planned instances** (one finite family, so none counts toward a pause).
-    1. The startup dialog for a damaged database (reproduced on scratch
-       databases: following it from a `--data-dir` window replaced the healthy
-       default ledger), for a ledger that is a backup put in place, and for
-       one unusable database beside a sound one.
-    2. A failed backup's guidance, which names no database and hides which of
-       three causes it met.
-    3. A History another program is writing, directed to `namisync check`
-       instead of waiting; shared by forget, purge and restore.
-    4. History guidance in an open window that says to start NamiSync or to run
-       a command without databases.
-    5. The Data and History pages' "run namisync check".
-    6. The composed restore command, which names `namisync` where a packaged
-       install has only `namisync.exe` in its own folder.
-  - **Unchanged.** The command line's text, JSON and exit codes, byte for byte,
-    except instance 3's; reason codes; what any operation does.
-  - **Outcomes.** 1. The locked History (instance 3). 2. The rest.
-  - **Gate.** Every command a desktop surface prints is extracted and run in a
-    real PowerShell against a pair beside a healthy default pair, which must
-    stay unchanged; a guard that no layer below `interfaces`, nor a page
-    script, names a command; independent review; the ordinary suite and
-    `lint-imports`.
-  - **Wrong if** a code's right direction depends on something only the lower
-    layer knows, more than once; or the command line cannot keep its bytes
-    without reading its own prose back.
+- **M2-B23 One owner for database guidance** (complete, 2026-12-20; accepted
+  2026-12-20). Closes the mechanism ledger line of B3b's pause. Layers that
+  could not know the interface, the selected databases or what is open wrote
+  the instruction, and each interface printed it: from a `--data-dir` window,
+  the startup dialog's restore command replaced the healthy default ledger.
+  Delivered:
+  - **A locked History** (`a9a5779c`). Forget, purge and restore say that other
+    work is changing it, instead of sending the user to `namisync check`.
+  - **The rule** (`75e09fe0`). Nothing below `interfaces`, and no page script,
+    names a `namisync` command or tells the user to start NamiSync; a guard
+    scans for it. Those layers state the condition with typed facts, and
+    `interfaces/database_guidance.py` words the step once for each interface
+    ([INTERFACES](INTERFACES.md) owns it). The command line's output is
+    unchanged but for the locked History.
+  - **One command at startup.** The desktop shows `check` on its own pair, by
+    the program's full path where it has one. The first build offered the
+    newest backup and was withdrawn after its review: that backup can be
+    broken, or the copy of what the user just restored away from. Two
+    databases beyond use, or one whose peer is missing, also get
+    `restore --help`.
+  - **Verified.** Two fresh reviews: about 115 states followed word by word in
+    PowerShell beside a healthy default pair, which never changed, and about
+    6,100 command-line comparisons with the base. Ordinary suite 9946 passed,
+    6 skipped; `lint-imports` 13 kept.
+  - **Not verified.** A real packaged build; Ctrl+C on the real dialog.
+  - **Left open** (pre-existing, in [BUGS](BUGS.md)): BUG-0441, the same
+    conditions worded as access problems on the command line; BUG-0442,
+    undecodable schema text read as an access problem; BUG-0443, a restore
+    that stops after moving a damaged database's `-wal` aside, where `check`
+    then reads ok.
 - **M2-B3c History pruning and archive-and-reset** (accepted by the user,
   2026-12-20, to follow B3b). History
   pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
@@ -2844,6 +2837,9 @@ Deferred work that fits no row yet, under
 direction: items moved into M2-B4, B5, B9, B10, B12, B14 and C2, and items the
 user chose not to pursue moved to [Set Aside](#set-aside).
 
+- **Backups in `namisync check`** (M2-B23, 2026-12-20). `check` tells the user to restore a backup
+  but does not list the maintenance backups beside the database, so the user has
+  to find the file. The lister already returns them.
 - **Restore at startup** (M2-B3b's design, user decision, 2026-12-20). The
   desktop refuses to start on a damaged database and cannot replace one it
   holds open, so recovery there is the command line's `restore`. A restore
