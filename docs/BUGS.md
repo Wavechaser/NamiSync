@@ -4477,6 +4477,9 @@ entries to fit a batch; use explicit record offsets/limits.
   backup that could not be written each have one direction for every cause
   (`workflows/database_pair.py`, `db/contracts.py`, `db/maintenance.py`). Found
   at M2-B23's checkpoint review.
+  Low priority (user, 2026-12-20): few programs but NamiSync hold these files
+  and a lock usually passes, so an error of some kind mostly suffices. Not
+  accepted: telling the causes apart still has value.
 
 <a id="bug-0440"></a>
 
