@@ -826,6 +826,9 @@ service, renders and maps exits; the owners are the desktop's.
   (a concurrent forget) prints `location N: no longer in the ledger` and is
   left out of `--json`. With no ledger yet, or none recorded, it says so and
   exits `0`, creating nothing.
+- Forget and Purge share command admission and confirmation. Each accepts
+  only its own review token and applies its own transaction. Even an empty
+  Purge must validate a supplied token before reporting nothing to do.
 - `forget --location-id ID` removes one location and everything the ledger
   knows about it: its inventory rows, the sync pairings (active and removed)
   that use it with their file correspondence, and the location itself; run

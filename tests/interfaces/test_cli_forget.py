@@ -4,23 +4,18 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import sqlite3
-import subprocess
-import sys
 import threading
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-from namisync.db.connections import connect_ledger_reader
 from namisync.interfaces.cli import (
     EXIT_DEGRADED,
     EXIT_REFUSED,
     EXIT_SUCCESS,
     EXIT_USAGE,
-    main,
 )
 import namisync.workflows.runtime as runtime_module
 from namisync.interfaces.service import ForgetRefusal, ForgetRefused, NamiSyncService
@@ -28,65 +23,17 @@ from namisync.interfaces.task_port import TaskTerminalDelivery
 from namisync.workflows import LocationCandidate
 from namisync.workflows.runtime import LocalWorkflowRuntime
 
-from _child_process import Child, WAIT_SECONDS
-from _maintenance_children import HOLD
-
-
-_REPOSITORY = Path(__file__).parents[2]
-_TABLES = ("locations", "mappings", "inventory", "mapping_correspondence", "runs")
+from _child_process import WAIT_SECONDS
+from tests.interfaces._location_cli import (
+    _cli, _databases, _dump, _json, _real, _texts,
+    check_contention, check_restore_invalidates, kill_during_delete,
+)
 
 
 @pytest.fixture(autouse=True)
 def _no_default_pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # A command that missed --database must not reach the user's own files.
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
-
-
-class _NoInput(io.StringIO):
-    def readline(self, *args) -> str:
-        raise AssertionError("the command read standard input")
-
-
-def _cli(*arguments: str, stdin: io.StringIO | None = None) -> tuple[int, str, str]:
-    stdout, stderr = io.StringIO(), io.StringIO()
-    code = main(list(arguments), stdin=stdin or _NoInput(), stdout=stdout, stderr=stderr)
-    return code, stdout.getvalue(), stderr.getvalue()
-
-
-def _json(*arguments: str) -> tuple[int, dict]:
-    code, output, errors = _cli(*arguments, "--json")
-    result = json.loads(output)
-    assert result["exit_code"] == code, (output, errors)
-    return code, result
-
-
-def _environment(tmp_path: Path) -> dict[str, str]:
-    environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(_REPOSITORY)
-    environment["LOCALAPPDATA"] = str(tmp_path / "appdata")
-    return environment
-
-
-def _real(tmp_path: Path, *arguments: str) -> tuple[int, dict]:
-    """One real ``namisync`` process outside the repository, with --json."""
-
-    completed = subprocess.run(
-        [sys.executable, "-m", "namisync", *arguments, "--json"],
-        cwd=tmp_path, env=_environment(tmp_path), stdin=subprocess.DEVNULL,
-        capture_output=True, check=False, timeout=60,
-    )
-    result = json.loads(completed.stdout.decode("ascii"))
-    assert result["exit_code"] == completed.returncode
-    return completed.returncode, result
-
-
-def _databases(tmp_path: Path) -> tuple[str, ...]:
-    return ("--database", str(tmp_path / "ledger.db"),
-            "--history-database", str(tmp_path / "history.db"))
-
-
-def _texts(result: dict) -> str:
-    return "\n".join(message["text"] for message in result["messages"])
 
 
 def _synced(tmp_path: Path) -> tuple[Path, Path, tuple[str, ...]]:
@@ -107,12 +54,6 @@ def _target_id(target: Path, databases: tuple[str, ...]) -> int:
     code, inventory = _json("inventory", str(target), *databases)
     assert code == EXIT_SUCCESS, inventory
     return inventory["location"]["location_id"]
-
-
-def _dump(tmp_path: Path) -> dict[str, list[tuple]]:
-    with closing(connect_ledger_reader(tmp_path / "ledger.db")) as c:
-        return {table: [tuple(row) for row in c.execute(f"SELECT * FROM {table} ORDER BY rowid")]
-                for table in _TABLES}
 
 
 def _settle(service: NamiSyncService, session_id: str):
@@ -222,104 +163,19 @@ def test_history_shows_the_forgotten_location_and_the_forget(tmp_path: Path) -> 
 def test_a_restore_between_review_and_commit_refuses(tmp_path: Path) -> None:
     _source, target, databases = _synced(tmp_path)
     location = str(_target_id(target, databases))
-    code, backup = _real(tmp_path, "backup", *databases)
-    assert code == EXIT_SUCCESS, backup
-    ledger_backup = next(item["path"] for item in backup["backups"] if item["role"] == "ledger")
-    code, reviewed = _real(tmp_path, "forget", "--location-id", location, "--review-only", *databases)
-    assert code == EXIT_SUCCESS, reviewed
-    code, restored = _real(tmp_path, "restore", "ledger", ledger_backup, *databases)
-    assert code == EXIT_SUCCESS, restored
-    before = _dump(tmp_path)
-    assert any(str(row[0]) == location for row in before["locations"]), "the restore kept it"
-
-    code, refused = _real(tmp_path, "forget", "--location-id", location, "--commit",
-                          reviewed["review"]["token"], *databases)
-
-    assert (code, refused["reason"], refused["reason_detail"]) == (
-        EXIT_REFUSED, "forget-refused", "changed")
-    assert "the ledger was restored or replaced" in _texts(refused)
-    assert _dump(tmp_path) == before
-    # A fresh review of the restored ledger commits.
-    code, fresh = _real(tmp_path, "forget", "--location-id", location, "--review-only", *databases)
-    assert fresh["review"]["token"] != reviewed["review"]["token"]
-    code, forgot = _real(tmp_path, "forget", "--location-id", location, "--commit",
-                         fresh["review"]["token"], *databases)
-    assert code == EXIT_SUCCESS, forgot
+    check_restore_invalidates(tmp_path, "forget", location, databases)
 
 
 def test_forget_refuses_while_another_process_holds_the_ledger(tmp_path: Path) -> None:
     _source, target, databases = _synced(tmp_path)
     location = str(_target_id(target, databases))
-    code, reviewed = _json("forget", "--location-id", location, "--review-only", *databases)
-    before = _dump(tmp_path)
-    child = Child(HOLD, "recorder", str(tmp_path / "ledger.db"), str(tmp_path / "history.db"))
-    try:
-        assert child.read() == "held"
-        code, refused = _json("forget", "--location-id", location, "--commit",
-                              reviewed["review"]["token"], *databases)
-        # Read while the holder lives: after a kill this process's next
-        # read-only open may meet the holder's WAL unrecovered.
-        after = _dump(tmp_path)
-    finally:
-        child.kill()
-    assert (code, refused["reason"], refused["reason_detail"]) == (
-        EXIT_REFUSED, "forget-refused", "ledger-in-use")
-    assert "Forget refused: Other NamiSync work is using the ledger" in _texts(refused)
-    assert after == before
-
-
-_KILLED_INSIDE = r"""
-import sys, time
-import namisync.db.contracts as contracts
-
-original = contracts.DatabaseConnectionOwner.open_writer
-
-
-def open_writer(self, path, *args, **kwargs):
-    connection = original(self, path, *args, **kwargs)
-
-    def trace(statement):
-        # Runs, pairings and pairs are already changed in the open transaction.
-        if statement.lstrip().startswith("DELETE FROM inventory"):
-            print("inside", flush=True)
-            time.sleep(120)
-
-    connection.set_trace_callback(trace)
-    return connection
-
-
-contracts.DatabaseConnectionOwner.open_writer = open_writer
-from namisync.interfaces.cli import main
-sys.exit(main(sys.argv[1:]))
-"""
+    check_contention(tmp_path, "forget", location, databases)
 
 
 def test_a_kill_inside_the_transaction_leaves_the_whole_ledger(tmp_path: Path) -> None:
     _source, target, databases = _synced(tmp_path)
     location = str(_target_id(target, databases))
-    code, reviewed = _real(tmp_path, "forget", "--location-id", location, "--review-only", *databases)
-    token = reviewed["review"]["token"]
-    before = _dump(tmp_path)
-    process = subprocess.Popen(
-        [sys.executable, "-c", _KILLED_INSIDE, "forget", "--location-id", location,
-         "--commit", token, *databases],
-        cwd=tmp_path, env=_environment(tmp_path), stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
-    try:
-        lines = []
-        while (line := process.stdout.readline()) and line.strip() != "inside":
-            lines.append(line)
-        assert line.strip() == "inside", (lines, process.stderr.read())
-    finally:
-        process.kill()
-        process.wait(WAIT_SECONDS)
-
-    # The next open, a fresh process as the user's next command, sees the
-    # whole old ledger: the digest over every row it covers is unchanged.
-    code, fresh = _real(tmp_path, "forget", "--location-id", location, "--review-only", *databases)
-    assert (code, fresh["review"]["token"]) == (EXIT_SUCCESS, token)
-    assert _dump(tmp_path) == before
+    token = kill_during_delete(tmp_path, "forget", location, databases)
     with closing(sqlite3.connect(tmp_path / "ledger.db")) as c:
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
     # History holds the killed forget unfinished, and says it removed nothing.

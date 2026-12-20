@@ -2596,14 +2596,12 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
   workflow and interface cases, 5,458 passed initially. The stale open
   desktop assertion passed with 56 other independent checks after migration.
   Net −65 product, +2 tests.
-- **M2-S25 Forget and Purge commands** (accepted 2026-12-20, after S24). Share
-  CLI admission, token handling, prompting, commit and reporting. Keep
-  separate reviews, warnings, digests and transactions. Combine the
-  matching CLI cases and child setup as the duplicate paths go.
-  - **Check** both commands interactively and in JSON, including cancel,
-    stale and cross-operation tokens, empty Purge with a supplied token,
-    contention and interruption. Keep real transaction kills for both,
-    Forget's cascade checks and Purge's move-evidence cases.
+- **M2-S25 Forget and Purge commands** (complete, 2026-12-20, accepted
+  2026-12-20). Shared [CLI](COMMANDLINE.md) flow and child checks keep
+  distinct reviews, tokens and transactions. Direct commit calls preserve
+  the error-owner check. 4,042 passed and one stale handler count was
+  corrected. All 101 affected CLI tests then passed including both real
+  transaction kills and crossed tokens. Net −124 product, −78 tests.
 - **M2-S26 Incomplete maintenance runs** (accepted 2026-12-20, after S24). Stop
   using later runs and current ledger contents to infer the outcome of
   an unfinished Forget in [History](HISTORY.md#incomplete-runs). Show the

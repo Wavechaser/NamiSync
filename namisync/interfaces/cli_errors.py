@@ -184,7 +184,7 @@ TABLE: dict[str, Entry] = {
     "namisync.db.schema.DatabaseAdmissionError": Site(
         (
             "_run_history", "_run_recent", "_run_locations", "_list_rows",
-            "_change_missing_visibility", "_run_forget", "_run_purge",
+            "_change_missing_visibility", "_run_location_maintenance",
         ),
         "History's refusal, followed with exactly the database options given; "
         "the ledger readers' refusal, followed with the pair selected",
@@ -270,7 +270,7 @@ TABLE: dict[str, Entry] = {
         ("_run_sync",), "renders the reviewed and current token fields it carries",
     ),
     "namisync.workflows.models.ForgetRefused": Site(
-        ("_run_forget",),
+        ("_run_location_maintenance",),
         "names its refusal: an unknown location, a change since review, the "
         "ledger in use, or the desktop's own tasks",
     ),
@@ -291,7 +291,7 @@ TABLE: dict[str, Entry] = {
         Effect.NOTHING,
     ),
     "namisync.workflows.models.PurgeRefused": Site(
-        ("_run_purge",),
+        ("_run_location_maintenance",),
         "names its refusal as forget's does: an unknown location, a change since "
         "review, the ledger in use, or the desktop's own tasks",
     ),
