@@ -619,9 +619,9 @@ def _located_replies(directory: Path) -> dict[str, object]:
     with NamiSyncService(ledger, history) as service:
         forgot = service.commit_forget(int(gone), service.review_forget(int(gone)).token)
         listed = _list(_dispatcher(TaskRegistry(service)))
-    assert forgot.history == "recorded"
+    assert forgot.history.state == "recorded"
     runs = {run["run_token"]: run for run in listed["page"]["runs"]}
-    assert runs.pop(forgot.history_run)["subject_location"] == {
+    assert runs.pop(forgot.history.run)["subject_location"] == {
         "state": "recorded", "location_id": gone, "text": r"F:\Gone", "reason": None}
     locations = {token[0]: run["subject_location"] for token, run in runs.items()}
     assert {key: (value["state"], value["reason"]) for key, value in locations.items()} == {

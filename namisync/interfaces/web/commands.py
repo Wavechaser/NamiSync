@@ -1330,7 +1330,7 @@ def production_command_specs(
             return _location_refusal(error)
         if type(result) is not PurgeResultView:
             raise RuntimeError("ledger service returned invalid data")
-        return _location_result(result.rows, result.history, desktop_history(result.history_remedy))
+        return _location_result(result.rows, result.history)
 
     def commit_forget(payload: object) -> object:
         if type(payload) is not _LocationCommitPayload:
@@ -1341,9 +1341,7 @@ def production_command_specs(
             return _location_refusal(error)
         if type(result) is not ForgetResultView:
             raise RuntimeError("ledger service returned invalid data")
-        return _location_result(
-            result.inventory_rows, result.history, desktop_history(result.history_remedy),
-        )
+        return _location_result(result.inventory_rows, result.history)
 
     def list_database_leftovers(payload: object) -> object:
         if payload is not None:
@@ -2992,7 +2990,7 @@ def _location_refusal(error: ForgetRefused | PurgeRefused) -> dict[str, object]:
 
 
 def _location_result(
-    rows: int, history: str, history_direction: str | None,
+    rows: int, record,
 ) -> dict[str, object]:
     return {
         "state": "done",
@@ -3000,7 +2998,7 @@ def _location_result(
         "task_ids": [],
         "other_tasks": 0,
         "result": {
-            "rows": rows, "history": history, "history_direction": history_direction,
+            "rows": rows, "history": record.state, "history_direction": desktop_history(record.remedy),
         },
     }
 

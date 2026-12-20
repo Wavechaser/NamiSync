@@ -51,7 +51,7 @@ from namisync.workflows import (
 )
 from namisync.workflows.database_maintenance import DatabaseLeftoverListing, DatabasePairBackup, RestoreReview
 from namisync.workflows.database_pair import DatabasePairContract, DatabasePairState
-from namisync.workflows.models import ForgetTaskReference, HistoryRemedy, HistoryRemedyKind
+from namisync.workflows.models import ForgetTaskReference, HistoryRemedy, HistoryRemedyKind, MaintenanceRecord
 
 from _command_catalog import COMMAND_POLICY
 from _db_fixtures import NOW, replace_ledger_instance
@@ -723,8 +723,9 @@ def test_refusals_and_history_states_cross_exactly() -> None:
         direction = None if remedy is None else (
             "Nothing needs repair: History can record again once that work ends."
         )
-        purged = PurgeResultView(1, "E:\\Photos", 7, 3, history, None, None, remedy)
-        forgotten = ForgetResultView(1, "E:\\Photos", 7, 1, 0, 3, 2, history, None, None, remedy)
+        record = MaintenanceRecord(history, None, None, remedy)
+        purged = PurgeResultView(1, "E:\\Photos", 7, 3, record)
+        forgotten = ForgetResultView(1, "E:\\Photos", 7, 1, 0, 3, 2, record)
         for command, result in (("commit_purge", purged), ("commit_forget", forgotten)):
             assert _call(_dispatcher(_Registry(result)), command, {"location_id": "1", "token": TOKEN})[
                 "result"] == {"rows": 7, "history": history, "history_direction": direction}
@@ -811,7 +812,7 @@ def test_a_running_commit_delays_no_other_command() -> None:
         def commit_forget(self, _location, _token):
             started.set()
             assert finish.wait(WAIT_SECONDS)
-            return ForgetResultView(1, "E:\\Photos", 7, 0, 0, 0, 0, "recorded", None, None, None)
+            return ForgetResultView(1, "E:\\Photos", 7, 0, 0, 0, 0, MaintenanceRecord("recorded", None, None, None))
 
         def list_history_page(self, *_args, **_kwargs):
             return HistoryRunPageView((), None)

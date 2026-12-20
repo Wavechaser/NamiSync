@@ -130,7 +130,7 @@ def test_forget_records_itself_and_history_shows_the_location_forgotten(tmp_path
         assert (review.inventory_rows, review.location_text, review.history_problem) == (
             7, "E:\\Photos", None)
         result = runtime.commit_forget(photos, review.token)
-    assert (result.history, result.history_problem, result.inventory_rows) == ("recorded", None, 7)
+    assert (result.history.state, result.history.problem, result.inventory_rows) == ("recorded", None, 7)
 
     runs = _runs(ledger, history)
     forgotten = HistoryLocationView("forgotten", str(photos), "E:\\Photos", None)
@@ -138,7 +138,7 @@ def test_forget_records_itself_and_history_shows_the_location_forgotten(tmp_path
     assert runs[_token(2)].subject_location.state == "resolved"
     assert runs[_token(3)].subject_location == HistoryLocationView(
         "unavailable", "999", None, "not-in-ledger")
-    run = runs[result.history_run]
+    run = runs[result.history.run]
     assert (run.activity_kind, run.subject_kind, run.subject_id, run.source_context) == (
         "forget", "location", str(photos), "E:\\Photos")
     # The forget itself shows the path it recorded, not its location's state now.
@@ -193,7 +193,7 @@ def test_forget_refuses_while_another_process_holds_the_ledger(tmp_path: Path) -
         assert _ledger_state(ledger) == before
         assert _forget_runs(_runs(ledger, history)) == []
         # Once the other process lets go, the same review commits.
-        assert runtime.commit_forget(photos, review.token).history == "recorded"
+        assert runtime.commit_forget(photos, review.token).history.state == "recorded"
 
 
 def test_forget_proceeds_when_history_cannot_record_it(tmp_path: Path) -> None:
@@ -208,8 +208,8 @@ def test_forget_proceeds_when_history_cannot_record_it(tmp_path: Path) -> None:
             result = runtime.commit_forget(photos, review.token)
         finally:
             held.release()
-        assert (result.history, result.history_run) == ("not-recorded", None)
-        assert result.history_problem == "database maintenance holds History"
+        assert (result.history.state, result.history.run) == ("not-recorded", None)
+        assert result.history.problem == "database maintenance holds History"
         assert runtime.review_forget(photos) is None
     assert _forget_runs(_runs(ledger, history)) == []
 
@@ -230,12 +230,12 @@ def test_history_breaking_after_the_run_started_leaves_a_partial_record(
         monkeypatch.setattr(HistoryObserver, "finalize", broken)
         result = runtime.commit_forget(photos, review.token)
         monkeypatch.undo()
-        assert result.history == "partial" and result.history_run is not None
-        assert result.history_problem == "History could not record (OperationalError)"
+        assert result.history.state == "partial" and result.history.run is not None
+        assert result.history.problem == "History could not record (OperationalError)"
         assert runtime.review_forget(photos) is None, "the delete stands"
 
     runs = _runs(ledger, history)
-    run = runs[result.history_run]
+    run = runs[result.history.run]
     assert (run.completion_status, run.history_holds) == ("incomplete", "unfinished")
     # An unfinished forget whose location is gone, with no other forget to remove it.
     assert run.unfinished == UnfinishedRunView("removed", REMOVED)
@@ -410,7 +410,7 @@ def test_a_close_that_fails_after_the_end_is_recorded_leaves_nothing_to_do(
     monkeypatch.setattr(HistoryObserver, "close", failing)
     with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
         result = runtime.commit_forget(photos, runtime.review_forget(photos).token)
-    assert (result.history, result.history_problem, result.history_remedy) == ("recorded", None, None)
+    assert (result.history.state, result.history.problem, result.history.remedy) == ("recorded", None, None)
 
 
 def _acknowledged(ledger: Path, location_id: int) -> None:
@@ -514,7 +514,7 @@ def test_a_failed_forget_is_never_taken_for_the_one_that_removed_a_location(tmp_
         "unavailable", str(photos), None, "not-in-ledger")
 
 
-def test_a_history_that_breaks_during_the_forget_is_named_not_guessed(
+def test_a_failed_recording_does_not_probe_history_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ledger, history = _databases(tmp_path)
@@ -522,6 +522,8 @@ def test_a_history_that_breaks_during_the_forget_is_named_not_guessed(
 
     def broken(self, result):
         history.chmod(0o444)
+        monkeypatch.setattr(runtime, "_history_recording_problem",
+                            lambda: pytest.fail("failed recording must not probe History again"))
         raise sqlite3.OperationalError("attempt to write a readonly database")
 
     with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
@@ -531,6 +533,5 @@ def test_a_history_that_breaks_during_the_forget_is_named_not_guessed(
             result = runtime.commit_forget(photos, token)
         finally:
             history.chmod(0o666)
-    assert (result.history, result.history_problem, result.history_remedy) == (
-        "partial", "NamiSync cannot write to History's file history.db (PermissionError)",
-        HistoryRemedy(HistoryRemedyKind.ALLOW_FILE, "history.db"))
+    assert (result.history.state, result.history.problem, result.history.remedy) == (
+        "partial", "History could not record (OperationalError)", HistoryRemedy(HistoryRemedyKind.FREE))

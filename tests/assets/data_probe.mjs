@@ -900,7 +900,7 @@ const cases = {
     assert.deepEqual(none.notice(), ["done", "Ledger restored."]);
 
     // It stands, and something needs a look.
-    for (const [state, words] of [["not-recorded", "History did not record it"], ["partial", "The History record is partial"]]) {
+    for (const [state, words] of [["not-recorded", "History did not record it"], ["partial", "History recorded only part of the run"]]) {
       const view = await backupsPage();
       await restoreOldest(view, restoredReply({ history: { state, problem: "its file is read-only", direction: DIRECTION } }));
       assert.equal(view.notice()[0], "attention");

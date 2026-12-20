@@ -117,6 +117,12 @@ export function actionText(action) {
   return `${text} ${review ? "Still counting" : "Still working"}; a large location can take several seconds.`;
 }
 
+function recordingWarning(state, direction, problem, kind) {
+  const message = state === "partial" ? "History recorded only part of the run" : "History did not record it";
+  const detail = problem ? ` (${problem}).` : `. The ${kind} stands.`;
+  return `${message}${detail} ${direction}`;
+}
+
 // What an ended action came to, and what to do next. tone: "done", "attention"
 // (it stands, and something needs a look) or "refused" (nothing was changed, or
 // that is not known). guidance: the service's own lines after it, if any.
@@ -130,8 +136,8 @@ export function outcomeStatement(outcome) {
     const subject = kind === "purge" ? `${done} ${counted(outcome.rows, "row")} from ${text}`
       : `${done} ${text} (${counted(outcome.rows, "row")})`;
     if (outcome.history === "recorded") return { tone: "done", text: `${subject}. History recorded the run.` };
-    return { tone: "attention", text: `${subject}; ${outcome.history === "partial"
-      ? "History recorded only part of the run" : "History did not record it"}. The ${kind} stands. ${outcome.history_direction}` };
+    const warning = recordingWarning(outcome.history, outcome.history_direction, null, kind);
+    return { tone: "attention", text: `${subject}; ${warning}` };
   }
   if (outcome.state === "nothing") {
     return { tone: "done", text: `Nothing to purge in ${text}: Inventory shows no acknowledged-missing row there.` };
@@ -225,8 +231,7 @@ function restoreOutcome(outcome) {
     const sentences = [`${title} restored.`];
     if (kept !== null) sentences.push("The previous one is now the newest backup.");
     if (history.state !== "recorded") {
-      sentences.push(`${history.state === "partial" ? "The History record is partial" : "History did not record it"} `
-        + `(${history.problem}). ${history.direction}`);
+      sentences.push(recordingWarning(history.state, history.direction, history.problem, "restore"));
     }
     if (reason !== null) sentences.push("The databases still need attention.");
     return { tone: reason === null && history.state === "recorded" ? "done" : "attention", text: sentences.join(" "), guidance };

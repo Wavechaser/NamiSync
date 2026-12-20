@@ -75,13 +75,13 @@ def test_purge_records_itself_and_keeps_the_location(tmp_path: Path) -> None:
                 review.paired_warning, review.location_text, review.history_problem) == (
             5, 0, 0, None, "E:\\Photos", None)
         result = runtime.commit_purge(photos, review.token)
-        assert (result.history, result.history_problem, result.rows) == ("recorded", None, 5)
+        assert (result.history.state, result.history.problem, result.rows) == ("recorded", None, 5)
         after = runtime.review_purge(photos)
         assert after is not None and after.rows == 0, "the location and its other rows stay"
     assert [row[2] for row in _inventory(ledger)] == ["p0", "p1", "p2"]
 
     [run] = _purge_runs(ledger, history)
-    assert run.run_token == result.history_run
+    assert run.run_token == result.history.run
     assert (run.subject_kind, run.subject_id, run.source_context) == (
         "location", str(photos), "E:\\Photos")
     assert (run.completion_status, run.headline) == ("finalized", "success")
@@ -130,7 +130,7 @@ def test_purge_refuses_while_another_process_holds_the_ledger(tmp_path: Path) ->
         assert str(refused.value).endswith("then purge again.")
         assert _inventory(ledger) == before
         assert _purge_runs(ledger, history) == []
-        assert runtime.commit_purge(photos, review.token).history == "recorded"
+        assert runtime.commit_purge(photos, review.token).history.state == "recorded"
 
 
 def test_purge_proceeds_when_history_cannot_record_it(tmp_path: Path) -> None:
@@ -145,7 +145,7 @@ def test_purge_proceeds_when_history_cannot_record_it(tmp_path: Path) -> None:
             result = runtime.commit_purge(photos, review.token)
         finally:
             held.release()
-        assert (result.history, result.history_run, result.rows) == ("not-recorded", None, 2)
+        assert (result.history.state, result.history.run, result.rows) == ("not-recorded", None, 2)
         assert runtime.review_purge(photos).rows == 0
     assert _purge_runs(ledger, history) == []
 
@@ -165,8 +165,8 @@ def test_history_breaking_after_the_run_started_leaves_a_partial_record(
         monkeypatch.setattr(HistoryObserver, "finalize", broken)
         result = runtime.commit_purge(photos, review.token)
         monkeypatch.undo()
-        assert result.history == "partial" and result.history_run is not None
-        assert result.history_problem == "History could not record (OperationalError)"
+        assert result.history.state == "partial" and result.history.run is not None
+        assert result.history.problem == "History could not record (OperationalError)"
         assert runtime.review_purge(photos).rows == 0, "the delete stands"
     [run] = _purge_runs(ledger, history)
     assert (run.completion_status, run.history_holds) == ("incomplete", "unfinished")

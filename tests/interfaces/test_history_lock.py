@@ -119,7 +119,7 @@ def test_a_lock_that_leaves_an_open_history_readable_is_met_by_recording(
                 review = getattr(service, f"review_{operation}")(1)
                 assert review.history_problem is None
                 result = getattr(service, f"commit_{operation}")(1, review.token)
-                said = (result.history, result.history_problem, desktop_history(result.history_remedy))
+                said = (result.history.state, result.history.problem, desktop_history(result.history.remedy))
     assert said == ("not-recorded", BUSY, WAIT)
 
 

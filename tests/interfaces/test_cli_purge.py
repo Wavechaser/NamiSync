@@ -435,7 +435,7 @@ def test_no_plan_starts_in_this_window_while_a_purge_runs(
 
         monkeypatch.setattr(runtime_module, "commit_location_purge", starting_a_plan_inside)
         result = service.commit_purge(location, service.review_purge(location).token)
-        assert (result.history, result.rows) == ("recorded", 1)
+        assert (result.history.state, result.rows) == ("recorded", 1)
         assert [str(error) for error in refused] == [
             "A location's acknowledged-missing rows are being purged in this window. "
             "Plan again when it finishes."]

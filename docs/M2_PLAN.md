@@ -2589,19 +2589,13 @@ new retry policy, B3c pruning, B22 work or sweep of database findings.
   startup, 4,015 interface tests and the installed Data journey passed after
   correcting a stale text expectation. Net −45 product, −33 tests.
   [BUG-0441](BUGS.md#bug-0441) remains deferred.
-- **M2-S24 Advisory History recording** (accepted 2026-12-20, after S23). Give
-  Forget, Purge and Restore one workflow result for recorded, partial
-  and absent records. Render it once per interface. Keep nonmutating
-  admission, the warning at review when known and applicable, and the
-  actual recording attempt's outcome. Remove probes whose only purpose
-  is to suggest a repair after recording fails. Preserve public JSON and
-  exit behavior, including differences between operations.
-  - **Check** unavailable History before review, a writer encountered
-    only at recording and a failure after a durable start. A missing
-    History stays missing. A ledger change stands independently of
-    recording. Purge and Forget still record their start before the
-    transaction when possible. Restore records only a confirmed swap.
-    A failed recording never triggers another mutation attempt.
+- **M2-S24 Advisory History recording** (complete, 2026-12-20, accepted
+  2026-12-20). One [record](DATABASE.md#forget) covers Forget, Purge and
+  confirmed Restore. Kept review and pre-write admission, removed the
+  diagnostic after failure. JSON and exit differences remain. Of 5,459
+  workflow and interface cases, 5,458 passed initially. The stale open
+  desktop assertion passed with 56 other independent checks after migration.
+  Net −65 product, +2 tests.
 - **M2-S25 Forget and Purge commands** (accepted 2026-12-20, after S24). Share
   CLI admission, token handling, prompting, commit and reporting. Keep
   separate reviews, warnings, digests and transactions. Combine the

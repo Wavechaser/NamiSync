@@ -32,7 +32,6 @@ from namisync.interfaces.database_guidance import (
     cli_error,
     cli_history,
     cli_problems,
-    cli_recorded,
     cli_refusal,
 )
 from namisync.interfaces.powershell import powershell_quoted as _powershell_quoted
@@ -2483,6 +2482,39 @@ def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
         _close_service(service, stderr)
 
 
+def _recording_message(kind: str, record, direction: str | None) -> str:
+    if record.state == "recorded":
+        return f"History run: {record.run}"
+    problem = (
+        f"History run {record.run} has no recorded end"
+        if record.state == "partial" else f"History could not record this {kind}"
+    )
+    separator = " " if kind == "restore" else "\n"
+    return f"{problem} ({_safe(record.problem)}).{separator}The {kind} stands. {_safe(direction)}"
+
+
+def _location_done(kind, result, done, selected, stdout, stderr) -> int:
+    record = result.history
+    direction = cli_history(record.remedy)
+    _record(kind, {
+        **{f.name: getattr(result, f.name) for f in fields(result) if f.name != "history"},
+        "history": record.state, "history_run": record.run,
+        "history_problem": record.problem, "history_direction": direction,
+    })
+    message = _recording_message(kind, record, direction)
+    if record.state == "recorded":
+        print(f"{done}: {_safe(result.location_text)}.", file=stdout)
+        print(message, file=stdout)
+        return EXIT_SUCCESS
+    warning = "the History record is partial" if record.state == "partial" else "History did not record it"
+    print(f"{done}; {warning}.", file=stdout)
+    print(message, file=stderr)
+    if selected is not None:
+        print(selected(stderr), file=stderr)
+    _reason("history-degraded", record.state)
+    return EXIT_DEGRADED
+
+
 def _run_forget(
     namespace: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO,
 ) -> int:
@@ -2596,32 +2628,8 @@ def _run_forget(
             print(unknown, file=stderr)
             _reason("could-not-finish", type(error).__name__)
             return EXIT_FAILED
-        _record("forget", cli_recorded(result, "history_remedy", "history_direction"))
         done = f"Forgot location {location_id} ({result.inventory_rows:,} row(s))"
-        if result.history == "recorded":
-            print(f"{done}: {_safe(result.location_text)}.", file=stdout)
-            print(f"History run: {result.history_run}", file=stdout)
-            return EXIT_SUCCESS
-        if result.history == "partial":
-            print(f"{done}; the History record is partial.", file=stdout)
-            print(
-                f"History run {result.history_run} has no recorded end "
-                f"({_safe(result.history_problem)}).",
-                file=stderr,
-            )
-        else:
-            print(f"{done}; History did not record it.", file=stdout)
-            print(
-                f"History could not record this forget ({_safe(result.history_problem)}).",
-                file=stderr,
-            )
-        print(
-            f"The forget stands. {_safe(cli_history(result.history_remedy))}", file=stderr,
-        )
-        if selected is not None:
-            print(selected(stderr), file=stderr)
-        _reason("history-degraded", result.history)
-        return EXIT_DEGRADED
+        return _location_done("forget", result, done, selected, stdout, stderr)
     finally:
         _close_service(service, stderr)
 
@@ -2796,32 +2804,8 @@ def _run_purge(
             print(unknown, file=stderr)
             _reason("could-not-finish", type(error).__name__)
             return EXIT_FAILED
-        _record("purge", cli_recorded(result, "history_remedy", "history_direction"))
         done = f"Purged {result.rows:,} row(s) from location {location_id}"
-        if result.history == "recorded":
-            print(f"{done}: {_safe(result.location_text)}.", file=stdout)
-            print(f"History run: {result.history_run}", file=stdout)
-            return EXIT_SUCCESS
-        if result.history == "partial":
-            print(f"{done}; the History record is partial.", file=stdout)
-            print(
-                f"History run {result.history_run} has no recorded end "
-                f"({_safe(result.history_problem)}).",
-                file=stderr,
-            )
-        else:
-            print(f"{done}; History did not record it.", file=stdout)
-            print(
-                f"History could not record this purge ({_safe(result.history_problem)}).",
-                file=stderr,
-            )
-        print(
-            f"The purge stands. {_safe(cli_history(result.history_remedy))}", file=stderr,
-        )
-        if selected is not None:
-            print(selected(stderr), file=stderr)
-        _reason("history-degraded", result.history)
-        return EXIT_DEGRADED
+        return _location_done("purge", result, done, selected, stdout, stderr)
     finally:
         _close_service(service, stderr)
 
@@ -3941,7 +3925,10 @@ def _render_restore(
     _record("restore", restore)
     _record("kept", result.kept)
     record = result.history
-    _record("history", cli_recorded(record, "remedy", "direction"))
+    direction = None if record is None else cli_history(record.remedy)
+    _record("history", None if record is None else {
+        "state": record.state, "run": record.run, "problem": record.problem, "direction": direction,
+    })
     if restore is None:
         # Every refusal here is the maintenance workflow's own: its result,
         # not its guidance, says what changed.
@@ -4011,18 +3998,7 @@ def _render_restore(
             file=stdout,
         )
     # Advisory: the database was replaced, so the exit stays a success.
-    if record.state == "recorded":
-        print(f"History run: {record.run}", file=stdout)
-    else:
-        print(
-            (
-                f"History run {record.run} has no recorded end"
-                if record.state == "partial"
-                else "History could not record this restore"
-            )
-            + f" ({_safe(record.problem)}). The restore stands. {_safe(cli_history(record.remedy))}",
-            file=stdout,
-        )
+    print(_recording_message("restore", record, direction), file=stdout)
     if str(contract.state) != "ready":
         print(f"Note: the database pair is not ready yet ({_safe(contract.reason)}).", file=stdout)
         print(_safe(cli_refusal(contract)), file=stdout)

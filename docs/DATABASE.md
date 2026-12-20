@@ -984,7 +984,10 @@ touched.
   open the run the forget still proceeds and says it was not recorded; when
   History fails after the run started, the delete stands and the record is
   partial. Nothing in History is read to authorize the delete, and the result
-  says what to do about the exact problem. Review and commit first ask whether
+  reports the recording attempt. Forget, Purge and Restore share one
+  record with its state, run token when started, and any problem and
+  direction. A failed attempt supplies its own evidence. Do not reopen
+  History to infer the cause or retry the action. Review and commit ask whether
   History can record, writing and creating nothing: its claim, its presence,
   the access a writer needs (`db.claims.require_database_writable`, which asks
   Windows for write access to the main, claim, `-wal` and `-shm` that exist

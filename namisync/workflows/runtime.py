@@ -209,7 +209,6 @@ from .database_maintenance import (
     DatabasePairCheck,
     DatabasePairRestore,
     DatabaseRestore,
-    RestoreRecord,
     backup_database_pair,
     check_database_pair,
     list_pair_leftovers,
@@ -257,6 +256,7 @@ from .models import (
     ForgetTaskReference,
     HistoryRemedy,
     HistoryRemedyKind,
+    MaintenanceRecord,
     LedgerLocationPageView,
     LedgerLocationView,
     LedgerReferences,
@@ -841,7 +841,7 @@ class LocalWorkflowRuntime:
 
     def _record_restore(
         self, restored: DatabaseRestore, ledger_instance_id: str | None,
-    ) -> RestoreRecord:
+    ) -> MaintenanceRecord:
         """Record a completed restore as one run whose own fields say what it was.
 
         Its subject is the database, with the cut a ledger backup records
@@ -863,9 +863,7 @@ class LocalWorkflowRuntime:
             recording.end(OperationResult(SessionState.COMPLETED))
         finally:
             recording.close()
-        return RestoreRecord(
-            recording.state, recording.run_token, recording.problem, recording.remedy,
-        )
+        return recording.result()
 
     def _ensure_database_contracts(self) -> DatabasePairContract:
         with self._database_pair_lock:
@@ -1220,10 +1218,7 @@ class LocalWorkflowRuntime:
             forgotten.removed_mappings,
             forgotten.correspondence_pairs,
             forgotten.run_rows,
-            recording.state,
-            recording.run_token,
-            recording.problem,
-            recording.remedy,
+            recording.result(),
         )
 
     def commit_purge(
@@ -1273,10 +1268,7 @@ class LocalWorkflowRuntime:
             text,
             purged.rows,
             purged.correspondence_pairs,
-            recording.state,
-            recording.run_token,
-            recording.problem,
-            recording.remedy,
+            recording.result(),
         )
 
     def _commit_location_maintenance(
@@ -4459,7 +4451,6 @@ class _MaintenanceRecording:
         self.run_token: str | None = None
         self.problem: str | None = None
         self.remedy: HistoryRemedy | None = None
-        self._runtime = runtime
         self._observer: HistoryObserver | None = None
         known = runtime._history_recording_problem()
         if known is not None:
@@ -4516,13 +4507,13 @@ class _MaintenanceRecording:
         finally:
             self.close()
 
-    def _failed(self, error: Exception) -> None:
-        """Keep why recording failed: what is wrong with History now, else the error."""
+    def result(self) -> MaintenanceRecord:
+        return MaintenanceRecord(self.state, self.run_token, self.problem, self.remedy)
 
-        known = self._runtime._history_recording_problem()
-        if known is None and _holds_sqlite_lock(error):
+    def _failed(self, error: Exception) -> None:
+        if _holds_sqlite_lock(error):
             known = _HISTORY_BUSY
-        if known is None:
+        else:
             known = _HistoryProblem(
                 f"History could not record ({type(error).__name__})",
                 HistoryRemedy(HistoryRemedyKind.FREE),

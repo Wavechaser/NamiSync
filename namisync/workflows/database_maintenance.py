@@ -45,7 +45,7 @@ from .database_pair import (
     require_distinct_database_paths,
     validate_database_pair,
 )
-from .models import ForgetTaskReference, HistoryRemedy
+from .models import ForgetTaskReference, MaintenanceRecord
 
 
 ROLES = ("ledger", "history")
@@ -122,21 +122,6 @@ class DatabasePairBackup:
 
 
 @dataclass(frozen=True, slots=True)
-class RestoreRecord:
-    """What History recorded of a completed restore; the restore stands whatever it says.
-
-    ``state`` is "recorded" (``run`` names the run), "partial" (``run`` has no
-    recorded end) or "not-recorded"; the last two have ``problem`` and its
-    ``remedy``.
-    """
-
-    state: str
-    run: str | None
-    problem: str | None
-    remedy: HistoryRemedy | None
-
-
-@dataclass(frozen=True, slots=True)
 class DatabasePairRestore:
     """The pair's contract after a restore, and the restore when one completed.
 
@@ -159,7 +144,7 @@ class DatabasePairRestore:
     tasks: tuple[ForgetTaskReference, ...] = ()
     command: str | None = None
     ledger_instance_id: str | None = None
-    history: RestoreRecord | None = None
+    history: MaintenanceRecord | None = None
 
 
 # History states beside which a ledger is not restored. A restored ledger

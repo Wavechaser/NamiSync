@@ -11,7 +11,7 @@ and runs as it is pasted.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from pathlib import Path
 import sys
 
@@ -153,19 +153,6 @@ def cli_history(remedy) -> str | None:
             "sync or namisync inventory ROOT, once to update it."
         ),
     }[remedy.kind]
-
-
-def cli_recorded(result, name: str, direction: str) -> dict[str, object] | None:
-    """A result's ``--json`` fields, its remedy ``name`` worded as ``direction``."""
-
-    if result is None:
-        return None
-    values = {
-        direction if field.name == name else field.name: getattr(result, field.name)
-        for field in fields(result)
-    }
-    values[direction] = cli_history(values[direction])
-    return values
 
 
 def _cli_direction(reason: str | None, facts) -> str | None:

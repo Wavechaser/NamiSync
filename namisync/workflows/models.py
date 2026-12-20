@@ -292,16 +292,18 @@ class HistoryRemedy:
 
 
 @dataclass(frozen=True, slots=True)
-class ForgetResultView:
-    """A committed forget: what was removed, and what History recorded of it.
+class MaintenanceRecord:
+    """Advisory History result. A partial run has a durable start and no recorded end."""
 
-    ``history`` is "recorded" (History holds the whole run), "partial"
-    (History holds the run's start but not its end) or "not-recorded"
-    (History holds nothing of it); ``history_run`` is the run's token when
-    History holds any of it. The delete stands whatever History recorded.
-    Unless it is "recorded", ``history_problem`` says why and
-    ``history_remedy`` what would let History record again.
-    """
+    state: str
+    run: str | None
+    problem: str | None
+    remedy: HistoryRemedy | None
+
+
+@dataclass(frozen=True, slots=True)
+class ForgetResultView:
+    """A committed forget stands whatever History recorded."""
 
     location_id: int
     location_text: str
@@ -310,10 +312,7 @@ class ForgetResultView:
     removed_mappings: int
     correspondence_pairs: int
     run_rows: int
-    history: str
-    history_run: str | None
-    history_problem: str | None
-    history_remedy: HistoryRemedy | None
+    history: MaintenanceRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,20 +365,13 @@ class PurgeRefused(Exception):
 
 @dataclass(frozen=True, slots=True)
 class PurgeResultView:
-    """A committed purge: what was removed, and what History recorded of it.
-
-    The ``history`` fields are as ``ForgetResultView``'s; the delete stands
-    whatever History recorded.
-    """
+    """A committed purge stands whatever History recorded."""
 
     location_id: int
     location_text: str
     rows: int
     correspondence_pairs: int
-    history: str
-    history_run: str | None
-    history_problem: str | None
-    history_remedy: HistoryRemedy | None
+    history: MaintenanceRecord
 
 
 @dataclass(frozen=True, slots=True)

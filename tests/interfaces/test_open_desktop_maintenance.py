@@ -1133,8 +1133,8 @@ def test_this_windows_maintenance_never_refuses_because_of_itself(
     for name in ("check_database", "find_database_leftovers"):
         monkeypatch.setattr(pair_maintenance, name, slow(getattr(pair_maintenance, name)))
     calls = (
-        lambda: service.commit_forget(other, tokens[0]).history,
-        lambda: service.commit_purge(target, tokens[1]).history,
+        lambda: service.commit_forget(other, tokens[0]).history.state,
+        lambda: service.commit_purge(target, tokens[1]).history.state,
         lambda: {listing.state for listing in service.list_database_leftovers()},
         lambda: service.check_databases().contract.reason,
         lambda: service.backup_databases().contract.reason,

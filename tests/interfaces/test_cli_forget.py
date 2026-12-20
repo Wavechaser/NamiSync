@@ -470,7 +470,7 @@ def test_the_desktop_refuses_to_forget_a_location_its_tasks_use(tmp_path: Path) 
         assert _dump(tmp_path) == before
         # A location no task uses is forgotten.
         result = service.commit_forget(ids["other"], service.review_forget(ids["other"]).token)
-        assert result.history == "recorded"
+        assert result.history.state == "recorded"
 
 
 def _refused_tasks(service: NamiSyncService, location: int) -> tuple[list[tuple], str]:
@@ -550,7 +550,7 @@ def test_no_plan_starts_in_this_window_while_a_forget_runs(
 
         monkeypatch.setattr(runtime_module, "commit_location_forget", starting_a_plan_inside)
         result = service.commit_forget(location, service.review_forget(location).token)
-        assert result.history == "recorded"
+        assert result.history.state == "recorded"
         assert [str(error) for error in refused] == [
             "A location is being forgotten in this window. Plan again when it finishes."]
         # Once the forget ends, plans start again.
