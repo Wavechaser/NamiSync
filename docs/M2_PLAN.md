@@ -1190,6 +1190,10 @@ Checkpoints:
        days, then only those that are not a no-op, for 12 months, then none.
        Both dates can be chosen. If the first stage proves very big, one
        stage removes all file details past the date.
+       The first stage keeps copies, updates, deletions, failures,
+       unsupported files, mismatches, disappearances and reappearances.
+       Unchanged, verified and baselined files, and everything else, become a
+       count.
     2. Archive-and-reset, for either database, is on the command line only.
   - **Design** (design consult at `e99cd993`, 2026-12-20, before those
     decisions, and a second pass on the staged rule at `4c78ca50`; nothing
@@ -1204,8 +1208,15 @@ Checkpoints:
       unreadable and its headline is computed from those rows, so History needs
       a v10 step that only adds: marks keyed by run and stage, and append-only
       counts of what each pass removed. Both stages use it.
-    - *Stage one* removes a sync's `noop` receipts and any duplicate or rejected
-      receipt linked to one. At v9 a run missing only some items reads short
+    - *Stage one* in recorded terms. Kept: a succeeded copy, update, trash or
+      delete; any failed or blocked operation; an integrity result of
+      mismatched, modified, missing, unsupported or error. Moves and case
+      changes are kept too, as changes the user's list did not name (inferred),
+      and so is any kind or result the rule does not know. Counted: no-ops,
+      verified and baselined, created folders, and skipped, canceled and
+      deferred operations. A duplicate or rejected receipt goes with the one it
+      is linked to. A scan records no file details in History, so its
+      disappearances and reappearances are only in the ledger. At v9 a run missing only some items reads short
       without an error, or fails the list if its last item is gone.
       Kept items are therefore shown numbered by position, so paging and the
       bridge's checks stay as they are. `verify --run` reads only copies, so
@@ -1218,10 +1229,11 @@ Checkpoints:
       over a single stage, estimated). Fall back to one stage if the prune's
       review finds a reader that needs a partly held run's original order
       numbers.
-    - *Open for the user*: whether stage one also removes the `verified`
-      receipts of verify runs, one per file per run, which dominate them;
-      whether pruning ever runs by itself; whether a prune backs History up
-      first (recommended: yes, no, no).
+    - *Open for the user*: whether pruning can also run by itself, which the
+      user leans toward for its experience and expects to cost more
+      (recommended: manual first, then a switch that is off until turned on, as
+      this row's last outcome); whether a prune backs History up first
+      (recommended: no).
     - *The delete triggers* stay for every ordinary connection; the prune
       deletes on a private connection with triggers off, in batches, each
       committed with its counts and mark, then compacts. At 1,000 MiB a prune
