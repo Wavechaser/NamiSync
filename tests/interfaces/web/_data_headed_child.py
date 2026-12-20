@@ -39,6 +39,16 @@ async function until(predicate, label, polls = 1200) {
 const ROW = ".nami-data-table__row:not(.nami-data-table__row--filler)";
 const page = () => document.querySelector(".nami-data");
 const rows = () => [...(page()?.querySelectorAll(ROW) ?? [])];
+function focusedRow(index) {
+  const buttons = rows().map((item) => item.querySelector("[data-row-action]"));
+  const target = buttons.at(index);
+  const body = page().querySelector(".nami-table__body").getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  if (document.activeElement !== target || rect.top < body.top - 1 || rect.bottom > body.bottom + 1
+      || buttons.some((button) => button.tabIndex !== (button === target ? 0 : -1) || button.ariaPressed !== "false")) {
+    throw new Error(`Location focus or selection at row ${index}`);
+  }
+}
 const cells = (row) => [...row.children].map((cell) => cell.textContent);
 const library = () => rows().find((row) => row.children[0].textContent === paths.library) ?? null;
 const action = (kind) => page().querySelector(`[data-action="${kind}"]`);
@@ -147,7 +157,7 @@ async function openDatabase() {
 """
 
 _STEPS: tuple[tuple[str, str, str | None], ...] = (
-    ("opened", r"""
+    ("enter_locations", r"""
   // The window opens on a new task's Setup; leave it once it is there.
   await until(() => [...document.querySelectorAll(".nami-setup")].some(shown), "the first task's Setup");
   const entrance = document.querySelector(".nami-task-rail__history");
@@ -155,9 +165,29 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(() => shown(selector()), "the History and Data selector");
   choose("locations");
   await until(settled, "every listed location's counts");
-  const row = library();
-  if (row === null) throw new Error("the list lacks the library");
-  row.querySelector("button").click();
+  const body = page().querySelector(".nami-table__body");
+  if (rows().at(-1).getBoundingClientRect().top < body.getBoundingClientRect().bottom) {
+    throw new Error("the final row must start offscreen");
+  }
+  page().querySelector(".nami-data__refresh").focus();
+  return {key: "Tab"};
+""", None),
+    ("first_row", 'focusedRow(0); return {key: "End"};', None),
+    ("last_row", 'focusedRow(-1); return {key: "ArrowUp"};', None),
+    ("previous_row", 'focusedRow(-2); return {key: "Home"};', None),
+    ("home_row", 'focusedRow(0); return {key: "ArrowDown"};', None),
+    ("next_row", 'focusedRow(1); return {key: " "};', None),
+    ("select_row", r"""
+  if (rows()[1].dataset.selected !== "true") throw new Error("Space did not select the second row");
+  return {key: "Tab"};
+""", None),
+    ("leave_rows", r"""
+  if (page().querySelector(".nami-table__body").contains(document.activeElement)) throw new Error("Tab stayed in rows");
+  library().querySelector("button").focus();
+  return {key: "Enter"};
+""", None),
+    ("opened", r"""
+  const entrance = document.querySelector(".nami-task-rail__history");
   await until(() => text(page().querySelector(".nami-data__place")) === paths.library, "the selected location");
   return {entrance: entrance.innerText.trim(), current: entrance.ariaCurrent, row: cells(library()), counts: counts(),
     listed: rows().length, notice: notice(),

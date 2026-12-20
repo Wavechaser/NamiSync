@@ -818,10 +818,9 @@ const FLAT_MODES = Object.freeze(["flat", "row-action"]);
 const FLAT_OPTIONS = Object.freeze(["mode", "slots", "rowKey", "decorateRow"]);
 const MAX_FLAT_ROWS = 256;
 
-// A flat table ({mode: "flat"} or {mode: "row-action"}) is static: its root is
-// a row group of instance-height rows with no Tab stop, active row or arrow
-// travel, so each row's own controls are its Tab stops. The page owns the
-// role="table" element around the root and its header row. setRows publishes
+// The flat root is a row group with no Tab stop. Plain rows keep their own
+// controls. Row actions share one Tab stop and move focus without activation.
+// The page owns the role="table" element and its header row. setRows publishes
 // the page's rows as one window of at most 256, so the controller never asks
 // for another. decorateRow(element, row, kept) fills a new row with its cells,
 // or updates a kept one. Without rowKey every render rebuilds every row; with
@@ -842,6 +841,8 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
   const rowKey = optionalCallback(options, "rowKey");
   const decorateRow = optionalCallback(options, "decorateRow");
   const rowAction = options.mode === "row-action";
+  let enabled = [];
+  let tabStop = null;
 
   root.classList.add("nami-data-table");
   if (rowAction) root.classList.add("nami-data-table--row-action");
@@ -856,11 +857,39 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
     requestIndex: () => { throw new Error("a flat table never asks for another window"); },
   });
 
+  function remember(button) {
+    if (button === tabStop) return;
+    if (tabStop !== null) tabStop.tabIndex = -1;
+    tabStop = button;
+    if (button !== null) button.tabIndex = 0;
+  }
+
+  function travel(event) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = enabled.indexOf(event.target);
+    if (index < 0) return;
+    let next;
+    switch (event.key) {
+      case "ArrowUp": next = Math.max(0, index - 1); break;
+      case "ArrowDown": next = Math.min(enabled.length - 1, index + 1); break;
+      case "Home": next = 0; break;
+      case "End": next = enabled.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    remember(enabled[next]);
+    tabStop.focus();
+  }
+
   function createFlatRow() {
     const element = document.createElement("div");
     element.classList.add("nami-data-table__row");
     element.setAttribute("role", "row");
     if (rowAction) {
+      element.addEventListener("keydown", travel);
+      element.addEventListener("focusin", (event) => {
+        if (enabled.includes(event.target)) remember(event.target);
+      });
       // As Setup's select.contains(target): the action's own clicks are not
       // forwarded, and a disabled button's click() does nothing.
       element.addEventListener("click", (event) => {
@@ -882,6 +911,9 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
       if (actions.length !== 1 || actions[0].tagName !== "BUTTON") {
         throw new TypeError("a row-action row needs one data-row-action button");
       }
+      const [button] = actions;
+      if (button !== tabStop) button.tabIndex = -1;
+      if (!button.disabled) enabled.push(button);
     }
   }
 
@@ -895,6 +927,7 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
 
   function paint(rows, keys) {
     const nextByKey = new Map();
+    enabled = [];
     const elements = rows.map((row, index) => {
       const keptElement = keyed ? byKey.get(keys[index]) : undefined;
       const element = keptElement ?? createFlatRow();
@@ -903,6 +936,7 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
       if (keyed) nextByKey.set(keys[index], element);
       return element;
     });
+    if (rowAction) remember(enabled.includes(tabStop) ? tabStop : enabled[0] ?? null);
     const current = new Set(elements);
     for (const element of painted) {
       if (!current.has(element)) element.remove();

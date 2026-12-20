@@ -1934,10 +1934,19 @@ review. New maintenance functions and B3b bug fixes stay outside this segment.
   what History recorded at the time ([BUG-0447](BUGS.md#bug-0447), `08cacba6`).
   All 268 affected checks and the installed maintenance journey passed again.
   No bridge, ledger, CLI or keyboard behavior changed.
-- **For discussion only.** Arrow travel on History runs, Locations, Presets
-  and Recent pairs. Drive letters in Locations' Volume column remain deferred.
-  Keep recorded paths and the volume serial fallback. B3b's open findings
-  stay in BUGS.
+- **M2-G2 Keyboard navigation** (accepted 2026-12-21). One commit in
+  `data_table.js` for History runs, Locations, Presets and Recent pairs.
+  Keep one row action in the Tab order. Move focus without activation.
+  Challenge reordered and disabled rows in the tree probe and offscreen
+  travel in the installed Locations journey. Preserve native buttons,
+  preset editing, flat tables and tree navigation.
+- **M2-G3 Volume identity** (accepted 2026-12-21). After G2, one commit
+  in the Locations view and styles. Use the existing recorded label and
+  serial. Check missing labels in the Data probe and the serial at minimum
+  width in the installed journey. No drive lookup, path or bridge changes.
+  Both rows update [desktop behavior](DESKTOP_UI.md), with focused checks,
+  independent review and the ordinary and headed suites on integration.
+  Repository stops apply. B3b's open findings stay in BUGS.
 
 ### Segment S — Simplify The Desktop
 

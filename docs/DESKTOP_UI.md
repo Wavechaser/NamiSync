@@ -702,6 +702,14 @@ changed.
 
 #### Recent pairs and batches
 
+History runs, Locations, Presets and Recent pairs share one keyboard model
+for row actions. Tab enters at the last focused action still available,
+otherwise the first enabled one. Up and Down move focus without wrapping.
+Home and End go to the first and last enabled rows on the page. Travel
+skips disabled rows and empty slots. Enter or Space activates the focused
+button. Tab and Shift+Tab leave the rows. The separate preset editor keeps
+its normal controls and text editing keys.
+
 Recent pairs and the batch are instances of the shared data table
 (`data_table.js`), not native tables. Recent pairs is a row-action instance
 that keeps each pair's row by mapping, so focus survives a render that does not

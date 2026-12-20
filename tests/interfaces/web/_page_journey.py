@@ -167,7 +167,8 @@ class StepRecorder(PageRecorder):
 # A step: its name in the report, its script and the screenshot to take after it.
 # Its script reports an object, or asks the host for one thing only the host can
 # do and reports nothing: {"click": {x, y}} or {"double": {x, y}}, trusted input
-# there, or {"resize": [width, height]}, the window's logical outer size.
+# there, {"key": key} for a trusted keystroke, or {"resize": [width, height]}
+# for the window's logical outer size.
 PageStep = tuple[str, str, "str | None"]
 
 
@@ -199,6 +200,15 @@ def drive_page_steps(
             if "resize" in value:
                 resize(value["resize"])
                 run(index + 1)
+                return
+            if "key" in value:
+                key = value["key"]
+                code = {"Tab": 9, "Enter": 13, " ": 32, "End": 35, "Home": 36, "ArrowUp": 38, "ArrowDown": 40}[key]
+                shared = {"key": key, "code": "Space" if key == " " else key,
+                          "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code}
+                down = {"type": "keyDown", "text": "\r"} if key == "Enter" else {"type": "rawKeyDown"}
+                cdp.dispatch({**down, **shared}, lambda: cdp.dispatch(
+                    {"type": "keyUp", **shared}, lambda: run(index + 1), name + "-up"), name + "-down")
                 return
             report[name] = value
             if capture is None:
