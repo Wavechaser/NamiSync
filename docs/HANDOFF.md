@@ -5,22 +5,21 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-G13 through G16 gallery and presets — 2026-12-21, against `fcc2ffb8`
+## M2-G17 calendar preview — 2026-12-21, against `28a3a389`
 
-**Next** — B3c and B22 remain on hold. Drive letters in volume display
-and review of B3b findings remain deferred.
+**Next** — Wait for user review of Calendar in the component gallery before
+wiring History. B3c and B22 remain on hold. Volume drive letters and the
+B3b findings review remain deferred.
 
-**Done** — [G13–G16](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
-The gallery separates its caption and actions. Presets keep an empty
-table, fixed-width names and unlabeled Sync paths in source-target order.
-Volume badges, monospace IDs and checksums, and filled active settings
-are in place. The product window frame and preset storage are unchanged.
+**Done** — [G17](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
+The gallery shows single-date and inclusive range fields. History remains
+unchanged. The visible-row selector test was corrected separately in `8984661c`.
 
-**Verified** — At `ebd09ffd`, 10,085 ordinary tests passed with 6 skipped.
-All 59 installed desktop checks passed. After the badge spacing and font
-adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
+**Verified** — 317 focused tests and all four installed WebView2 gallery
+checks passed. Checked pinned Fluent assets and inspected light and dark
+previews in Edge.
 
 **In flight** — None. Nothing pushed.
 
-**Not verified** — A packaged release build, physical touch, screen readers
-and forced 200% zoom.
+**Not verified** — Full suites, physical touch, screen readers and physical
+Escape on the calendar. The gallery dispatches the native dialog cancel event.
