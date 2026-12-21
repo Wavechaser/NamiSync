@@ -85,6 +85,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Component gallery
 
+<a id="bug-0452"></a>
+
+- MINOR - FIXED (2026-12-21). Gallery geometry mismatch.
+  Reflowing the controls caused the installed gallery to reject the Plan
+  table even though its height matched the sum of its rows. The probe
+  compared the body edge before resizing with the last row edge after
+  resizing. Plan and Integrity now sample both positions together before
+  exercising overflow. Section checks also include the icon inventory,
+  which previously lacked the marker used to collect bounds.
+
 <a id="bug-0451"></a>
 
 - MINOR - FIXED (2026-12-21). Calendar color ownership drift.

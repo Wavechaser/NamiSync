@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Reorganize the component gallery (2026-12-21)
+
+Control states, progress samples, flyouts and icons use the page width.
+The gallery checks icon inventory overlap and keeps the older lifecycle
+and action samples only for diagnostics.
+
 #### Refine History and Data controls (2026-12-21)
 
 History filters by multiple activities at once. Dates use YYYY-MM-DD

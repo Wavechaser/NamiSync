@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G19](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G20](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -2043,10 +2043,10 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   Ordinary tests passed except one parallel mid-copy restore refusal.
   Both interrupted restore cases passed serially. The cause is unknown.
 
-- **M2-G20 Gallery layout** (pending, separate commit). Use the page width
-  for states and icons, retire redundant visible lists and include icons
-  in overlap checks. Preserve diagnostics across installed gallery modes.
-  Both rows retain the project stops and exclude new paging queries.
+- **M2-G20 Gallery layout** (complete 2026-12-21). Responsive grids
+  use the page width for states and icons. Legacy lists remain offscreen
+  for diagnostics. The inventory joins section overlap checks. All four
+  installed checks passed after [BUG-0452](BUGS.md#bug-0452).
 
 ### Segment S — Simplify The Desktop
 

@@ -780,9 +780,13 @@ window.addEventListener("unhandledrejection", (event) => {
     };
   }
 
+  const semanticProbes = document.createElement("div");
+  semanticProbes.style.position = "fixed";
+  semanticProbes.style.insetInlineStart = "-10000px";
+  semanticProbes.ariaHidden = "true";
+  app.append(semanticProbes);
   function semanticRows(definitions, prefix, className) {
     const section = document.createElement("section");
-    section.dataset.gallerySection = prefix;
     const specimens = [];
     for (const definition of definitions) {
       const row = document.createElement("div");
@@ -800,7 +804,7 @@ window.addEventListener("unhandledrejection", (event) => {
       section.append(row);
       specimens.push({ row, definition, shape, text });
     }
-    app.append(section);
+    semanticProbes.append(section);
     return specimens.map(({ row, definition, shape, text }) =>
       computedRow(row, definition, shape, text),
     );
@@ -813,9 +817,17 @@ window.addEventListener("unhandledrejection", (event) => {
       || /\/0(?:\.0+)?%?\)$/u.test(normalized);
   }
 
+  function specimenGrid(section, minimum) {
+    section.style.gridColumn = "1 / -1";
+    section.style.display = "grid";
+    section.style.gridTemplateColumns = `repeat(auto-fit, minmax(min(100%, ${minimum}rem), 1fr))`;
+    section.style.gap = "var(--space-4)";
+  }
+
   function lifecycleProgressRows(definitions) {
     const section = document.createElement("section");
     section.dataset.gallerySection = "lifecycle_progress";
+    specimenGrid(section, 12);
     const specimens = [];
     for (const definition of definitions) {
       const specimen = document.createElement("div");
@@ -933,6 +945,8 @@ window.addEventListener("unhandledrejection", (event) => {
       }
       renderText(element, "Task card");
     } else if (definition.key === "dialog") {
+      element.style.position = "static";
+      element.style.margin = "0";
       element.open = true;
       renderText(element, "Confirm operation");
     } else if (definition.key === "context_menu") {
@@ -2629,18 +2643,32 @@ window.addEventListener("unhandledrejection", (event) => {
   const controlsSection = document.createElement("section");
   controlsSection.className = "nami-card";
   controlsSection.dataset.gallerySection = "controls";
+  controlsSection.style.gridColumn = "1 / -1";
+  const controlsTitle = document.createElement("h2");
+  renderText(controlsTitle, "Control states");
+  controlsSection.append(controlsTitle);
   app.append(controlsSection);
   for (const definition of CONTROL_CASES) {
+    const group = document.createElement("div");
+    specimenGrid(group, definition.key === "context_menu" ? 13 : 11);
+    group.style.marginBlockEnd = "var(--space-4)";
+    controlsSection.append(group);
     for (const state of CONTROL_STATES) {
       const { root, target } = controlElement(definition, state.key);
       const element = target;
       element.id = `gallery-control-${definition.key}-${state.key}`;
       const specimen = document.createElement("div");
       specimen.dataset.gallerySpecimen = `${definition.key}-${state.key}`;
+      specimen.style.display = "grid";
+      specimen.style.gridTemplateColumns = "minmax(0, 1fr)";
+      specimen.style.alignContent = "start";
+      specimen.style.gap = "var(--space-2)";
       const label = document.createElement("span");
+      label.style.color = "var(--color-neutral-foreground-secondary)";
+      label.style.minBlockSize = "2lh";
       renderText(label, `${definition.key.replaceAll("_", " ")} — ${state.key}`);
       specimen.append(label, root);
-      controlsSection.append(specimen);
+      group.append(specimen);
     }
   }
   const mixedCheckbox = document.createElement("input");
@@ -2665,7 +2693,9 @@ window.addEventListener("unhandledrejection", (event) => {
   const hdrIsolation = document.createElement("section");
   hdrIsolation.className = "nami-card";
   hdrIsolation.dataset.gallerySection = "hdr_flyout_isolation";
+  specimenGrid(hdrIsolation, 16);
   const hdrHeading = document.createElement("h2");
+  hdrHeading.style.gridColumn = "1 / -1";
   renderText(hdrHeading, "HDR flyout isolation");
   hdrIsolation.append(hdrHeading);
   for (const [labelText, isolate] of [
@@ -3309,6 +3339,8 @@ window.addEventListener("unhandledrejection", (event) => {
     ) {
       throw new TypeError("gallery file list structure is unavailable");
     }
+    // Compare both edges before the overflow probe resizes the grid and moves the document.
+    const bodyEndsAtLastRow = Math.abs(bodyBounds.bottom - lastRow.getBoundingClientRect().bottom) < 0.5;
     const rowsHeight = renderedRows.reduce(
       (total, row) => total + row.getBoundingClientRect().height,
       0,
@@ -3448,9 +3480,7 @@ window.addEventListener("unhandledrejection", (event) => {
       row_count: rows.length,
       body_child_count: body.children.length,
       checkbox_count: body.querySelectorAll('.nami-checkbox[type="checkbox"]').length,
-      body_ends_at_last_row: Math.abs(
-        bodyBounds.bottom - lastRow.getBoundingClientRect().bottom,
-      ) < 0.5,
+      body_ends_at_last_row: bodyEndsAtLastRow,
       body_height_matches_rows: Math.abs(bodyBounds.height - rowsHeight) < 0.5,
       vertical_body_overflows: verticalBodyOverflows,
       vertical_columns_align: verticalColumnsAlign,
@@ -3517,19 +3547,27 @@ window.addEventListener("unhandledrejection", (event) => {
   buttonBorderProbe.remove();
   const sizeIcons = ["sm", "md", "lg"].map((size) => {
     const glyph = icon("info", size);
-    app.append(glyph);
+    semanticProbes.append(glyph);
     const style = getComputedStyle(glyph);
     return { size, width: style.width, height: style.height };
   });
   const inventory = document.createElement("section");
+  inventory.dataset.gallerySection = "icon_inventory";
+  specimenGrid(inventory, 19);
   inventory.className = "nami-card";
   const inventoryTitle = document.createElement("h2");
+  inventoryTitle.style.gridColumn = "1 / -1";
   inventoryTitle.textContent = "Icon inventory — 16, 20, 24 px";
   inventory.append(inventoryTitle);
   const inventoryIcons = [];
   for (const name of ICON_NAMES) {
-    const row = document.createElement("p");
+    const row = document.createElement("div");
+    row.style.display = "grid";
+    row.style.gridTemplateColumns = "minmax(0, 1fr) 16px 20px 24px";
+    row.style.alignItems = "center";
+    row.style.gap = "var(--space-2)";
     const label = document.createElement("span");
+    label.style.overflowWrap = "anywhere";
     label.textContent = `${name} `;
     row.append(label);
     for (const size of ["sm", "md", "lg"]) {
@@ -3618,6 +3656,7 @@ window.addEventListener("unhandledrejection", (event) => {
     mask_loads: maskLoads,
     system_colors: systemColors,
   };
+  semanticProbes.remove();
   const mixedStyle = getComputedStyle(mixedCheckbox, "::after");
   const mixedCheckboxStyle = getComputedStyle(mixedCheckbox);
   const uncheckedCheckboxStyle = getComputedStyle(uncheckedCheckbox);
@@ -4613,7 +4652,7 @@ window.addEventListener("unhandledrejection", (event) => {
     fields.append(createCalendar(), createCalendar({ range: true }));
     const bounded = createCalendar({ range: true, min: "2024-02-12", max: "2024-03-06" });
     const example = document.createElement("div");
-    renderText(example, "Feb 12 – Mar 6, 2024");
+    renderText(example, "2024-02-12 – 2024-03-06");
     example.append(bounded);
     fields.append(example);
     const [field, dialog] = bounded.children;
@@ -4755,6 +4794,9 @@ window.addEventListener("unhandledrejection", (event) => {
   galleryStage = "report";
   galleryMeasurementStep = "report_assembly";
   galleryFailureReason = "report_invariant";
+  for (const section of [controlsSection, inventory]) {
+    if (section.scrollWidth > section.clientWidth + 1) throw new Error("gallery samples overflow");
+  }
   const sectionBounds = [...app.querySelectorAll(":scope > [data-gallery-section]")]
     .map((section) => section.getBoundingClientRect());
   for (const [index, bounds] of sectionBounds.entries()) {
