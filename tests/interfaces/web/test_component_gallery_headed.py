@@ -2958,8 +2958,10 @@ def test_sh_g_11_component_gallery_uses_installed_tokens_and_non_color_cues(
         assert _color_alpha(clear_button["rest"]["background"]) == 0
         assert _color_alpha(clear_button["disabled"]["background"]) == 0
         assert _color_alpha(clear_button["disabled"]["border"]) == 0
-        assert clear_button["hover"]["background"] != clear_button["rest"]["background"]
-        assert clear_button["pressed"]["background"] != clear_button["hover"]["background"]
+        assert _color_alpha(clear_button["rest"]["border"]) == 0
+        assert _color_alpha(clear_button["hover"]["border"]) > 0
+        assert clear_button["pressed"]["border"] == clear_button["hover"]["border"]
+        assert 0 < _color_alpha(clear_button["pressed"]["background"]) < _color_alpha(clear_button["hover"]["background"])
 
         toggle_sizes = {
             "rest": (12.0, 12.0, 4.0),

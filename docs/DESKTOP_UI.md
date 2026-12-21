@@ -235,8 +235,7 @@ inward. Off states retain native translucent alternate fill and strong stroke,
 including disabled; checked borders are transparent. Disabled fills/thumbs follow
 native roles, with the unchanged off-stroke as the explicit local exception.
 
-Clear/dismiss controls are transparent at rest/disabled, use task-card hover/press
-fills and retain keyboard feedback. Operation chips are borderless: inactive
+Operation chips are borderless: inactive
 inverse grayscale; active family-main with contrast-selected neutral label, same
 90%/80% hover/press, no lift/scale. Inactive Delete alone keeps red-main text while
 using ordinary grayscale interaction backgrounds. Progress has a neutral track,
@@ -248,6 +247,17 @@ Disabled-label blur was not reproduced in the clean installed gallery. Do not
 change tokens on that hypothesis. Reopen with runtime, DPI/text scaling,
 active/monitor-move and HDR/material state, plus same-frame enabled/disabled
 captures; whole-surface blur needs host rasterization investigation.
+
+#### Clear buttons
+
+Use `nami-button--clear` for the rail header and Close, Setup folder controls,
+More options, batch removal and Clear results, preset icon actions, review
+search and Details. Keep the icon or label solid over a transparent fill and
+border. Hover adds the task-card highlight and a faint flat border. Press
+reduces the fill and keeps that border. Disabled and aria-disabled buttons
+use muted ink with no visible fill or border. Preserve keyboard focus and
+forced-color feedback. Active Edit and armed Delete keep their accent.
+Inline Save uses the Regular outline glyph for both creation and rename.
 
 ### Surfaces, appearance and motion
 

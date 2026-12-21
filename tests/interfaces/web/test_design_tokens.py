@@ -1170,7 +1170,15 @@ def test_sh_g_11_components_cover_controls_states_and_non_color_cues() -> None:
 
     setup = SETUP.read_text(encoding="utf-8")
     clear = [set(value.split()) for value in re.findall(r'"([^"]*nami-button--clear[^"]*)"', setup)]
-    assert len(clear) == 1 and {"nami-button", "nami-button--icon", "nami-setup__clear"} <= clear[0]
+    assert any({"nami-button", "nami-button--icon", "nami-setup__clear"} <= names for names in clear)
+    for part in ("recent-trigger", "picker", "more-summary", "refresh-recents", "clear-batch"):
+        assert any(f"nami-setup__{part}" in names for names in clear)
+    assert 'remove.classList.add("nami-button--clear", "nami-setup__batch-remove")' in setup
+    rail = (ASSET_ROOT / "rail.js").read_text(encoding="utf-8")
+    for part in ("create", "bulk", "close"):
+        assert f'"nami-button--clear", "nami-task-rail__{part}"' in rail
+    presets = (ASSET_ROOT / "presets.js").read_text(encoding="utf-8")
+    assert "nami-button--clear nami-icon-button nami-presets__action" in presets
     for selector, props in layout.items():
         if re.search(r"\.nami-setup__clear(?![\w-])", selector):
             assert not {"background", "background-color", "border", "border-color", "color"} & props.keys()
@@ -1406,8 +1414,15 @@ def test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states() -> N
             fill = "pressed" if state == ":active" else "disabled"
             _expect_style(normal, button + state, background=f"var(--color-button-fill-{fill})",
                           border_color="var(--color-button-edge-flat)")
-    for state in ("", ":disabled", ":disabled:hover", ":disabled:active"):
-        _expect_style(normal, ".nami-button--clear" + state, background=transparent, border_color=transparent)
+    clear_button = ".nami-button--clear"
+    _expect_style(normal, clear_button, background=transparent, border_color=transparent)
+    for state, fill in ((":hover", "var(--color-selection-highlight)"),
+                        (":active", "var(--color-selection-highlight-pressed)")):
+        _expect_style(normal, clear_button + state, background=fill, border_color="var(--color-button-edge-flat)")
+    for disabled in (":disabled", '[aria-disabled="true"]'):
+        for state in ("", ":hover", ":active"):
+            _expect_style(normal, clear_button + disabled + state, background=transparent,
+                          border_color=transparent, color="var(--color-neutral-foreground-disabled)")
     _expect_style(normal, primary, border="1.2px solid var(--color-accent-button-edge-start)",
                   border_block_end_color="var(--color-accent-button-edge-end)", background_clip="border-box")
     for state in (":not(:disabled):active", ":disabled"):

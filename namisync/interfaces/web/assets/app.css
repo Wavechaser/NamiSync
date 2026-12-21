@@ -183,8 +183,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-task-rail__create,
 .nami-task-rail__bulk {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
   block-size: 2rem;
   inline-size: 2rem;
   padding: 0;
@@ -192,27 +190,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-task-rail__bulk {
   justify-content: center;
-}
-
-.nami-task-rail__create:disabled,
-.nami-task-rail__create:disabled:hover,
-.nami-task-rail__create:disabled:active,
-.nami-task-rail__bulk:disabled,
-.nami-task-rail__bulk:disabled:hover,
-.nami-task-rail__bulk:disabled:active,
-.nami-task-rail__bulk[aria-disabled="true"] {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
-}
-
-.nami-task-rail__create:not(:disabled):hover,
-.nami-task-rail__bulk:not(:disabled):not([aria-disabled="true"]):hover {
-  background: var(--color-selection-highlight);
-}
-
-.nami-task-rail__create:not(:disabled):active,
-.nami-task-rail__bulk:not(:disabled):not([aria-disabled="true"]):active {
-  background: var(--color-selection-highlight-pressed);
 }
 
 .nami-task-rail__notice {
@@ -364,25 +341,10 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-task-rail__close {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
   inset-block-start: var(--space-2);
   inset-inline-end: var(--space-3);
   position: absolute;
   transform: none;
-}
-
-.nami-task-rail__close:disabled {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
-}
-
-.nami-task-rail__row .nami-task-rail__close:not(:disabled):hover {
-  background: var(--color-selection-highlight);
-}
-
-.nami-task-rail__row .nami-task-rail__close:not(:disabled):active {
-  background: var(--color-selection-highlight-pressed);
 }
 
 .nami-task-rail__empty-slot {
@@ -1854,40 +1816,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   inset-inline-end: 2.125rem;
 }
 
-.nami-setup__recent-trigger,
-.nami-setup__batch-remove,
-.nami-setup__more-summary,
-.nami-setup__refresh-recents,
-.nami-setup__picker {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
-}
-
-.nami-setup__recent-trigger:disabled,
-.nami-setup__batch-remove:disabled,
-.nami-setup__more-summary:disabled,
-.nami-setup__refresh-recents:disabled,
-.nami-setup__picker:disabled {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
-}
-
-.nami-setup__recent-trigger:not(:disabled):hover,
-.nami-setup__batch-remove:not(:disabled):hover,
-.nami-setup__more-summary:not(:disabled):hover,
-.nami-setup__refresh-recents:not(:disabled):hover,
-.nami-setup__picker:not(:disabled):hover {
-  background: var(--color-selection-highlight);
-}
-
-.nami-setup__recent-trigger:not(:disabled):active,
-.nami-setup__batch-remove:not(:disabled):active,
-.nami-setup__more-summary:not(:disabled):active,
-.nami-setup__refresh-recents:not(:disabled):active,
-.nami-setup__picker:not(:disabled):active {
-  background: var(--color-selection-highlight-pressed);
-}
-
 .nami-setup__caret {
   margin: auto;
 }
@@ -2143,20 +2071,10 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   flex: 0 0 auto;
   inline-size: 2rem;
   padding: 0;
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
-}
-
-.nami-presets__action:not(:disabled):hover {
-  background: var(--color-selection-highlight);
-}
-
-.nami-presets__action:not(:disabled):active {
-  background: var(--color-selection-highlight-pressed);
 }
 
 /* Pressed Edit and armed Delete keep the accent in forced colors too. */
-:is(.nami-presets__edit, .nami-presets__delete)[aria-pressed="true"] {
+:is(.nami-presets__edit, .nami-presets__delete)[aria-pressed="true"]:not(:disabled) {
   background: var(--color-accent-fill);
   color: var(--color-accent-fill-foreground);
 }

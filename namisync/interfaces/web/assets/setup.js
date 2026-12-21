@@ -36,11 +36,11 @@ function createLocationRow(purpose, handlers) {
   const pathControl = document.createElement("div");
   const input = document.createElement("input");
   const clear = createButton("", "nami-button nami-button--clear nami-button--icon nami-setup__clear");
-  const recentTrigger = createButton("", "nami-button nami-setup__recent-trigger");
+  const recentTrigger = createButton("", "nami-button nami-button--clear nami-setup__recent-trigger");
   const caretDown = createIcon(document, "chevron-down", "sm");
   const caretUp = createIcon(document, "chevron-up", "sm");
   const popup = document.createElement("div");
-  const picker = createButton("", "nami-button nami-button--icon nami-setup__picker");
+  const picker = createButton("", "nami-button nami-button--clear nami-button--icon nami-setup__picker");
   const status = document.createElement("p");
   const mounts = document.createElement("div");
   let locations = [];
@@ -234,7 +234,7 @@ export function createSetupPanel(callbacks) {
   const target = createLocationRow("target", handlers);
   const options = document.createElement("div");
   const primaryOptions = document.createElement("div");
-  const moreSummary = createButton("More options", "nami-button nami-button--subtle nami-setup__more-summary");
+  const moreSummary = createButton("More options", "nami-button nami-button--clear nami-setup__more-summary");
   const moreCaretDown = createIcon(document, "chevron-down", "sm");
   const moreCaretUp = createIcon(document, "chevron-up", "sm");
   const advancedOptions = document.createElement("div");
@@ -257,10 +257,10 @@ export function createSetupPanel(callbacks) {
   const batchTable = document.createElement("div");
   const batchBody = document.createElement("div");
   const batchActions = document.createElement("div");
-  const clearBatch = createButton("Clear results", "nami-button nami-button--subtle nami-setup__clear-batch");
+  const clearBatch = createButton("Clear results", "nami-button nami-button--clear nami-setup__clear-batch");
   const recentHeader = document.createElement("div");
   const recentHeading = document.createElement("h2");
-  const refreshRecents = createButton("", "nami-button nami-button--subtle nami-button--icon nami-setup__refresh-recents");
+  const refreshRecents = createButton("", "nami-button nami-button--clear nami-button--icon nami-setup__refresh-recents");
   const recentTable = document.createElement("div");
   const recentViewport = document.createElement("div");
   const recentHead = document.createElement("div");
@@ -601,7 +601,7 @@ export function createSetupPanel(callbacks) {
     sourcePath.classList.add("nami-setup__batch-path");
     targetPath.classList.add("nami-setup__batch-path");
     message.classList.add("nami-setup__batch-status");
-    remove.classList.add("nami-setup__batch-remove");
+    remove.classList.add("nami-button--clear", "nami-setup__batch-remove");
     for (const [path, labelText, text] of [
       [sourcePath, "Source", value.source.text], [targetPath, "Target", value.target.text],
     ]) {

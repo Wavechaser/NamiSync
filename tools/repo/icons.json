@@ -68,7 +68,6 @@
     "rename",
     "replay",
     "save",
-    "save-filled",
     "scan-dash",
     "search",
     "settings",
@@ -87,7 +86,6 @@
     "filter-filled": "filter",
     "location-arrow-filled": "location-arrow",
     "play-filled": "play",
-    "save-filled": "save",
     "stop-filled": "stop"
   },
   "fallbacks": {

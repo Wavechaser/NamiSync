@@ -26,7 +26,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   const heading = document.createElement("h2");
   renderText(heading, "Tasks");
   const create = document.createElement("button");
-  create.classList.add("nami-button", "nami-task-rail__create");
+  create.classList.add("nami-button", "nami-button--clear", "nami-task-rail__create");
   create.type = "button";
   create.append(createIcon(document, "add-square-multiple", "lg"));
   create.ariaLabel = "New task";
@@ -35,7 +35,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   const bulkButtons = new Map();
   for (const [action, callback] of [["pause", onPauseAll], ["resume", onResumeAll]]) {
     const button = document.createElement("button");
-    button.classList.add("nami-icon-button", "nami-task-rail__bulk");
+    button.classList.add("nami-icon-button", "nami-button--clear", "nami-task-rail__bulk");
     button.type = "button";
     button.disabled = true;
     button.append(createIcon(document, BULK_ACTIONS[action].glyph, "lg"));
@@ -186,7 +186,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         select.append(title, status, paths, progress);
         select.addEventListener("click", () => onSelect(record.taskId(task)));
         const close = document.createElement("button");
-        close.classList.add("nami-icon-button", "nami-task-rail__close");
+        close.classList.add("nami-icon-button", "nami-button--clear", "nami-task-rail__close");
         close.type = "button";
         close.append(createIcon(document, "dismiss", "sm"));
         close.addEventListener("click", () => onClose(record.taskId(task)));

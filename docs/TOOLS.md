@@ -380,7 +380,7 @@ then synchronize and review the generated diff:
 
 Catalog schema 2 keeps existing glyph names Regular by default. Its `filled`
 map explicitly binds selected aliases to upstream glyphs, each `<name>-filled`
-to `<name>`: `chevron-down`, `delete`, `edit`, `filter`, `location-arrow`, `play`, `save` and `stop`, for
+to `<name>`: `chevron-down`, `delete`, `edit`, `filter`, `location-arrow`, `play` and `stop`, for
 the accented controls in [DESKTOP_UI](DESKTOP_UI.md#icon-placement-and-meaning).
 This generates fixed local Filled artwork
 without a runtime style selector. Remove an alias from both `glyphs` and

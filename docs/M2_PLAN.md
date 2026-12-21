@@ -1988,6 +1988,20 @@ The installed gate passed 58 of 59 at `223f050c`. Setup missed online
 hover, then offline pointer feedback on retry. All 16 private-desktop
 journeys passed, including Setup. The cause remains unconfirmed.
 
+Preset presentation follow-up (accepted 2026-12-21). Preserve admission,
+storage, apply behavior and the existing G9 order. Verify each row with
+focused tests and review, then run the installed desktop gate.
+
+- **G10 Clear buttons.** Share transparent, hover, pressed and disabled
+  states across matching rail, Setup and preset controls. Keep active
+  toggles accented and use outline Save. Check button states and icons.
+- **G11 Volume identity.** Carry saved serials and available labels through
+  the preset projections and bounded bridge. Test missing labels, kind
+  boundaries and transport. No drive letters or new storage.
+- **G12 Preset presentation.** Align Sync option indicators, remove the
+  summary line and show marked volume-relative paths with middle clipping.
+  Check both kinds, editor states, narrow layouts and the installed gallery.
+
 ### Segment S — Simplify The Desktop
 
 - **Aim** (user direction, 2026-12-16). Decide each fact once. Remove

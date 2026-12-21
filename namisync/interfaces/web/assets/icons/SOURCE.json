@@ -876,30 +876,15 @@
       "upstream_sha256": "30df4275fd2bc467b7bf3c4997e6523c0d1bf133efe7e9329e3d063ce1155af6",
       "packaged_sha256": "69b76e6e7a11dde4e845ad264965ec53b6229762e58931f0ccefefa6b81fda16"
     },
-    "save_16_filled.svg": {
-      "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/save_16_filled.svg",
-      "upstream_sha256": "5015379827ad7b923d8b497d919002616cd21e0f4db9dcec73bb3fd8c3e55d25",
-      "packaged_sha256": "54d371f728d3648820b5b0d54ebc3419e1fcdb5f012c5e0b6761f392094585e0"
-    },
     "save_16_regular.svg": {
       "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/save_16_regular.svg",
       "upstream_sha256": "2b5a1853740ee4d234e72f9a0fc0c7ca420891af52d219530bb6ade3132048f4",
       "packaged_sha256": "089bd5854109d9fb5080b594ecc8bc8f40222d0ca30a5fabbc3885185eb855f7"
     },
-    "save_20_filled.svg": {
-      "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/save_20_filled.svg",
-      "upstream_sha256": "352d1816f8fd2a17748ebb300ee46b4d2135eca2d776f2e18c580ed9cdfdb562",
-      "packaged_sha256": "641a7f54b92228d5d2b29db4a065ef9523e0620773a0a7c62c9c54940dc9280b"
-    },
     "save_20_regular.svg": {
       "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/save_20_regular.svg",
       "upstream_sha256": "68d28afac369d4a3a28c81615c5e9308ce40f18746ecf8798bd549274c5426ea",
       "packaged_sha256": "89f53cecc99f7baf1fd27db4b7cf5766b1b790d4e31ee8bca3d6730efe3a8016"
-    },
-    "save_24_filled.svg": {
-      "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/save_24_filled.svg",
-      "upstream_sha256": "b43d802496388c5070d8689ef17d72b8302f1058e81c1001ff806352201fa69e",
-      "packaged_sha256": "6bb3e2c70e9b82bfdd40023b8cf185c16353c9bde0219772871627d2df0a3015"
     },
     "save_24_regular.svg": {
       "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/save_24_regular.svg",

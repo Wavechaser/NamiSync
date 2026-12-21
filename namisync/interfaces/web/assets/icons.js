@@ -61,7 +61,6 @@ const GLYPH_CLASSES = Object.freeze({
   "rename": "nami-icon--rename",
   "replay": "nami-icon--replay",
   "save": "nami-icon--save",
-  "save-filled": "nami-icon--save-filled",
   "scan-dash": "nami-icon--scan-dash",
   "search": "nami-icon--search",
   "settings": "nami-icon--settings",

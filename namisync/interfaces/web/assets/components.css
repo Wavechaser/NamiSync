@@ -1196,12 +1196,6 @@ body {
   --nami-icon-mask-lg: url("./icons/save_24_regular.svg");
 }
 
-.nami-icon--save-filled {
-  --nami-icon-mask-sm: url("./icons/save_16_filled.svg");
-  --nami-icon-mask-md: url("./icons/save_20_filled.svg");
-  --nami-icon-mask-lg: url("./icons/save_24_filled.svg");
-}
-
 .nami-icon--scan-dash {
   --nami-icon-mask-sm: url("./icons/scan_dash_16_regular.svg");
   --nami-icon-mask-md: url("./icons/scan_dash_20_regular.svg");
@@ -2181,22 +2175,21 @@ body {
   border-color: var(--color-semantic-transparent);
 }
 
-.nami-button--clear,
-.nami-button--clear:disabled,
-.nami-button--clear:disabled:hover,
-.nami-button--clear:disabled:active {
+.nami-button--clear {
   background: var(--color-semantic-transparent);
   border-color: var(--color-semantic-transparent);
 }
 
-.nami-button--clear:not(:disabled):hover {
+.nami-button--clear:hover {
   background: var(--color-selection-highlight);
-  border-color: var(--color-semantic-transparent);
+  background-clip: padding-box;
+  border-color: var(--color-button-edge-flat);
 }
 
-.nami-button--clear:not(:disabled):active {
+.nami-button--clear:active {
   background: var(--color-selection-highlight-pressed);
-  border-color: var(--color-semantic-transparent);
+  background-clip: padding-box;
+  border-color: var(--color-button-edge-flat);
 }
 
 .nami-toggle__control:disabled {
@@ -2415,6 +2408,15 @@ body {
     outline: 2px solid var(--color-focus-ring);
     outline-offset: 2px;
   }
+}
+
+/* An aria-disabled button can keep focus and still match forced-color hover. */
+.nami-button--clear:is(:disabled, [aria-disabled="true"]),
+.nami-button--clear:is(:disabled, [aria-disabled="true"]):is(:hover, :active) {
+  background: var(--color-semantic-transparent);
+  border-color: var(--color-semantic-transparent);
+  color: var(--color-neutral-foreground-disabled);
+  cursor: default;
 }
 
 @media (prefers-reduced-motion: reduce) {

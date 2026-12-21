@@ -61,7 +61,6 @@ def test_sh_g_14_receipt_matches_catalog_and_packaged_bytes() -> None:
         "filter-filled": "filter",
         "location-arrow-filled": "location-arrow",
         "play-filled": "play",
-        "save-filled": "save",
         "stop-filled": "stop",
     }
     assert {path.name for path in ICON_ROOT.iterdir()} == ICON_DIRECTORY_FILES

@@ -590,7 +590,7 @@ const cases = {
     assert.equal(saveAs.ariaExpanded, "true");
     assert.equal(view.part("name-row").getAttribute("role"), "row");
     assert.ok(view.part("table").contains(input));
-    assert.equal(iconOf(view.part("name-save")), "save-filled");
+    assert.equal(iconOf(view.part("name-save")), "save");
     assert.equal(iconOf(view.part("name-cancel")), "dismiss");
     assert.ok(view.part("header").contains(view.part("status")));
     assert.equal(globalThis.document.activeElement, input);
@@ -863,7 +863,7 @@ const cases = {
     assert.equal(view.control("Home", "name-value").hidden, true);
     assert.equal(view.control("Home", "rename").hidden, true);
     assert.equal(view.control("Home", "rename-save").hidden, false);
-    assert.equal(iconOf(view.control("Home", "rename-save")), "save-filled");
+    assert.equal(iconOf(view.control("Home", "rename-save")), "save");
     assert.equal(iconOf(view.control("Home", "edit-cancel")), "dismiss");
     view.row("Home").dispatch("keydown", { key: "Escape" });
     assert.equal(input.hidden, true, "Escape cancels");
