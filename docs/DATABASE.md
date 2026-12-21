@@ -658,6 +658,11 @@ and covers every version from `PRESETS_OLDEST_VERSION`; a read migrates in
 memory and never rewrites. The first save that rewrites an older version keeps
 its bytes as `presets.json.v<N>.bak` (never replaced), before anything else.
 
+A reorder compares the submitted names with the current names of that kind
+under the store mutex, including spelling and order. A mismatch refuses the
+move (`order-changed`) before writing the file or its backup. The move shifts
+whole current records within that kind's slots, leaving every other slot intact.
+
 Changes follow the settings pattern: a named mutex from the folder's place
 identity (`core/place_identity.py`), a reread under it, and atomic replacement
 through the settings helpers, so reads share the file with a save. Every save

@@ -374,6 +374,7 @@ save_sync_preset(name, source, target, options) -> PresetChangeView
 save_inventory_preset(name, root) -> PresetChangeView
 rename_preset(name, new_name) -> PresetChangeView
 delete_preset(name) -> PresetChangeView
+reorder_presets(kind, names, from_index, to_index) -> PresetChangeView
 recover_presets() -> PresetChangeView
 apply_preset(name) -> PresetApplicationView
 list_history(limit=50, *, read_ledger=True) -> tuple[HistoryRunSummaryView, ...]

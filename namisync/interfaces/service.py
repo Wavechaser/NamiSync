@@ -1699,6 +1699,12 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.delete_preset(name)
 
+    def reorder_presets(
+        self, kind: str, names: tuple[str, ...], from_index: int, to_index: int,
+    ) -> PresetChangeView:
+        self._require_open()
+        return self._runtime.reorder_presets(kind, names, from_index, to_index)
+
     def recover_presets(self) -> PresetChangeView:
         self._require_open()
         return self._runtime.recover_presets()

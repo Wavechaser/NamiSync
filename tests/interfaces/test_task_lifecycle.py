@@ -1337,6 +1337,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "save_inventory_preset",
         "rename_preset",
         "delete_preset",
+        "reorder_presets",
         "recover_presets",
         "apply_preset",
         "list_history_page",

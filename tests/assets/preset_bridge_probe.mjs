@@ -303,6 +303,11 @@ assert.deepEqual(sent.map((request) => [request.command, request.payload]),
 sent = await accepts(() => bridge.deletePreset("daily"), [change("deleted")]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]),
   [["delete_preset", { name: "daily" }]]);
+const reorder = () => bridge.reorderPresets("sync", ["One", "Two"], 0, 1);
+sent = await accepts(reorder, [change("reordered")]);
+assert.deepEqual(sent.map((request) => [request.command, request.payload]),
+  [["reorder_presets", { kind: "sync", names: ["One", "Two"], from_index: 0, to_index: 1 }]]);
+await accepts(reorder, [refusal("order-changed")]);
 const aside = "presets.json.damaged-20261215T000000Z";
 sent = await accepts(() => bridge.recoverPresets(), [change("set-aside", null, aside)]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]), [["recover_presets", {}]]);
@@ -314,12 +319,15 @@ for (const reason of ["damaged", "newer-version", "limit", "not-found", "locatio
 }
 
 const changes = {
+  reorder,
   save: () => bridge.saveSyncPreset("Mirror", slot("1"), slot("2"), options),
   rename: () => bridge.renamePreset("Mirror", "Daily"),
   delete: () => bridge.deletePreset("Mirror"),
   recover: () => bridge.recoverPresets(),
 };
 const invalidChanges = [
+  ["reorder", "a name", change("reordered", "One")],
+  ["reorder", "another change", change("deleted")],
   ["save", "a refusal without a reason", refusal(null)],
   ["save", "an unknown reason", refusal("busy")],
   ["save", "a refusal naming a preset", { ...refusal("limit"), name: "Mirror" }],
@@ -426,6 +434,13 @@ for (const [label, call] of Object.entries({
   "a new name past 256 units": () => bridge.renamePreset("Mirror", "n".repeat(257)),
   "no new name": () => bridge.renamePreset("Mirror"),
   "a delete without a name": () => bridge.deletePreset(),
+  "unknown kind": () => bridge.reorderPresets("other", ["A", "B"], 0, 1),
+  "a missing name": () => bridge.reorderPresets("sync", [, "B"], 0, 1),
+  "an oversized name": () => bridge.reorderPresets("sync", ["A", "B".repeat(257)], 0, 1),
+  "too many names": () => bridge.reorderPresets("sync", Array(33).fill("A"), 0, 1),
+  "a negative index": () => bridge.reorderPresets("sync", ["A", "B"], -1, 1),
+  "a missing destination": () => bridge.reorderPresets("sync", ["A", "B"], 0, 2),
+  "a stationary move": () => bridge.reorderPresets("sync", ["A", "B"], 0, 0),
 })) refusesArguments(call, label);
 await accepts(() => bridge.renamePreset("🌊".repeat(128), "n".repeat(256)), [refusal("name-invalid")]);
 

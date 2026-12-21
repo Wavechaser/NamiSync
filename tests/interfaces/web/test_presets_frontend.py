@@ -17,7 +17,7 @@ from namisync.workflows.presets import PRESET_REFUSAL_REASONS
 PROJECT_ROOT = Path(__file__).parents[3]
 PRESET_COMMANDS = (
     "read_presets", "probe_presets", "apply_preset", "save_preset",
-    "rename_preset", "delete_preset", "recover_presets",
+    "rename_preset", "delete_preset", "reorder_presets", "recover_presets",
 )
 
 

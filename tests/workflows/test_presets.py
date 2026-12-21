@@ -427,6 +427,7 @@ def test_presets_on_a_database_file_are_refused(tmp_path: Path) -> None:
         folder / "presets.json", folder / "history.db",
     )) as runtime:
         assert runtime.delete_preset("x").reason == "placement"
+        assert runtime.reorder_presets("sync", ("x", "y"), 0, 1).reason == "placement"
         with pytest.raises(ValueError, match="presets.json must be distinct"):
             runtime.probe_presets()
 

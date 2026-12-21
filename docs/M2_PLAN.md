@@ -1964,6 +1964,22 @@ G4–G6 passed independent and integrated review. All 59 headed tests passed at 
 rerunning the frame and default task-shell checks. The ordinary suite
 passed 10069 tests with 6 skipped.
 
+Preset batch (accepted 2026-12-21). Keep the existing file schema, admission,
+one-shot writes and reconciliation, and per-visit draft rules. One commit
+per row with matching subject docs, independent review, affected probes
+and an integrated installed journey. Stop under the existing safety rules.
+
+- **G7 Inline creation and feedback.** Setup places Save preset. The Presets
+  card owns the temporary editor, narrower name track and exceptional header
+  feedback. Verify with preset probes, installed Setup, Presets and gallery.
+- **G8 Saved ordering.** The store reorders current presets of one type
+  under its mutex only if their names still match the submitted order.
+  Runtime, service, port, bridge and wrapper carry the bounded move. Check
+  interleaved kinds, stale refusal, ingress, transport and command consumers.
+- **G9 Edit handles.** After G7/G8, the card owns drag and insertion
+  feedback. Use pinned Fluent artwork, no animation or optimistic writes.
+  Verify via icon checks, card probes and installed drag and reread.
+
 ### Segment S — Simplify The Desktop
 
 - **Aim** (user direction, 2026-12-16). Decide each fact once. Remove

@@ -122,6 +122,7 @@ REFUSAL_REASONS = frozenset({
     "name-taken",
     "not-found",
     "not-damaged",
+    "order-changed",
 })
 
 
@@ -319,6 +320,30 @@ class PresetStore:
         def change(current: tuple[Preset, ...]) -> tuple[Preset, ...]:
             index = _index_of(current, name)
             return (*current[:index], *current[index + 1:])
+
+        self._change(change)
+
+    def reorder(
+        self, kind: str, names: tuple[str, ...], from_index: int, to_index: int,
+    ) -> None:
+        """Move one preset to its final index within the reviewed kind."""
+        if (
+            kind not in ("sync", "inventory")
+            or type(names) is not tuple or not 2 <= len(names) <= MAX_PRESETS
+            or type(from_index) is not int or not 0 <= from_index < len(names)
+            or type(to_index) is not int or not 0 <= to_index < len(names)
+            or from_index == to_index
+        ):
+            raise ValueError("invalid preset move")
+        selected = SyncPreset if kind == "sync" else InventoryPreset
+
+        def change(current: tuple[Preset, ...]) -> tuple[Preset, ...]:
+            moving = [preset for preset in current if type(preset) is selected]
+            if tuple(preset.name for preset in moving) != names:
+                raise PresetsRefused("order-changed", "the saved preset list changed")
+            moving.insert(to_index, moving.pop(from_index))
+            ordered = iter(moving)
+            return tuple(next(ordered) if type(p) is selected else p for p in current)
 
         self._change(change)
 

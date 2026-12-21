@@ -125,6 +125,8 @@ export function createPresetsStore() {
     saveInventory: (name, rootId, onDelayed) => change(bridge.saveInventoryPreset(name, rootId, onDelayed)),
     rename: (name, newName, onDelayed) => change(bridge.renamePreset(name, newName, onDelayed)),
     remove: (name, onDelayed) => change(bridge.deletePreset(name, onDelayed)),
+    reorder: (kind, names, fromIndex, toIndex, onDelayed) =>
+      change(bridge.reorderPresets(kind, names, fromIndex, toIndex, onDelayed)),
     recover: (onDelayed) => change(bridge.recoverPresets(onDelayed)),
   });
 }

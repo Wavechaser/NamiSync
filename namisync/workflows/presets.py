@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from namisync.core.planning import FILTER_PATTERN_LIMIT, canonical_json_bytes
 from namisync.db.presets import (
+    MAX_PRESETS,
     REFUSAL_REASONS,
     InventoryPreset,
     Preset,
@@ -115,7 +116,7 @@ class PresetsView:
 
 @dataclass(frozen=True, slots=True)
 class PresetChangeView:
-    """A save, rename, delete or recovery: what it did, or why it was refused.
+    """A save, rename, delete, reorder or recovery and any refusal reason.
 
     ``set_aside`` is the file name a recovery moved ``presets.json`` to.
     """
@@ -126,7 +127,7 @@ class PresetChangeView:
     set_aside: str | None = None
 
     def __post_init__(self) -> None:
-        if self.disposition not in {"saved", "renamed", "deleted", "set-aside", "refused"}:
+        if self.disposition not in {"saved", "renamed", "deleted", "reordered", "set-aside", "refused"}:
             raise ValueError("preset change disposition is unknown")
         if (self.disposition == "refused") != (self.reason is not None) or (
             self.reason is not None and self.reason not in PRESET_REFUSAL_REASONS
@@ -217,6 +218,7 @@ def preset_view(preset: Preset) -> PresetView:
 
 
 __all__ = [
+    "MAX_PRESETS",
     "PRESET_REFUSAL_REASONS",
     "PresetApplicationView",
     "PresetAvailabilityView",

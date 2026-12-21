@@ -1736,6 +1736,18 @@ class LocalWorkflowRuntime:
             return PresetChangeView("refused", error.reason)
         return PresetChangeView("deleted")
 
+    def reorder_presets(
+        self, kind: str, names: tuple[str, ...], from_index: int, to_index: int,
+    ) -> PresetChangeView:
+        self._require_open()
+        if self._presets_misplaced():
+            return PresetChangeView("refused", "placement")
+        try:
+            self._preset_store.reorder(kind, names, from_index, to_index)
+        except PresetsRefused as error:
+            return PresetChangeView("refused", error.reason)
+        return PresetChangeView("reordered")
+
     def recover_presets(self) -> PresetChangeView:
         """Set a damaged presets file aside, the one explicit recovery."""
 

@@ -32,6 +32,7 @@ const COMMAND_POLICY_JSON = `{
   "save_preset": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "rename_preset": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "delete_preset": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "reorder_presets": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "recover_presets": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "list_history_runs": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_history_run": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
@@ -186,7 +187,7 @@ const PLAN_AGAIN_STATES = Object.freeze([
 const PRESETS_STATES = Object.freeze(["ready", "damaged", "newer-version"]);
 const PRESET_REFUSALS = Object.freeze([
   "damaged", "newer-version", "limit", "name-invalid", "name-taken", "not-found",
-  "not-damaged", "location-unavailable", "locations-overlap", "options-invalid",
+  "not-damaged", "order-changed", "location-unavailable", "locations-overlap", "options-invalid",
   "placement",
 ]);
 const PRESETS_LIMIT = 32;
@@ -1428,6 +1429,22 @@ export function renamePreset(name, newName, onDelayed = null) {
 export function deletePreset(name, onDelayed = null) {
   if (!isPresetIngressName(name)) throw new TypeError("deletePreset requires a preset name");
   return changePresets("delete_preset", Object.freeze({ name }), "deleted", null, onDelayed);
+}
+
+export function reorderPresets(kind, names, fromIndex, toIndex, onDelayed = null) {
+  if (
+    (kind !== "sync" && kind !== "inventory") ||
+    !Array.isArray(names) || names.length < 2 || names.length > PRESETS_LIMIT ||
+    !Number.isInteger(fromIndex) || fromIndex < 0 || fromIndex >= names.length ||
+    !Number.isInteger(toIndex) || toIndex < 0 || toIndex >= names.length || fromIndex === toIndex
+  ) {
+    throw new TypeError("reorderPresets requires an ordered list and two distinct indices");
+  }
+  const order = Object.freeze([...names]);
+  if (!order.every(isPresetIngressName)) throw new TypeError("Invalid preset name");
+  return changePresets("reorder_presets", Object.freeze({
+    kind, names: order, from_index: fromIndex, to_index: toIndex,
+  }), "reordered", null, onDelayed);
 }
 
 export function recoverPresets(onDelayed = null) {

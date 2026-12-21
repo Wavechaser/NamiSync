@@ -121,6 +121,7 @@ from namisync.workflows.inventory import (
     RememberedLocations,
 )
 from namisync.workflows.presets import (
+    MAX_PRESETS,
     PresetApplicationView,
     PresetChangeView,
     PresetProbeView,
@@ -311,6 +312,10 @@ class TaskAuthority(Protocol):
     def rename_preset(self, name: str, new_name: str) -> PresetChangeView: ...
 
     def delete_preset(self, name: str) -> PresetChangeView: ...
+
+    def reorder_presets(
+        self, kind: str, names: tuple[str, ...], from_index: int, to_index: int,
+    ) -> PresetChangeView: ...
 
     def recover_presets(self) -> PresetChangeView: ...
 
@@ -795,6 +800,14 @@ class _RenamePresetPayload:
 
 
 @dataclass(frozen=True, slots=True)
+class _ReorderPresetsPayload:
+    kind: str
+    names: tuple[str, ...]
+    from_index: int
+    to_index: int
+
+
+@dataclass(frozen=True, slots=True)
 class _SavePresetPayload:
     name: str
     kind: str
@@ -1100,6 +1113,13 @@ def production_command_specs(
         if type(payload) is not _PresetNamePayload:
             raise TypeError("delete_preset received an unvalidated payload")
         return _preset_change_to_wire(registry.delete_preset(payload.name))
+
+    def reorder_presets(payload: object) -> object:
+        if type(payload) is not _ReorderPresetsPayload:
+            raise TypeError("reorder_presets received an unvalidated payload")
+        return _preset_change_to_wire(registry.reorder_presets(
+            payload.kind, payload.names, payload.from_index, payload.to_index,
+        ))
 
     def recover_presets(payload: object) -> object:
         if payload is not None:
@@ -2105,6 +2125,16 @@ def production_command_specs(
                 retry=CommandRetry.NONE,
                 work=CommandWork.ASYNC_SMALL,
             ),
+            "reorder_presets": CommandSpec(
+                validate_payload=_validate_reorder_presets,
+                handler=reorder_presets,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
             "recover_presets": CommandSpec(
                 validate_payload=_validate_no_preset_payload("recover_presets"),
                 handler=recover_presets,
@@ -2765,6 +2795,23 @@ def _validate_rename_preset(value: object) -> _RenamePresetPayload:
     return _RenamePresetPayload(
         _admit_preset_name(value["name"], command),
         _admit_preset_name(value["new_name"], command),
+    )
+
+
+def _validate_reorder_presets(value: object) -> _ReorderPresetsPayload:
+    if type(value) is not dict or set(value) != {"kind", "names", "from_index", "to_index"}:
+        raise CommandPayloadError("reorder_presets payload is invalid")
+    kind, names = value["kind"], value["names"]
+    start, end = value["from_index"], value["to_index"]
+    if (
+        type(kind) is not str or kind not in ("sync", "inventory")
+        or type(names) is not list or not 2 <= len(names) <= MAX_PRESETS
+        or type(start) is not int or not 0 <= start < len(names)
+        or type(end) is not int or not 0 <= end < len(names) or start == end
+    ):
+        raise CommandPayloadError("reorder_presets payload is invalid")
+    return _ReorderPresetsPayload(
+        kind, tuple(_admit_preset_name(name, "reorder_presets") for name in names), start, end,
     )
 
 

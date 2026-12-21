@@ -46,6 +46,8 @@ COMMAND_POLICY = MappingProxyType({
         "feedback-only", "none", "open"),
     "delete_preset": CommandPolicy("mutating", "forbidden", "forbidden", "async-small",
         "feedback-only", "none", "open"),
+    "reorder_presets": CommandPolicy("mutating", "forbidden", "forbidden", "async-small",
+        "feedback-only", "none", "open"),
     "recover_presets": CommandPolicy("mutating", "forbidden", "forbidden", "async-small",
         "feedback-only", "none", "open"),
     "list_history_runs": CommandPolicy("read-only", "forbidden", "forbidden", "direct",

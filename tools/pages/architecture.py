@@ -211,7 +211,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("irec", "mods.verifier", "db.recorder", "persist", "IntegrityRecorder", ["intrec"], "Conditional evidence: a row and its observed state, so stale observations cannot become claims.")
     edge("invrec", "wf.inventory", "db.recorder", "persist", "record_inventory", ["recorder"], "Inventory reconcile and visibility changes.")
     edge("read", "wf.review", "db.repo", "call", "ledger snapshots", ["snapshots"], "Execution evidence, inventory and mapping reads.")
-    edge("presets", "host.commands", "app.service", "call", "read · save · apply preset", ["presetsfile"], "Seven bridge commands, from read_presets to recover_presets, reach the service; there is no CLI for presets yet.")
+    edge("presets", "host.commands", "app.service", "call", "read · save · apply preset", ["presetsfile"], "Preset commands including reorder_presets reach the service through the desktop bridge. There is no CLI for presets yet.")
     edge("wfpre", "app.service", "wf.presets", "call", "preset views · apply", ["presetsfile"], "The runtime owns admission and the store; applying a preset finds and admits its folders as the folder picker does.")
     edge("prestore", "wf.presets", "db.presets", "call", "PresetStore", ["presetsfile"], "Atomic reads and serialized changes.")
     edge("wp", "db.presets", "ext.presets", "persist", "atomic write · .bak", ["presetsfile"], "Every save keeps one .bak generation and a copy of any older version it rewrites.")

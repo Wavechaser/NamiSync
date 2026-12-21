@@ -821,6 +821,9 @@ class TaskRegistry:
     def delete_preset(self, name):
         return self._lifecycle.delete_preset(name)
 
+    def reorder_presets(self, kind, names, from_index, to_index):
+        return self._lifecycle.reorder_presets(kind, names, from_index, to_index)
+
     def recover_presets(self):
         return self._lifecycle.recover_presets()
 

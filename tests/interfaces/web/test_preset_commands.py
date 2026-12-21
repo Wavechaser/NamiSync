@@ -172,6 +172,19 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
         renamed = _invoke(specs, "read_presets", {})["presets"][0]
         assert (renamed["name"], renamed["folders_key"]) == ("Daily", mirror)
         assert _invoke(specs, "delete_preset", {"name": "daily"})["disposition"] == "deleted"
+        assert _invoke(specs, "save_preset", {
+            "name": "Local", "kind": "inventory", "root_id": root_id,
+        })["disposition"] == "saved"
+        move = {
+            "kind": "inventory", "names": ["Archive", "Local"], "from_index": 1, "to_index": 0,
+        }
+        assert _invoke(specs, "reorder_presets", move) == {
+            "disposition": "reordered", "name": None, "reason": None, "set_aside": None,
+        }
+        assert _invoke(specs, "reorder_presets", move)["reason"] == "order-changed"
+        assert [p["name"] for p in _invoke(specs, "read_presets", {})["presets"]] == [
+            "Local", "Archive",
+        ]
         assert _invoke(specs, "recover_presets", {})["reason"] == "not-damaged"
         assert registry.list_tasks().tasks == ()
 
@@ -484,6 +497,7 @@ def test_a_save_with_one_lapsed_choice_keeps_the_plain_refusal() -> None:
 
 
 SLOT = "slot-" + "a" * 32
+MOVE = {"kind": "sync", "names": ["A", "B"], "from_index": 0, "to_index": 1}
 
 
 @pytest.mark.parametrize(("command", "payload"), [
@@ -499,6 +513,17 @@ SLOT = "slot-" + "a" * 32
     ("apply_preset", {"name": "\ud800"}),
     ("apply_preset", {"name": "x", "extra": 1}),
     ("delete_preset", {"name": None}),
+    ("reorder_presets", {}),
+    ("reorder_presets", {**MOVE, "extra": 1}),
+    ("reorder_presets", {**MOVE, "kind": "other"}),
+    ("reorder_presets", {**MOVE, "names": "AB"}),
+    ("reorder_presets", {**MOVE, "names": ["x"] * 33}),
+    ("reorder_presets", {**MOVE, "names": ["x", "y" * 257]}),
+    ("reorder_presets", {**MOVE, "names": ["x", None]}),
+    ("reorder_presets", {**MOVE, "from_index": False}),
+    ("reorder_presets", {**MOVE, "from_index": -1}),
+    ("reorder_presets", {**MOVE, "to_index": 2}),
+    ("reorder_presets", {**MOVE, "to_index": 0}),
     ("rename_preset", {"name": "a"}),
     ("rename_preset", {"name": "a", "new_name": "x" * 257}),
     ("save_preset", {"name": "a", "kind": "inventory"}),

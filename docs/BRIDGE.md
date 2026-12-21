@@ -309,7 +309,7 @@ Only `create_task`, `start_plan`, `start_inventory`, `refresh_inventory`,
 `acknowledge_inventory`, `restore_inventory`, `plan_again`, `start_execution`,
 `control_all_tasks`, `release_terminal_session`, `close_task`,
 `probe_recent_pairs`, and the preset commands `probe_presets`, `save_preset`,
-`rename_preset`, `delete_preset` and `recover_presets` select the
+`rename_preset`, `delete_preset`, `reorder_presets` and `recover_presets` select the
 `CommandSpec` small asynchronous work class.
 `control_all_tasks` is there because bulk control can block behind a wedged
 audit writer ([DISPATCHER](DISPATCHER.md)); it must not hold a responsive thread. Native dispatch
@@ -620,6 +620,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `save_preset` | `{name:PresetName,kind:"sync",source_id:SlotId,target_id:SlotId,options:SetupOptions}` or `{name:PresetName,kind:"inventory",root_id:SlotId}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `rename_preset` | `{name:PresetName,new_name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `delete_preset` | `{name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
+| `reorder_presets` | `{kind:"sync"\|"inventory",names:[PresetName],from_index:int,to_index:int}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `recover_presets` | `{}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `list_history_runs` | `{activity_kind:null\|ActivityKind,since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
@@ -1250,11 +1251,17 @@ an inventory preset; a sync preset's is `PresetFlags`, exactly
 the switches `apply_preset` would put in Setup under `SetupOptions`' names,
 preservation flattened and ADS omitted, and `filter_count`, an integer from 0
 to 64 that counts the filters `apply_preset` would put in Setup, without their text. `PresetChange` is
-exactly `{disposition:"saved"|"renamed"|"deleted"|"set-aside"|"refused",reason,
+exactly `{disposition:"saved"|"renamed"|"deleted"|"reordered"|"set-aside"|"refused",reason,
 name,set_aside}`; `set_aside` is the file name a recovery gave the damaged file.
 `PresetRefusal` is `damaged`, `newer-version`, `limit`, `name-invalid`,
-`name-taken`, `not-found`, `not-damaged`, `location-unavailable`,
+`name-taken`, `not-found`, `not-damaged`, `order-changed`, `location-unavailable`,
 `locations-overlap`, `options-invalid` or `placement`.
+
+`reorder_presets` takes the 2 to 32 names of one kind in their current
+order. Both indices must be distinct, zero-based and within that list.
+`to_index` is the final index. The store requires an exact case-sensitive
+match or refuses with `order-changed`. Success returns `reordered` with
+`reason`, `name` and `set_aside` all null.
 
 `save_preset` resolves its live folder slots before anything else; fabricated,
 expired, evicted and wrong-purpose ids fail as `slot_unavailable` and nothing is
@@ -1278,11 +1285,11 @@ completion limit.
 None of these commands is replayed; an uncertain change is reconciled by
 `read_presets`. The packaged wrapper builds each payload itself
 (`readPresets`, `probePresets`, `applyPreset`, `saveSyncPreset`,
-`saveInventoryPreset`, `renamePreset`, `deletePreset`, `recoverPresets`) and
+`saveInventoryPreset`, `renamePreset`, `deletePreset`, `reorderPresets`, `recoverPresets`) and
 admits only an exact reply: presets listed only under `ready`, at most 32, each
 name once and each kind with exactly its own locations and flags; applied choices
-with a slot only when `resolved` and never a continuation; a change naming the preset it
-was asked for and a refusal its reason. A change whose outcome is uncertain
+with a slot only when `resolved` and never a continuation; only saves and renames
+return the requested name. A refusal gives its reason. A change whose outcome is uncertain
 rejects without replay or observation; its caller reads the presets again.
 
 ### History values

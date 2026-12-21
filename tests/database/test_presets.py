@@ -64,6 +64,27 @@ KNOWN_ANSWER = (
 )
 
 
+def test_reorder_preserves_other_slots_and_checks_current_names(tmp_path: Path) -> None:
+    store = PresetStore(tmp_path / "presets.json")
+    a, b, c = _sync("A"), _sync("B", source="Other"), _sync("C")
+    x, y = _inventory("X"), _inventory("Y", root="Other")
+    for preset in (a, x, b, y, c):
+        store.add(preset)
+    other = PresetStore(store.path)
+    other.reorder("inventory", ("X", "Y"), 1, 0)
+    previous = store.path.read_bytes()
+    store.reorder("sync", ("A", "B", "C"), 0, 2)
+    assert other.read().presets == (b, y, c, x, a)
+    assert store.backup_path.read_bytes() == previous
+    saved = store.path.read_bytes()
+    for names in (("A", "B", "C"), ("b", "C", "A"), ("B", "C"), ("B", "B", "A")):
+        with pytest.raises(PresetsRefused) as refused:
+            other.reorder("sync", names, 0, 1)
+        assert refused.value.reason == "order-changed"
+        assert store.path.read_bytes() == saved
+        assert store.backup_path.read_bytes() == previous
+
+
 def test_known_answer_bytes_and_one_bak_generation(tmp_path: Path) -> None:
     store = PresetStore(tmp_path / "presets.json")
     store.add(_inventory())
