@@ -56,6 +56,7 @@ const GLYPH_CLASSES = Object.freeze({
   "play-filled": "nami-icon--play-filled",
   "prohibited": "nami-icon--prohibited",
   "question-circle": "nami-icon--question-circle",
+  "re-order-dots-vertical": "nami-icon--re-order-dots-vertical",
   "record-stop": "nami-icon--record-stop",
   "rename": "nami-icon--rename",
   "replay": "nami-icon--replay",

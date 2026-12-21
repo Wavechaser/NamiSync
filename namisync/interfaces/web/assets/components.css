@@ -1166,6 +1166,12 @@ body {
   --nami-icon-mask-lg: url("./icons/question_circle_24_regular.svg");
 }
 
+.nami-icon--re-order-dots-vertical {
+  --nami-icon-mask-sm: url("./icons/re_order_dots_vertical_16_regular.svg");
+  --nami-icon-mask-md: url("./icons/re_order_dots_vertical_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/re_order_dots_vertical_24_regular.svg");
+}
+
 .nami-icon--record-stop {
   --nami-icon-mask-sm: url("./icons/record_stop_16_regular.svg");
   --nami-icon-mask-md: url("./icons/record_stop_20_regular.svg");

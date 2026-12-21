@@ -225,13 +225,35 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   await savePreset("Gone");
   return {initial, nightly, gone, card: presetCard()};
 """, None),
+        ("drag", r"""
+  setup().querySelector(".nami-presets__edit").click();
+  const start = point(editRow("Nightly").querySelector(".nami-presets__handle"));
+  return {drag: start, end: {x: start.x, y: editRow("Gone").getBoundingClientRect().bottom - 5}};
+""", None),
+        ("insertion", r"""
+  const item = editRow("Gone");
+  if (item.dataset.insert !== "after" || getComputedStyle(item, "::after").borderTopWidth === "0px") {
+    throw new Error("missing insertion marker");
+  }
+  return {release: true};
+""", None),
+        ("reordered", r"""
+  await until(() => presetCard().edit_rows[0]?.name === "Gone", "the move to be saved");
+  return {card: presetCard()};
+""", None),
     ),
     "b": (
         ("listed", r"""
   await setupReady();
   await until(() => presetCard().rows.length === 2, "both presets listed");
+  const order = presetCard().rows.map(item => item.name);
+  setup().querySelector(".nami-presets__edit").click();
+  editRow("Nightly").querySelector(".nami-presets__handle")
+    .dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp"}));
+  await until(() => presetCard().edit_rows[0]?.name === "Nightly", "keyboard reorder");
+  setup().querySelector(".nami-presets__edit").click();
   setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
-  return {card: presetCard(), form: form()};
+  return {order, card: presetCard(), form: form()};
 """, "listed"),
         ("gone_point", r"""
   journey.beforeGone = {form: form(), status: presetCard().status};
@@ -376,6 +398,17 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   const card = presetCard();
   for (let i = 2; i <= 5; i++) await savePreset(`Saved ${i}`);
   if (!await savePreset("Sixth")) throw new Error("No overflowing draft exercised");
+  setup().querySelector(".nami-presets__edit").click();
+  const fifth = editRow("Saved 5");
+  const handle = fifth.querySelector(".nami-presets__handle");
+  const body = fifth.parentElement;
+  body.scrollTop = 0;
+  handle.focus();
+  handle.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown"}));
+  await until(() => body.children[5] === fifth, "move past the visible rows");
+  if (document.activeElement !== handle || fifth.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom + 1) {
+    throw new Error("Keyboard move lost the focused row");
+  }
   return {card};
 """, None),
     ),
@@ -419,6 +452,17 @@ def _drive(window: object, phase: str, paths: dict[str, str], recorder: _Recorde
                 return
             if "click" in value:
                 click(value["click"], lambda: run(index + 1), name)
+                return
+            if "drag" in value:
+                report["end"] = value["end"]
+                down = {"type": "mousePressed", "button": "left", "buttons": 1, **value["drag"]}
+                move = {"type": "mouseMoved", "button": "left", "buttons": 1, **value["end"]}
+                cdp.call("Input.dispatchMouseEvent", down, lambda _: cdp.call(
+                    "Input.dispatchMouseEvent", move, lambda _: run(index + 1), "drag-move"), "drag-down")
+                return
+            if "release" in value:
+                up = {"type": "mouseReleased", "button": "left", "buttons": 0, **report.pop("end")}
+                cdp.call("Input.dispatchMouseEvent", up, lambda _: run(index + 1), "drag-up")
                 return
             report[name] = value
             if capture is None:

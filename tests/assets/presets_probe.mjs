@@ -40,6 +40,7 @@ const modules = await assetModules(process.argv[2], {
     export const saveInventoryPreset = call("saveInventory");
     export const renamePreset = call("rename");
     export const deletePreset = call("delete");
+    export const reorderPresets = call("reorder");
     export const recoverPresets = call("recover");`,
 });
 const { BridgeCommandError, BridgeTransportError } = await modules.load("bridge.js");
@@ -1006,6 +1007,34 @@ const cases = {
     assert.equal(active(), view.part("edit"), "the toggle keeps focus");
   },
 
+  async "edit-reorder"() {
+    const a = sync("A"), b = sync("B"), other = inventory("Other");
+    const view = await edit([a, other, b]);
+    const handle = view.control("A", "handle");
+    assert.equal(iconOf(handle), "re-order-dots-vertical");
+    assert.equal(handle.ariaLabel, "Reorder 'A'");
+    handle.dispatch("keydown", {key: "ArrowUp"});
+    assert.deepEqual(names(), [], "no wrap at the first row");
+    handle.dispatch("keydown", {key: "ArrowDown"});
+    const request = take("reorder");
+    assert.deepEqual(request.args.slice(0, 4), ["sync", ["A", "B"], 0, 1]);
+    request.args[4]();
+    assert.match(view.status(), /taking longer/);
+    handle.dispatch("keydown", {key: "ArrowDown"});
+    assert.deepEqual(names(), [], "the pending move is never replayed");
+    assert.deepEqual(view.names(), ["A", "B"], "only the reread changes the list");
+    request.resolve(changed("reordered"));
+    await flush();
+    await settle([b, other, a]);
+    assert.deepEqual(view.names(), ["B", "A"]);
+    assert.equal(view.status(), "");
+    handle.dispatch("keydown", {key: "ArrowUp"});
+    await answer("reorder", refused("order-changed"));
+    assert.match(view.status(), /order changed/);
+    await settle([a]);
+    assert.equal(view.control("A", "handle").disabled, true);
+  },
+
   async "edit-delete"() {
     const view = await edit([sync("A"), sync("B"), sync("C")]);
     view.control("B", "delete").click();
@@ -1456,6 +1485,7 @@ const cases = {
       rename: { expired: NOT_CHANGED, rejected: NOT_CHANGED, unconfirmed: NOT_CONFIRMED,
         unsent: "Use 1 to 64 characters, without control characters." },
       delete: { expired: NOT_CHANGED, rejected: NOT_CHANGED, unconfirmed: NOT_CONFIRMED, unsent: NOT_CHANGED },
+      reorder: { expired: NOT_CHANGED, rejected: NOT_CHANGED, unconfirmed: NOT_CONFIRMED, unsent: NOT_CHANGED },
       recover: { expired: NOT_CHANGED, rejected: NOT_CHANGED, unconfirmed: NOT_CONFIRMED, unsent: NOT_CHANGED },
       apply: { expired: appliedRefused, rejected: appliedRefused, unconfirmed: appliedUnconfirmed,
         unsent: appliedUnconfirmed },
@@ -1549,6 +1579,15 @@ const cases = {
         await flush();
         const shown = view.status();
         await settle([sync("Home")]);
+        return [shown, view.status()];
+      },
+      async reorder(error) {
+        const view = await edit([sync("Home"), sync("Away")]);
+        view.control("Home", "handle").dispatch("keydown", {key: "ArrowDown"});
+        take("reorder").reject(error);
+        await flush();
+        const shown = view.status();
+        await settle([sync("Home"), sync("Away")]);
         return [shown, view.status()];
       },
       async delete(error) {

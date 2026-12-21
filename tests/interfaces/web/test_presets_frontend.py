@@ -57,7 +57,7 @@ def test_preset_ingress_bounds_match_python_owners() -> None:
 
 PRESETS_SCENARIOS = (
     "store-coalescing", "availability-reuse", "listing-states", "rows-and-availability", "apply-advisory", "apply", "save",
-    "edit-listing", "flags", "edit-rename", "edit-delete", "edit-states", "status-context",
+    "edit-listing", "flags", "edit-rename", "edit-reorder", "edit-delete", "edit-states", "status-context",
     "edit-availability", "status-owner", "edit-status",
     "status-elsewhere", "failure-texts", "status-form", "name-drafts", "late-effects", "status-late", "status-host",
 )

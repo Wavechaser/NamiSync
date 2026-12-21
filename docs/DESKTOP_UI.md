@@ -426,6 +426,7 @@ artwork.
 | Delete | `delete` | An actual removal action; retain consequence wording where needed. |
 | Edit presets | `edit` | The Presets card's edit mode toggle, pressed while on; not an edit of Setup. |
 | Rename | `rename` | Opens an inline rename of the named item. |
+| Reorder preset | `re-order-dots-vertical` | Drag a saved preset within the displayed type. |
 | Development instance | `apps` | The title strip's development badge, an image named "Development"; not an action. |
 
 ## Host and security boundary
@@ -676,6 +677,14 @@ Edits, folder rechecks and list rereads preserve outcomes, including
 refusals arriving after an edit. Only Apply needs an unchanged draft
 and folder choices to install. A save's answer takes no focus from outside
 the card and cannot dismiss a reopened name editor.
+
+In Edit presets, drag the dotted handle left of the name to a gap in the
+list. A line marks the proposed insertion. Near the top or bottom the list
+scrolls. Escape, loss of capture or dropping outside the list cancels.
+Up and Down on a focused handle move one place. Reordering is unavailable
+while naming or confirming deletion, during a request or with only one row.
+The list shows the saved order after rereading. A stale order is refused
+and the refreshed list lets the user choose again.
 
 Presets are renamed and deleted in place. Edit presets, an icon toggle
 (`edit`) beside Refresh, pressed while on and then filled

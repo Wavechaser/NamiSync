@@ -104,6 +104,7 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     # Nightly 2, still Online.
     b = _launch(headed_installed_wheel, root, data, "b", paths)
     listed = b["listed"]["card"]
+    assert b["listed"]["order"] == ["Gone", "Nightly"], "drag persists across restarts"
     assert [row["name"] for row in listed["rows"]] == ["Nightly", "Gone"]
     shown_nightly, gone = listed["rows"]
     # The listing's flags, as saved: Nightly's non-default options and its filter.

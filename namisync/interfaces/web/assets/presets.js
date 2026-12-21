@@ -176,6 +176,17 @@ export const OUTCOMES = Object.freeze({
     unconfirmed: () => NOT_CONFIRMED,
     unsent: () => NOT_CHANGED,
   }),
+  reorder: Object.freeze({
+    delayed: () => "Saving the preset order is taking longer. Waiting for confirmation…",
+    reply: (result) => result.disposition === "reordered" ? "reordered" : "refused",
+    reordered: () => "",
+    refused: ({ kind }, { reason }) => reason === "order-changed"
+      ? "The preset order changed. Review the refreshed list and try again." : saveRefusal(reason, kind),
+    expired: () => NOT_CHANGED,
+    rejected: () => NOT_CHANGED,
+    unconfirmed: () => NOT_CONFIRMED,
+    unsent: () => NOT_CHANGED,
+  }),
   recover: Object.freeze({
     delayed: () => "Setting the damaged file aside is taking longer…",
     reply: (result) => result.disposition === "set-aside" ? "setAside" : "refused",
@@ -395,6 +406,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   // focus after a change.
   let editMode = false;
   let editing = null;
+  let drag = null;
   let focusName = null;
   let focusListed = null;
 
@@ -497,9 +509,81 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     row.title = reasons.join(" ");
   }
 
+  function movePreset(from, to) {
+    if (!editMode || !editable() || editing || status.busy || from === to) return;
+    const kind = context.kind;
+    const names = [...edit.body.children].filter(row => parts.has(row)).map(row => parts.get(row).preset.name);
+    if (from < 0 || from >= names.length || to < 0 || to >= names.length) return;
+    void status.run("reorder", {kind}, onDelayed => store.reorder(kind, names, from, to, onDelayed));
+  }
+
+  // The gap is in the original list. Removing the source shifts later gaps
+  // up by one. Only the marker moves until the store publishes its reread.
+  function startDrag(event, handle, row) {
+    if (drag || event.button !== 0 || !event.isPrimary || handle.ariaDisabled === "true") return;
+    const {pointerId} = event;
+    const body = edit.body;
+    const rows = [...body.children].filter(item => parts.has(item));
+    const from = rows.indexOf(row);
+    let marker = null;
+    let frame = null;
+    let target = from;
+
+    function point(x, y) {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      if (marker) delete marker.dataset.insert;
+      target = from;
+      const bounds = body.getBoundingClientRect();
+      if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return;
+      const edge = y < bounds.top + 20 ? -1 : y > bounds.bottom - 20 ? 1 : 0;
+      if (edge && (edge < 0 ? body.scrollTop > 0 : body.scrollTop + body.clientHeight < body.scrollHeight - 1)) {
+        frame = requestAnimationFrame(() => {
+          body.scrollTop += edge * 6;
+          point(x, y);
+        });
+      }
+      let gap = rows.findIndex(item => {
+        const rect = item.getBoundingClientRect();
+        return y < (rect.top + rect.bottom) / 2;
+      });
+      if (gap < 0) gap = rows.length;
+      target = gap > from ? gap - 1 : gap;
+      if (target === from) return;
+      marker = rows[target];
+      marker.dataset.insert = target < from ? "before" : "after";
+    }
+
+    function move(e) {
+      if (e.pointerId === pointerId) point(e.clientX, e.clientY);
+    }
+    function drop(e) {
+      if (e.pointerId !== pointerId) return;
+      point(e.clientX, e.clientY);
+      cancel();
+      movePreset(from, target);
+    }
+    function cancel() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      if (marker) delete marker.dataset.insert;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", drop);
+      handle.removeEventListener("lostpointercapture", cancel);
+      window.removeEventListener("blur", cancel);
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      drag = null;
+    }
+    handle.setPointerCapture(pointerId);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", drop);
+    handle.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("blur", cancel);
+    drag = {cancel, list: store.presets};
+  }
+
   // An edit row: the name (or, while open, its new name or the delete
   // question), the folders, and Rename and Delete (or Save and Cancel).
-  function decorateEditRow(row, { preset, locations, mode, enabled }, kept) {
+  function decorateEditRow(row, { preset, locations, mode, enabled, movable }, kept) {
     if (!kept) {
       const nameCell = document.createElement("div");
       const name = document.createElement("span");
@@ -511,11 +595,21 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       const actions = document.createElement("div");
       const rename = iconButton("rename", "nami-presets__rename");
       const remove = iconButton("delete", "nami-presets__delete");
+      const handle = iconButton("re-order-dots-vertical", "nami-presets__handle");
+      handle.ariaKeyShortcuts = "ArrowUp ArrowDown";
+      handle.addEventListener("pointerdown", event => startDrag(event, handle, row));
+      handle.addEventListener("keydown", event => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        if (drag || event.repeat || handle.ariaDisabled === "true") return;
+        const from = [...edit.body.children].indexOf(row);
+        movePreset(from, from + (event.key === "ArrowUp" ? -1 : 1));
+      });
       row.classList.add("nami-presets__edit-row");
       nameCell.classList.add("nami-presets__edit-name");
       name.classList.add("nami-presets__name-value");
       question.classList.add("nami-presets__question");
-      nameCell.append(name, input, question);
+      nameCell.append(handle, name, input, question);
       folders.classList.add("nami-presets__folders");
       actions.classList.add("nami-presets__edit-actions");
       actions.append(rename, remove, save, cancel);
@@ -530,12 +624,16 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
         event.preventDefault();
         end(current());
       });
-      parts.set(row, { name, input, question, folders, rename, remove, save, cancel, preset, mode });
+      parts.set(row, { name, input, question, folders, handle, rename, remove, save, cancel, preset, mode });
     }
     const retained = parts.get(row);
     const marked = quoted(preset.name);
     retained.preset = preset;
     retained.mode = mode;
+    retained.handle.ariaLabel = `Reorder ${marked}`;
+    retained.handle.title = `Drag or use Up and Down to move ${marked}`;
+    retained.handle.disabled = !enabled || editing !== null || !movable;
+    retained.handle.ariaDisabled = String(retained.handle.disabled || status.busy);
     row.dataset.presetKind = preset.kind;
     render.renderFilesystemText(retained.name, preset.name);
     retained.name.title = render.visibleFilesystemText(preset.name);
@@ -581,6 +679,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   function paint() {
+    if (drag && (!editMode || !editable() || editing || status.busy || drag.list !== store.presets)) drag.cancel();
     status.show();
     saveAs.hidden = !context?.visible;
     if (context === null || !context.visible) {
@@ -605,9 +704,16 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       editing.mode === "delete" ? preset === editing.preset : preset.name === editing.name)) closeEdit();
     const items = shown.map(preset => ({ preset, locations: store.locationsOf(preset), selectable: enabled }));
     rows.setRows(items);
+    const moving = focused?.classList.contains("nami-presets__handle") ? focused.closest('[role="row"]') : null;
+    const oldIndex = moving ? [...edit.body.children].indexOf(moving) : -1;
     editRows.setRows(editMode ? items.map(({ preset, locations }) => ({
-      preset, locations, mode: editing?.name === preset.name ? editing.mode : null, enabled: editAllowed,
+      preset, locations, mode: editing?.name === preset.name ? editing.mode : null,
+      enabled: editAllowed, movable: items.length > 1,
     })) : []);
+    if (moving && document.activeElement === focused && edit.body.contains(moving)
+        && [...edit.body.children].indexOf(moving) !== oldIndex) {
+      moving.scrollIntoView({block: "nearest", inline: "nearest"});
+    }
     // Keep the editor's place until the saved row replaces it on reread.
     const confirmed = savedRow && savedRow.list !== store.presets ? savedRow : null;
     if (confirmed) savedRow = null;
@@ -703,6 +809,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   function retireVisit() {
+    drag?.cancel();
     savedRow = null;
     if (editing?.mode === "delete") closeEdit();
     status.leave();
@@ -860,6 +967,11 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   });
   editButton.addEventListener("click", toggleEditMode);
   card.addEventListener("keydown", (event) => {
+    if (drag && event.key === "Escape") {
+      event.preventDefault();
+      drag.cancel();
+      return;
+    }
     if (event.key !== "Escape" || editing?.mode !== "delete") return;
     event.preventDefault();
     closeEdit();
@@ -899,6 +1011,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   return Object.freeze({ element: card, saveAs, render: renderCard, suspend, dispose() {
+    drag?.cancel();
     closeEdit();
     unsubscribe();
   }});
