@@ -23,6 +23,17 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Refine preset rows, volume badges and the component gallery (2026-12-21)
+
+Empty preset tables keep their headers and five row slots. Names wrap to
+two lines in a fixed-width column. Sync lists the source above the target
+and keeps their labels in tooltips. Active settings in Presets and Plan
+use filled icons.
+
+Preset badges group the label and serial in monospace. Locations badges contain
+only the serial. Volume IDs and review checksums use monospace type.
+Gallery controls wrap below the caption strip to clear the window buttons.
+
 #### Identify saved folders and read Sync settings at a glance (2026-12-21)
 
 Setup presets show each disk's saved serial and its label when available.

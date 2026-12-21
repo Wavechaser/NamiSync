@@ -5,20 +5,20 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-G10 through G12 preset presentation — 2026-12-21, against `75fb13ea`
+## M2-G13 through G16 gallery and presets — 2026-12-21, against `fcc2ffb8`
 
 **Next** — B3c and B22 remain on hold. Drive letters in volume display
 and review of B3b findings remain deferred.
 
-**Done** — [G10–G12](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
-Clear buttons share interaction states. Presets show saved volume serials,
-available labels and paths that shorten in the middle. Sync adds four
-settings indicators. Labels reflect the availability probe and may change
-on Refresh. No preset format, admission or ordering changes.
+**Done** — [G13–G16](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
+The gallery separates its caption and actions. Presets keep an empty
+table, fixed-width names and unlabeled Sync paths in source-target order.
+Volume badges, monospace IDs and checksums, and filled active settings
+are in place. The product window frame and preset storage are unchanged.
 
-**Verified** — 10,085 ordinary tests passed with 6 skipped.
-All 59 installed desktop tests, 13 import contracts and the pinned
-icon catalog check passed.
+**Verified** — At `ebd09ffd`, 10,085 ordinary tests passed with 6 skipped.
+All 59 installed desktop checks passed. After the badge spacing and font
+adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
 
 **In flight** — None. Nothing pushed.
 

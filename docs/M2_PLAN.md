@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G12](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G16](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -2004,19 +2004,22 @@ G10–G12 passed independent and integrated review.
 All 59 installed desktop tests, 13 import contracts and the pinned
 icon catalog check passed.
 
-Gallery and preset polish (accepted 2026-12-21). Preserve frame behavior,
-stored data, preset order and folder admission. Check focused probes, review
-each outcome and verify the combined installed gallery and desktop.
+- **M2-G13 Gallery header** (complete 2026-12-21, `33efc9bf`). Gallery
+  controls wrap below the caption strip. The installed gallery checks
+  placement at catalog and minimum window sizes.
+- **M2-G14 Volume badges and checksums** (complete 2026-12-21, `421b0ea6`).
+  Presets badge both label and serial. Locations badges only the serial.
+  Volume serials and item detail checksums use monospace.
+- **M2-G15 Active indicators** (complete 2026-12-21, `41a580d3`). Plan
+  and Presets use pinned Filled artwork for active settings.
+- **M2-G16 Preset table** (complete 2026-12-21, `ebd09ffd`, `fcc2ffb8`). Empty tables
+  retain their five slots. Names wrap to two lines in 10rem. Source and
+  Target stay in tooltips and accessible labels.
 
-- **G13 Gallery header.** Keep the caption strip clear and the gallery
-  controls reachable. Check the gallery at its installed sizes.
-- **G14 Volume badges and checksums.** Share muted disk badges, keeping
-  Locations labels separate. Check monospace serials and review digests.
-- **G15 Active indicators.** Use pinned Filled artwork in Presets and
-  Plan. Check active and alternative states and the icon catalog.
-- **G16 Preset table.** Keep a ready empty table, remove visible Sync
-  path prefixes and wrap names over two lines within 10rem. Verify both
-  preset types and both modes, including narrow and empty states.
+G13–G16 passed independent and integrated review.
+At `ebd09ffd`, 10,085 ordinary tests passed with 6 skipped.
+All 59 installed desktop checks passed. After the badge spacing and font
+adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
 
 ### Segment S — Simplify The Desktop
 
