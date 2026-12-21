@@ -1974,7 +1974,9 @@ passed 10069 tests with 6 skipped.
   the other type's slots. No file format change or automatic replay.
 - **M2-G9 Edit handles** (complete 2026-12-21, `25211ee7`, `223f050c`). Drag the
   dotted handle to an insertion line or move with Up and Down. Only the
-  reread changes the displayed order.
+  reread changes the displayed order. G9 also covers a reserved handle
+  slot aligned with Name and transparent editor actions. The installed
+  Presets journey checks both modes and drag.
 
 G7–G9 passed independent review. The installed journey verifies draft
 placement and focus, the insertion line, persistence through restart and

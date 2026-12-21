@@ -2138,25 +2138,20 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   gap: var(--space-2);
 }
 
-.nami-presets__edit,
-.nami-presets__refresh,
-.nami-presets__rename,
-.nami-presets__delete {
+.nami-presets__action {
+  block-size: 2rem;
+  flex: 0 0 auto;
+  inline-size: 2rem;
+  padding: 0;
   background: var(--color-semantic-transparent);
   border-color: var(--color-semantic-transparent);
 }
 
-.nami-presets__edit:not(:disabled):hover,
-.nami-presets__refresh:not(:disabled):hover,
-.nami-presets__rename:not(:disabled):hover,
-.nami-presets__delete:not(:disabled):hover {
+.nami-presets__action:not(:disabled):hover {
   background: var(--color-selection-highlight);
 }
 
-.nami-presets__edit:not(:disabled):active,
-.nami-presets__refresh:not(:disabled):active,
-.nami-presets__rename:not(:disabled):active,
-.nami-presets__delete:not(:disabled):active {
+.nami-presets__action:not(:disabled):active {
   background: var(--color-selection-highlight-pressed);
 }
 
@@ -2172,16 +2167,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 :is(.nami-presets__edit, .nami-presets__delete)[aria-pressed="true"]:not(:disabled):active {
   background: var(--color-accent-fill-pressed);
-}
-
-.nami-presets__edit,
-.nami-presets__refresh,
-.nami-presets__rename,
-.nami-presets__delete {
-  block-size: 2rem;
-  flex: 0 0 auto;
-  inline-size: 2rem;
-  padding: 0;
 }
 
 @media (forced-colors: active) {
@@ -2255,10 +2240,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   padding-block: 0;
 }
 
-.nami-presets__table .nami-presets__heading:first-child {
-  padding-inline-start: var(--space-4);
-}
-
 .nami-presets__table .nami-data-table__cell {
   align-items: stretch;
   flex-direction: column;
@@ -2278,7 +2259,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   inline-size: 100%;
   min-block-size: 3.5rem;
   padding: var(--space-2) var(--space-3);
-  padding-inline-start: var(--space-4);
   text-align: start;
 }
 
@@ -2299,8 +2279,10 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   grid-template-columns: 3.5em minmax(0, 1fr);
 }
 
+.nami-presets__table .nami-presets__heading:first-child,
+.nami-presets__select,
 .nami-presets__table .nami-data-table__cell.nami-presets__edit-name {
-  padding-inline-start: var(--space-4);
+  padding-inline-start: calc(var(--space-2) * 2 + var(--icon-size-sm));
 }
 
 .nami-presets__table .nami-presets__edit-row .nami-data-table__cell.nami-presets__edit-name {
@@ -2312,12 +2294,9 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-presets__handle {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
   color: var(--color-neutral-foreground-secondary);
   cursor: grab;
-  flex: none;
-  inline-size: 1.5rem;
+  inline-size: var(--icon-size-sm);
   touch-action: none;
 }
 

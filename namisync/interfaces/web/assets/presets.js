@@ -327,8 +327,8 @@ function presetsTable(headings) {
   return { viewport, table, body };
 }
 
-function iconButton(icon, classes, role = "subtle") {
-  const value = button("", `nami-button nami-button--${role} nami-icon-button ${classes}`);
+function iconButton(icon, classes) {
+  const value = button("", `nami-button nami-button--subtle nami-icon-button nami-presets__action ${classes}`);
   value.append(createIcon(document, icon, "sm"));
   return value;
 }
@@ -339,7 +339,7 @@ function nameEditor(inputClass, saveClass, cancelClass, commit, discard) {
   input.type = "text";
   input.autocomplete = "off";
   input.spellcheck = false;
-  const save = iconButton("save-filled", saveClass, "primary");
+  const save = iconButton("save-filled", saveClass);
   const cancel = iconButton("dismiss", cancelClass);
   save.ariaLabel = save.title = "Save";
   cancel.ariaLabel = cancel.title = "Cancel";

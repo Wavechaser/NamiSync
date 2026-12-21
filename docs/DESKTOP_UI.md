@@ -678,9 +678,11 @@ refusals arriving after an edit. Only Apply needs an unchanged draft
 and folder choices to install. A save's answer takes no focus from outside
 the card and cannot dismiss a reopened name editor.
 
-In Edit presets, drag the dotted handle left of the name to a gap in the
-list. A line marks the proposed insertion. Near the top or bottom the list
-scrolls. Escape, loss of capture or dropping outside the list cancels.
+The Name heading and rows reserve the same space for a 16px handle even
+outside Edit presets. In Edit presets, drag the dotted handle left of the
+name to a gap in the list. A line marks the proposed insertion. Near the
+top or bottom the list scrolls. Escape, loss of capture or dropping
+outside the list cancels.
 Up and Down on a focused handle move one place. Reordering is unavailable
 while naming or confirming deletion, during a request or with only one row.
 The list shows the saved order after rereading. A stale order is refused
@@ -695,7 +697,8 @@ type's presets, offline ones included. Each row's Actions hold Rename
 the marked preset name ("Rename 'Nightly'"). Rename edits the name inline in
 its row (Enter or Save sends the trimmed name, Escape or Cancel restores; the
 identical name closes without sending, while a change of case is a rename).
-Rename uses Save and Dismiss icons for Save and Cancel. Delete asks
+Rename and new presets use transparent Save and Cancel icon buttons
+matching Rename and Delete. Delete asks
 "Delete 'Nightly'?" in place of the name and arms the same button for five
 seconds. Only a second activation during that interval deletes. Holding
 Enter cannot confirm. Escape in the card, another row action, Refresh,

@@ -322,6 +322,14 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   const width = () => [...card.querySelectorAll(".nami-presets__heading:last-child")]
     .find(shown).getBoundingClientRect().width;
   const availability = width();
+  const textLeft = element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect().left;
+  };
+  const headingLeft = () => textLeft([...card.querySelectorAll(".nami-presets__heading:first-child")].find(shown));
+  const nameLeft = textLeft(row("Nightly").querySelector(".nami-presets__name-value"));
+  if (nameLeft !== headingLeft()) throw new Error("Name heading misaligned");
   if (card.querySelector('[role="separator"]')) throw new Error("Unexpected preset resizer");
   setup().querySelector(".nami-presets__edit").click();
   const editing = await until(() => {
@@ -329,11 +337,22 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     return value.editing && value.edit_rows.length === 2 ? value : null;
   }, "edit mode");
   if (width() !== availability || !card.querySelector(".nami-icon--edit-filled")) throw new Error("Edit mode layout");
+  const nightly = editRow("Nightly");
+  if (nameLeft !== headingLeft() || nameLeft !== textLeft(nightly.querySelector(".nami-presets__name-value"))
+      || nightly.querySelector(".nami-presets__handle").getBoundingClientRect().width !== 16) {
+    throw new Error("Edit mode shifted names or changed the handle width");
+  }
   editRow("Nightly").querySelector(".nami-presets__rename").click();
   const input = await until(() => {
     const value = editRow("Nightly")?.querySelector(".nami-presets__new-name");
     return shown(value) ? value : null;
   }, "the rename row");
+  for (const selector of [".nami-presets__rename-save", ".nami-presets__edit-cancel"]) {
+    const style = getComputedStyle(nightly.querySelector(selector));
+    if (style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.borderTopColor !== "rgba(0, 0, 0, 0)") {
+      throw new Error("Expected a transparent rename action: " + selector);
+    }
+  }
   const focused = document.activeElement === input;
   input.value = "Nightly 2";
   setup().querySelector(".nami-presets").scrollIntoView({block: "center"});

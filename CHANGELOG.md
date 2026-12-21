@@ -32,6 +32,8 @@ actions stay quiet.
 
 In Edit presets, drag the dots beside a name or focus them and press Up or
 Down. Sync and Integrity keep independent orders across restarts.
+The Name heading and preset names stay aligned when toggling Edit.
+Save and Cancel share the transparent style of Rename and Delete.
 
 #### Resize record columns and edit presets in place (2026-12-21)
 
