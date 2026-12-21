@@ -1337,56 +1337,44 @@ pages (`NEWER_PAGES`); beyond that the oldest is forgotten and Newest still
 reaches the first page. The page size is the adapter's; the browser never sends
 one.
 
-The gallery previews `createCalendar` (`calendar.js`) in single-date and
-inclusive range modes. Its Sunday-first grid marks local today. Select the
-heading to browse months, then decades of years. Arrows move one cell or
-row. Page Up/Down and header buttons move one month, year or decade.
-Header jumps slide the buffered rows briefly. Keyboard paging, reduced
-motion, interrupted slides and jumps beyond the buffer land immediately.
-WebView2 scrolls each grid continuously beneath the fixed heading and
-weekday labels. Only nearby rows are mounted. The heading follows the
-middle of the visible rows. The first of each month shows its three-letter
-month above the number inside the day circle. When today is
-selected, a thin contrasting ring sits inside the accent rim. The range
-band runs between endpoint centers. The first range click starts a draft,
-hover previews it and the second click orders the endpoints. Equal endpoints
-cover one day. Apply returns one or two YYYY-MM-DD strings. Cancel, Escape
-and outside clicks discard the draft. Closing restores focus to the field.
-Optional inclusive `min` and `max` dates use the same format and default to
-0001-01-01 and 9999-12-31. Partial months and years stay available when
-they contain a selectable day. The bounds in the third gallery example
-are illustrative. History filtering and time-zone conversion are unchanged.
+History and the gallery share `createCalendar` in `calendar.js`. Its
+Sunday-first grid marks local today. Select the heading to browse months,
+then decades of years. Arrows move one cell or row. Page Up/Down and header
+buttons move one month, year or decade. Header jumps slide the buffered
+rows briefly. Keyboard paging, reduced motion, interrupted slides and
+jumps beyond the buffer land immediately. WebView2 scrolls each grid
+continuously beneath the fixed heading and weekday labels. Only nearby
+rows are mounted. The heading follows the middle of the visible rows.
+The first of each month shows its three-letter month above the number.
+When today is selected, a thin contrasting ring sits inside the accent rim.
+The range band runs between endpoint centers. The gallery includes a
+single-date field and range examples. Optional inclusive `min` and `max`
+dates default to 0001-01-01 and 9999-12-31. A month or year remains
+available when it contains any selectable day.
 
-History's Since and Until (M2-B6 O2b) filter by whole local days. Each
-uses three of the same comboboxes, each captioned above its box and
-named by bound and caption ("Since Year 2026"): Year (Any, then this year and
-the nine before it, as of the page's first showing), Month (Any, 01–12) and Day
-(Any, 01–31). Month waits for a year and Day for a month, choosing the value
-already chosen changes nothing, and choosing Any
-clears the parts after it. A long list scrolls inside its popup and keeps the
-active option in view. `historyDateRange` (`history.js`) turns the choice into
-UTC instants in the user's time zone: Since from local midnight of the first
-day it covers, Until to the local midnight after the last (a year or month
-covers its days), so a day across a daylight-saving change is 23 or 25 hours,
-and where a midnight does not exist the day starts at its first instant. The
-owner reads with since inclusive and until exclusive
-([BRIDGE](BRIDGE.md#history-values)). A day the calendar lacks ("There is no
-2026-02-30. Choose a day from 01 to 28 for Since.") or Since after Until
-("Since is after Until. Choose a Since date on or before the Until date.") is
-said in the list's place, as a status, and nothing is read (a read still
-pending is dropped): the list shows no
-runs, the pagers wait, and Refresh or a new Activity sends nothing until the
-days name a range again. Any change of a bound, like a change of Activity,
-drops an older reply and reads the first page without a cursor. The page owns
-the chosen days; the owner holds the instants and keeps them across visits.
-An empty listing under a range reads "History holds no runs in the chosen
-dates." (or "no Sync runs"). The CLI keeps `--since` only.
+History's **All dates** field opens one calendar for the current calendar
+year and the previous nine, fixed when the page first opens. **Range**
+previews the interval on hover and orders the two dates on the second
+click. Click the same day twice for one day. **From** includes that day and
+later runs. **Through** includes that day and earlier runs. **Clear**
+prepares a return to all dates. Only **Apply** commits. Cancel, Escape
+and outside clicks discard the draft. Closing restores focus to the field.
+
+The picker returns whole local dates as YYYY-MM-DD, with null for each
+open end. `historyDateRange` in `history.js` converts the first day's local
+midnight and the midnight following the last day independently into UTC
+instants. A day can span 23 or 25 hours and a missing midnight starts at
+the first local instant. The reader uses an inclusive lower bound and
+exclusive upper bound ([BRIDGE](BRIDGE.md#history-values)). Applying the
+same filter retains the current page. A changed filter drops pending replies
+and reads the first page with the selected Activity. The owner retains the
+instants across visits. An empty filtered listing reads “History holds no
+runs in the chosen dates.” The CLI keeps `--since` only.
 
 As on the review pages, the page fills the work panel, which does not scroll:
 each table takes the page's remaining height and scrolls inside its own body,
-and a new page of rows starts at its top. The header (Activity and Refresh,
-with Since and Until on a second row of their own, each bound wrapping as a
-whole inside it; run detail hides the filters), Back to runs with Open in
+and a new page of rows starts at its top. The header (Activity, date filter
+and Refresh, with the filters hidden in run detail), Back to runs with Open in
 Setup, the summary card and both pagers stay in view down to the window's
 minimum size; a long summary scrolls inside its card, which is capped and, like
 Plan's summary row, shrinks before the item table goes below its minimum. Items are a flat list; a folder tree like Plan's and Inventory's is

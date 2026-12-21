@@ -36,7 +36,7 @@ function button(label, action, glyph) {
 }
 
 export function createCalendar({
-  range = false, min = "0001-01-01", max = "9999-12-31", onApply = () => {},
+  openEnded = false, range = openEnded, min = "0001-01-01", max = "9999-12-31", onApply = () => {},
 } = {}) {
   const first = new Date(min);
   const last = new Date(max);
@@ -47,7 +47,7 @@ export function createCalendar({
   const clamp = (value) => value < first ? first : value > last ? last : value;
   const root = document.createElement("div");
   root.className = "nami-calendar";
-  const prompt = range ? "Select a date range" : "Select a date";
+  const prompt = openEnded ? "All dates" : range ? "Select a date range" : "Select a date";
   const trigger = button("", open);
   trigger.className = "nami-button nami-calendar__field";
   trigger.ariaHasPopup = "dialog";
@@ -57,8 +57,33 @@ export function createCalendar({
   trigger.append(caption, createIcon(document, "calendar", "sm"));
   const popup = document.createElement("dialog");
   popup.className = "nami-calendar__popup";
-  popup.ariaLabel = prompt;
+  popup.ariaLabel = openEnded ? "Filter by date" : prompt;
+  const modes = new Map();
+  if (openEnded) {
+    const group = document.createElement("div");
+    group.className = "nami-segmented nami-calendar__modes";
+    group.setAttribute("role", "radiogroup");
+    group.ariaLabel = "Date filter";
+    const labels = ["Range", "From", "Through"];
+    labels.forEach((label, index) => {
+      const item = button(label, () => changeMode(label));
+      item.className = "nami-segmented__item";
+      item.setAttribute("role", "radio");
+      item.addEventListener("keydown", (event) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const next = labels[(index + step + labels.length) % labels.length];
+        changeMode(next);
+        modes.get(next).focus();
+      });
+      modes.set(label, item);
+      group.append(item);
+    });
+    popup.append(group);
+  }
   const header = document.createElement("div");
+  header.className = "nami-calendar__header";
   const title = button("", () => show(page(cursor) === period ? cursor : midpoint(), level + 1));
   const previous = button("Previous", () => move(-1), "chevron-up");
   const next = button("Next", () => move(1), "chevron-down");
@@ -84,18 +109,29 @@ export function createCalendar({
   const footer = document.createElement("div");
   const apply = button("Apply", () => {
     committed = draft;
-    renderText(caption, summary(committed));
+    committedMode = committed.length ? mode : "Range";
+    renderText(caption, description());
     close();
-    onApply(...committed.slice(0, range ? 2 : 1).map(iso));
+    const [start, end] = committed.map(iso);
+    if (range) onApply(mode === "Through" ? null : start ?? null, mode === "From" ? null : end ?? null);
+    else onApply(start);
   });
   apply.className = "nami-button nami-button--primary";
   const cancel = button("Cancel", close);
   cancel.className = "nami-button";
   footer.append(apply, cancel);
+  const clear = button("Clear", () => {
+    draft = [];
+    mode = "Range";
+    show(clamp(current), 0);
+  });
+  if (openEnded) footer.append(clear);
   popup.append(header, grid, status, footer);
   root.append(trigger, popup);
 
   let committed = [];
+  let committedMode = "Range";
+  let mode;
   let draft;
   let cursor;
   let level;
@@ -103,6 +139,7 @@ export function createCalendar({
   const days = new Map();
   function open() {
     current = today();
+    mode = committedMode;
     draft = committed;
     popup.showModal();
     trigger.ariaExpanded = "true";
@@ -138,9 +175,19 @@ export function createCalendar({
         || event.clientY < rect.top || event.clientY > rect.bottom) close();
   });
 
+  function changeMode(next) {
+    if (mode === next) return;
+    mode = next;
+    if (draft.length) {
+      const anchor = mode === "Through" ? draft.at(-1) : draft[0];
+      draft = mode === "Range" ? [anchor] : [anchor, anchor];
+      show(anchor, 0, false);
+    } else announce();
+  }
+
   function select(value) {
     if (level) return show(clamp(value), level - 1);
-    draft = !range ? [value, value] : draft.length === 1 ? ordered(draft[0], value) : [value];
+    draft = !range || mode !== "Range" ? [value, value] : draft.length === 1 ? ordered(draft[0], value) : [value];
     cursor = value;
     updateFocus(true);
     paint();
@@ -319,10 +366,22 @@ export function createCalendar({
     announce();
   }
 
+  function description() {
+    if (!draft.length) return prompt;
+    return mode === "Range" ? summary(draft) : mode + " " + short(draft[0]);
+  }
+
   function announce() {
-    apply.disabled = draft.length !== 2;
-    renderText(status, !draft.length ? (range ? "Choose a start date" : prompt)
-      : draft.length === 1 ? short(draft[0]) + " · Choose an end date" : summary(draft));
+    for (const [label, item] of modes) {
+      item.ariaChecked = String(label === mode);
+      item.tabIndex = label === mode ? 0 : -1;
+    }
+    const clearing = !draft.length && committed.length > 0;
+    clear.disabled = !draft.length;
+    apply.disabled = draft.length !== 2 && !clearing;
+    renderText(status, clearing ? prompt
+      : !draft.length ? (mode === "Through" ? "Choose an end date" : range ? "Choose a start date" : prompt)
+      : draft.length === 1 ? short(draft[0]) + " · Choose an end date" : description());
   }
 
   grid.addEventListener("keydown", (event) => {

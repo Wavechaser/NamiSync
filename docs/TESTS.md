@@ -454,6 +454,9 @@ geometry, range joins during preview and selection,
 commit order, cancellation and focus. The page dispatches the dialog cancel
 event directly, sets native scroll offsets and sends a bubbling arrow
 key to the focused day. This does not measure wheel hardware or inertia.
+History's Node probe checks local-day conversion, open bounds, paging and
+stale replies. The installed History journey exercises the picker and
+the real run list at minimum window size.
 
 ### Headed witnesses
 

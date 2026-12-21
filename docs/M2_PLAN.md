@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G17](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G18](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -744,8 +744,8 @@ Checkpoints:
     no-actions form, without a note restating the title.
   - **O2b** (`794a0254`). Since and Until as whole local days, converted in
     the page; History's run reader gains an exclusive upper bound on the
-    index its cursor walks. Interim year, month and day dropdowns until a
-    calendar picker exists. The CLI keeps `--since` only.
+    index its cursor walks. G18 replaces the interim dropdowns with a
+    calendar. The CLI keeps `--since` only.
   - **O3** (`342d117a`). Open in Setup, for sync runs with both folders,
     creates a new task through New task's own attempt, types the recorded
     folders into its untouched Setup under ordinary admission, starts
@@ -2028,7 +2028,12 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   hover and selection bands and explicit Apply.
   All four installed gallery checks and 330 focused frontend, design-token,
   wheel, icon and gallery-support checks passed. History integration
-  awaits user review. Date conversion, commands and storage are unchanged.
+  follows in G18.
+
+- **M2-G18 History calendar** (complete 2026-12-21). A single calendar
+  offers Range, From, Through and Clear. Apply commits whole local dates.
+  History keeps its ten calendar years, paging and existing bridge. All
+  344 focused tests and five installed History and gallery checks passed.
 
 ### Segment S — Simplify The Desktop
 

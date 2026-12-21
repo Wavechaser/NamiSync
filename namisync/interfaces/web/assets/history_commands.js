@@ -48,8 +48,7 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
   const reads = slot("history-read");
   let filter = null;
   // The run list's time range: UTC instants, since inclusive and until
-  // exclusive, each null for no bound; null while the page's chosen days name
-  // no range, when the list reads nothing and shows no runs.
+  // exclusive, each null for no bound.
   let range = Object.freeze({ since: null, until: null });
   // after: the cursor of the page shown or asked for (null: the first page);
   // newer: the cursors of the newer pages Older left, nearest last.
@@ -121,12 +120,6 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
   // or place clears it at once (clear).
   async function readList(clear = false) {
     const live = renewed();
-    if (range === null) {
-      // No range to read: an older reply drops, and nothing is sent.
-      Object.assign(list, { page: null, state: "idle", reason: null, delayed: false });
-      publish();
-      return;
-    }
     Object.assign(list, { state: "reading", reason: null, delayed: false });
     if (clear) list.page = null;
     publish();
@@ -239,12 +232,10 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     void readList(true);
   }
 
-  // next: {since, until} as UTC instants or null for no bound, or null when the
-  // chosen days name no range. A change starts again from the first page.
+  // A changed date filter starts again from the first page.
   function setRange(next) {
-    if (nav.location.run !== null || (next === null ? range === null
-      : range !== null && next.since === range.since && next.until === range.until)) return;
-    range = next === null ? null : Object.freeze({ since: next.since, until: next.until });
+    if (nav.location.run !== null || (next.since === range.since && next.until === range.until)) return;
+    range = Object.freeze({ since: next.since, until: next.until });
     Object.assign(list, { after: null, newer: [] });
     void readList(true);
   }

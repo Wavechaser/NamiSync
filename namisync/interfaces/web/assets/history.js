@@ -1,3 +1,4 @@
+import { createCalendar } from "./calendar.js";
 import { CHECKED_AT_START, DAMAGED_RECORDS, wording } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { formatLocalDateTime, historyTime } from "./format.js";
@@ -21,47 +22,17 @@ const FILTER_LABELS = Object.freeze({
 const RUN_ROW_HEIGHT = 40;
 const ITEM_ROW_HEIGHT = 32;
 
-// The date filter's interim controls (M2-B6 O2b), until a calendar picker
-// exists: a year, month and day dropdown for each bound, "any" for none. A
-// month is chosen only with a year, a day only with a month. Keys are not bare
-// numbers, so each list keeps its order (a key's prefix is dropped when read).
-const ANY = "any";
-// The years offered: this year and the nine before it, as of the page's first showing.
 export const HISTORY_DATE_YEARS = 10;
-const twoDigits = (number) => String(number).padStart(2, "0");
-const numbered = (prefix, numbers, label = twoDigits) => Object.freeze({
-  [ANY]: "Any", ...Object.fromEntries(numbers.map((number) => [`${prefix}${number}`, label(number)])),
-});
-const counting = (count, first = 1) => Array.from({ length: count }, (_, index) => first + index);
-const MONTH_LABELS = numbered("m", counting(12));
-const DAY_LABELS = numbered("d", counting(31));
-const chosenNumber = (value) => value === ANY ? null : Number(value.slice(1));
 
-// The run list's range for the chosen local days, in the user's time zone:
-// since from local midnight of the first day the Since choice covers, until
-// the local midnight after the last day the Until choice covers (a year
-// covers its days, a month its days), each a UTC instant or null for Any. A
-// local day is 23 or 25 hours across a daylight-saving change; the browser's
-// own calendar makes those midnights. since and until are {year, month, day},
-// each a number or null. Answers {range, problem}: a range to read, or null and
-// the sentence saying what to choose instead.
-export function historyDateRange(since, until) {
-  for (const [name, part] of [["Since", since], ["Until", until]]) {
-    if (part.day === null) continue;
-    const last = new Date(part.year, part.month, 0).getDate();
-    if (part.day > last) {
-      return { range: null, problem: `There is no ${part.year}-${twoDigits(part.month)}-${twoDigits(part.day)}. `
-        + `Choose a day from 01 to ${last} for ${name}.` };
-    }
+// The calendar supplies ordered civil dates. Build both local midnights
+// independently so a daylight-saving transition can shorten or extend a day.
+export function historyDateRange(from, through) {
+  function midnight(day, offset) {
+    if (day === null) return null;
+    const [year, month, number] = day.split("-").map(Number);
+    return new Date(year, month - 1, number + offset).toISOString();
   }
-  const start = since.year === null ? null : new Date(since.year, (since.month ?? 1) - 1, since.day ?? 1);
-  const end = until.year === null ? null
-    : until.day !== null ? new Date(until.year, until.month - 1, until.day + 1)
-      : until.month !== null ? new Date(until.year, until.month, 1) : new Date(until.year + 1, 0, 1);
-  if (start !== null && end !== null && start >= end) {
-    return { range: null, problem: "Since is after Until. Choose a Since date on or before the Until date." };
-  }
-  return { range: { since: start?.toISOString() ?? null, until: end?.toISOString() ?? null }, problem: null };
+  return { since: midnight(from, 0), until: midnight(through, 1) };
 }
 
 // What to do next for each reason History could not be read (BRIDGE.md History values).
@@ -236,40 +207,19 @@ export function createHistoryPage(createCommands) {
     });
     const filterGroup = element("div", "nami-history__filter-group");
     filterGroup.append(filterLabel, filterRoot);
-    // Since and Until, a row of their own under Activity and Refresh.
-    const dates = element("div", "nami-history__dates");
-    const datePopups = [];
-    const currentYear = new Date().getFullYear();
-    const yearLabels = numbered("y", counting(HISTORY_DATE_YEARS).map((offset) => currentYear + 1 - offset), String);
-    for (const [bound, text] of [["since", "Since"], ["until", "Until"]]) {
-      const group = element("div", "nami-history__date");
-      group.setAttribute("role", "group");
-      const label = element("span", "nami-field__label", text);
-      label.id = `history-${bound}-label`;
-      group.setAttribute("aria-labelledby", label.id);
-      group.append(label);
-      dateParts[bound] = {};
-      for (const [part, caption, labels] of [
-        ["year", "Year", yearLabels], ["month", "Month", MONTH_LABELS], ["day", "Day", DAY_LABELS],
-      ]) {
-        const control = dateCombobox(`history-${bound}-${part}`, label.id, caption, labels);
-        control.combobox.disabled = part !== "year";
-        control.combobox.addEventListener("change", () => chooseDate(bound, part));
-        dateParts[bound][part] = control.combobox;
-        group.append(control.field);
-        datePopups.push(control.popup);
-      }
-      dates.append(group);
-    }
-    header.append(heading, filterGroup, refresh, dates);
+    const year = new Date().getFullYear();
+    const dates = createCalendar({
+      openEnded: true,
+      min: `${year - HISTORY_DATE_YEARS + 1}-01-01`,
+      max: `${year}-12-31`,
+      onApply: (from, through) => commands.setRange(historyDateRange(from, through)),
+    });
+    header.append(heading, filterGroup, dates, refresh);
     const status = element("p", "nami-history__status");
     status.setAttribute("role", "status");
 
     // The run list.
     const listView = element("div", "nami-history__list");
-    // Why the chosen days name no range; nothing is read until they do.
-    const rangeMessage = element("p", "nami-history__message nami-history__range-message");
-    rangeMessage.setAttribute("role", "status");
     const listMessage = element("p", "nami-history__message");
     const runs = pageTable("Runs", ["Time", "Activity", "Outcome", "Folders", "Items"], "nami-history__table--runs");
     const runRows = createTree(runs.body, {
@@ -281,7 +231,7 @@ export function createHistoryPage(createCommands) {
     const newer = paging.button("Newer", () => commands.newer());
     const older = paging.button("Older", () => commands.older());
     listPager.append(newest, newer, older);
-    listView.append(rangeMessage, listMessage, runs.viewport, listPager);
+    listView.append(listMessage, runs.viewport, listPager);
 
     // One run.
     const detailView = element("div", "nami-history__detail");
@@ -327,9 +277,9 @@ export function createHistoryPage(createCommands) {
     itemPager.append(first, previous, position, next, last);
     detailView.append(detailBar, setupMessage, summary, itemHeading, itemMessage, itemTable.viewport, itemPager);
 
-    root.append(header, status, listView, detailView, filterPopup, ...datePopups);
+    root.append(header, status, listView, detailView, filterPopup);
     view = {
-      root, filter, filterTrigger, filterGroup, dates, rangeMessage, refresh, status, listView, listMessage,
+      root, filter, filterTrigger, filterGroup, dates, refresh, status, listView, listMessage,
       runViewport: runs.viewport,
       runBody: runs.body, runRows, newest, newer, older, backButton, detailView, summary, summaryHeading,
       summaryTimes, outcome, notes, holds, folders, openSetup, setupMessage, counts, summaryMessage,
@@ -338,61 +288,6 @@ export function createHistoryPage(createCommands) {
       itemRows, first, previous, position, next, last,
       listPager: [newest, newer, older], itemPager: [first, previous, next, last],
     };
-  }
-
-  // One part of a date bound: the shared single-choice combobox under a short
-  // caption, named by its bound and part ("Since Year 2026"), its popup in this page.
-  function dateCombobox(id, boundLabel, part, labels) {
-    const field = element("div", "nami-history__date-field");
-    const root = element("div", "nami-combobox nami-history__date-part");
-    root.dataset.value = ANY;
-    const partLabel = element("span", "nami-history__date-caption", part);
-    partLabel.id = `${id}-label`;
-    const trigger = element("button", "nami-combobox__trigger");
-    trigger.type = "button";
-    trigger.id = `${id}-trigger`;
-    const value = element("span");
-    value.id = `${id}-value`;
-    trigger.append(value);
-    trigger.setAttribute("role", "combobox");
-    trigger.ariaHasPopup = "listbox";
-    trigger.setAttribute("aria-controls", `${id}-options`);
-    trigger.setAttribute("aria-labelledby", `${boundLabel} ${partLabel.id} ${value.id}`);
-    root.append(trigger);
-    field.append(partLabel, root);
-    const popup = element("div", "nami-combobox__popup");
-    popup.id = `${id}-options`;
-    popup.setAttribute("role", "listbox");
-    popup.setAttribute("aria-labelledby", `${boundLabel} ${partLabel.id}`);
-    for (const [key, text] of Object.entries(labels)) {
-      const option = element("div", "nami-combobox__option");
-      option.id = `${id}-option-${key}`;
-      option.setAttribute("role", "option");
-      option.dataset.value = key;
-      const mark = element("span", "nami-combobox__selection");
-      mark.ariaHidden = "true";
-      option.append(mark, element("span", "", text));
-      popup.append(option);
-    }
-    return { field, popup, combobox: installCombobox(root, popup, labels, `History ${part} combobox`) };
-  }
-
-  // The chosen days, by bound and part, and why they name no range (null when they do).
-  const dateParts = {};
-  let rangeProblem = null;
-  function chooseDate(bound, part) {
-    const parts = dateParts[bound];
-    if (part === "year" && parts.year.value === ANY) parts.month.value = ANY;
-    if (part !== "day" && parts.month.value === ANY) parts.day.value = ANY;
-    parts.month.disabled = parts.year.value === ANY;
-    parts.day.disabled = parts.month.value === ANY;
-    const chosen = (which) => Object.fromEntries(Object.entries(dateParts[which])
-      .map(([key, combobox]) => [key, chosenNumber(combobox.value)]));
-    const { range, problem } = historyDateRange(chosen("since"), chosen("until"));
-    rangeProblem = problem;
-    commands.setRange(range);
-    // The owner publishes only a changed range; the message may change alone.
-    paint();
   }
 
   const paging = createPaging();
@@ -613,9 +508,7 @@ export function createHistoryPage(createCommands) {
     }
     v.itemRows.setRows([]);
     const list = shown.list;
-    renderText(v.rangeMessage, rangeProblem ?? "");
-    v.rangeMessage.hidden = rangeProblem === null;
-    const dated = shown.range !== null && (shown.range.since !== null || shown.range.until !== null);
+    const dated = shown.range.since !== null || shown.range.until !== null;
     const runs = shown.filter === null ? "runs" : `${kindLabel(shown.filter)} runs`;
     const empty = list.state !== "listed" || list.runs.length > 0 ? ""
       : dated ? `History holds no ${runs} in the chosen dates.`

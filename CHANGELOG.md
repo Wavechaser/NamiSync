@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Filter History with one calendar (2026-12-21)
+
+History replaces six date dropdowns with a single calendar beside Activity.
+Choose Range for two inclusive dates or click one day twice. From and
+Through keep one end open. Clear followed by Apply restores all dates.
+The picker covers the current year and the previous nine.
+
 #### Preview a calendar and date ranges in the gallery (2026-12-21)
 
 The gallery now has single-date and range pickers with month and year

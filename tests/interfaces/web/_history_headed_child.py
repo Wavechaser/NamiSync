@@ -209,6 +209,33 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   button("Back to runs").click();
   await until(() => shown(list()) && syncRow() !== null, "the run list again");
   await sleep(200);
+  const field = page().querySelector(".nami-calendar__field");
+  const calendar = page().querySelector(".nami-calendar__popup");
+  if (!inView(field) || text(field) !== "All dates") throw new Error("History date filter");
+  field.click();
+  if (!inView(calendar) || !inView(button("Apply")) || !inView(button("Through")))
+    throw new Error("History date picker at minimum size");
+  const today = () => calendar.querySelector('[aria-current="date"]');
+  today().click();
+  if (!button("Apply").disabled) throw new Error("unfinished History range");
+  today().click();
+  button("Apply").click();
+  await until(() => syncRow() !== null, "today's runs");
+  if (document.activeElement !== field || text(field) === "All dates") throw new Error("History day selection");
+  field.click();
+  button("Through").click();
+  button("Cancel").click();
+  if (text(field).startsWith("Through")) throw new Error("History date cancellation");
+  field.click();
+  button("From").click();
+  button("Apply").click();
+  await until(() => syncRow() !== null, "runs since today");
+  if (!text(field).startsWith("From ")) throw new Error("History open start");
+  field.click();
+  button("Clear").click();
+  button("Apply").click();
+  await until(() => syncRow() !== null, "all dates");
+  if (text(field) !== "All dates") throw new Error("History date reset");
   return {layout: layout()};
 """, "list-minimum"),
     ("open_point", r"""

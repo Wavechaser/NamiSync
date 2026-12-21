@@ -411,7 +411,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "filter_menu.js": ["./icons.js", "./render.js"],
         "calendar.js": ["./icons.js", "./render.js"],
         "format.js": [],
-        "history.js": ["./causes.js", "./data_table.js", "./format.js", "./page_parts.js", "./render.js", "./task_status.js", "./theme.js"],
+        "history.js": ["./calendar.js", "./causes.js", "./data_table.js", "./format.js", "./page_parts.js", "./render.js", "./task_status.js", "./theme.js"],
         "history_commands.js": ["./bridge.js", "./format.js", "./read_token.js"],
         "data.js": ["./causes.js", "./data_table.js", "./format.js", "./page_parts.js", "./render.js"],
         "data_commands.js": ["./bridge.js", "./read_token.js"],
