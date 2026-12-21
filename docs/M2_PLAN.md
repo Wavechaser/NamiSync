@@ -1976,7 +1976,9 @@ passed 10069 tests with 6 skipped.
   dotted handle to an insertion line or move with Up and Down. Only the
   reread changes the displayed order. G9 also covers a reserved handle
   slot aligned with Name and transparent editor actions. The installed
-  Presets journey checks both modes and drag.
+  Presets journey checks both modes and drag. The alignment follow-up
+  (`63bfd1f5`) passed 2,833 web tests and all 59 installed checks after
+  rerunning the frame module with foreground focus.
 
 G7–G9 passed independent review. The installed journey verifies draft
 placement and focus, the insertion line, persistence through restart and
