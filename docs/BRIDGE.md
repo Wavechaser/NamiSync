@@ -1244,7 +1244,8 @@ Each location has a saved volume-relative path (`""` for a volume root) and
 saved serial (1–260 UTF-16 units), both null for absent roles.
 `PresetAvailability` is exactly `{name,folders_key,source_state,target_state,root_state,source_label,target_label,root_label}`.
 Each present role has a `LocationState` and each absent role a null state.
-Only a resolved role can carry a current volume label. Missing, empty and
+Only a uniquely identified volume can supply a label, including when
+its folder is missing or unavailable. Absent, empty and
 overlong labels are null. The 64 UTF-16 unit label limit keeps even 32 pairs
 of ASCII-escaped labels within the small completion. Serials and labels
 are display text only. Neither supplies a mount or authorizes a folder.

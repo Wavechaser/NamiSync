@@ -1520,7 +1520,8 @@ function validatePresetAvailability(value) {
       || !isPresetName(value.name) || !isPresetFoldersKey(value.folders_key)) return false;
   for (const role of ["source", "target", "root"]) {
     const label = value[role + "_label"];
-    if (label !== null && (value[role + "_state"] !== "resolved" || !isPresetVolumeText(label, 64))) return false;
+    if (label !== null && (!["resolved", "missing", "unavailable"].includes(value[role + "_state"])
+        || !isPresetVolumeText(label, 64))) return false;
   }
   if (value.root_state === null) {
     return isOneOf(value.source_state, LOCATION_STATES)

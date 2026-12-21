@@ -4334,6 +4334,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## WORKFLOW AND CLI
 
+### Preset availability
+
+<a id="bug-0448"></a>
+
+- MINOR - FIXED (2026-12-21). Preset volume label omission.
+  A preset with a missing folder showed only its serial even when the
+  resolver had identified the mounted disk. The availability projection
+  discarded the label when folder resolution failed. The probe now keeps
+  the selected disk's label for missing and unavailable folders, and the
+  bridge accepts both states. Offline and ambiguous volumes still have no
+  label. Folder admission and the reported availability stay unchanged.
+
 ### Execution temporary cleanup
 
 <a id="bug-0365"></a>

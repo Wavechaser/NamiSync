@@ -212,6 +212,9 @@ const availability = [
 sent = await accepts(() => bridge.probePresets(), [{ state: "ready", presets: availability }]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]), [["probe_presets", {}]]);
 await accepts(() => bridge.probePresets(), [{ state: "damaged", presets: [] }]);
+await accepts(() => bridge.probePresets(), [{ state: "ready", presets: [
+  { ...availability[0], source_state: "missing", target_state: "unavailable", target_label: "Disk" },
+] }]);
 failures = 1;
 sent = await refuses(() => bridge.probePresets(), [], "a lost probe is not retried");
 assert.equal(sent.length, 1);

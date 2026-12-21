@@ -231,12 +231,26 @@ def test_a_probe_resolves_by_identity_and_admits_nothing(tmp_path: Path) -> None
     assert backend.snapshots == []
 
 
+def test_probe_drops_the_label_if_the_mount_disappears_during_resolution(tmp_path: Path) -> None:
+    class Removed(_Resolver):
+        def probe_root(self, root_path: str) -> None:
+            self.mounts.clear()
+
+    mount = _mount(tmp_path, "removed")
+    probe = _admit(tmp_path, Removed({SAVED: (mount,)}), _Backend({mount: SAVED}), admit=False)
+    assert probe.state is LocationCandidateState.UNAVAILABLE
+    assert probe.volume_label is None
+
+
 def test_a_missing_folder_on_the_found_volume_is_not_resolved(tmp_path: Path) -> None:
     mount = tmp_path / "bare"
     mount.mkdir()
     admission = _admit(tmp_path, _Resolver({SAVED: (mount,)}), _Backend({mount: SAVED}))
 
     assert admission.state is not LocationCandidateState.RESOLVED
+    probe = _admit(tmp_path, _Resolver({SAVED: (mount,)}), _Backend({mount: SAVED}), admit=False)
+    assert probe.state is LocationCandidateState.MISSING
+    assert probe.volume_label == "Label"
 
 
 # --- the runtime, on this machine's real C: volume -----------------------------

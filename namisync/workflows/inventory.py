@@ -1375,6 +1375,7 @@ def admit_preset_location(
             _RESOLUTION_CANDIDATE_STATES[resolution.state],
             candidates=resolution.candidates,
             detail=resolution.detail,
+            volume_label=resolution.evidence.label if not admit and resolution.evidence else None,
         )
     if not admit:
         return PresetLocationAdmission(
@@ -1662,7 +1663,6 @@ def resolve_binding(
             VolumeResolutionState.ROOT_UNAVAILABLE,
             binding,
             root_path=root_path,
-            evidence=selected.evidence,
             candidates=tuple(item.mount_path for item in current_mounted),
             detail="mounted volume set changed during root admission; retry",
         )
