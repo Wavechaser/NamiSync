@@ -403,20 +403,22 @@ const cases = {
     const [marked, ambiguous, missing, mixed] = view.rows();
     assert.deepEqual(view.rows().map(rowName), ["Mark⟦U+202E⟧d", "Ambiguous", "Missing", "Mixed"],
       "only this type's presets, names marked");
-    assert.deepEqual(folders(marked), ["Source: dir⟦U+202E⟧⟦U+200B⟧", "Target: (volume root)"]);
+    assert.deepEqual(folders(marked), ["Source: A \\dir⟦U+202E⟧⟦U+200B⟧\\", "Target: B \\"]);
     assert.deepEqual(allByClass(marked, "nami-presets__path").map((item) => item.title),
-      ["dir⟦U+202E⟧⟦U+200B⟧", "(volume root)"], "path tooltips are marked");
+      ["A \\dir⟦U+202E⟧⟦U+200B⟧\\", "B \\"], "path tooltips are marked");
     assert.equal(byClass(marked, "nami-presets__select").ariaLabel, "Apply preset Mark⟦U+202E⟧d");
     assert.equal(byClass(marked, "nami-presets__select").title, "Mark⟦U+202E⟧d");
     assert.deepEqual(labels(marked), ["Checking…", "Checking…"]);
     assert.notEqual(byClass(marked, "nami-presets__select").ariaDisabled, "true");
-    await answer("probe", ready([syncState(mark.name, "resolved", "resolved", mark), rootState("Inv", "resolved"),
+    await answer("probe", ready([{ ...syncState(mark.name, "resolved", "resolved", mark), source_label: "OS\u202E" },
+      rootState("Inv", "resolved"),
       syncState("Ambiguous", "resolved", "ambiguous"), syncState("Missing", "missing", "resolved", missingPreset),
       rootState("Mixed", "resolved")]));
     assert.deepEqual(labels(missing), ["Offline", "Online"], "a missing folder reads Offline");
     assert.equal(missing.title, "Source: This folder no longer exists.");
     assert.deepEqual(labels(mixed), ["Could not check", "Could not check"], "a probe of another kind is not trusted");
     assert.deepEqual(labels(marked), ["Online", "Online"]);
+    assert.equal(folders(marked)[0], "Source: OS⟦U+202E⟧ A \\dir⟦U+202E⟧⟦U+200B⟧\\");
     assert.equal(byClass(marked, "nami-presets__select").disabled, false);
     assert.equal(marked.title, "");
     assert.deepEqual(labels(ambiguous), ["Online", "Unavailable"]);
@@ -489,7 +491,7 @@ const cases = {
     const moved = sync("Home", "moved");
     await answer("read", ready([moved, gonePreset]));
     await answer("probe", ready([syncState("Home", "resolved", "resolved", moved), syncState("Gone", "resolved", "resolved", gonePreset)]));
-    assert.deepEqual(folders(view.rows()[0]), ["Source: moved", "Target: dst"], "rows show what is saved now");
+    assert.deepEqual(folders(view.rows()[0]), ["Source: A \\moved\\", "Target: B \\dst\\"], "rows show what is saved now");
     assert.equal(view.status(), "",
       "a successful application stays silent through its reread");
 
@@ -731,7 +733,7 @@ const cases = {
     assert.deepEqual(allByClass(view.part("edit-viewport"), "nami-presets__heading").map((item) => item.textContent),
       ["Name", "Folders", "Actions"]);
     assert.equal(allByClass(view.part("edit-viewport"), "nami-setup__availability").length, 0, "edit rows show no availability");
-    assert.deepEqual(folders(view.row("Mark⟦U+202E⟧d")), ["Source: dir⟦U+202E⟧", "Target: (volume root)"]);
+    assert.deepEqual(folders(view.row("Mark⟦U+202E⟧d")), ["Source: A \\dir⟦U+202E⟧\\", "Target: B \\"]);
     const marked = view.row("Mark⟦U+202E⟧d");
     for (const [kind, icon, label] of [["rename", "rename", "Rename 'Mark⟦U+202E⟧d'"], ["delete", "delete", "Delete 'Mark⟦U+202E⟧d'"]]) {
       const control = byClass(marked, `nami-presets__${kind}`);
@@ -786,7 +788,7 @@ const cases = {
     assert.equal(toggle.ariaPressed, "false", "another type leaves edit mode");
     toggle.click();
     assert.deepEqual(view.names(), ["Archive"]);
-    assert.deepEqual(folders(view.row("Archive")), ["Root: (volume root)"]);
+    assert.deepEqual(folders(view.row("Archive")), ["Root: A \\"]);
     view.view.render(view.context);
     assert.equal(toggle.ariaPressed, "false", "and the first type's page is not left editing");
     assert.equal(view.row("Off"), null, "no edit rows outside edit mode");
@@ -799,9 +801,7 @@ const cases = {
     assert.equal(view.control("Off", "new-name").hidden, true, "and its open rename");
   },
 
-  // A Sync preset's options read as one line under its folders in both tables:
-  // the deletion policy always, each switch only when on, then the filter
-  // count; an Integrity preset shows none, and a re-read repaints a kept row.
+  // Fixed Sync indicators keep the full summary in the tooltip in both modes.
   async "flags"() {
     const ALL_ON = { deletion_policy: "additive", trash_on_update: true, preserve_created: true, preserve_acl: true,
       propagate_source_casing: true, verify_after_execute: true, filter_count: 64 };
@@ -817,14 +817,24 @@ const cases = {
       ["ACL", "Deleted files to trash · Preserve ACLs · 1 filter"],
     ];
     const lines = (rows) => rows.map((row) => [rowName(row),
-      allByClass(row, "nami-presets__flags").map((item) => [item.textContent, item.title])]);
+      allByClass(row, "nami-presets__flags").map((item) => [item.ariaLabel, item.title])]);
     const expect = (entries) => entries.map(([name, text]) => [name, text === null ? [] : [[text, text]]]);
     const cells = (rows) => rows.map((row) => [...byClass(row, "nami-presets__folders").children]
       .map((item) => item.classList.contains("nami-presets__flags") ? "flags" : "path"));
 
     const view = await card();
     await answer("read", ready(listed));
-    assert.deepEqual(lines(view.rows()), expect(first), "Setup: each Sync preset's options, text and tooltip");
+    assert.deepEqual(lines(view.rows()), expect(first), "Setup: each Sync preset's options, label and tooltip");
+    const icons = row => allByClass(row, "nami-presets__flag").map(item =>
+      [iconOf(item), item.dataset.active, item.textContent]);
+    assert.deepEqual(icons(view.rows()[0]), [
+      ["arrow-sync-checkmark", "true", ""], ["document-add", "true", ""],
+      ["archive-arrow-back", "true", ""], ["filter", "true", "64"],
+    ]);
+    assert.deepEqual(icons(view.rows()[1]), [
+      ["arrow-sync", "false", ""], ["delete", "false", ""],
+      ["archive-arrow-back", "false", ""], ["filter", "false", "0"],
+    ]);
     assert.deepEqual(cells(view.rows()), Array(3).fill(["path", "path", "flags"]), "the options follow the folders");
     await answer("probe", ready([syncState("All on", "resolved", "resolved"), syncState("All off", "resolved", "resolved"),
       syncState("ACL", "resolved", "resolved"), rootState("Inv", "resolved")]));
@@ -848,7 +858,7 @@ const cases = {
     await answer("probe", ready([syncState("All on", "resolved", "resolved"), syncState("All off", "resolved", "resolved"),
       syncState("ACL", "resolved", "resolved"), rootState("Inv", "resolved")]));
     editView.toggle();
-    assert.deepEqual(lines(editView.editRows()), expect(first), "edit mode: the same line under each Sync preset");
+    assert.deepEqual(lines(editView.editRows()), expect(first), "edit mode: same Sync summary");
     assert.deepEqual(cells(editView.editRows()), Array(3).fill(["path", "path", "flags"]));
     editView.view.render({ ...editView.context, kind: "inventory", target: null });
     editView.toggle();

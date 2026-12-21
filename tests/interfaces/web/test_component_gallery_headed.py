@@ -338,11 +338,11 @@ def _presets_sample() -> dict[str, object]:
 
     sync_empty = "No Sync presets yet. Set folders and options, then Save preset."
     newer = "Saved by a newer NamiSync; left untouched."
-    # A Sync row's folders cell ends with its options line; an Integrity row has none.
+    # Sync paths and the indicator tooltip. Integrity has no indicators.
     plain = "Deleted files to trash · No filters"
-    daily = ["Daily backup", "Source: Documents | Target: Backup\\Documents | Deleted files to trash · "
+    daily = ["Daily backup", "Source: Windows 5E36F328 \\Documents\\ | Target: 901ACDF0 \\Backup\\Documents\\ | Deleted files to trash · "
              "Verify execution · Preserve creation time · 2 filters"]
-    offsite = ["Offsite copy", "Source: Projects | Target: Offsite\\Projects | Additive sync · Verify execution · "
+    offsite = ["Offsite copy", "Source: Windows 5E36F328 \\Projects\\ | Target: 901ACDF0 \\Offsite\\Projects\\ | Additive sync · Verify execution · "
                "Replaced files to trash · Preserve creation time · Preserve ACLs · Use source casing · 64 filters"]
     return {
         "setup": [
@@ -351,16 +351,17 @@ def _presets_sample() -> dict[str, object]:
             card("Setup: listed availability", rows=[
                 [*daily, "Online | Online", ""],
                 [*offsite, "Online | Offline", "Target: This folder no longer exists."],
-                ["Laptop sync", f"Source: Users\\Public\\Desktop | Target: Laptop\\Desktop | {plain}",
+                ["Laptop sync", "Source: 5E36F328 \\Users\\Public\\Desktop\\Photos\\Family archive\\2026\\ | "
+                 f"Target: 901ACDF0 \\Laptop\\Desktop\\ | {plain}",
                  "Checking… | Checking…", ""],
-                ["Shared drive", "Source: Team | Target: Shared\\Team | Deleted files to trash · 1 filter",
+                ["Shared drive", "Source: 5E36F328 \\Team\\ | Target: 901ACDF0 \\Shared\\Team\\ | Deleted files to trash · 1 filter",
                  "Unavailable | Online", "Source: This volume is mounted more than once."],
-                ["Old archive", f"Source: Archive | Target: Cold\\Archive | {plain}",
+                ["Old archive", f"Source: 5E36F328 \\Archive\\ | Target: 901ACDF0 \\Cold\\Archive\\ | {plain}",
                  "Could not check | Could not check",
                  "Source: Availability could not be checked. Target: Availability could not be checked."],
             ]),
             card("Setup: marked name, volume root",
-                 rows=[["Report⟦U+202E⟧txt.exe", "Root: (volume root)", "Online", ""]]),
+                 rows=[["Report⟦U+202E⟧txt.exe", "Root: Windows 5E36F328 \\", "Online", ""]]),
             card("Setup: Save preset refused", status="A preset with that name already exists (names "
                  "ignore case). Choose another name, or rename or delete it with Edit presets.", naming=True,
                  rows=[[*daily, "Online | Online", ""]]),

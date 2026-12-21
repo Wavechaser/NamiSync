@@ -2,7 +2,7 @@ import { CHECKED_AT_START, DAMAGED_RECORDS } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { button, cell, createPaging, element, iconButton, pageTable } from "./page_parts.js";
-import { hidesCharacters, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
+import { hidesCharacters, renderFilesystemText, renderText, updateText, visibleFilesystemText, volumeLabel, volumeText } from "./render.js";
 
 const ROW_HEIGHT = 40;
 const numeral = (count) => count.toLocaleString("en-US");
@@ -329,8 +329,6 @@ export function databaseTexts({ state, folder, name, backup_count: backups, temp
   };
 }
 
-const volumeLabel = (location) => location.volume_label ? `${location.volume_label} ` : "";
-const volumeText = (location) => volumeLabel(location) + location.volume_serial;
 // A location the ledger no longer holds is shown as gone, never as a place.
 const placeText = (location) => location.state === "gone" ? `Gone (was ${location.text})` : location.text;
 

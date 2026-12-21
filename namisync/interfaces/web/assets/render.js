@@ -33,6 +33,9 @@ export function element(tag, className = "") {
   return value;
 }
 
+export const volumeLabel = (location) => location.volume_label ? `${location.volume_label} ` : "";
+export const volumeText = (location) => volumeLabel(location) + location.volume_serial;
+
 export function formatFilesystemPath(root, relativePath) {
   if (relativePath === null || root === null || root === undefined || root === "") return relativePath;
   if (relativePath === "") return root;

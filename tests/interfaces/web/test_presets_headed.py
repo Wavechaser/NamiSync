@@ -55,7 +55,7 @@ def _online(row: dict[str, object]) -> bool:
 
 
 def _flags(options: dict[str, object]) -> str:
-    """The options line both presets lists show for a Sync preset saved with options."""
+    """The options tooltip both lists show for a saved Sync preset."""
     switches = {**options, **options["preservation"]}
     words = ["Additive sync" if options["deletion_policy"] == "additive" else "Deleted files to trash"]
     words += [word for key, word in (

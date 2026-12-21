@@ -1770,8 +1770,8 @@ Checkpoints:
     on update, created-date and permission preservation, source casing,
     verify after execute) and the number of filters, but no filter text;
     filters reach Setup only through
-    `apply_preset`. Both presets lists show the flags beside the folders as
-    text placeholders now; icons like Setup's are a later UI change. The flags
+    `apply_preset`. Both presets lists initially used text placeholders
+    beside the folders, replaced by icons in G12. The flags
     come from the same projection `apply_preset` uses. Delivered `e301c77f`
     (listing) and `75678426` (text under the folders in both lists).
   - **Outcome 8** (user, 2026-12-16; after outcome 7, before B13 closes):

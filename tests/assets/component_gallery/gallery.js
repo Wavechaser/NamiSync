@@ -4815,7 +4815,9 @@ window.addEventListener("unhandledrejection", (event) => {
         read: () => notify(),
         locationsOf: (item) => LOCATIONS[item.kind].map((location) => {
           const [availability, state] = shown[item.name]?.[location] ?? online;
-          return { location, availability, state };
+          return { location, availability, state,
+            volume_serial: location === "target" ? "901ACDF0" : "5E36F328",
+            volume_label: state === "resolved" && location !== "target" ? "Windows" : null };
         }),
         refresh: () => notify(),
         apply: async (name) => {
@@ -4885,7 +4887,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const daily = { ...preset("Daily backup", "sync", "Documents", "Backup\\Documents"),
       flags: { ...plain, verify_after_execute: true, preserve_created: true, filter_count: 2 } };
-    // Every option on: the longest line, ellipsized in the narrower card.
+    // Every option on, including a two-digit count.
     const offsite = { ...preset("Offsite copy", "sync", "Projects", "Offsite\\Projects"), flags: {
       deletion_policy: "additive", trash_on_update: true, preserve_created: true, preserve_acl: true,
       propagate_source_casing: true, verify_after_execute: true, filter_count: 64 } };
@@ -4895,7 +4897,7 @@ window.addEventListener("unhandledrejection", (event) => {
     setupCard("Setup: empty (Integrity)", galleryStore("ready"), "inventory");
     setupCard("Setup: listed availability", galleryStore("ready", [
       daily, offsite,
-      preset("Laptop sync", "sync", "Users\\Public\\Desktop", "Laptop\\Desktop"),
+      preset("Laptop sync", "sync", "Users\\Public\\Desktop\\Photos\\Family archive\\2026", "Laptop\\Desktop"),
       { ...preset("Shared drive", "sync", "Team", "Shared\\Team"), flags: { ...plain, filter_count: 1 } },
       preset("Old archive", "sync", "Archive", "Cold\\Archive"),
     ], {
@@ -4927,8 +4929,30 @@ window.addEventListener("unhandledrejection", (event) => {
 
     const shownText = (element) => element.checkVisibility() ? element.textContent : "";
     const joined = (elements) => [...elements].map((element) => element.textContent).join(" | ");
-    // A row's folders cell: its paths, then a Sync preset's options.
-    const folderLines = (row) => joined(row.querySelectorAll(".nami-presets__path, .nami-presets__flags"));
+    const folderLines = (row) => {
+      const paths = joined(row.querySelectorAll(".nami-presets__path"));
+      for (const part of row.querySelectorAll(".nami-presets__volume > span")) {
+        if (getComputedStyle(part).whiteSpace !== "pre") throw new Error("Preset volume spacing collapsed");
+      }
+      if (paths.includes("Family archive")) {
+        const start = row.querySelector(".nami-presets__path-start");
+        const end = row.querySelector(".nami-presets__path-end");
+        if (start.scrollWidth <= start.clientWidth || getComputedStyle(start).textOverflow !== "ellipsis"
+            || Math.abs(end.lastElementChild.getBoundingClientRect().right - end.getBoundingClientRect().right) > 1) {
+          throw new Error("Expected middle clipping with the final folder visible");
+        }
+      }
+      const flags = row.querySelector(".nami-presets__flags");
+      if (!flags) return paths;
+      const bounds = flags.getBoundingClientRect();
+      const cell = flags.parentElement.getBoundingClientRect();
+      const icons = [...flags.querySelectorAll(".nami-icon")].map(icon => icon.getBoundingClientRect());
+      if (icons.length !== 4 || icons.some((icon, i) => Math.abs(icon.width - 16) > 1
+          || (i && Math.abs(icon.left - icons[i - 1].right - 6) > 1))
+          || Math.abs(bounds.top + bounds.bottom - cell.top - cell.bottom) > 2
+          || Math.abs(cell.right - bounds.right - 8) > 1) throw new Error("Preset indicator alignment");
+      return paths + " | " + flags.title;
+    };
     function rowEvidence(row) {
       if (row.classList.contains("nami-presets__row")) {
         return [

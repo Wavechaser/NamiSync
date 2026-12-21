@@ -59,50 +59,72 @@ function saveRefusal(reason, kind) {
   }
 }
 
-// A Sync preset's options in Setup's words, shortened, for one line under its
-// folders: the deletion policy always, a switch only when on, then the
-// filter count.
-const FLAG_WORDS = Object.freeze([
-  ["verify_after_execute", "Verify execution"],
-  ["trash_on_update", "Replaced files to trash"],
-  ["preserve_created", "Preserve creation time"],
-  ["preserve_acl", "Preserve ACLs"],
-  ["propagate_source_casing", "Use source casing"],
-]);
-
-function flagsText(flags) {
+// Keep the complete option summary available even for switches without a glyph.
+function indicators(flags) {
+  const strip = render.element("span", "nami-presets__flags");
+  strip.setAttribute("role", "img");
+  function flag(icon, active, title) {
+    const item = render.element("span", "nami-presets__flag");
+    item.dataset.active = String(active);
+    item.title = title;
+    item.append(createIcon(document, icon, "sm"));
+    strip.append(item);
+    return item;
+  }
+  const verify = flags.verify_after_execute;
+  const additive = flags.deletion_policy === "additive";
+  const policy = additive ? "Additive sync" : "Deleted files to trash";
   const count = flags.filter_count;
-  return [flags.deletion_policy === "additive" ? "Additive sync" : "Deleted files to trash",
-    ...FLAG_WORDS.filter(([key]) => flags[key]).map(([, words]) => words),
-    count === 0 ? "No filters" : count === 1 ? "1 filter" : `${count} filters`].join(" · ");
+  const filters = count === 0 ? "No filters" : count === 1 ? "1 filter" : `${count} filters`;
+  flag(verify ? "arrow-sync-checkmark" : "arrow-sync", verify, verify ? "Verify execution" : "Verify execution off");
+  flag(additive ? "document-add" : "delete", additive, policy);
+  flag("archive-arrow-back", flags.trash_on_update,
+    flags.trash_on_update ? "Replaced files to trash" : "Replaced files to trash off");
+  const counter = document.createElement("span");
+  render.renderText(counter, String(count));
+  flag("filter", count > 0, filters).append(counter);
+  strip.title = [policy, verify && "Verify execution", flags.trash_on_update && "Replaced files to trash",
+    flags.preserve_created && "Preserve creation time", flags.preserve_acl && "Preserve ACLs",
+    flags.propagate_source_casing && "Use source casing", filters].filter(Boolean).join(" · ");
+  strip.ariaLabel = strip.title;
+  return strip;
 }
 
-// A preset's folders, one line per location: volume-relative and marked; a
-// Sync preset's options follow on one more line.
-function appendFolder(container, location, path) {
-  const line = document.createElement("span");
-  const label = document.createElement("span");
-  const value = document.createElement("span");
-  line.classList.add("nami-presets__path");
-  label.classList.add("nami-presets__path-label");
-  value.classList.add("nami-presets__path-value");
+// Split at a grapheme boundary. Flex layout trims the middle on resize.
+const graphemes = new Intl.Segmenter();
+function appendFolder(container, location, path, volume = null) {
+  const line = render.element("span", "nami-presets__path");
+  const label = render.element("span", "nami-presets__path-label");
+  const value = render.element("span", "nami-presets__path-value");
   render.renderText(label, `${LOCATION_WORD[location]}: `);
-  if (path === "") render.renderText(value, "(volume root)");
-  else render.renderFilesystemText(value, path);
-  line.title = path === "" ? "(volume root)" : render.visibleFilesystemText(path);
+  if (volume) {
+    const disk = render.element("span", "nami-presets__volume");
+    const name = document.createElement("span");
+    const serial = document.createElement("span");
+    render.renderFilesystemText(name, render.volumeLabel(volume));
+    render.renderFilesystemText(serial, volume.volume_serial + " ");
+    disk.append(name, serial);
+    value.append(disk);
+    path = path ? "\\" + path + "\\" : "\\";
+  }
+  const relative = render.element("span", "nami-presets__relative");
+  const start = render.element("span", "nami-presets__path-start");
+  const end = render.element("span", "nami-presets__path-end");
+  const tail = document.createElement("span");
+  const middle = graphemes.segment(path).containing(Math.ceil(path.length / 2))?.index ?? path.length;
+  render.renderFilesystemText(start, path.slice(0, middle));
+  render.renderFilesystemText(tail, path.slice(middle));
+  end.append(tail);
+  relative.append(start, end);
+  value.append(relative);
+  line.title = render.visibleFilesystemText(volume ? render.volumeText(volume) + " " + path : path);
   line.append(label, value);
   container.append(line);
 }
 
 function appendFolders(container, preset, locations) {
-  for (const { location } of locations) appendFolder(container, location, preset[location]);
-  if (preset.kind !== "sync") return;
-  const flags = document.createElement("span");
-  const text = flagsText(preset.flags);
-  flags.classList.add("nami-presets__flags");
-  render.renderText(flags, text);
-  flags.title = text;
-  container.append(flags);
+  for (const item of locations) appendFolder(container, item.location, preset[item.location], item);
+  if (preset.kind === "sync") container.append(indicators(preset.flags));
 }
 
 function button(text, classes) {

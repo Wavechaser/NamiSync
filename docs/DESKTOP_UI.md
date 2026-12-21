@@ -626,15 +626,23 @@ fresh checks—not first-match or cached authorization.
 
 The Presets card sits between Setup and Recent pairs and lists only the selected
 type's presets as Name, Folders and Availability, in the shared data table with
-Recent pairs' row geometry and five slots. Name takes 0.4fr with a 6rem
-minimum. Names and paths are marked; a volume
-root reads (volume root). Below a Sync preset's folders, one ellipsized line
-(the whole line as its tooltip) gives its options in Setup's words, shortened:
-Additive sync or Deleted files to trash, then each switch that is on (Verify
-execution, Replaced files to trash, Preserve creation time, Preserve ACLs, Use
-source casing), then No filters, 1 filter or N filters; an Integrity preset has
-none. This text stands in until icons like Setup's replace it. Availability
-uses Recent pairs' labels per location (Online, Offline, Unavailable,
+Recent pairs' row geometry and five slots. Name takes 0.25fr with a 6rem
+minimum. The title and status have a 16px gap. Each saved folder shows
+the resolved label when available and always includes the saved volume
+serial, as in Locations. The relative path starts and ends with a backslash.
+A single backslash denotes the volume root. Long paths shorten in the
+middle and retain the full marked text in a tooltip.
+
+Sync centers two paths beside four noninteractive 16px indicators at the
+right of Folders, spaced 6px apart. Verify uses `arrow-sync-checkmark` or
+`arrow-sync`, Additive or Trash uses `document-add` or `delete`, and
+trashing replaced files uses `archive-arrow-back`. The `filter` count
+touches its icon and reserves two digits even at zero. Verify on, Additive,
+trashing replaced files and nonzero filters use Plan's accent. Alternatives
+are muted. Tooltips name each state and the strip retains the complete
+summary including preservation and casing. Integrity shows only its root.
+
+Availability uses Recent pairs' labels per location (Online, Offline, Unavailable,
 Checking…, Could not check, with the reason in the row tooltip); every row stays visible and can be applied
 regardless of these indications. Probe the first listing, changed folders
 and explicit Refresh. Reuse indications on unchanged reads, including
