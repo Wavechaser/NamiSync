@@ -483,7 +483,7 @@ export function createDataPage(createCommands, confirmations) {
       select.append(text);
       place.append(select);
       const volume = cell("nami-data__volume");
-      volume.append(element("span"), element("span"));
+      volume.append(element("span"), element("span", "nami-volume-badge"));
       const cells = [volume, cell(), ...["rows", "missing", "acknowledged"].map(() => cell("nami-data__number"))];
       row.append(place, ...cells);
       select.addEventListener("click", () => commands.select(parts.get(row).id));
@@ -606,10 +606,17 @@ export function createDataPage(createCommands, confirmations) {
     }
     renderText(v.place, location === null ? "No location selected" : title);
     const failed = location !== null && ["unreadable", "failed"].includes(location.state);
-    renderFilesystemText(v.facts, location === null ? "Select a location to see its counts, or to purge or forget it."
-      : gone ? "The ledger no longer holds this location. Select Refresh to read the locations again."
-        : failed ? unreadable(location.reason)
-          : `Volume ${volumeText(location)} · Last recorded ${formatLocalDateTime(location.last_recorded_at) ?? "-"}`);
+    if (location === null || gone || failed) {
+      renderFilesystemText(v.facts, location === null ? "Select a location to see its counts, or to purge or forget it."
+        : gone ? "The ledger no longer holds this location. Select Refresh to read the locations again."
+          : unreadable(location.reason));
+    } else {
+      v.facts.replaceChildren(
+        element("span", "", "Volume " + visibleFilesystemText(volumeLabel(location))),
+        element("span", "nami-volume-badge", visibleFilesystemText(location.volume_serial)),
+        element("span", "", ` · Last recorded ${formatLocalDateTime(location.last_recorded_at) ?? "-"}`),
+      );
+    }
     v.counts.hidden = location === null || gone || failed;
     for (const [field, value] of v.values) renderText(value, location === null ? "" : countText(location, field));
     // Purge is offered until the counts say there is nothing to purge.

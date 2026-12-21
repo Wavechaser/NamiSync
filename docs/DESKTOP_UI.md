@@ -361,7 +361,7 @@ Reduced motion keeps the instant transition.
 | Shared geometry | Contract |
 | --- | --- |
 | Production Plan/Inventory | 24 CSS px rows; every table instance passes its own row height, with no renderer default. Two fixed virtual spacers; no zebra fill on spacers. |
-| Typography/checkboxes | 12 px/16 px caption text; 16 px boxes, semibold folders/state labels, monospace checksums. |
+| Typography/checkboxes | 12 px/16 px caption text; 16 px boxes, semibold folders/state labels, monospace checksums in rows and item details. |
 | Headers/columns | Same tracks for header/body; Name absorbs passive growth. Freeze fitted non-Name widths at first visible loaded layout; hidden/disconnected waits, reuse retains widths. |
 | Resize | Constrained pointer/keyboard parity; Notes yields width until its minimum. A positive fixed-column resize cannot exceed remaining Notes reserve. |
 | Minima | Action 6 rem; Inventory Filename/Modified/Notes 12/7/14 rem. Existing generic/gallery File/Notes 12/14 rem constraints remain. |
@@ -632,7 +632,8 @@ type's presets as Name, Folders and Availability, in the shared data table with
 Recent pairs' row geometry and five slots. Name takes 0.25fr with a 6rem
 minimum. The title and status have a 16px gap. Each saved folder shows
 the resolved label when available and always includes the saved volume
-serial, as in Locations. The relative path starts and ends with a backslash.
+serial, as in Locations. Both sit in a muted rounded badge and only the
+serial uses monospace. The relative path starts and ends with a backslash.
 A single backslash denotes the volume root. Long paths shorten in the
 middle and retain the full marked text in a tooltip.
 
@@ -642,7 +643,7 @@ right of Folders, spaced 6px apart. Verify uses `arrow-sync-checkmark` or
 trashing replaced files uses `archive-arrow-back`. The `filter` count
 touches its icon and reserves two digits even at zero. Verify on, Additive,
 trashing replaced files and nonzero filters use Plan's accent. Alternatives
-are muted. Tooltips name each state and the strip retains the complete
+use the same tertiary gray as volume badges. Tooltips name each state and the strip retains the complete
 summary including preservation and casing. Integrity shows only its root.
 
 Availability uses Recent pairs' labels per location (Online, Offline, Unavailable,
@@ -1489,7 +1490,8 @@ The selected location occupies a right-hand card that scrolls independently.
 A long path wraps and scrolls within the card to leave room for the actions.
 The table uses tighter spacing at narrow widths. Volume shows the recorded
 label followed by the serial (`Windows 5E36F328`), or just the serial without
-a label. The serial can wrap to its own line. Long labels shorten in the
+a label. In the table and details only the serial gets a muted monospace
+badge. The serial can wrap to its own line. Long labels shorten in the
 table and remain available in the tooltip and details. No drive lookup is
 needed, including for disconnected volumes. A location is named
 as forget's and purge's reviews name it: where it was last mounted, or its path

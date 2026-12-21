@@ -682,7 +682,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     details.fact("Path", formatFilesystemPath(current.summary.root_path, value.row.path), { filesystem: true });
     if (row.is_container) appendFolderScope(row);
     else {
-      details.fact("Checksum", value.attestation?.content.digest ?? "No baseline evidence", { fullWidth: true, block: true });
+      details.fact("Checksum", value.attestation?.content.digest ?? "No baseline evidence", {
+        fullWidth: true, block: true, className: value.attestation ? "nami-checksum" : "",
+      });
       if (value.attestation !== null) details.fact("Observation time", formatLocalDateTime(value.attestation.content.observed_at));
       if (ordinaryItem !== null) {
         const outcome = runOutcome(ordinary.session_id, ordinary.outcome ?? null);

@@ -806,6 +806,20 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   padding: 0;
 }
 
+.nami-volume-badge {
+  background: var(--color-neutral-surface-selected);
+  border-radius: var(--radius-small);
+  color: var(--color-neutral-foreground-tertiary);
+  padding-inline: var(--space-2);
+  unicode-bidi: isolate;
+}
+
+.nami-checksum,
+.nami-data .nami-volume-badge,
+.nami-presets__volume > :last-child {
+  font-family: var(--font-family-monospace);
+}
+
 /* The serial can take the second line. Only the label gives up space. */
 .nami-data__table .nami-data-table__cell.nami-data__volume {
   display: flex;
@@ -862,6 +876,10 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-data__table .nami-data-table__row[data-selected="true"] {
   background: var(--color-neutral-surface-selected);
+}
+
+.nami-data__table [data-selected="true"] .nami-volume-badge {
+  background: var(--color-neutral-surface);
 }
 
 .nami-data__location {
@@ -1292,7 +1310,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-plan-review__settings > span[data-tone="muted"] > .nami-icon,
 .nami-presets__flag[data-active="false"] {
-  color: var(--color-neutral-foreground-secondary);
+  color: var(--color-neutral-foreground-tertiary);
 }
 
 .nami-plan-review__plan > .nami-plan-review__settings {
@@ -2217,7 +2235,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-presets__volume {
   flex: none;
-  max-inline-size: 60%;
+  max-inline-size: max(60%, 8ch);
 }
 
 .nami-presets__volume > :last-child {

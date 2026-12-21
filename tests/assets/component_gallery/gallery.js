@@ -1407,7 +1407,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const rows = [...semanticSettings.children].slice(0, 2);
     for (const [index, row] of rows.entries()) {
       const icon = row.querySelector(".nami-icon");
-      const token = tones[index] === "accent" ? "--color-accent-fill" : "--color-neutral-foreground-secondary";
+      const token = tones[index] === "accent" ? "--color-accent-fill" : "--color-neutral-foreground-tertiary";
       semanticColorProbe.style.color = `var(${token})`;
       if (!icon.classList.contains(`nami-icon--${glyphs[index]}`)
           || getComputedStyle(icon).color !== getComputedStyle(semanticColorProbe).color
@@ -4974,6 +4974,14 @@ window.addEventListener("unhandledrejection", (event) => {
       const paths = joined(row.querySelectorAll(".nami-presets__path"));
       for (const part of row.querySelectorAll(".nami-presets__volume > span")) {
         if (getComputedStyle(part).whiteSpace !== "pre") throw new Error("Preset volume spacing collapsed");
+      }
+      for (const badge of row.querySelectorAll(".nami-presets__volume")) {
+        const style = getComputedStyle(badge);
+        const serial = getComputedStyle(badge.lastElementChild);
+        if (style.backgroundColor === "rgba(0, 0, 0, 0)" || parseFloat(style.borderRadius) === 0
+            || !serial.fontFamily.includes("monospace") || style.fontFamily === serial.fontFamily) {
+          throw new Error("Expected a rounded volume badge with a monospace serial");
+        }
       }
       if (paths.includes("Family archive")) {
         const start = row.querySelector(".nami-presets__path-start");

@@ -768,7 +768,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const evidence = response.evidence;
     details.fact("Stored evidence", evidence === null ? "Unknown" : executionLabel(evidence.state));
     if (evidence?.content !== null && evidence?.content !== undefined) {
-      details.fact("Evidence digest", evidence.content.digest, { fullWidth: true });
+      details.fact("Evidence digest", evidence.content.digest, { fullWidth: true, className: "nami-checksum" });
       details.fact("Evidence size", formatByteCount(evidence.content.size));
       details.fact("Evidence provenance", executionLabel(evidence.content.provenance));
     }

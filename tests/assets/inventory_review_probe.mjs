@@ -857,6 +857,8 @@ const detailLabels = () => detail.children.find(value => value.tagName === "DL")
 assert.deepEqual(detailLabels(), ["Path", "Checksum", "Observation time", "Attested size", "Attested modified",
   "Attested identity", "Observed size", "Observed modified", "Observed identity", "Last observed", "Last verified"]);
 const detailGroups = detail.children.find(value => value.tagName === "DL").children;
+assert.equal(detailGroups.find(value => value.classList.contains("nami-checksum")).textContent,
+  fixture.detail.detail.attestation.content.digest);
 assert.deepEqual(detailGroups.filter(value => value.classList.contains("nami-detail-divider"))
   .map(value => detailGroups[detailGroups.indexOf(value) + 1].textContent),
 ["Checksum", "Attested size", "Observed size", "Last observed"]);

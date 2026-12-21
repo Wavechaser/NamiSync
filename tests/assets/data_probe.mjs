@@ -253,6 +253,8 @@ const cases = {
     assert.deepEqual(view.counts(), { Rows: "1,200", Verified: "1,000", Unverified: "150", Modified: "30", Mismatch: "20",
       Missing: "4", Acknowledged: "7", "Sync pairings": "0" });
     assert.equal(view.facts(), "Volume Archive 5E36F328 · Last recorded 2026-12-01 10:00");
+    assert.equal(byClass(view.rows()[0], "nami-volume-badge").textContent, "5E36F328");
+    assert.equal(byClass(byClass(view.root, "nami-data__facts"), "nami-volume-badge").textContent, "5E36F328");
     assert.deepEqual(view.offered(), [true, true]);
     const left = take("counts");
     assert.deepEqual([view.button("Previous").disabled, view.button("Next").disabled], [true, false]);

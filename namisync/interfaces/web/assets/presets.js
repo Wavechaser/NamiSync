@@ -98,11 +98,11 @@ function appendFolder(container, location, path, volume = null) {
   const value = render.element("span", "nami-presets__path-value");
   render.renderText(label, `${LOCATION_WORD[location]}: `);
   if (volume) {
-    const disk = render.element("span", "nami-presets__volume");
+    const disk = render.element("span", "nami-presets__volume nami-volume-badge");
     const name = document.createElement("span");
     const serial = document.createElement("span");
     render.renderFilesystemText(name, render.volumeLabel(volume));
-    render.renderFilesystemText(serial, volume.volume_serial + " ");
+    render.renderFilesystemText(serial, volume.volume_serial);
     disk.append(name, serial);
     value.append(disk);
     path = path ? "\\" + path + "\\" : "\\";
@@ -112,7 +112,7 @@ function appendFolder(container, location, path, volume = null) {
   const end = render.element("span", "nami-presets__path-end");
   const tail = document.createElement("span");
   const middle = graphemes.segment(path).containing(Math.ceil(path.length / 2))?.index ?? path.length;
-  render.renderFilesystemText(start, path.slice(0, middle));
+  render.renderFilesystemText(start, (volume ? " " : "") + path.slice(0, middle));
   render.renderFilesystemText(tail, path.slice(middle));
   end.append(tail);
   relative.append(start, end);

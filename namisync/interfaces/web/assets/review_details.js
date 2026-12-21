@@ -84,8 +84,8 @@ export function createReviewDetails({ paneClass = "", itemClass = "", statusClas
   }
   // One fact; a missing value reads "Unavailable". A path or digest spans the
   // full width, and block starts a new divided group.
-  function fact(label, value, { filesystem = false, fullWidth = filesystem, block = false } = {}) {
-    write(definition(label, { fullWidth, block }), detailText(value), filesystem);
+  function fact(label, value, { filesystem = false, fullWidth = filesystem, block = false, className = "" } = {}) {
+    write(definition(label, { fullWidth, block, className }), detailText(value), filesystem);
   }
   // A fact whose value the page renders itself, with an optional page class.
   function factSlot(label, options = {}) {
