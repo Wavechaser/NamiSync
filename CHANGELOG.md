@@ -25,6 +25,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Refine preset rows, volume badges and the component gallery (2026-12-21)
 
+The table paint-order check now follows the visible-row striping rule.
+
 Empty preset tables keep their headers and five row slots. Striping continues
 across saved rows and empty slots when the name editor closes. Names wrap to
 two lines in a fixed-width column. Sync lists the source above the target

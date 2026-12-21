@@ -1831,7 +1831,10 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     row = ".nami-data-table--row-action .nami-data-table__row"
     enabled = ':has([data-row-action]:not(:disabled):not([aria-disabled="true"]))'
     ordered = (
-        (".nami-data-table__row:nth-child(even)", "background: var(--color-neutral-surface-subtle);"),
+        (
+            ".nami-data-table__row:nth-child(even of :where(.nami-data-table__row:not([hidden])))",
+            "background: var(--color-neutral-surface-subtle);",
+        ),
         (f"{row}{enabled}:hover", "background: var(--color-neutral-surface-hover);"),
         (f"{row}{enabled}:active", "background: var(--color-neutral-surface-pressed);"),
         (

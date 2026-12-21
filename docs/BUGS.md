@@ -85,6 +85,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Component gallery
 
+<a id="bug-0450"></a>
+
+- MINOR - FIXED (2026-12-21). Visible row selector drift.
+  The table paint-order test still looked for an unconditional even row
+  after striping began skipping hidden editors. This failed the static
+  suite before it could check interaction precedence. The test now matches
+  the visible-row selector. No other test used the obsolete selector,
+  and the gallery checks the rendered stripes.
+
 <a id="bug-0449"></a>
 
 - MINOR - FIXED (2026-12-21). Gallery caption overflow.
