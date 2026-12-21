@@ -55,8 +55,11 @@ def test_supplemental_node_icon_registry_rejects_unknown_authority() -> None:
 
 def test_sh_g_14_receipt_matches_catalog_and_packaged_bytes() -> None:
     assert ICON_CATALOG["filled"] == {
+        "archive-arrow-back-filled": "archive-arrow-back",
+        "arrow-sync-checkmark-filled": "arrow-sync-checkmark",
         "chevron-down-filled": "chevron-down",
         "delete-filled": "delete",
+        "document-add-filled": "document-add",
         "edit-filled": "edit",
         "filter-filled": "filter",
         "location-arrow-filled": "location-arrow",

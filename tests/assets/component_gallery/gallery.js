@@ -1399,8 +1399,8 @@ window.addEventListener("unhandledrejection", (event) => {
   semanticSettings.append(semanticColorProbe);
   galleryMeasurementStep = "plan_review_setting_states";
   for (const [verify, deletion, glyphs, tones] of [
-    [true, "trash", ["arrow-sync-checkmark", "delete"], ["accent", "muted"]],
-    [false, "additive", ["arrow-sync", "document-add"], ["muted", "accent"]],
+    [true, "trash", ["arrow-sync-checkmark-filled", "delete"], ["accent", "muted"]],
+    [false, "additive", ["arrow-sync", "document-add-filled"], ["muted", "accent"]],
   ]) {
     planReviewTask.attempts.start.form.options = { verify_after_execute: verify, deletion_policy: deletion };
     planReviewPanel.render(planReviewTask);

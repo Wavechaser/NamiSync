@@ -67,7 +67,7 @@ function indicators(flags) {
     const item = render.element("span", "nami-presets__flag");
     item.dataset.active = String(active);
     item.title = title;
-    item.append(createIcon(document, icon, "sm"));
+    item.append(createIcon(document, active ? `${icon}-filled` : icon, "sm"));
     strip.append(item);
     return item;
   }

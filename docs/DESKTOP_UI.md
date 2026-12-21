@@ -422,6 +422,9 @@ named. A control that switches between an accented and a neutral role switches
 its artwork with it: Resume's Play, an armed Cancel's Stop, Autoscroll's
 location arrow while off, an active Filter trigger's filter and chevron,
 Edit presets while on and Delete while armed.
+Plan and Sync preset setting indicators use Filled artwork for active
+states and Regular for their muted alternatives. A nonzero filter count
+also uses the Filled filter glyph.
 Hover, press and forced-colors fills are states, not roles, and change no
 artwork.
 

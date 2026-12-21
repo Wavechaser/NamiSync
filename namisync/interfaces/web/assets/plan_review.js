@@ -1009,14 +1009,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const verifying = options?.verify_after_execute === true;
     updateSetting(
       verifySetting, verifyIcon, verifyLabel,
-      verifying ? "arrow-sync-checkmark" : "arrow-sync",
+      verifying ? "arrow-sync-checkmark-filled" : "arrow-sync",
       options == null ? "-" : verifying ? "Verify on" : "Verify off",
       verifying ? "accent" : "muted",
     );
     const additive = options?.deletion_policy === "additive";
     updateSetting(
       deletionSetting, deletionIcon, deletionLabel,
-      additive ? "document-add" : "delete",
+      additive ? "document-add-filled" : "delete",
       options == null ? "-" : additive ? "Additive" : "Trash",
       additive ? "accent" : "muted",
     );

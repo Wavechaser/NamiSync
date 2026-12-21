@@ -828,8 +828,8 @@ const cases = {
     const icons = row => allByClass(row, "nami-presets__flag").map(item =>
       [iconOf(item), item.dataset.active, item.textContent]);
     assert.deepEqual(icons(view.rows()[0]), [
-      ["arrow-sync-checkmark", "true", ""], ["document-add", "true", ""],
-      ["archive-arrow-back", "true", ""], ["filter", "true", "64"],
+      ["arrow-sync-checkmark-filled", "true", ""], ["document-add-filled", "true", ""],
+      ["archive-arrow-back-filled", "true", ""], ["filter-filled", "true", "64"],
     ]);
     assert.deepEqual(icons(view.rows()[1]), [
       ["arrow-sync", "false", ""], ["delete", "false", ""],

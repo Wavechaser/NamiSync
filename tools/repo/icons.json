@@ -13,11 +13,13 @@
     "apps",
     "approvals-app",
     "archive-arrow-back",
+    "archive-arrow-back-filled",
     "archive-clock",
     "arrow-clockwise",
     "arrow-reset",
     "arrow-sync",
     "arrow-sync-checkmark",
+    "arrow-sync-checkmark-filled",
     "checkmark",
     "checkmark-circle",
     "chevron-down",
@@ -32,6 +34,7 @@
     "database-checkmark",
     "database-settings",
     "document-add",
+    "document-add-filled",
     "delete",
     "delete-filled",
     "dismiss",
@@ -81,8 +84,11 @@
     "warning"
   ],
   "filled": {
+    "archive-arrow-back-filled": "archive-arrow-back",
+    "arrow-sync-checkmark-filled": "arrow-sync-checkmark",
     "chevron-down-filled": "chevron-down",
     "delete-filled": "delete",
+    "document-add-filled": "document-add",
     "edit-filled": "edit",
     "filter-filled": "filter",
     "location-arrow-filled": "location-arrow",
@@ -98,6 +104,9 @@
       "sm": 20
     },
     "arrow-sync-checkmark": {
+      "sm": 20
+    },
+    "arrow-sync-checkmark-filled": {
       "sm": 20
     },
     "database-arrow-up": {

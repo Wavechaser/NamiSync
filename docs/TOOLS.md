@@ -380,8 +380,10 @@ then synchronize and review the generated diff:
 
 Catalog schema 2 keeps existing glyph names Regular by default. Its `filled`
 map explicitly binds selected aliases to upstream glyphs, each `<name>-filled`
-to `<name>`: `chevron-down`, `delete`, `edit`, `filter`, `location-arrow`, `play` and `stop`, for
-the accented controls in [DESKTOP_UI](DESKTOP_UI.md#icon-placement-and-meaning).
+to `<name>`. The accented controls and active settings indicators in
+[DESKTOP_UI](DESKTOP_UI.md#icon-placement-and-meaning) use `archive-arrow-back`,
+`arrow-sync-checkmark`, `chevron-down`, `delete`, `document-add`, `edit`,
+`filter`, `location-arrow`, `play` and `stop`.
 This generates fixed local Filled artwork
 without a runtime style selector. Remove an alias from both `glyphs` and
 `filled` when retiring it. Package provenance retains its existing schema.

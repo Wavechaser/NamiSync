@@ -866,6 +866,12 @@ body {
   --nami-icon-mask-lg: url("./icons/archive_arrow_back_24_regular.svg");
 }
 
+.nami-icon--archive-arrow-back-filled {
+  --nami-icon-mask-sm: url("./icons/archive_arrow_back_16_filled.svg");
+  --nami-icon-mask-md: url("./icons/archive_arrow_back_20_filled.svg");
+  --nami-icon-mask-lg: url("./icons/archive_arrow_back_24_filled.svg");
+}
+
 .nami-icon--archive-clock {
   --nami-icon-mask-sm: url("./icons/archive_clock_16_regular.svg");
   --nami-icon-mask-md: url("./icons/archive_clock_20_regular.svg");
@@ -894,6 +900,12 @@ body {
   --nami-icon-mask-sm: url("./icons/arrow_sync_checkmark_20_regular.svg");
   --nami-icon-mask-md: url("./icons/arrow_sync_checkmark_20_regular.svg");
   --nami-icon-mask-lg: url("./icons/arrow_sync_checkmark_24_regular.svg");
+}
+
+.nami-icon--arrow-sync-checkmark-filled {
+  --nami-icon-mask-sm: url("./icons/arrow_sync_checkmark_20_filled.svg");
+  --nami-icon-mask-md: url("./icons/arrow_sync_checkmark_20_filled.svg");
+  --nami-icon-mask-lg: url("./icons/arrow_sync_checkmark_24_filled.svg");
 }
 
 .nami-icon--checkmark {
@@ -978,6 +990,12 @@ body {
   --nami-icon-mask-sm: url("./icons/document_add_16_regular.svg");
   --nami-icon-mask-md: url("./icons/document_add_20_regular.svg");
   --nami-icon-mask-lg: url("./icons/document_add_24_regular.svg");
+}
+
+.nami-icon--document-add-filled {
+  --nami-icon-mask-sm: url("./icons/document_add_16_filled.svg");
+  --nami-icon-mask-md: url("./icons/document_add_20_filled.svg");
+  --nami-icon-mask-lg: url("./icons/document_add_24_filled.svg");
 }
 
 .nami-icon--delete {
