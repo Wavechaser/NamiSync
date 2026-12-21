@@ -1634,6 +1634,17 @@ body {
   border-radius: 50%;
 }
 
+.nami-calendar__cell > [data-month] {
+  align-content: center;
+  line-height: 1;
+}
+
+.nami-calendar__cell > [data-month]::before {
+  content: attr(data-month);
+  font-size: 0.625rem;
+  font-weight: 600;
+}
+
 .nami-calendar__cell.is-outside {
   color: var(--color-neutral-foreground-tertiary);
 }

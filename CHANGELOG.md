@@ -27,7 +27,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 The gallery now has single-date and range pickers with month and year
 browsing, hover preview and keyboard navigation. All three grids scroll
-continuously. Range shading meets the circular day highlights. Selecting
+continuously. A month abbreviation appears above each first day. Header
+arrows briefly slide the rows when motion is enabled. Range shading
+meets the circular day highlights. Selecting
 today adds a thin inset ring. A third example demonstrates optional
 date limits. Apply confirms the draft and Escape discards it. History
 keeps its existing filters for now.

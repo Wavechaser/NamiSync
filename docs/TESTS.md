@@ -448,7 +448,8 @@ and moving independent declarations must leave these checks unchanged.
 Use the installed component gallery for computed styles and geometry.
 The calendar specimens exercise local today, flyout bounds, Gregorian leap
 February, weekday placement, partial-row and long scrolls at all three
-levels, zoom after a year crossing, inclusive date bounds, circular day
+levels, first-day month markers, repeated and reduced-motion jumps,
+zoom after a year crossing, inclusive date bounds, circular day
 geometry, range joins during preview and selection,
 commit order, cancellation and focus. The page dispatches the dialog cancel
 event directly, sets native scroll offsets and sends a bubbling arrow

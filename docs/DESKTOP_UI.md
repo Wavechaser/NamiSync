@@ -1341,9 +1341,12 @@ The gallery previews `createCalendar` (`calendar.js`) in single-date and
 inclusive range modes. Its Sunday-first grid marks local today. Select the
 heading to browse months, then decades of years. Arrows move one cell or
 row. Page Up/Down and header buttons move one month, year or decade.
+Header jumps slide the buffered rows briefly. Keyboard paging, reduced
+motion, interrupted slides and jumps beyond the buffer land immediately.
 WebView2 scrolls each grid continuously beneath the fixed heading and
 weekday labels. Only nearby rows are mounted. The heading follows the
-middle of the visible rows. Day highlights are circles. When today is
+middle of the visible rows. The first of each month shows its three-letter
+month above the number inside the day circle. When today is
 selected, a thin contrasting ring sits inside the accent rim. The range
 band runs between endpoint centers. The first range click starts a draft,
 hover previews it and the second click orders the endpoints. Equal endpoints

@@ -4530,10 +4530,22 @@ window.addEventListener("unhandledrejection", (event) => {
     }
     if (!circle(grid.querySelector('[aria-current="date"]'))) throw new Error("calendar today");
     scrollBothWays();
+    const originalMonth = title.textContent;
     next.click();
+    const firstJump = title.textContent;
+    next.click();
+    if (firstJump === originalMonth || title.textContent === firstJump) throw new Error("calendar double jump");
     previous.click();
+    previous.click();
+    if (title.textContent !== originalMonth) throw new Error("calendar repeated jumps");
     title.click();
     scrollBothWays();
+    const originalYear = title.textContent;
+    scrollToPosition(viewport.scrollTop - viewport.clientHeight / 3);
+    next.click();
+    if (title.textContent === originalYear || viewport.firstElementChild.getAnimations().length)
+      throw new Error("calendar jump beyond buffered rows");
+    previous.click();
     title.click();
     scrollBothWays();
     const leap = cells().filter((cell) => !cell.classList.contains("is-outside")).map((cell) => Number(cell.textContent))
@@ -4542,12 +4554,21 @@ window.addEventListener("unhandledrejection", (event) => {
     pick("Feb").click();
     if (cells().length !== 42 || cells().indexOf(pick("1")) !== new Date(leap, 1, 1).getDay())
       throw new Error("calendar weekday");
+    const firstDay = pick("1").firstElementChild;
+    if (getComputedStyle(firstDay, "::before").content !== '"Feb"'
+        || !circle(pick("1")) || firstDay.scrollHeight > firstDay.clientHeight
+        || pick("2").firstElementChild.hasAttribute("data-month"))
+      throw new Error("calendar month marker");
     pick("29").click();
     pick("26").dispatchEvent(new PointerEvent("pointerenter"));
     if (!apply.disabled || grid.querySelectorAll(".is-preview").length !== 4
         || !attached(pick("26"), "right") || !attached(pick("29"), "left")
         || !message.textContent.includes("end date")) throw new Error("calendar preview");
     next.click();
+    const slides = viewport.firstElementChild.getAnimations();
+    if (slides.length !== (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1))
+      throw new Error("calendar jump motion");
+    await Promise.all(slides.map((animation) => animation.finished));
     pick("2").click();
     if (applied.length || apply.disabled) throw new Error("calendar draft");
     apply.click();
@@ -4556,6 +4577,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const saved = trigger.textContent;
     trigger.click();
     previous.click();
+    await Promise.all(viewport.firstElementChild.getAnimations().map((animation) => animation.finished));
     pick("4").click();
     popup.dispatchEvent(new Event("cancel", { cancelable: true }));
     if (popup.open || document.activeElement !== trigger || trigger.textContent !== saved || applied.length !== 1)

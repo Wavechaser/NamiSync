@@ -208,7 +208,19 @@ export function createCalendar({
     const start = level === 2 ? date(target * 10, 0) : level === 1 ? date(target, 0) : date(0, target);
     const month = start.getUTCMonth() + (level ? cursor.getUTCMonth() : 0);
     const year = start.getUTCFullYear() + (level === 2 ? cursor.getUTCFullYear() % 10 : 0);
+    const before = origin * height + viewport.scrollTop;
+    const interrupted = rows.getAnimations().length > 0;
     show(clamp(date(year, month, Math.min(cursor.getUTCDate(), date(year, month + 1, 0).getUTCDate()))), level, focus);
+    // Commit every jump immediately. Slide the buffered rows only for
+    // individual header clicks, never queue motion behind repeated clicks.
+    if (focus || interrupted || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const distance = origin * height + viewport.scrollTop - before;
+    if (Math.abs(distance) > visible * height) return;
+    const style = getComputedStyle(rows);
+    rows.animate([{ transform: `translateY(${distance}px)` }, { transform: "none" }], {
+      duration: parseFloat(style.getPropertyValue("--motion-duration-normal")),
+      easing: style.getPropertyValue("--motion-easing-decelerate").trim(),
+    });
   }
 
   function updateFocus(focus) {
@@ -228,6 +240,7 @@ export function createCalendar({
     cell.disabled = i < index(first) || i > index(last);
     if (level === 2 && (i < 1 || i > 9999)) cell.style.visibility = "hidden";
     if (!level) {
+      if (value.getUTCDate() === 1) face.dataset.month = monthName(value);
       if (+value === +current) cell.ariaCurrent = "date";
       days.set(cell, value);
       cell.addEventListener("pointerenter", () => paint(cell.disabled ? undefined : value));
@@ -287,6 +300,7 @@ export function createCalendar({
   });
 
   function show(value, zoom, focus = true) {
+    for (const animation of rows.getAnimations()) animation.cancel();
     cursor = value;
     level = zoom;
     columns = level ? 4 : 7;

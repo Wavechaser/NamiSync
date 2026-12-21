@@ -2023,7 +2023,8 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
 
 - **M2-G17 Calendar preview** (complete 2026-12-21). The gallery exercises
   single dates and inclusive ranges with keyboard navigation, native
-  continuous scrolling, optional date limits, circular days, connected
+  continuous scrolling, first-day month labels, interruptible header
+  jumps, optional date limits, circular days, connected
   hover and selection bands and explicit Apply.
   All four installed gallery checks and 330 focused frontend, design-token,
   wheel, icon and gallery-support checks passed. History integration
