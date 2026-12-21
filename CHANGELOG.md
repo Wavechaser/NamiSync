@@ -23,6 +23,16 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Create and reorder presets in Setup (2026-12-21)
+
+Save preset opens a draft at the end of the list. Save and Cancel use the
+rename controls. Long lists scroll to the draft and the saved row keeps focus.
+The Presets header shows delays, problems and recovery details while routine
+actions stay quiet.
+
+In Edit presets, drag the dots beside a name or focus them and press Up or
+Down. Sync and Integrity keep independent orders across restarts.
+
 #### Resize record columns and edit presets in place (2026-12-21)
 
 History, Locations and Database now sit on cards. Drag a divider or use

@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G6](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G9](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -1964,21 +1964,25 @@ G4–G6 passed independent and integrated review. All 59 headed tests passed at 
 rerunning the frame and default task-shell checks. The ordinary suite
 passed 10069 tests with 6 skipped.
 
-Preset batch (accepted 2026-12-21). Keep the existing file schema, admission,
-one-shot writes and reconciliation, and per-visit draft rules. One commit
-per row with matching subject docs, independent review, affected probes
-and an integrated installed journey. Stop under the existing safety rules.
+- **M2-G7 Inline creation and feedback** (complete 2026-12-21, `78534683`).
+  Setup places Save preset before Add pair. The Presets table uses a narrower
+  name column and appends the temporary editor, scrolling as needed. The
+  saved row takes its place. Exceptional feedback sits beside the title.
+- **M2-G8 Saved ordering** (complete 2026-12-21, `a0059f39`). The new
+  [bridge operation](BRIDGE.md#preset-values) moves a preset within its
+  type. The store checks the submitted order under its mutex and preserves
+  the other type's slots. No file format change or automatic replay.
+- **M2-G9 Edit handles** (complete 2026-12-21, `25211ee7`, `223f050c`). Drag the
+  dotted handle to an insertion line or move with Up and Down. Only the
+  reread changes the displayed order.
 
-- **G7 Inline creation and feedback.** Setup places Save preset. The Presets
-  card owns the temporary editor, narrower name track and exceptional header
-  feedback. Verify with preset probes, installed Setup, Presets and gallery.
-- **G8 Saved ordering.** The store reorders current presets of one type
-  under its mutex only if their names still match the submitted order.
-  Runtime, service, port, bridge and wrapper carry the bounded move. Check
-  interleaved kinds, stale refusal, ingress, transport and command consumers.
-- **G9 Edit handles.** After G7/G8, the card owns drag and insertion
-  feedback. Use pinned Fluent artwork, no animation or optimistic writes.
-  Verify via icon checks, card probes and installed drag and reread.
+G7–G9 passed independent review. The installed journey verifies draft
+placement and focus, the insertion line, persistence through restart and
+keyboard travel past the visible rows.
+10,082 ordinary tests passed with 6 skipped.
+The installed gate passed 58 of 59 at `223f050c`. Setup missed online
+hover, then offline pointer feedback on retry. All 16 private-desktop
+journeys passed, including Setup. The cause remains unconfirmed.
 
 ### Segment S — Simplify The Desktop
 

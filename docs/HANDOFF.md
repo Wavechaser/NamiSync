@@ -5,23 +5,22 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-G4 through G6 desktop polish — 2026-12-21, against `60f81be5`
+## M2-G7 through G9 presets — 2026-12-21, against `223f050c`
 
 **Next** — B3c and B22 remain on hold. Drive letter resolution and
 review of B3b findings remain deferred.
 
-**Done** — [G4–G6](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
-Record pages use cards. Dragging a divider on Runs or Locations trades
-space with the path column. The database controls use icons. Preset
-actions keep the same width through rename and two-click deletion.
+**Done** — [G7–G9](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
+Setup opens a temporary last row for Save preset. Edit handles reorder
+one type at a time, using the existing presets file. Routine progress
+and success messages are silent.
 
-**Verified** — All 59 headed tests passed at `60f81be5` after
-rerunning the frame and default task-shell checks. The ordinary suite
-passed 10069 tests with 6 skipped.
-The installed preset journey captures the armed state between clicks.
-The five-second deadline also applies during that capture.
+**Verified** — 10,082 ordinary tests passed with 6 skipped.
+The installed gate passed 58 of 59 at `223f050c`. Setup missed online
+hover, then offline pointer feedback on retry. All 16 private-desktop
+journeys passed, including Setup. The cause remains unconfirmed.
 
 **In flight** — None. Nothing pushed.
 
-**Not verified** — A packaged release build, screen readers and forced
-200% WebView zoom.
+**Not verified** — A packaged release build, touch input, screen readers
+and forced 200% WebView zoom.
