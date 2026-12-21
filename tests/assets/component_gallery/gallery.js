@@ -4488,24 +4488,35 @@ window.addEventListener("unhandledrejection", (event) => {
     const [header, grid, message, footer] = popup.children;
     const [title, previous, next] = header.children;
     const [apply, cancel] = footer.children;
-    const cells = () => [...grid.querySelectorAll("button")];
+    const cells = () => [...grid.querySelectorAll("button")].filter((cell) => {
+      const rect = cell.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+    });
     const pick = (text) => cells().find((cell) => cell.textContent === text && !cell.classList.contains("is-outside"));
     trigger.click();
     const box = popup.getBoundingClientRect();
     if (!grid.querySelector('[aria-current="date"]') || !apply.disabled
         || box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight
         || popup.scrollWidth > popup.clientWidth) throw new Error("calendar opening");
-    function wheel(deltaY) {
-      const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
-      cells()[7].dispatchEvent(event);
-      if (!event.defaultPrevented) throw new Error("calendar wheel containment");
+    const viewport = grid.querySelector(".nami-calendar__viewport");
+    function scrollToPosition(top) {
+      viewport.scrollTop = top;
+      viewport.dispatchEvent(new Event("scroll"));
     }
-    function pageBothWays() {
+    function scrollBothWays() {
       const original = title.textContent;
-      wheel(100);
-      if (title.textContent === original) throw new Error("calendar wheel forward");
-      wheel(-100);
-      if (title.textContent !== original) throw new Error("calendar wheel reverse");
+      const start = viewport.scrollTop;
+      const cell = cells()[4];
+      const y = cell.getBoundingClientRect().top;
+      scrollToPosition(start + 3);
+      if (title.textContent !== original || Math.abs(y - cell.getBoundingClientRect().top - 3) > 1)
+        throw new Error("calendar small scroll");
+      scrollToPosition(start + viewport.clientHeight * 8);
+      if (title.textContent === original || grid.querySelectorAll("button").length > 140
+          || !grid.contains(document.activeElement)) throw new Error("calendar scroll forward");
+      scrollToPosition(start);
+      if (title.textContent !== original) throw new Error("calendar scroll reverse");
     }
     function circle(cell) {
       const face = cell.firstElementChild;
@@ -4518,14 +4529,14 @@ window.addEventListener("unhandledrejection", (event) => {
         && Math.abs(parseFloat(strip.width) * 2 - cell.getBoundingClientRect().width) < 1;
     }
     if (!circle(grid.querySelector('[aria-current="date"]'))) throw new Error("calendar today");
-    pageBothWays();
+    scrollBothWays();
     next.click();
-    wheel(-100);
+    previous.click();
     title.click();
-    pageBothWays();
+    scrollBothWays();
     title.click();
-    pageBothWays();
-    const leap = cells().slice(1, -1).map((cell) => Number(cell.textContent))
+    scrollBothWays();
+    const leap = cells().filter((cell) => !cell.classList.contains("is-outside")).map((cell) => Number(cell.textContent))
       .find((year) => new Date(year, 1, 29).getDate() === 29);
     pick(String(leap)).click();
     pick("Feb").click();
@@ -4536,7 +4547,7 @@ window.addEventListener("unhandledrejection", (event) => {
     if (!apply.disabled || grid.querySelectorAll(".is-preview").length !== 4
         || !attached(pick("26"), "right") || !attached(pick("29"), "left")
         || !message.textContent.includes("end date")) throw new Error("calendar preview");
-    wheel(100);
+    next.click();
     pick("2").click();
     if (applied.length || apply.disabled) throw new Error("calendar draft");
     apply.click();
@@ -4571,10 +4582,55 @@ window.addEventListener("unhandledrejection", (event) => {
     fields.append(single);
     single.firstElementChild.click();
     single.querySelector('[aria-current="date"]').click();
+    const ring = getComputedStyle(single.querySelector('[aria-current="date"] > span')).boxShadow;
+    if (!matchMedia("(forced-colors: active)").matches && (!ring.includes("2px") || !ring.includes("3px")))
+      throw new Error("calendar selected today");
     single.querySelector(".nami-button--primary").click();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(applied[3])) throw new Error("single date");
     single.remove();
     fields.append(createCalendar(), createCalendar({ range: true }));
+    const bounded = createCalendar({ range: true, min: "2024-02-12", max: "2024-03-06" });
+    const example = document.createElement("div");
+    renderText(example, "Feb 12 – Mar 6, 2024");
+    example.append(bounded);
+    fields.append(example);
+    const [field, dialog] = bounded.children;
+    const [label, back, forward] = dialog.firstElementChild.children;
+    const enabled = () => dialog.querySelectorAll(".nami-calendar__cell:enabled");
+    field.click();
+    if (!forward.disabled || back.disabled || enabled().length !== 24) throw new Error("calendar maximum");
+    back.click();
+    if (!back.disabled || forward.disabled || enabled()[0].textContent !== "12") throw new Error("calendar minimum");
+    enabled()[0].click();
+    enabled()[3].dispatchEvent(new PointerEvent("pointerenter"));
+    if (!dialog.querySelector(".is-preview")) throw new Error("bounded preview");
+    const unavailable = dialog.querySelector(".nami-calendar__cell:disabled");
+    if (getComputedStyle(unavailable).pointerEvents === "none") throw new Error("disabled hover target");
+    unavailable.dispatchEvent(new PointerEvent("pointerenter"));
+    if (dialog.querySelector(".is-preview")) throw new Error("preview outside bounds");
+    label.click();
+    if (enabled().length !== 2) throw new Error("calendar bounded months");
+    label.click();
+    if (enabled().length !== 1 || enabled()[0].textContent !== "2024") throw new Error("calendar bounded years");
+    dialog.lastElementChild.lastElementChild.click();
+    const crossing = createCalendar({ min: "2029-12-01", max: "2030-01-31" });
+    fields.append(crossing);
+    crossing.firstElementChild.click();
+    const [crossTitle, crossBack] = crossing.querySelector("dialog").firstElementChild.children;
+    crossBack.click();
+    crossing.querySelector(".nami-calendar__cell:enabled").click();
+    const crossViewport = crossing.querySelector(".nami-calendar__viewport");
+    crossViewport.scrollTop = crossViewport.scrollHeight;
+    crossViewport.dispatchEvent(new Event("scroll"));
+    if (crossTitle.textContent !== "January 2030") throw new Error("scroll to January");
+    crossTitle.click();
+    if (crossTitle.textContent !== "2030") throw new Error("zoom after scrolling");
+    crossTitle.click();
+    crossViewport.scrollTop -= 0.75;
+    crossViewport.dispatchEvent(new Event("scroll"));
+    if (crossTitle.textContent !== "2030 – 2039") throw new Error("fractional decade row");
+    crossing.querySelector("dialog").lastElementChild.lastElementChild.click();
+    crossing.remove();
     document.scrollingElement.scrollTop = scroll;
   }
 

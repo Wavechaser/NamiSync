@@ -2022,10 +2022,11 @@ All 59 installed desktop checks passed. After the badge spacing and font
 adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
 
 - **M2-G17 Calendar preview** (complete 2026-12-21). The gallery exercises
-  single dates and inclusive ranges with keyboard and wheel navigation,
-  circular days, connected hover and selection bands and explicit Apply.
-  All four installed gallery checks and 317 focused
-  frontend, wheel, icon and gallery-support checks passed. History integration
+  single dates and inclusive ranges with keyboard navigation, native
+  continuous scrolling, optional date limits, circular days, connected
+  hover and selection bands and explicit Apply.
+  All four installed gallery checks and 330 focused frontend, design-token,
+  wheel, icon and gallery-support checks passed. History integration
   awaits user review. Date conversion, commands and storage are unchanged.
 
 ### Segment S — Simplify The Desktop

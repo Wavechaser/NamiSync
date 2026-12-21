@@ -1340,13 +1340,19 @@ one.
 The gallery previews `createCalendar` (`calendar.js`) in single-date and
 inclusive range modes. Its Sunday-first grid marks local today. Select the
 heading to browse months, then decades of years. Arrows move one cell or
-row. Page Up/Down and the vertical wheel over the grid move one month,
-year or decade at the current level. Day highlights are circles. The range
+row. Page Up/Down and header buttons move one month, year or decade.
+WebView2 scrolls each grid continuously beneath the fixed heading and
+weekday labels. Only nearby rows are mounted. The heading follows the
+middle of the visible rows. Day highlights are circles. When today is
+selected, a thin contrasting ring sits inside the accent rim. The range
 band runs between endpoint centers. The first range click starts a draft,
 hover previews it and the second click orders the endpoints. Equal endpoints
 cover one day. Apply returns one or two YYYY-MM-DD strings. Cancel, Escape
 and outside clicks discard the draft. Closing restores focus to the field.
-The preview has no History connection or time-zone conversion for filters.
+Optional inclusive `min` and `max` dates use the same format and default to
+0001-01-01 and 9999-12-31. Partial months and years stay available when
+they contain a selectable day. The bounds in the third gallery example
+are illustrative. History filtering and time-zone conversion are unchanged.
 
 History's Since and Until (M2-B6 O2b) filter by whole local days. Each
 uses three of the same comboboxes, each captioned above its box and

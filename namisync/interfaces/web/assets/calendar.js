@@ -19,7 +19,7 @@ const full = format({ dateStyle: "full" });
 const short = format({ dateStyle: "medium" });
 const heading = format({ year: "numeric", month: "long" });
 const monthName = format({ month: "short" });
-const valid = (value) => value.getUTCFullYear() >= 1 && value.getUTCFullYear() <= 9999;
+const DAY = 86400000;
 const ordered = (a, b) => a <= b ? [a, b] : [b, a];
 const summary = ([a, b]) => +a === +b ? short(a) : short(a) + " – " + short(b);
 
@@ -35,7 +35,16 @@ function button(label, action, glyph) {
   return element;
 }
 
-export function createCalendar({ range = false, onApply = () => {} } = {}) {
+export function createCalendar({
+  range = false, min = "0001-01-01", max = "9999-12-31", onApply = () => {},
+} = {}) {
+  const first = new Date(min);
+  const last = new Date(max);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(min) || !/^\d{4}-\d{2}-\d{2}$/.test(max)
+      || !(first <= last) || first.getUTCFullYear() < 1 || iso(first) !== min || iso(last) !== max) {
+    throw new RangeError("Expected ordered calendar dates from 0001-01-01 through 9999-12-31");
+  }
+  const clamp = (value) => value < first ? first : value > last ? last : value;
   const root = document.createElement("div");
   root.className = "nami-calendar";
   const prompt = range ? "Select a date range" : "Select a date";
@@ -50,13 +59,26 @@ export function createCalendar({ range = false, onApply = () => {} } = {}) {
   popup.className = "nami-calendar__popup";
   popup.ariaLabel = prompt;
   const header = document.createElement("div");
-  const title = button("", () => show(cursor, level + 1));
+  const title = button("", () => show(page(cursor) === period ? cursor : midpoint(), level + 1));
   const previous = button("Previous", () => move(-1), "chevron-up");
   const next = button("Next", () => move(1), "chevron-down");
   header.append(title, previous, next);
   const grid = document.createElement("div");
   grid.className = "nami-calendar__grid";
   grid.setAttribute("role", "group");
+  const weekdays = document.createElement("div");
+  weekdays.className = "nami-calendar__weekdays";
+  for (const weekday of ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]) {
+    const day = document.createElement("span");
+    renderText(day, weekday);
+    weekdays.append(day);
+  }
+  const viewport = document.createElement("div");
+  viewport.className = "nami-calendar__viewport";
+  const rows = document.createElement("div");
+  rows.className = "nami-calendar__rows";
+  viewport.append(rows);
+  grid.append(weekdays, viewport);
   const status = document.createElement("div");
   status.setAttribute("role", "status");
   const footer = document.createElement("div");
@@ -78,13 +100,13 @@ export function createCalendar({ range = false, onApply = () => {} } = {}) {
   let cursor;
   let level;
   let current;
-  let days;
+  const days = new Map();
   function open() {
     current = today();
     draft = committed;
     popup.showModal();
     trigger.ariaExpanded = "true";
-    show(draft[0] ?? current, 0);
+    show(draft[0] ?? clamp(current), 0);
     position();
     window.addEventListener("resize", position);
   }
@@ -117,9 +139,12 @@ export function createCalendar({ range = false, onApply = () => {} } = {}) {
   });
 
   function select(value) {
-    if (level) return show(value, level - 1);
+    if (level) return show(clamp(value), level - 1);
     draft = !range ? [value, value] : draft.length === 1 ? ordered(draft[0], value) : [value];
-    show(value, 0);
+    cursor = value;
+    updateFocus(true);
+    paint();
+    announce();
   }
 
   function paint(hover) {
@@ -133,106 +158,171 @@ export function createCalendar({ range = false, onApply = () => {} } = {}) {
       cell.ariaPressed = String(draft.some((point) => +point === +value));
     }
   }
-  grid.addEventListener("pointerleave", () => paint());
+  viewport.addEventListener("pointerleave", () => paint());
 
-  // Day, month and decade pages share one roving focus position.
-  function shifted(months) {
-    const year = cursor.getUTCFullYear();
-    const month = cursor.getUTCMonth() + months;
-    return date(year, month, Math.min(cursor.getUTCDate(), date(year, month + 1, 0).getUTCDate()));
+  // Index consecutive weeks, four-month rows or four-year rows. The epoch
+  // was a Thursday, so adding four puts Sundays in column zero.
+  function index(value) {
+    const year = value.getUTCFullYear();
+    return level === 2 ? year : level === 1 ? year * 12 + value.getUTCMonth() : +value / DAY + 4;
+  }
+
+  function pointAt(i) {
+    return level === 2 ? date(i, 0) : level === 1 ? date(0, i) : new Date((i - 4) * DAY);
+  }
+
+  function page(value) {
+    const year = value.getUTCFullYear();
+    return level === 2 ? Math.floor(year / 10) : level === 1 ? year : year * 12 + value.getUTCMonth();
+  }
+
+  function pageRow(value) {
+    if (level === 2) return Math.floor(page(value) * 10 / 4);
+    if (level === 1) return page(value) * 3;
+    return Math.floor(index(date(value.getUTCFullYear(), value.getUTCMonth())) / 7);
+  }
+
+  let columns, visible, height, origin, bottom, rendered, period;
+  const cells = new Map();
+
+  function midpoint() {
+    return clamp(pointAt((rendered + Math.floor(visible / 2)) * columns));
+  }
+
+  function updateHeader() {
+    const value = midpoint();
+    period = page(value);
+    const decade = period * 10;
+    const label = level === 2 ? Math.max(1, decade) + " – " + (decade + 9)
+      : level === 1 ? String(period) : heading(value);
+    renderText(title, label);
+    grid.ariaLabel = label;
+    previous.disabled = period <= page(first);
+    next.disabled = period >= page(last);
+    for (const [i, cell] of cells) cell.classList.toggle("is-outside", page(pointAt(i)) !== period);
   }
 
   function move(direction, focus = false) {
-    const value = shifted(direction * [1, 12, 120][level]);
-    if (valid(value)) show(value, level, focus);
+    const target = period + direction;
+    if (target < page(first) || target > page(last)) return;
+    const start = level === 2 ? date(target * 10, 0) : level === 1 ? date(target, 0) : date(0, target);
+    const month = start.getUTCMonth() + (level ? cursor.getUTCMonth() : 0);
+    const year = start.getUTCFullYear() + (level === 2 ? cursor.getUTCFullYear() % 10 : 0);
+    show(clamp(date(year, month, Math.min(cursor.getUTCDate(), date(year, month + 1, 0).getUTCDate()))), level, focus);
   }
 
-  // Page immediately on a wheel notch. Group small precision-scroll deltas
-  // so a single gesture doesn't race through many pages.
-  let lastWheel = -Infinity;
-  let distance = 0;
-  grid.addEventListener("wheel", (event) => {
-    if (event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-    event.preventDefault();
-    const fresh = event.timeStamp - lastWheel > 180;
-    lastWheel = event.timeStamp;
-    if (fresh || distance * event.deltaY < 0) distance = 0;
-    distance += event.deltaY;
-    if (!fresh && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(distance) < 40) return;
-    distance = 0;
-    move(Math.sign(event.deltaY), grid.contains(document.activeElement));
-  }, { passive: false });
+  function updateFocus(focus) {
+    const active = cells.get(index(cursor));
+    for (const cell of cells.values()) cell.tabIndex = cell === active ? 0 : -1;
+    if (focus) active.focus({ preventScroll: true });
+  }
+
+  function addCell(i, before) {
+    const value = pointAt(i);
+    const cell = button("", () => select(value));
+    const face = document.createElement("span");
+    renderText(face, level === 2 ? String(i) : level === 1 ? monthName(value) : String(value.getUTCDate()));
+    cell.append(face);
+    cell.className = "nami-calendar__cell";
+    cell.ariaLabel = level === 2 ? String(i) : level === 1 ? heading(value) : full(value);
+    cell.disabled = i < index(first) || i > index(last);
+    if (level === 2 && (i < 1 || i > 9999)) cell.style.visibility = "hidden";
+    if (!level) {
+      if (+value === +current) cell.ariaCurrent = "date";
+      days.set(cell, value);
+      cell.addEventListener("pointerenter", () => paint(cell.disabled ? undefined : value));
+    }
+    cells.set(i, cell);
+    rows.insertBefore(cell, before);
+  }
+
+  // Native scrolling owns pixel movement and inertia. Keep a viewport on
+  // either side mounted, retaining overlapping buttons and their focus.
+  function render(top, focus) {
+    const from = Math.max(origin, top - visible);
+    const to = Math.min(bottom + visible, top + 2 * visible + 1);
+    for (const [i, cell] of cells) {
+      if (i >= from * columns && i < to * columns) continue;
+      cell.remove();
+      days.delete(cell);
+      cells.delete(i);
+    }
+    let before = null;
+    for (let i = to * columns - 1; i >= from * columns; i--) {
+      if (!cells.has(i)) addCell(i, before);
+      before = cells.get(i);
+    }
+    rows.style.paddingTop = (from - origin) * height + "px";
+    rows.style.paddingBottom = (bottom + visible - to) * height + "px";
+    rendered = top;
+    updateHeader();
+    updateFocus(focus);
+    paint(days.get(rows.querySelector("button:enabled:hover")));
+  }
+
+  // Bound the native scroll extent even at high zoom with 9,999 years.
+  function center(top, offset = 0, focus = false) {
+    origin = Math.max(pageRow(first), top - 512);
+    bottom = Math.min(pageRow(last), top + 512);
+    render(top, focus);
+    viewport.scrollTop = (top - origin) * height + offset;
+  }
+
+  viewport.addEventListener("scroll", () => {
+    if (!popup.open) return;
+    // Use the nearest row so fractional device pixels cannot change the
+    // displayed period after positioning an exact page.
+    const top = Math.min(bottom, origin + Math.round(viewport.scrollTop / height));
+    if (top === rendered) return;
+    const focus = viewport.contains(document.activeElement);
+    const low = top * columns;
+    const high = (top + visible) * columns - 1;
+    if (index(cursor) < low || index(cursor) > high) {
+      cursor = clamp(pointAt(Math.min(high, Math.max(low, index(cursor)))));
+    }
+    if ((top - origin < visible && origin > pageRow(first))
+        || (bottom - top < visible && bottom < pageRow(last))) {
+      center(top, viewport.scrollTop - (top - origin) * height, focus);
+    } else render(top, focus);
+  });
 
   function show(value, zoom, focus = true) {
     cursor = value;
     level = zoom;
-    const year = value.getUTCFullYear();
-    const month = value.getUTCMonth();
-    const decade = year - year % 10;
+    columns = level ? 4 : 7;
+    visible = level ? 3 : 6;
     const unit = ["month", "year", "decade"][level];
-    const step = [1, 12, 120][level];
-    const label = [heading(value), String(year), Math.max(1, decade) + " – " + (decade + 9)][level];
-    renderText(title, label);
     title.disabled = level === 2;
-    grid.ariaLabel = label;
     previous.ariaLabel = "Previous " + unit;
     next.ariaLabel = "Next " + unit;
-    previous.disabled = !valid(shifted(-step));
-    next.disabled = !valid(shifted(step));
-    grid.replaceChildren();
     grid.dataset.view = unit;
-    days = new Map();
-    function option(point, text, name, active, outside) {
-      const cell = button("", () => select(point));
-      const face = document.createElement("span");
-      renderText(face, text);
-      cell.append(face);
-      cell.className = "nami-calendar__cell";
-      cell.ariaLabel = name;
-      cell.tabIndex = active ? 0 : -1;
-      cell.disabled = !valid(point);
-      if (outside) cell.classList.add("is-outside");
-      grid.append(cell);
-      return cell;
-    }
-    if (!level) {
-      for (const weekday of ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]) {
-        const day = document.createElement("span");
-        renderText(day, weekday);
-        grid.append(day);
-      }
-      const offset = date(year, month).getUTCDay();
-      for (let i = 1 - offset; i <= 42 - offset; i++) {
-        const point = date(year, month, i);
-        const cell = option(point, String(point.getUTCDate()), full(point), +point === +value,
-          point.getUTCMonth() !== month);
-        if (+point === +current) cell.ariaCurrent = "date";
-        days.set(cell, point);
-        cell.addEventListener("pointerenter", () => paint(point));
-      }
-      paint();
-    } else {
-      for (let i = 0; i < 12; i++) {
-        const point = level === 1 ? shifted(i - month) : shifted(12 * (decade - 1 + i - year));
-        const text = level === 1 ? monthName(point) : String(point.getUTCFullYear());
-        option(point, text, level === 1 ? heading(point) : text, +point === +value,
-          level === 2 && (i === 0 || i === 11));
-      }
-    }
+    rows.replaceChildren();
+    cells.clear();
+    days.clear();
+    height = viewport.getBoundingClientRect().height / visible;
+    rows.style.gridAutoRows = height + "px";
+    center(pageRow(value), 0, focus || document.activeElement.disabled);
+    announce();
+  }
+
+  function announce() {
     apply.disabled = draft.length !== 2;
     renderText(status, !draft.length ? (range ? "Choose a start date" : prompt)
       : draft.length === 1 ? short(draft[0]) + " · Choose an end date" : summary(draft));
-    if (focus || document.activeElement.disabled) grid.querySelector('[tabindex="0"]').focus({ preventScroll: true });
   }
 
   grid.addEventListener("keydown", (event) => {
-    const columns = level ? 4 : 7;
     const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
     if (delta) {
       event.preventDefault();
-      const point = level ? shifted(delta * (level === 1 ? 1 : 12))
-        : date(cursor.getUTCFullYear(), cursor.getUTCMonth(), cursor.getUTCDate() + delta);
-      if (valid(point)) show(point, level);
+      const i = index(cursor) + delta;
+      if (i < index(first) || i > index(last)) return;
+      cursor = clamp(pointAt(i));
+      const cell = cells.get(i);
+      const box = cell?.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      if (!box || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1) show(cursor, level);
+      else updateFocus(true);
     } else if (event.key === "PageUp" || event.key === "PageDown") {
       event.preventDefault();
       move(event.key === "PageUp" ? -1 : 1, true);

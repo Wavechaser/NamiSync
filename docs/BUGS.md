@@ -85,6 +85,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Component gallery
 
+<a id="bug-0451"></a>
+
+- MINOR - FIXED (2026-12-21). Calendar color ownership drift.
+  The calendar declared colors directly and introduced another forced-colors
+  block ahead of the shared one. The token gate rejected the literals and
+  three checks read the wrong block for existing controls. The calendar now
+  uses semantic tokens and the shared block. The design-token suite checks
+  color ownership, control states and the title selector together.
+
 <a id="bug-0450"></a>
 
 - MINOR - FIXED (2026-12-21). Visible row selector drift.
