@@ -46,7 +46,7 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     throw new TypeError("History commands need navigation, a render callback and Open in Setup");
   }
   const reads = slot("history-read");
-  let filter = null;
+  let filter = Object.freeze([]);
   // The run list's time range: UTC instants, since inclusive and until
   // exclusive, each null for no bound.
   let range = Object.freeze({ since: null, until: null });
@@ -125,7 +125,7 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     publish();
     let reply;
     try {
-      reply = await bridge.listHistoryRuns({ activityKind: filter, ...range }, list.after, () => {
+      reply = await bridge.listHistoryRuns({ activityKind: filter.length > 1 ? filter : filter[0] ?? null, ...range }, list.after, () => {
         if (!live()) return;
         list.delayed = true;
         publish();
@@ -225,9 +225,9 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     else readRun(detail.token === nav.location.run ? detail.wanted : 0);
   }
 
-  function setFilter(kind) {
-    if (kind === filter || nav.location.run !== null) return;
-    filter = kind;
+  function setFilter(kinds) {
+    if ((kinds.length === filter.length && kinds.every((kind) => filter.includes(kind))) || nav.location.run !== null) return;
+    filter = Object.freeze(kinds);
     Object.assign(list, { after: null, newer: [] });
     void readList(true);
   }

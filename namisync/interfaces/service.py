@@ -2882,7 +2882,7 @@ class NamiSyncService:
         self,
         limit: int = 50,
         *,
-        activity_kind: str | None = None,
+        activity_kind: str | tuple[str, ...] | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
         after: str | None = None,

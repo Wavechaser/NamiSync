@@ -376,7 +376,8 @@ after confirmation. Location display and ledger membership stay separate.
   and `since` must be earlier than `until`. Bounds compare as `encode_utc`
   text, exact to the microsecond, and both make one index search (`<expr>>?
   AND <expr><?`). The cursor's row-value bound and `activity_kind` are checked
-  on each run the read passes in index order (the query plan is an index
+  on each run the read passes in index order. A tuple of kinds includes
+  runs matching any member before the page limit applies (the query plan is an index
   scan, no sort), so a deeper page walks the newer runs first. The page's
   `next_cursor`, a `HistorySummaryCursor` of that run's start time and id, is
   present when more runs match; its `text()` and `parse()` carry it through a

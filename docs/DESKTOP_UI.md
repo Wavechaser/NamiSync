@@ -1326,12 +1326,10 @@ The run list is a flat table of row-action rows (Time, Activity, Outcome,
 Folders, Items). Time uses the recorded start or, if absent, creation time,
 matching sorting and filtering. The tooltip, accessible name, detail and
 Setup origin label that time as started or created. A click or Enter on a
-row opens its run. Activity filters by
-kind (All activity, Sync, Inventory scan, Baseline, Verification, Rebaseline)
-and starts again from the newest page; it is the shared single-choice combobox
-of Settings' Theme (`installCombobox` in `theme.js`), with the same fixed
-listbox and keyboard model (arrows move, Enter or Space chooses, Escape and Tab
-close). Older follows the reader's cursor;
+row opens its run. Activity uses the shared review filter menu. Select
+one or more activities to include runs matching any of them. All clears
+the selection. Changes restart at the newest page. The menu stays open
+for further choices until dismissed. Older follows the reader's cursor.
 Newer goes back one page and Newest to the first. Newer remembers at most 64
 pages (`NEWER_PAGES`); beyond that the oldest is forgotten and Newest still
 reaches the first page. The page size is the adapter's; the browser never sends
@@ -1356,7 +1354,8 @@ History's **All dates** field opens one calendar for the current calendar
 year and the previous nine, fixed when the page first opens. **Range**
 previews the interval on hover and orders the two dates on the second
 click. Click the same day twice for one day. **From** includes that day and
-later runs. **Through** includes that day and earlier runs. **Clear**
+later runs. **Until** includes that day and earlier runs. Selected dates
+use `YYYY-MM-DD`. **Clear**
 prepares a return to all dates. Only **Apply** commits. Cancel, Escape
 and outside clicks discard the draft. Closing restores focus to the field.
 
@@ -1370,6 +1369,10 @@ same filter retains the current page. A changed filter drops pending replies
 and reads the first page with the selected Activity. The owner retains the
 instants across visits. An empty filtered listing reads “History holds no
 runs in the chosen dates.” The CLI keeps `--since` only.
+
+History, Locations and Database use icon-only Refresh buttons. Paging
+arrows are centered across the card. Plain arrows move one page and
+barred arrows jump to an available endpoint.
 
 As on the review pages, the page fills the work panel, which does not scroll:
 each table takes the page's remaining height and scrolls inside its own body,

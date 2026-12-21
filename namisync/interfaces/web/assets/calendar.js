@@ -16,12 +16,11 @@ function today() {
 const iso = (value) => value.toISOString().slice(0, 10);
 const format = (options) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...options }).format;
 const full = format({ dateStyle: "full" });
-const short = format({ dateStyle: "medium" });
 const heading = format({ year: "numeric", month: "long" });
 const monthName = format({ month: "short" });
 const DAY = 86400000;
 const ordered = (a, b) => a <= b ? [a, b] : [b, a];
-const summary = ([a, b]) => +a === +b ? short(a) : short(a) + " – " + short(b);
+const summary = ([a, b]) => +a === +b ? iso(a) : iso(a) + " – " + iso(b);
 
 function button(label, action, glyph) {
   const element = document.createElement("button");
@@ -64,7 +63,7 @@ export function createCalendar({
     group.className = "nami-segmented nami-calendar__modes";
     group.setAttribute("role", "radiogroup");
     group.ariaLabel = "Date filter";
-    const labels = ["Range", "From", "Through"];
+    const labels = ["Range", "From", "Until"];
     labels.forEach((label, index) => {
       const item = button(label, () => changeMode(label));
       item.className = "nami-segmented__item";
@@ -113,7 +112,7 @@ export function createCalendar({
     renderText(caption, description());
     close();
     const [start, end] = committed.map(iso);
-    if (range) onApply(mode === "Through" ? null : start ?? null, mode === "From" ? null : end ?? null);
+    if (range) onApply(mode === "Until" ? null : start ?? null, mode === "From" ? null : end ?? null);
     else onApply(start);
   });
   apply.className = "nami-button nami-button--primary";
@@ -179,7 +178,7 @@ export function createCalendar({
     if (mode === next) return;
     mode = next;
     if (draft.length) {
-      const anchor = mode === "Through" ? draft.at(-1) : draft[0];
+      const anchor = mode === "Until" ? draft.at(-1) : draft[0];
       draft = mode === "Range" ? [anchor] : [anchor, anchor];
       show(anchor, 0, false);
     } else announce();
@@ -368,7 +367,7 @@ export function createCalendar({
 
   function description() {
     if (!draft.length) return prompt;
-    return mode === "Range" ? summary(draft) : mode + " " + short(draft[0]);
+    return mode === "Range" ? summary(draft) : mode + " " + iso(draft[0]);
   }
 
   function announce() {
@@ -380,8 +379,8 @@ export function createCalendar({
     clear.disabled = !draft.length;
     apply.disabled = draft.length !== 2 && !clearing;
     renderText(status, clearing ? prompt
-      : !draft.length ? (mode === "Through" ? "Choose an end date" : range ? "Choose a start date" : prompt)
-      : draft.length === 1 ? short(draft[0]) + " · Choose an end date" : description());
+      : !draft.length ? (mode === "Until" ? "Choose an end date" : range ? "Choose a start date" : prompt)
+      : draft.length === 1 ? iso(draft[0]) + " · Choose an end date" : description());
   }
 
   grid.addEventListener("keydown", (event) => {

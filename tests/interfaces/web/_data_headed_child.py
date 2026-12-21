@@ -116,7 +116,7 @@ function whole(element) {
 function layout() {
   const body = page().querySelector(".nami-table__body");
   if (shown(action("check"))) throw new Error("Database controls on Locations");
-  const refresh = [...page().querySelectorAll("button")].find((item) => item.textContent === "Refresh");
+  const refresh = [...page().querySelectorAll("button")].find((item) => item.ariaLabel === "Refresh");
   const controls = () => Object.fromEntries(Object.entries({refresh, purge: action("purge"), forget: action("forget"),
     counts: page().querySelector(".nami-data__counts"), selector: selector()}).map(([name, item]) => [name, inView(item)]));
   const list = page().querySelector(".nami-data__list").getBoundingClientRect();

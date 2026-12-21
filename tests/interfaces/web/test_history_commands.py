@@ -207,6 +207,11 @@ def test_history_reads_compose_over_a_real_history(
         # Every run started at NOW (03:04:05.123456): since keeps its own
         # millisecond, until is exclusive, and the cursor pages inside both.
         tokens = lambda reply: [run["run_token"] for run in reply["page"]["runs"]]
+        assert tokens(_list(dispatcher, kind=["inventory", "verify"])) == [VERIFY_RUN]
+        kinds = ["sync", "verify"]
+        mixed = _list(dispatcher, kind=kinds)
+        assert tokens(mixed) == [VERIFY_RUN, OPEN_RUN]
+        assert tokens(_list(dispatcher, kind=kinds, after=mixed["page"]["next_cursor"])) == [PREFIX, WHOLE]
         bounded = _list(dispatcher, since="2026-01-02T03:04:05.123Z",
                         until="2026-01-02T03:04:05.124Z")
         assert tokens(bounded) == [VERIFY_RUN, OPEN_RUN]
@@ -362,11 +367,13 @@ def test_page_sizes_are_the_adapters_never_the_browsers() -> None:
     registry = _Registry()
     dispatcher = _dispatcher(registry)
     _list(dispatcher, "sync", "1@2026-01-02T03:04:05.123456Z")
+    _list(dispatcher, list(HISTORY_ACTIVITY_KINDS))
     _list(dispatcher, since="2026-03-08T08:00:00.000Z", until="2026-03-09T07:00:00.000Z")
     _items(dispatcher, WHOLE)
     _items(dispatcher, WHOLE, 32, 70)
     assert registry.calls == [
         ("list", 25, "sync", None, None, "1@2026-01-02T03:04:05.123456Z"),
+        ("list", 25, HISTORY_ACTIVITY_KINDS, None, None, None),
         # The bounds reach the reader as aware UTC instants.
         ("list", 25, None, datetime(2026, 3, 8, 8, tzinfo=UTC),
          datetime(2026, 3, 9, 7, tzinfo=UTC), None),
@@ -449,6 +456,9 @@ BAD_BOUNDS = (
     ("list_history_runs", {"activity_kind": "plan", "since": None, "until": None, "after": None}),
     ("list_history_runs", {"activity_kind": "SYNC", "since": None, "until": None, "after": None}),
     ("list_history_runs", {"activity_kind": 1, "since": None, "until": None, "after": None}),
+    *(("list_history_runs", {"activity_kind": kinds, "since": None, "until": None, "after": None})
+      for kinds in ([], ["sync"], ["sync", "sync"], ["sync", "plan"], ["sync", []],
+                    [*HISTORY_ACTIVITY_KINDS, "sync"])),
     ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": ""}),
     ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": 12}),
     ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": "0@2026-01-02T03:04:05.123456Z"}),

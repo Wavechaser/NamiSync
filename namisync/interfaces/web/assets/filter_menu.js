@@ -1,7 +1,7 @@
 import { createIcon } from "./icons.js";
 import { renderText } from "./render.js";
 
-export function createFilterMenu(categories, onChange) {
+export function createFilterMenu(categories, onChange, label = "Filters") {
   const root = document.createElement("div");
   root.className = "nami-filter-menu";
   const trigger = document.createElement("button");
@@ -11,7 +11,7 @@ export function createFilterMenu(categories, onChange) {
   trigger.ariaHasPopup = "menu";
   trigger.ariaExpanded = "false";
   const caption = document.createElement("span");
-  renderText(caption, "Filters");
+  renderText(caption, label);
   const activeCount = document.createElement("span");
   activeCount.className = "nami-filter-count";
   const filterIcon = createIcon(document, "filter", "sm");
@@ -124,8 +124,8 @@ export function createFilterMenu(categories, onChange) {
     const accented = selected.size > 0;
     filterIcon.hidden = chevron.hidden = accented;
     filledFilterIcon.hidden = filledChevron.hidden = !accented;
-    trigger.ariaLabel = matched === null ? "Filters" : `Filters ${matched} of ${total} items`;
-    renderText(caption, matched === null ? "Filters" : "Filters ·");
+    trigger.ariaLabel = matched === null ? label : `${label} ${matched} of ${total} items`;
+    renderText(caption, matched === null ? label : `${label} ·`);
     renderText(activeCount, matched === null ? "" : `${matched}/${total}`);
     for (const [key, item] of items) {
       item.ariaChecked = String(key === "all" ? selected.size === 0 : selected.has(key));

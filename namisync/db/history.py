@@ -1796,14 +1796,14 @@ class HistoryRepository:
         self,
         limit: int = 50,
         *,
-        activity_kind: str | None = None,
+        activity_kind: str | tuple[str, ...] | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
         after: HistorySummaryCursor | None = None,
     ) -> HistorySummaryPage:
         """At most ``limit`` run summaries, newest first, filtered and resumable.
 
-        ``activity_kind`` keeps runs of that kind; ``since`` keeps runs that
+        ``activity_kind`` keeps runs matching any given kind. ``since`` keeps runs that
         started (or, before starting, were created) at or after that UTC
         time, and ``until`` those that started before it, so the two bound a
         half-open range and ``since`` must be earlier than ``until``;
@@ -1817,10 +1817,12 @@ class HistoryRepository:
         clauses: list[str] = []
         parameters: list[object] = []
         if activity_kind is not None:
-            if type(activity_kind) is not str or not activity_kind:
+            kinds = activity_kind if type(activity_kind) is tuple else (activity_kind,)
+            if not kinds or any(type(kind) is not str or not kind for kind in kinds):
                 raise ValueError("history activity kind must be nonempty text")
-            clauses.append("activity_kind = ?")
-            parameters.append(activity_kind)
+            placeholders = ", ".join("?" for _ in kinds)
+            clauses.append(f"activity_kind IN ({placeholders})")
+            parameters.extend(kinds)
         if since is not None:
             if type(since) is not datetime:
                 raise TypeError("history lower time bound must be a datetime")

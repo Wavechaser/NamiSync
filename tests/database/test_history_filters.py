@@ -88,6 +88,16 @@ def test_pages_filter_by_kind_and_since_and_resume_by_cursor(tmp_path: Path) -> 
         )
         assert _tokens(rest) == ["sync-4", "sync-2"]
 
+        kinds = ("sync", "inventory")
+        mixed = repository.list_summary_page(3, activity_kind=kinds, since=NOW + timedelta(minutes=1))
+        assert _tokens(mixed) == ["sync-4b", "sync-4", "sync-2"]
+        assert mixed.next_cursor is not None
+        more = repository.list_summary_page(
+            3, activity_kind=kinds, since=NOW + timedelta(minutes=1), after=mixed.next_cursor,
+        )
+        assert _tokens(more) == ["inventory-1"]
+        assert more.next_cursor is None
+
         assert _tokens(repository.list_summary_page(50, activity_kind="baseline")) == []
         # The unfiltered reader is the same query: list_summaries is its page.
         assert repository.list_summaries(50) == repository.list_summary_page(50).summaries
@@ -180,7 +190,7 @@ def test_the_time_bounds_read_the_start_time_index(tmp_path: Path) -> None:
         plan = connection.execute(
             """EXPLAIN QUERY PLAN
                SELECT * FROM history_runs
-                WHERE activity_kind = ? AND COALESCE(started_at, created_at) >= ?
+                WHERE activity_kind IN (?) AND COALESCE(started_at, created_at) >= ?
                   AND (COALESCE(started_at, created_at), id) < (?, ?)
                 ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 3""",
             ("sync", "2026-01-02T03:04:05.123456Z", cursor.occurred_at, cursor.run_id),
@@ -189,11 +199,11 @@ def test_the_time_bounds_read_the_start_time_index(tmp_path: Path) -> None:
         bounded = connection.execute(
             """EXPLAIN QUERY PLAN
                SELECT * FROM history_runs
-                WHERE activity_kind = ? AND COALESCE(started_at, created_at) >= ?
+                WHERE activity_kind IN (?, ?) AND COALESCE(started_at, created_at) >= ?
                   AND COALESCE(started_at, created_at) < ?
                   AND (COALESCE(started_at, created_at), id) < (?, ?)
                 ORDER BY COALESCE(started_at, created_at) DESC, id DESC LIMIT 3""",
-            ("sync", "2026-01-02T03:04:05.123456Z", "2026-01-02T03:08:05.123456Z",
+            ("sync", "verify", "2026-01-02T03:04:05.123456Z", "2026-01-02T03:08:05.123456Z",
              cursor.occurred_at, cursor.run_id),
         ).fetchall()
     details = " ".join(str(row[-1]) for row in plan)

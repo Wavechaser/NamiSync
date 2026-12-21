@@ -139,7 +139,7 @@ function dataApp() {
     rows: () => walk(root).filter((value) => value.classList.contains("nami-data-table__row")),
     cells: (index = 0) => view.rows()[index].children.map((value) => value.textContent),
     select(index = 0) { view.rows()[index].dispatch("click"); },
-    button: (text) => walk(root).find((value) => value.tagName === "BUTTON" && value.textContent === text),
+    button: (text) => walk(root).find((value) => value.tagName === "BUTTON" && (value.textContent === text || value.ariaLabel === text)),
     notice: () => {
       const value = byClass(root, "nami-data__notice");
       return value.hidden ? null : [value.dataset.tone, value.textContent];

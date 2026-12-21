@@ -622,7 +622,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_preset` | `{name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `reorder_presets` | `{kind:"sync"\|"inventory",names:[PresetName],from_index:int,to_index:int}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `recover_presets` | `{}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
-| `list_history_runs` | `{activity_kind:null\|ActivityKind,since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
+| `list_history_runs` | `{activity_kind:null\|ActivityKind\|[ActivityKind],since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
 | `list_locations` | `{after:null\|LocationId}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
@@ -1305,6 +1305,8 @@ The History reads (M2-B6) expose the existing readers
 ([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
 `ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `inventory`,
 `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`).
+The activity filter accepts null for all, one kind, or an array of 2–8
+unique kinds. A run must match any one selected kind before paging.
 `HistoryCursor` is the reader's opaque
 `next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
 UTC time `YYYY-MM-DDTHH:MM:SS[.ffffff]` ending in `Z` or `+00:00`; one the

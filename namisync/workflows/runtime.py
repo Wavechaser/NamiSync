@@ -370,6 +370,18 @@ HISTORY_ACTIVITY_KINDS = (
 _MISSING_VISIBILITY_PAGE_ROWS = 1_000
 
 
+def is_history_activity_filter(value: object) -> bool:
+    """No restriction, one known activity, or a tuple of distinct activities."""
+    if value is None or type(value) is str:
+        return value is None or value in HISTORY_ACTIVITY_KINDS
+    return (
+        type(value) is tuple
+        and 2 <= len(value) <= len(HISTORY_ACTIVITY_KINDS)
+        and all(type(kind) is str and kind in HISTORY_ACTIVITY_KINDS for kind in value)
+        and len(set(value)) == len(value)
+    )
+
+
 def _missing_scope_keys(
     paths: tuple[str, ...], whole_location: bool,
 ) -> tuple[str | None, ...]:
@@ -2838,7 +2850,7 @@ class LocalWorkflowRuntime:
         self,
         limit: int = 50,
         *,
-        activity_kind: str | None = None,
+        activity_kind: str | tuple[str, ...] | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
         after: str | None = None,
@@ -2852,7 +2864,7 @@ class LocalWorkflowRuntime:
         only to mark membership.
         """
 
-        if activity_kind is not None and activity_kind not in HISTORY_ACTIVITY_KINDS:
+        if not is_history_activity_filter(activity_kind):
             raise ValueError(f"unknown history activity kind: {activity_kind}")
         if since is not None:
             _require_utc(since, "history lower time bound")

@@ -110,6 +110,7 @@ from namisync.workflows.runtime import (
     VERIFY_KIND,
     LocalWorkflowRuntime,
     default_database_paths,
+    is_history_activity_filter,
 )
 from namisync.workflows.selection import (
     SELECTION_KINDS,
@@ -250,6 +251,7 @@ __all__ = [
     "build_plan_projection",
     "build_inventory_projection",
     "integrity_request",
+    "is_history_activity_filter",
     "is_operation_id",
     "parse_commit_token",
     "run_execution",

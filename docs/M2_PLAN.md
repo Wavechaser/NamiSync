@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G18](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G19](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -2034,6 +2034,19 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   offers Range, From, Through and Clear. Apply commits whole local dates.
   History keeps its ten calendar years, paging and existing bridge. All
   344 focused tests and five installed History and gallery checks passed.
+
+- **M2-G19 History and Data controls** (complete 2026-12-21). Filter by a bounded set
+  of activities before cursor paging across the web bridge, service,
+  workflow and History reader. Keep single-kind and CLI reads, date bounds,
+  stale reply handling and existing page destinations. Use Until, ISO
+  dates and centered icon controls. Both installed journeys passed.
+  Ordinary tests passed except one parallel mid-copy restore refusal.
+  Both interrupted restore cases passed serially. The cause is unknown.
+
+- **M2-G20 Gallery layout** (pending, separate commit). Use the page width
+  for states and icons, retire redundant visible lists and include icons
+  in overlap checks. Preserve diagnostics across installed gallery modes.
+  Both rows retain the project stops and exclude new paging queries.
 
 ### Segment S — Simplify The Desktop
 

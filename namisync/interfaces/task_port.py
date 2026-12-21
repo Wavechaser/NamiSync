@@ -436,7 +436,7 @@ class TaskLifecyclePort(Protocol):
         self,
         limit: int,
         *,
-        activity_kind: str | None,
+        activity_kind: str | tuple[str, ...] | None,
         since: datetime | None,
         until: datetime | None,
         after: str | None,

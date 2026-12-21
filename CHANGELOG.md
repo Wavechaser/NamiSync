@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Refine History and Data controls (2026-12-21)
+
+History filters by multiple activities at once. Dates use YYYY-MM-DD
+and Until includes the selected day. History, Locations and Database
+use icon-only Refresh buttons. Paging arrows are centered and retain
+their existing destinations.
+
 #### Filter History with one calendar (2026-12-21)
 
 History replaces six date dropdowns with a single calendar beside Activity.

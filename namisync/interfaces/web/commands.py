@@ -102,6 +102,7 @@ from namisync.workflows import (
     PurgeReviewView,
     RememberedLocationReplaced,
     SortDirection,
+    is_history_activity_filter,
 )
 from namisync.workflows.database_maintenance import (
     ROLES,
@@ -325,7 +326,7 @@ class TaskAuthority(Protocol):
         self,
         limit: int,
         *,
-        activity_kind: str | None,
+        activity_kind: str | tuple[str, ...] | None,
         since: datetime | None,
         until: datetime | None,
         after: str | None,
@@ -819,7 +820,7 @@ class _SavePresetPayload:
 
 @dataclass(frozen=True, slots=True)
 class _ListHistoryRunsPayload:
-    activity_kind: str | None
+    activity_kind: str | tuple[str, ...] | None
     since: datetime | None
     until: datetime | None
     after: str | None
@@ -2919,12 +2920,11 @@ def _validate_list_history_runs(value: object) -> _ListHistoryRunsPayload:
         raise CommandPayloadError(f"{command} payload is invalid")
     kind = value["activity_kind"]
     after = value["after"]
-    if (
-        (kind is not None and (type(kind) is not str or kind not in HISTORY_ACTIVITY_KINDS))
-        or (after is not None and (
-            type(after) is not str or _HISTORY_CURSOR.fullmatch(after) is None
-        ))
-    ):
+    if type(kind) is list and len(kind) <= len(HISTORY_ACTIVITY_KINDS):
+        kind = tuple(kind)
+    if not is_history_activity_filter(kind):
+        raise CommandPayloadError(f"{command} payload is invalid")
+    if after is not None and (type(after) is not str or _HISTORY_CURSOR.fullmatch(after) is None):
         raise CommandPayloadError(f"{command} payload is invalid")
     since = _history_instant(value["since"], command)
     until = _history_instant(value["until"], command)

@@ -1592,16 +1592,21 @@ function isPresetSetAside(value) {
 // History reads (M2-B6), read-only. Each reply says in band what History
 // holds now; "unreadable" carries only a bounded reason. A run list or run
 // summary can take seconds on a large History: no deadline, a delayed notice.
-// The filter keeps runs of one kind, started at or after since and before
+// The filter keeps runs of any selected kind, started at or after since and before
 // until (UTC instants), each null for no bound.
 export function listHistoryRuns({ activityKind = null, since = null, until = null } = {}, after = null,
   onDelayed = null) {
-  if (!(activityKind === null || isOneOf(activityKind, HISTORY_ACTIVITY_KINDS))
+  const multiple = Array.isArray(activityKind);
+  if (!(activityKind === null || isOneOf(activityKind, HISTORY_ACTIVITY_KINDS)
+      || (multiple && activityKind.length >= 2 && activityKind.length <= HISTORY_ACTIVITY_KINDS.length
+        && new Set(activityKind).size === activityKind.length
+        && [...activityKind].every((kind) => isOneOf(kind, HISTORY_ACTIVITY_KINDS))))
       || !(since === null || isHistoryInstant(since)) || !(until === null || isHistoryInstant(until))
       || (since !== null && until !== null && Date.parse(since) >= Date.parse(until))
       || !(after === null || isHistoryCursor(after))) {
-    throw new TypeError("listHistoryRuns requires a run kind, a range of UTC instants and a cursor, each or null");
+    throw new TypeError("listHistoryRuns requires valid activity kinds, a range of UTC instants and a cursor, each or null");
   }
+  if (multiple) activityKind = Object.freeze([...activityKind]);
   return dispatchAttempt(
     "list_history_runs", Object.freeze({ activity_kind: activityKind, since, until, after }),
     (value) => validateHistoryReply(value, "page", ["listed", "cursor-invalid"],
@@ -1684,7 +1689,8 @@ function validateHistoryRunPage(value, activityKind, since = null, until = null)
   return isExactObject(value, ["runs", "next_cursor"]) && Array.isArray(value.runs)
     && value.runs.length <= HISTORY_RUN_PAGE_SIZE
     && value.runs.every((run) => validateHistoryRunSummary(run)
-      && (activityKind === null || run.activity_kind === activityKind) && inRange(run))
+      && (activityKind === null || (Array.isArray(activityKind)
+        ? activityKind.includes(run.activity_kind) : run.activity_kind === activityKind)) && inRange(run))
     && new Set(value.runs.map((run) => run.run_token)).size === value.runs.length
     && (value.next_cursor === null
       || (isHistoryCursor(value.next_cursor) && value.runs.length === HISTORY_RUN_PAGE_SIZE));

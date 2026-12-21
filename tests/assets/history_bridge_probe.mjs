@@ -199,6 +199,10 @@ for (const [label, reply] of Object.entries({
 }
 sent = await accepts(() => bridge.listHistoryRuns({ activityKind: "verify" }), replies.verify_list);
 assert.deepEqual(sent[0].payload, { activity_kind: "verify", since: null, until: null, after: null });
+sent = await accepts(() => bridge.listHistoryRuns({ activityKind: ["sync", "verify"] }), replies.verify_list);
+assert.deepEqual(sent[0].payload.activity_kind, ["sync", "verify"]);
+await refuses(() => bridge.listHistoryRuns({ activityKind: ["sync", "inventory"] }), [replies.verify_list],
+  "a multi-kind page refuses a run outside the selection");
 const cursor = "12@2026-01-02T03:04:05.123456Z";
 const full = { state: "listed", reason: null, page: {
   runs: Array.from({ length: 25 }, (_, index) => ({
@@ -387,6 +391,8 @@ for (const [label, args, reply] of invalidPages) {
 // Payloads are built only from valid arguments.
 for (const [label, call] of Object.entries({
   "an unknown kind": () => bridge.listHistoryRuns({ activityKind: "plan" }),
+  "repeated kinds": () => bridge.listHistoryRuns({ activityKind: ["sync", "sync"] }),
+  "invalid kinds": () => bridge.listHistoryRuns({ activityKind: ["sync", "plan"] }),
   "a kind that is not text": () => bridge.listHistoryRuns({ activityKind: 1 }),
   "a malformed cursor": () => bridge.listHistoryRuns({}, "12@2026"),
   "a zero cursor id": () => bridge.listHistoryRuns({}, "0@2026-01-02T03:04:05Z"),

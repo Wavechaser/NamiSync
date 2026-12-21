@@ -476,10 +476,9 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   margin-inline-end: auto;
 }
 
-.nami-history__filter-group {
-  align-items: center;
-  display: inline-flex;
-  gap: var(--space-3);
+.nami-history__header .nami-filter-menu__popup {
+  min-inline-size: 15rem;
+  white-space: nowrap;
 }
 
 .nami-history__status,
@@ -540,6 +539,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-history__pager {
+  justify-content: center;
   align-items: center;
   display: flex;
   flex-wrap: wrap;
@@ -701,6 +701,10 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   grid-template-columns: minmax(0, 1fr) min(29%, 20rem);
   grid-template-rows: minmax(0, 1fr);
   min-block-size: 8rem;
+}
+
+.nami-data__locations > .nami-history__pager {
+  grid-column: 1 / -1;
 }
 
 .nami-data__list {

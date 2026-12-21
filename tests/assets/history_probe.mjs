@@ -10,10 +10,7 @@ import { assertSameNode } from "./fake_dom_assertions.mjs";
 
 installFakeDom();
 FakeElement.prototype.click = function click() { if (!this.disabled) this.dispatch("click"); };
-// The shared combobox (theme.js) checks its trigger's type and announces a choice by event.
-FakeElement.prototype.dispatchEvent = function dispatchEvent(event) { this.dispatch(event.type); };
-globalThis.HTMLButtonElement = FakeElement;
-globalThis.Event = class Event { constructor(type) { this.type = type; } };
+
 
 const calls = [];
 // Every argument every read sent, answered or not.
@@ -153,7 +150,7 @@ function historyApp() {
     list: () => byClass(root.value, "nami-history__list"),
     detail: () => byClass(root.value, "nami-history__detail"),
     rows: (part) => allByClass(part, "nami-data-table__row"),
-    button: (text) => walk(root.value).find((value) => value.tagName === "BUTTON" && value.textContent === text),
+    button: (text) => walk(root.value).find((value) => value.tagName === "BUTTON" && (value.textContent === text || (value.classList.contains("nami-icon-button") && value.ariaLabel === text))),
     status: () => byClass(root.value, "nami-history__status"),
     listMessage: () => byClass(view.list(), "nami-history__message"),
     summaryMessage: () => byClass(byClass(root.value, "nami-history__summary"), "nami-history__message"),
@@ -162,15 +159,12 @@ function historyApp() {
     notes: () => byClass(root.value, "nami-history__notes").children.map((value) => value.textContent),
     folders: () => byClass(root.value, "nami-history__folders").children.map((value) => value.textContent),
     outcome: () => byClass(root.value, "nami-history__outcome"),
-    // Chooses an Activity option ("" is all activity) through the combobox.
     filter(kind) {
-      view.filterTrigger().click();
-      assert.equal(view.filterTrigger().ariaExpanded, "true", "the Activity list opens");
-      walk(root.value).find((value) => value.dataset.value === (kind === "" ? "all" : kind)
-        && value.classList.contains("nami-combobox__option")).click();
-      assert.equal(view.filterTrigger().ariaExpanded, "false", "a choice closes the Activity list");
+      if (view.filterTrigger().ariaExpanded !== "true") view.filterTrigger().click();
+      walk(root.value).find((value) => value.dataset.filter === (kind || "all")).click();
+      assert.equal(view.filterTrigger().ariaExpanded, "true", "the menu stays open for more choices");
     },
-    filterTrigger: () => byClass(root.value, "nami-combobox__trigger"),
+    filterTrigger: () => byClass(root.value, "nami-filter-menu__trigger"),
     byId: (id) => walk(root.value).find((value) => value.id === id) ?? null,
     holds: () => byClass(root.value, "nami-history__holds"),
     async open(index = 0) {
@@ -250,27 +244,26 @@ const cases = {
     assert.equal(view.listMessage().textContent, "History holds no runs yet.", "an absent History lists no runs");
     assert.deepEqual(sent(), []);
 
-    // Activity is the shared combobox, with its keyboard model.
     const trigger = view.filterTrigger();
-    assert.equal(trigger.getAttribute("role"), "combobox");
-    assert.deepEqual(allByClass(view.byId("history-filter-options"), "nami-combobox__option").map((option) => option.textContent),
-      ["All activity", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget",
-        "Restore"]);
-    assert.equal(trigger.textContent, "All activity");
-    trigger.dispatch("keydown", { key: "ArrowDown" });
-    assert.equal(trigger.ariaExpanded, "true", "ArrowDown opens the list");
-    trigger.dispatch("keydown", { key: "ArrowDown" });
-    trigger.dispatch("keydown", { key: "Enter" });
+    const menu = byClass(trigger.parentElement, "nami-filter-menu__popup");
+    assert.deepEqual(menu.children.map((option) => option.ariaLabel),
+      ["All", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore"]);
+    menu.dispatch("keydown", { key: "Escape" });
     assert.equal(trigger.ariaExpanded, "false");
-    assert.equal(trigger.textContent, "Sync");
-    assert.deepEqual(sent(), [["list", "sync", null]], "Enter chooses the active option");
+    trigger.dispatch("keydown", { key: "ArrowDown" });
+    menu.dispatch("keydown", { key: "ArrowDown" });
+    assertSameNode(document.activeElement, menu.children[1]);
+    menu.children[1].click();
     await answer("list", listed([]));
-    trigger.dispatch("keydown", { key: "ArrowDown" });
-    trigger.dispatch("keydown", { key: "ArrowDown" });
-    trigger.dispatch("keydown", { key: "Escape" });
-    assert.equal(trigger.ariaExpanded, "false", "Escape closes without choosing");
-    assert.deepEqual(sent(), []);
-    assert.equal(trigger.textContent, "Sync");
+    view.filter("inventory");
+    assert.deepEqual(sent(), [["list", ["sync", "inventory"], null]]);
+    assert.equal(menu.children[1].ariaChecked, "true");
+    assert.equal(menu.children[2].ariaChecked, "true");
+    await answer("list", fullPage(1, cursor(100)));
+    view.button("Older").click();
+    assert.deepEqual(sent(), [["list", ["sync", "inventory"], cursor(100)]]);
+    await answer("list", listed([]));
+    assert.equal(view.listMessage().textContent, "History holds no runs matching the selected activities.");
     view.filter("");
     await answer("list", listed([]));
   },
@@ -348,7 +341,7 @@ const cases = {
 
     // A list read dropped by opening a run is read again by Back.
     view.button("Back to runs").click();
-    assert.deepEqual(sent(), [["list", "baseline", null]], "Back reads the list place its dropped read left");
+    assert.deepEqual(sent(), [["list", ["sync", "baseline"], null]], "Back reads the list place its dropped read left");
     await answer("list", listed([run]));
     assert.equal(view.rows(view.list()).length, 1);
   },
@@ -1025,7 +1018,7 @@ const cases = {
     const pending = take("list");
     field.click();
     assert.equal(view.button("From").ariaChecked, "true", "applied mode restored");
-    click("Through");
+    click("Until");
     apply();
     pending.resolve(listed([summary()]));
     await flush();

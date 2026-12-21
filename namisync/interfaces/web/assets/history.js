@@ -1,11 +1,11 @@
 import { createCalendar } from "./calendar.js";
 import { CHECKED_AT_START, DAMAGED_RECORDS, wording } from "./causes.js";
 import { createTree } from "./data_table.js";
+import { createFilterMenu } from "./filter_menu.js";
 import { formatLocalDateTime, historyTime } from "./format.js";
-import { button, cell, createPaging, element, pageTable } from "./page_parts.js";
+import { button, cell, createPaging, element, iconButton, pageTable } from "./page_parts.js";
 import { renderFilesystemText, renderText, visibleFilesystemText } from "./render.js";
 import { NOT_RECORDED, endedRunStatement, executionLabel, sessionSubject } from "./task_status.js";
-import { installCombobox } from "./theme.js";
 
 // History's activity kinds, in the filter's order, as the session kinds whose
 // ended-run statement words them (task_status.js).
@@ -13,12 +13,7 @@ const KIND_SESSIONS = Object.freeze({
   sync: "sync-execution", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
   purge: "purge", forget: "forget", restore: "restore",
 });
-// The Activity filter's choices: all activity, then each kind.
-const ALL = "all";
-const FILTER_LABELS = Object.freeze({
-  [ALL]: "All activity",
-  ...Object.fromEntries(Object.keys(KIND_SESSIONS).map((kind) => [kind, kindLabel(kind)])),
-});
+const ACTIVITIES = Object.keys(KIND_SESSIONS).map((kind) => [kind, kindLabel(kind)]);
 const RUN_ROW_HEIGHT = 40;
 const ITEM_ROW_HEIGHT = 32;
 
@@ -167,46 +162,16 @@ export function createHistoryPage(createCommands) {
     const root = element("section", "nami-card nami-history");
     const header = element("div", "nami-history__header");
     const heading = element("h2", "", "History");
-    // Activity: the shared single-choice combobox (theme.js), its popup in
-    // this page; "all" is no filter.
-    const filterLabel = element("span", "nami-field__label nami-history__filter-label", "Activity");
-    filterLabel.id = "history-filter-label";
-    const filterRoot = element("div", "nami-combobox nami-history__filter");
-    filterRoot.dataset.value = ALL;
-    const filterTrigger = element("button", "nami-combobox__trigger");
-    filterTrigger.type = "button";
-    filterTrigger.id = "history-filter-trigger";
-    const filterValue = element("span");
-    filterValue.id = "history-filter-value";
-    filterTrigger.append(filterValue);
-    filterTrigger.setAttribute("role", "combobox");
-    filterTrigger.ariaHasPopup = "listbox";
-    filterTrigger.setAttribute("aria-controls", "history-filter-options");
-    filterTrigger.setAttribute("aria-labelledby", "history-filter-label history-filter-value");
-    filterRoot.append(filterTrigger);
-    const filterPopup = element("div", "nami-combobox__popup");
-    filterPopup.id = "history-filter-options";
-    filterPopup.setAttribute("role", "listbox");
-    filterPopup.setAttribute("aria-labelledby", "history-filter-label");
-    for (const [value, text] of Object.entries(FILTER_LABELS)) {
-      const option = element("div", "nami-combobox__option");
-      option.id = `history-filter-option-${value}`;
-      option.setAttribute("role", "option");
-      option.dataset.value = value;
-      const mark = element("span", "nami-combobox__selection");
-      mark.ariaHidden = "true";
-      option.append(mark, element("span", "", text));
-      filterPopup.append(option);
-    }
-    const filter = installCombobox(filterRoot, filterPopup, FILTER_LABELS, "History activity combobox");
-    filter.addEventListener("change", () => commands.setFilter(filter.value === ALL ? null : filter.value));
-    const refresh = button("Refresh", "nami-button nami-history__refresh", "arrow-clockwise");
+    const filter = createFilterMenu(ACTIVITIES, (selected) => commands.setFilter([...selected]), "Activity");
+    const filterTrigger = filter.element.children[0];
+    const refresh = iconButton("arrow-clockwise", "Refresh");
+    refresh.classList.add("nami-history__refresh");
     refresh.addEventListener("click", () => {
       paging.release();
       commands.refresh();
     });
-    const filterGroup = element("div", "nami-history__filter-group");
-    filterGroup.append(filterLabel, filterRoot);
+    const filterGroup = filter.element;
+
     const year = new Date().getFullYear();
     const dates = createCalendar({
       openEnded: true,
@@ -227,9 +192,9 @@ export function createHistoryPage(createCommands) {
       columns: { ...runs, flexible: 3, minimums: [8, 6, 8, 10, 4], widths: [10, 8, 12, null, 7] },
     }, RUN_ROW_HEIGHT);
     const listPager = element("div", "nami-history__pager");
-    const newest = paging.button("Newest", () => commands.newest());
-    const newer = paging.button("Newer", () => commands.newer());
-    const older = paging.button("Older", () => commands.older());
+    const newest = paging.button("Newest", "arrow-previous", () => commands.newest());
+    const newer = paging.button("Newer", "arrow-left", () => commands.newer());
+    const older = paging.button("Older", "arrow-right", () => commands.older());
     listPager.append(newest, newer, older);
     listView.append(listMessage, runs.viewport, listPager);
 
@@ -269,15 +234,15 @@ export function createHistoryPage(createCommands) {
       mode: "flat", rowKey: (entry) => entry.item_order, decorateRow: decorateItem,
     }, ITEM_ROW_HEIGHT);
     const itemPager = element("div", "nami-history__pager");
-    const first = paging.button("First", () => commands.itemPage(0));
-    const previous = paging.button("Previous", () => commands.itemPage((model?.detail?.index ?? 0) - 1));
+    const first = paging.button("First", "arrow-previous", () => commands.itemPage(0));
+    const previous = paging.button("Previous", "arrow-left", () => commands.itemPage((model?.detail?.index ?? 0) - 1));
     const position = element("span", "nami-history__position");
-    const next = paging.button("Next", () => commands.itemPage((model?.detail?.index ?? 0) + 1));
-    const last = paging.button("Last", () => commands.itemPage((model?.detail?.pages ?? 0) - 1));
+    const next = paging.button("Next", "arrow-right", () => commands.itemPage((model?.detail?.index ?? 0) + 1));
+    const last = paging.button("Last", "arrow-next", () => commands.itemPage((model?.detail?.pages ?? 0) - 1));
     itemPager.append(first, previous, position, next, last);
     detailView.append(detailBar, setupMessage, summary, itemHeading, itemMessage, itemTable.viewport, itemPager);
 
-    root.append(header, status, listView, detailView, filterPopup);
+    root.append(header, status, listView, detailView);
     view = {
       root, filter, filterTrigger, filterGroup, dates, refresh, status, listView, listMessage,
       runViewport: runs.viewport,
@@ -497,7 +462,7 @@ export function createHistoryPage(createCommands) {
     v.detailView.hidden = !inDetail;
     v.filterGroup.hidden = inDetail;
     v.dates.hidden = inDetail;
-    v.filter.value = shown.filter ?? ALL;
+    v.filter.render(shown.filter, {}, false);
     renderText(v.status, shown.delayed ? "Still reading History…" : "");
     v.status.hidden = !shown.delayed;
     if (inDetail) {
@@ -509,10 +474,11 @@ export function createHistoryPage(createCommands) {
     v.itemRows.setRows([]);
     const list = shown.list;
     const dated = shown.range.since !== null || shown.range.until !== null;
-    const runs = shown.filter === null ? "runs" : `${kindLabel(shown.filter)} runs`;
+    const runs = shown.filter.length === 1 ? `${kindLabel(shown.filter[0])} runs`
+      : shown.filter.length > 1 ? "runs matching the selected activities" : "runs";
     const empty = list.state !== "listed" || list.runs.length > 0 ? ""
       : dated ? `History holds no ${runs} in the chosen dates.`
-        : shown.filter === null ? "History holds no runs yet." : `History holds no ${runs}.`;
+        : !shown.filter.length ? "History holds no runs yet." : `History holds no ${runs}.`;
     const message = readerMessage(list.state, list.reason, list.state === "reading" ? "" : empty);
     renderText(v.listMessage, message);
     v.listMessage.hidden = message === "";

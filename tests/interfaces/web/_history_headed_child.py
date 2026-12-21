@@ -72,7 +72,7 @@ const page = () => document.querySelector(".nami-history");
 const detail = () => page()?.querySelector(".nami-history__detail") ?? null;
 const list = () => page()?.querySelector(".nami-history__list") ?? null;
 const button = (label) => [...(page()?.querySelectorAll("button") ?? [])]
-  .find((item) => shown(item) && item.textContent === label) ?? null;
+  .find((item) => shown(item) && (item.textContent === label || item.ariaLabel === label)) ?? null;
 const ROW = ".nami-data-table__row:not(.nami-data-table__row--filler)";
 const runRows = () => [...(list()?.querySelectorAll(ROW) ?? [])].filter(shown);
 const syncRow = () => runRows().find((row) => row.children[1]?.textContent === "Sync") ?? null;
@@ -212,8 +212,20 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   const field = page().querySelector(".nami-calendar__field");
   const calendar = page().querySelector(".nami-calendar__popup");
   if (!inView(field) || text(field) !== "All dates") throw new Error("History date filter");
+  const filters = page().querySelector(".nami-filter-menu__trigger");
+  filters.click();
+  const choice = (kind) => page().querySelector(`[data-filter="${kind}"]`);
+  const inventory = choice("inventory");
+  if (!inView(inventory) || inventory.children[1].scrollWidth > inventory.children[1].clientWidth)
+    throw new Error("Inventory scan label clipped");
+  choice("sync").click();
+  inventory.click();
+  await until(() => syncRow() !== null && inventory.ariaChecked === "true", "multiple activities");
+  choice("all").click();
+  filters.click();
+  await until(() => syncRow() !== null, "all activities");
   field.click();
-  if (!inView(calendar) || !inView(button("Apply")) || !inView(button("Through")))
+  if (!inView(calendar) || !inView(button("Apply")) || !inView(button("Until")))
     throw new Error("History date picker at minimum size");
   const today = () => calendar.querySelector('[aria-current="date"]');
   today().click();
@@ -221,11 +233,11 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   today().click();
   button("Apply").click();
   await until(() => syncRow() !== null, "today's runs");
-  if (document.activeElement !== field || text(field) === "All dates") throw new Error("History day selection");
+  if (document.activeElement !== field || !/^\d{4}-\d{2}-\d{2}$/.test(text(field))) throw new Error("History day selection");
   field.click();
-  button("Through").click();
+  button("Until").click();
   button("Cancel").click();
-  if (text(field).startsWith("Through")) throw new Error("History date cancellation");
+  if (text(field).startsWith("Until")) throw new Error("History date cancellation");
   field.click();
   button("From").click();
   button("Apply").click();

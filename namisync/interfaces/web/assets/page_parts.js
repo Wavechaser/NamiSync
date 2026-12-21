@@ -60,8 +60,8 @@ export function cell(className = "") {
 export function createPaging() {
   let invoked = null;
   return Object.freeze({
-    button(text, action) {
-      const value = button(text);
+    button(text, icon, action) {
+      const value = iconButton(icon, text);
       value.addEventListener("click", () => {
         if (value.ariaDisabled === "true") return;
         invoked = value;

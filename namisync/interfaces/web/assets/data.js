@@ -383,7 +383,8 @@ export function createDataPage(createCommands, confirmations) {
   function build() {
     const root = element("section", "nami-card nami-data");
     const header = element("div", "nami-history__header");
-    const refresh = button("Refresh", "nami-button nami-data__refresh", "arrow-clockwise");
+    const refresh = iconButton("arrow-clockwise", "Refresh");
+    refresh.classList.add("nami-data__refresh");
     refresh.addEventListener("click", () => {
       paging.release();
       commands.refresh();
@@ -404,10 +405,10 @@ export function createDataPage(createCommands, confirmations) {
         widths: [null, 5.5, 7.25, 3.5, 4, 6.5] },
     }, ROW_HEIGHT);
     const pager = element("div", "nami-history__pager");
-    const previous = paging.button("Previous", () => commands.previous());
-    const next = paging.button("Next", () => commands.next());
+    const previous = paging.button("Previous", "arrow-left", () => commands.previous());
+    const next = paging.button("Next", "arrow-right", () => commands.next());
     pager.append(previous, next);
-    list.append(message, locations.viewport, pager);
+    list.append(message, locations.viewport);
 
     const card = element("section", "nami-card nami-data__location");
     card.ariaLabel = "Selected location";
@@ -459,7 +460,7 @@ export function createDataPage(createCommands, confirmations) {
     files.append(filesHeader, filesMessage, groups);
 
     const locationsPane = element("div", "nami-data__locations");
-    locationsPane.append(list, card);
+    locationsPane.append(list, card, pager);
     root.append(header, notice, locationsPane, files);
     view = {
       root, heading, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
