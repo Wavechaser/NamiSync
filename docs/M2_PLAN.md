@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G16](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G17](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -2020,6 +2020,12 @@ G13–G16 passed independent and integrated review.
 At `ebd09ffd`, 10,085 ordinary tests passed with 6 skipped.
 All 59 installed desktop checks passed. After the badge spacing and font
 adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
+
+- **M2-G17 Calendar preview** (complete 2026-12-21). The gallery exercises
+  single dates and inclusive ranges with keyboard navigation, hover preview
+  and explicit Apply. All four installed gallery checks and 317 focused
+  frontend, wheel, icon and gallery-support checks passed. History integration
+  awaits user review. Date conversion, commands and storage are unchanged.
 
 ### Segment S — Simplify The Desktop
 

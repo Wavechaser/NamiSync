@@ -4464,6 +4464,88 @@ window.addEventListener("unhandledrejection", (event) => {
     }
   }
   iconEvidence.review_controls = reviewControls;
+  galleryMeasurementStep = "calendar_specimens";
+  galleryFailureReason = "layout_invariant";
+  const { createCalendar } = await import("/calendar.js");
+  const calendars = document.createElement("section");
+  calendars.dataset.gallerySection = "calendar";
+  calendars.style.gridColumn = "1 / -1";
+  const calendarHeading = document.createElement("h2");
+  renderText(calendarHeading, "Calendar");
+  const fields = document.createElement("div");
+  fields.style.display = "flex";
+  fields.style.flexWrap = "wrap";
+  fields.style.gap = "var(--space-3)";
+  calendars.append(calendarHeading, fields);
+  app.querySelector('[data-gallery-section="calendar"]')?.remove();
+  app.append(calendars);
+  {
+    const scroll = document.scrollingElement.scrollTop;
+    const applied = [];
+    const sample = createCalendar({ range: true, onApply: (...dates) => applied.push(dates.join("/")) });
+    fields.append(sample);
+    const [trigger, popup] = sample.children;
+    const [header, grid, message, footer] = popup.children;
+    const [title, previous, next] = header.children;
+    const [apply, cancel] = footer.children;
+    const cells = () => [...grid.querySelectorAll("button")];
+    const pick = (text) => cells().find((cell) => cell.textContent === text && !cell.classList.contains("is-outside"));
+    trigger.click();
+    const box = popup.getBoundingClientRect();
+    if (!grid.querySelector('[aria-current="date"]') || !apply.disabled
+        || box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight
+        || popup.scrollWidth > popup.clientWidth) throw new Error("calendar opening");
+    title.click();
+    title.click();
+    const leap = cells().slice(1, -1).map((cell) => Number(cell.textContent))
+      .find((year) => new Date(year, 1, 29).getDate() === 29);
+    pick(String(leap)).click();
+    pick("Feb").click();
+    if (cells().length !== 42 || cells().indexOf(pick("1")) !== new Date(leap, 1, 1).getDay())
+      throw new Error("calendar weekday");
+    pick("29").click();
+    pick("26").dispatchEvent(new PointerEvent("pointerenter"));
+    if (!apply.disabled || grid.querySelectorAll(".is-preview").length !== 4
+        || !message.textContent.includes("end date")) throw new Error("calendar preview");
+    next.click();
+    pick("2").click();
+    if (applied.length || apply.disabled) throw new Error("calendar draft");
+    apply.click();
+    if (document.activeElement !== trigger || applied[0] !== leap + "-02-29/" + leap + "-03-02")
+      throw new Error("calendar commit");
+    const saved = trigger.textContent;
+    trigger.click();
+    previous.click();
+    pick("4").click();
+    popup.dispatchEvent(new Event("cancel", { cancelable: true }));
+    if (popup.open || document.activeElement !== trigger || trigger.textContent !== saved || applied.length !== 1)
+      throw new Error("calendar dismissal");
+    trigger.click();
+    pick("23").click();
+    pick("21").click();
+    apply.click();
+    trigger.click();
+    pick("9").click();
+    pick("9").click();
+    apply.click();
+    if (applied[1] !== leap + "-02-21/" + leap + "-02-23" || applied[2] !== leap + "-02-09/" + leap + "-02-09")
+      throw new Error("calendar range order");
+    trigger.click();
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    if (document.activeElement !== pick("10")) throw new Error("calendar keyboard");
+    cancel.click();
+    sample.remove();
+    const single = createCalendar({ onApply: (...dates) => applied.push(dates.join("/")) });
+    fields.append(single);
+    single.firstElementChild.click();
+    single.querySelector('[aria-current="date"]').click();
+    single.querySelector(".nami-button--primary").click();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(applied[3])) throw new Error("single date");
+    single.remove();
+    fields.append(createCalendar(), createCalendar({ range: true }));
+    document.scrollingElement.scrollTop = scroll;
+  }
+
   const presetsEvidence = await presetsSpecimens();
   const controlContract = {
     recall_advisory: recallEvidence,

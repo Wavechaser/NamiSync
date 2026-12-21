@@ -908,6 +908,12 @@ body {
   --nami-icon-mask-lg: url("./icons/arrow_sync_checkmark_24_filled.svg");
 }
 
+.nami-icon--calendar {
+  --nami-icon-mask-sm: url("./icons/calendar_16_regular.svg");
+  --nami-icon-mask-md: url("./icons/calendar_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/calendar_24_regular.svg");
+}
+
 .nami-icon--checkmark {
   --nami-icon-mask-sm: url("./icons/checkmark_16_regular.svg");
   --nami-icon-mask-md: url("./icons/checkmark_20_regular.svg");
@@ -1516,6 +1522,140 @@ body {
   to {
     opacity: 1;
     transform: translateY(var(--space-0));
+  }
+}
+
+.nami-calendar .nami-calendar__field {
+  display: flex;
+  justify-content: space-between;
+  min-inline-size: 15rem;
+  gap: var(--space-3);
+}
+
+.nami-calendar__popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  inline-size: 21rem;
+  max-inline-size: calc(100vw - 16px);
+  max-block-size: calc(100vh - 16px);
+  padding: var(--space-3);
+  color: var(--color-neutral-foreground);
+  background: var(--color-flyout-background-solid);
+  border: 1px solid var(--color-flyout-border-solid);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--elevation-8);
+}
+
+.nami-calendar__popup::backdrop {
+  background: transparent;
+}
+
+.nami-calendar__popup > div:first-child,
+.nami-calendar__popup > div:last-child {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.nami-calendar__popup > div:first-child button:first-child {
+  margin-inline-end: auto;
+  font-weight: 600;
+}
+
+.nami-calendar__popup > div:last-child > button {
+  flex: 1;
+}
+
+.nami-calendar__popup [role="status"] {
+  color: var(--color-neutral-foreground-tertiary);
+  text-align: center;
+  padding-block: var(--space-2);
+}
+
+.nami-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  block-size: 17rem;
+  margin-block-start: var(--space-2);
+  text-align: center;
+}
+
+.nami-calendar__grid[data-view="month"] {
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: 2rem repeat(6, 1fr);
+}
+
+.nami-calendar__grid > span {
+  align-self: center;
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.nami-calendar__cell {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+}
+
+.nami-calendar__cell.is-outside {
+  color: var(--color-neutral-foreground-tertiary);
+}
+
+.nami-calendar__cell.is-between,
+.nami-calendar__cell.is-preview {
+  background: color-mix(in srgb, var(--color-accent-fill) 16%, transparent);
+  border-radius: 0;
+}
+
+.nami-calendar__cell:hover {
+  box-shadow: inset 0 0 0 1px var(--color-neutral-border-hover);
+  background-color: var(--color-neutral-surface-hover);
+}
+
+.nami-calendar__cell[aria-current="date"] {
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px var(--color-accent-fill);
+}
+
+.nami-calendar__cell[aria-pressed="true"] {
+  background: var(--color-accent-fill);
+  color: var(--color-accent-fill-foreground);
+  border-radius: var(--radius-circular);
+}
+
+.nami-calendar__cell[aria-current="date"][aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--color-accent-fill-foreground);
+}
+
+.nami-calendar__cell:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -4px;
+}
+
+
+.nami-calendar__cell[aria-pressed="true"]:focus-visible {
+  outline-color: var(--color-accent-fill-foreground);
+}
+
+@media (forced-colors: active) {
+  .nami-calendar__cell.is-between,
+  .nami-calendar__cell.is-preview {
+    border-block: 2px solid Highlight;
+  }
+
+  .nami-calendar__cell[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .nami-calendar__cell[aria-current="date"] {
+    border: 2px solid currentColor;
   }
 }
 

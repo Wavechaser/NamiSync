@@ -280,6 +280,7 @@ _FAILURE_STEPS = frozenset(
         "report_assembly",
         "recent_ui_specimens",
         "presets_specimens",
+        "calendar_specimens",
         "child",
     }
 )

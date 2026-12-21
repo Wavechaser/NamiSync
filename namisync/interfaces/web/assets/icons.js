@@ -13,6 +13,7 @@ const GLYPH_CLASSES = Object.freeze({
   "arrow-sync": "nami-icon--arrow-sync",
   "arrow-sync-checkmark": "nami-icon--arrow-sync-checkmark",
   "arrow-sync-checkmark-filled": "nami-icon--arrow-sync-checkmark-filled",
+  "calendar": "nami-icon--calendar",
   "checkmark": "nami-icon--checkmark",
   "checkmark-circle": "nami-icon--checkmark-circle",
   "chevron-down": "nami-icon--chevron-down",

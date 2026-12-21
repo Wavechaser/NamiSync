@@ -191,6 +191,21 @@
       "upstream_sha256": "e8cdc8c9d82e6641a54521c6d7fcafe733fc9368e12edd56d8fcf59bf06b50e8",
       "packaged_sha256": "4511c705b33ea378a2dba2044ecdb48fdaa2454639ebf67cc82e27b38ee53ace"
     },
+    "calendar_16_regular.svg": {
+      "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/calendar_16_regular.svg",
+      "upstream_sha256": "28cd7b9a9a3e5f89de83074ea3ef43f19e4954c0f9c33416402d58fe6a0eba91",
+      "packaged_sha256": "b9dc79d197c1c0d204abeaf701e0b733cb55b045d823ad849cb45d358dc877b8"
+    },
+    "calendar_20_regular.svg": {
+      "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/calendar_20_regular.svg",
+      "upstream_sha256": "e403f641e30f1fa296e579d5d695b886b356bb763486cbeabd7bfcc1f01621ae",
+      "packaged_sha256": "7e28b577f38a662705e8c836f0fb33653c279c6bf5d61d590227abd4e182615c"
+    },
+    "calendar_24_regular.svg": {
+      "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/calendar_24_regular.svg",
+      "upstream_sha256": "cd49560ab6045c691240969750d80f5384117f952dd0b0c7d33e18b684b54e9a",
+      "packaged_sha256": "f69b99648570b6f1477a60bdbdeebd5a12e022cbd255ba49bb39777bf59ad412"
+    },
     "checkmark_16_regular.svg": {
       "source_url": "https://unpkg.com/@fluentui/svg-icons@1.1.334/icons/checkmark_16_regular.svg",
       "upstream_sha256": "a33066922a39135b279184329cb5fb00df1090267375fa53b59dc69add91cd34",

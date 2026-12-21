@@ -36,6 +36,7 @@ INITIAL_ASSETS = {
     "about.js",
     "legal_content.js",
     "bridge.js",
+    "calendar.js",
     "causes.js",
     "components.css",
     "execution_confirmation.js",

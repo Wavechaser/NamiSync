@@ -1337,8 +1337,17 @@ pages (`NEWER_PAGES`); beyond that the oldest is forgotten and Newest still
 reaches the first page. The page size is the adapter's; the browser never sends
 one.
 
-Since and Until (M2-B6 O2b) filter by whole local days. Until a calendar picker
-exists each is three of the same comboboxes, each captioned above its box and
+The gallery previews `createCalendar` (`calendar.js`) in single-date and
+inclusive range modes. Its Sunday-first grid marks local today. Select the
+heading to browse months, then decades of years. Arrows move one cell or
+row and Page Up/Down move one page. The first range click starts a draft,
+hover previews it and the second click orders the endpoints. Equal endpoints
+cover one day. Apply returns one or two YYYY-MM-DD strings. Cancel, Escape
+and outside clicks discard the draft. Closing restores focus to the field.
+The preview has no History connection or time-zone conversion for filters.
+
+History's Since and Until (M2-B6 O2b) filter by whole local days. Each
+uses three of the same comboboxes, each captioned above its box and
 named by bound and caption ("Since Year 2026"): Year (Any, then this year and
 the nine before it, as of the page's first showing), Month (Any, 01–12) and Day
 (Any, 01–31). Month waits for a year and Day for a month, choosing the value

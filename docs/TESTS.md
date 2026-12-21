@@ -446,6 +446,10 @@ For SH-G-11, check authored token references and non-color cues by
 control and state in `test_design_tokens.py`. Grouping equivalent selectors
 and moving independent declarations must leave these checks unchanged.
 Use the installed component gallery for computed styles and geometry.
+The calendar specimens exercise local today, flyout bounds, Gregorian leap
+February, weekday placement, month and year navigation, range preview,
+commit order, cancellation and focus. The page dispatches the dialog cancel
+event directly and sends a bubbling arrow key to the focused day.
 
 ### Headed witnesses
 
