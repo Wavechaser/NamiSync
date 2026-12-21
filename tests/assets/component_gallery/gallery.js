@@ -5065,6 +5065,13 @@ window.addEventListener("unhandledrejection", (event) => {
             throw new Error("Expected a visible empty preset table");
           }
         }
+        if (matchMedia("(forced-colors: none)").matches) {
+          const stripes = [...figure.querySelectorAll(".nami-data-table__row")]
+            .filter((item) => item.checkVisibility()).map((item) => getComputedStyle(item).backgroundColor);
+          if (stripes.some((fill, index) => index > 0 && fill === stripes[index - 1])) {
+            throw new Error(`Repeated preset stripe in ${figure.dataset.galleryPreset}`);
+          }
+        }
         specimens[group].push({
           label: figure.dataset.galleryPreset,
           state: shownText(figure.querySelector(".nami-presets__state")),

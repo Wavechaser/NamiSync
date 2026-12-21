@@ -2470,7 +2470,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   min-inline-size: 0;
 }
 
-.nami-data-table__row:nth-child(even) {
+.nami-data-table__row:nth-child(even of :where(.nami-data-table__row:not([hidden]))) {
   background: var(--color-neutral-surface-subtle);
 }
 

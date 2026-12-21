@@ -25,7 +25,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Refine preset rows, volume badges and the component gallery (2026-12-21)
 
-Empty preset tables keep their headers and five row slots. Names wrap to
+Empty preset tables keep their headers and five row slots. Striping continues
+across saved rows and empty slots when the name editor closes. Names wrap to
 two lines in a fixed-width column. Sync lists the source above the target
 and keeps their labels in tooltips. Active settings in Presets and Plan
 use filled icons.
