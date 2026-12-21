@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G9](#segment-g--gui-polish) are complete.
+**Work order (2026-12-21).** [G1–G12](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -1988,19 +1988,21 @@ The installed gate passed 58 of 59 at `223f050c`. Setup missed online
 hover, then offline pointer feedback on retry. All 16 private-desktop
 journeys passed, including Setup. The cause remains unconfirmed.
 
-Preset presentation follow-up (accepted 2026-12-21). Preserve admission,
-storage, apply behavior and the existing G9 order. Verify each row with
-focused tests and review, then run the installed desktop gate.
+- **M2-G10 Clear buttons** (complete 2026-12-21, `803a1f3f`). Rail,
+  Setup and review controls share the clear button states. Active toggles
+  retain their accents and inline Save uses outline artwork.
+- **M2-G11 Volume identity** (complete 2026-12-21, `3ec591c3`, `ffcca25e`).
+  The [preset bridge](BRIDGE.md#preset-values) carries saved serials and
+  labels from the existing availability probe, independent of folder
+  presence. No drive letters or storage changes.
+- **M2-G12 Preset presentation** (complete 2026-12-21, `75fb13ea`).
+  [Presets](DESKTOP_UI.md#presets) center marked paths with middle
+  clipping beside four fixed Sync indicators. Integrity keeps one path.
 
-- **G10 Clear buttons.** Share transparent, hover, pressed and disabled
-  states across matching rail, Setup and preset controls. Keep active
-  toggles accented and use outline Save. Check button states and icons.
-- **G11 Volume identity.** Carry saved serials and available labels through
-  the preset projections and bounded bridge. Test missing labels, kind
-  boundaries and transport. No drive letters or new storage.
-- **G12 Preset presentation.** Align Sync option indicators, remove the
-  summary line and show marked volume-relative paths with middle clipping.
-  Check both kinds, editor states, narrow layouts and the installed gallery.
+G10–G12 passed independent and integrated review.
+10,085 ordinary tests passed with 6 skipped.
+All 59 installed desktop tests, 13 import contracts and the pinned
+icon catalog check passed.
 
 ### Segment S — Simplify The Desktop
 

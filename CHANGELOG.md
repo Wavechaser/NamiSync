@@ -23,6 +23,16 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Identify saved folders and read Sync settings at a glance (2026-12-21)
+
+Setup presets show each disk's saved serial and its label when available.
+Long paths keep both ends visible. Sync presets show four aligned icons
+for verification, deletion policy, trashing replaced files and filter count.
+Hover for the settings text. Integrity presets keep the folder line alone.
+
+Clear buttons in Setup, the task rail and review share hover, press and
+disabled styling. Inline Save uses the outline icon.
+
 #### Create and reorder presets in Setup (2026-12-21)
 
 Save preset opens a draft at the end of the list. Save and Cancel use the
