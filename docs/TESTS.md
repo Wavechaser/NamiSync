@@ -447,7 +447,8 @@ control and state in `test_design_tokens.py`. Grouping equivalent selectors
 and moving independent declarations must leave these checks unchanged.
 Use the installed component gallery for computed styles and geometry.
 The calendar specimens exercise local today, flyout bounds, Gregorian leap
-February, weekday placement, month and year navigation, range preview,
+February, weekday placement, wheel paging in both directions at all three
+levels, circular day geometry, range joins during preview and selection,
 commit order, cancellation and focus. The page dispatches the dialog cancel
 event directly and sends a bubbling arrow key to the focused day.
 

@@ -26,7 +26,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 #### Preview a calendar and date ranges in the gallery (2026-12-21)
 
 The gallery now has single-date and range pickers with month and year
-browsing, hover preview and keyboard navigation. Apply confirms the draft.
+browsing, hover preview and keyboard navigation. The wheel pages through
+all three grids. Range shading meets the circular day highlights.
+Apply confirms the draft.
 Escape discards it. History keeps its existing filters for now.
 
 #### Refine preset rows, volume badges and the component gallery (2026-12-21)

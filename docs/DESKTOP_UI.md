@@ -1340,7 +1340,9 @@ one.
 The gallery previews `createCalendar` (`calendar.js`) in single-date and
 inclusive range modes. Its Sunday-first grid marks local today. Select the
 heading to browse months, then decades of years. Arrows move one cell or
-row and Page Up/Down move one page. The first range click starts a draft,
+row. Page Up/Down and the vertical wheel over the grid move one month,
+year or decade at the current level. Day highlights are circles. The range
+band runs between endpoint centers. The first range click starts a draft,
 hover previews it and the second click orders the endpoints. Equal endpoints
 cover one day. Apply returns one or two YYYY-MM-DD strings. Cancel, Escape
 and outside clicks discard the draft. Closing restores focus to the field.

@@ -127,6 +127,8 @@ export function createCalendar({ range = false, onApply = () => {} } = {}) {
     const [start, end] = preview ? ordered(draft[0], hover) : draft;
     for (const [cell, value] of days) {
       cell.classList.toggle("is-between", value > start && value < end);
+      cell.classList.toggle("is-start", start < end && +value === +start);
+      cell.classList.toggle("is-end", start < end && +value === +end);
       cell.classList.toggle("is-preview", Boolean(preview && value >= start && value <= end));
       cell.ariaPressed = String(draft.some((point) => +point === +value));
     }
@@ -144,6 +146,22 @@ export function createCalendar({ range = false, onApply = () => {} } = {}) {
     const value = shifted(direction * [1, 12, 120][level]);
     if (valid(value)) show(value, level, focus);
   }
+
+  // Page immediately on a wheel notch. Group small precision-scroll deltas
+  // so a single gesture doesn't race through many pages.
+  let lastWheel = -Infinity;
+  let distance = 0;
+  grid.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    const fresh = event.timeStamp - lastWheel > 180;
+    lastWheel = event.timeStamp;
+    if (fresh || distance * event.deltaY < 0) distance = 0;
+    distance += event.deltaY;
+    if (!fresh && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(distance) < 40) return;
+    distance = 0;
+    move(Math.sign(event.deltaY), grid.contains(document.activeElement));
+  }, { passive: false });
 
   function show(value, zoom, focus = true) {
     cursor = value;
@@ -165,7 +183,10 @@ export function createCalendar({ range = false, onApply = () => {} } = {}) {
     grid.dataset.view = unit;
     days = new Map();
     function option(point, text, name, active, outside) {
-      const cell = button(text, () => select(point));
+      const cell = button("", () => select(point));
+      const face = document.createElement("span");
+      renderText(face, text);
+      cell.append(face);
       cell.className = "nami-calendar__cell";
       cell.ariaLabel = name;
       cell.tabIndex = active ? 0 : -1;

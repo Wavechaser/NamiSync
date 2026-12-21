@@ -4495,8 +4495,36 @@ window.addEventListener("unhandledrejection", (event) => {
     if (!grid.querySelector('[aria-current="date"]') || !apply.disabled
         || box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight
         || popup.scrollWidth > popup.clientWidth) throw new Error("calendar opening");
+    function wheel(deltaY) {
+      const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+      cells()[7].dispatchEvent(event);
+      if (!event.defaultPrevented) throw new Error("calendar wheel containment");
+    }
+    function pageBothWays() {
+      const original = title.textContent;
+      wheel(100);
+      if (title.textContent === original) throw new Error("calendar wheel forward");
+      wheel(-100);
+      if (title.textContent !== original) throw new Error("calendar wheel reverse");
+    }
+    function circle(cell) {
+      const face = cell.firstElementChild;
+      const rect = face.getBoundingClientRect();
+      return getComputedStyle(face).borderRadius === "50%" && rect.width > 0 && Math.abs(rect.width - rect.height) < 1;
+    }
+    function attached(cell, edge) {
+      const strip = getComputedStyle(cell, "::before");
+      return circle(cell) && parseFloat(strip[edge]) === 0
+        && Math.abs(parseFloat(strip.width) * 2 - cell.getBoundingClientRect().width) < 1;
+    }
+    if (!circle(grid.querySelector('[aria-current="date"]'))) throw new Error("calendar today");
+    pageBothWays();
+    next.click();
+    wheel(-100);
     title.click();
+    pageBothWays();
     title.click();
+    pageBothWays();
     const leap = cells().slice(1, -1).map((cell) => Number(cell.textContent))
       .find((year) => new Date(year, 1, 29).getDate() === 29);
     pick(String(leap)).click();
@@ -4506,8 +4534,9 @@ window.addEventListener("unhandledrejection", (event) => {
     pick("29").click();
     pick("26").dispatchEvent(new PointerEvent("pointerenter"));
     if (!apply.disabled || grid.querySelectorAll(".is-preview").length !== 4
+        || !attached(pick("26"), "right") || !attached(pick("29"), "left")
         || !message.textContent.includes("end date")) throw new Error("calendar preview");
-    next.click();
+    wheel(100);
     pick("2").click();
     if (applied.length || apply.disabled) throw new Error("calendar draft");
     apply.click();
@@ -4523,10 +4552,13 @@ window.addEventListener("unhandledrejection", (event) => {
     trigger.click();
     pick("23").click();
     pick("21").click();
+    if (!attached(pick("21"), "right") || !attached(pick("23"), "left"))
+      throw new Error("calendar range endpoints");
     apply.click();
     trigger.click();
     pick("9").click();
     pick("9").click();
+    if (grid.querySelector(".is-start, .is-between, .is-end")) throw new Error("single day strip");
     apply.click();
     if (applied[1] !== leap + "-02-21/" + leap + "-02-23" || applied[2] !== leap + "-02-09/" + leap + "-02-09")
       throw new Error("calendar range order");
