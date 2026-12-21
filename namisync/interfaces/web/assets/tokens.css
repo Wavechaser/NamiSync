@@ -69,7 +69,7 @@
   --file-column-notes-default: minmax(14rem, 1.3fr);
   --setup-recent-columns: minmax(0, 1fr) 8rem;
   --setup-batch-columns: minmax(0, 1fr) 8rem 6rem 3rem;
-  --setup-presets-columns: minmax(6rem, 0.25fr) minmax(0, 1fr) 8rem;
+  --setup-presets-columns: 10rem minmax(0, 1fr) 8rem;
   --history-item-columns: 4rem minmax(14rem, 3fr) minmax(6rem, 0.7fr) minmax(7rem, 0.9fr) minmax(8rem, 1fr);
 
   /* Instant reduction and the progress cycle are NamiSync behavior tokens. */

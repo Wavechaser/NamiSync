@@ -314,14 +314,17 @@ const cases = {
   async "listing-states"() {
     let view = await card();
     await answer("read", ready([inventory("Only inventory")]));
-    assert.equal(view.state(), "No Sync presets yet. Set folders and options, then Save preset.");
-    assert.equal(view.part("viewport").hidden, true);
+    assert.equal(view.state(), "");
+    assert.equal(view.part("viewport").hidden, false);
+    assert.equal(allByClass(view.part("viewport"), "nami-data-table__row--filler").length, 5);
     view.view.render({ ...view.context, kind: "inventory", target: null });
     assert.equal(view.rows().length, 1, "the other kind's presets show under their own type");
     view = await card({ kind: "inventory", target: null });
     await answer("read", ready([]));
     assert.deepEqual(calls, [], "an empty list is not probed");
-    assert.equal(view.state(), "No Integrity presets yet. Set a root folder, then Save preset.");
+    assert.equal(view.state(), "");
+    assert.equal(view.part("viewport").hidden, false);
+    assert.equal(allByClass(view.part("viewport"), "nami-data-table__row--filler").length, 5);
 
     view = await card();
     await answer("read", { state: "damaged", presets: [] });
@@ -403,9 +406,9 @@ const cases = {
     const [marked, ambiguous, missing, mixed] = view.rows();
     assert.deepEqual(view.rows().map(rowName), ["Mark⟦U+202E⟧d", "Ambiguous", "Missing", "Mixed"],
       "only this type's presets, names marked");
-    assert.deepEqual(folders(marked), ["Source: A \\dir⟦U+202E⟧⟦U+200B⟧\\", "Target: B \\"]);
+    assert.deepEqual(folders(marked), ["A \\dir⟦U+202E⟧⟦U+200B⟧\\", "B \\"]);
     assert.deepEqual(allByClass(marked, "nami-presets__path").map((item) => item.title),
-      ["A \\dir⟦U+202E⟧⟦U+200B⟧\\", "B \\"], "path tooltips are marked");
+      ["Source: A \\dir⟦U+202E⟧⟦U+200B⟧\\", "Target: B \\"], "path tooltips are marked");
     assert.equal(byClass(marked, "nami-presets__select").ariaLabel, "Apply preset Mark⟦U+202E⟧d");
     assert.equal(byClass(marked, "nami-presets__select").title, "Mark⟦U+202E⟧d");
     assert.deepEqual(labels(marked), ["Checking…", "Checking…"]);
@@ -418,7 +421,7 @@ const cases = {
     assert.equal(missing.title, "Source: This folder no longer exists.");
     assert.deepEqual(labels(mixed), ["Could not check", "Could not check"], "a probe of another kind is not trusted");
     assert.deepEqual(labels(marked), ["Online", "Online"]);
-    assert.equal(folders(marked)[0], "Source: OS⟦U+202E⟧ A \\dir⟦U+202E⟧⟦U+200B⟧\\");
+    assert.equal(folders(marked)[0], "OS⟦U+202E⟧ A \\dir⟦U+202E⟧⟦U+200B⟧\\");
     assert.equal(byClass(marked, "nami-presets__select").disabled, false);
     assert.equal(marked.title, "");
     assert.deepEqual(labels(ambiguous), ["Online", "Unavailable"]);
@@ -491,7 +494,7 @@ const cases = {
     const moved = sync("Home", "moved");
     await answer("read", ready([moved, gonePreset]));
     await answer("probe", ready([syncState("Home", "resolved", "resolved", moved), syncState("Gone", "resolved", "resolved", gonePreset)]));
-    assert.deepEqual(folders(view.rows()[0]), ["Source: A \\moved\\", "Target: B \\dst\\"], "rows show what is saved now");
+    assert.deepEqual(folders(view.rows()[0]), ["A \\moved\\", "B \\dst\\"], "rows show what is saved now");
     assert.equal(view.status(), "",
       "a successful application stays silent through its reread");
 
@@ -733,7 +736,7 @@ const cases = {
     assert.deepEqual(allByClass(view.part("edit-viewport"), "nami-presets__heading").map((item) => item.textContent),
       ["Name", "Folders", "Actions"]);
     assert.equal(allByClass(view.part("edit-viewport"), "nami-setup__availability").length, 0, "edit rows show no availability");
-    assert.deepEqual(folders(view.row("Mark⟦U+202E⟧d")), ["Source: A \\dir⟦U+202E⟧\\", "Target: B \\"]);
+    assert.deepEqual(folders(view.row("Mark⟦U+202E⟧d")), ["A \\dir⟦U+202E⟧\\", "B \\"]);
     const marked = view.row("Mark⟦U+202E⟧d");
     for (const [kind, icon, label] of [["rename", "rename", "Rename 'Mark⟦U+202E⟧d'"], ["delete", "delete", "Delete 'Mark⟦U+202E⟧d'"]]) {
       const control = byClass(marked, `nami-presets__${kind}`);

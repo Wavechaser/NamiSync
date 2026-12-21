@@ -94,9 +94,14 @@ function indicators(flags) {
 const graphemes = new Intl.Segmenter();
 function appendFolder(container, location, path, volume = null) {
   const line = render.element("span", "nami-presets__path");
-  const label = render.element("span", "nami-presets__path-label");
   const value = render.element("span", "nami-presets__path-value");
-  render.renderText(label, `${LOCATION_WORD[location]}: `);
+  line.setAttribute("role", "group");
+  line.ariaLabel = LOCATION_WORD[location];
+  if (location === "root") {
+    const label = document.createElement("span");
+    render.renderText(label, `${LOCATION_WORD.root}: `);
+    line.append(label);
+  }
   if (volume) {
     const disk = render.element("span", "nami-presets__volume nami-volume-badge");
     const name = document.createElement("span");
@@ -117,8 +122,8 @@ function appendFolder(container, location, path, volume = null) {
   end.append(tail);
   relative.append(start, end);
   value.append(relative);
-  line.title = render.visibleFilesystemText(volume ? render.volumeText(volume) + " " + path : path);
-  line.append(label, value);
+  line.title = line.ariaLabel + ": " + render.visibleFilesystemText(volume ? render.volumeText(volume) + " " + path : path);
+  line.append(value);
   container.append(line);
 }
 
@@ -739,19 +744,14 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     // Keep the editor's place until the saved row replaces it on reread.
     const confirmed = savedRow && savedRow.list !== store.presets ? savedRow : null;
     if (confirmed) savedRow = null;
-    const empty = shown.length === 0 && !naming && !savedRow;
-    list.viewport.hidden = empty || editMode;
+    list.viewport.hidden = editMode || (listing !== "ready" && !naming && !savedRow);
     edit.viewport.hidden = shown.length === 0 || !editMode;
-    const stateText = listing === "ready" && empty && status.line.hidden
+    const stateText = listing === "damaged"
       ? (kind === "sync"
-        ? "No Sync presets yet. Set folders and options, then Save preset."
-        : "No Integrity presets yet. Set a root folder, then Save preset.")
-      : listing === "damaged"
-        ? (kind === "sync"
-          ? "Saved presets could not be read. Recent pairs and Create still work. Set the damaged file aside to start a new list; it is kept, not deleted."
-          : "Saved presets could not be read. Create still works. Set the damaged file aside to start a new list; it is kept, not deleted.")
-        : listing === "newer-version" ? "Saved by a newer NamiSync; left untouched."
-          : listing === "unavailable" ? UNAVAILABLE : "";
+        ? "Saved presets could not be read. Recent pairs and Create still work. Set the damaged file aside to start a new list; it is kept, not deleted."
+        : "Saved presets could not be read. Create still works. Set the damaged file aside to start a new list; it is kept, not deleted.")
+      : listing === "newer-version" ? "Saved by a newer NamiSync; left untouched."
+        : listing === "unavailable" ? UNAVAILABLE : "";
     render.renderText(stateLine, stateText);
     stateLine.hidden = stateText.length === 0;
     recover.hidden = listing !== "damaged";

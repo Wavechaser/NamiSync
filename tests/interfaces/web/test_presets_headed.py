@@ -92,7 +92,7 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     assert nightly["target"] == {"value": paths["nightly_target"], "state": "resolved"}
     assert nightly["options"]["filters"] == [child.FILTER]
     assert nightly["options"] != a["initial"]["form"]["options"], "Nightly's options are not the defaults"
-    assert a["initial"]["card"]["state"] == child.SYNC_EMPTY
+    assert a["initial"]["card"]["state"] == ""
     assert [row["name"] for row in a["card"]["rows"]] == ["Nightly", "Gone"]
     assert a["card"]["status"] == ""
 

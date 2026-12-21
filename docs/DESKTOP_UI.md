@@ -629,8 +629,12 @@ fresh checks—not first-match or cached authorization.
 
 The Presets card sits between Setup and Recent pairs and lists only the selected
 type's presets as Name, Folders and Availability, in the shared data table with
-Recent pairs' row geometry and five slots. Name takes 0.25fr with a 6rem
-minimum. The title and status have a 16px gap. Each saved folder shows
+Recent pairs' row geometry and five slots. A ready list with no presets
+keeps its header and five empty slots without an advisory. Name stays at
+10rem and wraps to two lines before truncating. Folders takes the remaining
+space. Sync shows source then target, with their roles in accessible labels
+and tooltips. Integrity keeps Root. The title and status have a 16px gap.
+Each saved folder shows
 the resolved label when available and always includes the saved volume
 serial, as in Locations. Both sit in a muted rounded badge and only the
 serial uses monospace. The relative path starts and ends with a backslash.

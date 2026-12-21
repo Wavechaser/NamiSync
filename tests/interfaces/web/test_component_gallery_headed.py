@@ -336,27 +336,26 @@ def _presets_sample() -> dict[str, object]:
         return {"label": label, "state": state, "status": status, "recover": recover,
                 "naming": naming, "edit": [pressed, pressed], "rows": rows or []}
 
-    sync_empty = "No Sync presets yet. Set folders and options, then Save preset."
     newer = "Saved by a newer NamiSync; left untouched."
     # Sync paths and the indicator tooltip. Integrity has no indicators.
     plain = "Deleted files to trash · No filters"
-    daily = ["Daily backup", "Source: Windows 5E36F328 \\Documents\\ | Target: 901ACDF0 \\Backup\\Documents\\ | Deleted files to trash · "
+    daily = ["Daily backup for family photos", "Windows 5E36F328 \\Documents\\ | 901ACDF0 \\Backup\\Documents\\ | Deleted files to trash · "
              "Verify execution · Preserve creation time · 2 filters"]
-    offsite = ["Offsite copy", "Source: Windows 5E36F328 \\Projects\\ | Target: 901ACDF0 \\Offsite\\Projects\\ | Additive sync · Verify execution · "
+    offsite = ["Offsite copy", "Windows 5E36F328 \\Projects\\ | 901ACDF0 \\Offsite\\Projects\\ | Additive sync · Verify execution · "
                "Replaced files to trash · Preserve creation time · Preserve ACLs · Use source casing · 64 filters"]
     return {
         "setup": [
-            card("Setup: empty (Sync)", sync_empty),
-            card("Setup: empty (Integrity)", "No Integrity presets yet. Set a root folder, then Save preset."),
+            card("Setup: empty (Sync)"),
+            card("Setup: empty (Integrity)"),
             card("Setup: listed availability", rows=[
                 [*daily, "Online | Online", ""],
                 [*offsite, "Online | Offline", "Target: This folder no longer exists."],
-                ["Laptop sync", "Source: 5E36F328 \\Users\\Public\\Desktop\\Photos\\Family archive\\2026\\ | "
-                 f"Target: 901ACDF0 \\Laptop\\Desktop\\ | {plain}",
+                ["Laptop sync", "5E36F328 \\Users\\Public\\Desktop\\Photos\\Family archive\\2026\\ | "
+                 f"901ACDF0 \\Laptop\\Desktop\\ | {plain}",
                  "Checking… | Checking…", ""],
-                ["Shared drive", "Source: 5E36F328 \\Team\\ | Target: 901ACDF0 \\Shared\\Team\\ | Deleted files to trash · 1 filter",
+                ["Shared drive", "5E36F328 \\Team\\ | 901ACDF0 \\Shared\\Team\\ | Deleted files to trash · 1 filter",
                  "Unavailable | Online", "Source: This volume is mounted more than once."],
-                ["Old archive", f"Source: 5E36F328 \\Archive\\ | Target: 901ACDF0 \\Cold\\Archive\\ | {plain}",
+                ["Old archive", f"5E36F328 \\Archive\\ | 901ACDF0 \\Cold\\Archive\\ | {plain}",
                  "Could not check | Could not check",
                  "Source: Availability could not be checked. Target: Availability could not be checked."],
             ]),
@@ -373,7 +372,7 @@ def _presets_sample() -> dict[str, object]:
             card("Setup: unavailable", "Presets could not be read. Check that presets.json, beside "
                  "settings.json, is a readable file not in use by another program, then use Refresh."),
             card("Setup: edit mode", rows=[
-                [*daily, "Rename 'Daily backup' | Delete 'Daily backup'", ""],
+                [*daily, "Rename 'Daily backup for family photos' | Delete 'Daily backup for family photos'", ""],
                 [*offsite, "Rename 'Offsite copy' | Delete 'Offsite copy'", ""],
             ]),
             card("Setup: edit mode, rename open", rows=[
@@ -381,7 +380,7 @@ def _presets_sample() -> dict[str, object]:
                 [*offsite, "Rename 'Offsite copy' | Delete 'Offsite copy'", ""],
             ]),
             card("Setup: edit mode, delete confirmation", rows=[
-                [*daily, "Rename 'Daily backup' | Delete 'Daily backup'", ""],
+                [*daily, "Rename 'Daily backup for family photos' | Delete 'Daily backup for family photos'", ""],
                 ["Delete 'Offsite copy'?", offsite[1], "Rename 'Offsite copy' | Confirm deletion of 'Offsite copy'", ""],
             ]),
         ],

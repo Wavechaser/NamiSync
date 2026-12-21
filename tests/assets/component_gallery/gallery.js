@@ -4926,7 +4926,7 @@ window.addEventListener("unhandledrejection", (event) => {
       return element;
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-    const daily = { ...preset("Daily backup", "sync", "Documents", "Backup\\Documents"),
+    const daily = { ...preset("Daily backup for family photos", "sync", "Documents", "Backup\\Documents"),
       flags: { ...plain, verify_after_execute: true, preserve_created: true, filter_count: 2 } };
     // Every option on, including a two-digit count.
     const offsite = { ...preset("Offsite copy", "sync", "Projects", "Offsite\\Projects"), flags: {
@@ -4979,6 +4979,7 @@ window.addEventListener("unhandledrejection", (event) => {
         const style = getComputedStyle(badge);
         const serial = getComputedStyle(badge.lastElementChild);
         if (style.backgroundColor === "rgba(0, 0, 0, 0)" || parseFloat(style.borderRadius) === 0
+            || badge.lastElementChild.scrollWidth > badge.lastElementChild.clientWidth + 1
             || !serial.fontFamily.includes("monospace") || style.fontFamily === serial.fontFamily) {
           throw new Error("Expected a rounded volume badge with a monospace serial");
         }
@@ -4993,6 +4994,10 @@ window.addEventListener("unhandledrejection", (event) => {
       }
       const flags = row.querySelector(".nami-presets__flags");
       if (!flags) return paths;
+      const [source, target] = row.querySelectorAll(".nami-presets__volume");
+      if (source.getBoundingClientRect().bottom >= target.getBoundingClientRect().top) {
+        throw new Error("Preset volume badges touch");
+      }
       const bounds = flags.getBoundingClientRect();
       const cell = flags.parentElement.getBoundingClientRect();
       const icons = [...flags.querySelectorAll(".nami-icon")].map(icon => icon.getBoundingClientRect());
@@ -5003,6 +5008,14 @@ window.addEventListener("unhandledrejection", (event) => {
       return paths + " | " + flags.title;
     };
     function rowEvidence(row) {
+      const name = row.querySelector(".nami-presets__name-value");
+      if (Math.abs(row.firstElementChild.getBoundingClientRect().width - 160) > 1) {
+        throw new Error("Preset name column width");
+      }
+      if (name.checkVisibility() && name.textContent === daily.name
+          && Math.abs(name.getBoundingClientRect().height - 2 * parseFloat(getComputedStyle(name).lineHeight)) > 1) {
+        throw new Error("Long preset name should wrap to two lines");
+      }
       if (row.classList.contains("nami-presets__row")) {
         return [
           row.querySelector(".nami-presets__name-value").textContent,
@@ -5043,6 +5056,12 @@ window.addEventListener("unhandledrejection", (event) => {
     };
     for (const [group, row] of [["setup", setupRow]]) {
       for (const figure of row.children) {
+        if (figure.dataset.galleryPreset.startsWith("Setup: empty")) {
+          const table = figure.querySelector(".nami-presets__table");
+          if (!table.checkVisibility() || table.querySelectorAll(".nami-data-table__row--filler").length !== 5) {
+            throw new Error("Expected a visible empty preset table");
+          }
+        }
         specimens[group].push({
           label: figure.dataset.galleryPreset,
           state: shownText(figure.querySelector(".nami-presets__state")),

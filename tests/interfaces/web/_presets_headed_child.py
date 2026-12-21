@@ -21,7 +21,6 @@ from _page_journey import PageCdp, PageRecorder
 
 PHASES = ("a", "b", "c")
 SCREENSHOTS = {"b": ("listed", "applied", "edit-rename", "edit-delete"), "c": ("damaged", "recovered")}
-SYNC_EMPTY = "No Sync presets yet. Set folders and options, then Save preset."
 SYNC_DAMAGED = ("Saved presets could not be read. Recent pairs and Create still work. "
                 "Set the damaged file aside to start a new list; it is kept, not deleted.")
 GONE = "'Gone' was not applied: its source folder is missing."

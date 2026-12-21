@@ -2200,7 +2200,17 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   text-align: start;
 }
 
-.nami-presets__name-value,
+.nami-presets__name-value {
+  display: -webkit-box;
+  min-inline-size: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .nami-presets__volume > span,
 .nami-presets__path-start {
   display: block;
@@ -2215,13 +2225,14 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   align-content: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-1);
 }
 
 .nami-presets__path {
-  display: grid;
+  display: flex;
   gap: var(--space-2);
   grid-column: 1;
-  grid-template-columns: 3.5em minmax(0, 1fr);
+  min-inline-size: 0;
 }
 
 .nami-presets__path-value,
@@ -2233,9 +2244,13 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   white-space: pre;
 }
 
+.nami-presets__path-value {
+  flex: 1;
+}
+
 .nami-presets__volume {
   flex: none;
-  max-inline-size: max(60%, 8ch);
+  max-inline-size: max(60%, 4.25rem);
 }
 
 .nami-presets__volume > :last-child {
