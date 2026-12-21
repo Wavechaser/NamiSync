@@ -79,22 +79,23 @@ function flagsText(flags) {
 
 // A preset's folders, one line per location: volume-relative and marked; a
 // Sync preset's options follow on one more line.
+function appendFolder(container, location, path) {
+  const line = document.createElement("span");
+  const label = document.createElement("span");
+  const value = document.createElement("span");
+  line.classList.add("nami-presets__path");
+  label.classList.add("nami-presets__path-label");
+  value.classList.add("nami-presets__path-value");
+  render.renderText(label, `${LOCATION_WORD[location]}: `);
+  if (path === "") render.renderText(value, "(volume root)");
+  else render.renderFilesystemText(value, path);
+  line.title = path === "" ? "(volume root)" : render.visibleFilesystemText(path);
+  line.append(label, value);
+  container.append(line);
+}
+
 function appendFolders(container, preset, locations) {
-  for (const { location } of locations) {
-    const line = document.createElement("span");
-    const label = document.createElement("span");
-    const value = document.createElement("span");
-    const path = preset[location];
-    line.classList.add("nami-presets__path");
-    label.classList.add("nami-presets__path-label");
-    value.classList.add("nami-presets__path-value");
-    render.renderText(label, `${LOCATION_WORD[location]}: `);
-    if (path === "") render.renderText(value, "(volume root)");
-    else render.renderFilesystemText(value, path);
-    line.title = path === "" ? "(volume root)" : render.visibleFilesystemText(path);
-    line.append(label, value);
-    container.append(line);
-  }
+  for (const { location } of locations) appendFolder(container, location, preset[location]);
   if (preset.kind !== "sync") return;
   const flags = document.createElement("span");
   const text = flagsText(preset.flags);
@@ -127,7 +128,7 @@ const unresolved = (application) => Object.keys(LOCATION_WORD)
 const NOT_CONFIRMED = "Could not confirm; the list shows what is saved.";
 
 // Every text a preset action's status says, and what its reply means. Each
-// action has its progress and delayed texts, reply (the outcome a reply
+// action has its delayed text, reply (the outcome a reply
 // names), a text per outcome and per failure class (expired, rejected,
 // unconfirmed, unsent), and optionally: declined (a local precondition its
 // inputs failed), install (an outcome the card's install carries out, and the
@@ -140,10 +141,9 @@ export const OUTCOMES = Object.freeze({
   save: Object.freeze({
     declined: ({ kind }) => kind === "sync" ? "Choose and check both folders first."
       : "Choose and check the root folder first.",
-    progress: ({ name }) => `Saving ${quoted(name)}…`,
     delayed: ({ name }) => `Saving ${quoted(name)} is taking longer. Waiting for confirmation…`,
     reply: (result) => result.disposition === "saved" ? "saved" : "refused",
-    saved: (_detail, result) => `Saved ${quoted(result.name)}.`,
+    saved: () => "",
     refused: ({ kind }, { reason }) => saveRefusal(reason, kind),
     expired: () => "Folder choice expired; reselect folders.",
     rejected: () => NOT_CHANGED,
@@ -152,10 +152,9 @@ export const OUTCOMES = Object.freeze({
     unsent: ({ name, kind }) => saveRefusal(name.length > 256 || !name.isWellFormed() ? "name-invalid" : "options-invalid", kind),
   }),
   rename: Object.freeze({
-    progress: ({ name }) => `Renaming ${quoted(name)}…`,
     delayed: ({ name }) => `Renaming ${quoted(name)} is taking longer. Waiting for confirmation…`,
     reply: (result) => result.disposition === "renamed" ? "renamed" : "refused",
-    renamed: ({ name }, result) => `Renamed ${quoted(name)} to ${quoted(result.name)}.`,
+    renamed: () => "",
     // Renaming in edit mode, the name-taken refusal points nowhere else.
     refused: ({ name, kind }, { reason }) => reason === "name-taken" ? `${NAME_TAKEN}.`
       : reason === "not-found" ? `${quoted(name)} no longer exists. The list shows what is saved.`
@@ -167,10 +166,9 @@ export const OUTCOMES = Object.freeze({
     unsent: ({ kind }) => saveRefusal("name-invalid", kind),
   }),
   delete: Object.freeze({
-    progress: ({ name }) => `Deleting ${quoted(name)}…`,
     delayed: ({ name }) => `Deleting ${quoted(name)} is taking longer. Waiting for confirmation…`,
     reply: (result) => result.disposition === "deleted" ? "deleted" : "refused",
-    deleted: ({ name }) => `Deleted ${quoted(name)}.`,
+    deleted: () => "",
     refused: ({ name, kind }, { reason }) => reason === "not-found"
       ? `${quoted(name)} no longer exists. The list shows what is saved.` : saveRefusal(reason, kind),
     expired: () => NOT_CHANGED,
@@ -179,7 +177,6 @@ export const OUTCOMES = Object.freeze({
     unsent: () => NOT_CHANGED,
   }),
   recover: Object.freeze({
-    progress: () => "Setting the damaged file aside…",
     delayed: () => "Setting the damaged file aside is taking longer…",
     reply: (result) => result.disposition === "set-aside" ? "setAside" : "refused",
     // What was kept, and that the new list is empty.
@@ -191,7 +188,6 @@ export const OUTCOMES = Object.freeze({
     unsent: () => NOT_CHANGED,
   }),
   apply: Object.freeze({
-    progress: ({ name }) => `Applying ${quoted(name)}…`,
     delayed: ({ name }) => `Applying ${quoted(name)} is taking longer…`,
     reply: (application, preset) => application.disposition === "refused" ? "refused"
       // Another preset, or this one saved again with other folders.
@@ -200,9 +196,7 @@ export const OUTCOMES = Object.freeze({
     install: Object.freeze({ applied: "stale" }),
     // The rows show what is saved now, not what was listed at the click.
     reread: Object.freeze(["refused", "changed", "location", "applied", "expired", "rejected", "unconfirmed", "unsent"]),
-    applied: ({ name }, application) => application.preset.kind === "sync"
-      ? `Applied ${quoted(name)}. Folders and all options were replaced.`
-      : `Applied ${quoted(name)}. The root folder was replaced.`,
+    applied: () => "",
     stale: ({ name }) => `${quoted(name)} was not applied: Setup changed meanwhile.`,
     changed: ({ name }) => `${quoted(name)} was not applied: presets changed meanwhile.`,
     location: ({ name }, application) => {
@@ -248,7 +242,7 @@ export function createActionRunner({ store, paint }) {
     const action = OUTCOMES[name];
     const ticket = { retired: false };
     running = ticket;
-    say(action.progress(detail));
+    say("");
     let reply = null;
     let failure = null;
     try {
@@ -328,6 +322,27 @@ function iconButton(icon, classes, role = "subtle") {
   return value;
 }
 
+function nameEditor(inputClass, saveClass, cancelClass, commit, discard) {
+  const input = document.createElement("input");
+  input.classList.add("nami-input", inputClass);
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const save = iconButton("save-filled", saveClass, "primary");
+  const cancel = iconButton("dismiss", cancelClass);
+  save.ariaLabel = save.title = "Save";
+  cancel.ariaLabel = cancel.title = "Cancel";
+  save.addEventListener("click", commit);
+  cancel.addEventListener("click", discard);
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    if (event.key === "Enter") commit();
+    else discard();
+  });
+  return { input, save, cancel };
+}
+
 function paintPressed(control, glyph, pressed) {
   if (control.ariaPressed === String(pressed)) return;
   control.ariaPressed = String(pressed);
@@ -356,15 +371,15 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   const header = document.createElement("div");
   const heading = document.createElement("h2");
   const headerActions = document.createElement("div");
-  const saveAs = button("Save as preset", "nami-button nami-button--subtle nami-presets__save-as");
+  const saveAs = button("Save preset", "nami-button nami-presets__save-as");
   const editButton = iconButton("edit", "nami-presets__edit");
   const refreshButton = iconButton("arrow-clockwise", "nami-presets__refresh");
   const nameRow = document.createElement("div");
-  const nameLabel = document.createElement("label");
-  const nameCaption = document.createElement("span");
-  const nameInput = document.createElement("input");
-  const nameSave = button("Save", "nami-button nami-button--primary nami-presets__name-save");
-  const nameCancel = button("Cancel", "nami-button nami-presets__name-cancel");
+  const nameCell = document.createElement("div");
+  const draftFolders = document.createElement("div");
+  const draftActions = document.createElement("div");
+  const { input: nameInput, save: nameSave, cancel: nameCancel } = nameEditor(
+    "nami-presets__name", "nami-presets__name-save", "nami-presets__name-cancel", save, closeNaming);
   const stateLine = document.createElement("p");
   const recover = button("Set damaged file aside", "nami-button nami-presets__recover");
   const drafts = { sync: new WeakMap(), inventory: new WeakMap() };
@@ -375,6 +390,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   let context = null;
   let refreshedModel = null;
   let naming = false;
+  let savedRow = null;
   // Edit mode, the row whose rename or delete is open in it, and the row owed
   // focus after a change.
   let editMode = false;
@@ -390,18 +406,25 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   editButton.ariaLabel = "Edit presets";
   refreshButton.title = "Refresh presets";
   refreshButton.ariaLabel = "Refresh presets";
-  headerActions.append(saveAs, editButton, refreshButton);
-  header.append(heading, headerActions);
-  nameRow.classList.add("nami-presets__name-row");
+  headerActions.append(editButton, refreshButton);
+  const feedback = document.createElement("div");
+  feedback.classList.add("nami-presets__feedback");
+  feedback.append(status.line, stateLine);
+  header.append(heading, feedback, headerActions);
+  nameRow.classList.add("nami-presets__name-row", "nami-data-table__row");
+  nameRow.setAttribute("role", "row");
   nameRow.hidden = true;
-  nameLabel.classList.add("nami-presets__name-label");
-  render.renderText(nameCaption, "Preset name");
-  nameInput.classList.add("nami-input", "nami-presets__name");
-  nameInput.type = "text";
-  nameInput.autocomplete = "off";
-  nameInput.spellcheck = false;
-  nameLabel.append(nameCaption, nameInput);
-  nameRow.append(nameLabel, nameSave, nameCancel);
+  nameInput.ariaLabel = "Preset name";
+  nameCell.classList.add("nami-presets__edit-name");
+  nameCell.append(nameInput);
+  draftFolders.classList.add("nami-presets__folders");
+  draftActions.classList.add("nami-presets__edit-actions");
+  draftActions.append(nameSave, nameCancel);
+  for (const cell of [nameCell, draftFolders, draftActions]) {
+    cell.setAttribute("role", "cell");
+    cell.classList.add("nami-data-table__cell");
+    nameRow.append(cell);
+  }
   stateLine.classList.add("nami-field__hint", "nami-presets__state");
   edit.viewport.classList.add("nami-presets__edit-viewport");
   const rows = createTree(list.body, {
@@ -409,12 +432,14 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     rowKey: ({ preset }) => preset.name,
     decorateRow: decoratePreset,
   }, 56);
+  // The table inserts saved rows before this editor and appends fillers after it.
+  list.body.append(nameRow);
   const editRows = createTree(edit.body, {
     mode: "flat", slots: 5,
     rowKey: ({ preset }) => preset.name,
     decorateRow: decorateEditRow,
   }, 56);
-  card.append(header, nameRow, stateLine, recover, status.line, list.viewport, edit.viewport);
+  card.append(header, recover, list.viewport, edit.viewport);
 
   const editable = () => context !== null && context.visible && context.editable;
 
@@ -478,42 +503,27 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     if (!kept) {
       const nameCell = document.createElement("div");
       const name = document.createElement("span");
-      const input = document.createElement("input");
+      const current = () => parts.get(row).preset;
+      const { input, save, cancel } = nameEditor("nami-presets__new-name", "nami-presets__rename-save",
+        "nami-presets__edit-cancel", () => renamePreset(current()), () => end(current()));
       const question = document.createElement("span");
       const folders = document.createElement("div");
       const actions = document.createElement("div");
       const rename = iconButton("rename", "nami-presets__rename");
       const remove = iconButton("delete", "nami-presets__delete");
-      const save = iconButton("save-filled", "nami-presets__rename-save", "primary");
-      const cancel = iconButton("dismiss", "nami-presets__edit-cancel");
-      save.ariaLabel = save.title = "Save";
-      cancel.ariaLabel = cancel.title = "Cancel";
       row.classList.add("nami-presets__edit-row");
       nameCell.classList.add("nami-presets__edit-name");
       name.classList.add("nami-presets__name-value");
-      input.classList.add("nami-input", "nami-presets__new-name");
-      input.type = "text";
-      input.autocomplete = "off";
-      input.spellcheck = false;
       question.classList.add("nami-presets__question");
       nameCell.append(name, input, question);
       folders.classList.add("nami-presets__folders");
       actions.classList.add("nami-presets__edit-actions");
       actions.append(rename, remove, save, cancel);
       row.append(nameCell, folders, actions);
-      const current = () => parts.get(row).preset;
       rename.addEventListener("click", () => begin(current(), "rename"));
       remove.addEventListener("click", () => deletePreset(current()));
       remove.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && event.repeat) event.preventDefault();
-      });
-      save.addEventListener("click", () => { renamePreset(current()); });
-      cancel.addEventListener("click", () => end(current()));
-      input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          renamePreset(current());
-        }
       });
       row.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || parts.get(row).mode === null) return;
@@ -572,13 +582,14 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
 
   function paint() {
     status.show();
+    saveAs.hidden = !context?.visible;
     if (context === null || !context.visible) {
       card.hidden = true;
       return;
     }
     card.hidden = false;
     const active = card.ownerDocument?.activeElement ?? null;
-    const focused = active !== null && card.contains(active) ? active : null;
+    const focused = active === saveAs || (active !== null && card.contains(active)) ? active : null;
     const kind = context.kind;
     // A running action is guarded by its handlers, not by disabling its
     // controls, so the control the user pressed keeps focus.
@@ -597,19 +608,22 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     editRows.setRows(editMode ? items.map(({ preset, locations }) => ({
       preset, locations, mode: editing?.name === preset.name ? editing.mode : null, enabled: editAllowed,
     })) : []);
-    list.viewport.hidden = shown.length === 0 || editMode;
+    // Keep the editor's place until the saved row replaces it on reread.
+    const confirmed = savedRow && savedRow.list !== store.presets ? savedRow : null;
+    if (confirmed) savedRow = null;
+    const empty = shown.length === 0 && !naming && !savedRow;
+    list.viewport.hidden = empty || editMode;
     edit.viewport.hidden = shown.length === 0 || !editMode;
-    const stateText = listing === "ready" && shown.length === 0
+    const stateText = listing === "ready" && empty && status.line.hidden
       ? (kind === "sync"
-        ? "No Sync presets yet. Set folders and options, then Save as preset."
-        : "No Integrity presets yet. Set a root folder, then Save as preset.")
+        ? "No Sync presets yet. Set folders and options, then Save preset."
+        : "No Integrity presets yet. Set a root folder, then Save preset.")
       : listing === "damaged"
         ? (kind === "sync"
           ? "Saved presets could not be read. Recent pairs and Create still work. Set the damaged file aside to start a new list; it is kept, not deleted."
           : "Saved presets could not be read. Create still works. Set the damaged file aside to start a new list; it is kept, not deleted.")
         : listing === "newer-version" ? "Saved by a newer NamiSync; left untouched."
-          : listing === "unavailable" ? UNAVAILABLE
-            : listing === "reading" ? "Reading presets…" : "";
+          : listing === "unavailable" ? UNAVAILABLE : "";
     render.renderText(stateLine, stateText);
     stateLine.hidden = stateText.length === 0;
     recover.hidden = listing !== "damaged";
@@ -622,10 +636,26 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     // A failed reread disables Save but never discards a typed draft.
     if (editMode) naming = false;
     saveAs.ariaExpanded = String(naming);
-    nameRow.hidden = !naming;
+    nameRow.hidden = !naming && !savedRow;
+    if (naming) {
+      const model = context.model;
+      const locations = kind === "sync" ? ["source", "target"] : ["root"];
+      draftFolders.replaceChildren();
+      for (const location of locations) {
+        const path = model[location === "root" ? "source" : location]?.text || "—";
+        appendFolder(draftFolders, location, path);
+      }
+    }
     nameInput.disabled = !enabled;
-    if (!status.busy) nameInput.readOnly = false;
+    if (!status.busy) nameInput.readOnly = !!savedRow;
     nameSave.disabled = !savable || (status.busy && !nameInput.readOnly);
+    if (confirmed && nameRow.contains(focused)) {
+      const index = shown.findIndex(preset => preset.name === confirmed.name);
+      if (index >= 0 && enabled && !editMode) {
+        parts.get(list.body.children[index]).select.focus({preventScroll: true});
+        return;
+      }
+    }
     keepFocus(focused);
   }
 
@@ -634,7 +664,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   // that lists it, or else until a re-read has painted, wherever focus is by
   // then (a re-read can land before or after the change's reply), so it never
   // takes focus later. A focused control this paint removed, hid or disabled
-  // hands focus to a stable one: Save as preset after recovery or naming, Edit
+  // hands focus to a stable one: Save preset after recovery or naming, Edit
   // presets in edit mode, otherwise Refresh.
   function aim(name) {
     focusName = name;
@@ -650,7 +680,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
         return;
       }
     }
-    if (focused === null || (card.contains(focused) && !focused.disabled && focused.checkVisibility())) return;
+    if (focused === null || ((focused === saveAs || card.contains(focused)) && !focused.disabled && focused.checkVisibility())) return;
     const preferred = focused === recover || nameRow.contains(focused) ? [saveAs] : editMode ? [editButton] : [];
     const target = [...preferred, refreshButton].find((control) => !control.disabled);
     target?.focus();
@@ -673,6 +703,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   function retireVisit() {
+    savedRow = null;
     if (editing?.mode === "delete") closeEdit();
     status.leave();
     nameInput.readOnly = false;
@@ -687,7 +718,12 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       nameInput.value = "";
       paint();
     }
-    nameInput.focus();
+    nameInput.focus({preventScroll: true});
+    const bottom = Math.min(list.body.getBoundingClientRect().bottom, document.defaultView.innerHeight);
+    if (nameRow.getBoundingClientRect().bottom > bottom + 1) {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      nameRow.scrollIntoView({block: "nearest", inline: "nearest", behavior: reduced ? "instant" : "smooth"});
+    }
   }
 
   function closeNaming() {
@@ -725,8 +761,11 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     }
     nameInput.readOnly = true;
     void status.run("save", detail, send, {
-      settle(outcome) {
-        if (outcome === "saved") naming = false;
+      settle(outcome, result) {
+        if (outcome === "saved") {
+          naming = false;
+          savedRow = {name: result.name, list: store.presets};
+        }
       },
     });
   }
@@ -740,6 +779,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   // keeps focus. Not while an action runs.
   function toggleEditMode() {
     if (status.busy) return;
+    savedRow = null;
     const entering = !editMode;
     leaveEditMode();
     editMode = entering;
@@ -815,16 +855,8 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   saveAs.addEventListener("click", openNaming);
-  nameCancel.addEventListener("click", closeNaming);
-  nameSave.addEventListener("click", save);
-  nameInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      save();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      closeNaming();
-    }
+  nameRow.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeNaming();
   });
   editButton.addEventListener("click", toggleEditMode);
   card.addEventListener("keydown", (event) => {
@@ -866,7 +898,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     paint();
   }
 
-  return Object.freeze({ element: card, render: renderCard, suspend, dispose() {
+  return Object.freeze({ element: card, saveAs, render: renderCard, suspend, dispose() {
     closeEdit();
     unsubscribe();
   }});

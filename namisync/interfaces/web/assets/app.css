@@ -1958,11 +1958,13 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   order: 2;
 }
 
-.nami-setup__actions:has(.nami-setup__add-pair:not([hidden])) .nami-setup__primary-action {
+.nami-setup__actions:has(.nami-setup__add-pair:not([hidden]), .nami-presets__save-as:not([hidden])) .nami-setup__primary-action,
+.nami-setup__actions .nami-presets__save-as:not([hidden]) + .nami-setup__add-pair {
   margin-inline-start: 0;
 }
 
-.nami-setup__add-pair {
+.nami-presets__save-as {
+  flex: none;
   margin-inline-start: auto;
   order: 1;
 }
@@ -2130,14 +2132,12 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   margin: 0;
 }
 
-.nami-presets__header-actions,
-.nami-presets__name-row {
+.nami-presets__header-actions {
   align-items: center;
   display: flex;
   gap: var(--space-2);
 }
 
-.nami-presets__save-as,
 .nami-presets__edit,
 .nami-presets__refresh,
 .nami-presets__rename,
@@ -2146,7 +2146,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   border-color: var(--color-semantic-transparent);
 }
 
-.nami-presets__save-as:not(:disabled):hover,
 .nami-presets__edit:not(:disabled):hover,
 .nami-presets__refresh:not(:disabled):hover,
 .nami-presets__rename:not(:disabled):hover,
@@ -2154,7 +2153,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   background: var(--color-selection-highlight);
 }
 
-.nami-presets__save-as:not(:disabled):active,
 .nami-presets__edit:not(:disabled):active,
 .nami-presets__refresh:not(:disabled):active,
 .nami-presets__rename:not(:disabled):active,
@@ -2194,17 +2192,15 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   }
 }
 
-.nami-presets__name-label {
-  align-items: center;
-  display: flex;
-  flex: 1 1 auto;
-  gap: var(--space-2);
+.nami-presets__feedback {
+  flex: 1 1 0;
+  max-block-size: 2rem;
   min-inline-size: 0;
+  overflow: auto;
 }
 
-.nami-presets__name {
-  flex: 1 1 auto;
-  min-inline-size: 0;
+.nami-presets__name-row:not([hidden]) ~ .nami-data-table__row--filler:last-child {
+  display: none;
 }
 
 .nami-presets__state,
@@ -2323,6 +2319,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   white-space: nowrap;
 }
 
+.nami-presets__name,
 .nami-presets__new-name {
   min-inline-size: 0;
 }

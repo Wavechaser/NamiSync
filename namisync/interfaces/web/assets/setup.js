@@ -450,6 +450,7 @@ export function createSetupPanel(callbacks) {
   const presets = typeof onApplyPreset === "function"
     ? createPresetsCard({ store: callbacks.presets, onApplyPreset, onApplied: expandOptions })
     : null;
+  if (presets) actions.insertBefore(presets.saveAs, addPair);
   root.append(setupCard, ...(presets === null ? [] : [presets.element]), recentCard);
   startPlan.addEventListener("click", () => handlers.onStartPlan());
   startInventory.addEventListener("click", () => handlers.onStartInventory());

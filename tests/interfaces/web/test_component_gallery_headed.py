@@ -336,7 +336,7 @@ def _presets_sample() -> dict[str, object]:
         return {"label": label, "state": state, "status": status, "recover": recover,
                 "naming": naming, "edit": [pressed, pressed], "rows": rows or []}
 
-    sync_empty = "No Sync presets yet. Set folders and options, then Save as preset."
+    sync_empty = "No Sync presets yet. Set folders and options, then Save preset."
     newer = "Saved by a newer NamiSync; left untouched."
     # A Sync row's folders cell ends with its options line; an Integrity row has none.
     plain = "Deleted files to trash · No filters"
@@ -347,7 +347,7 @@ def _presets_sample() -> dict[str, object]:
     return {
         "setup": [
             card("Setup: empty (Sync)", sync_empty),
-            card("Setup: empty (Integrity)", "No Integrity presets yet. Set a root folder, then Save as preset."),
+            card("Setup: empty (Integrity)", "No Integrity presets yet. Set a root folder, then Save preset."),
             card("Setup: listed availability", rows=[
                 [*daily, "Online | Online", ""],
                 [*offsite, "Online | Offline", "Target: This folder no longer exists."],
@@ -361,12 +361,12 @@ def _presets_sample() -> dict[str, object]:
             ]),
             card("Setup: marked name, volume root",
                  rows=[["Report⟦U+202E⟧txt.exe", "Root: (volume root)", "Online", ""]]),
-            card("Setup: Save as preset refused", status="A preset with that name already exists (names "
+            card("Setup: Save preset refused", status="A preset with that name already exists (names "
                  "ignore case). Choose another name, or rename or delete it with Edit presets.", naming=True,
                  rows=[[*daily, "Online | Online", ""]]),
             card("Setup: damaged", "Saved presets could not be read. Recent pairs and Create still work. "
                  "Set the damaged file aside to start a new list; it is kept, not deleted.", recover=True),
-            card("Setup: after recovery", sync_empty,
+            card("Setup: after recovery", "",
                  "Kept as presets.json.damaged-20261215T093000Z. The list starts empty."),
             card("Setup: newer version", newer),
             card("Setup: unavailable", "Presets could not be read. Check that presets.json, beside "
@@ -439,9 +439,9 @@ def test_component_gallery_presets_use_gallery_stores_only() -> None:
     assert not any(name in script for name in (
         "installPresetsSettings",
         "presetsStore", "createPresetsStore", "readPresets", "probePresets", "applyPreset(",
-        "saveSyncPreset", "saveInventoryPreset", "renamePreset", "deletePreset", "recoverPresets",
+        "saveSyncPreset", "saveInventoryPreset", "renamePreset", "deletePreset", "reorderPresets", "recoverPresets",
         "read_presets", "probe_presets", "apply_preset", "save_preset", "rename_preset",
-        "delete_preset", "recover_presets",
+        "delete_preset", "reorder_presets", "recover_presets",
     ))
     assert "previous?.galleryDispose();" in script
 

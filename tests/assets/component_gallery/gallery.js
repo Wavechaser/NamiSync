@@ -4860,7 +4860,8 @@ window.addEventListener("unhandledrejection", (event) => {
       row.append(figure);
     }
     const context = (kind) => ({
-      visible: true, editable: true, kind, model: { revision: 0 },
+      visible: true, editable: true, kind,
+      model: { revision: 0, source: { text: "C:\\Documents" }, target: { text: "D:\\Backup\\Documents" } },
       source: { state: "resolved", purpose: kind === "sync" ? "source" : "inventory", choice_id: "gallery-source" },
       target: kind === "sync" ? { state: "resolved", purpose: "target", choice_id: "gallery-target" } : null,
       options: kind === "sync" ? {} : null,
@@ -4869,6 +4870,7 @@ window.addEventListener("unhandledrejection", (event) => {
       const card = createPresetsCard({ onApplyPreset: () => true, onApplied: () => {}, store });
       disposers.push(card.dispose);
       specimen(setupRow, label, "36rem", card.element);
+      card.element.before(card.saveAs);
       card.render(context(kind));
       return card.element;
     }
@@ -4905,8 +4907,8 @@ window.addEventListener("unhandledrejection", (event) => {
     setupCard("Setup: marked name, volume root", galleryStore("ready", [
       preset("Report‮txt.exe", "inventory", ""),
     ]), "inventory");
-    const naming = setupCard("Setup: Save as preset refused", galleryStore("ready", [daily]));
-    naming.querySelector(".nami-presets__save-as").click();
+    const naming = setupCard("Setup: Save preset refused", galleryStore("ready", [daily]));
+    naming.parentElement.querySelector(".nami-presets__save-as").click();
     naming.querySelector(".nami-presets__name").value = daily.name;
     naming.querySelector(".nami-presets__name-save").click();
     setupCard("Setup: damaged", galleryStore("damaged"));

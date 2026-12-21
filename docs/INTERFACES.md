@@ -1466,7 +1466,7 @@ ends permission to paint in the old editor. The card binds Apply to the
 current visit, draft revision and folder choices, and Save to the visit and
 draft revision. A folder recheck clears only a save's expired-choice
 answer. A confirmed save depends on the visit alone, so a later edit still
-closes its editor and reports it. Leaving Setup,
+closes its editor silently. Leaving Setup,
 including for Settings, retires that visit. Installation checks
 that the originating form is still the selected task's visible draft.
 

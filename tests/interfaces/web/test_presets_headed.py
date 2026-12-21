@@ -94,7 +94,7 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     assert nightly["options"] != a["initial"]["form"]["options"], "Nightly's options are not the defaults"
     assert a["initial"]["card"]["state"] == child.SYNC_EMPTY
     assert [row["name"] for row in a["card"]["rows"]] == ["Nightly", "Gone"]
-    assert a["card"]["status"] == "Saved 'Gone'."
+    assert a["card"]["status"] == ""
 
     folders["gone_source"].rmdir()
 
@@ -130,7 +130,7 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
         key: nightly[key] for key in ("mode", "source", "target", "options")
     }, "apply left Setup half-applied"
     assert applied["more_open"] is True
-    assert apply["card"]["status"] == child.APPLIED
+    assert apply["card"]["status"] == ""
     assert "apply_preset" in apply["commands"]
     assert "admit_location" not in apply["commands"], apply["commands"]
 
@@ -189,7 +189,7 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     assert len(kept) == 1 and kept[0].parent == AppPaths.from_root(data).settings.parent
     assert kept[0].read_bytes() == b"\x00 not presets {"
     assert recovered["status"] == f"Kept as {kept[0].name}. The list starts empty."
-    assert recovered["state"] == child.SYNC_EMPTY and recovered["recover"] is False
+    assert recovered["state"] == "" and recovered["recover"] is False
     saved = c["save_after"]["card"]
-    assert saved["status"] == "Saved 'After recovery'."
+    assert saved["status"] == ""
     assert [row["name"] for row in saved["rows"]] == ["After recovery"]

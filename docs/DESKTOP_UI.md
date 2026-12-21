@@ -615,7 +615,8 @@ fresh checks—not first-match or cached authorization.
 
 The Presets card sits between Setup and Recent pairs and lists only the selected
 type's presets as Name, Folders and Availability, in the shared data table with
-Recent pairs' row geometry and five slots. Names and paths are marked; a volume
+Recent pairs' row geometry and five slots. Name takes 0.4fr with a 6rem
+minimum. Names and paths are marked; a volume
 root reads (volume root). Below a Sync preset's folders, one ellipsized line
 (the whole line as its tooltip) gives its options in Setup's words, shortened:
 Additive sync or Deleted files to trash, then each switch that is on (Verify
@@ -642,12 +643,16 @@ names why ("was not applied: it no longer exists", "presets changed meanwhile",
 refused it, or that NamiSync could not confirm it). A successful apply, a failed
 one and refusals other than a changed Setup read the list again.
 
-Save as preset opens an inline Preset name row (Enter or Save, Escape or Cancel).
+Save preset in Setup, left of Add pair where present, opens a temporary
+last row showing the current folders. It shares Rename's input and icons.
+An overflowing list scrolls smoothly to the draft unless reduced motion
+is on. The saved row takes its place and retains focus if still in the editor.
+Enter or Save creates the preset. Escape or Cancel discards the row.
 The typed name stays with its Setup draft and task type. Switching tasks
 or leaving Setup and returning does not give a late answer permission to
 dismiss a reopened editor or take focus. A failed reread leaves even an
 empty editor open. Save is available only with a readable listing. Cancel
-returns focus to Refresh when Save as preset is disabled. Save uses the
+returns focus to Refresh when Save preset is disabled. Save uses the
 checked folders and current options. Unchecked folders, a taken
 name, 32 presets, an invalid name or options, an unavailable or overlapping
 folder, a damaged or newer file and an expired folder choice each refuse with
@@ -657,12 +662,15 @@ says presets could not be changed; it and an unconfirmed one are reconciled by
 the re-read list, never resent. States: per-type empty guidance, a damaged file
 (Setup still works; Set damaged file aside keeps it), a newer file left untouched, an
 unread list (presets.json beside settings.json could not be read: check it is a
-readable file not in use, then Refresh), and Reading presets…. Save as preset is
+readable file not in use, then Refresh). Save preset is
 disabled for a damaged, newer or unread file. A control a paint hides or
-disables hands focus to Save as preset after naming or recovery, to Edit
+disables hands focus to Save preset after naming or recovery, to Edit
 presets in edit mode, otherwise to Refresh. One action runs at a time, and
 the card is hidden while Setup is
-frozen. Progress and outcomes belong to one visit to this task and type in
+frozen. Feedback sits beside the Presets title within the header height.
+Ordinary progress and successful saves, renames, deletions and applications
+stay silent. Delays, validation, refusals, failures, uncertain results and
+recovery remain visible. Messages belong to one visit to this task and type in
 Setup. Clear them at the next preset action or on leaving that editor.
 Edits, folder rechecks and list rereads preserve outcomes, including
 refusals arriving after an edit. Only Apply needs an unchanged draft
@@ -670,7 +678,7 @@ and folder choices to install. A save's answer takes no focus from outside
 the card and cannot dismiss a reopened name editor.
 
 Presets are renamed and deleted in place. Edit presets, an icon toggle
-(`edit`) between Save as preset and Refresh, pressed while on and then filled
+(`edit`) beside Refresh, pressed while on and then filled
 with the accent as a pressed chip is (forced colors included), swaps the table
 for one of Name, Folders and Actions, with Actions the width of Availability, over the same
 type's presets, offline ones included. Each row's Actions hold Rename
@@ -683,7 +691,7 @@ Rename uses Save and Dismiss icons for Save and Cancel. Delete asks
 seconds. Only a second activation during that interval deletes. Holding
 Enter cannot confirm. Escape in the card, another row action, Refresh,
 replacement of the preset or leaving the page disarms it. While editing, rows
-are not applied and Save as preset is off; entering closes its name row. One
+are not applied and Save preset is off; entering closes its name row. One
 action runs at a time and is never resent. Submission disarms Delete
 and another rename, delete or the toggle does nothing. Every attempt reads the
 list again, which reconciles an unconfirmed

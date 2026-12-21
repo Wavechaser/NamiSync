@@ -21,10 +21,9 @@ from _page_journey import PageCdp, PageRecorder
 
 PHASES = ("a", "b", "c")
 SCREENSHOTS = {"b": ("listed", "applied", "edit-rename", "edit-delete"), "c": ("damaged", "recovered")}
-SYNC_EMPTY = "No Sync presets yet. Set folders and options, then Save as preset."
+SYNC_EMPTY = "No Sync presets yet. Set folders and options, then Save preset."
 SYNC_DAMAGED = ("Saved presets could not be read. Recent pairs and Create still work. "
                 "Set the damaged file aside to start a new list; it is kept, not deleted.")
-APPLIED = "Applied 'Nightly'. Folders and all options were replaced."
 GONE = "'Gone' was not applied: its source folder is missing."
 FILTER = "*.tmp"
 
@@ -67,7 +66,7 @@ function presetCard() {
     state: text(card?.querySelector(".nami-presets__state")),
     status: text(card?.querySelector(".nami-presets__status")),
     recover: shown(card?.querySelector(".nami-presets__recover")),
-    save_enabled: card?.querySelector(".nami-presets__save-as")?.disabled === false,
+    save_enabled: setup()?.querySelector(".nami-presets__save-as")?.disabled === false,
     editing: card?.querySelector(".nami-presets__edit")?.getAttribute("aria-pressed") === "true",
     rows: [...(card?.querySelectorAll(".nami-presets__row") ?? [])].filter(shown).map((row) => {
       const select = row.querySelector(".nami-presets__select");
@@ -112,7 +111,7 @@ async function until(predicate, label, polls = 2400) {
   }
   throw new Error(`timed out waiting for ${label}: ${JSON.stringify(facts()).slice(0, 1500)}`);
 }
-const settled = (card) => card.visible && card.state !== "Reading presets…"
+const settled = (card) => card.visible && (card.save_enabled || card.editing || card.state)
   && card.rows.every((row) => row.availability.every((value) => value !== "checking"));
 async function setupReady() {
   await until(() => form().visible && form().mode === "sync-plan" && settled(presetCard()), "an editable Sync Setup");
@@ -139,15 +138,31 @@ async function addFilter(value) {
 }
 async function savePreset(name) {
   const card = setup().querySelector(".nami-presets");
-  card.querySelector(".nami-presets__save-as").click();
+  const trigger = setup().querySelector(".nami-setup__actions .nami-presets__save-as");
+  const add = setup().querySelector(".nami-setup__add-pair");
+  if (trigger.getBoundingClientRect().right > add.getBoundingClientRect().left) throw new Error("Save preset placement");
+  trigger.click();
   const input = await until(() => {
     const value = card.querySelector(".nami-presets__name");
     return shown(value) ? value : null;
   }, "the preset name row");
+  const draft = input.closest('[role="row"]');
+  const body = draft.closest(".nami-table__body");
+  if (document.activeElement !== input || body.children[presetCard().rows.length] !== draft) throw new Error("Inline naming");
+  const overflowing = body.scrollHeight > body.clientHeight + 1;
+  if (overflowing) {
+    await until(() => body.scrollTop + body.clientHeight >= body.scrollHeight - 1, "draft scrolled into view", 100);
+  } else if (body.scrollTop > 1) throw new Error("Short list scrolled");
+  await until(() => draft.getBoundingClientRect().bottom <= innerHeight + 1, "draft visible in Setup", 100);
+  const top = draft.getBoundingClientRect().top - body.getBoundingClientRect().top;
   input.value = name;
   card.querySelector(".nami-presets__name-save").click();
-  await until(() => presetCard().status === `Saved '${name}'.`, `saved ${name}`);
   await until(() => settled(presetCard()) && presetCard().rows.some((row) => row.name === name), `${name} listed`);
+  if (document.activeElement !== row(name).querySelector(".nami-presets__select")
+      || Math.abs(top - (row(name).getBoundingClientRect().top - body.getBoundingClientRect().top)) > 1) {
+    throw new Error(`Saved row moved: ${name}`);
+  }
+  return overflowing;
 }
 async function draftTask() {
   const bridge = await import("./bridge.js");
@@ -251,7 +266,7 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
 """, None),
         ("apply", r"""
   try {
-    await until(() => presetCard().status === __APPLIED__, "Nightly applied");
+    await until(() => form().source.value !== journey.changed.source.value && form().more_open, "Nightly applied");
   } finally {
     journey.restore();
   }
@@ -305,9 +320,7 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("edit_delete", r"""
   editRow("Nightly").querySelector(".nami-presets__new-name")
     .dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
-  // The reply words the rename; the list shows it once the re-read lands.
-  await until(() => presetCard().status === "Renamed 'Nightly' to 'Nightly 2'."
-    && editRow("Nightly 2") !== undefined, "the rename");
+  await until(() => editRow("Nightly 2") !== undefined, "the rename");
   const renamed = presetCard();
   const renamedFocus = document.activeElement === editRow("Nightly 2").querySelector(".nami-presets__rename");
   editRow("Gone").querySelector(".nami-presets__delete").click();
@@ -323,7 +336,7 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
 """, "edit-delete"),
         ("edit_confirm", r"""
   editRow("Gone").querySelector(".nami-presets__delete").click();
-  await until(() => presetCard().status === "Deleted 'Gone'." && presetCard().edit_rows.length === 1, "the delete");
+  await until(() => presetCard().edit_rows.length === 1, "the delete");
   const deleted = presetCard();
   setup().querySelector(".nami-presets__edit").click();
   await until(() => !presetCard().editing && presetCard().rows.length === 1 && settled(presetCard())
@@ -352,7 +365,7 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   await newTask();
   await until(() => presetCard().state === __DAMAGED__, "the damaged notice on a new task");
   setup().querySelector(".nami-presets__recover").click();
-  await until(() => presetCard().status.startsWith("Kept as ") && presetCard().state === __EMPTY__, "the recovery");
+  await until(() => presetCard().status.startsWith("Kept as ") && presetCard().save_enabled, "the recovery");
   setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
   return {card: presetCard()};
 """, "recovered"),
@@ -360,7 +373,10 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   await setPath("source", paths.nightly_source);
   await setPath("target", paths.nightly_target);
   await savePreset("After recovery");
-  return {card: presetCard()};
+  const card = presetCard();
+  for (let i = 2; i <= 5; i++) await savePreset(`Saved ${i}`);
+  if (!await savePreset("Sixth")) throw new Error("No overflowing draft exercised");
+  return {card};
 """, None),
     ),
 }
@@ -368,9 +384,9 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
 
 def step_script(body: str, paths: dict[str, str]) -> str:
     helpers = _HELPERS.replace("__PATHS__", json.dumps(paths))
-    body = (body.replace("__FILTER__", json.dumps(FILTER)).replace("__APPLIED__", json.dumps(APPLIED))
+    body = (body.replace("__FILTER__", json.dumps(FILTER))
             .replace("__GONE__", json.dumps(GONE))
-            .replace("__DAMAGED__", json.dumps(SYNC_DAMAGED)).replace("__EMPTY__", json.dumps(SYNC_EMPTY)))
+            .replace("__DAMAGED__", json.dumps(SYNC_DAMAGED)))
     return ("(async () => {" + helpers + "\ntry {" + body
             + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
 

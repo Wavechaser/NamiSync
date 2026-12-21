@@ -122,7 +122,7 @@ async function card(patch = {}, { refuse = false } = {}) {
   };
   view.render(context);
   const element = view.element;
-  const part = (name) => byClass(element, `nami-presets__${name}`);
+  const part = (name) => name === "save-as" ? view.saveAs : byClass(element, `nami-presets__${name}`);
   return {
     view, store, context, element, part, applied: appliedEvents, expanded, hooks,
     status: () => part("status").textContent,
@@ -309,14 +309,14 @@ const cases = {
   async "listing-states"() {
     let view = await card();
     await answer("read", ready([inventory("Only inventory")]));
-    assert.equal(view.state(), "No Sync presets yet. Set folders and options, then Save as preset.");
+    assert.equal(view.state(), "No Sync presets yet. Set folders and options, then Save preset.");
     assert.equal(view.part("viewport").hidden, true);
     view.view.render({ ...view.context, kind: "inventory", target: null });
     assert.equal(view.rows().length, 1, "the other kind's presets show under their own type");
     view = await card({ kind: "inventory", target: null });
     await answer("read", ready([]));
     assert.deepEqual(calls, [], "an empty list is not probed");
-    assert.equal(view.state(), "No Integrity presets yet. Set a root folder, then Save as preset.");
+    assert.equal(view.state(), "No Integrity presets yet. Set a root folder, then Save preset.");
 
     view = await card();
     await answer("read", { state: "damaged", presets: [] });
@@ -341,7 +341,7 @@ const cases = {
     assert.equal(view.part("recover").hidden, true);
     assert.equal(view.part("save-as").disabled, false);
     assert.equal(globalThis.document.activeElement, view.part("save-as"),
-      "the hidden recovery button hands focus to Save as preset");
+      "the hidden recovery button hands focus to Save preset");
 
     // Unavailable listings disable saving. An open editor keeps focus,
     // while a disabled trigger still hands focus to Refresh.
@@ -479,14 +479,14 @@ const cases = {
     await flush();
     assert.deepEqual(view.applied, [application]);
     assert.deepEqual(view.expanded, [application]);
-    assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.");
+    assert.equal(view.status(), "");
     assert.deepEqual(names(), ["read"], "the list is read again after applying");
     const moved = sync("Home", "moved");
     await answer("read", ready([moved, gonePreset]));
     await answer("probe", ready([syncState("Home", "resolved", "resolved", moved), syncState("Gone", "resolved", "resolved", gonePreset)]));
     assert.deepEqual(folders(view.rows()[0]), ["Source: moved", "Target: dst"], "rows show what is saved now");
-    assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.",
-      "and the message outlives the read it asked for");
+    assert.equal(view.status(), "",
+      "a successful application stays silent through its reread");
 
     byClass(gone, "nami-presets__select").click();
     await answer("apply", applied(gonePreset, choice("source", "3"), choice("target", "4", "missing")));
@@ -560,7 +560,7 @@ const cases = {
       source: null, target: null, root: choice("inventory", "6"), options: null };
     await answer("apply", rootApplication);
     assert.deepEqual(root.applied, [rootApplication]);
-    assert.equal(root.status(), "Applied 'Archive'. The root folder was replaced.", "Integrity names no options");
+    assert.equal(root.status(), "", "Integrity names no options");
     await answer("read", ready([inventory("Archive")]));
     assert.deepEqual(names(), []);
     byClass(root.rows()[0], "nami-presets__select").click();
@@ -587,16 +587,21 @@ const cases = {
     saveAs.click();
     assert.equal(view.part("name-row").hidden, false);
     assert.equal(saveAs.ariaExpanded, "true");
+    assert.equal(view.part("name-row").getAttribute("role"), "row");
+    assert.ok(view.part("table").contains(input));
+    assert.equal(iconOf(view.part("name-save")), "save-filled");
+    assert.equal(iconOf(view.part("name-cancel")), "dismiss");
+    assert.ok(view.part("header").contains(view.part("status")));
     assert.equal(globalThis.document.activeElement, input);
     input.dispatch("keydown", { key: "Escape" });
     assert.equal(view.part("name-row").hidden, true, "Escape closes the name row");
     assert.equal(globalThis.document.activeElement, saveAs);
 
-    // One save at a time; the status marks the name it quotes.
+    // One save at a time, silent until delayed or refused.
     saveAs.click();
     input.value = "Mark‮d";
     input.dispatch("keydown", { key: "Enter" });
-    assert.equal(view.status(), "Saving 'Mark⟦U+202E⟧d'…");
+    assert.equal(view.status(), "");
     assert.equal(input.readOnly, true, "the name is not edited while it is saved");
     input.dispatch("keydown", { key: "Enter" });
     view.part("name-save").click();
@@ -645,7 +650,7 @@ const cases = {
     await submit("Home", new BridgeTransportError("lost"));
     assert.equal(view.status(), "Could not confirm; the list shows what is saved.");
     await submit("Home", { disposition: "saved", reason: null, name: "Home", set_aside: null });
-    assert.equal(view.status(), "Saved 'Home'.");
+    assert.equal(view.status(), "");
     assert.equal(view.part("name-row").hidden, true);
     assert.equal(globalThis.document.activeElement, saveAs);
     // Focus taken outside the card meanwhile stays there.
@@ -654,10 +659,14 @@ const cases = {
     input.dispatch("keydown", { key: "Enter" });
     const elsewhere = globalThis.document.createElement("button");
     elsewhere.focus();
+    view.part("refresh").click();
+    await answer("read", ready([]));
     take("saveSync").resolve(changed("saved", "Away"));
     await flush();
+    assert.equal(view.part("viewport").hidden, false, "the first save keeps the table until the reread");
+    assert.equal(view.state(), "", "no stale empty-list guidance after save");
     await answer("read", ready([]));
-    assert.equal(view.status(), "Saved 'Away'.");
+    assert.equal(view.status(), "");
     assert.equal(globalThis.document.activeElement, elsewhere, "a save's answer takes no focus from outside the card");
 
     view.view.render({ ...view.context, target: choice("target", "2", "ambiguous") });
@@ -684,7 +693,7 @@ const cases = {
     saved.part("save-as").click();
     saved.part("name").value = "Home";
     saved.part("name-save").click();
-    await failReread(saved, "saveSync", changed("saved", "Home"), "Saved 'Home'.");
+    await failReread(saved, "saveSync", changed("saved", "Home"), "");
   },
 
   // Edit presets toggles edit mode on this type's rows: Name, Folders and
@@ -894,7 +903,7 @@ const cases = {
     input.dispatch("keydown", { key: "Enter" });
     const first = take("rename");
     assert.deepEqual(first.args.slice(0, 2), ["Home", "Trip"], "the trimmed new name");
-    assert.equal(view.status(), "Renaming 'Home'…");
+    assert.equal(view.status(), "");
     input.dispatch("keydown", { key: "Enter" });
     view.control("Home", "rename-save").click();
     view.control("Away", "delete").click();
@@ -944,7 +953,7 @@ const cases = {
     view.control("Away", "rename-save").click();
     take("rename").resolve(changed("renamed", "Holiday"));
     await flush();
-    assert.equal(view.status(), "Renamed 'Away' to 'Holiday'.");
+    assert.equal(view.status(), "");
     await settle([sync("Trip"), sync("Holiday")]);
     assert.equal(active(), view.control("Holiday", "rename"), "focus returns to the renamed row's Rename");
     view.control("Trip", "rename").click();
@@ -1057,7 +1066,7 @@ const cases = {
     assert.equal(view.part("edit").ariaPressed, "true", "nor does edit mode end");
     request.resolve(changed("deleted"));
     await flush();
-    assert.equal(view.status(), "Deleted 'B'.");
+    assert.equal(view.status(), "");
     assertSameNode(active(), view.control("C", "rename"), "focus moves to the next row");
     await settle([sync("A"), sync("C")]);
     assert.deepEqual(view.names(), ["A", "C"]);
@@ -1114,7 +1123,7 @@ const cases = {
     await settle([inventory("Inv")]);
     assert.equal(view.part("edit").ariaPressed, "false", "nothing left to edit ends edit mode");
     assert.equal(view.part("edit").disabled, true);
-    assert.equal(view.status(), "Deleted 'B'.", "and the answer stays");
+    assert.equal(view.status(), "", "the final deletion is silent");
     assert.equal(active(), view.part("refresh"));
   },
 
@@ -1166,7 +1175,7 @@ const cases = {
     assert.equal(view.control("Home", "new-name").disabled, true, "with its controls off");
     running.resolve(changed("renamed", "Trip"));
     await flush();
-    assert.equal(view.status(), "Renamed 'Home' to 'Trip'.");
+    assert.equal(view.status(), "");
     assert.equal(view.part("edit").ariaPressed, "false", "its answer ends edit mode in a Setup that takes no input");
   },
 
@@ -1185,13 +1194,13 @@ const cases = {
     };
     await settleBoth();
     await applyRow(0);
-    assert.equal(view.status(), "Applied 'P'. Folders and all options were replaced.");
+    assert.equal(view.status(), "");
     // New task: an empty Setup on a new model.
     view.view.render(taskB);
     assert.equal(view.status(), "", "a new task does not show the last task's apply");
     await settleBoth();
     await applyRow(1);
-    assert.equal(view.status(), "Applied 'Other'. Folders and all options were replaced.");
+    assert.equal(view.status(), "");
     view.view.render(taskA);
     assert.equal(view.status(), "", "task A does not show what was applied in task B");
     await settleBoth();
@@ -1217,19 +1226,19 @@ const cases = {
     await save("One");
     await answer("read", ready([...both, sync("One")]));
     assert.deepEqual(names(), [], "the new name already has checked folders");
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.status(), "");
     view.part("refresh").click();
     await answer("read", { state: "newer-version", presets: [] });
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.status(), "");
     view.part("refresh").click();
     await settleBoth();
     await save("One");
     await settleBoth();
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.status(), "");
     view.part("refresh").click();
     take("read").reject(new BridgeTransportError("lost"));
     await flush();
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.status(), "");
 
     // A failed reread and subsequent recovery preserve the write's outcome.
     view.part("refresh").click();
@@ -1237,12 +1246,12 @@ const cases = {
     await save("One");
     take("read").reject(new BridgeTransportError("lost"));
     await flush();
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.status(), "");
     view.part("refresh").click();
-    assert.equal(view.state(), "Reading presets…");
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.state(), "");
+    assert.equal(view.status(), "");
     await settleBoth();
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.status(), "");
 
     // A later list in the same state: a Refresh that lists something else.
     view.part("refresh").click();
@@ -1252,7 +1261,7 @@ const cases = {
     view.part("refresh").click();
     await answer("read", ready([sync("P")]));
     await answer("probe", ready([syncState("P", "resolved", "resolved")]));
-    assert.equal(view.status(), "Saved 'One'.");
+    assert.equal(view.status(), "");
 
     // A save started in one task and answered in another says nothing there.
     view.part("save-as").click();
@@ -1303,7 +1312,7 @@ const cases = {
   // A visit ends even if a command is still running.
   async "status-owner"() {
     calls.length = 0;
-    const { createActionRunner, OUTCOMES } = await modules.load("presets.js");
+    const { createActionRunner } = await modules.load("presets.js");
     const store = createPresetsStore();
     let paints = 0;
     let runner = null;
@@ -1335,9 +1344,9 @@ const cases = {
       return sending.promise;
     });
     assert.equal(runner.busy, true);
-    assert.equal(line.textContent, OUTCOMES.save.progress({ name: "N" }));
+    assert.equal(line.hidden, true);
     runner.decline("save", { name: "", kind: "sync" });
-    assert.equal(line.textContent, "Saving 'N'…", "nothing else is said while it runs");
+    assert.equal(line.textContent, "", "nothing else is said while it runs");
     void runner.run("delete", { name: "N", kind: "sync" }, () => assert.fail("a second action is not sent"));
     delayed();
     assert.equal(line.textContent, "Saving 'N' is taking longer. Waiting for confirmation…");
@@ -1363,11 +1372,12 @@ const cases = {
     take("delete").resolve(changed("deleted"));
     await flush();
     await settle([sync("A")]);
-    assert.equal(view.status(), "Deleted 'Gone'.", "a delete's message outlives its own re-read");
+    assert.equal(view.status(), "", "the reread confirms deletion without another message");
+    assert.deepEqual(view.names(), ["A"]);
     view.part("refresh").click();
-    assert.equal(view.status(), "Deleted 'Gone'.");
+    assert.equal(view.status(), "");
     await settle([sync("A")]);
-    assert.equal(view.status(), "Deleted 'Gone'.", "a later listing preserves the outcome");
+    assert.equal(view.status(), "", "a later listing preserves the outcome");
 
     view.control("A", "rename").click();
     view.control("A", "new-name").value = "B";
@@ -1375,7 +1385,8 @@ const cases = {
     take("rename").resolve(changed("renamed", "B"));
     await flush();
     await settle([sync("B")]);
-    assert.equal(view.status(), "Renamed 'A' to 'B'.", "a rename's message outlives its own re-read");
+    assert.equal(view.status(), "", "the new name is the success feedback");
+    assert.deepEqual(view.names(), ["B"]);
     view.toggle();
     assert.equal(view.status(), "", "toggling edit mode clears the outcome");
     view.toggle();
@@ -1383,12 +1394,12 @@ const cases = {
     assert.equal(view.status(), "", "opening another rename clears it");
     view.control("B", "new-name").value = "C";
     view.control("B", "rename-save").click();
-    await failReread(view, "rename", changed("renamed", "C"), "Renamed 'B' to 'C'.");
+    await failReread(view, "rename", changed("renamed", "C"), "");
 
     const deleting = await edit([sync("Home")]);
     deleting.control("Home", "delete").click();
     deleting.control("Home", "delete").click();
-    await failReread(deleting, "delete", changed("deleted"), "Deleted 'Home'.");
+    await failReread(deleting, "delete", changed("deleted"), "");
   },
 
   async "status-elsewhere"() {
@@ -1450,7 +1461,7 @@ const cases = {
         unsent: appliedUnconfirmed },
     };
 
-    // The table is total: every action words its progress, every class, its
+    // The table is total: every action words delays, every class, its
     // refusals and every outcome its reply, install, current or reread names.
     assert.ok(Object.isFrozen(OUTCOMES));
     assert.deepEqual(Object.keys(OUTCOMES).sort(), Object.keys(expected).sort());
@@ -1458,7 +1469,7 @@ const cases = {
     for (const [action, texts] of Object.entries(expected)) {
       const entry = OUTCOMES[action];
       assert.ok(Object.isFrozen(entry), action);
-      const named = [...CLASSES, "refused", "progress", "delayed", "reply", ...(entry.reread ?? []), ...(entry.current ?? []),
+      const named = [...CLASSES, "refused", "delayed", "reply", ...(entry.reread ?? []), ...(entry.current ?? []),
         ...Object.entries(entry.install ?? {}).flat()];
       for (const name of named) assert.equal(typeof entry[name], "function", `${action} ${name}`);
       for (const failure of CLASSES) assert.equal(entry[failure](detail, null), texts[failure], `${action} ${failure}`);
@@ -1600,10 +1611,10 @@ const cases = {
     take("saveSync").resolve(changed("saved", "Home"));
     await flush();
     await settle([sync("Home")]);
-    assert.equal(view.status(), "Saved 'Home'.");
+    assert.equal(view.status(), "");
     view.context.model.revision += 1;
     view.view.render(view.context);
-    assert.equal(view.status(), "Saved 'Home'.");
+    assert.equal(view.status(), "");
 
     // A refusal delayed past an edit, a folder recheck and another listing.
     for (const [answered, text] of [
@@ -1621,7 +1632,7 @@ const cases = {
       view.view.render({ ...view.context, source: choice("source", "4") });
       view.store.read();
       await settle([]);
-      assert.equal(view.status(), "Saving 'Home'…", "a folder check keeps the progress");
+      assert.equal(view.status(), "", "a folder check keeps the pending save silent");
       answered(pending);
       await flush();
       assert.ok(view.status().startsWith(text), `${text}: ${view.status()}`);
@@ -1644,14 +1655,14 @@ const cases = {
     byClass(view.rows()[0], "nami-presets__select").click();
     await answer("apply", applied(sync("Home"), choice("source", "3"), choice("target", "4")));
     assert.equal(view.applied.length, 1);
-    assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.",
+    assert.equal(view.status(), "",
       "apply's own change to the form keeps its answer");
     await settle([sync("Home")]);
-    assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.", "past its own re-read");
+    assert.equal(view.status(), "", "past its own re-read");
     view.hooks.apply = null;
     view.context.model.revision += 1;
     view.view.render(view.context);
-    assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.");
+    assert.equal(view.status(), "");
   },
 
   async "name-drafts"() {
@@ -1728,10 +1739,11 @@ const cases = {
     context.model.revision += 1;
     view.render(context);
     await answer("saveSync", changed("saved", "First"));
-    assert.equal(part("name-row").hidden, true, "a confirmed save closes its editor past an edit of the form");
-    assert.equal(status(), "Saved 'First'.");
-    assert.equal(active(), part("save-as"), "focus in the closed editor goes to Save as preset");
+    assert.equal(field.readOnly, true, "a confirmed save holds its place until reread");
+    assert.equal(status(), "");
     await settle([sync("First")]);
+    assert.equal(part("name-row").hidden, true, "the saved row replaces the editor");
+    assertSameNode(active(), byClass(part("row"), "nami-presets__select"), "focus follows the confirmed row");
     assert.deepEqual(names(), []);
   },
 
@@ -1854,9 +1866,9 @@ const cases = {
       "a rename's delay is said past an edit of the form");
     renaming.resolve(changed("renamed", "C"));
     await flush();
-    assert.equal(editView.status(), "Renamed 'B' to 'C'.", "and its answer");
+    assert.equal(editView.status(), "", "and its answer");
     await settle([sync("C")]);
-    assert.equal(editView.status(), "Renamed 'B' to 'C'.", "past the read it asked for");
+    assert.equal(editView.status(), "", "past the read it asked for");
     assert.deepEqual(editView.names(), ["C"], "the list shows the truth");
 
     // A refused rename after an edit of the form (review R1): the refusal is
@@ -1878,20 +1890,20 @@ const cases = {
     await settle([sync("Home"), sync("Away")]);
     assert.equal(refusedView.status(), "", "another task drops it");
 
-    // A Refresh is not another context: an action answered after it is said.
+    // A Refresh does not bring back progress or success feedback.
     const kept = await edit([sync("D")]);
     kept.control("D", "rename").click();
     kept.control("D", "new-name").value = "E";
     kept.control("D", "rename-save").click();
     const renamingKept = take("rename");
     kept.part("refresh").click();
-    assert.equal(kept.status(), "Renaming 'D'…", "a Refresh keeps the running rename's progress");
+    assert.equal(kept.status(), "", "a Refresh leaves the rename silent");
     renamingKept.resolve(changed("renamed", "E"));
     await flush();
-    assert.equal(kept.status(), "Renamed 'D' to 'E'.", "and its answer");
+    assert.equal(kept.status(), "", "and its answer");
     await answer("read", ready([sync("D")]));
     await settle([sync("E")]);
-    assert.equal(kept.status(), "Renamed 'D' to 'E'.", "past the read it asked for");
+    assert.equal(kept.status(), "", "past the read it asked for");
   },
 
   // A host callback that throws is the page's fault, not a desktop outcome:
@@ -1915,8 +1927,9 @@ const cases = {
         view.hooks[hook] = null;
         byClass(view.rows()[0], "nami-presets__select").click();
         await answer("apply", applied(sync("Home"), choice("source", "3"), choice("target", "4")));
-        assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.",
+        assert.equal(view.status(), "",
           `${hook}: the card runs the next action`);
+        assert.deepEqual(names(), ["read"], "the successful retry requested reconciliation");
       }
     } finally {
       process.off("unhandledRejection", listener);
