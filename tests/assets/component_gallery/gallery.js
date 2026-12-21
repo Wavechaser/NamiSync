@@ -590,6 +590,10 @@ window.addEventListener("unhandledrejection", (event) => {
   app.style.overflow = "visible";
   app.style.paddingInlineEnd = "var(--space-6)";
   document.documentElement.style.scrollbarGutter = "stable";
+  // Only the title and status occupy the native caption strip. Keep the
+  // wrapping controls in the same grid area, above both the rail and work.
+  const galleryTop = document.createElement("div");
+  galleryTop.style.gridArea = "header";
   const galleryHeader = document.createElement("header");
   galleryHeader.className = "nami-shell__header";
   const heading = document.createElement("h1");
@@ -598,8 +602,18 @@ window.addEventListener("unhandledrejection", (event) => {
   status.id = "host-status";
   status.setAttribute("role", "status");
   renderText(status, `Gallery ${mode} measuring`);
-  galleryHeader.append(heading, status, themeField);
-  app.append(galleryHeader);
+  galleryHeader.append(heading, status);
+  const galleryActions = document.createElement("div");
+  Object.assign(galleryActions.style, {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "var(--space-3)",
+    paddingBlockStart: "var(--space-5)",
+  });
+  galleryActions.append(themeField);
+  galleryTop.append(galleryHeader, galleryActions);
+  app.append(galleryTop);
 
   // The gallery replaces the task page; its preview has no execution callback.
   document.querySelector("#execution-confirmation")?.remove();
@@ -623,7 +637,7 @@ window.addEventListener("unhandledrejection", (event) => {
       onConfirm: () => renderText(previewResult, "Preview confirmed. No files were changed."),
     });
   });
-  galleryHeader.append(previewButton, previewResult);
+  galleryActions.append(previewButton, previewResult);
   document.querySelector("#about-notice-dialog")?.remove();
   const aboutPreview = createAboutNotices([app, document.querySelector("#theme-options")]);
   document.body.append(aboutPreview.element);
@@ -634,7 +648,7 @@ window.addEventListener("unhandledrejection", (event) => {
     renderText(button, caption);
     button.addEventListener("click", () => index === 0
       ? aboutPreview.showLicense(button) : aboutPreview.showAcknowledgements(button));
-    galleryHeader.append(button);
+    galleryActions.append(button);
     return button;
   });
 
@@ -3759,6 +3773,32 @@ window.addEventListener("unhandledrejection", (event) => {
     renderText(detail, savedDetail);
     return observations;
   }
+  function assertGalleryHeaderLayout() {
+    const strip = galleryHeader.getBoundingClientRect();
+    const reserve = parseFloat(getComputedStyle(galleryHeader).getPropertyValue("--caption-buttons-reserve"));
+    const title = heading.getBoundingClientRect();
+    const message = status.getBoundingClientRect();
+    if (!(title.left >= 0 && title.right <= message.left && message.width > 0
+        && message.right <= document.documentElement.clientWidth - reserve + 1
+        && status.scrollWidth <= status.clientWidth + 1
+        && Math.abs(title.top + title.bottom - message.top - message.bottom) <= 2)) {
+      throw new Error("gallery title or status intrudes into the caption controls");
+    }
+    const contentTop = Math.min(galleryRail.element.getBoundingClientRect().top,
+      planSection.getBoundingClientRect().top);
+    const actions = [themeField, previewButton, previewResult, ...aboutButtons];
+    const boxes = actions.map((node) => node.getBoundingClientRect());
+    for (const [index, box] of boxes.entries()) {
+      if (box.width <= 0 || box.height <= 0 || box.left < 0
+          || box.right > document.documentElement.clientWidth + 1
+          || box.top < strip.bottom || box.bottom > contentTop
+          || boxes.slice(index + 1).some((other) => box.left < other.right
+            && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) {
+        throw new Error("gallery controls overlap or leave their space above the rail and work");
+      }
+    }
+  }
+  assertGalleryHeaderLayout();
   const headlineLayout = railHeadlineLayout("catalog");
   const planBounds = planSection.getBoundingClientRect();
   const accentTokens = Object.fromEntries([
@@ -3805,6 +3845,7 @@ window.addEventListener("unhandledrejection", (event) => {
   }
   galleryMeasurementStep = "native_minimum_layout";
   galleryFailureReason = "layout_invariant";
+  assertGalleryHeaderLayout();
   const catalogNodes = [...app.children];
   const catalogRootStyle = {
     blockSize: app.style.blockSize,

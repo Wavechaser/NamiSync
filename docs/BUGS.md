@@ -83,6 +83,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## DEVELOPMENT TOOLS
 
+### Component gallery
+
+<a id="bug-0449"></a>
+
+- MINOR - FIXED (2026-12-21). Gallery caption overflow.
+  The gallery placed theme, preview and license controls alongside the
+  title and status in the single-line drag strip, competing with the
+  window buttons for space. The gallery now wraps these controls below
+  the caption. Its installed geometry checks cover both the catalog
+  and minimum window sizes without changing the application frame.
+
 ### Bridge event timing
 
 <a id="bug-0433"></a>

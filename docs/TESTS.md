@@ -537,6 +537,11 @@ input evidence. Neither is a live child-to-parent snapshot or part of the
 milestone state machine. The tree-window fixture likewise remains a one-shot
 parent-created input.
 
+At catalog size and again at the native minimum, the gallery checks that its
+title and status leave room for the window buttons. Theme and preview controls
+must fit below the caption strip and above the rail and work area without
+overlap. The minimum-size execution shell is measured separately.
+
 For the gallery's execution layout matrix, the page observes, the child checks
 bounded transport and drives native input/capture, and the parent owns the
 independent layout verdict. Harmless layout recipes are not acceptance criteria.

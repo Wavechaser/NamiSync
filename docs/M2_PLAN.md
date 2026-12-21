@@ -2004,6 +2004,20 @@ G10–G12 passed independent and integrated review.
 All 59 installed desktop tests, 13 import contracts and the pinned
 icon catalog check passed.
 
+Gallery and preset polish (accepted 2026-12-21). Preserve frame behavior,
+stored data, preset order and folder admission. Check focused probes, review
+each outcome and verify the combined installed gallery and desktop.
+
+- **G13 Gallery header.** Keep the caption strip clear and the gallery
+  controls reachable. Check the gallery at its installed sizes.
+- **G14 Volume badges and checksums.** Share muted disk badges, keeping
+  Locations labels separate. Check monospace serials and review digests.
+- **G15 Active indicators.** Use pinned Filled artwork in Presets and
+  Plan. Check active and alternative states and the icon catalog.
+- **G16 Preset table.** Keep a ready empty table, remove visible Sync
+  path prefixes and wrap names over two lines within 10rem. Verify both
+  preset types and both modes, including narrow and empty states.
+
 ### Segment S — Simplify The Desktop
 
 - **Aim** (user direction, 2026-12-16). Decide each fact once. Remove
