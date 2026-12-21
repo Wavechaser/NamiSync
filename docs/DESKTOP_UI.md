@@ -634,10 +634,10 @@ keeps its header and five empty slots without an advisory. Name stays at
 10rem and wraps to two lines before truncating. Folders takes the remaining
 space. Sync shows source then target, with their roles in accessible labels
 and tooltips. Integrity keeps Root. The title and status have a 16px gap.
-Each saved folder shows
-the resolved label when available and always includes the saved volume
-serial, as in Locations. Both sit in a muted rounded badge and only the
-serial uses monospace. The relative path starts and ends with a backslash.
+Each saved folder shows the resolved label when available and always
+includes the saved volume serial, as in Locations. Both use monospace
+in a muted rounded badge. Allow 2px extra after a label and after the
+badge. The relative path starts and ends with a backslash.
 A single backslash denotes the volume root. Long paths shorten in the
 middle and retain the full marked text in a tooltip.
 

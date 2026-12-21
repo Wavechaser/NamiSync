@@ -4977,11 +4977,14 @@ window.addEventListener("unhandledrejection", (event) => {
       }
       for (const badge of row.querySelectorAll(".nami-presets__volume")) {
         const style = getComputedStyle(badge);
+        const label = badge.firstElementChild;
         const serial = getComputedStyle(badge.lastElementChild);
         if (style.backgroundColor === "rgba(0, 0, 0, 0)" || parseFloat(style.borderRadius) === 0
             || badge.lastElementChild.scrollWidth > badge.lastElementChild.clientWidth + 1
-            || !serial.fontFamily.includes("monospace") || style.fontFamily === serial.fontFamily) {
-          throw new Error("Expected a rounded volume badge with a monospace serial");
+            || !serial.fontFamily.includes("monospace") || getComputedStyle(label).fontFamily !== serial.fontFamily
+            || parseFloat(style.marginInlineEnd) !== 2
+            || parseFloat(getComputedStyle(label).marginInlineEnd) !== (label.textContent ? 2 : 0)) {
+          throw new Error("Expected a spaced monospace volume badge");
         }
       }
       if (paths.includes("Family archive")) {

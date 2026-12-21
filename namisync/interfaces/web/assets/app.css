@@ -815,8 +815,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-checksum,
-.nami-data .nami-volume-badge,
-.nami-presets__volume > :last-child {
+.nami-volume-badge {
   font-family: var(--font-family-monospace);
 }
 
@@ -2250,7 +2249,12 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-presets__volume {
   flex: none;
+  margin-inline-end: var(--space-1);
   max-inline-size: max(60%, 4.25rem);
+}
+
+.nami-presets__volume > :first-child:not(:empty) {
+  margin-inline-end: var(--space-1);
 }
 
 .nami-presets__volume > :last-child {
