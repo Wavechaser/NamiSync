@@ -2312,8 +2312,8 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-presets__handle {
-  background: transparent;
-  border-color: transparent;
+  background: var(--color-semantic-transparent);
+  border-color: var(--color-semantic-transparent);
   color: var(--color-neutral-foreground-secondary);
   cursor: grab;
   flex: none;
