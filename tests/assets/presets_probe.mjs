@@ -90,9 +90,11 @@ const FLAGS = Object.freeze({
 });
 const foldersKey = (...folders) => createHash("sha256").update(JSON.stringify(folders)).digest("hex");
 const sync = (name, source = "src", target = "dst", flags = FLAGS, volume = "A") =>
-  ({ name, kind: "sync", source, target, root: null, flags, folders_key: foldersKey(volume, source, "B", target) });
+  ({ name, kind: "sync", source, target, root: null, flags, folders_key: foldersKey(volume, source, "B", target),
+    source_serial: volume, target_serial: "B", root_serial: null });
 const inventory = (name, root = "root") => ({
   name, kind: "inventory", source: null, target: null, root, flags: null, folders_key: foldersKey("A", root),
+  source_serial: null, target_serial: null, root_serial: "A",
 });
 const syncState = (name, source_state, target_state, preset = sync(name)) =>
   ({ name, source_state, target_state, root_state: null, folders_key: preset.folders_key });
@@ -221,7 +223,9 @@ const cases = {
     assert.deepEqual(store.locationsOf(store.presets[0]).map((item) => item.availability), ["checking", "checking"],
       "a superseded probe's states are not shown");
     assert.deepEqual(names(), ["probe"]);
-    await answer("probe", ready([syncState("New", "resolved", "offline")]));
+    await answer("probe", ready([{ ...syncState("New", "resolved", "offline"), source_label: "Windows" }]));
+    assert.deepEqual(store.locationsOf(store.presets[0]).map(item => [item.volume_label, item.volume_serial]),
+      [["Windows", "A"], [null, "B"]]);
     assert.deepEqual(store.locationsOf(store.presets[0]).map((item) => item.availability), ["online", "offline"]);
     assert.deepEqual(calls, []);
     assert.ok(notified > 0);

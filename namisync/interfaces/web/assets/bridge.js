@@ -1481,14 +1481,23 @@ function isPresetFoldersKey(value) {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
 
+function isPresetVolumeText(value, limit) {
+  return typeof value === "string" && value.length > 0 && value.length <= limit
+    && !value.includes("\0") && isValidUnicode(value);
+}
+
 function validatePresetSummary(value) {
-  if (!isExactObject(value, ["name", "folders_key", "kind", "source", "target", "root", "flags"])
+  if (!isExactObject(value, ["name", "folders_key", "kind", "source", "target", "root", "flags",
+      "source_serial", "target_serial", "root_serial"])
       || !isPresetName(value.name) || !isPresetFoldersKey(value.folders_key)) return false;
   if (value.kind === "sync") {
     return isPresetPath(value.source) && isPresetPath(value.target) && value.root === null
+      && isPresetVolumeText(value.source_serial, 260) && isPresetVolumeText(value.target_serial, 260)
+      && value.root_serial === null
       && isPresetFlags(value.flags);
   }
   return value.kind === "inventory" && value.source === null && value.target === null
+    && value.source_serial === null && value.target_serial === null && isPresetVolumeText(value.root_serial, 260)
     && isPresetPath(value.root) && value.flags === null;
 }
 
@@ -1506,8 +1515,13 @@ function isPresetFlags(value) {
 }
 
 function validatePresetAvailability(value) {
-  if (!isExactObject(value, ["name", "folders_key", "source_state", "target_state", "root_state"])
+  if (!isExactObject(value, ["name", "folders_key", "source_state", "target_state", "root_state",
+      "source_label", "target_label", "root_label"])
       || !isPresetName(value.name) || !isPresetFoldersKey(value.folders_key)) return false;
+  for (const role of ["source", "target", "root"]) {
+    const label = value[role + "_label"];
+    if (label !== null && (value[role + "_state"] !== "resolved" || !isPresetVolumeText(label, 64))) return false;
+  }
   if (value.root_state === null) {
     return isOneOf(value.source_state, LOCATION_STATES)
       && isOneOf(value.target_state, LOCATION_STATES);

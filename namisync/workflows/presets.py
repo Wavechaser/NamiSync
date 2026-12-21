@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from namisync.core.models import MAX_VOLUME_TEXT_UTF16_UNITS
 from namisync.core.planning import FILTER_PATTERN_LIMIT, canonical_json_bytes
+from namisync.core.scalars import require_utf16_text
 from namisync.db.presets import (
     MAX_PRESETS,
     REFUSAL_REASONS,
@@ -81,6 +83,9 @@ class PresetView:
     target: str | None = None
     root: str | None = None
     flags: PresetFlagsView | None = None
+    source_serial: str | None = None
+    target_serial: str | None = None
+    root_serial: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.name) is not str or self.kind not in {"sync", "inventory"}:
@@ -91,6 +96,17 @@ class PresetView:
             item is not None for item in absent
         ):
             raise ValueError("preset view locations do not match its kind")
+        for path, serial in (
+            (self.source, self.source_serial), (self.target, self.target_serial),
+            (self.root, self.root_serial),
+        ):
+            if path is None and serial is not None:
+                raise ValueError("absent folder has a serial")
+            if path is not None:
+                require_utf16_text(
+                    serial, "preset serial", maximum_units=MAX_VOLUME_TEXT_UTF16_UNITS,
+                    allow_empty=False,
+                )
         if self.kind == "inventory":
             if self.flags is not None:
                 raise ValueError("an inventory preset has no option flags")
@@ -144,6 +160,9 @@ class PresetAvailabilityView:
     source: str | None = None
     target: str | None = None
     root: str | None = None
+    source_label: str | None = None
+    target_label: str | None = None
+    root_label: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,13 +224,18 @@ def preset_folders_key(preset: Preset) -> str:
 def preset_view(preset: Preset) -> PresetView:
     key = preset_folders_key(preset)
     if type(preset) is InventoryPreset:
-        return PresetView(preset.name, "inventory", key, root=preset.root.relative_path)
+        return PresetView(
+            preset.name, "inventory", key, root=preset.root.relative_path,
+            root_serial=preset.root.volume_id.serial,
+        )
     return PresetView(
         preset.name,
         "sync",
         key,
         source=preset.source.relative_path,
         target=preset.target.relative_path,
+        source_serial=preset.source.volume_id.serial,
+        target_serial=preset.target.volume_id.serial,
         # The projection apply_preset puts in Setup, so both read the same values.
         flags=preset_flags(setup_defaults_view(preset.options)),
     )

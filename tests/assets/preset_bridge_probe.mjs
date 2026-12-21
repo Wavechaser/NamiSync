@@ -113,8 +113,10 @@ const flags = {
   propagate_source_casing: false, verify_after_execute: false, filter_count: 1,
 };
 const sync = { name: "Mirror", kind: "sync", source: "Photos\\2026", target: "", root: null, flags,
+  source_serial: "A", target_serial: "B", root_serial: null,
   folders_key: "a".repeat(64) };
 const inventory = { name: "Archive 🌊", kind: "inventory", source: null, target: null, root: "Archive",
+  source_serial: null, target_serial: null, root_serial: "A",
   flags: null, folders_key: "b".repeat(64) };
 const listing = (count) => Array.from({ length: count }, (_, index) => ({ ...sync, name: `Preset ${index}` }));
 
@@ -146,6 +148,9 @@ assert.equal(sent.length, 1, "only a lost read is read again, never a refused on
 
 const invalidReads = {
   "a short folders key": { state: "ready", presets: [{ ...sync, folders_key: "a".repeat(63) }] },
+  "missing serial": { state: "ready", presets: [{ ...sync, source_serial: null }] },
+  "long serial": { state: "ready", presets: [{ ...inventory, root_serial: "x".repeat(261) }] },
+  "absent role serial": { state: "ready", presets: [{ ...sync, root_serial: "A" }] },
   "a missing folders key": { state: "ready", presets: [(({ folders_key: _, ...rest }) => rest)(sync)] },
   "presets under a damaged file": { state: "damaged", presets: [sync] },
   "presets under a newer file": { state: "newer-version", presets: [inventory] },
@@ -199,8 +204,10 @@ for (const [label, reply] of Object.entries(invalidReads)) {
 
 // probe_presets: availability without a slot, never retried.
 const availability = [
-  { name: "Mirror", folders_key: sync.folders_key, source_state: "resolved", target_state: "offline", root_state: null },
-  { name: "Archive", folders_key: inventory.folders_key, source_state: null, target_state: null, root_state: "ambiguous" },
+  { name: "Mirror", folders_key: sync.folders_key, source_state: "resolved", target_state: "offline", root_state: null,
+    source_label: "Photos", target_label: null, root_label: null },
+  { name: "Archive", folders_key: inventory.folders_key, source_state: null, target_state: null, root_state: "ambiguous",
+    source_label: null, target_label: null, root_label: null },
 ];
 sent = await accepts(() => bridge.probePresets(), [{ state: "ready", presets: availability }]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]), [["probe_presets", {}]]);
@@ -210,6 +217,8 @@ sent = await refuses(() => bridge.probePresets(), [], "a lost probe is not retri
 assert.equal(sent.length, 1);
 const invalidProbes = {
   "uppercase hex": { state: "ready", presets: [{ ...availability[0], folders_key: "A".repeat(64) }] },
+  "offline label": { state: "ready", presets: [{ ...availability[0], target_label: "Disk" }] },
+  "long label": { state: "ready", presets: [{ ...availability[0], source_label: "🌊".repeat(33) }] },
   "a non-string key": { state: "ready", presets: [{ ...availability[1], folders_key: [inventory.folders_key] }] },
   "presets under a damaged file": { state: "damaged", presets: availability },
   "33 presets": { state: "ready", presets: Array.from({ length: 33 },

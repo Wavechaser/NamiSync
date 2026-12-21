@@ -1330,6 +1330,7 @@ class PresetLocationAdmission:
     result: LocationCandidateResult | None = None
     candidates: tuple[str, ...] = ()
     detail: str | None = None
+    volume_label: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.state) is not LocationCandidateState:
@@ -1365,7 +1366,7 @@ def admit_preset_location(
     """
 
     try:
-        binding = _binding_from_identity(
+        binding, label = _binding_and_label_from_identity(
             volume_id, relative_path, None, None, None, resolver,
         )
     except VolumeResolutionRequired as error:
@@ -1378,6 +1379,7 @@ def admit_preset_location(
     if not admit:
         return PresetLocationAdmission(
             LocationCandidateState.RESOLVED, candidates=binding.expected_mounts,
+            volume_label=label,
         )
     # Exactly the picker's candidate, with no mount choice: the identity check
     # below pins the volume, and a slot made from it must face a later clone
@@ -2727,6 +2729,20 @@ def _binding_from_identity(
     location_id: int | None,
     resolver: MountedVolumeResolver,
 ) -> LocationBinding:
+    binding, _ = _binding_and_label_from_identity(
+        volume_id, relative, mount_hint, selected_mount, location_id, resolver,
+    )
+    return binding
+
+
+def _binding_and_label_from_identity(
+    volume_id: VolumeId,
+    relative: str,
+    mount_hint: str | None,
+    selected_mount: str | None,
+    location_id: int | None,
+    resolver: MountedVolumeResolver,
+) -> tuple[LocationBinding, str | None]:
     if type(volume_id) is not VolumeId:
         raise TypeError("volume binding requires VolumeId")
     volume_id = VolumeId(volume_id.serial, volume_id.fs_type)
@@ -2806,7 +2822,7 @@ def _binding_from_identity(
         resolution.candidates,
         binding.explicit_ambiguity_choice,
         binding.location_id,
-    )
+    ), resolution.evidence.label if resolution.evidence else None
 
 
 def _admit_inventory_scan_result(

@@ -96,7 +96,10 @@ export function createPresetsStore() {
     const locations = preset.kind === "sync" ? ["source", "target"] : ["root"];
     return locations.map((location) => {
       const state = item?.[`${location}_state`] ?? null;
-      return { location, availability: item === undefined ? "checking" : availability(state), state };
+      return {
+        location, availability: item === undefined ? "checking" : availability(state), state,
+        volume_serial: preset[`${location}_serial`], volume_label: item?.[`${location}_label`] ?? null,
+      };
     });
   }
 

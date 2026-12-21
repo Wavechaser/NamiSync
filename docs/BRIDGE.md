@@ -615,7 +615,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `prepare_setup` | `{options:SetupOptions}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `admit_location` | `{purpose:"source"\|"target"\|"inventory",candidate:LocationCandidate}` or `{purpose:"source"\|"target"\|"inventory",continuation_id:SlotId,mount_index:SafeInt}` | `LocationChoice` | current-state recovery; 5 s feedback; no mutation replay |
 | `read_presets` | `{}` | `{state:PresetsState,presets:[PresetSummary]}` | 5 s; one identical-payload retry |
-| `probe_presets` | `{}` | `{state:PresetsState,presets:[{name:PresetName,folders_key:string,source_state:null\|LocationState,target_state:null\|LocationState,root_state:null\|LocationState}]}` | async-small; 5 s; no automatic retry |
+| `probe_presets` | `{}` | `{state:PresetsState,presets:[PresetAvailability]}` | async-small; 5 s; no automatic retry |
 | `apply_preset` | `{name:PresetName}` | `{disposition:"applied"\|"refused",reason:null\|PresetRefusal,preset:null\|PresetSummary,source:null\|LocationChoice,target:null\|LocationChoice,root:null\|LocationChoice,options:null\|SetupOptions}` | current-state recovery; 5 s feedback; no mutation replay |
 | `save_preset` | `{name:PresetName,kind:"sync",source_id:SlotId,target_id:SlotId,options:SetupOptions}` or `{name:PresetName,kind:"inventory",root_id:SlotId}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `rename_preset` | `{name:PresetName,new_name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
@@ -1239,9 +1239,15 @@ Presets (M2-B13a, [DATABASE](DATABASE.md#presets-store)) are named by
 ingress; the store admits 1 to 64 characters and answers any other name with
 the `name-invalid` refusal. Names match ignoring case. `PresetsState` is
 `ready`, `damaged` or `newer-version`; only `ready` lists presets.
-`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root,flags,folders_key}`,
-whose locations are saved volume-relative paths (`""` for a volume root, null
-when the kind has none), inert text that names no drive.
+`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root,source_serial,target_serial,root_serial,flags,folders_key}`.
+Each location has a saved volume-relative path (`""` for a volume root) and
+saved serial (1–260 UTF-16 units), both null for absent roles.
+`PresetAvailability` is exactly `{name,folders_key,source_state,target_state,root_state,source_label,target_label,root_label}`.
+Each present role has a `LocationState` and each absent role a null state.
+Only a resolved role can carry a current volume label. Missing, empty and
+overlong labels are null. The 64 UTF-16 unit label limit keeps even 32 pairs
+of ASCII-escaped labels within the small completion. Serials and labels
+are display text only. Neither supplies a mount or authorizes a folder.
 The summary and availability result share an opaque `folders_key` of 64
 lowercase hexadecimal digits over the ordered volume identities and
 relative paths. It permits comparison across renames and distinguishes
@@ -1279,8 +1285,8 @@ mounted before Start makes it ambiguous as a picked folder's would. A preset is
 no authority: a start still reprobes its slots. A summary's flags and an
 apply's `options` come from one projection of the saved options. The read
 carries no filter text, which reaches Setup only through `apply_preset`, so
-32 presets with the longest names, paths and flags stay within the direct
-response limit; the probe and change results stay far below the small
+32 presets with the longest names, paths, serials and flags stay within the direct
+response limit. The probe and change results stay within the small
 completion limit.
 None of these commands is replayed; an uncertain change is reconciled by
 `read_presets`. The packaged wrapper builds each payload itself

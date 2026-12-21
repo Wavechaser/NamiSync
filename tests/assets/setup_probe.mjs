@@ -597,10 +597,12 @@ function callbackContract(harness) {
 // Presets (M2-B13b): the card mounts only for a host that applies presets, and
 // its states never reach Setup's own controls.
 const folderKey = name => name.charCodeAt(0).toString(16).padStart(64, "0");
-const syncPreset = (name) => ({ name, folders_key:folderKey(name), kind: "sync", source: "src", target: "", root: null, flags: {
+const syncPreset = (name) => ({ name, folders_key:folderKey(name), kind: "sync", source: "src", target: "", root: null,
+  source_serial: "A", target_serial: "B", root_serial: null, flags: {
   deletion_policy: "trash", trash_on_update: false, preserve_created: true, preserve_acl: false,
   propagate_source_casing: false, verify_after_execute: false, filter_count: 0 } });
-const probed = (name, source_state, target_state) => ({ name, folders_key:folderKey(name), source_state, target_state, root_state: null });
+const probed = (name, source_state, target_state) => ({ name, folders_key:folderKey(name), source_state, target_state,
+  root_state: null, source_label: null, target_label: null, root_label: null });
 const presetRows = (panel) => allByClass(panel.element, "nami-presets__row");
 const presetSelect = (row) => byClass(row, "nami-presets__select");
 

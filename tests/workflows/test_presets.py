@@ -226,6 +226,7 @@ def test_a_probe_resolves_by_identity_and_admits_nothing(tmp_path: Path) -> None
     missing = _admit(tmp_path, _Resolver({}), backend, admit=False)
 
     assert found.state is LocationCandidateState.RESOLVED and found.result is None
+    assert found.volume_label == "Label" and missing.volume_label is None
     assert missing.state is LocationCandidateState.OFFLINE
     assert backend.snapshots == []
 
@@ -300,10 +301,29 @@ def test_a_saved_sync_preset_round_trips_without_drive_letters(tmp_path: Path) -
         assert again.target.state is not LocationCandidateState.RESOLVED
 
 
+def test_probe_shares_resolved_labels_and_keeps_offline_serials(tmp_path: Path) -> None:
+    resolver = _Resolver({SAVED: (_mount(tmp_path, "disk"),)})
+    with closing(LocalWorkflowRuntime(
+        tmp_path / "ledger.db", tmp_path / "history.db", mounted_volume_resolver=resolver,
+    )) as runtime:
+        store = PresetStore(runtime.presets_path)
+        source, target = PresetLocation(SAVED, "Photos"), PresetLocation(OTHER, "Photos")
+        store.add(SyncPreset("Mirror", source, target, SemanticSettings()))
+        store.add(InventoryPreset("Archive", source))
+        listed = runtime.read_presets().presets[0]
+        assert (listed.source_serial, listed.target_serial) == (SAVED.serial, OTHER.serial)
+        assert not resolver.hints
+        pair, archive = runtime.probe_presets().presets
+        assert pair.source_label == archive.root_label == "Label"
+        assert pair.target == "offline" and pair.target_label is None
+        assert resolver.hints.count(()) == 2
+
+
 def test_same_name_and_empty_root_on_another_volume_has_a_different_key() -> None:
     original = preset_view(InventoryPreset("Photos", PresetLocation(SAVED, "")))
     replacement = preset_view(InventoryPreset("Photos", PresetLocation(OTHER, "")))
     assert original.root == replacement.root == ""
+    assert (original.root_serial, replacement.root_serial) == (SAVED.serial, OTHER.serial)
     assert original.folders_key != replacement.folders_key
 
 
@@ -311,7 +331,9 @@ def test_sync_folders_key_tracks_order_and_paths_but_ignores_options() -> None:
     source = PresetLocation(SAVED, "Photos")
     target = PresetLocation(OTHER, "Photos")
     preset = SyncPreset("Mirror", source, target, SemanticSettings())
-    key = preset_view(preset).folders_key
+    view = preset_view(preset)
+    assert (view.source_serial, view.target_serial) == (SAVED.serial, OTHER.serial)
+    key = view.folders_key
     assert preset_view(replace(preset, source=target, target=source)).folders_key != key
     assert preset_view(replace(preset, target=PresetLocation(OTHER, "Archive"))).folders_key != key
     assert preset_view(replace(preset, options=SemanticSettings(verify_after_execute=True))).folders_key == key
@@ -454,9 +476,10 @@ FLAGS = PresetFlagsView("trash", True, True, False, False, False, 0)
 
 
 @pytest.mark.parametrize("view", [
-    lambda: PresetView("P", "sync", "a" * 64, source="a", target="b"),
-    lambda: PresetView("P", "inventory", "a" * 64, root="a", flags=FLAGS),
-    lambda: PresetView("P", "sync", "a" * 64, source="a", target="b", flags=object()),
+    lambda: PresetView("P", "sync", "a" * 64, source="a", target="b", source_serial="X", target_serial="Y"),
+    lambda: PresetView("P", "inventory", "a" * 64, root="a", root_serial="X", flags=FLAGS),
+    lambda: PresetView("P", "sync", "a" * 64, source="a", target="b",
+                       source_serial="X", target_serial="Y", flags=object()),
     lambda: replace(FLAGS, filter_count=65),
     lambda: replace(FLAGS, filter_count=-1),
     lambda: replace(FLAGS, filter_count=True),
@@ -466,4 +489,5 @@ FLAGS = PresetFlagsView("trash", True, True, False, False, False, 0)
 def test_a_sync_preset_view_alone_carries_exact_flags(view) -> None:
     with pytest.raises(ValueError):
         view()
-    assert PresetView("P", "sync", "a" * 64, source="a", target="", flags=replace(FLAGS, filter_count=64))
+    assert PresetView("P", "sync", "a" * 64, source="a", target="",
+                      source_serial="X", target_serial="Y", flags=replace(FLAGS, filter_count=64))

@@ -3163,6 +3163,9 @@ def _preset_summary_to_wire(value: PresetView) -> dict[str, object]:
     return {
         "name": value.name,
         "folders_key": value.folders_key,
+        "source_serial": value.source_serial,
+        "target_serial": value.target_serial,
+        "root_serial": value.root_serial,
         "kind": value.kind,
         "source": value.source,
         "target": value.target,
@@ -3192,6 +3195,11 @@ def _presets_to_wire(value: PresetsView) -> dict[str, object]:
 def _preset_probe_to_wire(value: PresetProbeView) -> dict[str, object]:
     if type(value) is not PresetProbeView:
         raise RuntimeError("presets service returned invalid data")
+
+    def label(text: str | None) -> str | None:
+        # Keep 32 pairs within the small completion even after ASCII escaping.
+        return text if text and len(text.encode("utf-16-le")) <= 64 * 2 else None
+
     return {
         "state": value.state,
         "presets": [
@@ -3201,6 +3209,9 @@ def _preset_probe_to_wire(value: PresetProbeView) -> dict[str, object]:
                 "source_state": item.source,
                 "target_state": item.target,
                 "root_state": item.root,
+                "source_label": label(item.source_label),
+                "target_label": label(item.target_label),
+                "root_label": label(item.root_label),
             }
             for item in value.presets
         ],

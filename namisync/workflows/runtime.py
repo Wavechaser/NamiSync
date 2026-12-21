@@ -1632,26 +1632,30 @@ class LocalWorkflowRuntime:
         self._require_open()
         self._require_presets_placement()
         snapshot = self._preset_store.read()
-        states: dict[tuple[VolumeId, str], str] = {}
+        states: dict[PresetLocation, tuple[str, str | None]] = {}
 
-        def state(location: PresetLocation) -> str:
-            key = (location.volume_id, location.relative_path)
-            if key not in states:
-                states[key] = self._admit_preset_location(location, admit=False).state.value
-            return states[key]
+        def probe(location: PresetLocation) -> tuple[str, str | None]:
+            if location not in states:
+                result = self._admit_preset_location(location, admit=False)
+                states[location] = result.state.value, result.volume_label
+            return states[location]
 
-        return PresetProbeView(
-            snapshot.state.value,
-            tuple(
-                PresetAvailabilityView(preset.name, preset_folders_key(preset), root=state(preset.root))
-                if type(preset) is InventoryPreset
-                else PresetAvailabilityView(
-                    preset.name, preset_folders_key(preset),
-                    source=state(preset.source), target=state(preset.target),
-                )
-                for preset in snapshot.presets
-            ),
-        )
+        rows = []
+        for preset in snapshot.presets:
+            key = preset_folders_key(preset)
+            if type(preset) is InventoryPreset:
+                root, label = probe(preset.root)
+                rows.append(PresetAvailabilityView(
+                    preset.name, key, root=root, root_label=label,
+                ))
+            else:
+                source, source_label = probe(preset.source)
+                target, target_label = probe(preset.target)
+                rows.append(PresetAvailabilityView(
+                    preset.name, key, source=source, target=target,
+                    source_label=source_label, target_label=target_label,
+                ))
+        return PresetProbeView(snapshot.state.value, tuple(rows))
 
     def save_sync_preset(
         self,

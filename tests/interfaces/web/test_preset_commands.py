@@ -115,28 +115,36 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
             "filter_count": 2,
         }
         listing = _invoke(specs, "read_presets", {})
+        serial = service.read_presets().presets[0].source_serial
+        assert serial
         mirror, archive = (item["folders_key"] for item in listing["presets"])
         assert mirror != archive
         assert listing == {
             "state": "ready",
             "presets": [{
                 "name": "Mirror", "kind": "sync", "source": str(source)[3:],
+                "source_serial": serial, "target_serial": serial, "root_serial": None,
                 "folders_key": mirror,
                 "target": str(target)[3:], "root": None, "flags": listed,
             }, {
                 "name": "Archive", "kind": "inventory", "source": None,
+                "source_serial": None, "target_serial": None, "root_serial": serial,
                 "folders_key": archive,
                 "target": None, "root": str(tmp_path)[3:], "flags": None,
             }],
         }
-        assert _invoke(specs, "probe_presets", {}) == {
+        probe = _invoke(specs, "probe_presets", {})
+        label = probe["presets"][0]["source_label"]
+        assert probe == {
             "state": "ready",
             "presets": [{
                 "name": "Mirror", "source_state": "resolved",
+                "source_label": label, "target_label": label, "root_label": None,
                 "folders_key": mirror,
                 "target_state": "resolved", "root_state": None,
             }, {
                 "name": "Archive", "source_state": None,
+                "source_label": None, "target_label": None, "root_label": label,
                 "folders_key": archive,
                 "target_state": None, "root_state": "resolved",
             }],
@@ -265,7 +273,8 @@ def test_apply_makes_a_slot_only_from_a_resolved_fresh_admission(tmp_path: Path)
     )
     application = PresetApplicationView(
         "applied",
-        preset=PresetView("P", "sync", "a" * 64, source="a", target="b", flags=preset_flags(OPTIONS)),
+        preset=PresetView("P", "sync", "a" * 64, source="a", target="b",
+                          source_serial="X", target_serial="Y", flags=preset_flags(OPTIONS)),
         source=PresetLocationAdmission(LocationCandidateState.RESOLVED, resolved),
         # The volume found differs from the saved one: no result to slot.
         target=PresetLocationAdmission(
@@ -295,7 +304,7 @@ def test_an_ambiguous_fresh_admission_makes_neither_slot_nor_continuation() -> N
     )
     application = PresetApplicationView(
         "applied",
-        preset=PresetView("P", "inventory", "a" * 64, root="Photos"),
+        preset=PresetView("P", "inventory", "a" * 64, root="Photos", root_serial="X"),
         root=PresetLocationAdmission(
             LocationCandidateState.AMBIGUOUS, ambiguous, ambiguous.candidates,
         ),
@@ -311,7 +320,7 @@ def test_an_ambiguous_fresh_admission_makes_neither_slot_nor_continuation() -> N
 def test_an_offline_or_ambiguous_preset_location_makes_no_slot() -> None:
     application = PresetApplicationView(
         "applied",
-        preset=PresetView("P", "inventory", "a" * 64, root=""),
+        preset=PresetView("P", "inventory", "a" * 64, root="", root_serial="X"),
         root=PresetLocationAdmission(
             LocationCandidateState.AMBIGUOUS, candidates=("C:\\", "D:\\"),
         ),
@@ -346,6 +355,7 @@ class _StartingRegistry(_Registry):
         return PresetApplicationView(
             "applied",
             preset=PresetView(name, "sync", "a" * 64, source=source[3:], target=target[3:],
+                              source_serial="saved", target_serial="saved",
                               flags=preset_flags(OPTIONS)),
             source=admitted(source), target=admitted(target), options=OPTIONS,
         )
@@ -551,6 +561,21 @@ def test_a_name_of_exactly_256_utf16_units_reaches_the_service() -> None:
     assert registry.calls == [("delete_preset", name)]
 
 
+def test_resolved_preset_omits_empty_and_overlong_labels() -> None:
+    pair = PresetAvailabilityView(
+        "Mirror", "a" * 64, source="resolved", target="resolved",
+        source_label="", target_label="\U0001f600" * 33,
+    )
+    probe = PresetProbeView("ready", (pair,))
+    result = _invoke(
+        _specs(type("R", (), {"probe_presets": lambda self: probe})(), FolderSlotTable()),
+        "probe_presets", {},
+    )
+    row = result["presets"][0]
+    assert row["source_label"] is None and row["target_label"] is None
+    assert row["source_state"] == row["target_state"] == "resolved"
+
+
 def test_the_longest_preset_responses_fit_their_walls() -> None:
     # The longest relative path: no control characters, three UTF-8 bytes a unit.
     path = "\\".join(["\u4e00" * 254] * 129)[:32_767].rstrip("\\")
@@ -558,7 +583,8 @@ def test_the_longest_preset_responses_fit_their_walls() -> None:
     # The longest flags: a filter count, never filter text, keeps them small.
     flags = PresetFlagsView("additive", False, False, False, False, False, 64)
     presets = tuple(
-        PresetView(f"{index:02d}" + name[2:], "sync", "a" * 64, source=path, target=path, flags=flags)
+        PresetView(f"{index:02d}" + name[2:], "sync", "a" * 64, source=path, target=path,
+                   source_serial="\x01" * 260, target_serial="\x01" * 260, flags=flags)
         for index in range(32)
     )
     longest_read = _invoke(
@@ -574,13 +600,15 @@ def test_the_longest_preset_responses_fit_their_walls() -> None:
     ).encode()) <= MAX_BRIDGE_RESPONSE_JSON_BYTES
 
     probe = PresetProbeView("ready", tuple(
-        PresetAvailabilityView(item.name, item.folders_key, source="unsupported_volume", target="unsupported_volume")
+        PresetAvailabilityView(item.name, item.folders_key, source="resolved", target="resolved",
+                               source_label=name[:32], target_label=name[:32])
         for item in presets
     ))
     longest_probe = _invoke(
         _specs(type("R", (), {"probe_presets": lambda self: probe})(), FolderSlotTable()),
         "probe_presets", {},
     )
+    assert longest_probe["presets"][0]["source_label"] == name[:32]
     # Measured as a small asynchronous completion is: the whole message,
     # ASCII-escaped JSON, with the longest generation.
     completion = {
