@@ -25,6 +25,7 @@ from _startup_test_support import (
 import namisync.interfaces.web.host as host
 from namisync.interfaces.web.drain import TaskCloseRequestView, TaskSessionReleaseView
 from namisync.core.models import VolumeId
+from namisync.db.schema import HISTORY_SCHEMA_VERSION
 from namisync.interfaces.web.bridge import AdmissionRefused, BridgeDispatcher
 from namisync.interfaces.web.commands import (
     CommandAccess,
@@ -2251,7 +2252,7 @@ def test_startup_migrates_a_released_pair_before_binding_it(
     )
 
 
-def test_startup_migrates_a_v5_ledger_alone_before_binding_it(
+def test_startup_migrates_a_v5_ledger_and_v9_history_before_binding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
     from _v5_fixture import copy_v5_pair
@@ -2271,11 +2272,12 @@ def test_startup_migrates_a_v5_ledger_alone_before_binding_it(
     assert _database_steps(labels)[:3] == [
         "validate_databases", "upgrade_databases", "path_lease.bind_databases",
     ]
-    # Only the ledger migrates; the current History is neither updated nor backed up.
     backups = [path.name for path in paths.root.glob("*.backup-*")]
-    assert len(backups) == 1 and backups[0].startswith("ledger.db.backup-v5-")
+    assert sorted(name.split("-")[0:2] for name in backups) == [
+        ["history.db.backup", "v9"], ["ledger.db.backup", "v5"],
+    ]
     logged = [record.getMessage() for record in caplog.records]
-    assert "startup.databases_migrated ledger=v5" in logged
+    assert "startup.databases_migrated ledger=v5 history=v9" in logged
 
 
 # B21 O2b-2 and O2b-3: the startup notice the host writes into the page.
@@ -2579,6 +2581,10 @@ def test_every_start_shows_its_database_work_in_the_notice_until_it_opens(
             "Checking the backup…",
             "Updating the ledger…",
             "Checking the updated ledger…",
+            "Creating a backup of History…",
+            "Checking the backup…",
+            "Updating History…",
+            "Checking the updated History…",
             checking,
             opening,
         ],
@@ -2760,7 +2766,7 @@ def test_startup_surfaces_a_migration_or_newer_refusal_before_binding(
                 with connection:
                     # A newer history names its role; a role-less one is unsupported.
                     connection.execute(
-                        "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                        f"UPDATE schema_metadata SET value = '{HISTORY_SCHEMA_VERSION + 1}' WHERE key = 'schema_version'"
                     )
                     connection.execute(
                         "INSERT INTO schema_metadata(key, value) VALUES ('role', 'history')"
@@ -2784,7 +2790,7 @@ def test_startup_surfaces_a_migration_or_newer_refusal_before_binding(
     else:
         assert "upgrade_databases" not in labels
         assert "NamiSync database pair refused (history-newer)" in reports[0]
-        assert "written by a newer NamiSync (schema version 10)" in reports[0]
+        assert f"written by a newer NamiSync (schema version {HISTORY_SCHEMA_VERSION + 1})" in reports[0]
     assert "delete" not in reports[0].lower()
     assert {
         path.name: path.read_bytes() for path in paths.root.iterdir()
@@ -3092,7 +3098,7 @@ def test_a_database_changed_before_adoption_is_refused_with_the_cold_classificat
             with closing(sqlite3.connect(paths.history)) as connection:
                 with connection:
                     connection.execute(
-                        "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                        f"UPDATE schema_metadata SET value = '{HISTORY_SCHEMA_VERSION + 1}' WHERE key = 'schema_version'"
                     )
         changed.update(_database_files(paths))
         order.append("path_lease.bind_databases")

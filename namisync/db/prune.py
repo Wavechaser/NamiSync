@@ -1,0 +1,273 @@
+"""Review and remove finalized History details under History's maintenance claim."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import StrEnum
+import hashlib
+from pathlib import Path
+import sqlite3
+
+from .claims import DatabaseClaim, require_exclusive_claim
+from .connections import validate_database_path
+from .contracts import DatabaseConnectionOwner
+from .forget import FORGET_TOKEN_LENGTH, _section, is_forget_token
+from .history import (
+    HistoryIntegrityError,
+    _WATERMARK_COLUMNS,
+    _load_phase_snapshots,
+    _validate_physical_watermarks,
+    _validate_terminal_snapshot,
+)
+from .timestamps import decode_utc, encode_utc
+
+
+PRUNE_TOKEN_LENGTH = FORGET_TOKEN_LENGTH
+is_prune_token = is_forget_token
+_BATCH_RUNS = 32
+_BATCH_RECEIPTS = 5_000
+
+# Decide once on the canonical receipt, including for links to it. Stage
+# two also removes full duplicates whose representative is hash-only.
+_REMOVALS = """
+    SELECT e.event_seq, e.item_order, e.receipt_hash
+      FROM history_events AS e
+      JOIN history_events AS item
+        ON item.run_id = e.run_id
+       AND item.event_seq = COALESCE(e.duplicate_of_seq, e.event_seq)
+     WHERE e.run_id = ?1 AND (
+        (?2 = 2 AND (item.item_order IS NOT NULL OR e.event_disposition = 'duplicate'))
+        OR (?2 = 1 AND item.item_order IS NOT NULL AND item.recording = 'ok' AND (
+            (item.item_type = 'operation'
+             AND item.kind IN ('copy','update','move','move_update','recase',
+                               'trash','delete','mkdir','noop')
+             AND (item.result IN ('skipped','canceled','deferred')
+                  OR (item.result = 'succeeded' AND item.kind IN ('noop','mkdir'))))
+            OR (item.item_type = 'integrity' AND item.kind = 'integrity'
+                AND item.result IN ('verified','baselined','canceled'))
+        ))
+     )
+     ORDER BY e.event_seq"""
+
+
+@dataclass(frozen=True, slots=True)
+class PruneStage:
+    runs: int = 0
+    items: int = 0
+    receipts: int = 0
+    oldest_end: datetime | None = None
+    newest_end: datetime | None = None
+
+    def add(self, ended_at: str, items: int, receipts: int) -> PruneStage:
+        end = decode_utc(ended_at)
+        return PruneStage(
+            self.runs + 1, self.items + items, self.receipts + receipts,
+            min(self.oldest_end or end, end), max(self.newest_end or end, end),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryPruneReview:
+    stage_one: PruneStage
+    stage_two: PruneStage
+    token: str
+    reclaimable_bytes: int
+
+
+class PruneCheck(StrEnum):
+    CHANGED = "changed"
+    PRUNED = "pruned"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryPruneResult:
+    check: PruneCheck
+    stage_one: PruneStage = PruneStage()
+    stage_two: PruneStage = PruneStage()
+    compacted: bool = False
+    error: str | None = None
+
+
+def _batches(
+    connection: sqlite3.Connection, cutoff_a: datetime, cutoff_b: datetime,
+) -> Iterator[list[sqlite3.Row]]:
+    a, b = encode_utc(cutoff_a), encode_utc(cutoff_b)
+    if b > a:
+        raise ValueError("stage two cutoff must not be later than stage one")
+    after = 0
+    while rows := connection.execute(
+        f"""SELECT run.*, {_WATERMARK_COLUMNS},
+                   CASE WHEN ended_at < ?1 THEN 2 ELSE 1 END AS stage
+              FROM history_runs AS run
+             WHERE id > ?2 AND terminal_payload_hash IS NOT NULL
+               AND item_count > 0 AND ended_at < ?3
+               AND NOT EXISTS (
+                   SELECT 1 FROM history_prune_marks
+                    WHERE run_id = run.id
+                      AND (stage = 2 OR run.ended_at >= ?1)
+               )
+             ORDER BY id LIMIT ?4""",
+        (b, after, a, _BATCH_RUNS),
+    ).fetchall():
+        # Lossy progress leaves sequence gaps, so this bounds all receipts
+        # without counting them. Never split a run across transactions.
+        start = receipts = 0
+        for index, row in enumerate(rows):
+            count = row["last_committed_seq"]
+            if index > start and receipts + count > _BATCH_RECEIPTS:
+                yield rows[start:index]
+                start, receipts = index, 0
+            receipts += count
+        yield rows[start:]
+        after = rows[-1]["id"]
+
+
+def review_history_prune(
+    connection: sqlite3.Connection, cutoff_a: datetime, cutoff_b: datetime,
+) -> HistoryPruneReview:
+    """Stream both populations in one snapshot, joining a caller's read if held."""
+
+    own = not connection.in_transaction
+    if own:
+        connection.execute("BEGIN")
+    try:
+        digest = hashlib.sha256()
+        _section(digest, b"head", ("namisync-prune-digest-v1",))
+        totals = [PruneStage(), PruneStage()]
+        for batch in _batches(connection, cutoff_a, cutoff_b):
+            phases = _load_phase_snapshots(connection, tuple(run["id"] for run in batch))
+            for run in batch:
+                key, stage = run["id"], run["stage"]
+                _validate_terminal_snapshot(run, tuple(phases[key]))
+                _validate_physical_watermarks(run)
+                items = receipts = 0
+                for seq, order, receipt_hash in connection.execute(_REMOVALS, (key, stage)):
+                    if not receipts:
+                        _section(digest, b"run", (
+                            stage, key, run["run_token"], run["ended_at"],
+                        ))
+                    _section(digest, b"receipt", (seq, order, receipt_hash))
+                    receipts += 1
+                    items += order is not None
+                if receipts:
+                    _section(digest, b"end", (items, receipts))
+                    totals[stage - 1] = totals[stage - 1].add(run["ended_at"], items, receipts)
+        free_pages = connection.execute("PRAGMA freelist_count").fetchone()[0]
+        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+        return HistoryPruneReview(
+            *totals, digest.hexdigest()[:PRUNE_TOKEN_LENGTH], free_pages * page_size,
+        )
+    finally:
+        if own:
+            connection.rollback()
+
+
+def _remove_run(connection: sqlite3.Connection, run: sqlite3.Row) -> tuple[int, int]:
+    key, stage = run["id"], run["stage"]
+    connection.execute("DELETE FROM removed")
+    connection.execute(
+        f"INSERT INTO removed SELECT event_seq, item_order FROM ({_REMOVALS})", (key, stage),
+    )
+    items, receipts = connection.execute("SELECT count(item_order), count(*) FROM removed").fetchone()
+    if not receipts:
+        return 0, 0
+    connection.execute(
+        "INSERT INTO history_prune_marks VALUES (?, ?, ?, ?)",
+        (key, stage, encode_utc(datetime.now(timezone.utc)), items),
+    )
+    connection.execute(
+        """INSERT INTO history_prune_counts
+           SELECT run_id, ?, item_type, phase, kind, result, reason, count(*)
+             FROM history_events
+            WHERE run_id = ? AND item_order IS NOT NULL
+              AND event_seq IN (SELECT event_seq FROM removed)
+            GROUP BY item_type, phase, kind, result, reason""",
+        (stage, key),
+    )
+    deleted = connection.execute(
+        "DELETE FROM history_events WHERE run_id = ? AND event_seq IN (SELECT event_seq FROM removed)",
+        (key,),
+    ).rowcount
+    if deleted != receipts:
+        raise sqlite3.IntegrityError("history prune receipt count changed")
+    # The self-reference includes run_id. Only links in this run can have
+    # lost a parent. Check surviving children once using the parent's PK.
+    if connection.execute(
+        """SELECT 1 FROM history_events AS child
+            WHERE run_id = ? AND duplicate_of_seq IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM history_events AS parent
+                 WHERE parent.run_id = child.run_id AND parent.event_seq = child.duplicate_of_seq
+            ) LIMIT 1""",
+        (key,),
+    ).fetchone():
+        raise sqlite3.IntegrityError("history prune left a dangling receipt")
+    row = connection.execute(
+        f"SELECT run.*, {_WATERMARK_COLUMNS} FROM history_runs AS run WHERE id = ?", (key,),
+    ).fetchone()
+    _validate_physical_watermarks(row)
+    return items, deleted
+
+
+def _compact(connection: sqlite3.Connection) -> None:
+    connection.execute("PRAGMA busy_timeout = 0")
+    connection.execute("VACUUM")
+    if connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+        raise sqlite3.OperationalError("History checkpoint busy")
+
+
+def _finish_prune(
+    connection: sqlite3.Connection, stage_one: PruneStage, stage_two: PruneStage,
+) -> HistoryPruneResult:
+    try:
+        _compact(connection)
+    except (sqlite3.Error, OSError) as error:
+        return HistoryPruneResult(PruneCheck.PRUNED, stage_one, stage_two, error=str(error))
+    return HistoryPruneResult(PruneCheck.PRUNED, stage_one, stage_two, compacted=True)
+
+
+def commit_history_prune(
+    path: str | Path, *, database: DatabaseConnectionOwner, claim: DatabaseClaim,
+    cutoff_a: datetime, cutoff_b: datetime, token: str,
+) -> HistoryPruneResult:
+    """The exclusive claim excludes writers across review, commits and compaction."""
+
+    if not is_prune_token(token):
+        raise ValueError("a prune token is 32 lowercase hex digits")
+    resolved = validate_database_path(path)
+    require_exclusive_claim(claim, resolved, "prune requires History's held exclusive claim")
+    database.require_role(resolved, history=True)
+    with closing(database.open_writer(resolved)) as connection:
+        review = review_history_prune(connection, cutoff_a, cutoff_b)
+        if review.token != token:
+            return HistoryPruneResult(PruneCheck.CHANGED)
+        if not (review.stage_one.runs or review.stage_two.runs):
+            if review.reclaimable_bytes:
+                return _finish_prune(connection, review.stage_one, review.stage_two)
+            return HistoryPruneResult(PruneCheck.PRUNED)
+        # SQLite would scan every child in the run for each parent deleted.
+        # Disable that check only here and check all links before each commit.
+        connection.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
+        connection.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY, False)
+        totals = [PruneStage(), PruneStage()]
+        try:
+            connection.execute(
+                "CREATE TEMP TABLE removed(event_seq INTEGER PRIMARY KEY, item_order INTEGER)"
+            )
+            for batch in _batches(connection, cutoff_a, cutoff_b):
+                pending = totals.copy()
+                connection.execute("BEGIN IMMEDIATE")
+                for run in batch:
+                    items, receipts = _remove_run(connection, run)
+                    if receipts:
+                        index = run["stage"] - 1
+                        pending[index] = pending[index].add(run["ended_at"], items, receipts)
+                connection.commit()
+                totals = pending
+        except (sqlite3.Error, HistoryIntegrityError, OSError) as error:
+            connection.rollback()
+            return HistoryPruneResult(PruneCheck.FAILED, *totals, error=str(error))
+        return _finish_prune(connection, *totals)

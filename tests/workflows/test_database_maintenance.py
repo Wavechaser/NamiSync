@@ -25,7 +25,7 @@ from namisync.db.claims import DatabaseClaim, hold_maintenance_claims
 from namisync.db.contracts import DatabaseDamagedError, probe_database_file_contract
 from namisync.db.maintenance import DatabaseCheckState, backup_database
 from namisync.db.migration import _BackupVerificationFailed
-from namisync.db.schema import DatabaseCause, DatabaseFacts, PeerState
+from namisync.db.schema import HISTORY_SCHEMA_VERSION, DatabaseCause, DatabaseFacts, PeerState
 from namisync.core.session import SessionAdmissionRefused
 from namisync.interfaces.cli import EXIT_REFUSED, EXIT_SUCCESS, main
 from namisync.interfaces.service import NamiSyncService
@@ -54,7 +54,7 @@ from _db_fixtures import (
 from _maintenance_children import DESKTOP as _DESKTOP, HOLD as _HOLD, RESTORE as _RESTORE
 from _place_aliases import ALIAS_KINDS, PlaceAliases
 from _released_fixture import copy_released_pair
-from _v5_fixture import V5_BACKUPS, copy_v5_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_pair, copy_v5_with_current_history
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -1070,7 +1070,7 @@ def test_a_healthy_v5_ledger_beside_a_current_history_is_updated_before_it_is_re
 ) -> None:
     # The advisory pair-older widened (M2-B21): History is current, only the
     # ledger needs updating, and the guidance says so.
-    ledger, history = copy_v5_pair(tmp_path / "data", backups=True)
+    ledger, history = copy_v5_with_current_history(tmp_path / "data", backups=True)
     saved = ledger.parent / next(
         name for name in V5_BACKUPS if name.startswith("ledger.db.backup-")
     )
@@ -1175,7 +1175,7 @@ def _history_beside(history: Path, shape: str, tmp_path: Path) -> None:
     if shape == "newer":
         with closing(sqlite3.connect(history)) as connection, connection:
             connection.execute(
-                "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                f"UPDATE schema_metadata SET value = '{HISTORY_SCHEMA_VERSION + 1}' WHERE key = 'schema_version'"
             )
     elif shape == "wrong-role":
         other_ledger = _pair(tmp_path / "wrong")[0]

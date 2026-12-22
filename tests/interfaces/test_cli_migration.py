@@ -28,7 +28,7 @@ from namisync.interfaces.cli import EXIT_FAILED, EXIT_REFUSED, EXIT_SUCCESS, mai
 from _child_process import WAIT_SECONDS
 from _db_fixtures import damage_table_pages
 from _released_fixture import carried_rows, copy_released_pair
-from _v5_fixture import V5_BACKUPS, copy_v5_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_with_current_history
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -219,7 +219,7 @@ def test_a_ledger_v5_reader_calls_a_stepped_v6_ledger_newer_and_changes_nothing(
 
     root = tmp_path / "root"
     root.mkdir()
-    ledger, history = copy_v5_pair(tmp_path / "data")
+    ledger, history = copy_v5_with_current_history(tmp_path / "data")
     with acquire_database_claim(ledger, exclusive=True) as claim:
         migrate_database(ledger, history=False, claim=claim)
     before = _files(ledger.parent)
@@ -460,7 +460,7 @@ def test_a_damaged_older_ledger_is_refused_as_damaged_and_restore_recovers_it(
     if version == "v4":
         ledger, history = copy_released_pair(tmp_path / "data")
     else:
-        ledger, history = copy_v5_pair(tmp_path / "data", backups=True)
+        ledger, history = copy_v5_with_current_history(tmp_path / "data", backups=True)
     damage_table_pages(ledger)
     with pytest.raises(DatabaseMigrationRequired):
         probe_database_file_contract(ledger, history=False)
@@ -525,7 +525,7 @@ def test_an_older_ledger_with_dangling_references_is_refused_and_check_says_why(
     if version == "v4":
         ledger, history = copy_released_pair(tmp_path / "data")
     else:
-        ledger, history = copy_v5_pair(tmp_path / "data")
+        ledger, history = copy_v5_with_current_history(tmp_path / "data")
     with closing(sqlite3.connect(ledger)) as connection:
         with connection:
             (row,) = connection.execute("SELECT min(id) FROM operations").fetchone()

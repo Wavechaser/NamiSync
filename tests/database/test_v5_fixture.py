@@ -79,12 +79,12 @@ def test_copied_bytes_match_the_recorded_hashes(tmp_path: Path) -> None:
         assert hashlib.sha256(data).hexdigest() == identity["sha256"], name
 
 
-def test_pair_classifies_as_an_older_ledger_beside_a_current_history(tmp_path: Path) -> None:
+def test_pair_classifies_as_two_older_databases(tmp_path: Path) -> None:
     ledger, history = copy_v5_pair(tmp_path)
     before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
     contract = database_pair.classify_database_pair(ledger, history)
     assert (contract.state, contract.reason) == (
-        database_pair.DatabasePairState.MIGRATION_REQUIRED, "ledger-older",
+        database_pair.DatabasePairState.MIGRATION_REQUIRED, "pair-older",
     )
     stdout = io.StringIO()
     main(
@@ -93,7 +93,7 @@ def test_pair_classifies_as_an_older_ledger_beside_a_current_history(tmp_path: P
     )
     result = json.loads(stdout.getvalue())
     assert [(entry["role"], entry["state"]) for entry in result["checks"]] == [
-        ("ledger", "older"), ("history", "ok"),
+        ("ledger", "older"), ("history", "older"),
     ]
     assert {
         path.name: path.read_bytes() for path in tmp_path.iterdir()
@@ -157,10 +157,13 @@ def test_frozen_pins_are_the_ones_the_fixture_was_made_under() -> None:
     assert history_digest == HISTORY_V9_TOPOLOGY[0]
     assert _topology(schema_module._frozen_statements(False, 5)) == LEDGER_V5_TOPOLOGY
     assert _topology(schema_module._frozen_statements(True, 9)) == HISTORY_V9_TOPOLOGY
-    # History v9 is still current, so its frozen rows are today's.
-    assert schema_module.HISTORY_SCHEMA_VERSION == 9
-    assert history_rows == schema_module._metadata_rows(True, None)
-    assert _topology(schema_module._schema_statements(True)) == HISTORY_V9_TOPOLOGY
+    assert dict(history_rows) == {
+        "role": "history", "schema_version": "9", "format.event": "5",
+        "format.numeric": "1", "format.preimage": "1", "format.recording": "1",
+    }
+    assert _topology(schema_module._schema_statements(True)) == (
+        "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd", 32,
+    )
 
 
 def test_saved_files_carry_those_topologies(tmp_path: Path) -> None:

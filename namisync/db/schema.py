@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 LEDGER_SCHEMA_VERSION = 6
-HISTORY_SCHEMA_VERSION = 9
+HISTORY_SCHEMA_VERSION = 10
 # The core formats each current schema embeds, stored as ``format.<name>``
 # rows with their ``FORMAT_VERSIONS`` values. A core format change therefore
 # needs a new schema version and its migration (tests pin these sets), unless
@@ -56,8 +56,7 @@ _RELEASED_HISTORY_TOPOLOGY_SHA256 = (
 # aside), never derived from the current sources. A database of an older
 # version this table names classifies as older and supported only when both
 # match. The 0.1.0 imports build their targets to the same pins. Tests check
-# the ledger v5 pins against the saved v5 pair, and History v9's against the
-# current History schema while it is current.
+# both roles' pins against the saved v5/v9 pair.
 _FROZEN_VERSIONS: dict[tuple[str, int], tuple[str, tuple[tuple[str, str], ...]]] = {
     ("ledger", 5): (
         "f8e829df9f497b1bae8762cc82c28d55c613165d44a1aff5aaff43d7fe7c52b5",
@@ -81,9 +80,6 @@ LEDGER_V6_INDEXES = (
     "CREATE INDEX mapping_correspondence_source_idx ON mapping_correspondence(source_inventory_id)",
     "CREATE INDEX mapping_correspondence_target_idx ON mapping_correspondence(target_inventory_id)",
 )
-# (role, the version that added them) -> statements a later step added
-# without altering an existing object.
-_ADDED_STATEMENTS = {("ledger", 6): LEDGER_V6_INDEXES}
 _INSTANCE_ID = re.compile("[0-9a-f]{32}")
 MAX_HISTORY_PHASE_NAME_BYTES = 1_024
 MAX_HISTORY_ERROR_TYPE_BYTES = 1_024
@@ -553,6 +549,42 @@ CREATE TABLE ledger_lineage (
 ) STRICT;
 """)
 
+
+HISTORY_V10_PRUNING = _statements("""
+CREATE TABLE history_prune_marks (
+    run_id INTEGER NOT NULL REFERENCES history_runs(id),
+    stage INTEGER NOT NULL CHECK(stage IN (1, 2)),
+    pruned_at TEXT NOT NULL,
+    items INTEGER NOT NULL CHECK(items >= 0),
+    PRIMARY KEY(run_id, stage)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE history_prune_counts (
+    run_id INTEGER NOT NULL,
+    stage INTEGER NOT NULL,
+    item_type TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    result TEXT NOT NULL,
+    reason TEXT,
+    items INTEGER NOT NULL CHECK(items > 0),
+    FOREIGN KEY(run_id, stage) REFERENCES history_prune_marks(run_id, stage),
+    UNIQUE(run_id, stage, item_type, phase, kind, result, reason)
+) STRICT;
+""") + tuple(
+    f"""CREATE TRIGGER {table}_guard_{action.lower()}
+BEFORE {action} ON {table}
+BEGIN
+    SELECT RAISE(ABORT, 'history pruning requires maintenance');
+END"""
+    for table in ("history_prune_marks", "history_prune_counts")
+    for action in ("INSERT", "UPDATE", "DELETE")
+)
+# (role, the version that added them) -> additions that leave existing objects intact.
+_ADDED_STATEMENTS = {
+    ("ledger", 6): LEDGER_V6_INDEXES,
+    ("history", 10): HISTORY_V10_PRUNING,
+}
 
 _HISTORY_STATEMENTS = _statements(f"""
 CREATE TABLE schema_metadata (
@@ -1157,7 +1189,7 @@ CREATE TABLE history_phases (
     CHECK(bytes_done >= 0),
     CHECK(bytes_total IS NULL OR bytes_total >= bytes_done)
 ) STRICT;
-""")
+""") + HISTORY_V10_PRUNING
 
 
 _SchemaObject = tuple[str, str, str, str | None]

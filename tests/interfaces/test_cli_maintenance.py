@@ -49,7 +49,7 @@ from _db_fixtures import NOW, seed_history_run, stored_ledger_instance
 from _db_fixtures import maintenance_file_bytes as _listing
 from _maintenance_children import DESKTOP, HOLD, RESTORE
 from _released_fixture import copy_released_pair
-from _v5_fixture import V5_BACKUPS, copy_v5_pair
+from _v5_fixture import V5_BACKUPS, copy_v5_with_current_history
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -1047,7 +1047,7 @@ def test_a_v5_ledger_copied_into_place_from_a_backup_is_reported_and_never_updat
 ) -> None:
     # An older ledger that is a backup is refused as one, before any backup,
     # rather than updated into a v6 backup and refused after.
-    ledger, history = copy_v5_pair(tmp_path, backups=True)
+    ledger, history = copy_v5_with_current_history(tmp_path, backups=True)
     saved = next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
     _unlink(ledger)
     shutil.copyfile(tmp_path / saved, ledger)
@@ -1092,7 +1092,7 @@ def test_a_backup_moved_into_place_and_restored_from_itself_is_named_as_the_back
     # Review of O3: with the live path as its own source, setting the ledger
     # aside moves the backup's only copy, which the output called the
     # replaced ledger's files beside "the backup file itself is unchanged".
-    ledger, history = copy_v5_pair(tmp_path, backups=True)
+    ledger, history = copy_v5_with_current_history(tmp_path, backups=True)
     saved = tmp_path / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
     backup_bytes = saved.read_bytes()
     _unlink(ledger)
@@ -1124,7 +1124,7 @@ def test_a_backup_moved_into_place_and_restored_from_itself_is_named_as_the_back
 def test_a_backup_hard_linked_into_place_is_not_called_moved(tmp_path: Path) -> None:
     # Review of O3: a hard link is the same file, but the backup keeps its own
     # name, so it was not moved and the replaced file is not its only copy.
-    ledger, history = copy_v5_pair(tmp_path, backups=True)
+    ledger, history = copy_v5_with_current_history(tmp_path, backups=True)
     saved = tmp_path / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
     backup_bytes = saved.read_bytes()
     _unlink(ledger)

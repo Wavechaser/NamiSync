@@ -875,9 +875,9 @@ History runs stamped under two ledger instances, and contains the producing
 machine's host name, volume serial and absolute scenario paths. Git keeps the
 folder byte-exact (`-text`) and `.gitignore` excepts the six database files.
 `tests/database/test_v5_fixture.py` checks the hashes, that the pair classifies
-as an older ledger beside a current History and `check` says so, its contents,
+as two older databases and `check` says so, its contents,
 and pins the v5 ledger (32 objects)
-and v9 History (23 objects) schema-topology digests and the v5 format-version
+and v9 History (23 objects) schema-topology digests and their format-version
 metadata; a schema change without a version bump fails there. `tests/_v5_fixture.py`
 copies the files, WAL included, into a test's directory; tests never open the
 tracked files. The [producer](TOOLS.md#current-schema-database-fixture) refuses

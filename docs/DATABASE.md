@@ -1,15 +1,14 @@
 # Database Module
 
 Status: schema bones, safe connection factories, ledger/repositories, inventory
-reconciliation, bounded receipt-journal history, the ledger-v6/history-v9
-schemas with forward migration from NamiSync 0.1.0 and ledger v5, the maintenance claim, and
+reconciliation, bounded receipt-journal history, the ledger-v6/history-v10
+schemas with forward migration from NamiSync 0.1.0, ledger v5 and History v9, the maintenance claim, and
 the semantic settings store are implemented, as are check, backup, restore and
-backup rotation ([Data Protection](#data-protection)). Retention remains
-unrealized.
+backup rotation ([Data Protection](#data-protection)). History supports reviewed pruning.
 
 ## Persistence Versions
 
-Status: ledger v6 (M2-B21, 2026-12-19) and history v9 (M2-A3, 2026-11-25)
+Status: ledger v6 (M2-B21, 2026-12-19) and history v10 (M2-B3c)
 are current. Each
 database is judged on its own as current, older and supported, newer, or
 refused; [Schema Evolution](#schema-evolution) owns the rules and the migrator.
@@ -17,7 +16,7 @@ refused; [Schema Evolution](#schema-evolution) owns the rules and the migrator.
 | Database | Schema | `schema_metadata` rows |
 | --- | ---: | --- |
 | ledger | 6 | `role`, `schema_version`, `format.event`, `format.evidence`, `format.identity`, `format.numeric`, `format.path-key`, `format.preimage`, `format.recording`, `instance_id` |
-| history | 9 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
+| history | 10 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
 
 `LEDGER_FORMATS` and `HISTORY_FORMATS` in `schema.py` declare the embedded
 formats; each row holds that format's `FORMAT_VERSIONS` value. Ledger v6 adds
@@ -488,7 +487,7 @@ integrity, and mapping-pair statements use at most the batch size plus two
 parameters, row-ID statements use at most the batch size plus one, and
 two-column identity statements use at most twice the batch size plus one.
 
-History (version 9) creates a provisional `history_runs` row at the first durable
+History (version 10) creates a provisional `history_runs` row at the first durable
 window and appends disposition-bound reliable receipts to `history_events`.
 Canonical and exact-duplicate rows retain their envelopes; a supported
 oversized event retains only bounded metadata, reason, and its original payload
@@ -498,7 +497,7 @@ writer from retained envelope JSON, become immutable with the receipt row, and
 are checked against decoded envelopes on detail reads. The strict composite-key event
 table is `WITHOUT ROWID`; official writers require recursive triggers, while
 insert/update/delete and run-finality guards make committed receipts and runs
-append-only. Dense one-based `item_order` supports bounded item pages and fixed-size
+append-only for ordinary connections. Dense one-based `item_order` supports bounded item pages and fixed-size
 conditional summary aggregates without decoding event JSON. Exact semantic
 duplicates advance sequence and the receipt chain without allocating item
 order or outcome counts; changed item identity remains corruption even when
@@ -525,9 +524,10 @@ finalization and finalized reads additionally recompute the terminal hash from
 that prefix, stored terminal axes, and ordered phase rows before accepting
 finalized truth. A modified context, projection, counter, or ordering value is
 therefore not returned as trusted truth.
-Indexed physical event/item tails are compared with the official watermarks in
+On unmarked runs indexed physical event/item tails are compared with the official watermarks in
 summary/page reads, observer reopen, and writer admission, so an out-of-band
-tail cannot affect classification or reopen a committed prefix.
+tail cannot affect classification or reopen a committed prefix. Marked runs
+also account for removed details ([HISTORY](HISTORY.md#pruning)).
 
 `HistoryWindowPolicy` bounds one pending window to 256 reliable events and
 1 MiB of canonical serialized data. Core event v5 refuses a reliable envelope
@@ -812,9 +812,10 @@ whole location. The filtered, resumable History summary
 reader is `HistoryRepository.list_summary_page`
 ([HISTORY](HISTORY.md#bounded-readback)). History readers
 branch by activity kind rather than rendering every activity as source-to-target. History list and
-summary reads use a fixed query count and one primitive indexed fact row per
-run; workflow-supplied predicates preserve workflow ownership of selection and
-headline interpretation. Item and reliable-event reads use keyset pages with a
+summary reads use a fixed query count with indexed facts for held and
+removed items per run; workflow-supplied predicates preserve workflow ownership of selection and
+headline interpretation. Items on pruned runs page by held position. Other
+items and reliable events use keyset pages. All pages have a
 hard 256-row decoded/returned ceiling and a fixed watermark captured in the
 same read transaction as the first page. Reliable sequences are sparse, so a
 caller-supplied event watermark is an inclusive upper bound rather than a
@@ -1140,9 +1141,10 @@ its target and keeps the ledger's instance id, `ledger_lineage` rows and
 any table it adds empty. A step that breaks one raises inside the caller's
 transaction, which rolls back. The first is ledger v5 to v6 (M2-B21): it
 creates the two correspondence indexes in place and sets the version, with
-no rebuild, so the instance, lineage and ids stay as they were; History
-stays v9. A 0.1.0 ledger runs both steps, v4 to v5 to v6, in one
-transaction, verified once, with one `backup-v4`.
+no rebuild, so the instance, lineage and ids stay as they were. History v9
+to v10 adds only `history_prune_marks`, `history_prune_counts` and their
+write guards. Each 0.1.0 database takes both steps in one transaction,
+verified once, with one backup of its source version.
 
 ### Formats and metadata
 
@@ -1193,9 +1195,8 @@ transaction, verified once, with one `backup-v4`.
   no reset and no "newer" claim. Any other role-less database above the current
   version is refused as unsupported. The supported older sources are v0.1.0's
   format, ledger v4 or history v8 with its released contract id, no `role`
-  row, and exactly the released topology, and ledger v5 as NamiSync wrote it:
-  exactly v5's literal metadata rows and its pinned topology
-  (`_FROZEN_VERSIONS`); any other ledger v5 is refused as unsupported.
+  row, and exactly the released topology, and ledger v5 and History v9 with exactly
+  their frozen metadata and topology (`_FROZEN_VERSIONS`).
   `data_epoch` is not read; every 0.1.0 database is treated as epoch 8 (user
   decision, 2026-11-19).
 - Each database is judged and migrated on its own, in its own transaction (user
@@ -1608,8 +1609,8 @@ A failure or interruption at any point leaves the old database or, after
 COMMIT, the new one: the transaction is all or nothing, and an uncommitted WAL
 tail is discarded at the next open. Migration is then refused with the reason,
 and the backup stays. There is no automatic restore, because nothing partial
-is ever published. Maintenance restore takes a current-schema backup or a
-ledger backup from v5 on, a migration backup included, which it updates in
+is ever published. Maintenance restore takes a current-schema backup or an older
+backup from ledger v5 or History v9 on, a migration backup included, which it updates in
 its private image ([Data Protection](#data-protection)); it refuses a 0.1.0
 migration backup, which is put back by hand to return to 0.1.0. A ledger v5
 migration backup carries its own cut, so the version that wrote it
@@ -1835,15 +1836,39 @@ cases in `tests/workflows/test_database_maintenance.py`.
 Status: implemented by M2-A3 outcome 1 (2026-11-25) in
 `namisync/db/claims.py`. Its maintenance consumers are migration
 (`namisync/db/migration.py`) and, since M2-A4 outcome 4, check, backup and
-restore (`namisync/db/maintenance.py`, [Data Protection](#data-protection)).
+restore (`namisync/db/maintenance.py`, [Data Protection](#data-protection)),
+and History pruning (`namisync/db/prune.py`).
 User decisions (2026-11-20, 2026-11-24).
 
-Maintenance (migration, check, backup and restore; later archive-and-reset,
-reclaiming file space and history pruning) must not run while any run's
+Maintenance (migration, check, backup, restore and History pruning) must not run while any run's
 records are still being written to either database, in any process. Forget and
 purge (M2-B3a) each hold the ledger's claim exclusively for their one
 transaction and History's shared while they record themselves
 ([Forget](#forget), [Purge](#purge)).
+
+[Pruning](HISTORY.md#pruning) requires History's held exclusive claim from
+token recheck through compaction. No ledger or backup is required. Only its
+private writer disables triggers and foreign keys. The receipt self-reference
+has no child index, so each affected run checks surviving links once against
+the parent key before commit. Each batch commits deletes, counts and marks
+together. Failure reports completed batches.
+
+Allow space beside History for the write-ahead log (WAL) of the largest
+batch. A batch takes up to 32 runs and budgets 5,000 receipts using the sum
+of `last_committed_seq`, an upper bound because progress can leave gaps.
+One larger run commits alone, so allow for all pages and indexes it changes
+in one transaction. The [batch measurement](PERFORMANCE.md#history-prune-batches)
+found a 4.37 MiB WAL for 5,000 short no-ops. Larger receipts, page layout
+and readers delaying checkpoints can increase that figure. The receipt
+budget gives no fixed byte ceiling.
+
+After deletion, allow roughly the kept database size twice for compaction,
+once in the temporary folder and once beside History. `VACUUM` and a
+truncating WAL checkpoint return space to disk. A failure leaves committed
+deletions in force. If both stages are empty and free pages remain, commit
+retries compaction. For a `PRUNED` result, `compacted` is true on success.
+When false, an error indicates failed compaction and no error means there
+was nothing to do.
 
 - **Owner.** The db layer, because only its writers know when a run's last
   write has landed. The dispatcher stays domain-blind.
@@ -2224,16 +2249,14 @@ restores killed midway, then the real entry point).
   its own post-conditions (instance, lineage, `sqlite_sequence`, row counts)
   against the copy it starts from; then a ledger image gets a new instance id
   (`new_instance_id()`) and keeps every lineage row, so the backup's own cut
-  becomes its predecessor row; History has no lineage and no step in B21. No
+  becomes its predecessor row; History has no lineage. No
   migration backup is made of the image, and the backup file is never
   changed. The image is verified apart from the source (the content check,
   the full current reader contract, so no longer a backup and at the current
-  topology, row counts and lineage equal to the backup's, the new id in no
-  lineage row) and flushed. Its table-set and count check holds only while
-  no step adds a table, adds or rewrites a row, or adds a `schema_metadata`
-  row (none in B21, though `MigrationStep` permits a new empty table and
-  changes to its own metadata); a step that does must update the image check
-  with it. A failed step post-condition or image check is deterministic, so
+  topology, lineage equal to the backup's, the new id in no lineage row)
+  and flushed. Both image and publication checks require every original
+  table's count unchanged and each added table present and empty. A failed
+  step post-condition or image check is deterministic, so
   it is `restore-failed` with direction to keep the backup and report it,
   never space or access advice; an in-place retry still makes a pre-restore
   backup first. The result's `updated_from` names the backup's version when

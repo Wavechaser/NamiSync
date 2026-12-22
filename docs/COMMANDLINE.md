@@ -86,7 +86,7 @@ shows a presentation-only omission as history. `DATABASE.md` and `HISTORY.md`
 own the persisted consequence; `BRIDGE.md` owns the shared protocol shape
 and `DEFENSE.md` §1.3 owns the scalar wall.
 
-The current databases are ledger v6 and history v9 ([DATABASE](DATABASE.md#persistence-versions)).
+The current databases are ledger v6 and history v10 ([DATABASE](DATABASE.md#persistence-versions)).
 Opening any ledger v1-v3 database, any history v1-v7 database, a v4/v8 file
 with a pre-release contract id, or a current-version file with missing or
 mismatched metadata fails before schema mutation with an instruction to close
@@ -123,7 +123,7 @@ text adds the database's path and what SQLite found; for a database NamiSync
 
 Before the first sync or location command admission, the CLI calls the shared
 read-only database-pair preflight. A pair written by an earlier version of
-NamiSync (0.1.0, or a ledger v5) is then
+NamiSync (0.1.0, ledger v5 or History v9) is then
 migrated before the command proceeds, but only once the command's roots are
 admitted with both databases outside them: a refused root or `--path`, a
 nested sync pair or a database inside a root reports its usual input error and migrates
@@ -679,12 +679,12 @@ path is still quoted.
   the pair's own refusal, whose guidance is printed as every command prints
   it.
 - `restore ROLE BACKUP` replaces the ledger or the history with a backup this
-  version wrote, or a ledger backup from v5 on (made by `namisync backup` or
-  kept by an update from v5) that it updates to the current format as it
+  version wrote, or a backup from ledger v5 or History v9 on (made by
+  `namisync backup` or kept by an update) that it updates to the current format as it
   restores, leaving the backup file unchanged. A `BACKUP` that is not an
   existing file exits `2` before any
   claim is taken. On success it prints `Restored the <role> from <backup>.`;
-  for an updated backup, `The restored ledger was updated from the backup's
+  for an updated backup, `The restored <role> was updated from the backup's
   v<N> to this version's format; the backup file itself is unchanged.`;
   when `BACKUP` is the very file at the database path (a backup moved into
   place), the first line says it was restored from the backup that was in its

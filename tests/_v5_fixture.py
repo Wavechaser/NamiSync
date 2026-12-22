@@ -76,3 +76,16 @@ def copy_v5_pair(directory: Path, *, backups: bool = False) -> tuple[Path, Path]
     for name in (*V5_LIVE_FILES, *(V5_BACKUPS if backups else ())):
         shutil.copyfile(V5_FIXTURE / name, directory / name)
     return directory / "ledger.db", directory / "history.db"
+
+
+def copy_v5_with_current_history(directory: Path, *, backups: bool = False) -> tuple[Path, Path]:
+    """Keep tests of a ledger-only upgrade beside a current, populated History."""
+
+    from namisync.db.claims import acquire_database_claim
+    from namisync.db.migration import migrate_database
+
+    ledger, history = copy_v5_pair(directory, backups=backups)
+    with acquire_database_claim(history, exclusive=True) as claim:
+        result = migrate_database(history, history=True, claim=claim)
+    result.backup.unlink()
+    return ledger, history

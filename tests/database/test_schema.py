@@ -62,7 +62,7 @@ def test_current_schema_versions_and_released_source_markers_are_pinned() -> Non
         RELEASED_HISTORY_CONTRACT_ID,
     ) == (
         6,
-        9,
+        10,
         4,
         8,
         "m1-ledger-v4-event-v5-evidence-v2",
@@ -416,7 +416,7 @@ def test_superseded_history_versions_are_refused_without_mutation(
 
     with pytest.raises(
         SchemaResetRequired,
-        match="unsupported history schema version .*history v9",
+        match=f"unsupported history schema version .*history v{HISTORY_SCHEMA_VERSION}",
     ):
         initialize_history(path)
 
@@ -457,7 +457,7 @@ def test_superseded_ledger_versions_are_refused_without_mutation(
 
     with pytest.raises(
         SchemaResetRequired,
-        match="unsupported ledger schema version .*ledger v6 and history v9",
+        match=f"unsupported ledger schema version .*ledger v6 and history v{HISTORY_SCHEMA_VERSION}",
     ):
         initialize_ledger(path)
 
@@ -544,7 +544,7 @@ def test_event_v5_coordinated_reset_recreates_exact_database_epoch(
         ledger_reader.close()
 
     assert ledger_version == LEDGER_SCHEMA_VERSION == 6
-    assert history_version == HISTORY_SCHEMA_VERSION == 9
+    assert history_version == HISTORY_SCHEMA_VERSION
     instance_id = ledger_metadata.pop("instance_id")
     assert len(instance_id) == 32 and not instance_id.strip("0123456789abcdef")
     assert ledger_metadata == {
@@ -554,7 +554,7 @@ def test_event_v5_coordinated_reset_recreates_exact_database_epoch(
     }
     assert history_metadata == {
         "role": "history",
-        "schema_version": "9",
+        "schema_version": str(HISTORY_SCHEMA_VERSION),
         **{f"format.{name}": str(FORMAT_VERSIONS[name]) for name in HISTORY_FORMATS},
     }
     assert not ledger.with_name(ledger.name + "-journal").exists()
@@ -746,7 +746,7 @@ def test_reopening_complete_contract_is_schema_noop(tmp_path: Path) -> None:
     assert after == before
 
 
-@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", "history-v9"])
+@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", f"history-v{HISTORY_SCHEMA_VERSION}"])
 @pytest.mark.parametrize("layout", ["fresh", "populated", "relocated"])
 def test_exact_schema_topology_accepts_complete_definitions_without_writes(
     history: bool, layout: str,
@@ -782,7 +782,7 @@ def test_exact_schema_topology_accepts_complete_definitions_without_writes(
             schema_module._validate_schema_topology(connection, history=history)
 
 
-@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", "history-v9"])
+@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", f"history-v{HISTORY_SCHEMA_VERSION}"])
 def test_exact_schema_topology_is_main_only_and_preserves_caller_transaction(history: bool) -> None:
     with _schema_connection(history) as connection:
         connection.execute("ATTACH DATABASE ':memory:' AS unrelated")
@@ -800,7 +800,7 @@ def test_exact_schema_topology_is_main_only_and_preserves_caller_transaction(his
         ).fetchone() is None
 
 
-@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", "history-v9"])
+@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", f"history-v{HISTORY_SCHEMA_VERSION}"])
 @pytest.mark.parametrize("shape", [
     "empty", "metadata-table-only", "missing-table", "missing-index", "missing-trigger",
     "missing-autoindex", "poisoned-table", "extra-table", "extra-view",
@@ -851,7 +851,7 @@ def test_exact_schema_topology_refuses_incomplete_or_extra_objects(
             assert connection.serialize() == before
 
 
-@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", "history-v9"])
+@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", f"history-v{HISTORY_SCHEMA_VERSION}"])
 @pytest.mark.parametrize("change", [
     "type", "nullability", "unique", "default", "strict", "check", "foreign-key",
     "index-expression", "index-order", "index-predicate", "trigger-body", "literal-case",
@@ -902,14 +902,14 @@ def test_exact_schema_topology_refuses_definition_drift(history: bool, change: s
 
 def test_exact_schema_topology_refuses_loss_of_without_rowid() -> None:
     script = schema_module._schema_script(True)
-    assert script.count("STRICT, WITHOUT ROWID") == 1
+    assert script.count("STRICT, WITHOUT ROWID") == 2
     with closing(sqlite3.connect(":memory:")) as connection:
-        connection.executescript(script.replace("STRICT, WITHOUT ROWID", "STRICT"))
+        connection.executescript(script.replace("STRICT, WITHOUT ROWID", "STRICT", 1))
         with pytest.raises(SchemaResetRequired, match="schema topology"):
             schema_module._validate_schema_topology(connection, history=True)
 
 
-@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", "history-v9"])
+@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", f"history-v{HISTORY_SCHEMA_VERSION}"])
 @pytest.mark.parametrize("statistics", ["analyze", "stat4"])
 def test_exact_schema_topology_allows_only_declared_statistics_tables(
     history: bool, statistics: str,
@@ -934,7 +934,7 @@ def test_exact_schema_topology_allows_only_declared_statistics_tables(
         assert connection.serialize() == before
 
 
-@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", "history-v9"])
+@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", f"history-v{HISTORY_SCHEMA_VERSION}"])
 @pytest.mark.parametrize("poison", [
     "type", "owner", "definition", "duplicate", "undeclared-table", "index", "trigger",
 ])
@@ -976,7 +976,7 @@ def test_exact_schema_topology_refuses_statistics_spoofing(history: bool, poison
         assert connection.serialize() == before
 
 
-@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", "history-v9"])
+@pytest.mark.parametrize("history", [False, True], ids=["ledger-v6", f"history-v{HISTORY_SCHEMA_VERSION}"])
 def test_exact_schema_topology_does_not_replace_marker_value_validation(history: bool) -> None:
     validate = (
         schema_module.validate_history_reader_contract

@@ -1016,6 +1016,21 @@ Scripts and small outputs: `build\b21-o2b4\` (not retained).
 
 ## Database maintenance
 
+### History prune batches
+
+M2-B3c O1 diagnostic on 2026-12-22, Windows x64, Python 3.15.2, SQLite
+3.53.4, working tree at `43a749cf` with the v10 item-only marks. Record
+40 finalized sync runs through the observer, each with 5,000 distinct
+successful no-ops (32-digit hexadecimal item IDs starting at zero, path
+`a`). On fresh copies of the closed History file, prune stage one and
+sample the WAL file length after each batch commit, before compaction.
+
+The largest sample in one pass per run limit was 134.39 MiB for 32 runs,
+16.98 MiB for four, 8.57 MiB for two and 4.37 MiB for one. With the
+[receipt budget](DATABASE.md#maintenance-claim) and the 32-run limit
+together, the same fixture took 40 batches and peaked at 4.37 MiB at
+commit boundaries. These observations exclude transient and compaction space.
+
 ### Check, backup and restore in an open window — 2026-12-20
 
 M2-B3b outcome 7's diagnostic, not acceptance: [DATABASE](DATABASE.md#data-protection)

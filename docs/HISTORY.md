@@ -1,11 +1,11 @@
 # History Module
 
-Status: history schema v9 records exact core-event-v5 reliable receipts in
+Status: history schema v10 records exact core-event-v5 reliable receipts in
 bounded, incrementally durable windows and exposes bounded summary, item-page,
-and event-page reads. Retention, export, durable task custody, and execution
-resume remain unrealized.
+and event-page reads. The database supports reviewed pruning. Export, durable
+task custody and execution resume remain unrealized.
 
-## Active Schema-V9 Persistence Boundary
+## Active Schema-V10 Persistence Boundary
 
 Status: active beside ledger v6. `DATABASE.md` owns the pair metadata,
 classification, refusal and reset guidance, and the migration of v0.1.0's
@@ -69,16 +69,17 @@ uses execute as the top-level byte domain. History records what NamiSync
 attempted and reported; reliable item receipts and the independent filesystem
 ledger, not this aggregate byte pair, own settlement and publication truth.
 
-## Schema V9 And Its Admission
+## Schema V10 And Its Admission
 
-`HISTORY_SCHEMA_VERSION = 9`, with `role`, `schema_version` and the
+`HISTORY_SCHEMA_VERSION = 10`, with `role`, `schema_version` and the
 `format.event`, `format.numeric`, `format.preimage` (operation item ids are
-deterministic operation ids) and `format.recording` rows. Schema v9 adds
-`history_runs.ledger_instance_id` (below) and changes nothing else. v0.1.0's
-history v8 (contract `m1-history-v8-event-v5-recording-v1`) migrates to v9,
+deterministic operation ids) and `format.recording` rows. Schema v9 added
+`history_runs.ledger_instance_id` (below). Schema v10 adds only the two guarded
+[pruning](#pruning) tables. v0.1.0's
+history v8 (contract `m1-history-v8-event-v5-recording-v1`) migrates through v9 to v10,
 every row and hash kept; read-only reads refuse it until then with direction
 to start NamiSync once. NamiSync refuses history v1-v7, a v8 database with
-another contract id, and a v9 database with missing or mismatched metadata,
+another contract id, and a v9 or v10 database with missing or mismatched metadata,
 through a read-only connection and with the reset direction; a newer history
 is refused with direction to use the NamiSync that wrote it, and a ledger at
 the history path as swapped paths. A v0.1.0 history whose ledger is missing
@@ -118,7 +119,7 @@ the ancestor-chain read rule in
 an earlier ledger, except a restore, whose missing stamp says only that no
 ledger could be identified when it was recorded (`unrecorded`).
 
-`history_events` is the append-only reliable-event receipt journal. Its primary
+`history_events` is the reliable-event journal, append-only for ordinary connections. Its primary
 key is `(run_id, event_seq)`. Every row retains timestamp, schema/body type,
 the original payload hash, a disposition-bound receipt hash, and exactly one of
 three checked shapes. Duplicate and rejected links are admitted only by the
@@ -146,7 +147,7 @@ order. Typed summary columns are writer-derived immutable projections of the
 retained canonical JSON and are rechecked when an envelope is decoded. The
 strict receipt table uses the composite primary key without
 a hidden SQLite `rowid`; guarded recursive-trigger writers and schema triggers
-make event rows append-only, so indexed classification cannot diverge from the
+prevent receipt rewrites, so indexed classification cannot diverge from the
 authenticated envelope. Run rows separately count
 duplicate and rejected receipts. Separate indexes serve event catch-up, item
 paging, identity-conflict checks, and typed summary aggregates.
@@ -161,6 +162,40 @@ failure messages are each limited to 1,024 UTF-8 bytes. Oversize text rejects hi
 degrading audit while leaving any earlier committed prefix incomplete and
 readable. Matching SQLite byte-length checks defend the stored contract. Phase
 detail and terminal axes are written only in the finalization transaction.
+
+## Pruning
+
+`db/prune.py` reviews both stages in one read snapshot. Only finalized runs
+with recorded items qualify. Stage one covers ends in [B, A) and stage two
+ends before B, both cutoffs in UTC. A stage already applied or removing no
+receipts is skipped. Each stage reports runs, items, receipts and the range
+of end times. The review also reports `reclaimable_bytes` (free pages times
+page size), even with both stages empty. One framed token binds the runs,
+stages and exact receipts, independent of the cutoffs and free space.
+
+Stage one removes successful no-ops and folder creations, skipped, canceled
+and deferred operations, and verified, baselined and canceled integrity
+results. It keeps degraded recordings and unknown kinds or results. Stage
+two removes all remaining file details. Links go with removed items. A
+hash-only rejection stays, but even a full duplicate of it goes at stage two.
+
+Each batch commits whole runs. `history_prune_marks` records stage, UTC time
+and removed item count. Receipt totals belong to review and commit results.
+Lossy progress leaves gaps, so `last_committed_seq` can exceed the original
+receipt count and cannot validate a stored total. `history_prune_counts` groups removed
+items by type, phase, kind, result and exact reason, including null. Summary
+classification applies the same predicates to held items and these counts.
+The run, phases, original hashes, watermarks and `item_count` never change.
+`held_item_count` counts remaining items, `removed_item_count` totals both
+stages, and `prune_stage` and `pruned_at` describe the latest stage.
+
+Marked runs must be finalized and have a valid UTC time for the latest
+stage. They can have gaps at either tail. No event or item may exceed its
+watermark, each stage's counts must sum to its mark, and held plus removed
+items must equal the recorded count. Stage two holds no items. Item pages
+number held items by position in original order, from one through the held
+count. Receipt checks still use the stored order. Event sequences never
+change. A reader must start a fresh item traversal after pruning.
 
 ## Window Policy
 
@@ -392,7 +427,8 @@ after confirmation. Location display and ledger membership stay separate.
 - `get_summary(run_token)` returns one terminal or incomplete snapshot with
   context, lifecycle, phase, watermarks, counts, axes, and phase summaries.
 - `get_item_page(run_token, after_order, through_order, limit)` keyset-pages
-  typed items by dense item order.
+  typed items by dense item order on unmarked runs. Marked runs use held
+  positions as described under [Pruning](#pruning).
 - `get_event_page(run_token, after_seq, through_seq, limit)` keyset-pages
   receipt-aware reliable events by sequence. Recorded and duplicate receipts
   expose their validated envelope; rejected receipts expose bounded
@@ -419,12 +455,12 @@ hash-only rejection receipt.
 Every current `HistoryEventView.schema_version` is exactly 5. Recorded and
 duplicate rows authenticate and decode the exact canonical envelope; rejected
 receipts instead expose `body=None`. A mixed-version page is unrepresentable:
-history v8 and v9 both hold only event-v5 rows, and unsupported, markerless or
+history v8 through v10 hold only event-v5 rows, and unsupported, markerless or
 incomplete database pairs refuse before mutating commands. The payload hash remains the identity of the
 retained envelope. Core source contains only the exact v5 decoder; no
 history row or repository route can select an older event decoder.
 
-Every event-page request verifies that `history_runs.last_committed_seq` is the
+On unmarked runs each event page verifies that `history_runs.last_committed_seq` is the
 actual maximum durable event sequence in the same read snapshot, including
 requests traversing an older caller-supplied watermark. A missing, trailing, or
 otherwise mismatched official row is history corruption, not an ordinary
@@ -483,7 +519,7 @@ then reads the summary to recover finalized terminal truth if the live terminal
 was missed, resubscribes after the committed watermark, and repeats if live
 replay advanced again during repair.
 
-Only the committed prefix can be repaired. If audit degraded before an event
+Only the retained part of a committed prefix can be repaired. If audit degraded before an event
 became durable, history correctly makes no claim that it can recover that tail.
 
 ## Failure Semantics

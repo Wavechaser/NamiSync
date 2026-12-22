@@ -72,7 +72,7 @@ from _released_fixture import (
     copy_released_role,
     released_columns,
 )
-from _v5_fixture import V5_BACKUPS, copy_v5_pair, v5_rows
+from _v5_fixture import V5_BACKUPS, copy_v5_pair, copy_v5_with_current_history, v5_rows
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -91,6 +91,7 @@ PINNED_FORMATS = {
         "path-key": 2, "preimage": 1, "recording": 1,
     },
     ("history", 9): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
+    ("history", 10): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
 }
 _HOLD_SQLITE = """
 import sqlite3, sys
@@ -626,7 +627,7 @@ def test_a_later_history_step_never_writes_the_callers_stamp(
 ) -> None:
     # The caller's stamp reaches only the 0.1.0 import; a later step that
     # writes it, past the write-once trigger, rolls back.
-    _ledger, history = copy_v5_pair(tmp_path / "data")
+    _ledger, history = copy_v5_with_current_history(tmp_path / "data")
     before = _facts(history, history=True)
     files = _bytes(history)
     assert {stamp for _id, stamp in before["stamps"]} - {None}

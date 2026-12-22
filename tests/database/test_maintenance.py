@@ -31,6 +31,7 @@ from namisync.db.maintenance import (
 import namisync.db.migration as migration
 from namisync.db.migration import DatabaseBackupFailed, MigrationStep, _BackupVerificationFailed
 from namisync.db.schema import (
+    HISTORY_SCHEMA_VERSION,
     LEDGER_SCHEMA_VERSION,
     DatabaseCause,
     DatabaseFacts,
@@ -734,9 +735,38 @@ def _upgraded_v5_pair(directory: Path) -> tuple[Path, Path, Path, Path]:
     saved = directory / next(name for name in V5_BACKUPS if name.startswith("ledger.db.backup-"))
     upgraded = upgrade_database_pair(ledger, history, create=True)
     assert upgraded.contract.state is DatabasePairState.READY
-    (kept,) = upgraded.backups
+    kept, history_backup = upgraded.backups
+    assert history_backup.name.startswith("history.db.backup-v9-")
     assert kept.name.startswith("ledger.db.backup-v5-")
     return ledger, history, saved, kept
+
+
+@pytest.mark.parametrize("source", ("maintenance", "migration"))
+def test_v9_history_upgrade_and_restore_keep_rows_and_add_only_empty_tables(tmp_path, source):
+    ledger, history = copy_v5_pair(tmp_path / "data", backups=True)
+    assert _check(ledger, history, role_history=True).state is DatabaseCheckState.OLDER
+    before = v5_rows(history, tmp_path / "before", history=True)
+    result = upgrade_database_pair(ledger, history, create=True)
+    assert result.contract.state is DatabasePairState.READY
+    assert v5_rows(history, tmp_path / "after", history=True) == before
+    fresh = _pair(tmp_path / "fresh", recorded=False)[1]
+    topology = "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name"
+    assert _query(history, topology) == _query(fresh, topology)
+    assert _query(history, "SELECT value FROM schema_metadata WHERE key = 'schema_version'") == [
+        (str(HISTORY_SCHEMA_VERSION),),
+    ]
+    backup = result.backups[1] if source == "migration" else history.parent / next(
+        name for name in V5_BACKUPS if name.startswith("history.db.backup-")
+    )
+    original = backup.read_bytes()
+    rows = v5_rows(backup, tmp_path / "saved", history=True)
+    restored = _restore(ledger, history, backup, role_history=True)
+    assert restored.updated_from == 9 and backup.read_bytes() == original
+    assert _check(ledger, history, role_history=True).state is DatabaseCheckState.OK
+    assert v5_rows(history, tmp_path / "restored", history=True) == rows
+    assert _counts(history) == {
+        **_counts(backup), "history_prune_marks": 0, "history_prune_counts": 0,
+    }
 
 
 def _ledger_facts(main: Path) -> dict[str, object]:

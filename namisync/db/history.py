@@ -273,6 +273,10 @@ class HistoryRunSummary:
     current_phase: str | None
     last_committed_seq: int
     item_count: int
+    held_item_count: int
+    prune_stage: int | None
+    pruned_at: datetime | None
+    removed_item_count: int
     duplicate_item_count: int
     rejected_event_count: int
     last_committed_at: datetime | None
@@ -776,6 +780,30 @@ class _ValidatedReceipt:
     item_order: int | None
 
 
+# All readers and observer admission check the same snapshot. Only marked
+# runs pay for counting the surviving rows. Validate each stage separately.
+_WATERMARK_COLUMNS = """
+    COALESCE((SELECT max(event_seq) FROM history_events WHERE run_id = run.id), 0)
+        AS actual_last_event_seq,
+    COALESCE((SELECT max(item_order) FROM history_events
+               WHERE run_id = run.id AND item_order IS NOT NULL), 0)
+        AS actual_last_item_order,
+    (SELECT max(stage) FROM history_prune_marks WHERE run_id = run.id) AS prune_stage,
+    (SELECT pruned_at FROM history_prune_marks WHERE run_id = run.id
+      ORDER BY stage DESC LIMIT 1) AS pruned_at,
+    COALESCE((SELECT sum(items) FROM history_prune_marks WHERE run_id = run.id), 0)
+        AS removed_items,
+    EXISTS(SELECT 1 FROM history_prune_marks AS mark
+            WHERE mark.run_id = run.id AND mark.items <> (
+                SELECT COALESCE(sum(items), 0) FROM history_prune_counts
+                 WHERE run_id = mark.run_id AND stage = mark.stage
+            )) AS bad_counts,
+    CASE WHEN EXISTS(SELECT 1 FROM history_prune_marks WHERE run_id = run.id)
+         THEN (SELECT count(*) FROM history_events
+                WHERE run_id = run.id AND item_order IS NOT NULL)
+         ELSE run.item_count END AS held_items"""
+
+
 class HistoryStore:
     def __init__(
         self,
@@ -833,20 +861,7 @@ class HistoryStore:
             try:
                 connection.execute("BEGIN")
                 row = connection.execute(
-                    """SELECT run.*,
-                              COALESCE((
-                                  SELECT tail.event_seq
-                                    FROM history_events AS tail
-                                   WHERE tail.run_id = run.id
-                                   ORDER BY tail.event_seq DESC LIMIT 1
-                              ), 0) AS actual_last_event_seq,
-                              COALESCE((
-                                  SELECT tail.item_order
-                                    FROM history_events AS tail
-                                   WHERE tail.run_id = run.id
-                                     AND tail.item_order IS NOT NULL
-                                   ORDER BY tail.item_order DESC LIMIT 1
-                              ), 0) AS actual_last_item_order
+                    f"""SELECT run.*, {_WATERMARK_COLUMNS}
                          FROM history_runs AS run
                         WHERE run.run_token = ?""",
                     (run_token,),
@@ -1344,20 +1359,7 @@ class HistoryObserver:
 
     def _ensure_run(self, connection: sqlite3.Connection) -> int:
         row = connection.execute(
-            """SELECT run.*,
-                      COALESCE((
-                          SELECT tail.event_seq
-                            FROM history_events AS tail
-                           WHERE tail.run_id = run.id
-                           ORDER BY tail.event_seq DESC LIMIT 1
-                      ), 0) AS actual_last_event_seq,
-                      COALESCE((
-                          SELECT tail.item_order
-                            FROM history_events AS tail
-                           WHERE tail.run_id = run.id
-                             AND tail.item_order IS NOT NULL
-                           ORDER BY tail.item_order DESC LIMIT 1
-                      ), 0) AS actual_last_item_order
+            f"""SELECT run.*, {_WATERMARK_COLUMNS}
                  FROM history_runs AS run
                 WHERE run.run_token = ?""",
             (self._context.run_token,),
@@ -1851,42 +1853,30 @@ class HistoryRepository:
                             ORDER BY COALESCE(started_at, created_at) DESC, id DESC
                             LIMIT ?
                        )
-                       SELECT selected.*,
-                              COALESCE(selected.started_at, selected.created_at)
+                       SELECT run.*,
+                              COALESCE(run.started_at, run.created_at)
                                   AS cursor_occurred_at,
-                              COALESCE((
-                                  SELECT tail.event_seq
-                                    FROM history_events AS tail
-                                   WHERE tail.run_id = selected.id
-                                   ORDER BY tail.event_seq DESC LIMIT 1
-                              ), 0) AS actual_last_event_seq,
-                              COALESCE((
-                                  SELECT tail.item_order
-                                    FROM history_events AS tail
-                                   WHERE tail.run_id = selected.id
-                                     AND tail.item_order IS NOT NULL
-                                   ORDER BY tail.item_order DESC LIMIT 1
-                              ), 0) AS actual_last_item_order,
-                              CASE WHEN selected.terminal_payload_hash IS NOT NULL
-                                   THEN selected.duplicate_item_count
+                              {_WATERMARK_COLUMNS},
+                              CASE WHEN run.terminal_payload_hash IS NOT NULL
+                                   THEN run.duplicate_item_count
                                    ELSE COALESCE(SUM(CASE
                                        WHEN event.event_disposition = 'duplicate'
                                        THEN 1 ELSE 0 END), 0) END
                                   AS durable_duplicate_item_count,
-                              CASE WHEN selected.terminal_payload_hash IS NOT NULL
-                                   THEN selected.rejected_event_count
+                              CASE WHEN run.terminal_payload_hash IS NOT NULL
+                                   THEN run.rejected_event_count
                                    ELSE COALESCE(SUM(CASE
                                        WHEN event.event_disposition = 'rejected'
                                        THEN 1 ELSE 0 END), 0) END
                                   AS durable_rejected_event_count
-                         FROM selected
+                         FROM selected AS run
                          LEFT JOIN history_events AS event
-                           ON event.run_id = selected.id
-                          AND selected.terminal_payload_hash IS NULL
-                          AND event.event_seq <= selected.last_committed_seq
-                        GROUP BY selected.id
-                        ORDER BY COALESCE(selected.started_at, selected.created_at)
-                                 DESC, selected.id DESC""",
+                           ON event.run_id = run.id
+                          AND run.terminal_payload_hash IS NULL
+                          AND event.event_seq <= run.last_committed_seq
+                        GROUP BY run.id
+                        ORDER BY COALESCE(run.started_at, run.created_at)
+                                 DESC, run.id DESC""",
                     (*parameters, limit + 1),
                 )
             )
@@ -1906,20 +1896,7 @@ class HistoryRepository:
         self._begin_read()
         try:
             row = self._connection.execute(
-                """SELECT run.*,
-                          COALESCE((
-                              SELECT tail.event_seq
-                                FROM history_events AS tail
-                               WHERE tail.run_id = run.id
-                               ORDER BY tail.event_seq DESC LIMIT 1
-                          ), 0) AS actual_last_event_seq,
-                          COALESCE((
-                              SELECT tail.item_order
-                                FROM history_events AS tail
-                               WHERE tail.run_id = run.id
-                                 AND tail.item_order IS NOT NULL
-                               ORDER BY tail.item_order DESC LIMIT 1
-                          ), 0) AS actual_last_item_order,
+                f"""SELECT run.*, {_WATERMARK_COLUMNS},
                           CASE WHEN run.terminal_payload_hash IS NOT NULL
                                THEN run.duplicate_item_count
                                ELSE COALESCE(SUM(CASE
@@ -1959,20 +1936,7 @@ class HistoryRepository:
         self._begin_read()
         try:
             run = self._connection.execute(
-                """SELECT run.*,
-                          COALESCE((
-                              SELECT tail.event_seq
-                                FROM history_events AS tail
-                               WHERE tail.run_id = run.id
-                               ORDER BY tail.event_seq DESC LIMIT 1
-                          ), 0) AS actual_last_event_seq,
-                          COALESCE((
-                              SELECT tail.item_order
-                                FROM history_events AS tail
-                               WHERE tail.run_id = run.id
-                                 AND tail.item_order IS NOT NULL
-                               ORDER BY tail.item_order DESC LIMIT 1
-                          ), 0) AS actual_last_item_order
+                f"""SELECT run.*, {_WATERMARK_COLUMNS}
                      FROM history_runs AS run
                     WHERE run.run_token = ?""",
                 (run_token,),
@@ -1983,18 +1947,29 @@ class HistoryRepository:
             _validate_prefix_snapshot(run)
             _validate_physical_watermarks(run)
             session_id = str(run["session_id"])
-            durable = int(run["item_count"])
+            durable = int(run["held_items"])
             through = durable if through_order is None else through_order
             _validate_watermark(after_order, through, durable, "item")
-            rows = tuple(
-                self._connection.execute(
+            if run["prune_stage"] is None:
+                rows = self._connection.execute(
                     """SELECT * FROM history_events
                         WHERE run_id = ? AND item_order > ? AND item_order <= ?
                         ORDER BY item_order LIMIT ?""",
                     (run["id"], after_order, through, limit),
                 )
-            )
-            items = tuple(_history_item(row, session_id) for row in rows)
+                items = tuple(_history_item(row, session_id) for row in rows)
+            else:
+                rows = self._connection.execute(
+                    """SELECT * FROM history_events
+                        WHERE run_id = ? AND item_order IS NOT NULL
+                        ORDER BY item_order LIMIT ? OFFSET ?""",
+                    (run["id"], min(limit, through - after_order), after_order),
+                )
+                # Authenticate the original order before projecting the held position.
+                items = tuple(
+                    replace(_history_item(row, session_id), item_order=position)
+                    for position, row in enumerate(rows, after_order + 1)
+                )
             next_after = after_order if not items else items[-1].item_order
             has_more = _dense_page_has_more(
                 len(items), limit, next_after, through, "item"
@@ -2021,20 +1996,7 @@ class HistoryRepository:
         self._begin_read()
         try:
             run = self._connection.execute(
-                """SELECT run.*,
-                          COALESCE((
-                              SELECT tail.event_seq
-                                FROM history_events AS tail
-                               WHERE tail.run_id = run.id
-                               ORDER BY tail.event_seq DESC LIMIT 1
-                          ), 0) AS actual_last_event_seq,
-                          COALESCE((
-                              SELECT tail.item_order
-                                FROM history_events AS tail
-                               WHERE tail.run_id = run.id
-                                 AND tail.item_order IS NOT NULL
-                               ORDER BY tail.item_order DESC LIMIT 1
-                          ), 0) AS actual_last_item_order
+                f"""SELECT run.*, {_WATERMARK_COLUMNS}
                      FROM history_runs AS run
                     WHERE run.run_token = ?""",
                 (run_token,),
@@ -2144,36 +2106,41 @@ class HistoryRepository:
         integrity_results = tuple(result.value for result in IntegrityResult)
         integrity_columns = ",\n".join(
             f"SUM(CASE WHEN event.item_type = 'integrity' AND event.result = ? "
-            f"THEN 1 ELSE 0 END) AS integrity_{index}"
+            f"THEN event.items ELSE 0 END) AS integrity_{index}"
             for index, _ in enumerate(integrity_results)
         )
-        rows = self._connection.execute(
-            f"""SELECT event.run_id,
-                       SUM(CASE WHEN {selected} THEN 1 ELSE 0 END)
+        # Group each source in index order before combining. A union of all
+        # raw items would make SQLite sort the whole population for GROUP BY.
+        aggregate = f"""SELECT event.run_id,
+                       SUM(CASE WHEN {selected} THEN event.items ELSE 0 END)
                            AS selected_operation_count,
-                       SUM(CASE WHEN {selected} AND event.kind <> ? THEN 1 ELSE 0 END)
+                       SUM(CASE WHEN {selected} AND event.kind <> ? THEN event.items ELSE 0 END)
                            AS selected_other_operation_count,
                        {integrity_columns},
                        SUM(CASE WHEN event.item_type = 'integrity'
                                      AND event.phase = ? AND event.result = ?
-                                THEN 1 ELSE 0 END) AS verify_phase_baseline_count
-                  FROM history_events AS event
-                       INDEXED BY history_events_run_item_aggregate_idx
-                  JOIN history_runs AS run ON run.id = event.run_id
-                 WHERE event.run_id IN ({placeholders})
-                   AND event.item_order IS NOT NULL
-                   AND event.event_seq <= run.last_committed_seq
-                   AND event.item_order <= run.item_count
-                 GROUP BY event.run_id""",
-            (
-                *reasons,
-                *reasons,
-                query.noop_operation_kind,
-                *integrity_results,
-                IntegrityMode.VERIFY.value,
-                IntegrityResult.BASELINED.value,
-                *run_ids,
-            ),
+                                THEN event.items ELSE 0 END) AS verify_phase_baseline_count"""
+        predicates = (
+            *reasons, *reasons, query.noop_operation_kind, *integrity_results,
+            IntegrityMode.VERIFY.value, IntegrityResult.BASELINED.value,
+        )
+        rows = self._connection.execute(
+            f"""WITH held AS (
+                    SELECT event.run_id, event.item_type, event.phase, event.kind,
+                           event.result, event.reason, 1 AS items
+                      FROM history_events AS event
+                           INDEXED BY history_events_run_item_aggregate_idx
+                      JOIN history_runs AS run ON run.id = event.run_id
+                     WHERE event.run_id IN ({placeholders})
+                       AND event.item_order IS NOT NULL
+                       AND event.event_seq <= run.last_committed_seq
+                       AND event.item_order <= run.item_count
+                )
+                {aggregate} FROM held AS event GROUP BY event.run_id
+                UNION ALL
+                {aggregate} FROM history_prune_counts AS event
+                 WHERE event.run_id IN ({placeholders}) GROUP BY event.run_id""",
+            (*run_ids, *predicates, *predicates, *run_ids),
         )
         by_run = {
             run_id: _empty_classification_aggregate() for run_id in run_ids
@@ -2192,16 +2159,17 @@ class HistoryRepository:
                 raise HistoryIntegrityError(
                     "history selected-operation aggregate is inconsistent"
                 )
+            prior = by_run[run_id]
             by_run[run_id] = _ClassificationCounts(
-                selected_operation_count=selected_count,
-                selected_other_operation_count=selected_other_count,
-                integrity_results=frozenset(
+                selected_operation_count=prior.selected_operation_count + selected_count,
+                selected_other_operation_count=prior.selected_other_operation_count + selected_other_count,
+                integrity_results=prior.integrity_results | frozenset(
                     result
                     for index, result in enumerate(integrity_results)
                     if int(row[f"integrity_{index}"]) > 0
                 ),
                 verify_phase_baseline=(
-                    int(row["verify_phase_baseline_count"]) > 0
+                    prior.verify_phase_baseline or int(row["verify_phase_baseline_count"]) > 0
                 ),
             )
         return by_run
@@ -2773,6 +2741,10 @@ def _history_summary(
         ),
         last_committed_seq=int(row["last_committed_seq"]),
         item_count=int(row["item_count"]),
+        held_item_count=int(row["held_items"]),
+        prune_stage=row["prune_stage"],
+        pruned_at=_optional_utc(row["pruned_at"]),
+        removed_item_count=int(row["removed_items"]),
         duplicate_item_count=int(row["duplicate_item_count"]),
         rejected_event_count=int(row["rejected_event_count"]),
         last_committed_at=_optional_utc(row["last_committed_at"]),
@@ -3009,11 +2981,21 @@ def _validate_prefix_snapshot(row: sqlite3.Row) -> None:
 
 def _validate_physical_watermarks(row: sqlite3.Row) -> None:
     try:
-        if (
-            int(row["actual_last_event_seq"])
-            != int(row["last_committed_seq"])
-            or int(row["actual_last_item_order"]) != int(row["item_count"])
-        ):
+        event_tail = int(row["actual_last_event_seq"])
+        item_tail = int(row["actual_last_item_order"])
+        events, items = int(row["last_committed_seq"]), int(row["item_count"])
+        if row["prune_stage"] is None:
+            valid = event_tail == events and item_tail == items
+        else:
+            decode_utc(row["pruned_at"])
+            valid = (
+                row["terminal_payload_hash"] is not None
+                and event_tail <= events and item_tail <= items
+                and row["held_items"] + row["removed_items"] == items
+                and not row["bad_counts"]
+                and (row["prune_stage"] != 2 or not row["held_items"])
+            )
+        if not valid:
             raise HistoryIntegrityError(
                 "history event watermark and item watermark disagree "
                 "with durable rows"

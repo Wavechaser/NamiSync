@@ -28,6 +28,7 @@ from namisync.db.contracts import DatabaseConnectionOwner, probe_database_file_c
 from namisync.db.history import HistoryRepository
 from namisync.db.recorder import LedgerRecorder
 from namisync.db.schema import (
+    HISTORY_SCHEMA_VERSION,
     HISTORY_FORMATS,
     LEDGER_FORMATS,
     LEDGER_SCHEMA_VERSION,
@@ -212,7 +213,7 @@ def _assert_migrated(ledger: Path, history: Path, *, stamped: bool = True) -> st
         **{f"format.{name}": str(FORMAT_VERSIONS[name]) for name in LEDGER_FORMATS},
     }
     assert _metadata(history) == {
-        "role": "history", "schema_version": "9",
+        "role": "history", "schema_version": str(HISTORY_SCHEMA_VERSION),
         **{f"format.{name}": str(FORMAT_VERSIONS[name]) for name in HISTORY_FORMATS},
     }
     with closing(sqlite3.connect(history.as_uri() + "?mode=ro", uri=True)) as connection:
@@ -462,16 +463,13 @@ def test_the_saved_v5_pair_reaches_v6_through_startup_migration(tmp_path: Path) 
 
     result = upgrade_database_pair(ledger, history, create=True)
 
-    # Only the ledger migrates; History, already current, is neither touched
-    # nor backed up.
     assert result.contract.state is DatabasePairState.READY
     assert [(database.role, database.source_version) for database in result.migrated] == [
-        ("ledger", 5),
+        ("ledger", 5), ("history", 9),
     ]
     assert re.fullmatch(r"ledger\.db\.backup-v5-\d{8}T\d{12}Z", result.backups[0].name)
-    assert sorted(path.name for path in ledger.parent.glob("*.backup-v*")) == [
-        result.backups[0].name,
-    ]
+    assert re.fullmatch(r"history\.db\.backup-v9-\d{8}T\d{12}Z", result.backups[1].name)
+    assert sorted(ledger.parent.glob("*.backup-v*")) == sorted(result.backups)
     assert v5_rows(history, tmp_path / "history-after", history=True) == history_rows
     assert _metadata(ledger)["schema_version"] == str(LEDGER_SCHEMA_VERSION) == "6"
     assert v5_rows(ledger, tmp_path / "after", history=False) == rows
@@ -516,7 +514,7 @@ def test_a_released_ledger_runs_every_step_in_one_transaction_with_one_backup(
     result = upgrade_database_pair(ledger, history, create=True)
 
     assert result.contract.state is DatabasePairState.READY
-    assert calls == [("ledger", 4, 6), ("history", 8, 9)]
+    assert calls == [("ledger", 4, 6), ("history", 8, HISTORY_SCHEMA_VERSION)]
     # Minted once by the 0.1.0 import, kept by the v6 step, stamped on History.
     assert minted == [_assert_migrated(ledger, history)]
     assert sorted(
@@ -659,7 +657,7 @@ def test_newer_role_refuses_pair_admission_without_reset_or_change(
     with closing(sqlite3.connect(history)) as connection:
         with connection:
             connection.execute(*(
-                ("UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'",)
+                (f"UPDATE schema_metadata SET value = '{HISTORY_SCHEMA_VERSION + 1}' WHERE key = 'schema_version'",)
                 if newer == "schema-version" else
                 ("UPDATE schema_metadata SET value = ? WHERE key = 'format.event'",
                  (str(FORMAT_VERSIONS["event"] + 1),))
@@ -700,7 +698,7 @@ def test_reset_required_ledger_never_brings_reset_advice_to_a_newer_or_misplaced
         with closing(sqlite3.connect(history)) as connection:
             with connection:
                 connection.execute(
-                    "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                    f"UPDATE schema_metadata SET value = '{HISTORY_SCHEMA_VERSION + 1}' WHERE key = 'schema_version'"
                 )
     before = {name: value for name, value in _entries(data).items() if not name.endswith(".claim")}
 
@@ -982,9 +980,7 @@ def test_the_saved_v5_pair_reports_each_phase_of_its_upgrade_in_order(tmp_path: 
     result = upgrade_database_pair(ledger, history, create=True, report=_recorded(reported))
 
     assert result.contract.state is DatabasePairState.READY
-    # A classification cold, one under the claims, the ledger's own phases,
-    # nothing for the current History, and the final classification.
-    assert reported == [_CHECKING, _CHECKING, *_phases("ledger"), _CHECKING]
+    assert reported == [_CHECKING, _CHECKING, *_phases("ledger"), *_phases("history"), _CHECKING]
     reported.clear()
     upgrade_database_pair(ledger, history, create=True, report=_recorded(reported))
     assert reported == [_CHECKING]
@@ -1031,6 +1027,6 @@ def test_a_raising_reporter_changes_neither_the_result_nor_any_file(
             _entries(ledger.parent),
         ))
 
-    assert len(calls) == 7
+    assert len(calls) == 11
     assert outcomes[1] == outcomes[0]
     assert outcomes[0][0].state is DatabasePairState.READY

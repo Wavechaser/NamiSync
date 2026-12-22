@@ -25,7 +25,7 @@ from namisync.workflows.database_pair import (
 )
 
 from _child_process import WAIT_SECONDS, Child
-from _v5_fixture import copy_v5_pair
+from _v5_fixture import copy_v5_with_current_history
 
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing and claims")
@@ -132,7 +132,7 @@ def _kept(path: Path, version: int) -> str:
 
 
 def test_an_update_killed_mid_backup_leaves_a_temporary_check_reports(tmp_path: Path) -> None:
-    ledger, history = copy_v5_pair(tmp_path / "data")
+    ledger, history = copy_v5_with_current_history(tmp_path / "data")
     _stop_and_kill("os", "rename", "1", "before", "upgrade", str(ledger), str(history))
     (temporary,) = ledger.parent.glob("ledger.db.migration-*.tmp")
     assert temporary.stat().st_size > 0
@@ -168,7 +168,7 @@ def test_an_update_killed_mid_backup_leaves_a_temporary_check_reports(tmp_path: 
 def test_repeated_killed_starts_keep_one_update_backup_each_and_check_lists_both(
     tmp_path: Path,
 ) -> None:
-    ledger, history = copy_v5_pair(tmp_path / "data")
+    ledger, history = copy_v5_with_current_history(tmp_path / "data")
     for _ in range(2):
         _stop_and_kill(
             "namisync.db.migration", "_publish_backup", "1", "after", "upgrade",

@@ -261,7 +261,7 @@ def test_adoption_validates_the_pair_live_or_returns_the_cold_result(
         with closing(sqlite3.connect(runtime.history_path)) as connection:
             with connection:
                 connection.execute(
-                    "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                    f"UPDATE schema_metadata SET value = '{schema_module.HISTORY_SCHEMA_VERSION + 1}' WHERE key = 'schema_version'"
                 )
     files = {
         path.name: path.read_bytes() for path in runtime.ledger_path.parent.iterdir()
@@ -325,7 +325,7 @@ def test_adoption_whose_live_pair_check_refuses_returns_the_cold_result(
             with closing(sqlite3.connect(runtime.history_path)) as connection:
                 with connection:
                     connection.execute(
-                        "UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'"
+                        f"UPDATE schema_metadata SET value = '{schema_module.HISTORY_SCHEMA_VERSION + 1}' WHERE key = 'schema_version'"
                     )
 
     monkeypatch.setattr(contracts_module.DatabaseConnectionOwner, "__init__", owner)

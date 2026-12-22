@@ -37,6 +37,7 @@ from .connections import validate_database_path
 from .contracts import DatabaseDamagedError
 from .schema import (
     HISTORY_SCHEMA_VERSION,
+    HISTORY_V10_PRUNING,
     LEDGER_SCHEMA_VERSION,
     LEDGER_V6_INDEXES,
     RELEASED_HISTORY_SCHEMA_VERSION,
@@ -440,13 +441,21 @@ def _add_correspondence_indexes(
     connection.execute("UPDATE schema_metadata SET value = '6' WHERE key = 'schema_version'")
 
 
+def _add_history_pruning(connection: sqlite3.Connection, context: MigrationContext) -> None:
+    for statement in HISTORY_V10_PRUNING:
+        connection.execute(statement)
+    connection.execute("UPDATE schema_metadata SET value = '10' WHERE key = 'schema_version'")
+
+
 _LEDGER_V5 = MigrationStep("ledger", 5, 6, _add_correspondence_indexes)
+_HISTORY_V9 = MigrationStep("history", 9, 10, _add_history_pruning)
 # (role, source schema version) -> the step from it. Every version from the
 # oldest supported source to the current one must have an entry (tested).
 MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep | ReleasedImport] = {
     ("ledger", _LEDGER_V4.source_version): _LEDGER_V4,
     ("ledger", _LEDGER_V5.source_version): _LEDGER_V5,
     ("history", _HISTORY_V8.source_version): _HISTORY_V8,
+    ("history", _HISTORY_V9.source_version): _HISTORY_V9,
 }
 
 
@@ -947,6 +956,12 @@ def _kept_state(connection: sqlite3.Connection, role: str) -> dict[str, object]:
     return state
 
 
+def _expected_counts(before: dict[str, int], tables) -> dict[str, int]:
+    """Every earlier table keeps its count and each new table starts empty."""
+
+    return dict.fromkeys(tables, 0) | before
+
+
 def _require_kept(
     connection: sqlite3.Connection,
     role: str,
@@ -954,12 +969,9 @@ def _require_kept(
     step: MigrationStep,
 ) -> None:
     after = _kept_state(connection, role)
-    # A table the step added must start empty; every earlier one keeps its count.
-    counts = after["row counts"]
-    after["row counts"] = {
-        table: count for table, count in counts.items() if count or table in kept["row counts"]
-    }
     for fact, value in kept.items():
+        if fact == "row counts":
+            value = _expected_counts(value, after[fact])
         if after[fact] != value:
             raise sqlite3.DatabaseError(f"{_step_name(step)} changed its database's {fact}")
 

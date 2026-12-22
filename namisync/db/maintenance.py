@@ -32,6 +32,7 @@ from .migration import (
     DatabaseBackupFailed,
     MigrationContext,
     _BackupVerificationFailed,
+    _expected_counts,
     _row_counts,
     publish_verified_copy,
     require_no_open_handles,
@@ -1132,11 +1133,9 @@ def _verify_image(
         raise sqlite3.DatabaseError("restore image failed its foreign key check")
     # The full current reader contract; a ledger is no longer a backup.
     _validate_reader_contract(copy, history=history)
-    # Every table and its count equal the backup's: this holds only while no
-    # step adds a table, adds or rewrites a row, or adds a schema_metadata row
-    # (none in B21; MigrationStep permits a new empty table). A step that does
-    # must update this check with it.
-    if _row_counts(copy, facts.counts) != facts.counts or set(_tables(copy)) != set(facts.counts):
+    # The current contract above pins exactly which tables an upgrade added.
+    counts = _row_counts(copy, _tables(copy))
+    if counts != _expected_counts(facts.counts, counts):
         raise sqlite3.DatabaseError("restore image row counts differ from the backup")
     if not history and (
         _lineage(copy) != facts.lineage
@@ -1366,7 +1365,9 @@ def restore_database(
             confirmed_id, confirmed_counts = _confirm(resolved, history=history)
         except (DatabaseAdmissionError, OSError, sqlite3.Error, ValueError) as error:
             raise _unconfirmed(role, resolved, source, kept, error) from error
-        if confirmed_id != instance_id or confirmed_counts != facts.counts:
+        if confirmed_id != instance_id or confirmed_counts != _expected_counts(
+            facts.counts, confirmed_counts,
+        ):
             raise _unconfirmed(
                 role, resolved, source, kept,
                 ValueError("the database read back is not the restored content"),
