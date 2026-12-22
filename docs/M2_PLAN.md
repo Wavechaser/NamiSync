@@ -1203,9 +1203,18 @@ Checkpoints:
   user decision, 2026-12-20). A desktop action that uses a ledger id read
   before another process restored the ledger refuses instead of reaching
   another file or folder. Depends on M2-B3b, whose own restore refuses while
-  such views are open. Design input: one instance-bound reference, the id
-  carried with the ledger instance it was read under and checked in the same
-  snapshot or under the recorder's claim.
+  such views are open.
+  - **Bind when reading.** Read the [ledger instance](DATABASE.md#ledger-instance-and-ids)
+    in the same snapshot as the ids. One Inventory view or Recents list can
+    carry it once for all its rows. A selection or request that leaves that
+    view keeps the originating instance. A blank task needs no stamp.
+  - **Validate when consuming.** Compare the instance in the snapshot that
+    resolves the id or under the recorder's claim through the write. An
+    earlier admission check alone leaves a gap. For a short operation a
+    shared claim can instead span the original read through final use.
+  - **Never silently rebind.** A fresh read belongs to the new instance.
+    Never give its stamp to earlier selections, pending requests or results.
+    Refuse stale actions and keep old results off replacement rows.
   - **Inherited from M2-B3b**, with the locations Setup remembers.
     - Inventory acknowledge and restore by row id are not plans, so the
       plan's instance check does not cover them (M2-A4).
@@ -1234,13 +1243,31 @@ Checkpoints:
     are not affected, since they use the volume and path.
     `probe_recent_pairs` replies with ids and no instance, so an old Recents
     list can show another folder's availability; choosing one is refused.
-  - **Look into narrowing M2-B3b's blanket block** (user, 2026-12-20).
-    Active work should always block a ledger restore: syncs, and Inventory
-    or integrity work that is running. Open views need not, and integrity
-    results only sometimes; perhaps a restore can retire a result's live
-    association with its rows instead. Report the complexity first. An
-    instance-bound reference makes narrowing more reasonable, not required:
-    closing tabs first stays acceptable.
+  - **Proposed outcomes.**
+    1. Preserve the instance through Recents probes, Setup selection and
+       Inventory and integrity admission, including the final folder lookup.
+    2. Bind Inventory views and selections to their instance through
+       acknowledge and restore of missing rows.
+    3. Keep retained integrity results, including unrecorded items, from
+       attaching to replacement rows after Refresh or resume.
+    4. **Conditional.** After tracing the first three outcomes, report the
+       cost of letting passive views stay open during a desktop ledger
+       restore. Keep close-first if this needs a new cross-task protocol.
+       Reviewed plans, pending admissions, queued, running or paused work
+       and unresolved mutations still block restore. If narrowed, retire
+       stale actions and row associations, preserve historical results and
+       offer a fresh folder lookup without rescanning. Use the desktop's
+       restore signal locally. An external change may surface on the next
+       read or action. A late reply must never reactivate a retired view.
+  - **Verification.** From another process, restore a ledger that reuses
+    both location and row ids for different folders and files. Exercise a
+    restore between admission and binding, a hidden tab, a read in flight,
+    a stale selection and a retained integrity result. Verify no action or
+    result reaches the replacement records and fresh choices still work.
+    If outcome 4 ships, repeat through desktop restore and check its blockers.
+  - **Non-goals.** Schema or primary key changes, polling, automatic scans
+    and redesigning task persistence. Reuse existing plan, resume, purge
+    and forget checks.
 - **M2-B9 Same-task retry and Edit setup** (proposed). In-place replacement with
   its routing, close-at-admission and reserved slot; Verification retries; task-
   owned admitted bindings. Replacing a paused run (the predecessor wait) may
