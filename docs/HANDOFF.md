@@ -5,33 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-B3c History pruning and reset — 2026-12-22, against `c27d7b6e`
+## Development high-contrast preview — 2026-12-22, against `66d13697`
 
-**Next** — Discuss automatic pruning with the user before any build. The
-[B3c row](M2_PLAN.md#segment-b--see-and-act-on-what-happened) holds the
-options. Also for the user: whether update backups get a removal, and a
-proposed row for the recovery messages of
-[BUG-0454](BUGS.md#bug-0454), [BUG-0455](BUGS.md#bug-0455) and
-[BUG-0456](BUGS.md#bug-0456). B22 remains on hold. The user wants an
-Astra and Opus builder comparison later.
+**Done** — `.\tools\desktop\gui.ps1 -Mode forced` previews dark forced colors
+with an opaque host. See [TOOLS](TOOLS.md). Close the existing development
+shell before switching modes.
 
-**Done** — `ece84e83` to `c27d7b6e`. History v10 with staged pruning,
-`namisync prune-history` and `namisync reset`, both dates and Prune on the
-Database page, archives restorable there. Built by GPT-6.3 Astra through
-Codex, reviewed by Claude for each outcome and once as a whole.
+**Verified** — 59 focused tests passed. An isolated WebView2 probe saw
+forced colors, high contrast and opaque black versus normal colors and Mica
+on default launch. The headed suite passed 52 of 59 initially. Five frame
+foreground checks, isolation and a rail timeout passed unchanged in the
+20-test rerun.
 
-**Verified** — Ordinary run at `526a5c4d`: 10,232 passed, six skipped, one
-failed. The failing test expected History v9 and was fixed (`a1dd8164`,
-tools 629 passed, three skipped). At `c27d7b6e`: core and interfaces 5,591
-passed, two skipped, database and workflows 2,246 passed, one skipped, and
-`lint-imports` 13 kept. Full headed set: 59 passed on its second run.
-
-**Watch** — In the first headed run one frame window missed the five-second
-startup deadline while its page still read "Starting...", which failed 18
-checks. The file then passed alone here and at `631a310a`, and the full set
-passed. Cause unknown. A user would see NamiSync close at start.
+**Next** — Discuss automatic pruning before building it under
+[B3c](M2_PLAN.md#segment-b--see-and-act-on-what-happened). Preserve the
+open questions about update backup removal and recovery messaging for
+BUG-0454 through BUG-0456. B22 remains on hold. The user wants an Astra
+and Opus builder comparison later.
 
 **In flight** — None. Nothing pushed.
 
-**Not verified** — Daylight-saving zones, a clock moved back, a full disk,
-a network share, power loss, a packaged build and screen readers.
+**Not verified** — First paint before WebView2's loaded event, real Windows
+contrast theme transitions and the full ordinary suite.
