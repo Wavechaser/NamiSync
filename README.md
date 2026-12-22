@@ -70,7 +70,8 @@ copy does not conceal an unsuccessful verification or a failure to save evidence
 The desktop's History page and the CLI show retained runs, and Locations
 lists the folders the ledger tracks. Database checks, backs up and restores both
 databases. It can also delete one confirmed maintenance backup or
-abandoned temporary file at a time.
+abandoned temporary file at a time, and prune old file details from History
+while every run keeps its outcome and counts.
 The desktop and CLI use the same
 underlying workflows.
 
@@ -257,6 +258,14 @@ namisync backup
 namisync restore ledger $env:LOCALAPPDATA\NamiSync\ledger.db.backup-g1-20260101T120000000000Z
 ```
 
+Remove old file details from History, or archive one database and start it
+empty. Both show what would happen and ask first:
+
+```powershell
+namisync prune-history
+namisync reset history
+```
+
 `trash` is the default deletion policy; `additive` is public, while `mirror`
 remains guarded and hidden. There is no `--yes` bypass. Location commands
 require exactly one root or `--location-id`; repeatable `--path` values are
@@ -278,7 +287,7 @@ never hides the other result axes in rendered output.
 
 - No durable plan/session queue or restart-resume.
 - No cross-process desktop task visibility, background integrity, concurrent
-  file execution, or history retention controls.
+  file execution, or automatic History pruning.
 - No automatic execution or bypass of reviewed-plan confirmation.
 - The desktop host requires standard Windows permissions and refuses elevated
   launches before exposing commands. [Defense model](docs/DEFENSE.md#21-supported-environment-and-trusted-computing-base)
@@ -383,7 +392,9 @@ the user scrolls. A History page shows recorded runs and their items and opens a
 recorded pair in a new Setup. Locations lists the ledger's locations and can
 purge acknowledged missing rows or forget a location, each recorded in History.
 Database checks, backs up and restores both databases. A ledger restore names the
-open tasks that stand in its way.
+open tasks that stand in its way. Old file details can be pruned from History in
+two stages while every run keeps its outcome and counts, and the command line can
+archive either database and start it empty.
 Database updates now run in stages behind a visible startup window.
 
 ### M2 Segment A

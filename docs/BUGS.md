@@ -4496,6 +4496,29 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0457"></a>
+
+- MINOR - OPEN (2026-12-22). Abandoned validation copy accumulation.
+  Killing a command while it validates a database that has a WAL leaves a
+  hidden `namisync-db-contract-*` folder beside the databases, holding a
+  copy of up to the whole database. `check` does not list it and nothing
+  removes it. Cause: the private image in `db/contracts.py` is removed only
+  by its own process. Older than M2-B3c, whose checkpoint review found three
+  after a stress run with 20% kills. Only disk space is lost.
+
+<a id="bug-0456"></a>
+
+- MODERATE - OPEN (2026-12-22). Interrupted restore original omission.
+  A restore over a database that does not check `ok`, killed after its last
+  set-aside rename and before the new image arrives, leaves the original
+  whole under `<main>.replaced-<stamp>Z`. `namisync check` then reports the
+  database missing and offers to start a new one or restore a backup,
+  without naming that file. A sync then starts an empty database, and `check`
+  reads `ok`. Nothing is deleted. Cause: `check` names a kept original only
+  while a sidecar remains beside the missing main. Reset's own set-aside
+  files are listed. Reproduced at `631a310a` too. Akin to
+  [BUG-0455](#bug-0455).
+
 <a id="bug-0455"></a>
 
 - MODERATE - OPEN (2026-12-22). Interrupted replacement and empty state

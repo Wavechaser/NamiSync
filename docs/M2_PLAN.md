@@ -18,7 +18,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (2026-12-22).** [G1–G24](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
-[Segment S is closed](#maintenance-close). B3c is in progress (user, 2026-12-22).
+[Segment S is closed](#maintenance-close). B3c's manual pruning and reset are
+complete. Its automatic pruning waits for a design discussion with the user.
 B22 remains on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -593,6 +594,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-19 | B3a checkpoint review | An optional dependency is admitted through a gate that requires it, or its unusable state is missed until the work is done, and the direction then names a step that does not address it | command-line forget and purge, History's start check | BUG-0436; checkpoint review findings 1, 4, 7 (B3a row) | met after a second decision (2026-12-20, `fe0a3703`): the correction's fresh review found one further instance, a line of its own blaming History for a ledger's refusal; the user approved removing it, and its confirmation found no other. Its directions are akin to A6a's line and the B12d, B12e line |
 | 2026-12-20 | B3b | Guidance for a refusal or failure names a step that does not address the condition, or is unsafe where it is read | database maintenance and History guidance, window and command line | outcome 3's review: a restore command that named no database and so restored the default pair (fixed in `4f616f06`), and a failed backup's guidance that names none; outcome 4's review: a History another program is writing is directed to `namisync check`; the design study (2026-12-20, reproduced): the startup refusal of a damaged ledger opened with `--data-dir` names `namisync restore ledger` without databases, which replaces the healthy default ledger, and the Data and History pages name `namisync check` the same way | met (2026-12-20, `75e09fe0`): the user approved one correction as its own row, M2-B23. Every command the desktop shows is run as printed beside a healthy default pair; its first build's choice of a backup was withdrawn, not refined. B3b's checkpoint review found one older instance left, the location list beside a damaged ledger ([BUG-0446](BUGS.md#bug-0446)) |
 | 2026-12-20 | B3b | A location id read from one ledger is used against the ledger that replaced it, because each holder of a copy is cleared by name after a restore | Setup, its queued pairs and folder admission | outcome 5's review: a queued pair already being admitted, and a choice put back by a cancelled Browse | met for a restore made in the same window (2026-12-20, outcome 5): a remembered choice and an admitted folder each carry the instance of the ledger they were read from, and admission refuses another's, so no page copy has to be found. A fresh review found no route past it. A restore by another process between an Inventory start's admission and its bind still reaches the wrong folder; that case is M2-B22's by user decision |
+| 2026-12-22 | B3c | After an interrupted replacement, a surface treats the missing main as an empty or new database and leaves out the original kept beside it | database checks, locations, History and startup | O2's two reviews: directions that offered older kept copies, or moved a good one (fixed before `0b38d0f3`), [BUG-0455](BUGS.md#bug-0455); the checkpoint review: [BUG-0456](BUGS.md#bug-0456), older than the row. [BUG-0454](BUGS.md#bug-0454), damage read as an access problem, is akin | not applied: nothing is lost in any instance. Parked for the user as a proposed row. Akin to B3b's guidance line |
 
 Checkpoints:
 
@@ -1072,8 +1074,9 @@ Checkpoints:
     closes during every kind of maintenance, two processes at once, and a long
     session of restores: the database was always whole, the replaced one was
     kept when it was replaced, and no success was reported that had not
-    happened. Its three findings are open: [BUG-0444](BUGS.md#bug-0444),
-    [BUG-0445](BUGS.md#bug-0445), [BUG-0446](BUGS.md#bug-0446).
+    happened. Of its three findings, [BUG-0444](BUGS.md#bug-0444) and
+    [BUG-0445](BUGS.md#bug-0445) are fixed and [BUG-0446](BUGS.md#bug-0446) is
+    open.
   - **Verified.** Ordinary suite at `a32ecc7d`: 10083 passed, 6 skipped;
     `lint-imports` 13 kept; the Data page journey in a real window.
   - **Not verified.** The interactive `-m headed` set, held until after the
@@ -1106,136 +1109,69 @@ Checkpoints:
     6 skipped; `lint-imports` 13 kept.
   - **Not verified.** A real packaged build; Ctrl+C on the real dialog.
   - **Left open** (pre-existing, in [BUGS](BUGS.md)): BUG-0441, the same
-    conditions worded as access problems on the command line; BUG-0442,
-    undecodable schema text read as an access problem; BUG-0443, a restore
-    that stops after moving a damaged database's `-wal` aside, where `check`
-    then reads ok.
-- **M2-B3c History pruning and archive-and-reset** (in progress; accepted by the
-  user, 2026-12-20, started 2026-12-22 after the Database page got its own view). History
-  pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
-  counted confirmations and pruned runs shown as what History holds. Since
-  the user's decision of 2026-12-18, M2-B21 makes B's first schema change
-  and owns the staged migration design; B3c's schema changes build on it.
-  Design input kept here: History's delete triggers block pruning.
-  - **From M2-B21** (user, 2026-12-19): every upgrade start that is killed
-    or fails after publishing its backup adds another permanent,
-    never-rotated migration backup (accepted as a limitation; removal is
-    hard because a stale-looking backup must first be proven not to be the
-    only copy of the current source). B21's `check` already lists them
-    (role, version, date, size) with no removal advice; look into whether a
-    user-directed removal is cheap housekeeping.
-  - **From M2-B12** (user decision, 2026-12-14): the CLI's pruning and
-    archive-and-reset ship with their workflows here, and `verify --run`
-    gains its pruned refusal (naming the date and the wider command) through
-    M2-B12b's run-scope resolver.
+    conditions worded as access problems on the command line. BUG-0442 and
+    BUG-0443 were fixed in M2-B3c.
+- **M2-B3c History pruning and archive-and-reset** (manual pruning and reset
+  delivered, 2026-12-22; automatic pruning waits for its design with the
+  user). Depends on B3a and B6. Accepted by the user, 2026-12-20. Delivered:
+  - **O1** (`ece84e83`). [Pruning](HISTORY.md#pruning) in the History
+    database. v10 adds a mark per run and stage and counts of what each stage
+    removed. A pruned run's outcome and counts read as before.
+  - **O2** (`0b38d0f3`). `namisync reset ledger|history` archives a healthy
+    database, or sets an unusable one aside whole, and starts an empty one.
+    Restore and reset move the main first, and `check` prints commands that
+    copy an interrupted set back. Fixed [BUG-0442](BUGS.md#bug-0442),
+    [BUG-0443](BUGS.md#bug-0443) and [BUG-0445](BUGS.md#bug-0445).
+  - **O3** (`377ca1ff`). `namisync prune-history`, both dates as settings
+    (`settings.json` v3), a `prune` run in History, and `verify --run`'s
+    refusal after stage two.
+  - **O4** (`526a5c4d`). Both dates and Prune on the Database page, archives
+    listed there for restore but not deletion, and pruned runs on the History page.
   - **Decisions** (user, 2026-12-20).
     1. Pruning is staged by a run's age: every file detail is kept for 30
        days, then only those that are not a no-op, for 12 months, then none.
-       Both dates can be chosen. If the first stage proves very big, one
-       stage removes all file details past the date.
-       The first stage keeps copies, updates, deletions, failures,
-       unsupported files, mismatches, disappearances and reappearances.
-       Unchanged, verified and baselined files, and everything else, become a
-       count.
+       Both dates can be chosen. The first stage keeps copies, updates,
+       deletions, failures, unsupported files, mismatches, disappearances and
+       reappearances. Everything else becomes a count.
     2. Archive-and-reset, for either database, is on the command line only.
     3. Manual pruning comes first. The two dates are a setting.
     4. Automatic pruning joins this row after it, not instead of it. How it
        runs needs more design and discussion with the user before any build.
        The user leans toward startup, when nothing is running, within a fixed
        time, pruning as much as fits.
-  - **Design** (design consult at `e99cd993`, 2026-12-20, before those
-    decisions, and a second pass on the staged rule at `4c78ca50`; nothing
-    built). Observed on scratch databases unless marked inferred.
-    - *Growth.* About 1 KB a file a run: each sync and verify records one
-      receipt for every file in scope. In a copy of the development History,
-      1,924 of 2,343 item receipts are a sync's unchanged files. Weekly syncs
-      of 100,000 files come to about 5 GiB a year (arithmetic).
-    - *Pruning* keeps the run, its headline and its counts by kind, result and
-      reason. Unfinished runs and runs without items are
-      never candidates. At v9 one run without its items makes the whole list
-      unreadable and its headline is computed from those rows, so History needs
-      a v10 step that only adds: marks keyed by run and stage, and append-only
-      counts of what each pass removed. Both stages use it.
-    - *Stage one* in recorded terms. Kept: a succeeded copy, update, trash or
-      delete; any failed or blocked operation; an integrity result of
-      mismatched, modified, missing, unsupported or error. Moves and case
-      changes are kept too, as changes the user's list did not name (inferred),
-      and so is any kind or result the rule does not know. Counted: no-ops,
-      verified and baselined, created folders, and skipped, canceled and
-      deferred operations. A duplicate or rejected receipt goes with the one it
-      is linked to. A scan records no file details in History, so its
-      disappearances and reappearances are only in the ledger. At v9 a run missing only some items reads short
-      without an error, or fails the list if its last item is gone.
-      Kept items are therefore shown numbered by position, so paging and the
-      bridge's checks stay as they are. `verify --run` reads only copies, so
-      it stays available after stage one and refuses after stage two.
-      FEATURES' History Replay ends for a run at stage one, since its scope
-      includes unchanged files.
-    - *Both dates* are given in one review and one confirmation that counts each
-      stage; the token covers both.
-    - *Verdict on size*: staged, not very big (about 400 to 500 product lines
-      over a single stage, estimated). Fall back to one stage if the prune's
-      review finds a reader that needs a partly held run's original order
-      numbers.
-    - *Automatic pruning, to discuss.* Batched deletion took about 1 s per
-      100,000 receipts, and needs no compaction, since later runs reuse the
-      freed space. A fixed time falls behind when a start's share is larger
-      than what was added since the last one, and an app left open or used
-      only from the command line has no start. Inferred: turning it on through
-      an ordinary counted prune would clear the backlog and be the consent.
-      Alternative to a fixed time: prune just after the window opens, batch by
-      batch, and stop when a task starts.
-    - *Open for the user*: whether a prune backs History up first (recommended:
-      no).
-    - *The delete triggers* stay for every ordinary connection; the prune
-      deletes on a private connection with triggers off, in batches, each
-      committed with its counts and mark, then compacts. At 1,000 MiB a prune
-      of 82% took 8.7 s and the compaction 3.4 s, leaving 180 MiB; real kills
-      left each batch done or not begun. Compaction needs about the kept size
-      free twice (the temporary folder and beside the database).
-    - *Archive-and-reset* is restore's publication with an empty image, one
-      database a call, with no schema change: a database that checks `ok` is
-      archived as a verified copy that is never rotated and that `restore`
-      accepts; any other is set aside as restore sets it aside, with NamiSync
-      closed. A ledger reset loses the tracked locations, baselines and
-      pairings from the live ledger, and takes restore's blanket block.
-    - *Migration backups*: the consult advises against a control; whether one is
-      safe to delete takes a full check, and even then a 0.1.0 backup may hold
-      the only copy of rows the update removed.
-    - *Assumptions to attack.* Nothing writes to a finalized run after its
-      observer closes; the counts carry everything a headline needs; pruning
-      needs no usable ledger; timings stay linear past 1 GiB (inferred).
-  - **Outcomes** (expanded 2026-12-22 at `45cf7ecb`). Each is reviewed and
-    committed on its own. O1 and O2 share no files.
-    - *O1 Pruning in the History database.* v10 adds two tables: a mark per
-      run and stage, and the counts each stage removed, by the classification
-      index's own columns. A review and its token, the batched delete, its
-      compaction, and every History read of a pruned run. Owners: `db/schema.py`,
-      `db/migration.py`, `db/history.py` and a new `db/prune.py`. Gate: a
-      pruned run's summary equals the one read before, field by field, except
-      what says it was pruned; real kills leave each run at a whole stage.
-    - *O2 Archive-and-reset.* `namisync reset ROLE`. Owners: `db/maintenance.py`,
-      `workflows/database_maintenance.py`, the runtime, service and CLI. Gate:
-      the archive restores through the ordinary `restore`; real kills leave
-      the old database, the new one, or the old one under the name printed.
-    - *O3 Pruning workflow and command.* The two dates as settings,
-      `namisync prune-history`, its History run, and `verify --run`'s refusal.
-    - *O4 Desktop.* The Database page's pruning control and dates, and how
-      the History page shows a pruned run. Gate includes the installed Data
-      and History journeys.
-    - *O5 Close.* Whole-checkpoint review, then documents. Automatic pruning
-      is discussed with the user before anything is built.
-  - **Rules fixed at expansion.** A run's age counts from its recorded end, in
-    whole local days, so a review stays valid all day. The dates are days
-    kept: 30 and 365 by default, 1 to 18,250, the second never shorter than
-    the first. Both cuts come from one review. Pruning takes History's
-    exclusive claim without waiting and refuses while tasks use it. It makes
-    no backup first, and its confirmation says the details cannot be brought
-    back except from a backup. A kept item also includes any whose recording
-    was degraded.
-  - **Non-goals.** Removing migration backups (the consult advises against it;
-    the user has not decided), pruning by run, activity or folder, History
-    export, and any change to the append-only triggers.
+  - **Defaults taken** (orchestrator, 2026-12-22). A run's age counts from its
+    recorded end in whole local days. 30 and 365 days, 1 to 18,250, the
+    second never shorter than the first. No backup is made first, and the
+    confirmation says so. Moves, case changes, degraded recordings and
+    unknown kinds are kept at stage one. A scan records no file details in
+    History, so its disappearances and reappearances are only in the ledger.
+  - **Automatic pruning, to discuss.** The rate was about 1 s per 100,000
+    receipts in the design study. It needs no compaction, since later runs
+    reuse the freed space. A fixed time falls behind when a start's share is
+    larger than what was added since the last one, and an app left open or
+    used only from the command line has no start. Inferred: turning it on
+    through an ordinary counted prune would clear the backlog and be the
+    consent. Alternative to a fixed time: prune just after the window opens,
+    batch by batch, and stop when a task starts.
+  - **Open for the user.** Update backups still have no removal (from M2-B21).
+    The design consult advises against a control: whether one is safe to
+    delete takes a full check, and even then a 0.1.0 backup may hold the only
+    copy of rows the update removed.
+  - **Checkpoint review** (2026-12-22, at `526a5c4d`). No blocking finding.
+    About 80 kills, two and more processes at once, a 200 MB History, 240
+    random runs through both stages and every printed command run as shown:
+    no loss, no false success, no changed outcome or count. Two findings of
+    this row were corrected: a reader elsewhere made a finished compaction
+    read as failed, and an unusable temporary folder stopped a large prune
+    partway. Two older ones are open: [BUG-0456](BUGS.md#bug-0456) and
+    [BUG-0457](BUGS.md#bug-0457).
+  - **Recovery messages.** [BUG-0454](BUGS.md#bug-0454),
+    [BUG-0455](BUGS.md#bug-0455) and BUG-0456 share one mechanism
+    (the ledger's last line). It goes to the user as a proposed row.
+  - **Not verified.** Daylight-saving zones, a clock moved back, a full disk,
+    a network share, power loss, a packaged build, a screen reader.
+  - **Non-goals.** Pruning by run, activity or folder, History export, and
+    any change to the append-only triggers.
 - **M2-B22 Ledger references across a restore** (proposed; split from M2-B3b by
   user decision, 2026-12-20). A desktop action that uses a ledger id read
   before another process restored the ledger refuses instead of reaching
@@ -2074,7 +2010,7 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   for diagnostics. The inventory joins section overlap checks. All four
   installed checks passed after [BUG-0452](BUGS.md#bug-0452).
 
-- **G21–G24** (complete 2026-12-22). B3c and B22 remain on hold.
+- **G21–G24** (complete 2026-12-22).
   - **M2-G21** (complete 2026-12-22). Editable Setup has its own Sync
     and Integrity selector. Title selectors align with work cards. Setup,
     task shell and 18 frame checks passed, including long status text.

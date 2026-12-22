@@ -375,6 +375,27 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Prune History and reset a database (2026-12-22)
+
+- [B3c](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) removes old
+  file details from History, from the Database page or `namisync
+  prune-history`. Every detail is kept for 30 days, then only changes and
+  problems for 365 days, then none. Both periods can be changed.
+- One confirmation shows how many details go and from how many runs. Every
+  run keeps its outcome and counts, and no file is touched. No backup is made
+  first, and the confirmation says so.
+- `verify --run` still works after the first stage. After the second it
+  refuses and names the date.
+- `namisync reset ledger` or `reset history` archives that database and
+  starts an empty one. The archive is never rotated away and can be restored
+  from the command line or the Database page. A database beyond use is set
+  aside whole.
+- An interrupted restore or reset that leaves a database in parts is now
+  named by `namisync check`, with commands that copy the parts back
+  ([BUG-0443](docs/BUGS.md#bug-0443)).
+- History moves to version 10 and `settings.json` to version 3 at the first
+  start. Older versions of NamiSync refuse both without changing them.
+
 #### Check, back up and restore from the desktop (2026-12-20)
 
 - [B3b](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) adds both
