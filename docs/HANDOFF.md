@@ -5,23 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-G19–G20 History and gallery — 2026-12-21, against `3ddf1d1a`
+## M2-G21–G24 GUI polish — 2026-12-22, against `584f1a44`
 
 **Next** — B3c and B22 remain on hold. Volume drive letters and review
 of B3b findings remain deferred.
 
-**Done** — [G19–G20](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
-`b375bc23` filters multiple activities before paging, uses inclusive Until
-and ISO dates, and centers icon pagers with the existing destinations.
-`3ddf1d1a` gives gallery controls and icons responsive grids and preserves
-diagnostics for retired samples.
+**Done** — [G21–G24](M2_PLAN.md#segment-g--gui-polish) on `milestone2`.
+Setup uses the title selector. Title selectors align with work cards.
+Locations searches the full listing with optional path and volume scopes.
+Inline bars share the progress painter. The gallery keeps button states
+and shows a selector and calendars after the matrix.
 
-**Verified** — 328 focused tests and six installed History, Data and
-gallery checks passed. G19's native ordinary run passed 10,090 and
-skipped six. The mid-copy case in `test_open_desktop_maintenance.py`
-reported a refusal on reopening after an interrupted restore. Both
-interruption cases passed serially. The parallel failure remains unexplained.
+**Verified** — 12 installed page journeys, 18 native frame checks and four
+gallery checks passed. The ordinary run passed 10,096 and skipped six.
+Its only failure was the identity guard flagging the display search.
+All eight guard tests passed after counting the two reviewed expressions.
+An earlier Plan sort probe exited abnormally after printing ok and one
+dark gallery child exited early. Both passed on rerun. Causes unknown.
 
 **In flight** — None. Nothing pushed.
 
-**Not verified** — Full headed suite, physical input and screen readers.
+**Not verified** — Full headed suite, screen readers and large-ledger
+search performance.
