@@ -18,7 +18,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (2026-12-22).** [G1–G24](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
-[Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
+[Segment S is closed](#maintenance-close). B3c is in progress (user, 2026-12-22).
+B22 remains on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1109,8 +1110,8 @@ Checkpoints:
     undecodable schema text read as an access problem; BUG-0443, a restore
     that stops after moving a damaged database's `-wal` aside, where `check`
     then reads ok.
-- **M2-B3c History pruning and archive-and-reset** (accepted by the user,
-  2026-12-20, to follow B3b). History
+- **M2-B3c History pruning and archive-and-reset** (in progress; accepted by the
+  user, 2026-12-20, started 2026-12-22 after the Database page got its own view). History
   pruning and a guided archive-and-reset. Depends on B3a and B6. Closes on:
   counted confirmations and pruned runs shown as what History holds. Since
   the user's decision of 2026-12-18, M2-B21 makes B's first schema change
@@ -1201,15 +1202,40 @@ Checkpoints:
     - *Migration backups*: the consult advises against a control; whether one is
       safe to delete takes a full check, and even then a 0.1.0 backup may hold
       the only copy of rows the update removed.
-    - *Order* (the first four and archive-and-reset need nothing from B3b's
-      outcome 5): v10; prune and its reads; the workflow and its record;
-      `verify --run`'s refusal; the prune command; the History page;
-      archive-and-reset and its command; the desktop prune control (page undecided),
-      automatic pruning, once designed; documents. The commands' guidance follows M2-B23, and the desktop
-      control follows B3b's outcome 5.
     - *Assumptions to attack.* Nothing writes to a finalized run after its
       observer closes; the counts carry everything a headline needs; pruning
       needs no usable ledger; timings stay linear past 1 GiB (inferred).
+  - **Outcomes** (expanded 2026-12-22 at `45cf7ecb`). Each is reviewed and
+    committed on its own. O1 and O2 share no files.
+    - *O1 Pruning in the History database.* v10 adds two tables: a mark per
+      run and stage, and the counts each stage removed, by the classification
+      index's own columns. A review and its token, the batched delete, its
+      compaction, and every History read of a pruned run. Owners: `db/schema.py`,
+      `db/migration.py`, `db/history.py` and a new `db/prune.py`. Gate: a
+      pruned run's summary equals the one read before, field by field, except
+      what says it was pruned; real kills leave each run at a whole stage.
+    - *O2 Archive-and-reset.* `namisync reset ROLE`. Owners: `db/maintenance.py`,
+      `workflows/database_maintenance.py`, the runtime, service and CLI. Gate:
+      the archive restores through the ordinary `restore`; real kills leave
+      the old database, the new one, or the old one under the name printed.
+    - *O3 Pruning workflow and command.* The two dates as settings,
+      `namisync prune-history`, its History run, and `verify --run`'s refusal.
+    - *O4 Desktop.* The Database page's pruning control and dates, and how
+      the History page shows a pruned run. Gate includes the installed Data
+      and History journeys.
+    - *O5 Close.* Whole-checkpoint review, then documents. Automatic pruning
+      is discussed with the user before anything is built.
+  - **Rules fixed at expansion.** A run's age counts from its recorded end, in
+    whole local days, so a review stays valid all day. The dates are days
+    kept: 30 and 365 by default, 1 to 36,500, the second never shorter than
+    the first. Both cuts come from one review. Pruning takes History's
+    exclusive claim without waiting and refuses while tasks use it. It makes
+    no backup first, and its confirmation says the details cannot be brought
+    back except from a backup. A kept item also includes any whose recording
+    was degraded.
+  - **Non-goals.** Removing migration backups (the consult advises against it;
+    the user has not decided), pruning by run, activity or folder, History
+    export, and any change to the append-only triggers.
 - **M2-B22 Ledger references across a restore** (proposed; split from M2-B3b by
   user decision, 2026-12-20). A desktop action that uses a ledger id read
   before another process restored the ledger refuses instead of reaching
