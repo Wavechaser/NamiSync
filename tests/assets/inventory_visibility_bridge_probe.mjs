@@ -41,6 +41,11 @@ result = {...complete, action: "restore", applied: 5, noop: 0, stale: 0, conflic
   unresolved_count: 119995, disposition: "partial"};
 assert.deepEqual(await bridge.restoreInventory(taskId, requestId, "5".repeat(32), 7), result);
 assert.equal(requests[1].command, "restore_inventory");
+result = {...result, disposition: "ledger-replaced"};
+assert.deepEqual(await bridge.restoreInventory(taskId, requestId, "5".repeat(31) + "6", 7), result);
+result = {...complete, disposition: "ledger-replaced"};
+await assert.rejects(bridge.acknowledgeInventory(taskId, requestId, "5".repeat(31) + "7", 7, nodeId),
+  {code: "invalid_result"}, "a completed change was not stopped by a restore");
 for (const patch of [{total: 119999}, {applied: true}, {unresolved_count: -1},
   {disposition: "completed"}, {expected_revision: 8}, {request_id: "9".repeat(32)},
   {row_ids: ["1"]}]) {

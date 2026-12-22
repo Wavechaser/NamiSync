@@ -1974,6 +1974,9 @@ def test_m1_6_task_inventory_has_no_plan_and_retires_exact_details(has_details) 
             self.inventory_reads.append(location_id)
             return ()
 
+        def require_ledger_instance(self, expected):
+            assert self.inventory_reads == [1]
+
         def drop_execution_details(self, run_id):
             pytest.fail(f"inventory must not own execution details: {run_id}")
 

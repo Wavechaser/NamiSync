@@ -509,7 +509,7 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         closers = []
         closed = Event()
         original = runtime.acknowledge_inventory
-        def change(command_id, location_id, row_id, *, changed_at, replayable):
+        def change(command_id, location_id, row_id, *, changed_at, **options):
             calls.append((command_id, row_id, changed_at))
             runtime.clock.value += timedelta(days=1)
             if len(calls) == 1 and failure_phase == "close":
@@ -529,7 +529,7 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
                 assert not closed.is_set(), "Close waits for the invocation-owned visibility claim"
             if len(calls) == 2 and failure_phase == "before":
                 raise RuntimeError("write refused before commit")
-            result = original(command_id, location_id, row_id, changed_at=changed_at, replayable=replayable)
+            result = original(command_id, location_id, row_id, changed_at=changed_at, **options)
             if len(calls) == 2 and failure_phase == "after":
                 raise RuntimeError("write response lost after commit")
             return result
@@ -564,7 +564,9 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         assert _visibility(registry, current, revision=1, node_id=folder) == result
         receipt = service._visibility_receipts["6" * 32]
         assert service.change_task_inventory_visibility(current.task_id, current.request_id,
-            action="acknowledge", location_id=location_id, row_ids=tuple(item[1] for item in calls),
+            action="acknowledge", location_id=location_id,
+            ledger_instance=registry._inventory_views[current.task_id].ledger_instance,
+            row_ids=tuple(item[1] for item in calls),
             expected_revision=1, command_id="6" * 32, signature=receipt.signature[-1]) == result
         service._visibility_receipts["independent-cli"] = ("retained",)
         registry.close_task(current.task_id, newer.session_id)
@@ -630,7 +632,8 @@ def test_inventory_visibility_rerun_writes_nothing_and_a_replay_never_applies_la
         assert counts.applied == 3 and acknowledged() == [False] * 3
         receipt = service._visibility_receipts["7" * 32]
         assert service.change_task_inventory_visibility(current.task_id, current.request_id,
-            action="acknowledge", location_id=location_id, row_ids=receipt.signature[4],
+            action="acknowledge", location_id=location_id,
+            ledger_instance=registry._inventory_views[current.task_id].ledger_instance, row_ids=receipt.signature[4],
             expected_revision=2, command_id="7" * 32, signature=receipt.signature[-1]) == again
         assert acknowledged() == [False] * 3
     finally:
@@ -1402,8 +1405,8 @@ def test_execution_inventory_real_ledger_read_selection_and_close(tmp_path, monk
         before_locations = service.remembered_locations()
         if available == "close":
             original = service.get_task_execution_inventory
-            def close_during_read(*args):
-                publication = original(*args)
+            def close_during_read(*args, **kwargs):
+                publication = original(*args, **kwargs)
                 registry.close_task(planned.task_id, execution.session_id)
                 return publication
             monkeypatch.setattr(service, "get_task_execution_inventory", close_during_read)

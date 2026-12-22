@@ -454,6 +454,12 @@ export function createReviewCommands({
       && task.review.inventoryReview.reload == null
       && !task.review.inventoryReview.highlightPending,
     outcome(task, result, error) {
+      // Nothing here reads these ids again: the rows shown stay, as a record.
+      if (error?.code === "ledger_restored") {
+        task.review.inventoryReloadAvailable = false;
+        task.causes.inventoryError = cause("ledger_restored");
+        return;
+      }
       const refusedScan = error?.code === "task_unavailable"
         && taskSessionState(task) === "refused" && task.review.inventoryReview !== null
         && task.review.inventoryReview.summary.request_id !== task.snapshot.requestId;
@@ -1480,12 +1486,14 @@ export function createReviewCommands({
     renderTasks();
     try {
       await kind.read(task, review, ctx, target);
-    } catch (_error) {
+    } catch (error) {
       if (ctx.current()) {
-        if (ctx.detail === null) review.message = cause("details_unavailable");
+        const replaced = error?.code === "ledger_restored" ? cause("ledger_restored") : null;
+        if (ctx.detail === null) review.message = replaced ?? cause("details_unavailable");
         else {
           ctx.detail.state = "error";
-          if (kind.retry !== undefined) ctx.detail.message = cause(kind.retry);
+          if (replaced !== null) ctx.detail.message = replaced;
+          else if (kind.retry !== undefined) ctx.detail.message = cause(kind.retry);
         }
       }
     } finally {

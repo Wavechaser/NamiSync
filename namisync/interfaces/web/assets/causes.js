@@ -249,11 +249,12 @@ const CAUSES = Object.freeze({
   inventory_scan_starting: { text: "Starting inventory scan…" },
   visibility_updating: { text: "Updating missing-item visibility…" },
   inventory_waiting: { text: "Waiting for the original inventory outcome…" },
-  inventory_result: { text: ({ label, applied, noop, stale, conflict, unresolved, total, unconfirmed }) =>
+  inventory_result: { text: ({ label, applied, noop, stale, conflict, unresolved, total, replaced, unconfirmed }) =>
     `${label}: ${applied} applied, ${noop} already set, `
     + `${stale} stale, ${conflict} conflicted, `
     + `${unresolved} unresolved of ${total} missing items.`
-    + (unconfirmed ? " Current visibility is not confirmed yet." : "") },
+    + (replaced ? " The ledger was replaced while this ran: anything applied is in the replaced ledger, and the rest were not changed."
+      : unconfirmed ? " Current visibility is not confirmed yet." : "") },
   inventory_refresh_refused: { text: "Inventory refresh was refused. Review this task and try again." },
   visibility_refused: { text: "Visibility change was refused. Review this task and try again." },
 

@@ -519,7 +519,8 @@ def _inventory_read_registry(*, selected_paths=(), subtree_roots=(), path="one.t
             self.projection_calls += 1
             assert request_id == REQUEST
             return projection, details
-        def read_inventory_detail(self, location_id, row_id):
+        def read_inventory_detail(self, location_id, row_id, *, ledger_instance):
+            assert ledger_instance == details.ledger_instance
             self.detail_calls.append((location_id, row_id))
             self.before_detail()
             return self.detail

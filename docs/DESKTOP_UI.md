@@ -1715,6 +1715,11 @@ with Reload view, which reads it again: "Plan unavailable. Select Reload view to
 retry." prints only while Reload view is usable. A failed reload of a read review
 keeps that review shown and offers Reload view the same way, also while an
 accepted execution runs if its review still shows the pre-execution summary.
+Inventory refused because another process replaced the ledger offers no Reload
+view, which would be refused again: its rows stay as the record of their scan,
+and the status line, or the item's details, says "The ledger was replaced after
+this folder was chosen. Choose the folder again, in a new task if this one has
+run."
 While either page's view loads, an active session's facts show only
 what the status line does not state: its item counts (3 of 10 items.) and any
 inconsistent-progress note; they stay hidden otherwise. While Baseline, Verify or

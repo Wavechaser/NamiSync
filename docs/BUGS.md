@@ -1788,6 +1788,37 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Inventory action targeting
 
+<a id="bug-0465"></a>
+
+- MINOR - OPEN (2026-12-23). Replaced ledger refusal cause omission. Two
+  refusals of a sync task after `namisync restore` in another process do not
+  name the restore. If its Inventory view was never opened and the restored
+  ledger lacks its target, the view reads as unavailable and keeps offering
+  Reload view, which cannot succeed until the target is recorded there again.
+  If the restore lands between an Acknowledge's or Restore's first ledger
+  comparison and its target lookup, and the target is then absent or has
+  another id, the page says that the change was refused and to try again; the
+  next attempt names the restore. Cause: the target is looked up by path, and
+  neither lookup is given a ledger instance to compare, the first because no
+  view holds one yet. Display only: no row or receipt is written. Residual of
+  [BUG-0461](#bug-0461).
+
+<a id="bug-0461"></a>
+
+- MODERATE - FIXED (2026-12-23). Inventory view instance loss. After
+  `namisync restore` in another process, Acknowledge or Restore on an open
+  Inventory view changed the acknowledged state of other files' missing rows,
+  also when the restore landed between two rows of one command, and reported
+  them applied. Reopening the view or an item's details showed another
+  folder's rows and evidence as the task's, and a kept integrity result
+  appeared on the rows with the same ids. Cause: row ids are reused across a
+  restore, and the view that held its ledger instance never compared it. Each
+  read now compares it after reading and each row change under its own ledger
+  claim; a sync task's reread takes its rows and instance in one snapshot and
+  drops results of the replaced ledger. The page keeps its rows and says why.
+  Real cross-process restores cover each route. Rest of
+  [BUG-0460](#bug-0460).
+
 <a id="bug-0460"></a>
 
 - MODERATE - FIXED (2026-12-23). Remembered location instance loss. After
@@ -1803,8 +1834,8 @@ entries to fit a batch; use explicit record offsets/limits.
   took any ledger. They now carry it to that lookup and to the History stamp,
   and the run compares it again under its ledger claim before scanning. Real
   cross-process restores cover each start and the gap before the claim.
-  Inventory view reads, Acknowledge and Restore are still not bound to the
-  instance.
+  Inventory view reads, Acknowledge and Restore followed in
+  [BUG-0461](#bug-0461).
 
 <a id="bug-0096"></a>
 
@@ -4518,6 +4549,42 @@ entries to fit a batch; use explicit record offsets/limits.
   meaning of whatever they wrapped. Every broad handler and `main()` now ask one table
   (`namisync/interfaces/cli_errors.py`) first, held equal to the public error
   classes by a drift guard (M2-B17).
+
+### Location ids across a restore
+
+<a id="bug-0464"></a>
+
+- MODERATE - OPEN (2026-12-23). Missing-row command instance loss.
+  `namisync missing acknowledge` or `restore` can change the acknowledged state
+  of other files' missing rows and count them applied, if another process
+  restores the ledger while it runs. Cause: `change_missing_visibility` reads a
+  page of row ids and then changes each by id, and compares the ledger instance
+  at neither step. Reproduced with a restore placed between the read and the
+  first change. The window is one command, no file is touched, and the opposite
+  command undoes it. The workflow's row change already takes an expected
+  instance. Sibling of [BUG-0461](#bug-0461), found while fixing it.
+
+<a id="bug-0463"></a>
+
+- MINOR - OPEN (2026-12-23). Command-line location instance loss. An
+  inventory or integrity run started with `--location-id` names no ledger
+  instance, so a restore in another process between its folder lookup and its
+  History observer could store the old id with the replacement ledger's stamp,
+  and History could then name another folder. Cause: only a location id
+  remembered by the desktop carries its instance
+  ([BUG-0460](#bug-0460)). Read from the code, not reproduced; the window is
+  one command's start.
+
+<a id="bug-0462"></a>
+
+- MINOR - OPEN (2026-12-23). Data page location instance loss. After
+  `namisync restore` in another process, opening a folder in the Data page's
+  list as read before shows the counts of whichever folder now has its id, and
+  loading more can skip or repeat folders. Cause: `read_location_counts` and
+  the `list_locations` cursor take a location id from an earlier page read
+  without its ledger instance. The counts were reproduced, the paging was read
+  from the code. Display only: Forget and Purge commit only against their own
+  review's token. Refresh reads the list again.
 
 ### CLI commit tokens
 

@@ -850,6 +850,49 @@ review.detail = { row: acknowledgedRow, state: "current", response: null };
 probe.pages.inventory.onVisibility(review, "acknowledge", acknowledgedRow.node_id); await tick(false);
 assert.match(wording(task.attempts.inventoryAction.message), /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
 review = task.review.inventoryReview;
+
+// The ledger was replaced by another process: every action and read is refused
+// and the page keeps the rows it shows, says why and offers no Reload view.
+const ledgerReplaced = () => Promise.reject(Object.assign(new Error("replaced"), { code: "ledger_restored" }));
+const REPLACED_TEXT = "The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run.";
+const recordedReview = review;
+const recordedWindow = review.window;
+review.detail = { row: acknowledgedRow, state: "current", response: null };
+delayedVisibility = defer();
+probe.pages.inventory.onVisibility(review, "restore", acknowledgedRow.node_id);
+delayedVisibility.resolve(ledgerReplaced()); await tick();
+assert.equal(wording(task.attempts.inventoryAction.message), REPLACED_TEXT, "a refused change says why");
+assert.equal(task.attempts.inventoryAction.pending, false);
+delayedVisibility = null;
+delayedDetail = defer();
+probe.pages.inventory.onDetail(review, real.node_id);
+delayedDetail.resolve(ledgerReplaced()); await tick(false);
+assert.deepEqual([review.detail.state, wording(review.detail.message)], ["error", REPLACED_TEXT]);
+delayedDetail = null;
+review.detail = { row: acknowledgedRow, state: "current", response: null };
+delayedVisibility = defer();
+delayedOpen = defer();
+delayedOpen.promise.catch(() => {});
+delayedOpen.resolve(ledgerReplaced());
+probe.pages.inventory.onVisibility(review, "restore", acknowledgedRow.node_id);
+delayedVisibility.resolve({ ...restoreResult, expected_revision: review.summary.view_revision,
+  applied: 1, stale: 0, conflict: 0, unresolved_count: 2, disposition: "ledger-replaced" });
+await tick();
+delayedVisibility = null;
+assert.match(wording(task.attempts.inventoryAction.message),
+  /1 applied, .* 2 unresolved of 3 missing items\. The ledger was replaced while this ran: .* the rest were not changed\.$/);
+for (const readAgain of [null, async () => { probe.settings(); probe.select(taskId); await tick(); }]) {
+  await readAgain?.();
+  assert.equal(task.review.inventoryReview, recordedReview, "the rows shown stay");
+  assert.equal(recordedReview.window, recordedWindow);
+  assert.equal(task.review.inventoryLoading, false, "the refused read ends");
+  assert.equal(wording(task.causes.inventoryError), REPLACED_TEXT);
+  assert.equal(task.review.inventoryReloadAvailable, false);
+}
+delayedOpen = null;
+await app.readInventory(task, "invalidated");
+assert.equal(task.causes.inventoryError, null);
+review = task.review.inventoryReview;
 probe.pages.inventory.onSelect(review, null, true); await tick(false);
 await listTask({...taskSnapshot, session_id:"5".repeat(32), request_id:"5".repeat(32),
   session_state:"refused", session_released:true});

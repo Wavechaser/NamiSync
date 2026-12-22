@@ -79,7 +79,7 @@ from .connections import (
     connect_ledger_writer,
     validate_database_path,
 )
-from .schema import initialize_ledger
+from .schema import initialize_ledger, ledger_instance_id
 from .claims import acquire_database_claim
 from .contracts import DatabaseConnectionOwner
 from .timestamps import encode_utc
@@ -421,6 +421,11 @@ class LedgerRecorder:
         except BaseException:
             self._claim.release()
             raise
+
+    def ledger_instance_id(self) -> str:
+        """The ledger written to; the claim keeps it until this recorder closes."""
+
+        return self._writer.transact(ledger_instance_id)
 
     def ensure_host(self, command: HostCommand) -> int:
         at = encode_utc(command.observed_at)

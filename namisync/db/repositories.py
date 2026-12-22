@@ -1359,6 +1359,28 @@ class LedgerRepository:
             mount_hint=row["device_id"],
         )
 
+    def get_inventory_at(
+        self, volume_id: VolumeId, volume_relative_path: str
+    ) -> tuple[str, int, tuple[InventorySnapshot, ...]] | None:
+        """The location at a path as (ledger instance id, location id, its rows).
+
+        One read snapshot, so the ids are that ledger's. None if the ledger
+        holds no such location.
+        """
+
+        self._connection.execute("BEGIN")
+        try:
+            location = self.find_location(volume_id, volume_relative_path)
+            if location is None:
+                return None
+            return (
+                ledger_instance_id(self._connection),
+                location.location_id,
+                self.get_inventory(location.location_id),
+            )
+        finally:
+            self._connection.rollback()
+
     def get_stale_inventory(
         self, location_id: int, verified_before: datetime
     ) -> tuple[InventorySnapshot, ...]:

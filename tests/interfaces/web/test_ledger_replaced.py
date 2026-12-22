@@ -7,19 +7,28 @@ restore`` process on this test's own databases.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+from threading import Event
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
+import namisync.db.repositories as repositories
 import namisync.workflows.inventory as inventory_workflow
+import namisync.workflows.runtime as runtime_module
+from namisync.core.integrity import IntegrityMode
+from namisync.core.session import RunContext, SessionState
+from namisync.db.repositories import LedgerRepository
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.web.bridge import AdmissionGranted, BridgeDispatcher
 from namisync.interfaces.web.commands import production_command_specs
@@ -30,6 +39,7 @@ from namisync.workflows.runtime import LocalWorkflowRuntime
 
 from _child_process import PROJECT_ROOT, WAIT_SECONDS
 from _db_fixtures import snapshot_ledger_instance
+from _inventory_fixtures import _wait_for
 from tests.interfaces.web._drain_fixtures import (
     _release_terminal, _wait_terminal, _wait_terminal_snapshot,
 )
@@ -138,6 +148,30 @@ class _Window:
             return self.call("refresh_inventory", **shared, node_id=None)
         return self.call("start_inventory_integrity", **shared, mode=kind,
                          accept_current_evidence=kind == "rebaseline", scope="selected")
+
+    def visibility(self) -> list[tuple]:
+        """Which rows the ledger holds as missing and acknowledged, and whose they are."""
+
+        with closing(sqlite3.connect(self.ledger)) as connection:
+            return list(connection.execute(
+                "SELECT inventory.id, location_id, volume_relative_path, rel_path, presence, acknowledged_at "
+                "FROM inventory JOIN locations ON locations.id = location_id ORDER BY inventory.id"))
+
+    def change_visibility(
+        self, task: str, view: dict[str, object], action: str, command: str,
+    ) -> dict[str, object]:
+        """Acknowledge or restore every missing row of the view."""
+
+        return self.call(f"{action}_inventory", task_id=task, request_id=view["request_id"],
+                         command_id=command, expected_revision=view["view_revision"], node_id=None)
+
+    def rows(self, task: str, view: dict[str, object]) -> dict[str, object]:
+        return self.call("get_inventory_window", task_id=task, expected_revision=view["view_revision"],
+                         offset=0, limit=256)
+
+    def detail(self, task: str, view: dict[str, object], node: str) -> dict[str, object]:
+        return self.call("get_inventory_detail", task_id=task, expected_revision=view["view_revision"],
+                         node_id=node)
 
     def last_run(self) -> dict[str, object]:
         """The newest run as History lists it."""
@@ -336,6 +370,9 @@ def test_a_run_admitted_before_a_restore_records_nothing_in_the_restored_ledger(
         assert "The ledger was replaced (restored or reset) after this folder was chosen" in result["error"]
         assert scanned == []
         assert restored and window.records() == restored
+        if kind != "inventory":
+            # The run published nothing, and no reload of the view could.
+            assert window.call("open_inventory_view", task_id=task) == {"error": "ledger_restored"}
         # History never reads the old ledger's id as a folder of the restored one.
         run = window.last_run()
         assert (run["current_state"], run["subject_id"], run["ledger_membership"]) == (
@@ -419,3 +456,436 @@ def test_a_sync_tasks_view_read_after_a_restore_runs_in_the_restored_ledger(
         result = window.finish(task, window.activity(task, view, kind, uuid4().hex))
         assert result["filesystem"] == "completed", result
         assert scanned == ["target"]
+
+
+def _reused_ids(tmp_path: Path, hold: Callable[[_Window, str], None]) -> tuple[_Window, Path]:
+    """A window whose ledger ``hold`` filled from ``first``, and a backup it filled from ``second``.
+
+    Both ledgers number the location and its rows alike.
+    """
+
+    window = _Window(tmp_path)
+    for name in ("first", "second"):
+        (window.folders[name] / f"{name}.txt").unlink()
+    empty = window.backup()
+    hold(window, "second")
+    backup = window.backup()
+    replacement = window.visibility()
+    window.restore_elsewhere(empty)
+    hold(window, "first")
+    assert [(row[:2], row[3]) for row in window.visibility()] == [
+        (row[:2], row[3]) for row in replacement]
+    assert {Path(row[2]).name for row in replacement} == {"second"}
+    return window, backup
+
+
+_LEAVES = ("a.txt", "b.txt", "c.txt")
+
+
+def _hold_files(window: _Window, name: str) -> None:
+    for leaf in _LEAVES:
+        (window.folders[name] / leaf).write_text(f"{name} {leaf}", encoding="utf-8")
+    _scan(window, name)
+
+
+def _hold_missing(window: _Window, name: str) -> None:
+    _hold_files(window, name)
+    for leaf in _LEAVES:
+        (window.folders[name] / leaf).unlink()
+    _scan(window, name)
+
+
+def _hold_acknowledged(window: _Window, name: str) -> None:
+    _hold_missing(window, name)
+    counts = window.service.change_missing_visibility(
+        "acknowledge", 1, whole_location=True, changed_at=datetime.now(timezone.utc))
+    assert counts.applied == len(_LEAVES)
+
+
+def _missing_window(tmp_path: Path, action: str) -> tuple[_Window, Path]:
+    """Three missing rows that ``action`` changes, in both ledgers."""
+
+    return _reused_ids(tmp_path, _hold_missing if action == "acknowledge" else _hold_acknowledged)
+
+
+_ACTIONS = ("acknowledge", "restore")
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+def test_a_visibility_change_never_reaches_a_row_of_the_replaced_ledger(
+    tmp_path: Path, action: str,
+) -> None:
+    window, backup = _missing_window(tmp_path, action)
+    with window.service:
+        task, view = window.viewed()
+        shown = window.rows(task, view)
+        window.restore_elsewhere(backup)
+        restored = window.visibility()
+
+        command = uuid4().hex
+        # The same command again returns its first outcome.
+        replies = [window.change_visibility(task, view, action, command) for _ in range(2)]
+        assert window.visibility() == restored
+        assert replies == [{"error": "ledger_restored"}] * 2
+        # What the view showed stays, as the record of its scan.
+        assert window.call("open_inventory_view", task_id=task) == {**view, "disposition": "current"}
+        assert window.rows(task, view) == shown
+
+        # The folder chosen again shows the restored ledger, whose rows do change.
+        task, view = window.viewed()
+        assert view["root_path"] == str(window.folders["second"])
+        changed = window.change_visibility(task, view, action, uuid4().hex)
+        assert (changed["applied"], changed["disposition"]) == (3, "completed")
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+@pytest.mark.parametrize("confirmed", (0, 1))
+def test_a_restore_during_a_visibility_change_keeps_the_rest_from_the_restored_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, confirmed: int,
+) -> None:
+    """The restore lands after the command's admission and ``confirmed`` of its three rows."""
+
+    window, backup = _missing_window(tmp_path, action)
+    with window.service:
+        task, view = window.viewed()
+        shown = window.rows(task, view)
+        change, calls, restored = runtime_module.change_inventory_visibility, [], []
+
+        def restoring(*args, **kwargs):
+            if len(calls) == confirmed:
+                window.restore_elsewhere(backup)
+                restored.extend(window.visibility())
+            calls.append(args)
+            return change(*args, **kwargs)
+
+        monkeypatch.setattr(runtime_module, "change_inventory_visibility", restoring)
+        command = uuid4().hex
+        result = window.change_visibility(task, view, action, command)
+        assert restored and window.visibility() == restored
+        assert result == {
+            "task_id": task, "request_id": view["request_id"], "action": action,
+            "expected_revision": view["view_revision"], "total": 3, "applied": confirmed,
+            "noop": 0, "stale": 0, "conflict": 0, "unresolved_count": 3 - confirmed,
+            "disposition": "ledger-replaced",
+        }
+        assert window.change_visibility(task, view, action, command) == result
+        assert len(calls) == confirmed + 1
+        assert window.visibility() == restored
+        # The view is not rebuilt from the restored ledger.
+        assert window.call("open_inventory_view", task_id=task) == {"error": "ledger_restored"}
+        assert window.rows(task, view) == shown
+
+
+@pytest.mark.parametrize("opened", (True, False))
+@pytest.mark.parametrize("after", _AFTER)
+def test_an_inventory_view_is_never_built_from_the_replaced_ledger(
+    tmp_path: Path, after: str, opened: bool,
+) -> None:
+    """The restore lands after a scan ended and before the page, on another tab, read it."""
+
+    window, backup = _window_and_backup(tmp_path, after)
+    with window.service:
+        if opened:
+            task, view = window.viewed()
+            shown = window.rows(task, view)
+            window.finish(task, window.activity(task, view, "refresh", uuid4().hex))
+        else:
+            task = window.task()
+            window.finish(task, window.start_inventory(task, window.choose(window.remembered())))
+        window.restore_elsewhere(backup)
+
+        for _ in range(2):
+            assert window.call("open_inventory_view", task_id=task) == {"error": "ledger_restored"}
+        if opened:
+            assert window.rows(task, view) == shown
+        else:
+            assert window.call("get_inventory_window", task_id=task, expected_revision=0,
+                               offset=0, limit=256) == {"error": "task_unavailable"}
+        task, view = window.viewed()
+        assert view["root_path"] == str(window.folders[after])
+
+
+def _around(monkeypatch: pytest.MonkeyPatch, name: str, lands: str, restore: Callable[[], None],
+            owner=LocalWorkflowRuntime) -> None:
+    """Run ``restore`` once, just before or just after the next ``name`` read of ``owner``."""
+
+    read = getattr(owner, name)
+
+    def straddled(*args, **kwargs):
+        monkeypatch.setattr(owner, name, read)
+        if lands == "before":
+            restore()
+        rows = read(*args, **kwargs)
+        if lands == "after":
+            restore()
+        return rows
+
+    monkeypatch.setattr(owner, name, straddled)
+
+
+@pytest.mark.parametrize("lands", ("before", "after"))
+@pytest.mark.parametrize("read", ("list_inventory", "read_inventory_row"))
+def test_an_inventory_read_in_flight_across_a_restore_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: str, lands: str,
+) -> None:
+    window, backup = _reused_ids(tmp_path, _hold_files)
+    with window.service:
+        task, view = window.viewed()
+        shown = window.rows(task, view)
+        node = next(row["node_id"] for row in shown["rows"] if row["row_id"] == "1")
+        assert window.detail(task, view, node)["disposition"] == "current"
+        if read == "list_inventory":
+            window.finish(task, window.activity(task, view, "refresh", uuid4().hex))
+        _around(monkeypatch, read, lands, lambda: window.restore_elsewhere(backup))
+        # The second read starts after the restore.
+        for _ in range(2):
+            assert (
+                window.call("open_inventory_view", task_id=task) if read == "list_inventory"
+                else window.detail(task, view, node)
+            ) == {"error": "ledger_restored"}
+        assert window.rows(task, view) == shown
+
+
+class _Unrecording:
+    """Every ledger write of the run fails, so its results are not recorded."""
+
+    def __init__(self, recorder) -> None:
+        self._recorder = recorder
+
+    def __getattr__(self, name: str):
+        return getattr(self._recorder, name)
+
+    def record_integrity(self, command):
+        raise OSError("ledger unwritable")
+
+
+def _wrap_runner(window: _Window, kind: str, wrap: Callable) -> None:
+    runners, mode = window.service._runtime._integrity_deps.runners, IntegrityMode(kind)
+    runners[mode] = wrap(runners[mode])
+
+
+def _items(reply: dict[str, object]) -> dict[str, tuple[str, str]]:
+    return {item["row_id"]: (item["result"], item["recording"])
+            for item in reply.get("integrity", {"items": ()})["items"]}
+
+
+@pytest.mark.parametrize("recording", ("ok", "degraded"))
+@pytest.mark.parametrize("read", (True, False))
+def test_an_integrity_result_never_reaches_a_row_of_the_replaced_ledger(
+    tmp_path: Path, recording: str, read: bool,
+) -> None:
+    """Kept results stay on the rows they were for, read before the restore or not."""
+
+    window, backup = _reused_ids(tmp_path, _hold_files)
+    with window.service:
+        if recording == "degraded":
+            _wrap_runner(window, "baseline", lambda run: lambda selection, context, recorder: run(
+                selection, context, _Unrecording(recorder)))
+        task, view = window.viewed()
+        window.finish(task, window.activity(task, view, "baseline", uuid4().hex))
+        if read:
+            view = window.call("open_inventory_view", task_id=task)
+        shown = window.rows(task, view)
+        assert _items(shown) == {row_id: ("baselined", recording) for row_id in ("1", "2", "3")}
+        node = next(row["node_id"] for row in shown["rows"] if row["row_id"] == "1")
+        window.restore_elsewhere(backup)
+        restored = window.records()
+
+        expected = {**view, "disposition": "current"} if read else {"error": "ledger_restored"}
+        assert window.call("open_inventory_view", task_id=task) == expected
+        # The page sends the task's current request, whichever publication it shows.
+        current = {**view, "request_id": window.registry._tasks[task].request_id}
+        assert window.activity(task, current, "refresh", uuid4().hex) == {"error": "ledger_restored"}
+        assert window.activity(task, current, "verify", uuid4().hex) == {
+            "error": "ledger_restored" if read else "task_unavailable"}
+        assert window.call("open_inventory_view", task_id=task) == expected
+        assert window.detail(task, view, node) == {"error": "ledger_restored"}
+        assert window.rows(task, view) == shown
+        assert window.records() == restored
+
+
+@pytest.mark.parametrize("kind", ("inventory", "sync"))
+def test_a_paused_runs_results_never_reach_a_row_of_the_replaced_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    """Paused without its History observer, as with audit degraded, it holds no claim."""
+
+    monkeypatch.setattr(LocalWorkflowRuntime, "audit_observer", lambda _self, _record: None)
+    if kind == "inventory":
+        window, backup = _reused_ids(tmp_path, _hold_files)
+    else:
+        window, backup, task = _synced_twice(tmp_path)
+    mode = "baseline" if kind == "inventory" else "verify"
+    paused, release = Event(), Event()
+
+    def pausing(run):
+        def after_first(selection, context, recorder):
+            def checkpoint():
+                if selection.completed_count == 1:
+                    paused.set()
+                    assert release.wait(WAIT_SECONDS)
+                context.run.checkpoint()
+            return run(selection, replace(context, run=RunContext(context.run.emit, checkpoint)), recorder)
+        return after_first
+
+    with window.service:
+        if kind == "inventory":
+            task, view = window.viewed()
+        else:
+            view = window.selected_view(task)
+        _wrap_runner(window, mode, pausing)
+        try:
+            start = window.activity(task, view, mode, uuid4().hex)
+            assert paused.wait(WAIT_SECONDS), start
+            assert window.call("control_integrity", task_id=task, session_id=start["session_id"],
+                               action="pause")["accepted"]
+        finally:
+            release.set()
+        _wait_for(window.service._dispatcher, start["session_id"], SessionState.PAUSED)
+        shown = window.rows(task, view)
+        assert len(_items(shown)) == 1
+        window.restore_elsewhere(backup)
+        restored = window.records()
+        assert window.rows(task, view) == shown
+
+        assert window.call("control_integrity", task_id=task, session_id=start["session_id"],
+                           action="resume")["accepted"]
+        result = window.finish(task, start)
+        assert result["filesystem"] == "failed" and "was paused, so it cannot resume" in result["error"]
+        assert window.records() == restored
+        reopened = window.call("open_inventory_view", task_id=task)
+        if kind == "inventory":
+            assert reopened == {"error": "ledger_restored"}
+            assert _items(window.rows(task, view)) == _items(shown)
+        else:
+            assert reopened["disposition"] == "opened"
+            assert "integrity" not in window.rows(task, reopened)
+
+
+def _synced_twice(tmp_path: Path) -> tuple[_Window, Path, str]:
+    """A synced task, and a backup in which its target's folder and files have the same ids."""
+
+    window = _Window(tmp_path)
+    for leaf in _LEAVES:
+        (window.folders["first"] / leaf).write_text(leaf, encoding="utf-8")
+    empty = window.backup()
+    window.synced()
+    backup = window.backup()
+    replacement = window.visibility()
+    for copied in window.folders["target"].iterdir():
+        if copied.is_file():
+            copied.unlink()
+    window.restore_elsewhere(empty)
+    task = window.synced()
+    assert window.visibility() == replacement
+    return window, backup, task
+
+
+@pytest.mark.parametrize("read", (True, False))
+def test_a_sync_tasks_view_of_the_restored_ledger_keeps_nothing_of_the_replaced_one(
+    tmp_path: Path, read: bool,
+) -> None:
+    """Its target is looked up by path, so its view may be read anew, as the restored ledger's."""
+
+    window, backup, task = _synced_twice(tmp_path)
+    with window.service:
+        view = window.selected_view(task)
+        finished = window.activity(task, view, "verify", uuid4().hex)
+        window.finish(task, finished)
+        if read:
+            view = window.call("open_inventory_view", task_id=task)
+            assert view["scan_request_id"] == finished["request_id"]
+            # A second run, so that the view is read again.
+            finished = window.activity(task, view, "verify", uuid4().hex)
+            window.finish(task, finished)
+        assert len(_items(window.rows(task, view))) == view["selected_file_count"] == 4
+        window.restore_elsewhere(backup)
+
+        view = window.call("open_inventory_view", task_id=task)
+        assert view["disposition"] == "opened"
+        # Neither the old run's results, its scan's facts nor the old selection.
+        shown = window.rows(task, view)
+        assert "integrity" not in shown
+        node = next(row["node_id"] for row in shown["rows"] if row["row_id"] is not None)
+        assert "integrity" not in window.detail(task, view, node)
+        assert (view["scan_request_id"], view["recall"], view["selected_file_count"]) == (None, None, 0)
+        assert window.call(
+            "get_inventory_anchor", task_id=task, session_id=finished["session_id"],
+            expected_revision=view["view_revision"], item_id=f"{view['location_id']}:1",
+        )["disposition"] == "conflict"
+
+        # A run on it is the restored ledger's own.
+        view = window.selected_view(task)
+        window.finish(task, window.activity(task, view, "verify", uuid4().hex))
+        view = window.call("open_inventory_view", task_id=task)
+        assert len(_items(window.rows(task, view))) == 4
+
+
+@pytest.mark.parametrize("owner, step, lands", (
+    (LedgerRepository, "find_location", "before"),
+    (LedgerRepository, "find_location", "after"),
+    (repositories, "ledger_instance_id", "after"),
+    (LedgerRepository, "get_inventory", "before"),
+))
+def test_a_sync_tasks_view_names_the_ledger_its_rows_were_read_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner, step: str, lands: str,
+) -> None:
+    """A restore at any step of the target's read never gives one ledger's rows the other's stamp.
+
+    Only the restore's moment is injected: the read's own steps and a real child restore run.
+    """
+
+    window, backup, task = _synced_twice(tmp_path)
+    with window.service:
+        ledgers = {snapshot_ledger_instance(window.ledger): window.records()}
+        _around(monkeypatch, step, lands, lambda: window.restore_elsewhere(backup), owner=owner)
+        view = window.call("open_inventory_view", task_id=task)
+        ledgers[snapshot_ledger_instance(window.ledger)] = window.records()
+        assert view["disposition"] == "opened" and len(ledgers) == 2
+
+        def observed(records) -> dict[str, datetime]:
+            return {str(record[0]): datetime.fromisoformat(record[3]) for record in records
+                    if len(record) == 5 and str(record[1]) == view["location_id"]}
+
+        state = window.registry._inventory_views[task]
+        shown = {node.row.row_id: node.row.last_observed_at
+                 for node in state.projection.nodes if node.row is not None}
+        old, new = map(observed, ledgers.values())
+        assert old.keys() == new.keys() and not set(old.items()) & set(new.items())
+        assert shown == observed(ledgers[state.ledger_instance])
+        # Once its first lookup ran, the whole read is the old ledger's: its location id is too.
+        begun = (step, lands) != ("find_location", "before")
+        assert state.ledger_instance == list(ledgers)[0 if begun else 1]
+
+@pytest.mark.parametrize("target_known", (True, False))
+def test_a_sync_tasks_visibility_change_never_reaches_the_replaced_ledger(
+    tmp_path: Path, target_known: bool,
+) -> None:
+    window = _Window(tmp_path)
+    with window.service:
+        backup = window.backup()
+        task = window.synced()
+        (window.folders["target"] / "first.txt").unlink()
+        window.finish(task, window.activity(task, window.selected_view(task), "refresh", uuid4().hex))
+        view = window.call("open_inventory_view", task_id=task)
+        if target_known:
+            backup = window.backup()
+        window.restore_elsewhere(backup)
+        restored = window.visibility()
+        assert window.change_visibility(task, view, "acknowledge", uuid4().hex) == {
+            "error": "ledger_restored"}
+        assert window.visibility() == restored
+
+
+def test_a_sync_tasks_view_says_why_the_restored_ledger_has_none(tmp_path: Path) -> None:
+    window = _Window(tmp_path)
+    with window.service:
+        backup = window.backup()
+        task = window.synced()
+        view = window.selected_view(task)
+        window.finish(task, window.activity(task, view, "refresh", uuid4().hex))
+        shown = window.rows(task, view)
+        window.restore_elsewhere(backup)
+        for _ in range(2):
+            assert window.call("open_inventory_view", task_id=task) == {"error": "ledger_restored"}
+        assert window.rows(task, view) == shown

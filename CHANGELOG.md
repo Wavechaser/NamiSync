@@ -392,6 +392,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   where a reused id could reach another folder (BUG-0460).
 - A run refused this way is recorded in History against the earlier
   ledger, and its task can still be closed. Recent pairs are read again.
+- An Inventory view scanned before the restore keeps its rows on screen
+  and refuses to read more or to acknowledge or restore missing items,
+  which could change another file's record (BUG-0461). Earlier integrity
+  results never appear on the restored ledger's rows.
 
 #### Plan the remaining Segment B work (2026-12-23)
 

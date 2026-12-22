@@ -73,8 +73,8 @@ class InventoryReviewState:
     scan_scope: tuple[str, str | None] | None = field(default=("location", None), kw_only=True)
     scan_request_id: str | None = field(default=None, kw_only=True)
     recall: RecallSummary | None = field(default=None, kw_only=True)
-    # The ledger the projection's location id was read from. An Inventory task
-    # takes it from its scan; the rows are a later read that nothing binds to it.
+    # The ledger the projection's location and row ids were read from. A read or
+    # change by them compares it and refuses any other.
     ledger_instance: str | None = field(default=None, kw_only=True)
     selected_row_ids: frozenset[str] = field(default_factory=frozenset, kw_only=True)
     highlight_revision: int = field(default=0, kw_only=True)

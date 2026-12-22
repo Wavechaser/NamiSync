@@ -832,6 +832,11 @@ review.detail = { row: { ...real, row_id: null, is_container: true, display: "Ch
   state: "current", response: { snapshot: { path: "Parent\\Child", warning: null }, detail: null } };
 pane.render(task);
 assert.equal(pathFact(), `${establishedRoot}\\Parent\\Child`, "synthetic folder details use the snapshot path rather than the basename");
+for (const [message, shown] of [[undefined, cause("details_unavailable")], [cause("ledger_restored"), cause("ledger_restored")]]) {
+  review.detail = { row: real, state: "error", response: null, message };
+  pane.render(task);
+  assert.ok(text(detail).includes(wording(shown)), "a failed detail read shows its own cause, or else the general one");
+}
 review.detail = { row: real, state: "current", response: fixture.detail };
 pane.render(task);
 const diagnostics = find((value) => value.classList.contains("nami-inventory-review__diagnostics"));
@@ -976,6 +981,21 @@ assert.equal(reloadControl.hidden, true, "a refused scan load outcome takes prec
 assert.ok(statusLine.textContent.includes(refusedScanError),
   "the page prints the refused scan's direction while Refresh inventory is usable");
 assert.deepEqual([action("inventory-refresh").hidden, action("inventory-refresh").disabled], [false, false]);
+// A replaced ledger directs to no control here: it is stated whichever are usable, with or without rows.
+const replacedLedger = "The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run.";
+const shownReview = task.review.inventoryReview;
+task.causes.inventoryError = cause("ledger_restored");
+for (const [review, inventoryLoading] of [[shownReview, false], [shownReview, true], [null, false]]) {
+  task.review.inventoryReview = review;
+  task.review.inventoryLoading = inventoryLoading;
+  pane.render(task);
+  assert.ok(statusLine.textContent.includes(replacedLedger));
+  assert.doesNotMatch(statusLine.textContent, /Inventory view unavailable|Loading/);
+  assert.equal(reloadControl.hidden, true, "no Reload view: it would be refused again");
+}
+task.review.inventoryReview = shownReview;
+task.review.inventoryLoading = false;
+task.causes.inventoryError = cause("inventory_refused_scan");
 task.review.inventoryReview.reload = null;
 task.attempts.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: cause("outcome_pending") };
 pane.render(task);

@@ -595,8 +595,15 @@ another folder included. The second means the start was admitted before the rest
 submitted after it, so retrying it unchanged is not offered: the
 folder is chosen again. It also answers an Inventory start, Refresh, Baseline,
 Verify or Rebaseline whose location id was read from a ledger that another
-process has replaced since (M2-B22); the task stays as it was. A folder
-remembered from the replaced ledger is refused
+process has replaced since (M2-B22); the task stays as it was. For the same
+reason it answers `open_inventory_view`, `get_inventory_detail`,
+`acknowledge_inventory` and `restore_inventory` on a view of the replaced
+ledger: nothing is read into the view or changed. Its published rows stay
+readable as the record of its scan, since windows, anchors and an unchanged
+reopening use no ledger. A sync task finds its target by path, so its next
+rebuilt view is the current ledger's, without the earlier selection, scan facts
+or integrity context; it is refused only if that ledger has no such target. A
+folder remembered from the replaced ledger is refused
 earlier, as a choice no longer available ([Slot lifetime](#slot-lifetime)).
 
 ## Implemented command map
@@ -862,7 +869,8 @@ account, named by its request and session: a dated observation, never current
 attestation, whatever the run's outcome. It does not reinterpret the separate
 current ledger fields and feeds no selection, admission or count. It lasts as
 long as the workflows layer retains the run: until a new integrity start on
-the task or task close, not past a later scan. A returned row whose current path
+the task or task close, not past a later scan, nor onto a view rebuilt from
+another ledger instance. A returned row whose current path
 differs from the path the run admitted for it gets none of the run's items.
 Existing pure inventory responses omit this context.
 Standalone controls and both selected and copied-file Verify actions in sync
@@ -885,8 +893,12 @@ Warnings refuse before ledger work. Each row uses the existing conditional write
 so a reappeared or removed subject is stale rather than changed.
 `InventoryVisibilityResult` has task/request/action identity, `expected_revision`,
 `total`, `applied`, `noop`, `stale`, `conflict`, `unresolved_count`, and
-`disposition:"completed"|"partial"`. Counts describe confirmed outcomes and sum
+`disposition:"completed"|"partial"|"ledger-replaced"`. Counts describe confirmed outcomes and sum
 to total; a failed row may have committed and joins the unresolved suffix.
+`ledger-replaced` means another process restored the ledger after the command
+was admitted: each row compares the view's ledger instance under its own ledger
+claim, so the unresolved rows were not changed, and the applied ones were
+changed in the replaced ledger.
 Completed means all row dispositions are known, not that all rows were changed.
 The server freezes the original UTC timestamp and retains this bounded aggregate
 before rebuilding the view. Original-result delivery settles after the complete

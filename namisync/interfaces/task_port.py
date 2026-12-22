@@ -541,7 +541,7 @@ class TaskLifecyclePort(Protocol):
 
     def change_task_inventory_visibility(
         self, task_id: str, request_id: str, *, action: str, location_id: int,
-        row_ids: tuple[str, ...], expected_revision: int, command_id: str,
+        ledger_instance: str, row_ids: tuple[str, ...], expected_revision: int, command_id: str,
         signature: tuple[object, ...],
     ) -> dict[str, object]: ...
 
@@ -594,9 +594,9 @@ class TaskLifecyclePort(Protocol):
 
     def get_task_inventory_projection(self, task_id: str, request_id: str) -> tuple[InventoryProjection, InventoryDetails]: ...
 
-    def get_task_execution_inventory(self, task_id: str, request_id: str, session_id: str) -> InventoryPublication: ...
+    def get_task_execution_inventory(self, task_id: str, request_id: str, session_id: str, *, ledger_instance: str | None = None) -> InventoryPublication: ...
 
-    def read_inventory_detail(self, location_id: int, row_id: str) -> dict[str, object] | None: ...
+    def read_inventory_detail(self, location_id: int, row_id: str, *, ledger_instance: str) -> dict[str, object] | None: ...
 
     def reobserve_task(
         self,

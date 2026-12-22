@@ -182,6 +182,7 @@ from .inventory import (
     MountedVolumeResolver,
     NativeMountedVolumeResolver,
     Scanner,
+    RememberedLocationReplaced,
     RememberedLocations,
     PresetLocationAdmission,
     admit_location_candidate as admit_candidate,
@@ -2422,16 +2423,13 @@ class LocalWorkflowRuntime:
             raise KeyError("execution target location is unavailable")
         relative = _volume_relative_path(plan.target_root.path, plan.target_volume_evidence)
         with self._ledger_read() as repository:
-            # Read before the ids: a ledger replaced in between then refuses
-            # them, and is never named as theirs.
-            ledger_instance = repository.ledger_instance_id()
-            location = repository.find_location(plan.target_volume_id, relative)
-            if location is None:
-                raise KeyError("execution target location is unavailable")
-            rows = repository.get_inventory(location.location_id)
+            found = repository.get_inventory_at(plan.target_volume_id, relative)
+        if found is None:
+            raise KeyError("execution target location is unavailable")
+        ledger_instance, location_id, rows = found
         from .inventory_projection import build_inventory_projection
         return InventoryPublication(
-            build_inventory_projection(location.location_id, rows), plan.target_root.path, None,
+            build_inventory_projection(location_id, rows), plan.target_root.path, None,
             ledger_instance,
         )
 
@@ -2535,6 +2533,16 @@ class LocalWorkflowRuntime:
         except BaseException:
             claim.release()
             raise
+
+    def require_ledger_instance(self, expected: str) -> None:
+        """Refuse what ids read from the ledger ``expected`` found, once another replaced it.
+
+        Call it after reading by them: every restore mints an instance and none
+        returns, so ``expected`` still being there means it answered.
+        """
+
+        if self._ledger_instance_id() != expected:
+            raise RememberedLocationReplaced(expected)
 
     def _ledger_instance_id(self) -> str:
         # The ledger a run records against; workflows is where the pair meets.
@@ -3080,6 +3088,7 @@ class LocalWorkflowRuntime:
         *,
         changed_at: datetime | None = None,
         replayable: bool = True,
+        ledger_instance: str | None = None,
     ) -> RecordDisposition:
         self._require_open()
         self._ensure_database_contracts()
@@ -3090,6 +3099,7 @@ class LocalWorkflowRuntime:
             InventoryVisibilityAction.ACKNOWLEDGE,
             changed_at=changed_at,
             replayable=replayable,
+            ledger_instance=ledger_instance,
         )
 
     def restore_inventory(
@@ -3100,6 +3110,7 @@ class LocalWorkflowRuntime:
         *,
         changed_at: datetime | None = None,
         replayable: bool = True,
+        ledger_instance: str | None = None,
     ) -> RecordDisposition:
         self._require_open()
         self._ensure_database_contracts()
@@ -3110,6 +3121,7 @@ class LocalWorkflowRuntime:
             InventoryVisibilityAction.RESTORE,
             changed_at=changed_at,
             replayable=replayable,
+            ledger_instance=ledger_instance,
         )
 
     def _change_inventory_visibility(
@@ -3121,6 +3133,7 @@ class LocalWorkflowRuntime:
         *,
         changed_at: datetime | None,
         replayable: bool,
+        ledger_instance: str | None,
     ) -> RecordDisposition:
         at = self.clock.now() if changed_at is None else changed_at
         _require_utc(at, "inventory visibility change")
@@ -3134,6 +3147,7 @@ class LocalWorkflowRuntime:
             changed_at=at,
             database=self._database(),
             replayable=replayable,
+            ledger_instance=ledger_instance,
         )
 
     def list_history(

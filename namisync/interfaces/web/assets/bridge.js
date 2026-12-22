@@ -861,7 +861,7 @@ function changeInventoryVisibility(action, taskId, requestId, commandId, expecte
         || ![value.total, value.applied, value.noop, value.stale, value.conflict,
           value.unresolved_count].every(isNonnegativeInteger)) return false;
     return value.applied + value.noop + value.stale + value.conflict + value.unresolved_count === value.total
-      && value.disposition === (value.unresolved_count > 0 ? "partial" : "completed");
+      && (value.unresolved_count > 0 ? ["partial", "ledger-replaced"] : ["completed"]).includes(value.disposition);
   };
   return dispatchAttempt(`${action === "acknowledge" ? "acknowledge" : "restore"}_inventory`,
     Object.freeze({task_id: taskId, request_id: requestId, command_id: commandId,

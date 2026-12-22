@@ -2655,16 +2655,22 @@ def change_inventory_visibility(
     changed_at: datetime | None = None,
     database: DatabaseConnectionOwner | None = None,
     replayable: bool = True,
+    ledger_instance: str | None = None,
 ) -> RecordDisposition:
     """Acknowledge or restore one missing row through the ledger owner.
 
     ``replayable=False`` is for a command id never sent again: a change that
-    finds nothing to do then writes nothing.
+    finds nothing to do then writes nothing. ``ledger_instance`` is the ledger
+    the ids were read from, if the caller kept them: any other refuses them
+    with ``RememberedLocationReplaced`` and writes nothing.
     """
 
     at = clock.now() if changed_at is None else changed_at
     _require_utc(at, "inventory visibility change")
     with LedgerRecorder(ledger_path, clock=clock, database=database) as recorder:
+        # The recorder's shared claim keeps this the ledger through the write.
+        if ledger_instance is not None and recorder.ledger_instance_id() != ledger_instance:
+            raise RememberedLocationReplaced(ledger_instance)
         return recorder.change_inventory_visibility(
             InventoryVisibilityCommand(
                 command_id,

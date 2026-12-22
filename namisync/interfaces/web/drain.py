@@ -1079,7 +1079,9 @@ class TaskRegistry:
             task.inventory_view_loading = True
         try:
             if task.task_kind == "sync-plan":
-                publication = self._lifecycle.get_task_execution_inventory(task_id, task.plan_request_id, task.execution_session_id)
+                publication = self._lifecycle.get_task_execution_inventory(
+                    task_id, task.plan_request_id, task.execution_session_id,
+                    ledger_instance=None if existing is None else existing.ledger_instance)
                 projection, root_path, details = publication.projection, publication.root_path, publication.scan_details
                 ledger_instance = publication.ledger_instance
             else:
@@ -1121,6 +1123,9 @@ class TaskRegistry:
                     raise TaskUnavailableError("inventory task changed")
                 if existing is not None and existing.view_revision != prior_revision:
                     return existing.summary(disposition="conflict")
+                if existing is not None and existing.ledger_instance != view.ledger_instance:
+                    # Its item ids name the replaced ledger's rows.
+                    task.ordinary_integrity = None
                 self._inventory_views[task_id] = view
                 task.inventory_view_dirty = False
                 return view.summary(disposition="opened")
@@ -1401,7 +1406,7 @@ class TaskRegistry:
             reserve,
             lambda _factory: self._lifecycle.change_task_inventory_visibility(
                 task_id, request_id, action=action, location_id=view.projection.location_id,
-                row_ids=row_ids, expected_revision=expected_revision, command_id=command_id,
+                ledger_instance=view.ledger_instance, row_ids=row_ids, expected_revision=expected_revision, command_id=command_id,
                 signature=wire_intent,
             ),
             None,
@@ -1447,7 +1452,8 @@ class TaskRegistry:
                         "node_id": node_id, "snapshot": snapshot, "detail": None}
             identity = (task.session_id, task.request_id, task.generation, view.view_revision)
             location_id, row_id, path_key = view.projection.location_id, node.row.row_id, node.row.rel_path_key
-        detail = self._lifecycle.read_inventory_detail(location_id, row_id)
+        detail = self._lifecycle.read_inventory_detail(
+            location_id, row_id, ledger_instance=view.ledger_instance)
         with task.condition:
             self._require_inventory_read_task_locked(task)
             if (self._inventory_views.get(task_id) is not view

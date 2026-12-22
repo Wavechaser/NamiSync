@@ -642,7 +642,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // An item's own integrity state replaces the empty status below.
     details.setStatus(selected.state === "loading" ? "Loading current evidence…"
       : selected.state === "unavailable" ? "This item has no current ledger row. Select another item."
-      : selected.state === "error" ? wording(cause("details_unavailable"))
+      : selected.state === "error" ? wording(selected.message ?? cause("details_unavailable"))
       : selected.row.warning !== null ? "Scan notice" : selected.row.row_id === null ? "Folder summary" : "");
     const row = selected.row;
     if (row.warning !== null) {
@@ -833,8 +833,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const checkEnabled = recovery?.canCheck === true && recovery.checking !== true
       && (startAttempt === null || startAttempt.running === true);
     // A load error directs to Reload view when it offers one, otherwise to Refresh
-    // inventory; it prints only while that control is usable.
-    const errorControlUsable = reloadAvailable ? !record.inventoryLoading(value) && !record.closePending(value) : !actionBlocked;
+    // inventory; it prints only while that control is usable. A replaced ledger
+    // directs to no control here.
+    const errorControlUsable = record.inventoryError(value)?.code === "ledger_restored"
+      || (reloadAvailable ? !record.inventoryLoading(value) && !record.closePending(value) : !actionBlocked);
     const guidance = (record.inventoryError(value) ? errorControlUsable
       ? wording(record.inventoryError(value)) : "Inventory view unavailable." : null) ?? recoveryNotice(startAttempt?.recovery, checkEnabled)
       ?? wording(review?.message) ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");

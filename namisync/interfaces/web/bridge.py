@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from namisync.dispatcher import retire_exception_graph
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
+from namisync.workflows import RememberedLocationReplaced
 from namisync.workflows.views import (
     OperationResultView, SessionRecordView, validate_operation_result_view,
     validate_session_record_view,
@@ -1052,7 +1053,7 @@ class BridgeDispatcher:
         except LedgerRestoringError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "ledger_restoring")
-        except LedgerRestoredError as error:
+        except (LedgerRestoredError, RememberedLocationReplaced) as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "ledger_restored")
         except InventoryCommandCapacityError as error:

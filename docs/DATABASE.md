@@ -1250,7 +1250,11 @@ transaction, verified once, with one backup of its source version.
   after its `LedgerRecorder` takes the ledger's shared claim, before the scan
   or any ledger write. A refused Inventory run ends `FAILED` with
   `RememberedLocationReplaced`. An Inventory task keeps the instance its scan
-  recorded in, read under that claim, for its next run. A location id given on
+  recorded in, read under that claim, for its next run. Its view is bound to
+  that instance too: a read by the view's location or row ids compares it after
+  reading, and Acknowledge and Restore compare it for each row under the
+  `LedgerRecorder` claim that writes it. A sync task's view looks its target up
+  by path and reads rows and instance in one snapshot. A location id given on
   the command line names no instance, and is read and used inside one command.
 - **Restore lineage** (M2-A4, user decisions 2026-11-20 and 2026-11-25). Ledger
   v5 holds `ledger_lineage`, added to the unreleased schema in place with no
@@ -2104,9 +2108,10 @@ was nothing to do.
   ledger it was read from, and admission refuses it in any other
   ([BRIDGE](BRIDGE.md#slot-lifetime)). An Inventory task's view does not block
   another process's restore either: its next Refresh, Baseline, Verify or
-  Rebaseline carries the instance the view's ids were read from and is refused.
-  What the view shows, and Acknowledge and Restore by row id, are not yet bound
-  to that instance.
+  Rebaseline carries the instance the view's ids were read from and is refused,
+  and so is each later read of its rows, Acknowledge and Restore
+  ([above](#ledger-instance-and-ids)). The rows already shown stay, as the
+  record of that scan.
 
 ## Data Protection
 

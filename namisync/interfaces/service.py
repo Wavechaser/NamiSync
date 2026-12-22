@@ -56,6 +56,7 @@ from namisync.workflows import (
     LocationCandidate,
     LocationCandidateResult,
     LocationCandidateState,
+    RememberedLocationReplaced,
     validate_location_candidate_pair,
     LocationBinding,
     ForgetRefusal,
@@ -1526,10 +1527,15 @@ class NamiSyncService:
 
     def change_task_inventory_visibility(
         self, task_id: str, request_id: str, *, action: str, location_id: int,
-        row_ids: tuple[str, ...], expected_revision: int, command_id: str,
+        ledger_instance: str, row_ids: tuple[str, ...], expected_revision: int, command_id: str,
         signature: tuple[object, ...],
     ) -> dict[str, object]:
-        """Retain actual conditional outcomes without returning a per-row population."""
+        """Retain actual conditional outcomes without returning a per-row population.
+
+        ``ledger_instance`` is the ledger the caller read the ids from. Any
+        other refuses the command with ``RememberedLocationReplaced``; one that
+        replaces it between rows ends the command there, and the result says so.
+        """
         if action not in {"acknowledge", "restore"}:
             raise ValueError("inventory visibility action is invalid")
         canonical_rows = tuple(sorted(set(row_ids)))
@@ -1547,6 +1553,7 @@ class NamiSyncService:
             except LifecycleAssociationError as error:
                 raise TaskUnavailableError("inventory visibility is unavailable") from error
             try:
+                self._runtime.require_ledger_instance(ledger_instance)
                 with self._lock:
                     captured = self._task_inventory_details.get(task_id)
                     binding = self._task_execution_bindings.get(task_id)
@@ -1562,14 +1569,19 @@ class NamiSyncService:
                     self._visibility_receipts[command_id] = receipt
                 counts = dict.fromkeys(("applied", "noop", "stale", "conflict"), 0)
                 change = self._runtime.acknowledge_inventory if action == "acknowledge" else self._runtime.restore_inventory
+                incomplete = "partial"
                 for row_id in canonical_rows:
                     try:
                         # The receipt above answers every replay of this command
                         # id, so no row's id reaches the ledger twice.
                         disposition = change(_row_command_id(command_id, row_id), location_id,
                                              row_id, changed_at=receipt.changed_at,
-                                             replayable=False).value
+                                             replayable=False, ledger_instance=ledger_instance).value
                         counts[disposition] += 1
+                    except RememberedLocationReplaced as error:
+                        retire_exception_graph(error)
+                        incomplete = "ledger-replaced"
+                        break
                     except BaseException as error:
                         # The failed row may have committed; only the confirmed prefix is known.
                         retire_exception_graph(error)
@@ -1578,7 +1590,7 @@ class NamiSyncService:
                 result = {"task_id": task_id, "request_id": request_id, "action": action,
                           "expected_revision": expected_revision, "total": len(canonical_rows),
                           **counts, "unresolved_count": unresolved,
-                          "disposition": "partial" if unresolved else "completed"}
+                          "disposition": incomplete if unresolved else "completed"}
                 with self._lock:
                     receipt.result = result
                 return dict(result)
@@ -2853,17 +2865,31 @@ class NamiSyncService:
         self._require_open()
         with self._lock:
             captured = self._task_inventory_details.get(task_id)
-        if captured is None or captured[0] != request_id or captured[1] is None:
+        if captured is None or captured[1] is None:
             raise TaskUnavailableError("inventory details are unavailable")
         details = captured[1]
         if details.location_id is None:
             raise TaskUnavailableError("inventory location is unavailable")
+        if captured[0] != request_id:
+            # The last run published nothing; if that is because the ledger was
+            # replaced, asking again never helps.
+            self._runtime.require_ledger_instance(details.ledger_instance)
+            raise TaskUnavailableError("inventory details are unavailable")
         rows = self._runtime.list_inventory(details.location_id)
+        self._runtime.require_ledger_instance(details.ledger_instance)
         return build_inventory_projection(details.location_id, rows, details.warnings), details
 
     def get_task_execution_inventory(
         self, task_id: str, request_id: str, session_id: str,
+        *, ledger_instance: str | None = None,
     ) -> InventoryPublication:
+        """The execution target's current rows, looked up by path.
+
+        ``ledger_instance`` is the ledger the caller's earlier view was read
+        from: if another replaced it and holds no such target, the refusal is
+        ``RememberedLocationReplaced``.
+        """
+
         self._require_open()
         with self._lock:
             state = self._plan_selections.get(request_id)
@@ -2878,11 +2904,14 @@ class NamiSyncService:
         try:
             publication = self._runtime.read_execution_inventory(binding, plan)
         except KeyError as error:
+            if ledger_instance is not None:
+                self._runtime.require_ledger_instance(ledger_instance)
             raise TaskUnavailableError("execution target inventory is unavailable") from error
         with self._lock:
             captured = self._task_inventory_details.get(task_id)
         details = None if captured is None else captured[1]
-        if details is not None and details.location_id == publication.projection.location_id:
+        if (details is not None and details.ledger_instance == publication.ledger_instance
+                and details.location_id == publication.projection.location_id):
             return replace(publication, scan_details=details)
         return publication
 
@@ -2894,9 +2923,15 @@ class NamiSyncService:
             raise TaskUnavailableError("original execution is unavailable")
         return self._runtime.read_copied_paths(binding)
 
-    def read_inventory_detail(self, location_id: int, row_id: str) -> dict[str, object] | None:
+    def read_inventory_detail(
+        self, location_id: int, row_id: str, *, ledger_instance: str,
+    ) -> dict[str, object] | None:
+        """One row by ids read from ``ledger_instance``; any other refuses them
+        with ``RememberedLocationReplaced``."""
+
         self._require_open()
         row = self._runtime.read_inventory_row(location_id, row_id)
+        self._runtime.require_ledger_instance(ledger_instance)
         return None if row is None else inventory_current_detail(row)
 
     def _capture_task_inventory_details(self, work, task_id: str | None) -> None:
