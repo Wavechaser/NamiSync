@@ -504,6 +504,9 @@ function batchControls(harness) {
   model.closePending = true;
   panel.render(model);
   assert.equal(startBatch.disabled, true, "pending origin close disables batch start");
+  const lockedMode = byClass(panel.modeSelector, "nami-selector-bar__options");
+  assert.ok(lockedMode.children.every((item) => item.ariaDisabled === "true"));
+  lockedMode.children[1].click();
   model.attempt = { kind: "sync-plan", running: false, retry() {} };
   panel.render(model);
   assert.equal(startPlan.disabled, true, "pending origin close disables exact form retry");
@@ -537,7 +540,7 @@ function editAndFreeze(harness) {
   const filterInput = filterControls.children[0];
   filterInput.value = "  no-normalize\\  ";
   filterInput.dispatch("keydown", { key: "Enter" });
-  const mode = byClass(panel.element, "nami-setup__mode");
+  const mode = byClass(panel.modeSelector, "nami-selector-bar__options");
   assert.equal(mode.ariaLabel, "Task type");
   assert.equal(feedback.hidden, false, "folder errors keep the shared feedback visible");
   assert.equal(locationFeedback[0].textContent, "Source: Reconnect this folder.");
@@ -550,13 +553,14 @@ function editAndFreeze(harness) {
   assert.equal(feedback.hidden, false);
   model.actionMessage = null;
   model.target.location = { state: "missing", choice_id: null, detail: "Reconnect target.", candidates: [] };
-  mode.children[0].dispatch("keydown", { key: "ArrowRight" });
+  mode.dispatch("keydown", { key: "ArrowRight", target: mode.children[0] });
   panel.render({
     ...model, options: null, editable: false, mode: "inventory",
     setup: { ...model.setup, setup_state: "frozen", task_kind: "inventory" },
   });
   assert.equal(byClass(allByClass(panel.element, "nami-setup__location")[0], "nami-setup__path"), firstSource, "renders retain the active source input");
   assert.equal(firstSource.disabled, true);
+  assert.equal(panel.modeSelector.hidden, true, "a frozen task has no Setup selector");
   assert.equal(locationFeedback[1].hidden, true, "Inventory does not display the hidden Target's error");
   assert.equal(feedback.children.at(-1).textContent, "This inventory's reviewed root is frozen.");
   assert.equal(allByClass(panel.element, "nami-setup__location")[0].children[0].children[0].textContent, "Root");
@@ -621,7 +625,7 @@ async function presetsPlacement(harness) {
   await flush();
   const card = byClass(panel.element, "nami-presets");
   const [setupCard, middle, recentCard, ...rest] = panel.element.children;
-  assert.ok(setupCard.contains(byClass(panel.element, "nami-setup__mode")) && middle === card
+  assert.ok(!setupCard.contains(panel.modeSelector) && middle === card
     && recentCard === byClass(panel.element, "nami-setup__recent-pairs") && rest.length === 0,
   "the card sits between Setup and Recent pairs");
   assert.deepEqual(globalThis.setupPresets.calls, ["read", "probe"]);

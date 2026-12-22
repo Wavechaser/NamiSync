@@ -169,7 +169,7 @@ const modules = await assetModules(assetRoot, {
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: {} });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: {}, show() {} });",
-  "panels.js": "export const createWorkPanel = () => ({ element: {}, render() {} });",
+  "panels.js": "export const createWorkPanel = () => ({ element: {}, setupSelector: {hidden: true}, render() {} });",
   "view_selector.js": "export const createViewSelector = () => ({ element: {}, render() {} });",
   "rail.js": "export const createTaskRail = () => ({ element: {}, render() {} });",
 });

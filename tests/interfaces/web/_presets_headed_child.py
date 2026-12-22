@@ -42,7 +42,7 @@ function form() {
   const checked = (key) => root?.querySelector(`[data-option="${key}"]`)?.checked ?? null;
   return {
     visible: root !== null,
-    mode: root?.querySelector('.nami-setup__mode [aria-checked="true"]')?.dataset.value ?? null,
+    mode: document.querySelector('#title-selector [aria-label="Task type"] [aria-checked="true"]')?.dataset.action.slice(5) ?? null,
     source: location("source"),
     target: location("target"),
     options: {

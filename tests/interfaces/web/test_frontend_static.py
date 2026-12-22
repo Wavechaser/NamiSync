@@ -434,7 +434,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "read_token.js": [],
         "readiness.js": [],
         "render.js": [],
-        "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./presets.js"],
+        "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./view_selector.js", "./presets.js"],
         "preset_commands.js": ["./bridge.js", "./read_token.js"],
         "presets.js": ["./icons.js", "./render.js", "./data_table.js"],
         "settings.js": ["./render.js"],
@@ -1338,8 +1338,7 @@ def test_run_axis_scan_flags_each_second_reader(mutation: str) -> None:
 
 
 def test_title_selector_is_the_shells_one_task_function_selector() -> None:
-    # M2-B4: the shell renders the selector once, in the title strip right after
-    # the title, hidden until a task review page shows; the pages carry none.
+    # The shell hosts Setup, task review and record selectors in one title slot.
     assets = _source_assets()
     header = re.search(
         r'<header class="nami-shell__header">(?P<body>.*?)</header>',
@@ -1347,7 +1346,7 @@ def test_title_selector_is_the_shells_one_task_function_selector() -> None:
         re.S,
     )
     assert header is not None
-    title, badge, selector, status = re.findall(r"<(?:h1|span|div|p)\b[^>]*>", header.group("body"))
+    title, badge, selector, status = re.findall(r'<(?:h1|span|div id="title-selector"|p)[^>]*>', header.group("body"))
     assert title.startswith("<h1") and "nami-instance-badge" in badge
     assert 'id="title-selector"' in selector and " hidden" in selector
     assert 'id="host-status"' in status

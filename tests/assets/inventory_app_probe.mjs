@@ -274,7 +274,7 @@ const modules = await assetModules(process.argv[2], {
   };`,
   "panels.js": `export const createWorkPanel = (...args) => {
     globalThis.probe.panels(...args);
-    return { element: new HTMLElement('section'), userGesture: () => globalThis.probe.travel,
+    return { element: new HTMLElement('section'), setupSelector: { hidden: true }, userGesture: () => globalThis.probe.travel,
       render(task) { globalThis.inventoryRenders.push(task); }, renderSettings() {} };
   };`,
 });

@@ -173,7 +173,7 @@ const panel = createWorkPanel({
 const taskFunction = createViewSelector("Task function", (id) => switchTaskPane(currentTask(), id));
 // History and Data share the rail's entrance; this selector switches them.
 const recordPages = createViewSelector("History and Data", (id) => { if (id === "history") showHistory(); else showData(id); });
-titleSelector.append(taskFunction.element, recordPages.element);
+titleSelector.append(taskFunction.element, recordPages.element, panel.setupSelector);
 const rail = createTaskRail({
   onCreate: () => { void createBlankTask(); },
   onSelect: selectTask,
@@ -263,7 +263,7 @@ function renderTasks() {
   const onReview = task !== null && panel.reviewShown;
   const { page } = nav.location;
   const onRecords = page === "history" || page === "locations" || page === "database";
-  titleSelector.hidden = !onReview && !onRecords;
+  titleSelector.hidden = !onReview && !onRecords && panel.setupSelector.hidden;
   taskFunction.element.hidden = !onReview;
   recordPages.element.hidden = !onRecords;
   if (onReview) taskFunction.render(taskFunctionOptions(task));

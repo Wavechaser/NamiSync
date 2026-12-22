@@ -155,6 +155,14 @@ _SELECTOR_DOM_PROBE = r"""
   const withSelector = titleTop();
   const longest = window.__frameGateSelector.longest;
   if (status !== null) { status.textContent = longest; status.hidden = false; }
+  const records = window.__frameGateSelector.create("History and Data", () => {});
+  records.render(["History", "Locations", "Database"].map((label, index) => ({
+    id: label.toLowerCase(), label, available: true, current: index === 0, reason: null,
+  })));
+  const taskSelector = slot.firstElementChild;
+  slot.replaceChildren(records.element);
+  if (Math.abs(titleTop() - bare) > 0.5) throw new Error("Records selector moved the title");
+  slot.replaceChildren(taskSelector);
   const header = document.querySelector(".nami-shell__header").getBoundingClientRect();
   const selectorBox = slot instanceof HTMLElement ? slot.getBoundingClientRect() : null;
   const longStatus = {

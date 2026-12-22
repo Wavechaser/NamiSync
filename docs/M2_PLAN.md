@@ -2048,6 +2048,21 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   for diagnostics. The inventory joins section overlap checks. All four
   installed checks passed after [BUG-0452](BUGS.md#bug-0452).
 
+- **G21–G24** (active, separate commits). Keep B3c and B22 on hold.
+  Use the project stops. Verify each change with focused probes and the
+  installed journeys that exercise it.
+  - **M2-G21** (complete 2026-12-22). Editable Setup has its own Sync
+    and Integrity selector. Title selectors align with work cards. Setup,
+    task shell and 18 frame checks passed, including long status text.
+  - **M2-G22** Locations search uses the review search interaction and
+    filters recorded paths and volume identities before paging through
+    the bridge, workflow and ledger. Check scope prefixes, literal matches,
+    stale results and selection safety. No search index or live probes.
+  - **M2-G23** Match review progress smoothing within the same file row.
+    Check resets, motion preferences and both review pages.
+  - **M2-G24** Show the selector and nearby calendars in the gallery.
+    Verify button states and geometry in the installed gallery modes.
+
 ### Segment S — Simplify The Desktop
 
 - **Aim** (user direction, 2026-12-16). Decide each fact once. Remove

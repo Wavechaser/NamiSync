@@ -109,9 +109,11 @@ _EDITABLE_SCRIPT = r"""
     throw new Error("editable Setup controls are unavailable");
   }
   const cards = document.querySelectorAll(".nami-setup > .nami-setup__card.nami-card");
-  const mode = document.querySelector('.nami-setup__mode[role="radiogroup"]');
-  const syncMode = mode?.querySelector('[role="radio"][data-value="sync-plan"]');
-  const inventoryMode = mode?.querySelector('[role="radio"][data-value="inventory"]');
+  const mode = document.querySelector('#title-selector [aria-label="Task type"]');
+  const syncMode = mode?.querySelector('[role="radio"][data-action="pane-sync-plan"]');
+  const inventoryMode = mode?.querySelector('[role="radio"][data-action="pane-inventory"]');
+  if (!mode || Math.abs(mode.getBoundingClientRect().left - cards[0].getBoundingClientRect().left) > 1)
+    throw new Error("Setup selector must align with the first card");
   const more = document.querySelector(".nami-setup__more-summary");
   const advanced = document.querySelector("#setup-advanced-options.nami-setup__advanced-options");
   const verifyToggle = document.querySelector('[data-option="verify_after_execute"]');
@@ -888,7 +890,7 @@ _INDEPENDENT_SCRIPT = r"""
   recentPair.click();
   await until(() => source.dataset.state === "resolved" && target.dataset.state === "resolved", "recent pair admission");
   const pairActivated = source.value.length > 0 && target.value.length > 0;
-  const mode = document.querySelector('.nami-setup__mode [role="radio"][data-value="inventory"]');
+  const mode = document.querySelector('#title-selector [data-action="pane-inventory"]');
   if (!(mode instanceof HTMLButtonElement)) throw new Error("task type selector is unavailable");
   mode.click();
   await until(() => document.querySelector('[for="setup-source-path"]')?.textContent === "Root", "inventory mode");

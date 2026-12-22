@@ -197,7 +197,7 @@ const modules = await assetModules(assetRoot, {
   };`,
   "panels.js": `export const createWorkPanel = (...args) => {
     globalThis.probe.panels(...args);
-    return { element: new HTMLElement('section'), render() {}, renderSettings() {} };
+    return { element: new HTMLElement('section'), setupSelector: { hidden: true }, render() {}, renderSettings() {} };
   };`,
 });
 const { causeCodes } = await modules.load("causes.js");

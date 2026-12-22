@@ -3915,7 +3915,10 @@ window.addEventListener("unhandledrejection", (event) => {
   const { createViewSelector: createMinimumSelector } = await import("/view_selector.js");
   const minimumSelector = createMinimumSelector("Task function", () => {});
   minimumSelector.render(galleryTaskFunctions(planReviewTask, "plan"));
-  minimumHeader.append(minimumHeading, minimumSelector.element, minimumStatus);
+  const minimumTools = document.createElement("div");
+  minimumTools.className = "nami-shell__tools";
+  minimumTools.append(minimumSelector.element, minimumStatus);
+  minimumHeader.append(minimumHeading, minimumTools);
   const minimumRail = galleryRail.element;
   const minimumWork = document.createElement("main");
   minimumWork.className = "nami-work-panel";

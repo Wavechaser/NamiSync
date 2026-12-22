@@ -2,6 +2,7 @@ import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
 import { wording } from "./causes.js";
 import { createTree } from "./data_table.js";
+import { createViewSelector } from "./view_selector.js";
 import { createPresetsCard } from "./presets.js";
 
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
@@ -227,9 +228,8 @@ export function createSetupPanel(callbacks) {
   const guidance = document.createElement("p");
   const actionStatus = document.createElement("div");
   const actionMessage = document.createElement("p");
-  const modeGroup = document.createElement("div");
-  const mode = document.createElement("div");
-  const modeButtons = new Map();
+  const mode = createViewSelector("Task type", handlers.onMode);
+  mode.element.hidden = true;
   const source = createLocationRow("source", handlers);
   const target = createLocationRow("target", handlers);
   const options = document.createElement("div");
@@ -280,28 +280,6 @@ export function createSetupPanel(callbacks) {
   actionStatus.classList.add("nami-field__hint", "nami-setup__action-status");
   actionStatus.setAttribute("role", "status");
   actionStatus.append(actionMessage, source.status, target.status, guidance);
-  modeGroup.classList.add("nami-setup__mode-group");
-  mode.classList.add("nami-segmented", "nami-setup__mode");
-  mode.setAttribute("role", "radiogroup");
-  mode.ariaLabel = "Task type";
-  [["sync-plan", "Sync"], ["inventory", "Integrity"]].forEach(([value, text]) => {
-    const button = createButton(text, "nami-segmented__item");
-    button.setAttribute("role", "radio");
-    button.dataset.value = value;
-    button.addEventListener("click", () => handlers.onMode(value));
-    button.addEventListener("keydown", (event) => {
-      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-      event.preventDefault();
-      const next = value === "sync-plan" ? "inventory" : "sync-plan";
-      if (!modeButtons.get(next).disabled) {
-        handlers.onMode(next);
-        modeButtons.get(next).focus();
-      }
-    });
-    modeButtons.set(value, button);
-    mode.append(button);
-  });
-  modeGroup.append(mode);
   options.classList.add("nami-setup__options");
   primaryOptions.classList.add("nami-setup__primary-options");
   const optionInputs = new Map();
@@ -442,7 +420,7 @@ export function createSetupPanel(callbacks) {
     rowKey: ({ pair }) => pair.mapping_id,
     decorateRow: decorateRecentPair,
   }, 56);
-  setupCard.append(heading, modeGroup, source.field, target.field, options, actions, batch, planAgainChoices);
+  setupCard.append(heading, source.field, target.field, options, actions, batch, planAgainChoices);
   recentCard.append(recentHeader, recentViewport);
   // Presets (M2-B13b) only for a host that applies them; optional, so the
   // required callbacks above stay unchanged for every other consumer.
@@ -675,6 +653,7 @@ export function createSetupPanel(callbacks) {
   function render(model, view) {
     const setup = model.setup;
     if (setup === null) {
+      mode.element.hidden = true;
       root.hidden = true;
       return;
     }
@@ -725,12 +704,11 @@ export function createSetupPanel(callbacks) {
     }
     renderedModel = model;
     locationContext = nextLocationContext;
-    modeGroup.hidden = !editable;
-    modeButtons.forEach((button, value) => {
-      button.ariaChecked = String(value === selectedMode);
-      button.tabIndex = value === selectedMode ? 0 : -1;
-      button.disabled = !controlsEditable;
-    });
+    mode.element.hidden = !editable;
+    mode.render([["sync-plan", "Sync"], ["inventory", "Integrity"]].map(([id, label]) => ({
+      id, label, current: id === selectedMode, available: controlsEditable,
+      reason: controlsEditable ? null : "Task type is locked while Setup is busy.",
+    })));
     const actionText = wording(model.attempt?.recovery?.message
       ?? view.startRecovery?.message ?? model.actionMessage ?? view.batchMessage) ?? "";
     renderText(actionMessage, actionText);
@@ -809,5 +787,11 @@ export function createSetupPanel(callbacks) {
     }
     renderBatch(view.batch);
   }
-  return Object.freeze({ element: root, render, suspend: () => presets?.suspend() });
+  return Object.freeze({
+    element: root, modeSelector: mode.element, render,
+    suspend() {
+      mode.element.hidden = true;
+      presets?.suspend();
+    },
+  });
 }

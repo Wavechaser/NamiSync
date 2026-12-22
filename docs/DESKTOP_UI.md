@@ -50,12 +50,12 @@ when Mica lands with the first document. The shell header is the
 caption strip: at least `--caption-strip-block-size` tall, `app-region: drag`,
 with an inline-end reserve of `--caption-buttons-reserve` kept clear for the
 buttons. It holds the title, then in a development instance its badge, then
-the strip's selector while a task review page shows (see
+the strip's selector on editable Setup, review and History and Data pages (see
 [Navigation](#navigation)), then the status line, on one line whose items are
 centered in the strip, so the title stays put when the selector or the status
 line appears or changes. The strip never wraps: the status line takes the
-remaining width and wraps inside its own box, and two body lines fit the strip
-at the 1024 px minimum.
+remaining width and wraps inside its own box. Below 80 rem with a selector
+present, caption text fits up to three lines at the 1024 px minimum.
 The badge is the Regular `apps` icon at the medium size in the secondary
 foreground (CanvasText in forced colors), named "Development" as an image (user,
 2026-12-14): the host marks the document root once per load (`data-instance`,
@@ -217,7 +217,7 @@ fractional-DPI snapping, not native thickness or identical physical pixels.
 Accent pressed/disabled borders are transparent. Accent hover/press use the same
 base RGB at 90%/80% opacity; one native luminance calculation chooses exact black
 or white label text from the opaque base and that text never inverts on interaction.
-The selected Sync/Integrity half, checked boxes and switches share this ladder;
+Selected segments, checked boxes and switches share this ladder;
 progress/selection markers use the base only. Forced colors use Highlight/HighlightText.
 
 Textboxes paint one padding-clipped fill and a straight 2 px lower strip within
@@ -1238,13 +1238,16 @@ or Location down to each minimum. Those paths also absorb window changes.
 The table scrolls horizontally when its tracks no longer fit. Items,
 Presets and Recent pairs have no resize handles.
 
+The title strip shares the shell grid. Its title and optional development
+badge sit above the rail. The active selector starts at the work cards'
+left edge. Editable Setup uses its own "Task type" selector to switch
+between Sync and Integrity drafts. The same locks that prevent editing
+the form prevent switching modes. History, Locations and Database have
+their own selector. Settings and an empty work area hide all selectors.
+
 On a task review page (the Plan or Integrity review) the strip's selector
-switches the task's function. The shell renders one selector
-(`view_selector.js`, generic: options in, choice out) in the header strip right
-after the title, leaving room for the development badge between them, and
-shows it only while a task review page shows (History, Locations and Database show their own
-in its place); Setup, Settings and an empty work
-area hide both. It is a radiogroup named "Task function" always holding Sync then
+switches the task's function. Like the others it uses `view_selector.js`.
+It is a radiogroup named "Task function" always holding Sync then
 Integrity, from `taskFunctionOptions` in `review_commands.js`: each option's availability,
 current state and reason. The current option is the function the task shows,
 `shownFunction(task)` in `task_record.js`, which also picks the page: Integrity
@@ -1743,7 +1746,7 @@ controls may wrap to the next. Facts/status occupy two logical caption/secondary
 lines left of Details and wrap long advice rather than tooltip/truncate it. Progress
 follows. Status/table top inset is 16 px, status bar 8 px, rail bar 4 px, Plan
 switch radius 6 px. Natural-height cards leave remaining default/larger viewport
-space to the scrolling table. Sync/Integrity outer radius includes its inset.
+space to the scrolling table.
 
 The card (`review_status.js`) orders title, then the page's own actions, Pause/Resume
 and Cancel, then its primary actions and two outcome controls: Check outcome for a

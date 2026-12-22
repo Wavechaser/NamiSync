@@ -263,6 +263,7 @@ async function loadScenario({
       harness.probe.panels(callbacks);
       harness.callbacks = callbacks;
       return {
+        setupSelector: Object.assign(new HTMLElement("div", document), { hidden: true }),
         element: new HTMLElement("div", document),
         render(task, view) { harness.task = task; harness.model = task?.attempts.start.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; harness.historyVisible = false; },
         renderSettings() { harness.settingsVisible = true; },

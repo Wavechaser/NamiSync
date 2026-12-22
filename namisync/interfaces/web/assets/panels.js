@@ -112,7 +112,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
 
   render(null);
   return Object.freeze({
-    element: panel, render,
+    element: panel, setupSelector: setup.modeSelector, render,
     renderSettings: () => renderPage("Settings", settings),
     renderHistory: (page) => renderPage("History", page),
     renderData: (page, label) => renderPage(label, page),

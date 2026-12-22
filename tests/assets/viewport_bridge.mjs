@@ -8,7 +8,9 @@ export const blank = {task_id: "task-" + "9".repeat(32), session_id: null, sessi
 
 export const viewportSetup = `export function createSetupPanel(callbacks) {
   globalThis.viewport?.panels(callbacks);
-  return { element: document.createElement("div"), render() {}, suspend() {} };
+  const modeSelector = document.createElement("div");
+  modeSelector.hidden = true;
+  return { element: document.createElement("div"), modeSelector, render() {}, suspend() {} };
 }`;
 
 export const viewportShell = {

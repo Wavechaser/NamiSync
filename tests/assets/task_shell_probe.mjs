@@ -721,7 +721,11 @@ for (const page of [false, true, "Settings"]) {
 const setupSource = `
   export function createSetupPanel() {
     const element = new HTMLElement("div");
-    return { element, render() {}, suspend() { globalThis.setupSuspended = true; } };
+    const modeSelector = new HTMLElement("div");
+    modeSelector.hidden = true;
+    globalThis.setupSelector = modeSelector;
+    return { element, modeSelector, render() { modeSelector.hidden = false; },
+      suspend() { modeSelector.hidden = true; globalThis.setupSuspended = true; } };
   }
 `;
 const planReviewSource = `
@@ -1136,7 +1140,8 @@ planWindows.shift().resolve(planWindow(priorPlan));
 await until(() => probe.task(TASK_B).review.review?.summary === priorPlan);
 taskButton("Task 1").click();
 assert.equal(taskButton("Task 1")?.ariaCurrent, "page");
-assert.equal(titleSelector.hidden, true, "Setup hides the title strip's selector");
+assert.equal(titleSelector.hidden, false, "Setup shows the title strip's selector");
+assert.equal(globalThis.setupSelector.hidden, false);
 
 // M2-B6: History sits right above Settings at the rail bottom. Task pages,
 // Settings and History move among each other, the selected task is kept, and
@@ -4454,14 +4459,14 @@ const planParent = globalThis.planReviewHarness.element.parentNode;
 // element on either page, so focus on it survives the page swap.
 const selectorElement = globalThis.taskHarness.selector.element;
 const pagesSelector = globalThis.taskHarness.recordPages.element;
-assert.deepEqual(titleSelector.children, [selectorElement, pagesSelector],
+assert.deepEqual(titleSelector.children, [selectorElement, pagesSelector, globalThis.setupSelector],
   "the shell renders each selector once, in the strip");
-assert.deepEqual([selectorElement.hidden, pagesSelector.hidden], [false, true],
+assert.deepEqual([selectorElement.hidden, pagesSelector.hidden, globalThis.setupSelector.hidden], [false, true, true],
   "only the task's selector shows on a task review page");
 document.activeElement = selectorElement;
 globalThis.taskHarness.selector.onSelect("verify");
 assert.equal(document.activeElement, selectorElement, "a focused selector stays focused on the page it opens");
-assert.deepEqual(titleSelector.children, [selectorElement, pagesSelector]);
+assert.deepEqual(titleSelector.children, [selectorElement, pagesSelector, globalThis.setupSelector]);
 assert.equal(titleSelector.hidden, false, "the Integrity page shows the selector too");
 assert.deepEqual(globalThis.taskHarness.selector.options.map((option) => [option.id, option.current]),
   [["plan", false], ["verify", true]], "the selector marks the function now shown");

@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Align title selectors and move Setup mode into the title strip (2026-12-22)
+
+Setup switches between Sync and Integrity above the work cards. Setup,
+review and History and Data selectors now start at the same card edge.
+
 #### Reorganize the component gallery (2026-12-21)
 
 Control states, progress samples, flyouts and icons use the page width.

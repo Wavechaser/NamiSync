@@ -210,7 +210,7 @@ async function submitPlan(title, reviewOptions = false, sourceCasing = false) {
 }
 async function submitInventory(title) {
   clickSelect(title);
-  const mode = await until(() => document.querySelector('.nami-setup__mode [data-value="inventory"]'),
+  const mode = await until(() => document.querySelector('#title-selector [data-action="pane-inventory"]'),
     "Inventory Setup mode");
   mode.click();
   const source = await until(() => {

@@ -56,9 +56,31 @@ body {
   padding-inline: var(--space-6) var(--caption-buttons-reserve);
 }
 
+/* In the shell both header groups inherit the rail and work tracks. */
+#app > .nami-shell__header {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.nami-shell__title,
+.nami-shell__tools {
+  align-items: center;
+  display: flex;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
 .nami-shell__header #host-status {
   flex: 1 1 0;
   min-inline-size: 0;
+}
+
+/* At minimum width a long status beside the selector needs three lines. */
+@container (width < 80rem) {
+  #title-selector:not([hidden]) + #host-status {
+    font-size: var(--font-size-caption);
+    line-height: 1.2;
+  }
 }
 
 .nami-shell__header :is(a, button, input, select, textarea, [tabindex]) {
@@ -1690,7 +1712,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 .nami-setup__card > :is(h2, p),
-.nami-setup__mode-group > p,
 .nami-setup__recent-header > h2 {
   margin: 0;
 }
@@ -1747,7 +1768,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   margin: 0;
 }
 
-.nami-setup__mode-group,
 .nami-setup__filters {
   display: grid;
   gap: var(--space-2);
@@ -1756,10 +1776,6 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 .nami-setup__options-list {
   display: grid;
   gap: var(--space-3);
-}
-
-.nami-setup__mode {
-  inline-size: fit-content;
 }
 
 .nami-setup__location-line {
