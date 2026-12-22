@@ -1886,15 +1886,29 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
         and '[data-row-action][aria-disabled="true"]' not in selector
     ]
 
-    # Setup's two forced-colors rules, carried over verbatim.
+    # In forced colors the row keeps focus visible over the canvas.
     forced = re.search(
-        r"@media \(forced-colors: active\) \{\s*"
+        r"@media \(forced-colors: active\) \{(?:[^{}]*\{[^{}]*\})*?\s*"
         r"\.nami-data-table--row-action \[data-row-action\]:focus-visible \{\s*outline: none;\s*\}\s*"
         rf"{re.escape(row)}:has\(\[data-row-action\]:not\(:disabled\):focus-visible\) \{{\s*"
+        r"background: var\(--color-neutral-surface\);\s*"
         r"outline: 2px solid var\(--color-focus-ring\);\s*outline-offset: -2px;\s*\}\s*\}",
         app_css,
     )
     assert forced is not None
+
+
+def test_forced_review_rows_keep_text_on_canvas_and_marks_independent(built_wheel: BuiltWheel) -> None:
+    css = _wheel_assets(built_wheel)["app.css"]
+    row = ".nami-file-list__grid .nami-tree-row"
+    states = ':is(:hover, :active, [data-active="true"], [data-highlighted="true"])'
+    start = css.index(row + states)
+    rules = " ".join(css[css.rindex("@media", 0, start):].split("\n}", 1)[0].split())
+    assert rules.startswith("@media (forced-colors: active)")
+    assert f"{row}{states} {{ background: var(--color-neutral-surface);" in rules
+    assert f"{row}:hover {{ outline: 1px dashed" in rules
+    assert f'{row}[data-active="true"] {{ outline: 2px solid' in rules
+    assert f'{row}[data-highlighted="true"]::before' in rules
 
 
 def test_review_pages_scroll_the_list_only_through_the_table() -> None:

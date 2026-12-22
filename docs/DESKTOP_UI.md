@@ -1088,6 +1088,13 @@ coherent conflict aligns loaded viewport before asking another click. Old owners
 
 #### Highlighting, Details and confirmation
 
+In forced colors, review rows keep the system canvas behind content. A leading
+stripe and a thin line along the bottom mark each highlighted row even when
+scrolled horizontally. A solid inset outline marks the active row
+and takes precedence over the dashed hover outline. Flat action tables use
+the same hover and keyboard focus outlines. Locations marks its selected row
+with the same stripe and line.
+
 Highlight is independent of checkbox membership. A plain click or travel
 highlights one row locally. Escape clears the highlight. Ctrl-click toggles,
 Shift extends and Ctrl+Shift adds a range in the host's visible order.

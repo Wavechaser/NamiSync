@@ -1824,23 +1824,18 @@ Checkpoints:
     reviewer's reproducers. Mutants: Python 20/20, JavaScript 23/23. Residual:
     batch rows keep the generic refusal (BUG-0402); retained slot bytes have
     no aggregate bound, with no plausible trigger.
-- **M2-B14 High contrast pass** (proposed). High contrast is unreviewed. One
-  pass after the window rows, which change it again. Depends on B1 and B4.
-  Closes on: the user's review under a real Windows contrast theme.
-  - **From Unowned** (user direction, 2026-12-13):
-    - In high contrast, highlighted, active and hovered review rows look alike
-      and their text renders as boxes on Highlight (both pages; seen under
-      emulated forced colors, unconfirmed under a real Windows theme). Owners
-      are the tokens and the review CSS. High contrast is unreviewed.
-    - A fresh review list's first row, active before any input, shows as
-      highlighted in high contrast. M2-B5 removed the mark before focus
-      (`37ad7fd7`); recheck at expansion.
-  - **From M2-B5** (user deferral, 2026-12-14; seen under emulated forced
-    colors only). The active or highlighted row's text and checkbox are hidden
-    behind Chromium's forced-colors backplate, likely the same cause as the
-    first item above. Seen again, under emulation only, by the M2-B15
-    checkpoint review on its base and head alike
-    ([EV-0059](../evidence/EV-0059/README.md)).
+- **M2-B14 High contrast pass** (complete, 2026-12-22). The user accepted
+  the development preview review and WebView2 checks in place of the real
+  Windows contrast theme gate. No OS theme transition was tested.
+  - The user confirmed a fresh review has no apparent selection, Escape
+    clears highlighting, checkbox membership stays independent and badges
+    remain legible. No status recoloring or other surface changes requested.
+  - [BUG-0458](BUGS.md#bug-0458) resolves the row legibility issue from B5
+    and [B15](../evidence/EV-0059/README.md). Shared forced-color rules in
+    app.css distinguish hover, highlight membership and active travel without
+    changing selection logic. WebView2 samples with dark and light forced
+    colors showed readable names, actions, checkbox states and preset icons
+    across those states. The frontend tests guard the row cues.
 - **M2-B15 Table travel origin** (complete, 2026-12-15; accepted 2026-12-15;
   parked from M2-B5 by user direction, 2026-12-14). Closed the ledger's B5
   line and its Follow-mark line: the row a list marks active and the row its

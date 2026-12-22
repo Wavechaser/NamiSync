@@ -380,6 +380,12 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Keep high-contrast table rows readable (2026-12-22)
+
+- B14 keeps text, checkboxes and preset indicators visible in forced colors.
+  A stripe marks highlighted rows, a solid outline marks the active row and
+  a dashed outline marks hover.
+
 #### Prune History and reset a database (2026-12-22)
 
 - [B3c](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) removes old

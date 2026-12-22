@@ -4652,15 +4652,10 @@ def _assert_inventory_panel(evidence: dict[str, object], integrity: dict[str, ob
     specimen = {row["case"]: row for row in integrity["rows"]}
     appearance = evidence["appearance"]
     assert appearance["active_node_id"] == "1"
-    for node_id, row in enumerate(evidence["labels"], start=1):
+    for row in evidence["labels"]:
         reference = specimen[_inventory_reference_case(row["case"])]
         assert bool(row["text"]) == (row["case"] not in {"folder", "partial", "overflow"})
-        expected_foreground = (
-            system_colors["HighlightText"]
-            if forced and str(node_id) == appearance["active_node_id"] and reference["primary_form"] != "fill"
-            else reference["primary_foreground"]
-        )
-        assert row["foreground"] == expected_foreground
+        assert row["foreground"] == reference["primary_foreground"]
         assert row["background"] == reference["primary_background"]
         if reference["primary_form"] == "fill":
             assert row["height"] == pytest.approx(18, abs=0.5)
@@ -4670,9 +4665,9 @@ def _assert_inventory_panel(evidence: dict[str, object], integrity: dict[str, ob
     ]
     assert appearance["active_filled_presence"]["node_id"] == "4"
     if forced:
-        assert appearance["active_colors"] == [system_colors["HighlightText"], system_colors["Highlight"]]
+        assert appearance["active_colors"] == [system_colors["CanvasText"], system_colors["Canvas"]]
         assert _contrast(*appearance["active_colors"]) >= 4.5
-        assert appearance["active_text_colors"] == [system_colors["HighlightText"]] * 6
+        assert appearance["active_text_colors"] == [system_colors["CanvasText"]] * 6
         assert appearance["active_filled_presence"]["colors"] == [system_colors["HighlightText"], system_colors["Highlight"]]
     for name, (actual, reference) in appearance["typography"].items():
         assert actual == reference, (name, actual, reference)

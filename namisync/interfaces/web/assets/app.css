@@ -2534,11 +2534,36 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 @media (forced-colors: active) {
+  .nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):not([aria-disabled="true"])):is(:hover, :active) {
+    background: var(--color-neutral-surface);
+  }
+
+  .nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):not([aria-disabled="true"])):where(:hover) {
+    outline: 1px dashed var(--color-focus-ring);
+    outline-offset: -1px;
+  }
+
+  .nami-data__table .nami-data-table__row[data-selected="true"] {
+    position: relative;
+    background: var(--color-neutral-surface);
+  }
+
+  .nami-data__table .nami-data-table__row[data-selected="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 3px;
+    border-inline-start: 4px solid var(--color-accent-fill);
+    border-block-end: 1px solid var(--color-accent-fill);
+    forced-color-adjust: none;
+    pointer-events: none;
+  }
+
   .nami-data-table--row-action [data-row-action]:focus-visible {
     outline: none;
   }
 
   .nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):focus-visible) {
+    background: var(--color-neutral-surface);
     outline: 2px solid var(--color-focus-ring);
     outline-offset: -2px;
   }
@@ -2904,13 +2929,35 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 }
 
 @media (forced-colors: active) {
-  .nami-file-list__grid .nami-tree-row:is([data-active="true"], [data-highlighted="true"]) {
-    color: var(--color-accent-fill-foreground);
+  /* Keep text backplates and checkbox surrounds on Canvas. The edge mark
+     belongs to the highlighted set, the solid outline to the travel origin. */
+  .nami-file-list__grid .nami-tree-row:is(:hover, :active, [data-active="true"], [data-highlighted="true"]) {
+    background: var(--color-neutral-surface);
+    color: var(--color-neutral-foreground);
   }
 
-  .nami-file-list__grid .nami-tree-row:is([data-active="true"], [data-highlighted="true"]) > .nami-file-row__cell,
-  .nami-file-list__grid .nami-tree-row:is([data-active="true"], [data-highlighted="true"]) .nami-file-state-label {
-    color: inherit;
+  .nami-file-list__grid .nami-tree-row:hover {
+    outline: 1px dashed var(--color-focus-ring);
+    outline-offset: -1px;
+  }
+
+  .nami-file-list__grid .nami-tree-row[data-active="true"] {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nami-file-list__grid .nami-tree-row[data-highlighted="true"] {
+    position: relative;
+  }
+
+  .nami-file-list__grid .nami-tree-row[data-highlighted="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 3px;
+    border-inline-start: 4px solid var(--color-accent-fill);
+    border-block-end: 1px solid var(--color-accent-fill);
+    forced-color-adjust: none;
+    pointer-events: none;
   }
 
   .nami-file-row__notes,

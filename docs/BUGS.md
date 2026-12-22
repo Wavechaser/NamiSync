@@ -1782,6 +1782,18 @@ entries to fit a batch; use explicit record offsets/limits.
   Item-card Acknowledge/Restore retain their displayed item. Direct page and
   installed keyboard witnesses distinguish retained detail A from refreshed B.
 
+### Table row presentation
+
+<a id="bug-0458"></a>
+
+- MODERATE - FIXED (2026-12-22). Forced-color state collision.
+  Highlighted review filenames and actions disappeared into text backplates,
+  and preset indicators could disappear on hover. The row styles used the
+  same system highlight fill for hover, selection and active travel, with
+  foregrounds that could match their backing. Review and flat action tables
+  now keep the system canvas and mark states at the edges. Light and dark
+  WebView2 forced-color samples covered combined states and checkbox marks.
+
 ### Review table keyboard
 
 <a id="bug-0417"></a>
