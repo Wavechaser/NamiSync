@@ -883,3 +883,20 @@ copies the files, WAL included, into a test's directory; tests never open the
 tracked files. The [producer](TOOLS.md#current-schema-database-fixture) refuses
 to run at any other schema, so regenerating is not possible after a schema
 change; promote by manual copy as for the released pair.
+
+## History v10 database fixture
+
+`tests/assets/history_v10/` holds a History written by this product at schema 10,
+saved as the source a later History step migrates from: `history.db` with its
+`-wal` and `-shm`, two maintenance backups of it, and `PROVENANCE.json` (commit,
+Python and SQLite versions, every command with its exit, each file's size and
+SHA-256, `schema_metadata`, row counts and each run's facts). It holds every
+activity kind and runs pruned by each route; it has no unfinished run. It
+contains the producing machine's host name and absolute scenario paths. Git
+keeps the folder byte-exact (`-text`) and `.gitignore` excepts the three
+database files. `tests/database/test_migration.py` checks the hashes, that the
+files open as current with the recorded rows and stamps, and pins History v10's
+topology (32 objects) and metadata, so a change to its statements without a
+version step fails. The [producer](TOOLS.md#history-v10-database-fixture)
+refuses to run at any other schema; promote by manual copy as for the released
+pair.

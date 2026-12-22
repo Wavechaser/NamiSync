@@ -10,6 +10,8 @@ from __future__ import annotations
 from contextlib import closing
 import dataclasses
 from datetime import datetime, timezone
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -757,6 +759,115 @@ def test_ledger_v6_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -
         assert {key: value for key, value in metadata.items() if key != "instance_id"} == (
             LEDGER_V6_METADATA
         )
+
+
+# --- History v10 (M2-B11) -------------------------------------------------------
+
+# `tests/assets/history_v10/` holds a History written by this product at schema
+# 10, before any later step; `tools/fixtures/history_v10.py` is the method and
+# `PROVENANCE.json` the record. Tests read the tracked files only to copy them.
+HISTORY_V10_FIXTURE = Path(__file__).parents[1] / "assets" / "history_v10"
+HISTORY_V10_PROVENANCE = json.loads(
+    (HISTORY_V10_FIXTURE / "PROVENANCE.json").read_text(encoding="utf-8")
+)
+# Pinned as ledger v6 is above. The step that replaces v10 moves these literals
+# into ``_FROZEN_VERSIONS``.
+HISTORY_V10_TOPOLOGY = (
+    "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd", 32,
+)
+HISTORY_V10_METADATA = {
+    "role": "history",
+    "schema_version": "10",
+    "format.event": "5",
+    "format.numeric": "1",
+    "format.preimage": "1",
+    "format.recording": "1",
+}
+
+
+def _copy_history_v10(directory: Path) -> Path:
+    """Copy every saved file into ``directory``; return the live History main."""
+
+    directory.mkdir(parents=True)
+    for name in HISTORY_V10_PROVENANCE["files"]:
+        shutil.copyfile(HISTORY_V10_FIXTURE / name, directory / name)
+    return directory / "history.db"
+
+
+def test_the_saved_history_v10_opens_as_current_with_its_recorded_rows(
+    tmp_path: Path,
+) -> None:
+    recorded = HISTORY_V10_PROVENANCE
+    assert sorted(path.name for path in HISTORY_V10_FIXTURE.iterdir()) == sorted(
+        [*recorded["files"], "PROVENANCE.json"]
+    )
+    assert recorded["product_tree_clean"] is True
+    assert all(step["exit"] == step["expected"] for step in recorded["steps"])
+    history = _copy_history_v10(tmp_path / "data")
+    for name, identity in recorded["files"].items():
+        data = (history.parent / name).read_bytes()
+        assert (len(data), hashlib.sha256(data).hexdigest()) == (
+            identity["size"], identity["sha256"],
+        ), name
+
+    assert _classify_cold(history, history=True) == "current"
+    # The live History and its two maintenance backups.
+    assert len(recorded["databases"]) == 3
+    for name, expected in recorded["databases"].items():
+        main = history.parent / name
+        with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+            assert classify_database(connection, history=True) == 10, name
+            assert dict(connection.execute("SELECT key, value FROM schema_metadata")) == (
+                expected["schema_metadata"]
+            ), name
+            assert {
+                table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for table in expected["row_counts"]
+            } == expected["row_counts"], name
+
+    with closing(sqlite3.connect(history.as_uri() + "?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        runs = [
+            dict(row) for row in connection.execute(
+                """SELECT activity_kind, filesystem_status, ledger_instance_id, item_count,
+                          (SELECT count(*) FROM history_events
+                            WHERE run_id = run.id AND item_order IS NOT NULL) AS held_items,
+                          (SELECT group_concat(stage, ',' ORDER BY stage) FROM history_prune_marks
+                            WHERE run_id = run.id) AS prune_stages
+                     FROM history_runs AS run ORDER BY id"""
+            )
+        ]
+    assert runs == recorded["history_runs"]
+    assert {run["activity_kind"] for run in runs} == {
+        "sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget",
+        "restore", "reset", "prune",
+    }
+    # Both pruning routes, and a run that still holds every item.
+    assert {run["prune_stages"] for run in runs if run["item_count"]} == {"1,2", "1", None}
+    assert any(
+        run["held_items"] == run["item_count"] > 0 and run["prune_stages"] is None
+        for run in runs
+    )
+    # The product's reader accounts for every item a prune removed.
+    with HistoryRepository(history) as repository:
+        assert len(repository.list_summaries()) == len(runs)
+
+
+def _assert_history_v10(main: Path) -> None:
+    topology = _topology(main)
+    assert (schema_module._topology_digest(topology), len(topology)) == HISTORY_V10_TOPOLOGY
+    with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+        metadata = dict(connection.execute("SELECT key, value FROM schema_metadata"))
+    assert metadata == HISTORY_V10_METADATA
+
+
+def test_history_v10_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -> None:
+    assert HISTORY_SCHEMA_VERSION == 10
+    assert dict(schema_module._metadata_rows(True, None)) == HISTORY_V10_METADATA
+    _assert_history_v10(initialize_history(tmp_path / "fresh" / "history.db"))
+    _assert_history_v10(_copy_history_v10(tmp_path / "data"))
+    _ledger, stepped = copy_v5_with_current_history(tmp_path / "stepped")
+    _assert_history_v10(stepped)
 
 
 def test_cascade_deletes_on_a_stepped_ledger_look_correspondence_up_by_both_indexes(

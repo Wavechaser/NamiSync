@@ -1,0 +1,784 @@
+{
+  "producer": "tools/fixtures/history_v10.py",
+  "produced_utc": "2026-12-22T20:57:56Z",
+  "commit": "4f68e8cd4364eafab90b6d1944a38563c9ff1286",
+  "product_tree_clean": true,
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+  "sqlite": "3.53.4",
+  "containment": {
+    "LOCALAPPDATA": "<OUTPUT>\\localappdata",
+    "cwd": "<OUTPUT>\\cwd",
+    "database": "<OUTPUT>\\data\\ledger.db",
+    "history_database": "<OUTPUT>\\data\\history.db",
+    "substitute_localappdata_entries": []
+  },
+  "steps": [
+    {
+      "step": "first-sync-plan",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--plan-only",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "first-sync-commit",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--commit",
+        "ns1.3d6bfeb6ef07a0a7e4d3d5d6ac1b5af48a8079d1e8a3961b175635989914599e.b310ec96fcf5a3d941aad651ecb7aa4cfd3ce2167a58f9a1f041982e0c741566.-.7",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "second-sync-plan",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--plan-only",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "second-sync-commit",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--commit",
+        "ns1.c8cb639e7156807c0c1794056052159ceeda810dd319a21d0a4abaa4c47b411f.de528d86e8ad3d7a4b29136126c30e8f22392c416c436fe4d456ab3030a4b5ac.2c057ba07d4343db7ae34bc2f3c7e8cb.6",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "first-backup",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "backup",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "inventory",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "inventory",
+        "<OUTPUT>\\roots\\spare",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "baseline",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "baseline",
+        "<OUTPUT>\\roots\\spare",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "verify",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "verify",
+        "<OUTPUT>\\roots\\spare",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 8,
+      "expected": 8
+    },
+    {
+      "step": "rebaseline",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "rebaseline",
+        "<OUTPUT>\\roots\\spare",
+        "--path",
+        "a.txt",
+        "--accept-current-evidence",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "inventory-missing",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "inventory",
+        "<OUTPUT>\\roots\\spare",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "locations",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "locations",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "acknowledge",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "missing",
+        "acknowledge",
+        "--location-id",
+        "3",
+        "--all",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "purge-review",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "purge",
+        "--location-id",
+        "3",
+        "--review-only",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "purge",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "purge",
+        "--location-id",
+        "3",
+        "--commit",
+        "de8050510c908c62113bd4bbe0fcc147",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "forget-review",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "forget",
+        "--location-id",
+        "3",
+        "--review-only",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "forget",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "forget",
+        "--location-id",
+        "3",
+        "--commit",
+        "39baa0776213b716fbafa214a17fd2e8",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "restore-ledger",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "restore",
+        "ledger",
+        "<OUTPUT>\\data\\ledger.db.backup-g1-20261222T205800885877Z",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "reset-ledger-review",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "reset",
+        "ledger",
+        "--review-only",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "reset-ledger",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "reset",
+        "ledger",
+        "--commit",
+        "e3788f96e9e8c25e89cf53625bfb57a8",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "prune-stage-one",
+      "command": [
+        "python",
+        "-c",
+        "\nfrom datetime import datetime, timedelta, timezone\nimport sys\nfrom namisync.workflows.runtime import LocalWorkflowRuntime\n\nclass TwoDaysAhead:\n    def now(self):\n        return datetime.now(timezone.utc) + timedelta(days=2)\n\nchanges_days, ledger, history = int(sys.argv[1]), sys.argv[3], sys.argv[5]\nruntime = LocalWorkflowRuntime(ledger, history, clock=TwoDaysAhead())\ntry:\n    days = {\"all_details_days\": 1, \"changes_days\": changes_days}\n    result = runtime.commit_prune(runtime.review_prune(**days).token, **days)\nfinally:\n    runtime.close()\none, two = result.stage_one, result.stage_two\nrecorded = None if result.history is None else result.history.state\nprint(\n    f\"{result.check.value}: stage one {one.runs} runs {one.items} items, \"\n    f\"stage two {two.runs} runs {two.items} items, \"\n    f\"compacted {result.compacted}, History run {recorded}\"\n)\nsys.exit(0 if (result.check.value, result.compacted, recorded) == (\"pruned\", True, \"recorded\") else 1)\n",
+        "3",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "prune-stage-two",
+      "command": [
+        "python",
+        "-c",
+        "\nfrom datetime import datetime, timedelta, timezone\nimport sys\nfrom namisync.workflows.runtime import LocalWorkflowRuntime\n\nclass TwoDaysAhead:\n    def now(self):\n        return datetime.now(timezone.utc) + timedelta(days=2)\n\nchanges_days, ledger, history = int(sys.argv[1]), sys.argv[3], sys.argv[5]\nruntime = LocalWorkflowRuntime(ledger, history, clock=TwoDaysAhead())\ntry:\n    days = {\"all_details_days\": 1, \"changes_days\": changes_days}\n    result = runtime.commit_prune(runtime.review_prune(**days).token, **days)\nfinally:\n    runtime.close()\none, two = result.stage_one, result.stage_two\nrecorded = None if result.history is None else result.history.state\nprint(\n    f\"{result.check.value}: stage one {one.runs} runs {one.items} items, \"\n    f\"stage two {two.runs} runs {two.items} items, \"\n    f\"compacted {result.compacted}, History run {recorded}\"\n)\nsys.exit(0 if (result.check.value, result.compacted, recorded) == (\"pruned\", True, \"recorded\") else 1)\n",
+        "1",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "third-sync-plan",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--plan-only",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "third-sync-commit",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--commit",
+        "ns1.b5f0a60d79fe4829404b28acaa002a5adcc5866db12db13690eea02aaa006950.4619fc994b0aed90ae50df0d8ee004a20151b23c1ee47ddd2ce0d93ffba548fc.4a156c770ee3cd6faeb3b7197e230d63.6",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "second-baseline",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "baseline",
+        "<OUTPUT>\\roots\\target",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "prune-stage-one-again",
+      "command": [
+        "python",
+        "-c",
+        "\nfrom datetime import datetime, timedelta, timezone\nimport sys\nfrom namisync.workflows.runtime import LocalWorkflowRuntime\n\nclass TwoDaysAhead:\n    def now(self):\n        return datetime.now(timezone.utc) + timedelta(days=2)\n\nchanges_days, ledger, history = int(sys.argv[1]), sys.argv[3], sys.argv[5]\nruntime = LocalWorkflowRuntime(ledger, history, clock=TwoDaysAhead())\ntry:\n    days = {\"all_details_days\": 1, \"changes_days\": changes_days}\n    result = runtime.commit_prune(runtime.review_prune(**days).token, **days)\nfinally:\n    runtime.close()\none, two = result.stage_one, result.stage_two\nrecorded = None if result.history is None else result.history.state\nprint(\n    f\"{result.check.value}: stage one {one.runs} runs {one.items} items, \"\n    f\"stage two {two.runs} runs {two.items} items, \"\n    f\"compacted {result.compacted}, History run {recorded}\"\n)\nsys.exit(0 if (result.check.value, result.compacted, recorded) == (\"pruned\", True, \"recorded\") else 1)\n",
+        "3",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "fourth-sync-plan",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--plan-only",
+        "--json",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "fourth-sync-commit",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "sync",
+        "<OUTPUT>\\roots\\source",
+        "<OUTPUT>\\roots\\target",
+        "--deletion-policy",
+        "trash",
+        "--verify-after-copy",
+        "--commit",
+        "ns1.1c6d472eb9b392627610e14d1b962417426e9f6ff557afa45de7614675abb175.24980ed6558e4a4e2ff9715710b2622449eef13468ab53f3115764329574ee35.4a156c770ee3cd6faeb3b7197e230d63.7",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "second-backup",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "backup",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "step": "check",
+      "command": [
+        "python",
+        "-m",
+        "namisync",
+        "check",
+        "--database",
+        "<OUTPUT>\\data\\ledger.db",
+        "--history-database",
+        "<OUTPUT>\\data\\history.db"
+      ],
+      "exit": 0,
+      "expected": 0
+    }
+  ],
+  "data_folder_entries": [
+    "history.db",
+    "history.db-shm",
+    "history.db-wal",
+    "history.db.backup-g1-20261222T205800885877Z",
+    "history.db.backup-g2-20261222T205818262180Z",
+    "history.db.claim",
+    "ledger.db",
+    "ledger.db-shm",
+    "ledger.db-wal",
+    "ledger.db.archive-20261222T205811524960Z",
+    "ledger.db.backup-g1-20261222T205800885877Z",
+    "ledger.db.backup-g2-20261222T205810026749Z",
+    "ledger.db.backup-g3-20261222T205818262180Z",
+    "ledger.db.claim"
+  ],
+  "history_runs": [
+    {
+      "activity_kind": "sync",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 13,
+      "held_items": 0,
+      "prune_stages": "1,2"
+    },
+    {
+      "activity_kind": "sync",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 7,
+      "held_items": 0,
+      "prune_stages": "1,2"
+    },
+    {
+      "activity_kind": "inventory",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "baseline",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 3,
+      "held_items": 0,
+      "prune_stages": "1"
+    },
+    {
+      "activity_kind": "verify",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 3,
+      "held_items": 0,
+      "prune_stages": "1,2"
+    },
+    {
+      "activity_kind": "rebaseline",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 1,
+      "held_items": 0,
+      "prune_stages": "1"
+    },
+    {
+      "activity_kind": "inventory",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "purge",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "forget",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "2c057ba07d4343db7ae34bc2f3c7e8cb",
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "restore",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "209dc4b9e31c431edf9028f26334445b",
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "reset",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "4a156c770ee3cd6faeb3b7197e230d63",
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "prune",
+      "filesystem_status": "completed",
+      "ledger_instance_id": null,
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "prune",
+      "filesystem_status": "completed",
+      "ledger_instance_id": null,
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "sync",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "4a156c770ee3cd6faeb3b7197e230d63",
+      "item_count": 8,
+      "held_items": 2,
+      "prune_stages": "1"
+    },
+    {
+      "activity_kind": "baseline",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "4a156c770ee3cd6faeb3b7197e230d63",
+      "item_count": 4,
+      "held_items": 0,
+      "prune_stages": "1"
+    },
+    {
+      "activity_kind": "prune",
+      "filesystem_status": "completed",
+      "ledger_instance_id": null,
+      "item_count": 0,
+      "held_items": 0,
+      "prune_stages": null
+    },
+    {
+      "activity_kind": "sync",
+      "filesystem_status": "completed",
+      "ledger_instance_id": "4a156c770ee3cd6faeb3b7197e230d63",
+      "item_count": 8,
+      "held_items": 8,
+      "prune_stages": null
+    }
+  ],
+  "files": {
+    "history.db": {
+      "sha256": "7fb1674e3b189844510f7188012c45e7040a8cae80e8c51fb458abbb619436de",
+      "size": 135168
+    },
+    "history.db-shm": {
+      "sha256": "f87aca3fbaa59ec085a56d866255b66976da5d1f42a6d4a9aebe994da1ea29cd",
+      "size": 32768
+    },
+    "history.db-wal": {
+      "sha256": "959a869ba2be80bfb6ad332381482017a7bc1117b65947cdff7a52103fea596b",
+      "size": 115392
+    },
+    "history.db.backup-g1-20261222T205800885877Z": {
+      "sha256": "47edb29ad9c8e2a43d104a414882236530a1e6fff6ce049efa9b0ee4186cfbbd",
+      "size": 122880
+    },
+    "history.db.backup-g2-20261222T205818262180Z": {
+      "sha256": "beb51416f0f435d4cb3f6a150a27259bb4e0d913f6e715f6553332018543c1ec",
+      "size": 143360
+    }
+  },
+  "databases": {
+    "history.db": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.numeric": "1",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "role": "history",
+        "schema_version": "10"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "history_events": 69,
+        "history_phases": 16,
+        "history_prune_counts": 15,
+        "history_prune_marks": 10,
+        "history_runs": 17,
+        "schema_metadata": 6
+      }
+    },
+    "history.db.backup-g1-20261222T205800885877Z": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.numeric": "1",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "role": "history",
+        "schema_version": "10"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "history_events": 32,
+        "history_phases": 4,
+        "history_prune_counts": 0,
+        "history_prune_marks": 0,
+        "history_runs": 2,
+        "schema_metadata": 6
+      }
+    },
+    "history.db.backup-g2-20261222T205818262180Z": {
+      "schema_metadata": {
+        "format.event": "5",
+        "format.numeric": "1",
+        "format.preimage": "1",
+        "format.recording": "1",
+        "role": "history",
+        "schema_version": "10"
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "history_events": 69,
+        "history_phases": 16,
+        "history_prune_counts": 15,
+        "history_prune_marks": 10,
+        "history_runs": 17,
+        "schema_metadata": 6
+      }
+    }
+  }
+}

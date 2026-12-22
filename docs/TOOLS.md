@@ -12,7 +12,7 @@ output remains subject to the authority rules below.
 | `tools/packaging/` | [Portable build preparation](#portable-build-preparation) |
 | `tools/repo/` | [Bug log](#bug-log-access), [evidence](#evidence-records) and [icon](#icon-maintenance) upkeep |
 | `tools/desktop/` | The [editable GUI launcher](#editable-gui-launcher) and the [background headed runner](#headed-gui-test-harness) |
-| `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write, and of the [current-schema pair](#current-schema-database-fixture) |
+| `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write, of the [current-schema pair](#current-schema-database-fixture) and of the [History v10 database](#history-v10-database-fixture) |
 | `tools/pages/` | [Project pages](#project-pages): standalone HTML views of the history, the architecture and the M2 plan |
 
 ## Released database fixture
@@ -77,6 +77,34 @@ covers the version refusal and the child environment with a stub launcher.
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.fixtures.v5_pair build\v5-fixture-run
+```
+
+## History v10 database fixture
+
+`python -m tools.fixtures.history_v10 OUTPUT` writes the
+[History v10 fixture](TESTS.md#history-v10-database-fixture) with this checkout's
+own product code. Through the CLI it records every History activity kind: syncs,
+`backup`, inventory, baseline, a verify with a mismatch and a missing file,
+rebaseline, acknowledge and purge, forget, `restore ledger` and `reset ledger`.
+It then prunes, adds a sync and a baseline, prunes again and adds a last sync, so
+the History holds runs pruned by stage one and then stage two, runs pruned by
+stage one only and an unpruned run with items. A prune keeps at least one whole
+day of details, so each prune step runs the product's review and commit in a
+child whose `LocalWorkflowRuntime` clock is two days ahead; the three `prune`
+runs are dated accordingly, and their marks carry the real time.
+
+It refuses, before creating anything, unless the imported product is History
+schema 10. Containment, OUTPUT admission and `OUTPUT/provenance.json` are the
+current-schema producer's; the record covers the History files only and adds
+each run's kind, status, ledger stamp, item and held counts and pruning stages.
+The saved files are `data/history.db`, its `-wal` and `-shm` and the two History
+backups; the ledger the run writes is not part of the fixture. A rerun never
+reproduces the bytes; promotion is a manual copy. Produce it from a tree whose
+`namisync/` is clean, since the test requires the record to say so.
+`tests/tools/test_fixture_producer.py` covers the version refusal.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.fixtures.history_v10 build\history-v10-fixture-run
 ```
 
 ## Project pages

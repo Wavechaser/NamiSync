@@ -29,6 +29,9 @@ dist/
 !/tests/assets/v5_pair/history.db
 !/tests/assets/v5_pair/history.db-wal
 !/tests/assets/v5_pair/history.db-shm
+!/tests/assets/history_v10/history.db
+!/tests/assets/history_v10/history.db-wal
+!/tests/assets/history_v10/history.db-shm
 
 .synctrash/
 *.synctmp-*

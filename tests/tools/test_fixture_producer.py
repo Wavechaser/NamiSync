@@ -17,6 +17,7 @@ from typing import Callable
 import pytest
 
 from namisync.db import schema
+from tools.fixtures import history_v10
 from tools.fixtures import v0_1_0_pair as producer
 from tools.fixtures import v5_pair
 
@@ -188,6 +189,22 @@ def test_v5_producer_runs_only_at_ledger_5_and_history_9(
                 v5_pair.require_schema_versions()
             output = tmp_path / name
             assert v5_pair.main([str(output)]) == 2
+            assert not output.exists()
+
+
+def test_history_v10_producer_runs_only_at_history_10(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with monkeypatch.context() as patched:
+        patched.setattr(schema, "HISTORY_SCHEMA_VERSION", 10)
+        history_v10.require_schema_version()
+    for version in (9, 11):
+        with monkeypatch.context() as patched:
+            patched.setattr(schema, "HISTORY_SCHEMA_VERSION", version)
+            with pytest.raises(history_v10.Refused, match="not regenerated from another"):
+                history_v10.require_schema_version()
+            output = tmp_path / str(version)
+            assert history_v10.main([str(output)]) == 2
             assert not output.exists()
 
 
