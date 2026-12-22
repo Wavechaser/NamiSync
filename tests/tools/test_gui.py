@@ -122,6 +122,7 @@ def test_gui_plan_defaults_to_shell_and_gallery_defaults_to_dark(
 $repo = {_ps_literal(PROJECT_ROOT)}
 $local = {_ps_literal(local)}
 $shell = New-NamiGuiPlan -RepositoryRoot $repo -LocalAppDataRoot $local
+$forced = New-NamiGuiPlan -RepositoryRoot $repo -LocalAppDataRoot $local -Mode forced
 $implicit = New-NamiGuiPlan -RepositoryRoot $repo -LocalAppDataRoot $local `
     -Kind gallery -OutputToken same
 $explicit = New-NamiGuiPlan -RepositoryRoot $repo -LocalAppDataRoot $local `
@@ -142,6 +143,7 @@ $modeValues = @(
 )
 [pscustomobject]@{{
     shell = $shell
+    forced = $forced
     implicit_dark = $implicit
     explicit_dark = $explicit
     dark_equal = (($implicit | ConvertTo-Json -Depth 8 -Compress) -eq `
@@ -156,6 +158,10 @@ $modeValues = @(
 
     shell = value["shell"]
     assert shell["Kind"] == "shell"
+    assert "--forced-colors" not in shell["Arguments"]
+    assert value["forced"] == {
+        **shell, "Mode": "forced", "Arguments": [*shell["Arguments"], "--forced-colors"],
+    }
     # The shell plan is the development identity the source-tree GUI also uses.
     assert shell["Mutex"] == development_instance_identity().mutex_name
     assert shell["Title"] == development_instance_identity().window_title
@@ -233,7 +239,7 @@ catch {{
 """
     result = _run_powershell(tmp_path, body)
 
-    assert "-Mode is valid only after the gallery command" in result.stdout
+    assert "Only -Mode forced is valid without the gallery command" in result.stdout
     assert not local.exists()
 
 
@@ -304,7 +310,7 @@ def test_mode_without_gallery_is_rejected_by_the_script_entrypoint() -> None:
     )
 
     assert result.returncode == 2
-    assert "-Mode is valid only after the gallery command" in result.stderr
+    assert "Only -Mode forced is valid without the gallery command" in result.stderr
 
 
 @pytest.mark.parametrize(

@@ -107,6 +107,41 @@ def test_installed_host_applies_ready_override_only_when_opted_in(
     # Only gui.ps1's opt-in marks the development instance (M2-B4 hand check).
     assert host_child._run_installed_host([*base, "--development"]) == 3
     assert development == [False, False, True]
+    assert override_active[-1] is False
+    with pytest.raises(SystemExit):
+        host_child._run_installed_host([*base, "--forced-colors"])
+
+
+def test_forced_development_appearance_is_scoped(monkeypatch, tmp_path) -> None:
+    from namisync.interfaces.web import appearance, host
+
+    original = appearance._read_high_contrast
+    callbacks = []
+
+    class Loaded:
+        def __iadd__(self, callback):
+            callbacks.append(callback)
+            return self
+
+    window = SimpleNamespace(events=SimpleNamespace(loaded=Loaded()))
+    emulated = []
+    monkeypatch.setattr(host_child, "_emulate_forced_colors", emulated.append)
+    monkeypatch.setattr(host, "_configure_window_appearance", lambda window: None)
+
+    def run_desktop(*args, **kwargs):
+        assert appearance._read_high_contrast() and appearance._read_dark_theme()
+        assert appearance.opaque_window_background() == "#000000"
+        host._configure_window_appearance(window)
+        callbacks[0]()
+        return 0
+
+    monkeypatch.setattr(host, "run_desktop", run_desktop)
+    assert host_child._run_installed_host([
+        "--data-dir", str(tmp_path), "--mutex", "test", "--title", "test",
+        "--development", "--forced-colors",
+    ]) == 0
+    assert emulated == [window]
+    assert appearance._read_high_contrast is original
 
 
 def test_installed_host_ready_opt_in_delegates_and_preserves_controller() -> None:

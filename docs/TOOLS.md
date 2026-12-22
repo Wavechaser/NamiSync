@@ -468,6 +468,7 @@ iteration. Windows PowerShell 5.1 is refused before the launcher runs:
 ```powershell
 # Real development shell
 .\tools\desktop\gui.ps1
+.\tools\desktop\gui.ps1 -Mode forced
 
 # Component gallery; dark when -Mode is omitted
 .\tools\desktop\gui.ps1 gallery
@@ -481,9 +482,15 @@ iteration. Windows PowerShell 5.1 is refused before the launcher runs:
 .\tools\desktop\gui.ps1 gallery -Mode all     # all four modes
 ```
 
-Bare `gui.ps1` always selects the real shell. `gallery` defaults to `dark`, and
+Bare `gui.ps1` starts the development shell with normal appearance handling.
+Close it first to relaunch with `-Mode forced`. This uses the same development
+data and mutex, emulates the gallery's dark forced colors in WebView2 and
+gives the host an opaque black background with high contrast enabled.
+Windows settings stay unchanged. Other explicit modes require `gallery`.
+
+`gallery` defaults to `dark`, and
 explicit `gallery -Mode dark` selects the identical child, mode, data root,
-mutex, title, and scenario. `-Mode` without `gallery`, an unknown command, an
+mutex, title, and scenario. An unknown command, an
 unknown mode, and extra arguments are refused before launch. `fluent` expands
 to light and dark; `all` expands to light, dark, forced, and reduced.
 
@@ -501,7 +508,7 @@ mode has its own corresponding development mutex/title and invokes the existing
 `tests/assets/component_gallery/gallery.js` scenario. Production launcher
 arguments, the production `Local\NamiSync.Desktop` mutex and `NamiSync` title
 (used by the frozen release and every data root other than the development root),
-packaged assets, and both clean-wheel children remain unchanged.
+and packaged assets remain unchanged.
 
 The shell keeps the ordinary Ready label hidden. Only smoke-test invocations
 explicitly pass the helper's `--expose-ready-status` switch for their UI Automation

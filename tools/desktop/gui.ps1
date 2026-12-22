@@ -56,7 +56,7 @@ function New-NamiGuiPlan {
         $title = "NamiSync [Development]"
         return [pscustomobject]@{
             Kind = "shell"
-            Mode = $null
+            Mode = if ($Mode -eq "forced") { "forced" } else { $null }
             Repository = $repository
             Python = $python
             Child = $child
@@ -74,6 +74,7 @@ function New-NamiGuiPlan {
                 "--mutex", $mutex,
                 "--title", $title,
                 "--development"
+                if ($Mode -eq "forced") { "--forced-colors" }
             )
         }
     }
@@ -590,8 +591,8 @@ function Invoke-NamiGui {
         [Parameter(Mandatory)] [string] $LocalAppDataRoot
     )
 
-    if ($ModeWasExplicit -and $SelectedTarget -ne "gallery") {
-        throw "-Mode is valid only after the gallery command"
+    if ($ModeWasExplicit -and $SelectedTarget -ne "gallery" -and $SelectedMode -ne "forced") {
+        throw "Only -Mode forced is valid without the gallery command"
     }
     $kind = if ($SelectedTarget -eq "gallery") { "gallery" } else { "shell" }
     $normalizedMode = $SelectedMode.ToLowerInvariant()
@@ -606,7 +607,7 @@ function Invoke-NamiGui {
         if ($kind -eq "shell") {
             [void] $items.Add((New-NamiGuiPlan `
                 -RepositoryRoot $RepositoryRoot `
-                -LocalAppDataRoot $LocalAppDataRoot))
+                -LocalAppDataRoot $LocalAppDataRoot -Mode $normalizedMode))
         }
         else {
             foreach ($mode in $galleryModes) {

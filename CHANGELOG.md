@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Preview high contrast in the development shell (2026-12-22)
+
+Run `.\tools\desktop\gui.ps1 -Mode forced` to preview dark forced colors
+and the opaque high-contrast frame without changing Windows settings.
+
 #### Keep button states visible in the gallery (2026-12-22)
 
 The button matrix retains its hover, pressed and focus examples after

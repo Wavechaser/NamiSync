@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from ctypes import wintypes
 from pathlib import Path
 from typing import Callable
@@ -81,20 +82,24 @@ def _run_installed_host(argv: list[str]) -> int:
                 return getattr(self._inner, name)
 
         host._create_service = lambda paths: SlowService(create_service(paths))
-    if not arguments.expose_ready_status:
-        return host.run_desktop(
-            AppPaths.from_root(arguments.data_dir),
-            identity,
-            startup_error=_report_startup_error,
-        )
-    original = host._configure_window_appearance
-    with patch.object(
-        host,
-        "_configure_window_appearance",
-        lambda window, *args, **kwargs: _configure_installed_ready_status(
-            window, original, *args, **kwargs
-        ),
-    ):
+    with ExitStack() as stack:
+        if arguments.forced_colors:
+            from namisync.interfaces.web import appearance
+
+            stack.enter_context(patch.object(appearance, "_read_high_contrast", lambda: True))
+            stack.enter_context(patch.object(appearance, "_read_dark_theme", lambda: True))
+            stack.enter_context(patch.object(appearance, "_system_color", lambda index: "#000000"))
+        if arguments.forced_colors or arguments.expose_ready_status:
+            original = host._configure_window_appearance
+
+            def configure(window, *args, **kwargs):
+                if arguments.forced_colors:
+                    window.events.loaded += lambda: _emulate_forced_colors(window)
+                if arguments.expose_ready_status:
+                    return _configure_installed_ready_status(window, original, *args, **kwargs)
+                return original(window, *args, **kwargs)
+
+            stack.enter_context(patch.object(host, "_configure_window_appearance", configure))
         return host.run_desktop(
             AppPaths.from_root(arguments.data_dir),
             identity,
@@ -110,8 +115,25 @@ def _parse_installed_host_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--expose-ready-status", action="store_true")
     # gui.ps1's shell is the development instance, so its page shows the badge.
     parser.add_argument("--development", action="store_true")
+    parser.add_argument("--forced-colors", action="store_true")
     parser.add_argument("--slow-database-seconds", type=float, default=0.0)
-    return parser.parse_args(argv)
+    arguments = parser.parse_args(argv)
+    if arguments.forced_colors and not arguments.development:
+        parser.error("--forced-colors requires --development")
+    return arguments
+
+
+def _emulate_forced_colors(window: object) -> None:
+    from System import Func, Object
+    from _component_gallery_child import _media_parameters
+
+    def emulate():
+        return window.native.browser.webview.CoreWebView2.CallDevToolsProtocolMethodAsync(
+            "Emulation.setEmulatedMedia", _media_parameters("forced")
+        )
+
+    # Start on the UI thread, wait only on pywebview's loaded event worker.
+    window.native.Invoke(Func[Object](emulate)).GetAwaiter().GetResult()
 
 
 def _configure_installed_ready_status(
