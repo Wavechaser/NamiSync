@@ -207,13 +207,16 @@ from .database_maintenance import (
     RestoreReview,
     DatabasePairBackup,
     DatabasePairCheck,
+    DatabasePairReset,
     DatabasePairRestore,
     DatabaseRestore,
+    ResetReview,
     backup_database_pair,
     check_database_pair,
     delete_listed_file,
     list_pair_leftovers,
     listed_backup,
+    reset_one_database,
     restore_database_from_backup,
 )
 from .database_pair import (
@@ -355,6 +358,7 @@ REBASELINE_KIND = "rebaseline"
 FORGET_KIND = "forget"
 PURGE_KIND = "purge"
 RESTORE_KIND = "restore"
+RESET_KIND = "reset"
 
 _INTEGRITY_KINDS = {
     BASELINE_KIND: IntegrityMode.BASELINE,
@@ -365,6 +369,7 @@ _INTEGRITY_KINDS = {
 HISTORY_ACTIVITY_KINDS = (
     "sync", INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
     RESTORE_KIND,
+    RESET_KIND,
 )
 # The most missing rows one page of a visibility change reads before changing them.
 _MISSING_VISIBILITY_PAGE_ROWS = 1_000
@@ -823,6 +828,22 @@ class LocalWorkflowRuntime:
                 self.ledger_path, self.history_path, clock=self.clock,
             )
 
+    def reset_database(
+        self, role: str, confirm: Callable[[ResetReview], str | None],
+    ) -> DatabasePairReset | None:
+        with self._maintenance_lock:
+            self._require_open()
+            result = reset_one_database(
+                self.ledger_path, self.history_path, role, confirm, clock=self.clock,
+            )
+            if result is None or result.reset is None:
+                return result
+            recording = _MaintenanceRecording(
+                self, RESET_KIND, "database", role, str(result.reset.kept),
+                ledger_instance=lambda: result.ledger_instance_id,
+            )
+            return replace(result, history=self._finish_recording(recording))
+
     def restore_database(
         self,
         role: str,
@@ -877,6 +898,10 @@ class LocalWorkflowRuntime:
             None if restored.kept is None or moved is not None else str(restored.kept),
             ledger_instance=lambda: ledger_instance_id,
         )
+        return self._finish_recording(recording)
+
+    @staticmethod
+    def _finish_recording(recording: _MaintenanceRecording) -> MaintenanceRecord:
         try:
             recording.end(OperationResult(SessionState.COMPLETED))
         finally:
@@ -3767,12 +3792,12 @@ def _ledger_membership(value: HistoryRunSummary, lineage: LedgerLineage | None) 
     A run belongs if it was recorded against this ledger's instance, or against
     an ancestor a backup was cut from and started before that cut. Times are
     wall-clock UTC; a run that never started is judged by its creation. A
-    restore with no instance found no ledger it could identify, so it belongs
+    restore or reset with no instance found no ledger it could identify, so it belongs
     to none, whatever ledger there is now.
     """
 
     instance_id = value.ledger_instance_id
-    if instance_id is None and value.activity_kind == RESTORE_KIND:
+    if instance_id is None and value.activity_kind in (RESTORE_KIND, RESET_KIND):
         return "unrecorded"
     if lineage is None:
         return "unknown"
@@ -3834,15 +3859,16 @@ _UNFINISHED = "History has no recorded end for this {}"
 
 
 def _unfinished_run(value: HistoryRunSummary) -> UnfinishedRunView | None:
-    """Only Restore starts recording after the operation is confirmed."""
+    """Restore and reset start recording after the operation is confirmed."""
 
-    if value.finalized or value.activity_kind not in (PURGE_KIND, FORGET_KIND, RESTORE_KIND):
+    if value.finalized or value.activity_kind not in (PURGE_KIND, FORGET_KIND, RESTORE_KIND, RESET_KIND):
         return None
     ended = _UNFINISHED.format(value.activity_kind)
-    if value.activity_kind == RESTORE_KIND:
+    if value.activity_kind in (RESTORE_KIND, RESET_KIND):
+        outcome = "restored" if value.activity_kind == RESTORE_KIND else "reset"
         return UnfinishedRunView(
-            "restored",
-            f"{ended}. The database had already been restored: a restore is recorded "
+            outcome,
+            f"{ended}. The database had already been {outcome}: a {value.activity_kind} is recorded "
             "only after it is confirmed.",
         )
     what = "its rows" if value.activity_kind == PURGE_KIND else "the location"
@@ -4423,10 +4449,10 @@ def _history_access_problem(error: OSError, path: Path) -> _HistoryProblem:
 
 
 class _MaintenanceRecording:
-    """A forget's, purge's or restore's History run, advisory: it never fails or undoes the work.
+    """A maintenance History run, advisory: it never fails or undoes the work.
 
     Opened before a forget's or purge's ledger transaction, and after a
-    restore is confirmed, under History's own shared claim (the observer's),
+    restore or reset is confirmed, under History's own shared claim (the observer's),
     with its running state flushed so an unfinished run is durable;
     ``ledger_instance`` gives the ledger the run is stamped with.
     ``state`` is "partial" from then until its end is recorded

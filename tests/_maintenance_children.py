@@ -8,9 +8,10 @@ RESTORE = r"""
 import os, sys, time
 from datetime import datetime, timezone
 import namisync.db.maintenance as maintenance
-from namisync.workflows.database_maintenance import restore_database_from_backup
+from namisync.workflows.database_maintenance import reset_one_database, restore_database_from_backup
 
 ledger, history, role, backup, stage, nth = sys.argv[1:7]
+reset = not backup
 
 
 def hang():
@@ -42,7 +43,7 @@ class Clock:
 if stage == "backed-up":
     stop(maintenance, "backup_database", 1, after=True)
 elif stage == "image-written":
-    stop(maintenance, "_prepare_image", 1, after=True)
+    stop(maintenance, "_write_new_image" if reset else "_prepare_image", 1, after=True)
 elif stage == "image-stepped":
     # Inside the image's transaction: the steps applied, nothing committed.
     stop(maintenance, "run_steps", 1, after=True)
@@ -62,7 +63,10 @@ elif stage == "committed":
 elif stage == "renamed":
     stop(os, "rename", int(nth), after=True)
 print("ready", flush=True)
-result = restore_database_from_backup(ledger, history, role, backup, clock=Clock())
+if reset:
+    result = reset_one_database(ledger, history, role, lambda review: review.token, clock=Clock())
+else:
+    result = restore_database_from_backup(ledger, history, role, backup, clock=Clock())
 print(f"finished {result.contract.state} {result.contract.reason}", flush=True)
 """
 HOLD = r"""

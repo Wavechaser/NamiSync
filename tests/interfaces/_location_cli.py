@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -64,6 +66,27 @@ def _real(tmp_path: Path, *arguments: str) -> tuple[int, dict]:
 def _databases(tmp_path: Path) -> tuple[str, ...]:
     return ("--database", str(tmp_path / "ledger.db"),
             "--history-database", str(tmp_path / "history.db"))
+
+
+def run_recovery_commands(tmp_path: Path, text: str) -> str:
+    """Run the printed copies and the check as pasted, outside the database folder."""
+    commands = [line for line in text.splitlines() if line.startswith(("Copy-Item ", "namisync check "))]
+    assert len(commands) >= 2 and commands[-1].startswith("namisync check "), text
+    assert all(line.startswith("Copy-Item -LiteralPath ") for line in commands[:-1])
+    script = "\n".join([
+        "$ProgressPreference = 'SilentlyContinue'", "$ErrorActionPreference = 'Stop'",
+        *commands, "exit $LASTEXITCODE",
+    ])
+    environment = _environment(tmp_path)
+    environment["PATH"] = str(Path(sys.executable).parent) + os.pathsep + environment["PATH"]
+    environment["PYTHONUTF8"] = "1"
+    result = subprocess.run(
+        [shutil.which("pwsh") or "powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+         base64.b64encode(script.encode("utf-16-le")).decode("ascii")],
+        env=environment, cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+    )
+    assert result.returncode in (0, 4) and not result.stderr, (result.returncode, result.stderr[:1000])
+    return result.stdout.decode("utf-8")
 
 
 def _texts(result: dict) -> str:

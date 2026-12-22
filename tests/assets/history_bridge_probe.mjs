@@ -116,6 +116,16 @@ for (const run of replies.restored.list.page.runs) {
 await accepts(() => bridge.readHistoryItems(replies.restored.items.page.run_token), replies.restored.items);
 // One whose ledger was not known when it was recorded.
 await accepts(() => bridge.listHistoryRuns(), replies.restored.beside_none);
+for (const run of replies.reset.page.runs) {
+  try {
+    await accepts(() => bridge.readHistoryRun(run.run_token), { state: "found", reason: null, run });
+  } catch (error) {
+    // A stack from the embedded bridge includes its entire data URL.
+    assert.fail(`Reset ${run.headline} (${run.ledger_membership}) refused: ${error.message}`);
+  }
+}
+sent = await accepts(() => bridge.listHistoryRuns({ activityKind: "reset" }), replies.reset);
+assert.equal(sent[0].payload.activity_kind, "reset");
 // Location subjects in every state, and under a ledger that could not be read.
 await accepts(() => bridge.listHistoryRuns(), replies.located.list);
 await accepts(() => bridge.listHistoryRuns(), replies.located.unreadable_ledger);

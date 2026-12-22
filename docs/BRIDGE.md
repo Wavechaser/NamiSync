@@ -1304,8 +1304,8 @@ rejects without replay or observation; its caller reads the presets again.
 The History reads (M2-B6) expose the existing readers
 ([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
 `ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `inventory`,
-`baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`).
-The activity filter accepts null for all, one kind, or an array of 2–8
+`baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`, `reset`).
+The activity filter accepts null for all, one kind, or an array of 2–9
 unique kinds. A run must match any one selected kind before paging.
 `HistoryCursor` is the reader's opaque
 `next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
@@ -1362,11 +1362,13 @@ a ledger restore. A `restore` run's subject is no location: `subject_kind` is
 `database`, `subject_id` is `ledger`, `history` or `ledger@` and the UTC time
 its backup was cut, `source_context` is the backup file and `target_context`
 the kept file or null ([HISTORY](HISTORY.md#incomplete-runs)); the wrapper
-refuses any other shape. Only a restore's `ledger_membership` can be
-`unrecorded`. Its `unfinished` is null except for a `purge`,
-`forget` or `restore` with no recorded end, then exactly `{outcome,text}`: the
-workflow's verdict (`restored` for Restore and `unknown` for Forget and
-Purge) and its sentence, at most 1,024 characters, shown as supplied.
+refuses any other shape. A `reset` run also has subject kind `database`.
+Its subject id is the role alone, its source is the kept file and its target
+is null. Only restore and reset runs can have `unrecorded` ledger membership.
+For a purge, forget, restore or reset with no recorded end, `unfinished` is
+`{outcome,text}`. The outcome is `restored` for Restore, `reset` for Reset and
+`unknown` for Forget and Purge. The page shows the workflow's sentence as
+supplied (at most 1,024 characters). Every other run has null `unfinished`.
 A sync run's `source_context` and `target_context` are
 recorded path text, no more: Open in Setup (M2-B6 O3) re-enters them in a new
 task's Setup as typed text, so they reach `admit_location` only as the

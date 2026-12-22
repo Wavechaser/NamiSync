@@ -233,7 +233,7 @@ rule in [DATABASE](DATABASE.md#ledger-instance-and-ids), and never refuses or
 blocks History over it. It reads the ledger named by `--database`, or the
 default ledger when neither database is named; with `--history-database`
 alone it opens and probes no ledger. A listed run recorded against an earlier
-ledger ends with `(earlier ledger)`, and a restore run recorded while no
+ledger ends with `(earlier ledger)`, and a restore or reset run recorded while no
 ledger could be identified with `(ledger not recorded)`, whatever ledger there
 is now (`ledger_membership` `unrecorded`). When membership is unknown, one line
 on standard error precedes the list: `Ledger membership is unknown: no ledger was
@@ -241,7 +241,7 @@ given, only --history-database.` or `Ledger membership is unknown: no usable
 ledger at <path>.` Run detail adds `Ledger: current`, `Ledger: earlier
 (recorded against an earlier ledger; its ids are not looked up)`,
 `Ledger: not recorded (no ledger could be identified when this restore was
-recorded)` or `Ledger: unknown (no usable ledger)`.
+recorded)` (or “this reset” for a reset) or `Ledger: unknown (no usable ledger)`.
 
 History listing reads summary rows without decoding event detail. `history RUN`
 prints terminal axes when finalized or an explicit incomplete state/phase and
@@ -553,6 +553,7 @@ gain their refusal through the same resolver with M2-B3c
 namisync check
 namisync backup
 namisync restore {ledger,history} BACKUP
+namisync reset {ledger,history} [--review-only | --commit TOKEN]
 ```
 
 Each accepts `--database PATH` and `--history-database PATH` and defaults to the
@@ -657,7 +658,37 @@ path is still quoted.
     Kept from updates, never removed automatically: <path> (version <N>, <yyyy-mm-dd hh:mm:ss> UTC, <size>)
   ```
 
-  `namisync backup`'s own rotated backups are not listed.
+  Check also lists reset archives and files set aside by reset, including
+  sidecars. `namisync backup`'s own rotated backups are not listed.
+  When a main is missing but sidecars remain, check and both replacement
+  refusals consider only the newest stamp across `.replaced-` and
+  `.replaced-reset-` mains. A tie or a sidecar suffix present in both sets
+  means no commands are offered. The stamp alone cannot prove a match.
+  If a restore or reset was interrupted, close NamiSync and run the printed
+  PowerShell commands in order. They copy the kept sidecars with that stamp
+  first and the main last, leaving every kept file intact. Stop if a copy
+  fails. Run the printed `namisync check` for both databases before anything
+  else opens them. If the console cannot show a path, repeat check in one
+  that can. If unsure, keep everything for inspection.
+- `reset ROLE` starts one database empty. Close NamiSync first. Read the
+  check findings and counts. Type `reset` to confirm, or press Enter to keep
+  the database. A ledger
+  loses its tracked locations, inventory rows, sync pairings and verification
+  baselines. The next sync starts without move detection or verification
+  evidence. Your files are untouched. A History reset removes every run from
+  the live History. If counts cannot be read, the review warns that the file
+  may not be a NamiSync database. Check the path before confirming.
+  - `--review-only` prints a token. `--commit TOKEN` refuses if the main,
+    WAL or rollback journal changed. A reader can change `-shm` without
+    invalidating the token. `--json` requires one of these options.
+  - An `ok` database is kept as a permanent archive. To bring it back, use
+    `namisync restore ROLE FILE` with the archive path. Update a healthy
+    older database first. Damaged files are kept together, unverified.
+    The result names the kept file and says whether History recorded the reset.
+  - Exit `0` for review, cancellation or success, even if recording failed.
+    Input errors exit `2`, refusals `3`, failures and unconfirmed resets `4`.
+    After an interruption or `reset-unconfirmed`, keep every file and run
+    `namisync check` before using the databases.
 - `backup` needs a ready pair. It prints `Backed up the ledger to <path>` and
   `Backed up the history to <path>`, then `Removed N older backup(s): <paths>`
   when rotation kept three per database and removed any. A removal that failed
@@ -725,8 +756,8 @@ path is still quoted.
   its guidance, then one line decided from the result, never
   from the text: `Kept: <path>, the database as it was before this restore
   (with any -wal and -shm files beside it).` when the call kept a file, or
-  `Nothing was changed.` when it changed nothing; `restore-unconfirmed`
-  without a kept file prints neither.
+  `Nothing was changed.` when it changed nothing. An incomplete rollback
+  names each file in the refusal itself and omits both closing lines.
 - Beside an open NamiSync window a restore works only when the database it
   replaces checks `ok`: it is copied in place,
   the window keeps its connections and reads the restored content at its next
@@ -735,16 +766,20 @@ path is still quoted.
   exit `3`). A database with foreign key violations, a damaged or an otherwise
   unusable one needs every other process closed and is refused with
   `database-in-use` while any holds it.
-- An interrupt (Ctrl+C) during a restore exits `4` (`interrupted`) and says the
-  databases may have changed, since it can arrive once the database was
-  replaced, and to run `namisync check`.
+- Restore and reset refuse an in-place replacement if the main or any
+  sidecar is read-only (`target-read-only`, exit `3`) before making a backup
+  or archive. Clear the read-only attribute on every named file before retrying.
+- Ctrl+C at the reset prompt exits `4` and says nothing changed. An interrupt
+  during replacement also exits `4` (`interrupted`) and says the databases
+  may have changed and to run `namisync check`.
 - A restore that was started but could not be confirmed (`restore-unconfirmed`)
   may already have replaced the database or moved it only in part. The output
   says the result could not be confirmed, names the file kept, and says to run
   `namisync check` before using NamiSync and to keep every file beside the
-  databases. When only sidecars were moved aside before the stop, no file is
-  kept: the guidance names their new paths and says the database itself is
-  still at its path. Nothing is deleted.
+  databases. Restore and reset set an unusable database aside main first,
+  then its sidecars. If a rename fails, NamiSync puts moved files back,
+  main last. A failed first rename or successful rollback is a plain failure.
+  An incomplete rollback is unconfirmed and names every file where it is.
 
 ### Ledger Commands
 
@@ -949,10 +984,11 @@ service, renders and maps exits; the owners are the desktop's.
   target, `Restored:` with the role, `Backup:` with the file, `Backup cut:`
   when the backup records that time, and `Replaced database was kept at:` when
   a file was kept; with no recorded end, also a `Restore:` line saying it had
-  happened.
+  happened. A reset run names the database and where it was kept. With no
+  recorded end, its detail says that the reset had already happened.
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
-  `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget` or
-  `restore`), and `--since DATE` only runs that started at or after a date or time:
+  `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore` or
+  `reset`), and `--since DATE` only runs that started at or after a date or time:
   `2026-12-01` or `2026-12-01T09:30` is local time, and an offset such as
   `+01:00` or `Z` is honored. When more runs match than `--limit` shows, the last line is
   `More runs follow: run the same command with --after <cursor> to list
@@ -1047,7 +1083,7 @@ when the file cannot be written. Under `--json`, an unexpected error or a
 Ctrl+C outside the session wait exits `4`, never `5`, since no cooperative
 cancellation settled ([Machine Output](#machine-output)).
 
-`check`, `backup` and `restore` use only `0`, `2`, `3` and `4`, as listed under
+`check`, `backup`, `restore` and `reset` use only `0`, `2`, `3` and `4`, as listed under
 [Maintenance Commands](#maintenance-commands); they have no headline. So do
 the [ledger commands](#ledger-commands): `0` for a result or an explicit no-op,
 `2` for a usage, input or settings-file error, `3` for a ledger or settings
@@ -1172,7 +1208,7 @@ commands](#ledger-commands) add these `reason_detail` values:
 `json-needs-review-only-or-commit` (`usage`), and
 `settings-key`, `settings-value`, `settings-option-as-value`, `merged-filters`,
 `listing-cursor`, `history-cursor`, `unknown-path`, `visibility-path`,
-`forget-token-unreadable` and `purge-token-unreadable` (`input`).
+`forget-token-unreadable`, `purge-token-unreadable` and `reset-token-unreadable` (`input`).
 `merged-filters` also ends a `sync` whose saved filters with `--exclude`
 exceed the filter limits. A `missing acknowledge` or `restore` that stops
 part way ends `could-not-finish` with the error's type name as a
@@ -1259,10 +1295,16 @@ comes from a session, a failed planning session included. By command:
 - `check`: `pair`, `checks` (per role, `role`, `state`, `problems` and
   `released`, true when read as NamiSync 0.1.0's) and `files` (per role, `temporaries` with `path`,
   `kind` and `size`, and `migration_backups` with `path`, `role`, `version`,
-  `at` and `size`; a role whose folder could not be listed has no entry); `backup`: `pair`, `backups`, `removed` and
+  `at` and `size`, and `archives` and `set_aside` with reset file paths.
+  A role whose folder could not be listed has no entry). `backup`: `pair`, `backups`, `removed` and
   `removal_failures`; `restore`: `pair`, `restore`, `kept` and `history`
   (`state`, which is `recorded`, `partial` or `not-recorded`, `run`, `problem`
   and `direction`; `null` when nothing was restored).
+- `reset` returns `review` with `role`, `path`, `state`, `problems`, `counts` or `null`, and
+  `token`. A commit returns `pair`, `history` and `kept` as for restore, and
+  `reset` with `role`, `kept`, `kept_as` (`archive` or `replaced`) and
+  `instance_id` for a ledger. A refusal has `reset: null` and
+  `maintenance-refused`, with `changed` for a stale review.
 
 ### Agent review
 
@@ -1386,8 +1428,9 @@ executes unreviewed. What remains below arrives with other rows.
   resolver's whole-run rule without walking the run: the run summary's
   `history_holds` (`whole`, `prefix` or `unfinished`) comes from the one
   workflows test the resolver uses.
-- **Data commands (M2-B3c).** Pruning and archive-and-reset arrive with
-  M2-B3c. `locations`, `forget` and `purge` (M2-B3a) are in [Ledger
+- **Data commands (M2-B3c).** Pruning arrives with M2-B3c.
+  `reset` is in [Maintenance Commands](#maintenance-commands).
+  `locations`, `forget` and `purge` (M2-B3a) are in [Ledger
   Commands](#ledger-commands).
 
 Not ported: tree browsing, search and sort (query the JSON instead), batches

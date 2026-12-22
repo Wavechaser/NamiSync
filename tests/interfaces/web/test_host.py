@@ -2706,6 +2706,88 @@ def test_a_replaced_document_gets_no_more_notice_writes(
     ] == []
 
 
+@pytest.mark.parametrize("operation", ("restore", "reset"))
+@pytest.mark.parametrize("nth", (1, 2))
+def test_startup_and_commands_refuse_a_split_wal_until_manual_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, nth: int,
+) -> None:
+    from contextlib import closing
+    import sqlite3
+
+    from _child_process import Child
+    from _db_fixtures import snapshot_query
+    from _maintenance_children import RESTORE
+    from namisync.workflows.database_pair import initialize_database_pair
+    from tests.interfaces._location_cli import (
+        _cli, _databases, _json, run_recovery_commands, seed_acknowledged_location,
+    )
+
+    # Keep the window double, with the real path lease, startup and service.
+    create, lease = host._create_service, AppPaths.acquire_lease
+    paths, _, _, _, reports = _patch_primary(monkeypatch, tmp_path / "Pat's data [1]")
+    monkeypatch.setattr(host, "_create_service", create)
+    monkeypatch.setattr(AppPaths, "acquire_lease", lease)
+    paths.ensure_directories()
+    ledger, history = paths.ledger, paths.history
+    options = _databases(paths.root)
+    assert initialize_database_pair(ledger, history).state == "ready"
+    seed_acknowledged_location(ledger)
+    backup = _json("backup", *options)[1]["backups"][0]["path"]
+    old_kind = "replaced-reset" if operation == "restore" else "replaced"
+    older = paths.root / f"ledger.db.{old_kind}-20200101T010203000000Z"
+    older.write_bytes(ledger.read_bytes())
+    # Both the additional rows and the only fault are in the WAL.
+    with closing(sqlite3.connect(ledger)) as db, db:
+        db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.executemany(
+            "INSERT INTO locations(volume_id, volume_relative_path, volume_relative_path_key, "
+            "created_at, last_seen_at) SELECT ?, ?, ?, created_at, last_seen_at FROM locations WHERE id=1",
+            [(i, str(i), str(i)) for i in range(2, 7)],
+        )
+    query = "SELECT * FROM locations ORDER BY id"
+    rows = snapshot_query(ledger, query)
+    assert len(rows) == 6
+    files = {s: Path(f"{ledger}{s}").read_bytes() for s in ("", "-wal", "-shm")}
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "child"))
+    child = Child(RESTORE, str(ledger), str(history), "ledger",
+                  backup if operation == "restore" else "", "renamed", str(nth))
+    try:
+        assert child.read() == "ready"
+        assert child.read() == "stopped"
+    finally:
+        child.kill()
+    assert not ledger.exists()
+    originals = {file: file.read_bytes() for file in paths.root.glob("ledger.db.replaced-*")}
+    kept, = (file for file in originals if file != older and file.name.endswith("Z"))
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 1
+    report, = reports
+    assert "inconsistent-pair" in report and " check " in report
+    assert all(str(path).replace("'", "''") in report for path in (ledger, history))
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    code, _, error = _cli("sync", str(source), str(target), *options)
+    assert code == 3 and "inconsistent-pair" in error and "namisync check" in error, error
+    assert all(str(path).replace("'", "''") in error for path in (ledger, history))
+    code, check, _ = _cli("check", *options)
+    assert code == 4 and "ledger: missing" in check
+    commands = [line for line in check.splitlines() if line.startswith(("Copy-Item ", "namisync check "))]
+    assert len(commands) == nth + 1 and "restore or reset was interrupted" in check
+    assert all(older.name not in line and "[[1]" not in line for line in commands)
+    assert kept.name + "'" in commands[-2] and "ledger.db'" in commands[-2]
+    if nth == 2:
+        assert kept.name + "-wal'" in commands[0] and "ledger.db-wal'" in commands[0]
+    assert all(str(path).replace("'", "''") in commands[-1] for path in (ledger, history))
+    for command in (("restore", "ledger", backup), ("reset", "ledger", "--review-only")):
+        code, _, error = _cli(*command, *options)
+        assert code == 3 and "target-inconsistent" in error and "\n".join(commands) in error, error
+    assert "ledger: foreign-key-violations" in run_recovery_commands(tmp_path, check)
+    assert {s: Path(f"{ledger}{s}").read_bytes() for s in files} == files
+    assert snapshot_query(ledger, query) == rows
+    assert {file: file.read_bytes() for file in originals} == originals
+
+
 @pytest.mark.parametrize("present", ("current-ledger", "released-history"))
 def test_startup_completes_a_one_present_pair_before_binding_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,

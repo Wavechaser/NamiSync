@@ -1420,7 +1420,7 @@ created baselines can be both sentence and advice). History composes no
 outcome text of its own; what it holds of the run is a separate line beside the
 notes. A run History holds no end for reads "No recorded end" and "History has
 no recorded end for this run. It holds N items.", never interrupted, abandoned
-or resumable; an unfinished purge, forget or restore shows the workflow's own
+or resumable. An unfinished purge, forget, restore or reset shows the workflow's own
 sentence instead ([HISTORY](HISTORY.md#incomplete-runs)). A prefix reads "History
 holds only part of this run: N items recorded, not the whole run." A sync run
 names its source and target; another kind names its location where it was last
@@ -1437,6 +1437,9 @@ reads "Ledger restored from <backup file name>" (or "History"), its Items cell
 "1 database", and the summary has "Restored:", "Backup:", "Backup cut:" when
 the backup records it and "Replaced database was kept at:" when a file was
 kept, all from the run's own fields ([HISTORY](HISTORY.md#incomplete-runs)).
+A reset shows "Ledger reset, kept at <file name>" (or "History") and
+"1 database". The summary shows the role under "Reset" and the full path
+under "Kept at".
 
 A read that fails ends with words and Refresh, never an automatic retry: History
 in use ("Wait a moment, then select Refresh."), damaged ("Its records look

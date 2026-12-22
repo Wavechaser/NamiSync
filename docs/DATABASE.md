@@ -77,7 +77,7 @@ depends on the interface, `DatabaseFacts` (`db/schema.py`): the role, whether a
 backup NamiSync made could replace it (never one at 0.1.0), what else is wrong
 with the pair (`PeerState`), which of a reason's causes applied
 (`DatabaseCause`: why a backup failed where the step depends on it, swapped
-paths, only sidecars moved),
+paths, incomplete set-aside rollback),
 whether a restore met it and, where a discard must name them, both paths. A
 History record that failed carries a `HistoryRemedy` kind
 (`workflows/models.py`) the same way. `namisync/interfaces/database_guidance.py`
@@ -463,7 +463,7 @@ raised as itself once cleanup completed, so admission reports it as below
 the destructive development reset. A crash-shaped one-main pair is
 `incomplete`, and the next start creates the missing database. An orphan
 sidecar or a `-journal` is refused as `inconsistent-pair` with direction to
-preserve the files for inspection, and a database of another role as
+preserve the files and run `namisync check`, and a database of another role as
 `<role>-wrong-role`; neither gets reset advice. Only an empty or unversioned
 file, or unsupported metadata, topology or version, is refused with the
 manual-reset direction ([Migration](#migration)). None of these mutates.
@@ -1256,7 +1256,7 @@ verified once, with one backup of its source version.
 - **Read rule.** A History run is `current` when its stamp is the ledger's
   instance, or when a `backup-cut` names its stamp and the run started strictly
   before that cut; a run that never started is judged by its creation time.
-  A `restore` run with no stamp is `unrecorded`, whatever ledger there is now or
+  A `restore` or `reset` run with no stamp is `unrecorded`, whatever ledger there is now or
   none: no ledger could be identified when it was recorded, which does not say
   that another one was there. Every other run, one with no stamp included, is
   `earlier`. When no usable ledger was read (missing, damaged, refused or not
@@ -1840,7 +1840,7 @@ restore (`namisync/db/maintenance.py`, [Data Protection](#data-protection)),
 and History pruning (`namisync/db/prune.py`).
 User decisions (2026-11-20, 2026-11-24).
 
-Maintenance (migration, check, backup, restore and History pruning) must not run while any run's
+Maintenance (migration, check, backup, restore, reset and History pruning) must not run while any run's
 records are still being written to either database, in any process. Forget and
 purge (M2-B3a) each hold the ledger's claim exclusively for their one
 transaction and History's shared while they record themselves
@@ -1982,7 +1982,7 @@ was nothing to do.
   History writer still recording location ids is the id-reuse hazard.
   Migration and completion of a one-present pair (`upgrade_database_pair`) and
   each pair maintenance call (`check_database_pair`,
-  `backup_database_pair`, `restore_database_from_backup`) hold both claims for
+  `backup_database_pair`, `restore_database_from_backup`, `reset_one_database`) hold both claims for
   their whole run and refuse with `database-in-use` otherwise; the db
   operations themselves require their database's held exclusive claim. Schema
   creation (`_create_schema`) takes its own database's claim exclusively before
@@ -2097,10 +2097,8 @@ restores killed midway, then the real entry point).
   `restore-failed`, `restore-unconfirmed`, `database-in-use`) do not end
   their guidance by saying that nothing changed, and do not name the file a
   call kept: the result carries both (`DatabasePairRestore.kept`,
-  `DatabasePairBackup.backups`, the reason). Only a set-aside stopped after
-  some sidecars moved names files in its guidance: their new paths, and that
-  the database itself is still in place, with no kept file. Admission texts
-  shared with other consumers are unchanged.
+  `DatabasePairBackup.backups`, the reason). An incomplete set-aside rollback
+  names each file at its actual path. The result carries the set-aside main.
 
 - **Mechanism.** Each pair call holds both exclusive maintenance claims,
   ledger first, for its whole run, as migration does; there is no dispatcher
@@ -2117,7 +2115,7 @@ restores killed midway, then the real entry point).
   (admitted, `integrity_check` passes, `foreign_key_check` reports rows, which
   are listed; backup refuses it and restore sets it aside); `missing` (stray
   sidecars are listed); `damaged` (SQLite damage,
-  a failed `integrity_check`, or a `-journal` beside the main); `older`;
+  undecodable schema text, a failed `integrity_check`, or a `-journal` beside the main); `older`;
   `newer`; `wrong-role`; `unsupported` (reset required, such as an old-shape
   schema-5 ledger); `is-backup` (a backup copied into place, current or, from
   ledger v5 on, older; never reported as `older`); `unavailable`.
@@ -2157,8 +2155,16 @@ restores killed midway, then the real entry point).
   listing under both claims (`listed_backup`), refusing `backup-gone` otherwise.
 
   None of these changes a state, the pair contract or the exit code.
-  `.replaced-` sets and the other database's own files (a custom path may be
-  named like these) are not listed. A folder that cannot
+  When sidecars remain without a main, check and the `target-inconsistent`
+  refusals consider only the newest UTC stamp across regular `.replaced-`
+  and `.replaced-reset-` mains. A tie or a sidecar suffix present both
+  live and beside that main rules out the suggestion, with no fallback to
+  an older stamp. Names alone cannot prove a match. For an interrupted
+  replacement the PowerShell commands copy that main's sidecars first,
+  then the main, preserving every kept file. They end with `namisync check`
+  on the selected pair before any other use. Nothing is copied automatically.
+  The other database's files (even at custom paths matching these names)
+  are excluded. A folder that cannot
   be listed is never reported as an empty one: check leaves that role out of
   `files` and prints nothing about it, and the Database page says it could not be
   listed. Ownership records and automatic removal are
@@ -2224,6 +2230,26 @@ restores killed midway, then the real entry point).
   (`.backup-v<N>-…`) are never rotated: they are the only way back to the
   version that wrote them, and restore refuses a 0.1.0 one; check lists them.
   Temporaries, `.replaced-*` sets and every other name are left alone.
+- **Reset** (command line only) starts one database empty. Close NamiSync
+  first. Both claims cover review through confirmation of the published
+  image. The review token covers the role, path, check state and the identity
+  and contents of the main, `-wal` and `-journal`. Readers can change the
+  `-shm` index without changing the reviewed data. The review includes the
+  problems check found. A missing, unreadable, newer or
+  wrong-role target is refused. Update a healthy older one first. A ledger
+  reset also refuses a newer or misplaced History.
+  - An `ok` database gets a verified, restorable copy named
+    `<main>.archive-<stamp>Z`, with a ledger cut as for backup. It takes no
+    generation and is never rotated or removed. Restore's in-place copy
+    publishes the empty image. A new ledger has a new instance and empty
+    lineage. No ledger was missing and no earlier run belongs to this one.
+  - Otherwise restore's renames keep the files as
+    `<main>.replaced-reset-<stamp>Z` with each sidecar's suffix. These
+    files can be damaged. Check lists both kinds by name, including any
+    sidecars moved before an interruption. Keep the whole set.
+  - Only a confirmed reset gets an advisory `reset` run, recorded after
+    releasing the claims as for restore. The subject names the role and
+    the source names the kept file. A new History starts with this run.
 - **Restore** replaces the ledger or History, one per call, from a backup at
   the current schema or, for a ledger, at v5 or later but older (user
   decision, 2026-12-19: the backup taken just before an update is the one
@@ -2303,8 +2329,10 @@ restores killed midway, then the real entry point).
   | History | a ledger in any state, or none | restored, after the target checks |
 
 - **No backup, no change** decides how the image is published:
-  - A live database that checks `ok` backs up cleanly. It is
-    backed up first, as above but without rotation, so a restore never
+  - For a live database that checks `ok`, restore and reset first refuse
+    any read-only main or sidecar (`target-read-only`) before writing any
+    copy. The refusal names every file whose attribute needs clearing.
+    A writable database is backed up as above without rotation, so a restore never
     deletes its own source; a failure is `backup-failed` and nothing is
     restored. The SQLite backup API then copies the image into the live main
     as one destination write transaction that commits at its end. The main
@@ -2330,10 +2358,13 @@ restores killed midway, then the real entry point).
     restore from the command line. The service adds the exact line as the
     result's `command`, for a page to offer as a copyable line of its own,
     composed as every command the desktop shows
-    ([INTERFACES](INTERFACES.md#database-guidance)). Its `-wal`, `-shm` and
-    `-journal`, then its main, are renamed to `<main>.replaced-<stamp>Z` with
-    each sidecar keeping its suffix; the set is kept, never deleted. The
-    image, converted to the WAL header with no sidecars left (a stray
+    ([INTERFACES](INTERFACES.md#database-guidance)). Restore renames the main
+    to `<main>.replaced-<stamp>Z` first, then moves `-wal`, `-shm` and
+    `-journal` with their suffixes intact. Reset uses the same order.
+    If a rename fails, moved files return in reverse order. The main returns
+    only once every sidecar is back. A failed first rename or complete
+    rollback is a plain failure. The image, converted to the WAL header
+    with no sidecars left (a stray
     `-journal` beside a main is a permanent `inconsistent-pair`), is renamed
     into place.
   - A missing database with no sidecars receives the image by rename.
@@ -2343,11 +2374,10 @@ restores killed midway, then the real entry point).
   instance id, so its counts tell restored content from replaced) and, for a
   ledger, the new id. A failure after the point of no return is
   `restore-unconfirmed` (each interface directs to check), never reported as
-  unchanged. Every refusal or failure after the pre-restore backup, or after
-  the set-aside main's rename, carries the kept file in the result. A
-  set-aside that stops after only sidecars moved keeps no file in the result;
-  its guidance names each moved sidecar's new path and says the database
-  itself is still at its path. Only temporaries the call created are removed.
+  unchanged. When a backup or set-aside main remains after a refusal or
+  failure, the result names the kept file. A failed rollback is unconfirmed
+  and names each file at its current path.
+  Only temporaries the call created are removed.
 - **What a kill leaves** (tested at each stage). Inside an older backup's
   steps in the image (in place or set aside), the live database as it was,
   with the image and its rollback journal left as a crash's temporary. In
@@ -2355,9 +2385,11 @@ restores killed midway, then the real entry point).
   after the pre-restore backup, after the image is written and mid-copy (the
   uncommitted WAL frames are discarded at the next open), the new one after
   the commit. Set aside: the damaged database while its set is still in place
-  or only its sidecars are aside, no database once the main is aside, then the
-  new one. Missing: none, then the new one. A rerun finishes from every stage;
-  a crash's image temporary stays, is never reused, and check reports it.
+  and no live main until the new one is published. With any sidecar still
+  in place, admission refuses `inconsistent-pair`. Restore and reset refuse
+  `target-inconsistent` until manual recovery. Once the entire set is aside,
+  ordinary missing-database handling applies. A crash's image temporary
+  stays, is never reused, and check reports it.
 - **A completed restore is recorded in History** (M2-B3b outcome 4; user
   decision) as one `restore` run, from the desktop's service and from
   `namisync restore` alike. Check and backup are not, nor is a restore that

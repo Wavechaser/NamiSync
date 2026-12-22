@@ -176,6 +176,23 @@ def _written(stream: io.TextIOWrapper) -> str:
     return stream.buffer.getvalue().decode(stream.encoding)
 
 
+def test_recovery_never_quotes_a_path_the_console_cannot_show(tmp_path: Path) -> None:
+    ledger, history = tmp_path / "ledger.db", tmp_path / "数据.db"
+    kept = Path(f"{history}.replaced-reset-20260601T020304000000Z")
+    kept.touch()
+    Path(f"{history}-wal").touch()
+    for command in (["check"], ["reset", "history", "--review-only"]):
+        stdout, stderr = _encoded_stream("cp1252"), _encoded_stream("cp1252")
+        code = main([*command, *_flags(ledger, history)], stdout=stdout, stderr=stderr)
+        text = _written(stdout) + _written(stderr)
+        assert code in (EXIT_FAILED, EXIT_REFUSED)
+        assert "[U+6570][U+636E]" in text and "Type the --history-database path" in text
+        assert "Copy-Item" not in text and "namisync check --database" not in text
+    check = _main(["check", *_flags(ledger, history)])
+    assert f"Copy-Item -LiteralPath '{kept}' -Destination '{history}'" in check.out
+    assert f"namisync check --database '{ledger}' --history-database '{history}'" in check.out
+
+
 def test_a_path_the_output_encoding_cannot_write_is_described_there_and_quoted_elsewhere(
     tmp_path: Path,
 ) -> None:

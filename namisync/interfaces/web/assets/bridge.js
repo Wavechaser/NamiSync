@@ -194,7 +194,7 @@ const PRESETS_LIMIT = 32;
 const PRESET_NAME_CHARACTERS = 64;
 const PRESET_NAME_INGRESS_UNITS = 256;
 const PRESET_PATH_UNITS = 32767;
-const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore"]);
+const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset"]);
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
 const HISTORY_LOCATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
 // The adapter's location page size and its cap on listed leftover files.
@@ -1736,9 +1736,9 @@ function validateHistoryRunSummary(value) {
       // The recorded error type and message, 1,024 UTF-8 bytes each, and ": ".
       || !(value.error === null || (typeof value.error === "string" && isValidUnicode(value.error)
         && new TextEncoder().encode(value.error).length <= 2050))
-      // Only a restore is recorded while no ledger could be identified.
+      // A restore or reset can be recorded without an identifiable ledger.
       || !(isOneOf(value.ledger_membership, ["current", "earlier", "unknown"])
-        || (value.ledger_membership === "unrecorded" && value.activity_kind === "restore"))) return false;
+        || (value.ledger_membership === "unrecorded" && ["restore", "reset"].includes(value.activity_kind)))) return false;
   const terminal = [
     value.ended_at, value.filesystem_status, value.recording_status, value.audit_status,
     value.disposition, value.canceled, value.bytes_done, value.bytes_total,
@@ -1760,22 +1760,26 @@ function validateHistoryRunSummary(value) {
     && value.history_holds === (value.audit_status === "ok" ? "whole" : "prefix");
 }
 
-// What is known of a purge, forget or restore History holds no end for: the
-// workflow's one verdict and sentence. A restore had always happened, whatever
+// What is known of maintenance History holds no end for: the workflow's
+// verdict and sentence. A restore or reset had always happened, whatever
 // the ledger; only a forget of the current ledger is ever known.
 function validateUnfinishedRun(run) {
   const { unfinished } = run;
-  if (run.completion_status !== "incomplete" || !["purge", "forget", "restore"].includes(run.activity_kind)) {
+  if (run.completion_status !== "incomplete" || !["purge", "forget", "restore", "reset"].includes(run.activity_kind)) {
     return unfinished === null;
   }
   return isExactObject(unfinished, ["outcome", "text"]) && isHistoryText(unfinished.text, 1024)
-    && unfinished.outcome === (run.activity_kind === "restore" ? "restored" : "unknown");
+    && unfinished.outcome === (run.activity_kind === "restore" ? "restored" : run.activity_kind === "reset" ? "reset" : "unknown");
 }
 
 // A restore's subject is the database, with the cut its backup records as only
 // a ledger's does; its source is the backup file and its target, if any, the
 // kept file of the database replaced.
 function validateRestoreRun(run) {
+  if (run.activity_kind === "reset") {
+    return run.subject_kind === "database" && isOneOf(run.subject_id, DATABASE_ROLES)
+      && run.source_context !== null && run.target_context === null;
+  }
   if (run.activity_kind !== "restore") return true;
   if (run.subject_kind !== "database" || typeof run.subject_id !== "string" || run.source_context === null) return false;
   return isOneOf(run.subject_id, ["ledger", "history"])

@@ -124,6 +124,8 @@ def cli_problems(check) -> tuple[str, ...]:
     """What a check found; a refusal that carries facts ends with its next step."""
 
     direction = _cli_direction(check.state, check.facts)
+    if check.state == "missing" and direction:
+        return (*check.problems, direction)
     return check.problems if direction is None else (_joined(*check.problems, direction),)
 
 
@@ -155,9 +157,32 @@ def cli_history(remedy) -> str | None:
     }[remedy.kind]
 
 
+def cli_recovery(facts) -> str:
+    """One possible set, copied in the database owner's order."""
+    ledger, history = facts.path, facts.peer_path
+    if facts.role == "history":
+        ledger, history = history, ledger
+    copies = [
+        f"Copy-Item -LiteralPath {powershell_quoted(source)} -Destination {powershell_quoted(destination)}"
+        for source, destination in facts.recovery_copies
+    ]
+    return "\n".join((
+        "If a restore or reset was interrupted, close NamiSync. The newest kept file may be "
+        "the original. These commands leave the kept files unchanged.",
+        "Run the PowerShell commands in order. Stop if any copy fails. The final check already "
+        "names both databases. Run it before anything else opens them.",
+        *copies,
+        f"namisync check --database {powershell_quoted(ledger)} --history-database {powershell_quoted(history)}",
+    ))
+
+
 def _cli_direction(reason: str | None, facts) -> str | None:
+    if reason == "inconsistent-pair":
+        return "Run namisync check to see which files need attention."
     if facts is None:
         return None
+    if reason in ("missing", "target-inconsistent") and facts.recovery_copies:
+        return cli_recovery(facts)
     role = facts.role
     restore = f"namisync restore {role} <backup file>"
     if reason == "database-damaged":
@@ -205,7 +230,7 @@ def _cli_direction(reason: str | None, facts) -> str | None:
         which = "two database paths" if facts.cause == "swapped" else "database path"
         return f"Check the {which} {options}, then start again."
     if reason == "restore-unconfirmed":
-        if facts.cause == "sidecars-moved":
+        if facts.cause == "set-aside-incomplete":
             return "Run check before using NamiSync, and keep every file beside it."
         return (
             "It may already be restored or only partly moved; run check before using "
@@ -333,6 +358,8 @@ class DesktopGuidance:
         """A pair contract's condition and next step, each command on a line of its own."""
 
         step = None if contract.facts is None else self._direction(contract.reason, contract.facts)
+        if contract.reason in ("inconsistent-pair", "target-inconsistent"):
+            step = f"{_CLOSE}, and keep every file.{self._check()}"
         return _joined(contract.guidance, step)
 
     def finding(self, check) -> str | None:
@@ -380,7 +407,7 @@ class DesktopGuidance:
             )
         if reason == "restore-unconfirmed":
             return _joined(
-                None if facts.cause == "sidecars-moved"
+                None if facts.cause == "set-aside-incomplete"
                 else "It may already be restored or only partly moved.",
                 f"{_CLOSE}, and keep every file beside it."
                 f"{self._check('To see what state the databases are in')}",

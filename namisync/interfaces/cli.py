@@ -32,6 +32,7 @@ from namisync.interfaces.database_guidance import (
     cli_error,
     cli_history,
     cli_problems,
+    cli_recovery,
     cli_refusal,
 )
 from namisync.interfaces.powershell import powershell_quoted as _powershell_quoted
@@ -124,7 +125,7 @@ LISTING_DEFAULT_LIMIT = 1_000
 LISTING_MAX_LIMIT = 10_000
 _COMMANDS = frozenset(
     {"sync", "history", "inventory", "baseline", "verify", "rebaseline",
-     "check", "backup", "restore", "settings", "recent", "locations", "missing",
+     "check", "backup", "restore", "reset", "settings", "recent", "locations", "missing",
      "forget", "purge"}
 )
 # Commands whose action is a second word; --json results name both.
@@ -675,6 +676,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_database_arguments(restore)
 
+    reset = subcommands.add_parser(
+        "reset", help="archive one database and start it empty",
+        description="Close NamiSync. Review what the live database will lose, then type "
+        "reset to confirm. Your files are not touched.",
+    )
+    reset.add_argument("role", choices=("ledger", "history"), help="the database to reset")
+    reset_mode = reset.add_mutually_exclusive_group()
+    reset_mode.add_argument(
+        "--review-only", action="store_true", help="print the review and its token without resetting",
+    )
+    reset_mode.add_argument(
+        "--commit", metavar="TOKEN", help="reset only if the database still matches the review",
+    )
+    _add_database_arguments(reset)
+
     settings = subcommands.add_parser(
         "settings", help="show or change the saved Setup defaults"
     )
@@ -990,8 +1006,8 @@ def _main(
         "rebaseline",
     }:
         return _run_location_workflow(namespace, output, errors)
-    if namespace.command in {"check", "backup", "restore"}:
-        return _run_maintenance(namespace, output, errors)
+    if namespace.command in {"check", "backup", "restore", "reset"}:
+        return _run_maintenance(namespace, input_stream, output, errors)
     parser.print_usage(errors)
     _reason("usage")
     return EXIT_USAGE
@@ -1933,6 +1949,8 @@ def _run_history(
             context = (
                 f"{_safe(_restored_database(run)[0])} restored from {_safe(run.source_context)}"
                 if run.activity_kind == "restore"
+                else f"{_safe(run.subject_id)} reset, kept at {_safe(run.source_context)}"
+                if run.activity_kind == "reset"
                 else f"{_safe(run.subject_kind)}={_safe(run.subject_id)}"
                 if run.subject_id is not None
                 else f"{_safe(run.source_context)} -> {_safe(run.target_context)}"
@@ -2487,7 +2505,7 @@ def _recording_message(kind: str, record, direction: str | None) -> str:
         f"History run {record.run} has no recorded end"
         if record.state == "partial" else f"History could not record this {kind}"
     )
-    separator = " " if kind == "restore" else "\n"
+    separator = " " if kind in ("restore", "reset") else "\n"
     return f"{problem} ({_safe(record.problem)}).{separator}The {kind} stands. {_safe(direction)}"
 
 
@@ -2513,13 +2531,8 @@ def _location_done(kind, result, done, selected, stdout, stderr) -> int:
     return EXIT_DEGRADED
 
 
-def _run_location_maintenance(
-    namespace: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO,
-) -> int:
+def _review_input_error(namespace: argparse.Namespace, command: str, stderr: TextIO) -> int | None:
     kind = namespace.command
-    purge = kind == "purge"
-    title = kind.capitalize()
-    location_id = namespace.location_id
     machine = _JSON.get() is not None
     if machine and not namespace.review_only and namespace.commit is None:
         print(
@@ -2528,23 +2541,43 @@ def _run_location_maintenance(
             file=stderr,
         )
         print(
-            f"Review with namisync {kind} --location-id {location_id} --review-only, "
+            f"Review with {command} --review-only, "
             "then run it with --commit and the token it printed.",
             file=stderr,
         )
         _reason("usage", "json-needs-review-only-or-commit")
         return EXIT_USAGE
     expected = namespace.commit
-    if expected is not None and not _is_location_token(expected):
+    if expected is not None and not _is_review_token(expected):
         # The value is never echoed.
         print(f"Input error: the --commit value is not a {kind} token NamiSync printed.", file=stderr)
         print(
-            f"Copy the token that namisync {kind} --location-id {location_id} "
-            "--review-only printed, or run that command again. Nothing was deleted.",
+            f"Copy the token that {command} --review-only printed, or run that command "
+            f"again. Nothing was {'reset' if kind == 'reset' else 'deleted'}.",
             file=stderr,
         )
         _reason("input", f"{kind}-token-unreadable")
         return EXIT_USAGE
+    return None
+
+
+def _confirmed(kind: str, prompt: str, stdin: TextIO, stdout: TextIO) -> bool:
+    print(f"Type '{kind}' {prompt}: ", end="", file=stdout)
+    stdout.flush()
+    return stdin.readline().strip() == kind
+
+
+def _run_location_maintenance(
+    namespace: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO,
+) -> int:
+    kind = namespace.command
+    purge = kind == "purge"
+    title = kind.capitalize()
+    location_id = namespace.location_id
+    command = f"namisync {kind} --location-id {location_id}"
+    if (code := _review_input_error(namespace, command, stderr)) is not None:
+        return code
+    expected = namespace.commit
     opened = _open_service(namespace, stderr)
     if type(opened) is int:
         return opened
@@ -2592,14 +2625,8 @@ def _run_location_maintenance(
         token = expected
         if token is None:
             what = f"these {review.rows:,} row(s)" if purge else f"location {location_id}"
-            print(
-                f"Type '{kind}' to remove {what} from the ledger, or press Enter to keep "
-                f"{'them' if purge else 'it'}: ",
-                end="",
-                file=stdout,
-            )
-            stdout.flush()
-            if stdin.readline().strip() != kind:
+            prompt = f"to remove {what} from the ledger, or press Enter to keep {'them' if purge else 'it'}"
+            if not _confirmed(kind, prompt, stdin, stdout):
                 subject = "Rows of location" if purge else "Location"
                 print(f"{subject} {location_id} kept; nothing was deleted.", file=stdout)
                 return EXIT_SUCCESS
@@ -2643,7 +2670,7 @@ def _run_location_maintenance(
         _close_service(service, stderr)
 
 
-def _is_location_token(value: str) -> bool:
+def _is_review_token(value: str) -> bool:
     return len(value) == 32 and not value.strip("0123456789abcdef")
 
 
@@ -3186,10 +3213,49 @@ def _database_refusal(
     return EXIT_REFUSED
 
 
+def _confirm_reset(review, namespace, stdin: TextIO, stdout: TextIO, command: str) -> str | None:
+    _record("review", review)
+    role, counts = review.role, review.counts
+    print(f"Reset the {role} database at {_safe(review.path)} ({review.state}).", file=stdout)
+    for problem in review.problems:
+        print(f"  - {_safe(problem)}", file=stdout)
+    if counts is None:
+        print("This may not be a NamiSync database. Check the path before continuing.", file=stdout)
+    if review.state == "ok":
+        print("A verified archive will be kept beside it. NamiSync never removes it.", file=stdout)
+    else:
+        print("Its files will be kept beside it, without a verified archive.", file=stdout)
+    if counts is None:
+        print("The database could not be read for counts.", file=stdout)
+    if role == "ledger":
+        contents = (
+            "tracked locations, inventory rows, sync pairings and verification baselines"
+            if counts is None else
+            f"{counts['locations']:,} tracked location(s), {counts['inventory_rows']:,} inventory row(s), "
+            f"{counts['pairings']:,} sync pairing(s) and {counts['baselines']:,} verification baseline(s)"
+        )
+        print(f"The live ledger loses {contents}.", file=stdout)
+        print("The next sync starts without move detection or verification evidence.", file=stdout)
+    else:
+        runs = "all runs" if counts is None else f"{counts['runs']:,} run(s)"
+        print(f"The live History loses {runs}.", file=stdout)
+    print("Your files are not touched.", file=stdout)
+    if namespace.review_only:
+        print(f"Reset token: {review.token}", file=stdout)
+        print(f"To reset exactly this database, run {command} --commit {review.token}", file=stdout)
+        return None
+    if namespace.commit is not None:
+        return namespace.commit
+    if _confirmed("reset", f"to start the {role} afresh, or press Enter to keep it", stdin, stdout):
+        return review.token
+    print(f"The {role} database was kept. Nothing was reset.", file=stdout)
+    return None
+
+
 def _run_maintenance(
-    namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
+    namespace: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO
 ) -> int:
-    """Check, back up or restore the pair as found; never migrate, complete or create."""
+    """Maintain the pair as found, without migrating it or completing it."""
 
     command = namespace.command
     label = command.capitalize()
@@ -3222,6 +3288,14 @@ def _run_maintenance(
         _reason("input", "backup-not-a-file")
         return EXIT_USAGE
     selected = _selected_databases(namespace, ledger, history)
+    if command == "reset":
+        options, retype = _database_options(_given_options(namespace, ledger, history), stdout)
+        reset_line = (
+            f"namisync reset {namespace.role} with the same database options and" if retype
+            else f"namisync reset {namespace.role} {options}".rstrip()
+        )
+        if (code := _review_input_error(namespace, reset_line, stderr)) is not None:
+            return code
     try:
         # Opens no database and creates no file or folder.
         service = NamiSyncService(ledger, history)
@@ -3291,21 +3365,33 @@ def _run_maintenance(
                 return _maintenance_failed(label, error, stderr, wrote=None)
         # Backup and restore write, so a typed error cannot say what they changed.
         changed = _maintenance_changed(selected, stderr)
+        reset_confirmed = False
         try:
             if command == "backup":
                 return _render_backup(
                     service.backup_databases(), stdout, stderr, selected=selected,
                 )
+            if command == "reset":
+                def confirm(review):
+                    nonlocal reset_confirmed
+                    token = _confirm_reset(review, namespace, stdin, stdout, reset_line)
+                    reset_confirmed = token is not None
+                    return token
+
+                result = service.reset_database(namespace.role, confirm)
+                if result is None:
+                    return EXIT_SUCCESS
+                return _render_replacement(result, "reset", stdout, stderr, selected=selected)
             return _render_restore(
                 service.restore_database(namespace.role, namespace.backup),
                 stdout, stderr, selected=selected,
             )
         except KeyboardInterrupt:
-            if command != "restore":
+            if command not in ("restore", "reset"):
                 raise
             # It can arrive once the database was replaced, with its record unfinished.
-            print("Interrupted before restore finished.", file=stderr)
-            print(changed, file=stderr)
+            print(f"Interrupted before {command} finished.", file=stderr)
+            print("Nothing was changed." if command == "reset" and not reset_confirmed else changed, file=stderr)
             _reason("interrupted")
             return EXIT_FAILED
         except Exception as error:
@@ -3386,14 +3472,7 @@ def _given_databases(
             "command above must also name this History's own ledger with "
             f"--database; otherwise it pairs this History with the default ledger.{retype}"
         )
-    given = tuple(
-        (option, role, path, True)
-        for option, role, named, path in (
-            ("--database", "ledger", namespace.database, ledger),
-            ("--history-database", "history", namespace.history_database, history),
-        )
-        if named
-    )
+    given = _given_options(namespace, ledger, history)
     if not given:
         return None
     options, retype = _database_options(given, stream)
@@ -3401,6 +3480,25 @@ def _given_databases(
         f"This command was run with {options}. Add the same options to any "
         f"NamiSync command above.{retype}"
     )
+
+
+def _given_options(
+    namespace: argparse.Namespace, ledger: Path, history: Path,
+) -> tuple[tuple[str, str, Path, bool], ...]:
+    return tuple(
+        (option, role, path, True)
+        for option, role, named, path in (
+            ("--database", "ledger", namespace.database, ledger),
+            ("--history-database", "history", namespace.history_database, history),
+        )
+        if named
+    )
+
+
+def _can_quote_path(path: Path, stream: TextIO) -> bool:
+    text = str(path)
+    encoding = getattr(stream, "encoding", None)
+    return _safe(text).replace("[[", "[") == text and _encodable(text, encoding) == text
 
 
 def _database_options(
@@ -3415,13 +3513,12 @@ def _database_options(
     told to type it as given; a default one is described as the default.
     """
 
-    encoding = getattr(stream, "encoding", None)
     arguments: list[str] = []
     defaults: list[str] = []
     retype: list[str] = []
     for option, role, path, given in options:
         text = str(path)
-        if _safe(text).replace("[[", "[") == text and _encodable(text, encoding) == text:
+        if _can_quote_path(path, stream):
             arguments.append(f"{option} {_powershell_quoted(text)}")
         elif given:
             arguments.append(f"{option} (path shown here as {_safe(text)})")
@@ -3614,6 +3711,10 @@ def _render_leftovers(entry, stdout: TextIO) -> None:
         )
         for temporary in temporaries:
             print(f"    {_safe(temporary.path)} ({_size_text(temporary.size)})", file=stdout)
+    for archive in entry.archives:
+        print(f"  Reset archive, never removed automatically: {_safe(archive)}", file=stdout)
+    for path in entry.set_aside:
+        print(f"  Set aside by reset, unverified: {_safe(path)}", file=stdout)
     backups = entry.migration_backups
 
     def described(backup) -> str:
@@ -3638,6 +3739,21 @@ def _render_leftovers(entry, stdout: TextIO) -> None:
             print(f"    {described(backup)}", file=stdout)
 
 
+def _print_recovery(facts, stream: TextIO) -> None:
+    paths = [path for pair in facts.recovery_copies for path in pair]
+    for path in (*paths, facts.peer_path):
+        if not _can_quote_path(path, stream):
+            print(
+                f"A path (shown here as {_safe(path)}) holds characters that cannot be shown here. "
+                "Keep the files for inspection. Run namisync check in a console that can show "
+                "the full path.",
+                file=stream,
+            )
+            return
+    # Pasteable commands must retain literal brackets and line breaks.
+    print(cli_recovery(facts), file=stream)
+
+
 def _render_check(
     result, ledger: Path, history: Path, stdout: TextIO, stderr: TextIO,
     *, selected: Callable[[TextIO], str] | None = None,
@@ -3651,6 +3767,8 @@ def _render_check(
             "role": entry.role,
             "temporaries": entry.temporaries,
             "migration_backups": entry.migration_backups,
+            "archives": entry.archives,
+            "set_aside": entry.set_aside,
         }
         for entry in result.files
     ])
@@ -3663,7 +3781,7 @@ def _render_check(
     if str(contract.state) == "fresh":
         _render_no_databases(ledger, history, stdout)
         for entry in result.files:
-            if entry.temporaries or entry.migration_backups:
+            if entry.temporaries or entry.migration_backups or entry.archives or entry.set_aside:
                 print(f"{entry.role}:", file=stdout)
                 _render_leftovers(entry, stdout)
         _reason("no-databases")
@@ -3678,13 +3796,16 @@ def _render_check(
     usable = not pair_line and all(state == "ok" for state in states)
     for check, state in zip(result.checks, states):
         print(f"{check.role}: {state}", file=stdout)
-        for problem in cli_problems(check):
+        recovery = state == "missing" and check.facts is not None
+        for problem in check.problems if recovery else cli_problems(check):
             print(f"  - {_safe(problem)}", file=stdout)
         meaning = _check_meaning(
             check.role, state, bool(check.problems), pair_decides=pair_line,
             released=check.released,
         )
-        if meaning is not None:
+        if recovery:
+            _print_recovery(check.facts, stdout)
+        elif meaning is not None:
             print(f"  {meaning}", file=stdout)
         if check.role in files:
             _render_leftovers(files[check.role], stdout)
@@ -3709,9 +3830,11 @@ def _print_refusal(
     ``selected`` names a custom pair last.
     """
 
-    guidance = cli_refusal(contract)
     print(f"Database pair refused: {_safe(contract.reason)}.", file=errors)
-    if guidance:
+    if contract.reason == "target-inconsistent" and contract.facts:
+        print(_safe(contract.guidance), file=errors)
+        _print_recovery(contract.facts, errors)
+    elif guidance := cli_refusal(contract):
         print(_safe(guidance), file=errors)
     if closing is not None:
         print(closing, file=errors)
@@ -3787,25 +3910,31 @@ def _render_restore(
     result, stdout: TextIO, stderr: TextIO, *,
     selected: Callable[[TextIO], str] | None = None,
 ) -> int:
+    return _render_replacement(result, "restore", stdout, stderr, selected=selected)
+
+
+def _render_replacement(result, kind: str, stdout: TextIO, stderr: TextIO, *, selected) -> int:
     contract = result.contract
-    restore = result.restore
+    completed = result.restore if kind == "restore" else result.reset
     _record("pair", cli_contract(contract))
-    _record("restore", restore)
+    _record(kind, completed)
     _record("kept", result.kept)
     record = result.history
     direction = None if record is None else cli_history(record.remedy)
     _record("history", None if record is None else {
         "state": record.state, "run": record.run, "problem": record.problem, "direction": direction,
     })
-    if restore is None:
+    if completed is None:
         # Every refusal here is the maintenance workflow's own: its result,
         # not its guidance, says what changed.
         reason = contract.reason
-        unconfirmed = reason == "restore-unconfirmed"
-        if result.kept is not None:
+        unconfirmed = reason == f"{kind}-unconfirmed"
+        if contract.facts is not None and contract.facts.cause == "set-aside-incomplete":
+            closing = None  # The refusal names each file where it is.
+        elif result.kept is not None:
             closing = (
                 f"Kept: {_safe(result.kept)}, the database as it was before this "
-                "restore (with any -wal and -shm files beside it)."
+                f"{kind} (with any -wal and -shm files beside it)."
             )
         elif unconfirmed:
             closing = None
@@ -3822,7 +3951,26 @@ def _render_restore(
         if selected is not None:
             print(selected(stderr), file=stderr)
         _reason("maintenance-refused", reason)
-        return EXIT_FAILED if reason in ("restore-failed", "restore-unconfirmed") else EXIT_REFUSED
+        return EXIT_FAILED if unconfirmed or reason == f"{kind}-failed" else EXIT_REFUSED
+    if kind == "restore":
+        _restored_message(completed, stdout)
+    else:
+        print(f"Reset the {completed.role} database.", file=stdout)
+        kept = "Archive" if completed.kept_as == "archive" else "Files set aside, with any sidecars"
+        print(f"{kept}: {_safe(completed.kept)}", file=stdout)
+    # Advisory: the database was replaced, so the exit stays a success.
+    print(_recording_message(kind, record, direction), file=stdout)
+    if str(contract.state) != "ready":
+        print(f"Note: the database pair is not ready yet ({_safe(contract.reason)}).", file=stdout)
+        print(_safe(cli_refusal(contract)), file=stdout)
+    elif record.state == "recorded":
+        return EXIT_SUCCESS
+    if selected is not None:
+        print(selected(stdout), file=stdout)
+    return EXIT_SUCCESS
+
+
+def _restored_message(restore, stdout: TextIO) -> None:
     role = restore.role
     moved = restore.source_moved_to
     if moved is None:
@@ -3865,16 +4013,6 @@ def _render_restore(
             "(with any -wal and -shm sidecars beside it).",
             file=stdout,
         )
-    # Advisory: the database was replaced, so the exit stays a success.
-    print(_recording_message("restore", record, direction), file=stdout)
-    if str(contract.state) != "ready":
-        print(f"Note: the database pair is not ready yet ({_safe(contract.reason)}).", file=stdout)
-        print(_safe(cli_refusal(contract)), file=stdout)
-    elif record.state == "recorded":
-        return EXIT_SUCCESS
-    if selected is not None:
-        print(selected(stdout), file=stdout)
-    return EXIT_SUCCESS
 
 
 def _location_selection(
@@ -4606,6 +4744,9 @@ def _render_history_run(run, output: TextIO) -> None:
             print(f"Backup cut: {_safe(cut_at)}", file=output)
         if run.target_context is not None:
             print(f"Replaced database was kept at: {_safe(run.target_context)}", file=output)
+    elif run.activity_kind == "reset":
+        print(f"Reset: {_safe(run.subject_id)}", file=output)
+        print(f"Kept at: {_safe(run.source_context)}", file=output)
     elif run.subject_id is not None:
         print(
             f"Subject: {_safe(run.subject_kind)}={_safe(run.subject_id)}"
@@ -4649,7 +4790,10 @@ def _render_history_run(run, output: TextIO) -> None:
         f"rejected={run.rejected_event_count}",
         file=output,
     )
-    print(f"Ledger: {_LEDGER_MEMBERSHIP[run.ledger_membership]}", file=output)
+    membership = _LEDGER_MEMBERSHIP[run.ledger_membership]
+    if run.activity_kind == "reset" and run.ledger_membership == "unrecorded":
+        membership = "not recorded (no ledger could be identified when this reset was recorded)"
+    print(f"Ledger: {membership}", file=output)
     for phase in run.phases:
         items_total = (
             "?" if phase.items_total is None else str(phase.items_total)

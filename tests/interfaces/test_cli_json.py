@@ -391,7 +391,7 @@ def test_maintenance_commands_report_results_and_refusals(tmp_path: Path) -> Non
     code, checked, _events = _json("check", "--json", *databases)
     assert code == EXIT_SUCCESS
     assert checked["files"] == [
-        {"role": role, "temporaries": [], "migration_backups": []}
+        {"role": role, "temporaries": [], "migration_backups": [], "archives": [], "set_aside": []}
         for role in ("ledger", "history")
     ]
 

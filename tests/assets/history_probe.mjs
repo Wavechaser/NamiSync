@@ -4,6 +4,8 @@
 // the ended-run statement, location display, hostile text and the bound on what
 // the page holds. argv: the asset root, then a scenario (or --list).
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { assetModules } from "./asset_modules.mjs";
 import { FakeElement, installFakeDom } from "./fake_dom.mjs";
 import { assertSameNode } from "./fake_dom_assertions.mjs";
@@ -247,7 +249,7 @@ const cases = {
     const trigger = view.filterTrigger();
     const menu = byClass(trigger.parentElement, "nami-filter-menu__popup");
     assert.deepEqual(menu.children.map((option) => option.ariaLabel),
-      ["All", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore"]);
+      ["All", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore", "Reset"]);
     menu.dispatch("keydown", { key: "Escape" });
     assert.equal(trigger.ariaExpanded, "false");
     trigger.dispatch("keydown", { key: "ArrowDown" });
@@ -531,7 +533,7 @@ const cases = {
       assert.ok(!statement.notes.includes(`${title}.`), `${title}: no note restates the title`);
     }
     // A plain success of every kind has nothing to say beyond its title.
-    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore"]) {
+    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset"]) {
       const run = summary({ activity_kind: kind, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
       assert.deepEqual(historyRunStatement(run).notes, [], `${kind}: a plain success has no notes`);
     }
@@ -589,7 +591,7 @@ const cases = {
       error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
     const expectedFailed = {
       sync: [error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
-      purge: [error], forget: [error], restore: [error],
+      purge: [error], forget: [error], restore: [error], reset: [error],
     };
     for (const [kind, notes] of Object.entries(expectedFailed)) {
       assert.deepEqual(historyRunStatement(failed(kind)).notes, notes, `${kind} failed`);
@@ -1081,7 +1083,22 @@ if (scenario === "--list") {
   console.log(JSON.stringify(Object.keys(cases)));
   process.exit(0);
 }
-assert.ok(Object.hasOwn(cases, scenario), `unknown History scenario: ${scenario}`);
-await cases[scenario]();
+if (scenario === "--reset") {
+  const { replies } = JSON.parse(await readFile(process.argv[4], "utf8"));
+  for (const run of replies.reset.page.runs) {
+    const view = await openedRun(run, 0);
+    const role = run.subject_id === "history" ? "History" : "Ledger";
+    assert.equal(view.outcome().textContent, run.unfinished ? "No recorded end" : "Reset completed");
+    if (run.unfinished) assert.equal(view.holds().textContent, run.unfinished.text);
+    assert.deepEqual(view.folders(), [`Reset:${role}`, `Kept at:${run.source_context}`]);
+    view.button("Back to runs").click();
+    const cells = view.rows(view.list())[0].children;
+    assert.deepEqual([cells[1].textContent, cells[3].textContent, cells[4].textContent],
+      ["Reset", `${role} reset, kept at ${basename(run.source_context)}`, "1 database"]);
+  }
+} else {
+  assert.ok(Object.hasOwn(cases, scenario), `unknown History scenario: ${scenario}`);
+  await cases[scenario]();
+}
 assert.deepEqual(sent(), [], "every read the scenario caused was answered");
 console.log("ok");

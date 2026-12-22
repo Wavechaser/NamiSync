@@ -12,7 +12,6 @@ from datetime import datetime, timedelta, timezone
 import io
 import os
 from pathlib import Path
-import re
 import sqlite3
 from threading import Thread
 from time import monotonic, sleep
@@ -726,6 +725,26 @@ _IN_PLACE = {"backed-up": "old", "image-written": "old", "mid-copy": "old", "com
 
 
 @pytest.mark.parametrize("stage", tuple(_IN_PLACE))
+def test_killed_reset_has_a_whole_ledger_and_a_restorable_archive(tmp_path: Path, stage: str) -> None:
+    ledger, history = _pair(tmp_path)
+    old = _instance(ledger)
+    rows = _query(ledger, "SELECT * FROM locations")
+    child = Child(_RESTORE, str(ledger), str(history), "ledger", "", stage, "0")
+    try:
+        assert child.read() == "ready"
+        assert child.read() == "stopped"
+    finally:
+        child.kill()
+    checked = _eventually(lambda: check_database_pair(ledger, history))
+    assert checked.checks[0].state == "ok"
+    assert (_instance(ledger) == old) == (_IN_PLACE[stage] == "old")
+    assert rows and _query(ledger, "SELECT * FROM locations") == (rows if _IN_PLACE[stage] == "old" else [])
+    archive, = checked.files[0].archives
+    recovered = restore_database_from_backup(ledger, history, "ledger", archive, clock=_Clock())
+    assert recovered.restore and _query(ledger, "SELECT * FROM locations") == rows
+
+
+@pytest.mark.parametrize("stage", tuple(_IN_PLACE))
 def test_killed_in_place_restore_leaves_old_or_new_and_a_rerun_finishes(
     tmp_path: Path, stage: str,
 ) -> None:
@@ -805,11 +824,34 @@ def _damage_with_sidecars(ledger: Path) -> dict[str, bytes]:
     return files
 
 
-# rename calls: -wal, -shm, the main, then the image into place.
+# rename calls: the main, -wal, -shm, then the image into place.
+@pytest.mark.parametrize("nth", (1, 2, 3, 4))
+def test_killed_reset_keeps_every_damaged_file_where_check_can_find_it(tmp_path: Path, nth: int) -> None:
+    ledger, history = _pair(tmp_path)
+    files = _damage_with_sidecars(ledger)
+    child = Child(_RESTORE, str(ledger), str(history), "ledger", "", "renamed", str(nth))
+    try:
+        assert child.read() == "ready"
+        assert child.read() == "stopped"
+    finally:
+        child.kill()
+    checked = _eventually(lambda: check_database_pair(ledger, history))
+    kept = checked.files[0].set_aside
+    assert len(kept) == min(nth, 3)
+    for index, suffix in enumerate(("", "-wal", "-shm"), 1):
+        path = Path(f"{ledger}{suffix}") if nth < index else next(
+            path for path in kept if path.name.endswith(f"Z{suffix}")
+        )
+        assert path.read_bytes() == files[suffix]
+    if nth == 4:
+        assert checked.checks[0].state == "ok" and not _query(ledger, "SELECT * FROM locations")
+
+
 _SET_ASIDE = {
     "image-written": (0, "unusable", ()),
-    "sidecars-aside": (2, "unusable", ("-wal", "-shm")),
-    "main-aside": (3, "missing", ("", "-wal", "-shm")),
+    "main-aside": (1, "missing", ("",)),
+    "wal-aside": (2, "missing", ("", "-wal")),
+    "sidecars-aside": (3, "missing", ("", "-wal", "-shm")),
     "published": (4, "new", ("", "-wal", "-shm")),
 }
 
@@ -842,22 +884,32 @@ def test_killed_set_aside_restore_keeps_the_damaged_set_and_a_rerun_finishes(
         } == {suffix: damaged[suffix] for suffix in moved}
     else:
         assert aside == []
-    if expected == "unusable":
+    if expected != "new":
         assert {
             suffix: Path(f"{ledger}{suffix}").read_bytes()
             for suffix in ("", "-wal", "-shm") if suffix not in moved
         } == {suffix: damaged[suffix] for suffix in damaged if suffix not in moved}
+
+    originals = []
+    if 0 < nth < 3:
+        refused = _eventually(lambda: restore_database_from_backup(
+            ledger, history, "ledger", backup, clock=_Clock(),
+        ))
+        assert refused.contract.reason == "target-inconsistent"
+        for suffix in reversed(moved):
+            Path(f"{ledger}{suffix}").write_bytes(Path(f"{kept}{suffix}").read_bytes())
+            originals.append(damaged[suffix])
 
     result = _eventually(lambda: restore_database_from_backup(
         ledger, history, "ledger", backup, clock=_Clock(),
     ))
     assert result.contract.state is DatabasePairState.READY, result.contract
     assert _state(ledger, old, old) == "new"
-    # Every damaged file is kept, possibly split across two stamps.
+    # Every damaged file is kept together.
     kept_files = sorted(
         path.read_bytes() for path in tmp_path.glob("ledger.db.replaced-*")
     )
-    assert kept_files == sorted(damaged.values())
+    assert kept_files == sorted([*damaged.values(), *originals])
 
 
 @pytest.mark.parametrize("stage", ("image-written", "published"))
@@ -1302,42 +1354,45 @@ def test_an_in_place_copy_failure_is_unconfirmed_never_unchanged(
     assert _state(ledger, old, old) == ("new" if at == "final-step" else "old")
 
 
-def test_a_set_aside_failure_after_a_sidecar_moved_is_unconfirmed_and_keeps_every_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("failure,rollback", [
+    ("", None), ("-wal", None), ("-shm", None), ("-shm", "-wal"), ("-shm", ""),
+])
+def test_a_set_aside_failure_keeps_every_file_and_only_failed_rollback_is_unconfirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, rollback: str | None,
 ) -> None:
     ledger, history = _pair(tmp_path)
     backup = _backup(ledger, history)["ledger"]
     damaged = _damage_with_sidecars(ledger)
+    kept = ledger.with_name("ledger.db.replaced-20261125T090000000000Z")
     rename = os.rename
+    moved = []
 
-    def main_refused(source, destination) -> None:
-        if str(destination).endswith("Z"):
+    def refused(source, destination) -> None:
+        if source == Path(f"{ledger}{failure}") or (
+            rollback is not None and source == Path(f"{kept}{rollback}")
+        ):
             raise OSError(32, "The process cannot access the file")
         rename(source, destination)
+        moved.append(destination)
 
-    monkeypatch.setattr(os, "rename", main_refused)
+    monkeypatch.setattr(os, "rename", refused)
     result = restore_database_from_backup(
         ledger, history, "ledger", backup, clock=_Clock(_T1),
     )
-
-    assert result.contract.reason == "restore-unconfirmed"
-    kept = ledger.with_name("ledger.db.replaced-20261125T090000000000Z")
-    assert Path(f"{kept}-wal").read_bytes() == damaged["-wal"]
-    assert Path(f"{kept}-shm").read_bytes() == damaged["-shm"]
-    assert ledger.read_bytes() == damaged[""] and not kept.exists()
     assert not list(tmp_path.glob("*.restore-*"))
-    # Only the sidecars moved: no kept main is claimed, every path the
-    # guidance names exists, and it says the database is still in place.
-    assert result.kept is None
-    guidance = result.contract.guidance
-    named = {
-        match.rstrip(".")
-        for match in re.findall(re.escape(str(tmp_path)) + r"[^\s,()]*", guidance)
-    }
-    assert named == {str(ledger), str(backup), f"{kept}-wal", f"{kept}-shm"}
-    assert all(Path(path).exists() for path in named)
-    assert f"The database itself is still at {ledger}" in guidance
-    assert result.contract.facts == DatabaseFacts("ledger", cause=DatabaseCause.SIDECARS_MOVED)
+    if rollback is None:
+        assert result.contract.reason == "restore-failed" and result.kept is None
+        assert (moved[-1] == ledger if failure else not moved)
+    else:
+        assert result.contract.reason == "restore-unconfirmed" and result.kept == kept
+        assert result.contract.facts == DatabaseFacts("ledger", cause=DatabaseCause.SET_ASIDE_INCOMPLETE)
+    for suffix, data in damaged.items():
+        aside = rollback is not None and suffix in ("", rollback)
+        actual = Path(f"{kept if aside else ledger}{suffix}")
+        assert actual.read_bytes() == data
+        assert not Path(f"{ledger if aside else kept}{suffix}").exists()
+        if rollback is not None:
+            assert str(actual) in result.contract.guidance
 
 
 def test_a_handle_opened_while_the_image_is_prepared_refuses_with_nothing_moved(

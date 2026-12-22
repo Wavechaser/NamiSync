@@ -1,4 +1,4 @@
-"""Check, backup, restore and backup rotation of one database.
+"""Check, backup, restore, reset and backup rotation of one database.
 
 Each operation runs under its database's held exclusive maintenance claim,
 which refuses every NamiSync writer. A backup is a verified standalone copy
@@ -27,7 +27,7 @@ from typing import Callable, Collection, TypeVar
 
 from .claims import DatabaseClaim, DatabaseInUse, claim_path, require_exclusive_claim
 from .connections import DEFAULT_BUSY_TIMEOUT_MS, validate_database_path
-from .contracts import _validate_file_contract, retry_database_validation
+from .contracts import _read_artifact, _validate_file_contract, retry_database_validation
 from .migration import (
     DatabaseBackupFailed,
     MigrationContext,
@@ -122,6 +122,24 @@ class BackupRotation:
 
 
 @dataclass(frozen=True, slots=True)
+class ResetReview:
+    role: str
+    path: Path
+    state: DatabaseCheckState
+    problems: tuple[str, ...]
+    counts: dict[str, int] | None
+    token: str
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseReset:
+    role: str
+    kept: Path
+    kept_as: str
+    instance_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class DatabaseRestore:
     """A completed restore: its source, how the replaced database was kept, its lineage."""
 
@@ -161,8 +179,7 @@ class DatabaseRestoreFailed(DatabaseAdmissionError):
     """Restore failed; ``unconfirmed`` when the database may already have changed.
 
     ``kept`` names a pre-restore backup or replaced main that this call left,
-    which the message does not repeat; it is None when only sidecars moved,
-    which the message names.
+    including a main still aside after a failed rollback.
     """
 
     def __init__(
@@ -229,6 +246,12 @@ def _exists(path: Path) -> bool:
 
 
 def _damage(error: BaseException) -> bool:
+    # CPython reports text it cannot decode without an SQLite code: a value as
+    # OperationalError, SQLite's own message naming it as UnicodeDecodeError.
+    if isinstance(error, UnicodeDecodeError):
+        return True
+    if isinstance(error, sqlite3.OperationalError) and not hasattr(error, "sqlite_errorcode"):
+        return str(error).startswith("Could not decode to UTF-8 column ")
     return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (
         sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
     )
@@ -318,7 +341,9 @@ class _ForeignKeyViolations(_BackupVerificationFailed):
 # --- check -------------------------------------------------------------------
 
 
-def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> DatabaseCheck:
+def check_database(
+    path: str | Path, *, history: bool, claim: DatabaseClaim, other: Path | None = None,
+) -> DatabaseCheck:
     """Classify one database without writing it, then run SQLite's own checks.
 
     ``integrity_check`` and ``foreign_key_check`` run, bounded to the first 20
@@ -347,7 +372,17 @@ def check_database(path: str | Path, *, history: bool, claim: DatabaseClaim) -> 
                 f"{resolved.name}{suffix} is present without its database"
                 for suffix in _SIDECARS if _exists(_sidecar(resolved, suffix))
             ]
-            return result(DatabaseCheckState.MISSING, *stray)
+            facts = None
+            if stray and other is not None:
+                try:
+                    files = find_database_leftovers(resolved, history=history, claim=claim, other=other)
+                    copies = _recovery_copies(resolved, files.replacement)
+                except OSError:
+                    pass  # A listing failure does not change the missing main's state.
+                else:
+                    if copies:
+                        facts = DatabaseFacts(role, path=resolved, peer_path=other, recovery_copies=copies)
+            return result(DatabaseCheckState.MISSING, *stray, facts=facts)
         if _exists(_sidecar(resolved, "-journal")):
             return result(
                 DatabaseCheckState.DAMAGED,
@@ -524,9 +559,9 @@ def _next_generation(main: Path, other: Path | None) -> int:
 
 def backup_database(
     path: str | Path, *, history: bool, claim: DatabaseClaim, now: datetime,
-    other: Path | None = None,
+    other: Path | None = None, archive: bool = False,
 ) -> Path:
-    """Publish a verified backup beside a current database in the next generation.
+    """Publish a verified copy in the next generation or as a permanent archive.
 
     ``now`` must be read after both maintenance claims are held. A ledger
     backup's copy, and only the copy, gains a ``backup-cut`` row naming its
@@ -545,8 +580,8 @@ def backup_database(
         raise _backup_failed(role, resolved, error) from error
     try:
         try:
-            generation = _next_generation(resolved, other)
-            name = resolved.with_name(f"{resolved.name}.backup-g{generation}-{stamp}")
+            kind = "archive" if archive else f"backup-g{_next_generation(resolved, other)}"
+            name = resolved.with_name(f"{resolved.name}.{kind}-{stamp}")
             # A backup in place, an older or unusable source refuses typed.
             _validate_reader_contract(source, history=history)
             counts = _row_counts(source, _tables(source))
@@ -668,6 +703,7 @@ _TEMPORARY = re.compile(
 )
 # migration._publish_backup's published name: source version and UTC stamp.
 _MIGRATION_BACKUP = re.compile(r"\.backup-v([1-9][0-9]{0,5})-([0-9]{8}T[0-9]{12})Z")
+_KEPT_FILE = re.compile(r"\.(archive|replaced-reset|replaced)-([0-9]{8}T[0-9]{12})Z(-journal|-wal|-shm)?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -713,6 +749,26 @@ class DatabaseLeftovers:
     temporaries: tuple[DatabaseTemporary, ...] = ()
     migration_backups: tuple[MigrationBackup, ...] = ()
     maintenance_backups: tuple[MaintenanceBackup, ...] = ()
+    archives: tuple[Path, ...] = ()
+    set_aside: tuple[Path, ...] = ()
+    replacement: Path | None = None
+
+
+def _recovery_copies(main: Path, kept: Path | None) -> tuple[tuple[Path, Path], ...]:
+    """Only suggest a whole set that would overwrite no live sidecar."""
+    if kept is None:
+        return ()
+    copies = []
+    for suffix in _SIDECARS:
+        source, destination = _sidecar(kept, suffix), _sidecar(main, suffix)
+        try:
+            observed = source.lstat()
+        except FileNotFoundError:
+            continue
+        if not _regular_file(observed) or _exists(destination):
+            return ()
+        copies.append((source, destination))
+    return (*copies, (kept, main))
 
 
 def _deletion_token(path: Path, role: str, size: int) -> str | None:
@@ -756,21 +812,46 @@ def find_database_leftovers(
     temporaries: list[DatabaseTemporary] = []
     backups: list[MigrationBackup] = []
     maintenance: list[MaintenanceBackup] = []
+    archives: list[Path] = []
+    set_aside: list[Path] = []
+    newest = ""
+    replacement = None
+    missing = not _exists(resolved)
     for entry in sorted(os.scandir(resolved.parent), key=lambda entry: entry.name):
         if os.path.normcase(entry.name[:len(resolved.name)]) != prefix:
             continue
         rest = entry.name[len(resolved.name):]
         temporary = _TEMPORARY.fullmatch(rest)
         migration = _MIGRATION_BACKUP.fullmatch(rest)
+        copy = _KEPT_FILE.fullmatch(rest)
         order = _maintenance_order(resolved.name, entry.name)
         found = resolved.parent / entry.name
-        if (temporary is None and migration is None and order is None) or os.path.normcase(found) in kept:
+        if not (temporary or migration or order or copy) or os.path.normcase(found) in kept:
             continue
         try:
             observed = entry.stat(follow_symlinks=False)
         except OSError:
             continue
         if not _regular_file(observed):
+            continue
+        if copy:
+            try:
+                datetime.strptime(copy[2], _STAMP)
+            except ValueError:
+                continue
+            if copy[1] == "replaced-reset":
+                set_aside.append(found)
+            if not copy[3]:
+                if copy[1] == "archive":
+                    archives.append(found)
+                elif missing and copy[2] >= newest:
+                    # Compare the fixed-width UTC stamps across both kinds. A
+                    # tie or a sidecar naming the peer rules out this stamp.
+                    conflict = copy[2] == newest or any(
+                        os.path.normcase(f"{found}{suffix}") in kept for suffix in _SIDECARS
+                    )
+                    newest = copy[2]
+                    replacement = None if conflict else found
             continue
         token = None
         if for_deletion and (
@@ -795,7 +876,10 @@ def find_database_leftovers(
             found, role, int(migration.group(1)), at, observed.st_size,
         ))
     maintenance.sort(key=lambda item: (item.generation, item.at), reverse=True)
-    return DatabaseLeftovers(role, tuple(temporaries), tuple(backups), tuple(maintenance))
+    return DatabaseLeftovers(
+        role, tuple(temporaries), tuple(backups), tuple(maintenance), tuple(archives), tuple(set_aside),
+        replacement,
+    )
 
 
 def delete_database_file(
@@ -851,7 +935,9 @@ def create_database(
     return resolved
 
 
-def _write_new_image(image: Path, *, history: bool, instance_id: str | None, at: str) -> None:
+def _write_new_image(
+    image: Path, *, history: bool, instance_id: str | None, at: str | None,
+) -> dict[str, int]:
     connection = sqlite3.connect(image.as_uri() + "?mode=rw", uri=True, isolation_level=None)
     try:
         connection.execute("BEGIN IMMEDIATE")
@@ -863,7 +949,7 @@ def _write_new_image(image: Path, *, history: bool, instance_id: str | None, at:
                 "INSERT INTO schema_metadata(key, value) VALUES (?, ?)",
                 _metadata_rows(history, instance_id),
             )
-            if not history:
+            if not history and at is not None:
                 connection.execute(
                     "INSERT INTO ledger_lineage(kind, instance_id, at) "
                     "VALUES ('replaced-missing', NULL, ?)",
@@ -883,9 +969,10 @@ def _write_new_image(image: Path, *, history: bool, instance_id: str | None, at:
             ledger_instance_id(connection) != instance_id
             or connection.execute(
                 "SELECT kind, instance_id, at FROM ledger_lineage"
-            ).fetchall() != [("replaced-missing", None, at)]
+            ).fetchall() != ([] if at is None else [("replaced-missing", None, at)])
         ):
             raise sqlite3.DatabaseError("new ledger lacks its instance or lineage boundary")
+        counts = _row_counts(connection, _tables(connection))
         # Published by rename, it must carry the WAL header like every NamiSync
         # main; closing the converting connection removes its -wal and -shm.
         if connection.execute("PRAGMA journal_mode = WAL").fetchone()[0] != "wal":
@@ -897,6 +984,7 @@ def _write_new_image(image: Path, *, history: bool, instance_id: str | None, at:
         raise OSError(f"new database image left {', '.join(left)} beside it")
     with image.open("r+b") as written:
         os.fsync(written.fileno())
+    return counts
 
 
 def _not_created(role: str, path: Path, error: BaseException) -> DatabaseCreationFailed:
@@ -1175,19 +1263,17 @@ def _copy_into_place(image: Path, path: Path) -> None:
         reader.close()
 
 
-def _set_aside(path: Path, replaced: Path, moved: list[Path]) -> None:
-    """Rename the database and its sidecars aside as one set, sidecars first.
+def _set_aside(path: Path, replaced: Path, moved: list[tuple[Path, Path]]) -> None:
+    """Remove the main first so admission never sees it without its WAL."""
 
-    A sidecar keeps its suffix, so the kept main opens with its own WAL.
-    """
-
+    os.rename(path, replaced)
+    moved.append((path, replaced))
     for suffix in _SIDECARS:
         sidecar = _sidecar(path, suffix)
         if _exists(sidecar):
-            os.rename(sidecar, _sidecar(replaced, suffix))
-            moved.append(_sidecar(replaced, suffix))
-    os.rename(path, replaced)
-    moved.append(replaced)
+            destination = _sidecar(replaced, suffix)
+            os.rename(sidecar, destination)
+            moved.append((sidecar, destination))
 
 
 def _confirm(path: Path, *, history: bool) -> tuple[str | None, dict[str, int]]:
@@ -1244,39 +1330,70 @@ def restore_database(
     """
 
     resolved = _require_claim(path, claim)
-    role = _role(history)
     stamp = _stamp(now)
     source = Path(os.path.abspath(backup))
     facts = _validate_restore_source(source, history=history)
 
-    target = check_database(resolved, history=history, claim=claim)
+    target = _replacement_target(resolved, history=history, claim=claim, held_open=held_open, other=other)
+    kept, kept_as, instance_id, source_moved = _publish_replacement(
+        resolved, target, history=history, claim=claim, now=now, other=other,
+        source=source, facts=facts, stamp=stamp,
+    )
+    current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
+    return DatabaseRestore(
+        target.role, source, kept, kept_as, instance_id, facts.instance_id, facts.cut_at,
+        None if facts.version == current else facts.version,
+        kept if kept_as == "replaced" and source_moved else None,
+    )
+
+
+def _replacement_target(
+    resolved: Path, *, history: bool, claim: DatabaseClaim, held_open: bool = False,
+    other: Path | None, reset: bool = False,
+) -> DatabaseCheck:
+    role = _role(history)
+    target = check_database(resolved, history=history, claim=claim, other=other)
     if target.state is DatabaseCheckState.WRONG_ROLE:
         raise _refused(
             "target-wrong-role",
             f"The {role} database path {resolved} holds a database of another role; "
             "the database paths look swapped.",
             resolved,
-            DatabaseFacts(role, cause=DatabaseCause.SWAPPED, restoring=True),
+            None if reset else DatabaseFacts(role, cause=DatabaseCause.SWAPPED, restoring=True),
         )
     if target.state is DatabaseCheckState.MISSING and target.problems:
+        keep = "" if target.facts else " Keep those files for inspection."
         raise _refused(
             "target-inconsistent",
             f"The {role} database {resolved} is missing but its sidecars are present "
-            f"({'; '.join(target.problems)}). Keep those files for inspection.",
-            resolved,
+            f"({'; '.join(target.problems)}).{keep}",
+            resolved, target.facts,
         )
     if target.state is DatabaseCheckState.UNAVAILABLE:
+        action = "reset" if reset else "restored"
         raise DatabaseRestoreFailed(
             f"The {role} database {resolved} could not be read "
-            f"({'; '.join(target.problems)}), so nothing was restored. Check access to "
+            f"({'; '.join(target.problems)}), so nothing was {action}. Check access to "
             "it, close other NamiSync windows and commands, then try again.",
             resolved, unconfirmed=False,
         )
-    # Only a database that checks ok backs up cleanly, so only it is overwritten
-    # in place; anything else, foreign key violations included, is set aside.
-    in_place = target.state is DatabaseCheckState.OK
-    missing = target.state is DatabaseCheckState.MISSING
-    if not missing and not in_place:
+    if reset:
+        if target.state is DatabaseCheckState.MISSING:
+            raise _refused(
+                "target-missing",
+                f"There is no {role} database at {resolved}. Nothing to reset.", resolved,
+            )
+        if target.state is DatabaseCheckState.NEWER:
+            raise _refused(
+                "target-newer", f"Use the newer NamiSync that wrote the {role} database.", resolved,
+            )
+        if target.state is DatabaseCheckState.OLDER and not target.problems:
+            raise _refused(
+                f"{role}-older", f"The {role} database reads cleanly. Update it before resetting it.",
+                resolved, DatabaseFacts(role),
+            )
+        require_no_open_handles(resolved)
+    elif target.state not in (DatabaseCheckState.MISSING, DatabaseCheckState.OK):
         if held_open:
             raise _refused(
                 "target-held-open",
@@ -1288,12 +1405,100 @@ def restore_database(
             )
         # Renaming needs every other handle closed; refuse before any write.
         require_no_open_handles(resolved)
+    return target
+
+
+def _reset_token(path: Path, role: str, state: DatabaseCheckState) -> str:
+    # Readers can change the shared-memory index without changing any data.
+    files = tuple(_read_artifact(_sidecar(path, suffix)) for suffix in ("", "-wal", "-journal"))
+    return blake2s(ascii((role, str(path), state, files)).encode(), digest_size=16).hexdigest()
+
+
+def _review_reset(path: Path, *, history: bool, claim: DatabaseClaim, other: Path) -> ResetReview:
+    resolved = _require_claim(path, claim)
+    target = _replacement_target(resolved, history=history, claim=claim, reset=True, other=other)
+
+    def counts(connection: sqlite3.Connection) -> dict[str, int]:
+        if history:
+            return {"runs": connection.execute("SELECT count(*) FROM history_runs").fetchone()[0]}
+        locations, pairings, rows, baselines = connection.execute(
+            "SELECT (SELECT count(*) FROM locations), (SELECT count(*) FROM mappings), "
+            "count(*), count(content_algorithm) FROM inventory"
+        ).fetchone()
+        return {
+            "locations": locations, "inventory_rows": rows, "pairings": pairings,
+            "baselines": baselines,
+        }
+
+    token = _reset_token(resolved, target.role, target.state)
+    held = None
+    if target.state not in (DatabaseCheckState.DAMAGED, DatabaseCheckState.UNSUPPORTED):
+        try:
+            held = _read_cold(resolved, counts)
+        except sqlite3.Error:
+            if target.state is DatabaseCheckState.OK:
+                raise
+    return ResetReview(target.role, resolved, target.state, target.problems, held, token)
+
+
+def reset_database(
+    path: Path, confirm: Callable[[ResetReview], str | None], *,
+    history: bool, claim: DatabaseClaim, now: datetime, other: Path,
+) -> DatabaseReset | None:
+    """Only publish if the caller confirms this review under the same claim."""
+
+    review = _review_reset(path, history=history, claim=claim, other=other)
+    token = confirm(review)
+    if token is None:
+        return None
+    path = review.path
+    require_no_open_handles(path)
+    if token != review.token or token != _reset_token(path, review.role, review.state):
+        raise _refused(
+            "changed", "The database no longer matches the reset review. Review it again.", path,
+        )
+    kept, kept_as, instance_id, _ = _publish_replacement(
+        path, review, history=history, claim=claim, now=now, other=other,
+        source=None, facts=None, stamp=_stamp(now),
+    )
+    assert kept is not None and kept_as is not None
+    return DatabaseReset(review.role, kept, kept_as, instance_id)
+
+
+def _publish_replacement(
+    resolved: Path, target: DatabaseCheck | ResetReview, *, history: bool,
+    claim: DatabaseClaim, now: datetime, other: Path | None,
+    source: Path | None, facts: _SourceFacts | None, stamp: str,
+) -> tuple[Path | None, str | None, str | None, bool]:
+    """Publish a verified backup image or, for reset, an empty image."""
+
+    role = target.role
+    reset = source is None
+    in_place = target.state is DatabaseCheckState.OK
+    missing = target.state is DatabaseCheckState.MISSING
     backup_kept: Path | None = None
     if in_place:
+        read_only = []
+        for suffix in ("", *_SIDECARS):
+            file = _sidecar(resolved, suffix)
+            if suffix and not _exists(file):
+                continue
+            if file.stat().st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+                read_only.append(str(file))
+        if read_only:
+            raise _refused(
+                "target-read-only",
+                f"Clear the read-only attribute on these {role} database files and try again: "
+                f"{', '.join(read_only)}.",
+                resolved,
+            )
         # No backup, no change. Not followed by rotation, so a restore never
         # removes its own source.
-        backup_kept = backup_database(resolved, history=history, claim=claim, now=now, other=other)
-    kept, kept_as = backup_kept, ("backup" if in_place else None)
+        backup_kept = backup_database(
+            resolved, history=history, claim=claim, now=now, other=other, archive=reset,
+        )
+    kept = backup_kept
+    kept_as = ("archive" if reset else "backup") if in_place else None
 
     instance_id = None if history else new_instance_id()
     source_moved = False
@@ -1305,11 +1510,17 @@ def restore_database(
         raise _not_restored(role, resolved, source, backup_kept, error) from error
     try:
         try:
-            _prepare_image(
-                source, image, history=history, facts=facts,
-                instance_id=instance_id, write_ahead=not in_place,
-            )
+            if source is None:
+                expected = _write_new_image(image, history=history, instance_id=instance_id, at=None)
+            else:
+                assert facts is not None
+                _prepare_image(
+                    source, image, history=history, facts=facts,
+                    instance_id=instance_id, write_ahead=not in_place,
+                )
+                expected = facts.counts
         except _ImageRefused as error:
+            assert source is not None and facts is not None
             raise _not_updated(
                 role, resolved, source, facts.version, history, backup_kept, error,
             ) from error
@@ -1319,9 +1530,10 @@ def restore_database(
             try:
                 _copy_into_place(image, resolved)
             except _CopyBusy as error:
+                action = "reset" if reset else "restored"
                 raise DatabaseRestoreInUse(
                     f"Database {resolved} is in use by another process, so nothing was "
-                    "restored. Close other NamiSync windows and commands, then try again.",
+                    f"{action}. Close other NamiSync windows and commands, then try again.",
                     resolved, kept=backup_kept,
                 ) from error
             except Exception as error:
@@ -1334,25 +1546,30 @@ def restore_database(
             except OSError as error:
                 raise _not_restored(role, resolved, source, None, error) from error
         else:
-            replaced = resolved.with_name(f"{resolved.name}.replaced-{stamp}")
-            moved: list[Path] = []
+            prefix = "replaced-reset" if reset else "replaced"
+            replaced = resolved.with_name(f"{resolved.name}.{prefix}-{stamp}")
+            moved: list[tuple[Path, Path]] = []
             # Again right before the renames: a process that opened the
             # database while the image was prepared would split the set.
             require_no_open_handles(resolved)
             # A backup moved into place and named as its own source: setting
             # the database aside moves the backup's only copy.
             try:
-                source_moved = os.path.samefile(source, resolved)
+                source_moved = source is not None and os.path.samefile(source, resolved)
             except OSError:
                 source_moved = False
             try:
                 _set_aside(resolved, replaced, moved)
             except OSError as error:
-                if not moved:
-                    raise _not_restored(role, resolved, source, None, error) from error
-                # The main moves last, so only sidecars moved: name them where
-                # they are now, and keep no file that does not exist.
-                raise _sidecars_moved(role, resolved, source, moved, error) from error
+                # Never put the main back unless every sidecar is back first.
+                try:
+                    while moved:
+                        original, aside = moved[-1]
+                        os.rename(aside, original)
+                        moved.pop()
+                except OSError as rollback:
+                    raise _rollback_failed(role, resolved, source, moved, rollback) from rollback
+                raise _not_restored(role, resolved, source, None, error) from error
             kept, kept_as = replaced, "replaced"
             # Observed, not predicted: a hard link to the backup keeps it at
             # its own name, so only a source now gone was moved.
@@ -1365,21 +1582,15 @@ def restore_database(
             confirmed_id, confirmed_counts = _confirm(resolved, history=history)
         except (DatabaseAdmissionError, OSError, sqlite3.Error, ValueError) as error:
             raise _unconfirmed(role, resolved, source, kept, error) from error
-        if confirmed_id != instance_id or confirmed_counts != _expected_counts(
-            facts.counts, confirmed_counts,
-        ):
+        if confirmed_id != instance_id or confirmed_counts != _expected_counts(expected, confirmed_counts):
             raise _unconfirmed(
                 role, resolved, source, kept,
-                ValueError("the database read back is not the restored content"),
+                ValueError("the database read back is not empty" if reset else
+                           "the database read back is not the restored content"),
             )
     finally:
         _remove_created(image)
-    current = HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION
-    return DatabaseRestore(
-        role, source, kept, kept_as, instance_id, facts.instance_id, facts.cut_at,
-        None if facts.version == current else facts.version,
-        kept if kept_as == "replaced" and source_moved else None,
-    )
+    return kept, kept_as, instance_id, source_moved
 
 
 def _not_updated(
@@ -1403,33 +1614,49 @@ def _not_updated(
 
 
 def _not_restored(
-    role: str, path: Path, source: Path, backup: Path | None, error: BaseException,
+    role: str, path: Path, source: Path | None, backup: Path | None, error: BaseException,
 ) -> DatabaseRestoreFailed:
+    action = (
+        f"restore the {role} database {path} from {source}" if source else f"reset the {role} database {path}"
+    )
+    past = "restored" if source else "reset"
     return DatabaseRestoreFailed(
-        f"NamiSync could not restore the {role} database {path} from {source} "
-        f"({type(error).__name__}: {error}), so nothing was restored. Check write "
+        f"NamiSync could not {action} "
+        f"({type(error).__name__}: {error}), so nothing was {past}. Check write "
         "access to the database folder and its free space, then try again.",
         path, unconfirmed=False, kept=backup,
     )
 
 
+def _replacement_action(role: str, path: Path, source: Path | None) -> str:
+    if source is None:
+        return f"Resetting the {role} database {path}"
+    return f"Restoring the {role} database {path} from {source}"
+
+
 def _unconfirmed(
-    role: str, path: Path, source: Path, kept: Path | None, error: BaseException,
+    role: str, path: Path, source: Path | None, kept: Path | None, error: BaseException,
 ) -> DatabaseRestoreFailed:
     return DatabaseRestoreFailed(
-        f"Restoring the {role} database {path} from {source} could not be confirmed "
+        f"{_replacement_action(role, path, source)} could not be confirmed "
         f"({type(error).__name__}: {error}).",
         path, unconfirmed=True, kept=kept, facts=DatabaseFacts(role),
     )
 
 
-def _sidecars_moved(
-    role: str, path: Path, source: Path, moved: list[Path], error: BaseException,
+def _rollback_failed(
+    role: str, path: Path, source: Path | None, moved: list[tuple[Path, Path]], error: BaseException,
 ) -> DatabaseRestoreFailed:
+    locations = dict(moved)
+    files = [locations[path]]
+    for suffix in _SIDECARS:
+        sidecar = _sidecar(path, suffix)
+        if sidecar in locations or _exists(sidecar):
+            files.append(locations.get(sidecar, sidecar))
     return DatabaseRestoreFailed(
-        f"Restoring the {role} database {path} from {source} stopped partway "
-        f"({type(error).__name__}: {error}). These files of it were moved aside: "
-        f"{', '.join(str(file) for file in moved)}. The database itself is still at "
-        f"{path}, without them.",
-        path, unconfirmed=True, facts=DatabaseFacts(role, cause=DatabaseCause.SIDECARS_MOVED),
+        f"{_replacement_action(role, path, source)} stopped partway. NamiSync could not "
+        f"put the files back ({type(error).__name__}: {error}). The files are now at "
+        f"{', '.join(map(str, files))}.",
+        path, unconfirmed=True, kept=locations[path],
+        facts=DatabaseFacts(role, cause=DatabaseCause.SET_ASIDE_INCOMPLETE),
     )

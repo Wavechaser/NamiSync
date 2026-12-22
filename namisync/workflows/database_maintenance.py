@@ -22,17 +22,20 @@ from namisync.db.maintenance import (
     DatabaseCheck,
     DatabaseCheckState,
     DatabaseLeftovers,
+    DatabaseReset,
     DatabaseRestore,
     DatabaseRestoreFailed,
     DatabaseRestoreRefused,
     MaintenanceBackup,
     MigrationBackup,
+    ResetReview,
     backup_database,
     check_database,
     database_is_older,
     delete_database_file,
     find_database_leftovers,
     read_ledger_instance,
+    reset_database,
     restore_database,
     rotate_backups,
 )
@@ -120,6 +123,15 @@ class DatabasePairBackup:
     removed: tuple[Path, ...] = ()
     removal_failures: tuple[tuple[Path, str], ...] = ()
     unlisted: tuple[tuple[str, Path, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DatabasePairReset:
+    contract: DatabasePairContract
+    reset: DatabaseReset | None = None
+    kept: Path | None = None
+    ledger_instance_id: str | None = None
+    history: MaintenanceRecord | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,8 +261,8 @@ def check_database_pair(ledger_path: str | Path, history_path: str | Path) -> Da
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             checks = (
-                check_database(ledger, history=False, claim=claims.ledger),
-                check_database(history, history=True, claim=claims.history),
+                check_database(ledger, history=False, claim=claims.ledger, other=history),
+                check_database(history, history=True, claim=claims.history, other=ledger),
             )
             contract = validate_database_pair(ledger, history)
             files = []
@@ -381,6 +393,61 @@ def backup_database_pair(
     return DatabasePairBackup(
         contract, tuple(backups), tuple(removed), tuple(failures), tuple(unlisted),
     )
+
+
+def reset_one_database(
+    ledger_path: Path, history_path: Path, role: str,
+    confirm: Callable[[ResetReview], str | None], *, clock: Clock,
+) -> DatabasePairReset | None:
+    """Hold both claims through review, confirmation and publication.
+
+    None means the caller stopped at review. As for restore, replacing the
+    ledger refuses a newer or misplaced History. History can stand alone.
+    """
+
+    if role not in ROLES:
+        raise ValueError("reset replaces the ledger or History")
+    ledger, history = Path(ledger_path).resolve(), Path(history_path).resolve()
+    require_distinct_database_paths(ledger, history)
+    reset = None
+    try:
+        with hold_maintenance_claims(ledger, history) as claims:
+            if role == "ledger":
+                beside = check_database(history, history=True, claim=claims.history)
+                if beside.state is DatabaseCheckState.NEWER:
+                    return DatabasePairReset(_refused(
+                        "history-newer", guidance="Use the newer NamiSync that wrote History.",
+                    ))
+                if beside.state is DatabaseCheckState.WRONG_ROLE:
+                    return DatabasePairReset(_refused(
+                        "history-wrong-role", guidance=_LEDGER_RESTORE_HISTORY[beside.state][1],
+                    ))
+            main, other, claim = (
+                (ledger, history, claims.ledger) if role == "ledger"
+                else (history, ledger, claims.history)
+            )
+            reset = reset_database(
+                main, confirm, history=role == "history", claim=claim, now=clock.now(), other=other,
+            )
+            if reset is None:
+                return None
+            contract = validate_database_pair(ledger, history)
+            instance_id = (
+                reset.instance_id if role == "ledger"
+                else read_ledger_instance(ledger, claim=claims.ledger)
+            )
+    except DatabaseClaimRefused as error:
+        return DatabasePairReset(_in_use(error), kept=getattr(error, "kept", None))
+    except (DatabaseRestoreRefused, DatabaseBackupFailed) as error:
+        return DatabasePairReset(_refused(error.reason, guidance=str(error), facts=error.facts))
+    except DatabaseRestoreFailed as error:
+        reason = "reset-unconfirmed" if error.unconfirmed else "reset-failed"
+        return DatabasePairReset(_refused(reason, guidance=str(error), facts=error.facts), kept=error.kept)
+    except (sqlite3.Error, OSError) as error:
+        if reset is not None:
+            return DatabasePairReset(_unavailable("reset-unconfirmed", error), kept=reset.kept)
+        return DatabasePairReset(_unavailable("reset-failed", error))
+    return DatabasePairReset(contract, reset, ledger_instance_id=instance_id)
 
 
 def restore_database_from_backup(

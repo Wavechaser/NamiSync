@@ -157,7 +157,7 @@ _TEXTS = (
      ("Condition. It may already be restored or only partly moved. Close every NamiSync "
       "window and command, and keep every file beside it.\n\nTo see what state the "
       "databases are in, run this in PowerShell:\n" + _CHECK)),
-    ("restore-unconfirmed", DatabaseFacts("ledger", cause=DatabaseCause.SIDECARS_MOVED),
+    ("restore-unconfirmed", DatabaseFacts("ledger", cause=DatabaseCause.SET_ASIDE_INCOMPLETE),
      "Condition. Run check before using NamiSync, and keep every file beside it.",
      ("Condition. Close every NamiSync window and command, and keep every file beside "
       "it.\n\nTo see what state the databases are in, run this in PowerShell:\n" + _CHECK)),

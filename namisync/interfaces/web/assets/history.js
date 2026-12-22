@@ -11,7 +11,7 @@ import { NOT_RECORDED, endedRunStatement, executionLabel, sessionSubject } from 
 // ended-run statement words them (task_status.js).
 const KIND_SESSIONS = Object.freeze({
   sync: "sync-execution", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
-  purge: "purge", forget: "forget", restore: "restore",
+  purge: "purge", forget: "forget", restore: "restore", reset: "reset",
 });
 const ACTIVITIES = Object.keys(KIND_SESSIONS).map((kind) => [kind, kindLabel(kind)]);
 const RUN_ROW_HEIGHT = 40;
@@ -69,7 +69,7 @@ export function historyHoldsText(run) {
     return `History holds only part of this run: ${items(run.item_count)} recorded, not the whole run.`;
   }
   if (run.history_holds !== "unfinished") return null;
-  // A purge, forget or restore: the workflow's one sentence, as it is.
+  // Maintenance uses the workflow's own sentence.
   if (run.unfinished !== null) return run.unfinished.text;
   return `History has no recorded end for this run. It holds ${items(run.item_count)}.`;
 }
@@ -101,6 +101,9 @@ function restoredParts(run) {
 }
 
 function runFolders(run) {
+  if (run.activity_kind === "reset") {
+    return [["Reset", restoredParts(run).database], ["Kept at", run.source_context]];
+  }
   if (run.activity_kind === "sync") {
     return [["Source", run.source_context ?? "-"], ["Target", run.target_context ?? "-"]];
   }
@@ -118,6 +121,9 @@ function runFolders(run) {
 // The run list's Folders cell: a sync run's source → target; a restored
 // database and its backup file's name; a shown location says what it is.
 function placeText(run) {
+  if (run.activity_kind === "reset") {
+    return `${restoredParts(run).database} reset, kept at ${run.source_context.split(/[\\/]/).at(-1)}`;
+  }
   if (run.activity_kind === "sync") return runFolders(run).map(([, value]) => value).join(" → ");
   if (run.activity_kind === "restore") {
     const { database, backup } = restoredParts(run);
@@ -132,7 +138,7 @@ function placeText(run) {
 const ROW_COUNTS = Object.freeze({ purge: "Purged", forget: "Forgot" });
 
 function countsText(run) {
-  if (run.activity_kind === "restore") return "1 database";
+  if (["restore", "reset"].includes(run.activity_kind)) return "1 database";
   const verb = ROW_COUNTS[run.activity_kind];
   const phase = run.phases.find((value) => value.phase === run.activity_kind);
   if (verb !== undefined && phase !== undefined) {

@@ -99,7 +99,9 @@ from namisync.workflows.database_maintenance import (
     DatabaseLeftoverListing,
     DatabasePairBackup,
     DatabasePairCheck,
+    DatabasePairReset,
     DatabasePairRestore,
+    ResetReview,
     RestoreReview,
 )
 from namisync.workflows.database_pair import DatabaseFacts, require_distinct_database_paths
@@ -701,6 +703,15 @@ class NamiSyncService:
         self._require_open()
         with self._claims("database file deletion"):
             return self._runtime.delete_database_file(role, token)
+
+    def reset_database(
+        self, role: str, confirm: Callable[[ResetReview], str | None],
+    ) -> DatabasePairReset | None:
+        """CLI only. A review returns its confirmed token, or None to stop."""
+
+        self._require_open()
+        with self._claims("reset"):
+            return self._runtime.reset_database(role, confirm)
 
     def review_restore(self, role: str, backup: str) -> RestoreReview:
         """Look a listed backup up again, by its file name, before it is restored.

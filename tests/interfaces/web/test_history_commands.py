@@ -721,6 +721,30 @@ def test_purge_and_forget_runs_are_readable_through_the_history_commands(tmp_pat
         assert run["unfinished"]["outcome"] == "unknown"
 
 
+def _reset_replies(directory: Path) -> dict[str, object]:
+    ledger, history = _databases(directory)
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{ledger}{suffix}").unlink(missing_ok=True)
+    with NamiSyncService(ledger, history) as service:
+        no_ledger = service.reset_database("history", lambda review: review.token)
+        service.upgrade_database_contracts(create=True)
+        finished = service.reset_database("ledger", lambda review: review.token)
+        with pytest.MonkeyPatch.context() as patch:
+            def lost(_self, _result):
+                raise OSError("disk gone")
+            patch.setattr(HistoryObserver, "finalize", lost)
+            unfinished = service.reset_database("ledger", lambda review: review.token)
+        reply = _list(_dispatcher(TaskRegistry(service)), kind="reset")
+    runs = reply["page"]["runs"]
+    assert [run["source_context"] for run in runs] == [
+        str(result.reset.kept) for result in (unfinished, finished, no_ledger)
+    ]
+    assert [run["ledger_membership"] for run in runs] == ["current", "earlier", "unrecorded"]
+    assert runs[0]["unfinished"]["outcome"] == "reset"
+    assert "already been reset" in runs[0]["unfinished"]["text"]
+    return reply
+
+
 def _restored_replies(directory: Path) -> dict[str, object]:
     """Restore runs (M2-B3b) of each role, from real restores: whole, and one with no end."""
 
@@ -820,6 +844,7 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
             "items": {token: _items(dispatcher, token) for token in COUNT_RUNS},
         }
     replies["restored"] = _restored_replies(tmp_path / "restored")
+    replies["reset"] = _reset_replies(tmp_path / "reset")
     fixture = tmp_path / "history_replies.json"
     fixture.write_text(json.dumps({
         "tokens": {"whole": WHOLE, "prefix": PREFIX, "open": OPEN_RUN, "verify": VERIFY_RUN,
@@ -834,6 +859,13 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert completed.stdout == "ok\n"
     assert completed.stderr == ""
+
+    rendered = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets/history_probe.mjs"),
+        str(PROJECT_ROOT / ASSET_ROOT), "--reset", str(fixture),
+    ], timeout=20)
+    assert rendered.returncode == 0, rendered.stdout + rendered.stderr
+    assert rendered.stdout == "ok\n" and rendered.stderr == ""
 
 
 def test_history_reply_vocabularies_and_bounds_match_python_owners() -> None:

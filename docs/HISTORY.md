@@ -116,7 +116,7 @@ History readers mark each run's
 ledger membership (`current`, `earlier`, `unrecorded` or `unknown`) from it by
 the ancestor-chain read rule in
 [DATABASE](DATABASE.md#ledger-instance-and-ids); a run with no stamp belongs to
-an earlier ledger, except a restore, whose missing stamp says only that no
+an earlier ledger, except for a restore or reset, whose missing stamp says only that no
 ledger could be identified when it was recorded (`unrecorded`).
 
 `history_events` is the reliable-event journal, append-only for ordinary connections. Its primary
@@ -384,11 +384,16 @@ a later restore, forget or lost ledger changes nothing they say of it but
 whose ledger the run belongs to. The run is in whichever History is there
 once the restore ended, so one that restored History is in the restored one.
 
-A purge, forget or restore with no recorded end has one verdict, `unfinished`
+A confirmed reset records an item-less `reset` run with no phase. Its subject
+kind is `database`, its id is `ledger` or `history`, and `source_context`
+names the archive or set-aside main. Its target is null. A History reset
+records this run in the new History.
+
+A purge, forget, restore or reset with no recorded end has one verdict, `unfinished`
 (`{outcome,text}`, null for every other run), made in the workflows layer; the
 desktop and the command line show its `text` as it is. An unfinished forget or purge is always
 `unknown`. Neither current tracking nor a later run establishes what
-that run did. A restore is always `restored` because its run opens only
+that run did. Restore and reset report `restored` and `reset` because their runs open only
 after confirmation. Location display and ledger membership stay separate.
 
 `namisync purge --location-id ID --review-only` shows what is left to purge.

@@ -96,8 +96,8 @@ class DatabaseCause(StrEnum):
     UPDATE_UNWRITTEN = "update-unwritten"
     # The path holds the other role's database, not one of an unknown role.
     SWAPPED = "swapped"
-    # A restore moved only the database's sidecars.
-    SIDECARS_MOVED = "sidecars-moved"
+    # Moving the database back after a failed set-aside did not finish.
+    SET_ASIDE_INCOMPLETE = "set-aside-incomplete"
 
 
 class PeerState(StrEnum):
@@ -128,6 +128,8 @@ class DatabaseFacts:
     # The two databases, where a discard must name them.
     path: Path | None = None
     peer_path: Path | None = None
+    # A possible recovery set, sidecars before the main. Names cannot prove a match.
+    recovery_copies: tuple[tuple[Path, Path], ...] = ()
 
 
 class DatabaseAdmissionError(sqlite3.DatabaseError):

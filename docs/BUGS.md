@@ -4496,6 +4496,26 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0455"></a>
+
+- MODERATE - OPEN (2026-12-22). Interrupted replacement and empty state
+  conflation. After the main moves but a sidecar remains, `namisync locations`
+  says there is no ledger yet or `namisync history` reports no retained runs.
+  Both exit 0. Cause: `_run_locations` in `interfaces/cli.py` and
+  `_history_read` in `workflows/runtime.py` treat an absent main alone as
+  an empty result. Users can mistake a split database for a fresh one and
+  miss the files beside it that may hold their records.
+
+<a id="bug-0454"></a>
+
+- MODERATE - OPEN (2026-12-22). Schema damage admission misclassification.
+  At startup, sync and History, undecodable schema text still produces
+  `database-unavailable` and access advice. Cause: the admission probe in
+  `db/contracts.py` recognizes damage by SQLite error code. The text
+  decoding failures in [BUG-0442](#bug-0442) have no such code. Users are
+  sent to check access without being directed to `namisync check`, which
+  can identify the damage.
+
 <a id="bug-0447"></a>
 
 - MINOR - FIXED (2026-12-20). Retained History result misdirection.
@@ -4518,16 +4538,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0445"></a>
 
-- MINOR - OPEN (2026-12-20). Read-only restore uncertainty. Restoring over a
-  `ledger.db` or `history.db` that has the read-only attribute reports that the
-  restore could not be confirmed, with SQLite's error, and says to run `check`,
-  which finds nothing wrong; every further attempt ends the same way. Nothing
-  is changed, but no text says to clear the attribute, and each attempt leaves
-  another backup of the current database, which the next backup's rotation
-  counts. Cause: `_copy_into_place` (`db/maintenance.py`) treats every failure
-  but a busy database as unconfirmed, and nothing checks first that the file
-  can be written, as History's recording does. Found at M2-B3b's checkpoint
-  review.
+- MINOR - FIXED (2026-12-22). Read-only restore uncertainty. Replacing a
+  read-only main left another backup on each retry and reported an
+  unconfirmed restore. The in-place copy first discovered the attribute
+  when SQLite tried to write. Restore and reset now check the main
+  and its sidecars in `db/maintenance.py` before saving a copy and name the
+  files to clear. A main that permissions protect still ends unconfirmed.
+  Repeated attempts against both roles leave the files unchanged.
 
 <a id="bug-0444"></a>
 
@@ -4541,29 +4558,25 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0443"></a>
 
-- MODERATE - OPEN (2026-12-20). Set-aside WAL omission. A restore over a
-  database that fails its check moves the sidecars aside before the main file.
-  When the main file's rename then failed (forced in a test), the result was
-  `restore-unconfirmed` and named the moved `-wal`, but `namisync check`, which
-  it says to run, then reported `ok`: rows committed only in that WAL were gone
-  from the ledger, and the violations that had made it fail its check with
-  them. No text says to put the WAL back, so a user would continue on the older
-  content; the file is kept, so the rows can be recovered by hand. Cause:
-  `_set_aside` in `db/maintenance.py` does not put back what it moved, and the
-  main file alone is a valid, older database that `check` cannot tell from a
-  whole one. Found at M2-B23's checkpoint review.
+- MODERATE - FIXED (2026-12-22). Set-aside WAL omission. Moving the WAL
+  before the main could leave a ledger that checked clean with committed
+  rows and their fault missing. Restore and reset now move the main first
+  in `db/maintenance.py` and put it back last on rollback. An incomplete
+  rollback names each file. After real kills with sidecars still in place,
+  startup and sync refused the split set. Following the directions from
+  check and both replacement refusals recovered all six rows and the fault.
 
 <a id="bug-0442"></a>
 
-- MODERATE - OPEN (2026-12-20). Undecodable schema damage misclassification.
-  With bytes that are not UTF-8 inside a trigger's text in History's schema,
-  SQLite's Python binding raises `OperationalError: Could not decode to UTF-8`.
-  `check` then says `unavailable` and to check access to the file, and
-  `restore history` from a good backup refuses with `restore-failed` and the
-  same advice, on every attempt; nothing is changed. Moving the file and its
-  sidecars away first lets the restore run. Cause: `_damage`
-  (`db/maintenance.py`) recognizes damage by SQLite's error codes, and this
-  error carries none. Found at M2-B23's checkpoint review.
+- MODERATE - FIXED (2026-12-22). Undecodable schema damage misclassification.
+  Invalid UTF-8 in a History trigger made check report an access problem
+  and blocked replacement. Python's SQLite binding reports this text
+  decoding failure without an SQLite error code, or raises
+  `UnicodeDecodeError` when SQLite's own message quotes the damaged name.
+  `_damage` in `db/maintenance.py` now recognizes both for check, restore
+  and reset. Other uncoded errors retain their classification. Restore and
+  reset both replace the damaged History in the regression test. Admission
+  remains open under [BUG-0454](#bug-0454).
 
 <a id="bug-0441"></a>
 
