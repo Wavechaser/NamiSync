@@ -195,7 +195,14 @@ watermark, each stage's counts must sum to its mark, and held plus removed
 items must equal the recorded count. Stage two holds no items. Item pages
 number held items by position in original order, from one through the held
 count. Receipt checks still use the stored order. Event sequences never
-change. A reader must start a fresh item traversal after pruning.
+change.
+
+Pruning renumbers a run's held items, and so does a restore that undoes it.
+Each stage removes a superset of the one before, so `removed_item_count`
+names the items a position counts. A later item page must repeat it beside
+the watermark. The reader refuses any other count, even when the watermark
+still fits, and the traversal starts afresh. Items added to an unfinished
+run change neither that count nor any position already read.
 
 Automatic pruning validates one batch at a time and uses the same stages,
 deletes, counts and marks. It advances by run id even when a run loses
@@ -449,7 +456,7 @@ after confirmation. Location display and ledger membership stay separate.
   adding a reader.
 - `get_summary(run_token)` returns one terminal or incomplete snapshot with
   context, lifecycle, phase, watermarks, counts, axes, and phase summaries.
-- `get_item_page(run_token, after_order, through_order, limit)` keyset-pages
+- `get_item_page(run_token, after_order, through_order, removed_item_count, limit)` keyset-pages
   typed items by dense item order on unmarked runs. Marked runs use held
   positions as described under [Pruning](#pruning).
 - `get_event_page(run_token, after_seq, through_seq, limit)` keyset-pages
@@ -467,7 +474,8 @@ parameter count and is at most the batch size plus two. When a page omits
 `through_order` or `through_seq`, the repository starts a fresh traversal by
 capturing the corresponding durable
 watermark in the same SQLite read transaction as the page. Callers reuse that
-watermark for later pages, so one traversal sees a stable committed prefix even
+watermark for later pages, and an item traversal also reuses the page's
+`removed_item_count`, so one traversal sees a stable committed prefix even
 while a writer commits newer windows. A caller-supplied event watermark is an
 inclusive sequence bound and may fall on an omitted lossy `Progress` sequence.
 Event reads fetch one indexed lookahead row to determine `has_more`, but return
@@ -517,7 +525,9 @@ degraded audit falls back to the items observed live.
 
 The workflow's run-scope resolver (`resolve_run_scope`, behind `verify --run`
 in [COMMANDLINE](COMMANDLINE.md#run-scoped-verify)) reads one summary and then
-item pages through the held count. Stage one keeps every successful copy.
+item pages through the held count, all under the summary's removed count.
+Pruning or a restore between those reads ends it with nothing verified.
+Stage one keeps every successful copy.
 If stage one leaves no items, a complete audit proves the run copied
 nothing. A degraded audit still gets its usual refusal. Only stage two
 causes a refusal with the pruning date.

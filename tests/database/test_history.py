@@ -1966,6 +1966,7 @@ def test_item_and_event_pages_use_fixed_keyset_watermarks(tmp_path: Path) -> Non
                 "run-1",
                 after_order=first_items.next_after_order,
                 through_order=first_items.through_order,
+                removed_item_count=first_items.removed_item_count,
                 limit=MAX_HISTORY_PAGE_SIZE,
             )
             second_events = repository.get_event_page(

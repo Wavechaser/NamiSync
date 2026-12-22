@@ -549,7 +549,7 @@ ledger, exits `4` with `Verify could not start:` and the error, except that a
 database in use or refused, or a read past the population limit, ends as any
 command's typed error does ([Output And Exit Status](#output-and-exit-status));
 once verify has started, its own failures are reported as any verify's are.
-If pruning changes the run while it is being read, nothing is verified.
+If pruning or a restore changes the run while it is being read, nothing is verified.
 Run the same command again.
 
 ### Maintenance Commands

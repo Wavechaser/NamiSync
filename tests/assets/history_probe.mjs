@@ -110,7 +110,8 @@ const found = (run) => ({ state: "found", reason: null, run });
 function items(runToken, after, through, path = (order) => `folder\\file-${order}.txt`) {
   const count = Math.min(32, through - after);
   return { state: "listed", reason: null, page: {
-    run_token: runToken, through_order: through, next_after_order: after + count, has_more: after + count < through,
+    run_token: runToken, through_order: through, removed_item_count: 7,
+    next_after_order: after + count, has_more: after + count < through,
     items: Array.from({ length: count }, (_, index) => ({
       item_order: after + index + 1, event_seq: after + index + 1, item: {
         item_type: "operation", phase: "execute", item_id: token(after + index + 1), kind: "copy",
@@ -307,7 +308,7 @@ const cases = {
     assert.equal(view.model.detail.itemState, "reading", "a superseded item page reply is dropped");
     await answer("run", found(run));
     await answer("items", items(run.run_token, 0, 100));
-    assert.deepEqual(sent(), [["items", run.run_token, 32, 100]], "Refresh returns to the page asked for");
+    assert.deepEqual(sent(), [["items", run.run_token, 32, 100, 7]], "Refresh returns to the page asked for");
     await answer("items", items(run.run_token, 32, 100));
     assert.equal(view.position(), "Items 33–64 of 100");
     view.button("Last").click();
@@ -335,7 +336,7 @@ const cases = {
     await flush();
     assert.equal(view.model.detail.summary, null, "a reply for a page left is dropped");
     await view.enter();
-    assert.deepEqual(sent(), [["run", run.run_token], ["items", run.run_token, 0, null]],
+    assert.deepEqual(sent(), [["run", run.run_token], ["items", run.run_token, 0, null, null]],
       "returning reads the open run again from a new traversal");
     await answer("run", found(run));
     await answer("items", items(run.run_token, 0, 3));
@@ -359,7 +360,7 @@ const cases = {
     await answer("list", listed([live]));
     await view.open();
     assert.deepEqual(view.moves.at(-1), ["history", null, "history", live.run_token], "opening a run is a move");
-    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null]]);
+    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null, null]]);
     await answer("run", found(live));
     await answer("items", items(live.run_token, 0, 70));
     assert.equal(view.position(), "Items 1–32 of 70");
@@ -369,10 +370,10 @@ const cases = {
     assert.deepEqual(["First", "Previous", "Next", "Last"].map((text) => view.button(text).disabled),
       [true, true, false, false]);
     view.button("Next").click();
-    assert.deepEqual(sent(), [["items", live.run_token, 32, 70]], "a later page echoes the watermark");
+    assert.deepEqual(sent(), [["items", live.run_token, 32, 70, 7]], "a later page echoes the watermark");
     await answer("items", items(live.run_token, 32, 70));
     view.button("Next").click();
-    assert.deepEqual(sent(), [["items", live.run_token, 64, 70]]);
+    assert.deepEqual(sent(), [["items", live.run_token, 64, 70, 7]]);
     await answer("items", items(live.run_token, 64, 70));
     assert.equal(view.position(), "Items 65–70 of 70", "the committed prefix under the watermark");
     assert.deepEqual(["Next", "Last"].map((text) => view.button(text).disabled), [true, true]);
@@ -381,15 +382,15 @@ const cases = {
     await flush();
     assert.deepEqual(sent(), [], "a terminal page ends the traversal: nothing more until the user asks");
     view.button("Previous").click();
-    assert.deepEqual(sent(), [["items", live.run_token, 32, 70]]);
+    assert.deepEqual(sent(), [["items", live.run_token, 32, 70, 7]]);
     await answer("items", items(live.run_token, 32, 70));
     view.button("First").click();
     await answer("items", items(live.run_token, 0, 70));
     view.button("Last").click();
-    assert.deepEqual(sent(), [["items", live.run_token, 64, 70]], "a page by its place: after = page × size");
+    assert.deepEqual(sent(), [["items", live.run_token, 64, 70, 7]], "a page by its place: after = page × size");
     await answer("items", items(live.run_token, 64, 70));
     view.button("Refresh").click();
-    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null]],
+    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null, null]],
       "Refresh starts a new traversal with no watermark");
     await answer("run", found(live));
     await answer("items", items(live.run_token, 0, 0));
@@ -406,7 +407,7 @@ const cases = {
     view.button("Refresh").click();
     await answer("run", found(live));
     await answer("items", items(live.run_token, 0, 100));
-    assert.deepEqual(sent(), [["items", live.run_token, 64, 100]],
+    assert.deepEqual(sent(), [["items", live.run_token, 64, 100, 7]],
       "the page last asked for (Last, before the empty traversal) is read once it exists");
     await answer("items", items(live.run_token, 64, 100));
     view.button("Last").click();
@@ -415,11 +416,11 @@ const cases = {
     await flush();
     assert.deepEqual(sent(), [], "a busy page is not read again by itself");
     view.button("Refresh").click();
-    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null]], "a fresh traversal");
+    assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null, null]], "a fresh traversal");
     await answer("run", found(live));
     await answer("items", items(live.run_token, 0, 120));
     assert.equal(view.position(), "", "the first page only finds the watermark");
-    assert.deepEqual(sent(), [["items", live.run_token, 96, 120]], "the same page under the new watermark");
+    assert.deepEqual(sent(), [["items", live.run_token, 96, 120, 7]], "the same page under the new watermark");
     await answer("items", items(live.run_token, 96, 120));
     assert.equal(view.position(), "Items 97–120 of 120");
     view.button("Previous").click();
@@ -427,7 +428,7 @@ const cases = {
     view.button("Refresh").click();
     await answer("run", found(live));
     await answer("items", items(live.run_token, 0, 50));
-    assert.deepEqual(sent(), [["items", live.run_token, 32, 50]], "clamped to the last page");
+    assert.deepEqual(sent(), [["items", live.run_token, 32, 50, 7]], "clamped to the last page");
     await answer("items", items(live.run_token, 32, 50));
     assert.equal(view.position(), "Items 33–50 of 50");
     view.button("First").click();
@@ -437,6 +438,16 @@ const cases = {
     await answer("items", items(live.run_token, 0, 50));
     assert.deepEqual(sent(), [], "the first page needs no second read");
     assert.equal(view.position(), "Items 1–32 of 50");
+    // A prune or restore ends the traversal; Refresh adopts the new counts.
+    view.button("Next").click();
+    await answer("items", { state: "run-changed", reason: null, page: null });
+    view.button("Refresh").click();
+    await answer("run", found(live));
+    const renumbered = items(live.run_token, 0, 49);
+    renumbered.page.removed_item_count = 8;
+    await answer("items", renumbered);
+    assert.deepEqual(sent(), [["items", live.run_token, 32, 49, 8]], "the page asked for, under the new counts");
+    await answer("items", items(live.run_token, 32, 49));
   },
 
   // Every reader state ends its read with words and Refresh, never a retry.
@@ -490,7 +501,7 @@ const cases = {
     assert.deepEqual(sent(), [], "a changed run is not read again by itself");
     for (const [reason, text] of Object.entries(UNREADABLE)) {
       view.button("Refresh").click();
-      assert.deepEqual(sent(), [["run", token(1)], ["items", token(1), 0, null]], `${reason}: a new traversal`);
+      assert.deepEqual(sent(), [["run", token(1)], ["items", token(1), 0, null, null]], `${reason}: a new traversal`);
       await answer("run", unreadable("run", reason));
       await answer("items", unreadable("page", reason));
       assert.equal(view.summaryMessage().textContent, text, reason);
@@ -763,7 +774,7 @@ const cases = {
     assert.equal(view.status().hidden, true, "a dropped read's notice is not shown");
     await answer("list", listed([summary()]));
     await view.open();
-    const itemNotice = calls.find(({ name }) => name === "items").args[3];
+    const itemNotice = calls.find(({ name }) => name === "items").args[4];
     itemNotice();
     assert.equal(view.status().textContent, "Still reading History…");
     await answer("run", found(summary()));

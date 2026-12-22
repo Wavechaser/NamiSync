@@ -1631,23 +1631,28 @@ export function readHistoryRun(runToken, onDelayed = null) {
   );
 }
 
-// A traversal's first page omits throughOrder and captures it; later pages
-// echo it. A held watermark History no longer has ends as "run-changed". A
-// page waits behind any other History read: no deadline or retry, a notice.
-export function readHistoryItems(runToken, afterOrder = 0, throughOrder = null, onDelayed = null) {
+// A traversal's first page omits throughOrder and removedCount and captures
+// them; later pages echo both. A watermark History no longer has, or a prune or
+// restore that renumbered the items, ends as "run-changed". A page waits behind
+// any other History read: no deadline or retry, a notice.
+export function readHistoryItems(
+  runToken, afterOrder = 0, throughOrder = null, removedCount = null, onDelayed = null,
+) {
   if (!isHistoryRunToken(runToken) || !isNonnegativeInteger(afterOrder)
-      || (throughOrder === null ? afterOrder !== 0
-        : !isNonnegativeInteger(throughOrder) || afterOrder > throughOrder)) {
+      || (throughOrder === null ? afterOrder !== 0 || removedCount !== null
+        : !isNonnegativeInteger(throughOrder) || afterOrder > throughOrder
+          || !isNonnegativeInteger(removedCount))) {
     throw new TypeError("readHistoryItems requires a run token and a place in its items");
   }
   const payload = Object.freeze({
     run_token: runToken, after_order: afterOrder, through_order: throughOrder,
+    removed_item_count: removedCount,
   });
   const states = throughOrder === null ? ["listed", "unknown-run"] : ["listed", "run-changed"];
   return dispatchAttempt(
     "read_history_items", payload,
     (value) => validateHistoryReply(value, "page", states,
-      (page) => validateHistoryItemPage(page, runToken, afterOrder, throughOrder)),
+      (page) => validateHistoryItemPage(page, runToken, afterOrder, throughOrder, removedCount)),
     TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_history_items.response_policy], false, onDelayed,
   );
 }
@@ -1854,10 +1859,14 @@ function isHistoryLocationId(value) {
 
 // Items are dense in their run: a page continues exactly after its place,
 // inside the watermark, and only a full page leaves more.
-function validateHistoryItemPage(value, runToken, afterOrder, throughOrder) {
-  if (!isExactObject(value, ["run_token", "through_order", "next_after_order", "has_more", "items"])
+function validateHistoryItemPage(value, runToken, afterOrder, throughOrder, removedCount) {
+  if (!isExactObject(value, [
+    "run_token", "through_order", "removed_item_count", "next_after_order", "has_more", "items",
+  ])
       || value.run_token !== runToken || !isNonnegativeInteger(value.through_order)
       || (throughOrder !== null && value.through_order !== throughOrder)
+      || !isNonnegativeInteger(value.removed_item_count)
+      || (removedCount !== null && value.removed_item_count !== removedCount)
       || !Array.isArray(value.items) || value.items.length > HISTORY_ITEM_PAGE_SIZE
       || value.next_after_order !== afterOrder + value.items.length
       || value.next_after_order > value.through_order

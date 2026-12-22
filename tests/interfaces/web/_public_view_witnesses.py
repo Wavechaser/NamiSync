@@ -1074,6 +1074,7 @@ PUBLIC_VIEW_WITNESSES: dict[
             HistoryItemPageView(
                 "run-token",
                 1,
+                3,
                 2,
                 False,
                 (HistoryItemView(1, 9, INTEGRITY_OUTCOME),),
@@ -1081,6 +1082,7 @@ PUBLIC_VIEW_WITNESSES: dict[
             {
                 "run_token": "run-token",
                 "through_order": 1,
+                "removed_item_count": 3,
                 "next_after_order": 2,
                 "has_more": False,
                 "items": [

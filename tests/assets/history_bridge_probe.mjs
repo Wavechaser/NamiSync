@@ -321,7 +321,7 @@ for (const [call, reply] of [
   [(onDelayed) => bridge.listHistoryRuns({}, null, onDelayed), replies.list],
   [(onDelayed) => bridge.readHistoryRun(whole, onDelayed), replies.runs[whole]],
   // A page can wait behind a list or summary on the one History reader.
-  [(onDelayed) => bridge.readHistoryItems(whole, 0, null, onDelayed), replies.items[whole]],
+  [(onDelayed) => bridge.readHistoryItems(whole, 0, null, null, onDelayed), replies.items[whole]],
 ]) {
   let release;
   hold = new Promise((resolve) => { release = resolve; });
@@ -345,42 +345,49 @@ for (const [call, reply] of [
 // read_history_items: one traversal inside the watermark its first page captured.
 sent = await accepts(() => bridge.readHistoryItems(whole), replies.items[whole]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]),
-  [["read_history_items", { run_token: whole, after_order: 0, through_order: null }]]);
+  [["read_history_items", { run_token: whole, after_order: 0, through_order: null, removed_item_count: null }]]);
 await accepts(() => bridge.readHistoryItems(verify), replies.items[verify]);
 await accepts(() => bridge.readHistoryItems(open), replies.items[open]);
 const firstPage = replies.items[whole].page;
 const entry = (order) => ({ ...clone(firstPage.items[0]), item_order: order });
 const page = (after, through, count, hasMore = after + count < through) => ({
-  state: "listed", reason: null, page: { run_token: whole, through_order: through,
+  state: "listed", reason: null, page: { run_token: whole, through_order: through, removed_item_count: 5,
     next_after_order: after + count, has_more: hasMore,
     items: Array.from({ length: count }, (_, index) => entry(after + index + 1)) },
 });
-sent = await accepts(() => bridge.readHistoryItems(whole, 32, 100), page(32, 100, 32));
-assert.deepEqual(sent[0].payload, { run_token: whole, after_order: 32, through_order: 100 });
-await accepts(() => bridge.readHistoryItems(whole, 96, 100), page(96, 100, 4));
-await accepts(() => bridge.readHistoryItems(whole, 100, 100), page(100, 100, 0));
+sent = await accepts(() => bridge.readHistoryItems(whole, 32, 100, 5), page(32, 100, 32));
+assert.deepEqual(sent[0].payload,
+  { run_token: whole, after_order: 32, through_order: 100, removed_item_count: 5 });
+await accepts(() => bridge.readHistoryItems(whole, 96, 100, 5), page(96, 100, 4));
+await accepts(() => bridge.readHistoryItems(whole, 100, 100, 5), page(100, 100, 0));
 await accepts(() => bridge.readHistoryItems(whole), { state: "unknown-run", reason: null, page: null });
-await accepts(() => bridge.readHistoryItems(whole, 32, 100), { state: "run-changed", reason: null, page: null });
-await accepts(() => bridge.readHistoryItems(whole, 32, 100), unreadable("page", "unavailable"));
+await accepts(() => bridge.readHistoryItems(whole, 32, 100, 5), { state: "run-changed", reason: null, page: null });
+await accepts(() => bridge.readHistoryItems(whole, 32, 100, 5), unreadable("page", "unavailable"));
 failures = 1;
-sent = await refuses(() => bridge.readHistoryItems(whole, 32, 100), [], "a lost page is not read again");
+sent = await refuses(() => bridge.readHistoryItems(whole, 32, 100, 5), [], "a lost page is not read again");
 assert.equal(sent.length, 1);
 
 const invalidPages = [
   ["a changed run on a first page", [whole], { state: "run-changed", reason: null, page: null }],
-  ["an unknown run mid-traversal", [whole, 32, 100], { state: "unknown-run", reason: null, page: null }],
-  ["another watermark", [whole, 32, 100], page(32, 99, 32)],
+  ["an unknown run mid-traversal", [whole, 32, 100, 5], { state: "unknown-run", reason: null, page: null }],
+  ["another watermark", [whole, 32, 100, 5], page(32, 99, 32)],
+  ["another removed count", [whole, 32, 100, 4], page(32, 100, 32)],
+  ["no removed count", [whole], (() => {
+    const reply = clone(replies.items[whole]);
+    delete reply.page.removed_item_count;
+    return reply;
+  })()],
   ["another run's page", [prefix], replies.items[whole]],
-  ["a skipped item", [whole, 32, 100], (() => {
+  ["a skipped item", [whole, 32, 100, 5], (() => {
     const reply = page(32, 100, 32);
     reply.page.items[3].item_order = 37;
     return reply;
   })()],
-  ["a page past its watermark", [whole, 96, 100], page(96, 100, 5, false)],
-  ["more after a partial page", [whole, 32, 100], page(32, 100, 4, true)],
-  ["nothing more before the watermark", [whole, 32, 100], page(32, 100, 32, false)],
-  ["33 items", [whole, 32, 400], page(32, 400, 33)],
-  ["a wrong next place", [whole, 32, 100], (() => {
+  ["a page past its watermark", [whole, 96, 100, 5], page(96, 100, 5, false)],
+  ["more after a partial page", [whole, 32, 100, 5], page(32, 100, 4, true)],
+  ["nothing more before the watermark", [whole, 32, 100, 5], page(32, 100, 32, false)],
+  ["33 items", [whole, 32, 400, 5], page(32, 400, 33)],
+  ["a wrong next place", [whole, 32, 100, 5], (() => {
     const reply = page(32, 100, 32);
     reply.page.next_after_order = 63;
     return reply;
@@ -428,10 +435,13 @@ for (const [label, call] of Object.entries({
   "an uppercase run token": () => bridge.readHistoryRun("A".repeat(32)),
   "no run token": () => bridge.readHistoryItems(),
   "a later page without a watermark": () => bridge.readHistoryItems(whole, 32),
-  "a place past the watermark": () => bridge.readHistoryItems(whole, 101, 100),
-  "a negative place": () => bridge.readHistoryItems(whole, -1, 100),
-  "a fractional watermark": () => bridge.readHistoryItems(whole, 0, 1.5),
-  "an unsafe watermark": () => bridge.readHistoryItems(whole, 0, 2 ** 53),
+  "a place past the watermark": () => bridge.readHistoryItems(whole, 101, 100, 5),
+  "a negative place": () => bridge.readHistoryItems(whole, -1, 100, 5),
+  "a fractional watermark": () => bridge.readHistoryItems(whole, 0, 1.5, 5),
+  "an unsafe watermark": () => bridge.readHistoryItems(whole, 0, 2 ** 53, 5),
+  "a watermark without its removed count": () => bridge.readHistoryItems(whole, 32, 100),
+  "a removed count without its watermark": () => bridge.readHistoryItems(whole, 0, null, 5),
+  "a negative removed count": () => bridge.readHistoryItems(whole, 32, 100, -1),
 })) {
   refusesArguments(call, label);
 }

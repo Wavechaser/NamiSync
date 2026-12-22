@@ -453,6 +453,7 @@ class TaskLifecyclePort(Protocol):
         *,
         after_order: int,
         through_order: int | None,
+        removed_item_count: int | None,
         limit: int,
     ) -> HistoryItemPageView: ...
 

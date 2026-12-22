@@ -283,9 +283,12 @@ def test_migrated_history_pages_and_every_stored_hash_still_verifies(tmp_path: P
         assert len(summaries) == 15
         for summary in summaries:
             assert repository.get_summary(summary.run_token).run_token == summary.run_token
-            items, after = 0, 0
+            items, after, held = 0, 0, {}
             while True:
-                page = repository.get_item_page(summary.run_token, after_order=after)
+                page = repository.get_item_page(summary.run_token, after_order=after, **held)
+                held = dict(
+                    through_order=page.through_order, removed_item_count=page.removed_item_count,
+                )
                 items += len(page.items)
                 if not page.has_more:
                     break

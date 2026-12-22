@@ -380,6 +380,7 @@ class HistorySummaryPage:
 class HistoryItemPage:
     run_token: str
     through_order: int
+    removed_item_count: int
     items: tuple[HistoryItemSnapshot, ...]
     next_after_order: int
     has_more: bool
@@ -1930,9 +1931,23 @@ class HistoryRepository:
         *,
         after_order: int = 0,
         through_order: int | None = None,
+        removed_item_count: int | None = None,
         limit: int = MAX_HISTORY_PAGE_SIZE,
     ) -> HistoryItemPage:
+        """One page of held items; a later page repeats the first's two counts.
+
+        Pruning or a restore renumbers held items. Each prune stage removes a
+        superset of the last, so the removed count names the population that
+        `through_order` numbers.
+        """
+
         _validate_page_arguments(after_order, through_order, limit, "item")
+        if (through_order is None) != (removed_item_count is None):
+            raise ValueError("a history item watermark needs its removed item count")
+        if after_order and through_order is None:
+            raise ValueError("a later history item page needs its traversal's watermark")
+        if removed_item_count is not None:
+            require_safe_int(removed_item_count, "history removed item count")
         self._begin_read()
         try:
             run = self._connection.execute(
@@ -1948,6 +1963,9 @@ class HistoryRepository:
             _validate_physical_watermarks(run)
             session_id = str(run["session_id"])
             durable = int(run["held_items"])
+            removed = int(run["removed_items"])
+            if removed_item_count is not None and removed_item_count != removed:
+                raise ValueError("history items were pruned or restored under this traversal")
             through = durable if through_order is None else through_order
             _validate_watermark(after_order, through, durable, "item")
             if run["prune_stage"] is None:
@@ -1977,6 +1995,7 @@ class HistoryRepository:
             return HistoryItemPage(
                 run_token=run_token,
                 through_order=through,
+                removed_item_count=removed,
                 items=items,
                 next_after_order=next_after,
                 has_more=has_more,

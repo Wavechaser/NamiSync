@@ -338,7 +338,8 @@ class TaskAuthority(Protocol):
     def get_history_summary(self, run_token: str) -> HistoryRunSummaryView: ...
 
     def get_history_items(
-        self, run_token: str, *, after_order: int, through_order: int | None, limit: int,
+        self, run_token: str, *, after_order: int, through_order: int | None,
+        removed_item_count: int | None, limit: int,
     ) -> HistoryItemPageView: ...
 
     def list_locations(self, *, after: int | None, query: str = "") -> LedgerLocationPageView: ...
@@ -854,6 +855,7 @@ class _ReadHistoryItemsPayload:
     run_token: str
     after_order: int
     through_order: int | None
+    removed_item_count: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1238,6 +1240,7 @@ def production_command_specs(
         if type(payload) is not _ReadHistoryItemsPayload:
             raise TypeError("read_history_items received an unvalidated payload")
         held = payload.through_order
+        removed = payload.removed_item_count
 
         def read() -> tuple[str, object]:
             try:
@@ -1245,6 +1248,7 @@ def production_command_specs(
                     payload.run_token,
                     after_order=payload.after_order,
                     through_order=held,
+                    removed_item_count=removed,
                     limit=_HISTORY_ITEM_PAGE_SIZE,
                 )
             except KeyError:
@@ -1252,17 +1256,21 @@ def production_command_specs(
                 return ("unknown-run" if held is None else "run-changed"), None
             except ValueError:
                 # Ingress bounds every argument, so the reader refuses only a
-                # held watermark past what History now holds. Confirm that,
-                # with the one-item page that captures today's watermark,
-                # before ending the traversal on it.
+                # held watermark past what History now holds, or one from
+                # before a prune or restore renumbered the items. Confirm that,
+                # with the one-item page that captures today's counts, before
+                # ending the traversal on it.
                 if held is not None:
                     try:
                         now = registry.get_history_items(
-                            payload.run_token, after_order=0, through_order=None, limit=1,
+                            payload.run_token, after_order=0, through_order=None,
+                            removed_item_count=None, limit=1,
                         )
                     except KeyError:
                         return "run-changed", None
-                    if type(now) is HistoryItemPageView and now.through_order < held:
+                    if type(now) is HistoryItemPageView and (
+                        now.through_order < held or now.removed_item_count != removed
+                    ):
                         return "run-changed", None
                 raise
             if type(page) is not HistoryItemPageView:
@@ -3107,21 +3115,27 @@ def _validate_read_history_run(value: object) -> _ReadHistoryRunPayload:
 
 def _validate_read_history_items(value: object) -> _ReadHistoryItemsPayload:
     command = "read_history_items"
-    if type(value) is not dict or set(value) != {"run_token", "after_order", "through_order"}:
+    if type(value) is not dict or set(value) != {
+        "run_token", "after_order", "through_order", "removed_item_count",
+    }:
         raise CommandPayloadError(f"{command} payload is invalid")
     run_token = _history_run_token(value["run_token"], command)
     after = value["after_order"]
     through = value["through_order"]
+    removed = value["removed_item_count"]
     if type(after) is not int or not 0 <= after <= MAX_JAVASCRIPT_SAFE_INTEGER:
         raise CommandPayloadError(f"{command} payload is invalid")
-    # A traversal's first page captures the watermark from its start; every
-    # later page echoes it and continues inside it.
+    # A traversal's first page captures the watermark and the removed count
+    # from its start; every later page echoes both and continues inside them.
     if through is None:
-        if after != 0:
+        if after != 0 or removed is not None:
             raise CommandPayloadError(f"{command} payload is invalid")
-    elif type(through) is not int or not after <= through <= MAX_JAVASCRIPT_SAFE_INTEGER:
+    elif (
+        type(through) is not int or not after <= through <= MAX_JAVASCRIPT_SAFE_INTEGER
+        or type(removed) is not int or not 0 <= removed <= MAX_JAVASCRIPT_SAFE_INTEGER
+    ):
         raise CommandPayloadError(f"{command} payload is invalid")
-    return _ReadHistoryItemsPayload(run_token, after, through)
+    return _ReadHistoryItemsPayload(run_token, after, through, removed)
 
 
 # Locations a list page carries: each holds one display path of up to 32,767

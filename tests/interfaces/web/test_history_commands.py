@@ -26,9 +26,12 @@ from namisync.core.session import (
     SessionRecord,
     SessionState,
 )
-from namisync.db.claims import DatabaseInUse, DatabaseMaintenanceActive
+from namisync.db.claims import (
+    DatabaseInUse, DatabaseMaintenanceActive, hold_maintenance_claims,
+)
 from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError, DatabaseMissingError
 from namisync.db.history import HistoryContext, HistoryIntegrityError, HistoryObserver, HistoryStore
+from namisync.db.maintenance import backup_database, restore_database
 from namisync.db.schema import (
     DatabaseAdmissionError,
     DatabaseFacts,
@@ -180,9 +183,11 @@ def _list(dispatcher, kind=None, after=None, since=None, until=None):
                  {"activity_kind": kind, "since": since, "until": until, "after": after})
 
 
-def _items(dispatcher, token, after=0, through=None):
-    return _call(dispatcher, "read_history_items",
-                 {"run_token": token, "after_order": after, "through_order": through})
+def _items(dispatcher, token, after=0, through=None, removed=0):
+    return _call(dispatcher, "read_history_items", {
+        "run_token": token, "after_order": after, "through_order": through,
+        "removed_item_count": None if through is None else removed,
+    })
 
 
 def test_history_reads_compose_over_a_real_history(
@@ -279,13 +284,15 @@ def test_a_held_watermark_history_no_longer_holds_ends_the_traversal(
             assert fresh["state"] == "unknown-run"
 
 
-def test_prune_between_pages_restarts_on_the_held_positions(tmp_path):
+def test_prune_or_restore_between_pages_ends_the_traversal(tmp_path):
     ledger, history = _databases(tmp_path)
     instance = stored_ledger_instance(ledger)
     items = _copies(35)
     noop = replace(items[0], kind="noop")
     _record_run(history, WHOLE, (noop, *items[1:]), ledger_instance_id=instance)
     _record_run(history, PREFIX, (noop,), ledger_instance_id=instance, audit=RecordingStatus.DEGRADED)
+    with hold_maintenance_claims(ledger, history) as claims:
+        backup = backup_database(history, history=True, claim=claims.history, now=NOW)
     with NamiSyncService(ledger, history) as service:
         service._runtime.clock = FakeClock(NOW + timedelta(days=40))
         dispatcher = _dispatcher(TaskRegistry(service))
@@ -295,11 +302,22 @@ def test_prune_between_pages_restarts_on_the_held_positions(tmp_path):
         assert result.history.state == "recorded" and result.compacted
         assert _items(dispatcher, WHOLE, 32, 35)["state"] == "run-changed"
         fresh = _items(dispatcher, WHOLE)["page"]
-        assert fresh["through_order"] == 34
+        assert (fresh["through_order"], fresh["removed_item_count"]) == (34, 1)
+        assert len(_items(dispatcher, WHOLE, 32, 34, 1)["page"]["items"]) == 2
         assert fresh["items"][0]["item"]["path"] == "f2.txt"
         scope = service._runtime.resolve_run_scope(PREFIX)
         assert scope.refusal == "degraded-audit" and scope.history_copies == 0
         assert _items(dispatcher, PREFIX)["page"]["through_order"] == 0
+
+        # The restored run still reaches the held watermark, but renumbers it.
+        with hold_maintenance_claims(ledger, history) as claims:
+            restore_database(
+                history, backup, history=True, claim=claims.history,
+                now=NOW + timedelta(days=41), other=ledger,
+            )
+        assert _items(dispatcher, WHOLE, 32, 34, 1) == {
+            "state": "run-changed", "reason": None, "page": None,
+        }
 
 
 def test_absent_history_lists_nothing_and_knows_no_run(tmp_path: Path) -> None:
@@ -382,9 +400,12 @@ class _Registry:
         self.calls.append(("summary", run_token))
         return self._answer(None)
 
-    def get_history_items(self, run_token, *, after_order, through_order, limit):
-        self.calls.append(("items", run_token, after_order, through_order, limit))
-        return self._answer(HistoryItemPageView(run_token, 0, 0, False, ()))
+    def get_history_items(
+        self, run_token, *, after_order, through_order, removed_item_count, limit,
+    ):
+        self.calls.append(
+            ("items", run_token, after_order, through_order, removed_item_count, limit))
+        return self._answer(HistoryItemPageView(run_token, 0, 0, 0, False, ()))
 
 
 def test_page_sizes_are_the_adapters_never_the_browsers() -> None:
@@ -394,15 +415,15 @@ def test_page_sizes_are_the_adapters_never_the_browsers() -> None:
     _list(dispatcher, list(HISTORY_ACTIVITY_KINDS))
     _list(dispatcher, since="2026-03-08T08:00:00.000Z", until="2026-03-09T07:00:00.000Z")
     _items(dispatcher, WHOLE)
-    _items(dispatcher, WHOLE, 32, 70)
+    _items(dispatcher, WHOLE, 32, 70, 5)
     assert registry.calls == [
         ("list", 25, "sync", None, None, "1@2026-01-02T03:04:05.123456Z"),
         ("list", 25, HISTORY_ACTIVITY_KINDS, None, None, None),
         # The bounds reach the reader as aware UTC instants.
         ("list", 25, None, datetime(2026, 3, 8, 8, tzinfo=UTC),
          datetime(2026, 3, 9, 7, tzinfo=UTC), None),
-        ("items", WHOLE, 0, None, 32),
-        ("items", WHOLE, 32, 70, 32),
+        ("items", WHOLE, 0, None, None, 32),
+        ("items", WHOLE, 32, 70, 5, 32),
     ]
 
 
@@ -411,7 +432,8 @@ def test_an_unexpected_failure_stays_internal_error() -> None:
     for command, payload in (
         ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None}),
         ("read_history_run", {"run_token": WHOLE}),
-        ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": None}),
+        ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": None,
+                                "removed_item_count": None}),
     ):
         assert _call(dispatcher, command, payload) == {"error": "internal_error"}
 
@@ -440,7 +462,8 @@ def test_each_unreadable_reason_says_what_to_do_next(error: Exception, reason: s
     for command, payload, field in (
         ("list_history_runs", {"activity_kind": None, "since": None, "until": None, "after": None}, "page"),
         ("read_history_run", {"run_token": WHOLE}, "run"),
-        ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": 3}, "page"),
+        ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": 3,
+                                "removed_item_count": 0}, "page"),
     ):
         assert _call(dispatcher, command, payload) == {
             "state": "unreadable", "reason": reason, field: None,
@@ -450,16 +473,21 @@ def test_each_unreadable_reason_says_what_to_do_next(error: Exception, reason: s
 def test_a_refused_watermark_history_still_holds_is_not_a_run_change() -> None:
     class Refusing(_Registry):
         # The held read is refused, yet History still holds the watermark.
-        def get_history_items(self, run_token, *, after_order, through_order, limit):
-            self.calls.append(("items", run_token, after_order, through_order, limit))
+        def get_history_items(
+            self, run_token, *, after_order, through_order, removed_item_count, limit,
+        ):
+            self.calls.append(
+                ("items", run_token, after_order, through_order, removed_item_count, limit))
             if through_order is not None:
                 raise ValueError("not a run change")
-            return HistoryItemPageView(run_token, 70, 1, True, ())
+            return HistoryItemPageView(run_token, 70, 5, 1, True, ())
 
     registry = Refusing()
-    assert _items(_dispatcher(registry), WHOLE, 32, 70) == {"error": "internal_error"}
-    # Confirmed with the one-item page that captures today's watermark.
-    assert registry.calls == [("items", WHOLE, 32, 70, 32), ("items", WHOLE, 0, None, 1)]
+    assert _items(_dispatcher(registry), WHOLE, 32, 70, 5) == {"error": "internal_error"}
+    # Confirmed with the one-item page that captures today's counts.
+    assert registry.calls == [
+        ("items", WHOLE, 32, 70, 5, 32), ("items", WHOLE, 0, None, None, 1),
+    ]
 
 
 TOKEN = "a" * 32
@@ -513,17 +541,17 @@ BAD_BOUNDS = (
     ("read_history_run", {"run_token": "slot-" + TOKEN}),
     ("read_history_run", {"run_token": None}),
     ("read_history_items", {"run_token": TOKEN, "after_order": 0}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None, "limit": 9}),
-    ("read_history_items", {"run_token": "run", "after_order": 0, "through_order": None}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": -1, "through_order": 3}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": True, "through_order": 3}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": 1.0, "through_order": 3}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": False}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": 4, "through_order": 3}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": 2, "through_order": None}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": 0,
-                            "through_order": MAX_SAFE_INTEGER + 1}),
-    ("read_history_items", {"run_token": TOKEN, "after_order": "0", "through_order": None}),
+    ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None}),
+    *(("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None,
+                              "removed_item_count": None, **change}) for change in (
+        {"limit": 9}, {"run_token": "run"}, {"after_order": 2}, {"after_order": "0"},
+        {"removed_item_count": 0})),
+    *(("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": 3,
+                              "removed_item_count": 0, **change}) for change in (
+        {"after_order": -1}, {"after_order": True}, {"after_order": 1.0}, {"after_order": 4},
+        {"through_order": False}, {"through_order": MAX_SAFE_INTEGER + 1},
+        {"removed_item_count": None}, {"removed_item_count": -1}, {"removed_item_count": False},
+        {"removed_item_count": 1.0}, {"removed_item_count": MAX_SAFE_INTEGER + 1})),
 ])
 def test_history_payloads_are_bounded_before_any_read(command: str, payload: object) -> None:
     registry = _Registry()
@@ -591,8 +619,9 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
          HistoryRunPageView((run,) * 25, cursor))
         for run in (summary, unidentified, located, recorded, maintained)
     ) + (
-        ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None},
-         HistoryItemPageView(TOKEN, MAX_SAFE_INTEGER, 32, True, tuple(
+        ("read_history_items", {"run_token": TOKEN, "after_order": 0, "through_order": None,
+                                "removed_item_count": None},
+         HistoryItemPageView(TOKEN, MAX_SAFE_INTEGER, MAX_SAFE_INTEGER, 32, True, tuple(
              HistoryItemView(index, index, item) for index in range(1, 33)))),
     )
     for command, payload, value in pages:

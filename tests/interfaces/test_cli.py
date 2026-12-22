@@ -1231,7 +1231,7 @@ def test_history_detail_streams_fixed_watermark_item_pages(
         error=None,
         ledger_membership="earlier",
     )
-    calls: list[tuple[int, int | None, int]] = []
+    calls: list[tuple[int, int | None, int | None, int]] = []
 
     class Service:
         def __init__(self, _ledger: Path, _history: Path) -> None:
@@ -1248,10 +1248,11 @@ def test_history_detail_streams_fixed_watermark_item_pages(
             *,
             after_order: int,
             through_order: int | None,
+            removed_item_count: int | None,
             limit: int,
         ):
             assert run_token == "paged-run"
-            calls.append((after_order, through_order, limit))
+            calls.append((after_order, through_order, removed_item_count, limit))
             if after_order == 0:
                 return SimpleNamespace(
                     through_order=2,
@@ -1289,7 +1290,7 @@ def test_history_detail_streams_fixed_watermark_item_pages(
     )
 
     assert result == EXIT_SUCCESS
-    assert calls == [(0, 2, 256), (1, 2, 256)]
+    assert calls == [(0, 2, 3, 256), (1, 2, 3, 256)]
     assert "one.bin" in stdout.getvalue()
     assert "two.bin" in stdout.getvalue()
     assert "Audit receipts: duplicates=3; rejected=1" in stdout.getvalue()
@@ -1401,7 +1402,7 @@ def test_terminal_items_reconstruct_a_healthy_fixed_history_watermark() -> None:
             return SimpleNamespace(
                 completion_status="finalized",
                 audit_status="ok",
-                item_count=5, held_item_count=2,
+                item_count=5, held_item_count=2, removed_item_count=3,
             )
 
         def get_history_items(
@@ -1410,10 +1411,11 @@ def test_terminal_items_reconstruct_a_healthy_fixed_history_watermark() -> None:
             *,
             after_order: int,
             through_order: int | None,
+            removed_item_count: int | None,
             limit: int,
         ):
             assert run_token == "run"
-            calls.append((after_order, through_order, limit))
+            calls.append((after_order, through_order, removed_item_count, limit))
             if after_order == 0:
                 return SimpleNamespace(
                     next_after_order=1,
@@ -1438,7 +1440,7 @@ def test_terminal_items_reconstruct_a_healthy_fixed_history_watermark() -> None:
     )
 
     assert items == (first, second)
-    assert calls == [(0, 2, 256), (1, 2, 256)]
+    assert calls == [(0, 2, 3, 256), (1, 2, 3, 256)]
     assert errors.getvalue() == ""
 
 

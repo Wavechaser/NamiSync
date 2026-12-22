@@ -219,6 +219,7 @@ def _measure_readback(path: Path, fixture: _Fixture) -> dict[str, object]:
             lambda: repository.get_item_page(
                 large_run,
                 through_order=fixture.largest_run_items,
+                removed_item_count=0,
                 limit=fixture.page_size,
             )
         )
@@ -235,6 +236,7 @@ def _measure_readback(path: Path, fixture: _Fixture) -> dict[str, object]:
         repository.get_item_page(
             large_run,
             through_order=fixture.largest_run_items,
+            removed_item_count=0,
             limit=fixture.page_size,
         )
         repository.get_event_page(
@@ -251,6 +253,7 @@ def _measure_readback(path: Path, fixture: _Fixture) -> dict[str, object]:
                     large_run,
                     after_order=item_after,
                     through_order=fixture.largest_run_items,
+                    removed_item_count=0,
                     limit=fixture.page_size,
                 )
             )

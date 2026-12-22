@@ -624,7 +624,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `recover_presets` | `{}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `list_history_runs` | `{activity_kind:null\|ActivityKind\|[ActivityKind],since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
-| `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
+| `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt,removed_item_count:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
 | `list_locations` | `{after:null\|LocationId,query?:string}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
 | `read_location_counts` | `{location_id:LocationId}` | `{state:"counted"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
 | `read_prune_days` | `{}` | `PruneDays` or settings refusal | 5 s feedback, no deadline or retry |
@@ -1329,7 +1329,8 @@ across a changed kind or range, and starts again without one. A run token is
 a `HexId`, the form every producer writes (a sync run's id, an inventory or
 integrity request id). Ingress requires exact keys, and an item page's
 `through_order` is null exactly on a traversal's first page (whose
-`after_order` is 0) and otherwise at least `after_order`. Page sizes are
+`after_order` is 0) and otherwise at least `after_order`;
+`removed_item_count` is null exactly with it. Page sizes are
 adapter constants, never browser input: 25 runs, whose largest summaries
 stay under 5.3 MB, and 32 items, which fit the direct response limit while
 each item holds no more than its path and one other maximal path. Known
@@ -1388,12 +1389,13 @@ recorded path text, no more: Open in Setup (M2-B6 O3) re-enters them in a new
 task's Setup as typed text, so they reach `admit_location` only as the
 `literal_path` candidate any typed path sends, under the same admission, and
 never as a choice, slot or id. `HistoryItemPage` is exactly
-`{run_token,through_order,next_after_order,has_more,items:[{item_order,event_seq,item}]}`
+`{run_token,through_order,removed_item_count,next_after_order,has_more,items:[{item_order,event_seq,item}]}`
 with dense positions among held items. A History never made lists no
 runs and knows no run; a missing one beside files that may hold its records is
 unreadable (`admission-refused`).
 `unknown-run` names a token History does not hold on a first page; a held
-`through_order` History no longer reaches, or a run gone under a traversal,
+`through_order` History no longer reaches, a held `removed_item_count` that a
+prune or restore changed ([History](HISTORY.md#pruning)), or a run gone under a traversal,
 answers `run-changed`, a terminal state the page ends its traversal on.
 `HistoryUnreadable` says what to do next and carries no diagnostic text or
 path: `busy` (another reader, writer or maintenance holds the database; wait

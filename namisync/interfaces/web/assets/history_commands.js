@@ -62,7 +62,7 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
   function emptyDetail(token, wanted = 0) {
     return {
       token, summary: null, summaryState: token === null ? "idle" : "reading", summaryReason: null, summaryDelayed: false,
-      page: null, itemState: token === null ? "idle" : "reading", itemReason: null, itemDelayed: false, index: 0, through: null,
+      page: null, itemState: token === null ? "idle" : "reading", itemReason: null, itemDelayed: false, index: 0, through: null, removed: null,
       wanted,
     };
   }
@@ -161,18 +161,19 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     publish();
   }
 
-  // One item page: the first omits the watermark and captures it; a later page
-  // echoes it, so the traversal never reads past the prefix it began with.
+  // One item page: the first omits the watermark and removed count and captures
+  // them; a later page echoes both, so the traversal never reads past the prefix
+  // it began with or across a prune or restore.
   // target: the page the user wants; a new traversal toward a later page reads
   // the first page for its watermark, then that page, clamped to the last.
   async function readItems(index, target = index) {
     const live = held();
-    const { token, through } = detail;
+    const { token, through, removed } = detail;
     Object.assign(detail, { itemState: "reading", itemReason: null, itemDelayed: false, wanted: target });
     publish();
     let reply;
     try {
-      reply = await bridge.readHistoryItems(token, index * pageSize(), through, () => {
+      reply = await bridge.readHistoryItems(token, index * pageSize(), through, removed, () => {
         if (!live()) return;
         detail.itemDelayed = true;
         publish();
@@ -187,14 +188,16 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     if (reply.state === "listed") {
       const last = Math.ceil(reply.page.through_order / pageSize()) - 1;
       if (index < target && index < last) {
-        detail.through = reply.page.through_order;
+        Object.assign(detail, { through: reply.page.through_order, removed: reply.page.removed_item_count });
         void readItems(Math.min(target, last), target);
         return;
       }
-      Object.assign(detail, { page: reply.page, index, through: reply.page.through_order });
+      Object.assign(detail, {
+        page: reply.page, index, through: reply.page.through_order, removed: reply.page.removed_item_count,
+      });
     } else {
       // Unknown, changed or unreadable: the traversal ends; Refresh starts anew.
-      Object.assign(detail, { page: null, through: null, index: 0 });
+      Object.assign(detail, { page: null, through: null, removed: null, index: 0 });
     }
     Object.assign(detail, { itemState: reply.state, itemReason: reply.reason, itemDelayed: false });
     publish();

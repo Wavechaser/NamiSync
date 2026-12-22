@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,9 @@ import pytest
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome
 from namisync.core.evidence import Outcome, RecordingStatus
 from namisync.core.session import OperationResult, SessionId, SessionRecord, SessionState
-from namisync.db.history import HistoryContext, HistoryStore
+from namisync.db.claims import hold_maintenance_claims
+from namisync.db.history import HistoryContext, HistoryRepository, HistoryStore
+from namisync.db.maintenance import backup_database, restore_database
 from namisync.db.schema import initialize_history, initialize_ledger
 from namisync.workflows import LocalWorkflowRuntime, RunScope, RunScopeRefusal
 from namisync.workflows import execution_review
@@ -217,3 +220,36 @@ def test_run_scope_counts_the_ledgers_copy_like_successes_for_an_incomplete_hist
         history_copies=1, run_copies=3, history_finished=finalize,
     )
     assert not scope.history_holds_every_copy
+
+
+def test_run_scope_never_narrows_when_a_restore_undoes_pruning_during_the_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = _databases(tmp_path)
+    noop = ItemOutcome("a" * 32, "noop", "same.txt", Outcome.SUCCEEDED)
+    _record_run(
+        history, "run", (noop, *_copies("first.txt", "second.txt")),
+        ledger_instance_id=stored_ledger_instance(ledger),
+    )
+    _record_ledger_run(ledger, "run")
+    with hold_maintenance_claims(ledger, history) as claims:
+        backup = backup_database(history, history=True, claim=claims.history, now=NOW)
+    later = NOW + timedelta(days=40)
+    with closing(LocalWorkflowRuntime(ledger, history, clock=FakeClock(later))) as runtime:
+        runtime.commit_prune(runtime.review_prune().token)
+    copied = ("first.txt", "second.txt")
+    assert _runtime_scope(ledger, history, "run").copied_paths == copied
+    read = HistoryRepository.get_item_page
+
+    def restore_first(reader, *args, **kwargs):
+        monkeypatch.setattr(HistoryRepository, "get_item_page", read)
+        with hold_maintenance_claims(ledger, history) as claims:
+            restore_database(
+                history, backup, history=True, claim=claims.history, now=later, other=ledger,
+            )
+        return read(reader, *args, **kwargs)
+
+    monkeypatch.setattr(HistoryRepository, "get_item_page", restore_first)
+    with pytest.raises(RuntimeError, match="Nothing was verified. Run the command again"):
+        _runtime_scope(ledger, history, "run")
+    assert _runtime_scope(ledger, history, "run").copied_paths == copied

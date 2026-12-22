@@ -370,7 +370,7 @@ def test_history_facade_exposes_only_bounded_summary_and_page_reads() -> None:
     assert service.list_history(7) is summaries
     assert service.get_history_summary("run", read_ledger=False) is summary
     assert service.get_history_items(
-        "run", after_order=4, through_order=12, limit=8
+        "run", after_order=4, through_order=12, removed_item_count=3, limit=8
     ) is item_page
     assert service.get_history_events(
         "run", after_seq=9, through_seq=30, limit=16
@@ -382,7 +382,7 @@ def test_history_facade_exposes_only_bounded_summary_and_page_reads() -> None:
         (
             "items",
             "run",
-            {"after_order": 4, "through_order": 12, "limit": 8},
+            {"after_order": 4, "through_order": 12, "removed_item_count": 3, "limit": 8},
         ),
         (
             "events",

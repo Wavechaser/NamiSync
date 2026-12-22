@@ -840,9 +840,12 @@ class TaskRegistry:
     def get_history_summary(self, run_token):
         return self._lifecycle.get_history_summary(run_token)
 
-    def get_history_items(self, run_token, *, after_order, through_order, limit):
+    def get_history_items(
+        self, run_token, *, after_order, through_order, removed_item_count, limit,
+    ):
         return self._lifecycle.get_history_items(
-            run_token, after_order=after_order, through_order=through_order, limit=limit,
+            run_token, after_order=after_order, through_order=through_order,
+            removed_item_count=removed_item_count, limit=limit,
         )
 
     # The Data page's reads and its forget and purge (M2-B3a) are not

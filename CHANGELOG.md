@@ -416,6 +416,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   [BUG-0456](docs/BUGS.md#bug-0456)).
 - History moves to version 10 and `settings.json` to version 4 at the first
   start. Older versions of NamiSync refuse both without changing them.
+- Restoring History while a pruned run is being read can no longer narrow
+  `verify --run` or repeat and skip items on the History page. Both now ask
+  for a fresh read ([BUG-0459](docs/BUGS.md#bug-0459)).
 
 #### Check, back up and restore from the desktop (2026-12-20)
 

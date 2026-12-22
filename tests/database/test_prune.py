@@ -20,16 +20,18 @@ from namisync.core.integrity import IntegrityMode, IntegrityOutcome, IntegrityRe
 from namisync.core.planning import OperationKind
 from namisync.core.session import OperationResult, SessionId, SessionRecord, SessionState
 from namisync.db import prune
-from namisync.db.claims import acquire_database_claim
+from namisync.db.claims import acquire_database_claim, hold_maintenance_claims
 from namisync.db.connections import connect_history_reader, connect_history_writer
 from namisync.db.contracts import DatabaseConnectionOwner
 from namisync.db.history import (
     HistoryClassificationQuery, HistoryContext, HistoryIntegrityError,
     HistoryRepository, HistoryStore, HistoryWindowPolicy,
 )
+from namisync.db.maintenance import backup_database, restore_database
 from namisync.db.prune import (
     PruneCheck, PruneStage, commit_history_prune, is_prune_token, review_history_prune,
 )
+from namisync.db.schema import initialize_history, initialize_ledger
 
 from _db_fixtures import FakeClock, NOW
 
@@ -118,18 +120,29 @@ def test_counts_and_held_positions_survive_each_route_to_stage_two(tmp_path, sta
             assert new == replace(old, held_item_count=len(kept), prune_stage=1,
                                   pruned_at=NOW, removed_item_count=removed)
         with HistoryRepository(path) as repo:
-            after = 0
+            after, held = 0, {}
             while after < len(kept):
-                page = repo.get_item_page("1", after_order=after, limit=5)
+                page = repo.get_item_page("1", after_order=after, limit=5, **held)
+                held = dict(through_order=len(kept), removed_item_count=removed)
                 assert page.through_order == len(kept)
                 assert [row.item for row in page.items] == kept[after:after + 5]
                 for row in page.items:
                     after += 1
                     assert row.item_order == after and row.event_seq == items.index(row.item) + 1
                 assert page.next_after_order == after and page.has_more == (after < len(kept))
-            assert len(repo.get_item_page("1", after_order=2, through_order=3).items) == 1
-            with pytest.raises(ValueError):
-                repo.get_item_page("1", through_order=len(kept) + 1)
+            assert page.removed_item_count == removed
+            assert len(repo.get_item_page(
+                "1", after_order=2, through_order=3, removed_item_count=removed,
+            ).items) == 1
+            with pytest.raises(ValueError, match="exceeds durable"):
+                repo.get_item_page(
+                    "1", through_order=len(kept) + 1, removed_item_count=removed,
+                )
+            for through, count in ((3, None), (None, removed)):
+                with pytest.raises(ValueError, match="needs its removed item count"):
+                    repo.get_item_page("1", through_order=through, removed_item_count=count)
+            with pytest.raises(ValueError, match="needs its traversal's watermark"):
+                repo.get_item_page("1", after_order=3)
             events = repo.get_event_page("1")
             assert events.events[-1].duplicate_of_seq == 1
             assert events.events[-1].event_seq < events.through_seq
@@ -491,3 +504,33 @@ def test_kill_mid_second_batch_then_finish(tmp_path: Path, stage):
     with closing(connect_history_reader(path)) as connection:
         assert not connection.execute("PRAGMA foreign_key_check").fetchall()
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_a_restore_mid_traversal_refuses_a_watermark_that_still_fits(tmp_path):
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    initialize_ledger(ledger)
+    initialize_history(history)
+    copies = [replace(COPY, item_id=f"{i:032x}", path=str(i)) for i in range(1, 65)]
+    _record(history, [NOOP, *copies])
+    with hold_maintenance_claims(ledger, history) as claims:
+        backup = backup_database(history, history=True, claim=claims.history, now=NOW)
+    _commit(history, _review(history))
+    with HistoryRepository(history) as repo:
+        first = repo.get_item_page("1", limit=32)
+        held = dict(
+            after_order=32, through_order=first.through_order,
+            removed_item_count=first.removed_item_count, limit=32,
+        )
+        assert (first.through_order, first.removed_item_count) == (64, 1)
+        assert [row.item for row in repo.get_item_page("1", **held).items] == copies[32:]
+        with hold_maintenance_claims(ledger, history) as claims:
+            restore_database(
+                history, backup, history=True, claim=claims.history, now=LATER, other=ledger,
+            )
+        # 64 still fits the restored 65 items, but numbers other items.
+        with pytest.raises(ValueError, match="pruned or restored"):
+            repo.get_item_page("1", **held)
+        whole = [row.item for after in (0, 32, 64) for row in repo.get_item_page(
+            "1", after_order=after, through_order=65, removed_item_count=0, limit=32,
+        ).items]
+    assert whole == [NOOP, *copies]

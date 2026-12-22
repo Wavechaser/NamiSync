@@ -1129,6 +1129,7 @@ class HistoryItemView:
 class HistoryItemPageView:
     run_token: str
     through_order: int
+    removed_item_count: int
     next_after_order: int
     has_more: bool
     items: tuple[HistoryItemView, ...]

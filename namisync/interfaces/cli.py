@@ -1913,6 +1913,7 @@ def _run_history(
                         namespace.run,
                         after_order=after_order,
                         through_order=through_order,
+                        removed_item_count=run.removed_item_count,
                         limit=256,
                     )
                 except (KeyError, ValueError) as error:
@@ -3347,6 +3348,7 @@ def _terminal_items(
                 run_token,
                 after_order=after_order,
                 through_order=through_order,
+                removed_item_count=summary.removed_item_count,
                 limit=256,
             )
             retained_items.extend(retained.item for retained in page.items)

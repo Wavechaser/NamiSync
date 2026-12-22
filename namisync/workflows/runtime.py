@@ -3248,6 +3248,7 @@ class LocalWorkflowRuntime:
                         run_token,
                         after_order=after_order,
                         through_order=summary.held_item_count,
+                        removed_item_count=summary.removed_item_count,
                         limit=MAX_HISTORY_PAGE_SIZE,
                     )
                 except (KeyError, ValueError) as error:
@@ -3336,6 +3337,7 @@ class LocalWorkflowRuntime:
         *,
         after_order: int = 0,
         through_order: int | None = None,
+        removed_item_count: int | None = None,
         limit: int = 256,
     ) -> HistoryItemPageView:
         with self._history_read() as repository:
@@ -3346,6 +3348,7 @@ class LocalWorkflowRuntime:
                     run_token,
                     after_order=after_order,
                     through_order=through_order,
+                    removed_item_count=removed_item_count,
                     limit=limit,
                 )
             )
@@ -4375,6 +4378,7 @@ def _history_item_page_view(value: HistoryItemPage) -> HistoryItemPageView:
     return HistoryItemPageView(
         run_token=value.run_token,
         through_order=value.through_order,
+        removed_item_count=value.removed_item_count,
         next_after_order=value.next_after_order,
         has_more=value.has_more,
         items=tuple(

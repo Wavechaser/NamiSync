@@ -3089,6 +3089,7 @@ class NamiSyncService:
         *,
         after_order: int = 0,
         through_order: int | None = None,
+        removed_item_count: int | None = None,
         limit: int = 256,
     ) -> HistoryItemPageView:
         self._require_open()
@@ -3096,6 +3097,7 @@ class NamiSyncService:
             run_token,
             after_order=after_order,
             through_order=through_order,
+            removed_item_count=removed_item_count,
             limit=limit,
         )
 

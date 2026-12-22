@@ -1297,6 +1297,23 @@ entries to fit a batch; use explicit record offsets/limits.
   separate critical sections; fixed by registering under the dispatcher
   condition so either subscribe or terminal close wins completely.
 
+### History item paging
+
+<a id="bug-0459"></a>
+
+- MODERATE - FIXED (2026-12-23). Item position conflation. Restoring an
+  unpruned History backup while a pruned run was being read left the
+  reader's place valid but renumbered the items under it. `verify --run`
+  could then select fewer files than the run copied without a refusal, and
+  the History page and `namisync history RUN` could show one item twice and
+  never show another. The stored records were intact. Cause: pruning
+  (M2-B3c) made positions count held items, while the History reader still
+  treated a count that fits as proof of the same items. The reader now
+  requires a run's removed item count with every later page and refuses a
+  different one; all four item readers pass it. Event pages keep their
+  original sequence numbers and are not affected. Found by a review of B3 as
+  a whole.
+
 ## INTERFACES
 
 ### History

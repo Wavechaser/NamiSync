@@ -1170,6 +1170,11 @@ Checkpoints:
     - *Gate.* A real task start during a pass, two processes, real kills
       between and inside batches, each consent rule at its owner, and the
       installed Data journey.
+  - **After closure.** A review of B3 as a whole, requested by the user, found
+    [BUG-0459](BUGS.md#bug-0459): a restore that undoes pruning renumbers a
+    run's items under an open read. Fixed at the History reader. The review
+    also proposed holding a History claim while `verify --run` reads its
+    scope. It is not built: the reader's check already refuses that read.
   - **Open for the user.** Update backups still have no removal (from M2-B21).
     The design consult advises against a control: whether one is safe to
     delete takes a full check, and even then a 0.1.0 backup may hold the only
@@ -2998,6 +3003,9 @@ Checkpoints:
   - **From M2-B8** (user, 2026-12-18): a stored paused continuation
     records the ledger instance, including one bound only at its first
     recorder, and resume refuses a mismatch.
+  - **From M2-B3c** ([BUG-0459](BUGS.md#bug-0459)): History item paging relies
+    on a run's committed items never changing. Today no run can continue into
+    a restored History. A run resumed after a restart must keep that true.
   - **Inherited from M2-A5** (deferred 2026-11-27, orchestrator decision):
     Resume all releases only `PAUSED` sessions, while single resume and the
     task snapshot's can resume also accept `INTERRUPTED`. When `INTERRUPTED`

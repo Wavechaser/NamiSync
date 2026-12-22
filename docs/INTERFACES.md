@@ -388,8 +388,8 @@ list_history(limit=50, *, read_ledger=True) -> tuple[HistoryRunSummaryView, ...]
 list_history_page(limit=50, *, activity_kind=None, since=None, until=None,
     after=None, read_ledger=True) -> HistoryRunPageView
 get_history_summary(run_token, *, read_ledger=True) -> HistoryRunSummaryView
-get_history_items(run_token, *, after_order=0, through_order=None, limit=256)
-    -> HistoryItemPageView
+get_history_items(run_token, *, after_order=0, through_order=None,
+    removed_item_count=None, limit=256) -> HistoryItemPageView
 get_history_events(run_token, *, after_seq=0, through_seq=None, limit=256)
     -> HistoryEventPageView
 read_execution_evidence(run_token, subjects)
@@ -593,7 +593,9 @@ history read, use CLI exit 3; other history read failures retain exit 4.
 History summary/page limits are `1..256`. Omitting `through_order` or
 `through_seq` starts a fresh traversal and captures the current durable
 watermark in the read transaction; callers reuse that returned watermark on
-later pages for a stable prefix while recording continues. Caller-supplied event
+later pages for a stable prefix while recording continues. A later item page
+also repeats the first's `removed_item_count`
+([History](HISTORY.md#pruning)). Caller-supplied event
 watermarks are inclusive upper bounds in a sequence space where omitted lossy
 events create legitimate gaps. Pages decode and return at most the requested
 limit; an indexed lookahead decides whether more reliable events exist.
