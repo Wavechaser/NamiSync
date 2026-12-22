@@ -18,22 +18,19 @@ import os
 from pathlib import Path
 import re
 
-from ._common import PageError, git
 
 PLAN = Path("docs") / "M2_PLAN.md"
 ROW = re.compile(r"^(\s*)- \*\*M2-([A-Z])(\d+)([a-z]?) (.+?)\*\* \((.*)")
+# Opens like a row; one that ROW does not match would be missing from the board.
+ROW_LIKE = re.compile(r"^\s*(?:- )?\*\*(M2-[A-Z]\d+[a-z]?)\b")
 LABEL = re.compile(r"^\s*- \*\*([^*]+?)\*\*")
 ISO = re.compile(r"\d{4}-\d\d-\d\d")
 SEGMENT = re.compile(r"^### (?:Segment ([A-Z]) — (.+)|(Release))$")
-# A sub-bullet whose label starts with one of these records that the work landed.
+# A sub-bullet with one of these labels records that the work landed.
 DONE_LABELS = ("Delivered", "Closed")
-STATES = {
-    "complete": "Complete",
-    "delivered": "Delivered",
-    "active": "Active",
-    "accepted": "Accepted",
-    "proposed": "Proposed",
-}
+# The register's three states; any other opening word shows as unclear and warns.
+STATES = {"complete": "Complete", "active": "Active", "proposed": "Proposed"}
+NAMES = STATES | {"unclear": "Unclear"}
 
 
 @dataclass
@@ -56,41 +53,28 @@ class Row:
 
     @property
     def state(self) -> str:
-        if self.word == "complete":
-            return "complete"
-        landed = any(label.startswith(DONE_LABELS) for label in self.labels)
-        if self.parent is not None and any(label.startswith("Closed") for label in self.parent.labels):
-            landed = True
-        if self.children and all(c.state in ("complete", "delivered") for c in self.children):
-            landed = True
-        if self.word in ("accepted", "active") and landed:
-            return "delivered"
-        return self.word if self.word in STATES else "proposed"
+        return self.word if self.word in STATES else "unclear"
 
-    landed: str | None = None
+    @property
+    def problem(self) -> str | None:
+        """How the status breaks the register's Status rule, if it does."""
 
-    def landing(self) -> tuple[str | None, str | None]:
-        """The date and first commit on the row's Delivered or Closed line."""
-
-        for k, line in enumerate(self.body):
-            label = LABEL.match(line)
-            if label and label.group(1).startswith(DONE_LABELS):
-                text = " ".join([line] + [x.strip() for x in self.body[k + 1:k + 3]])
-                head = text[:200]
-                d = ISO.search(head)
-                h = re.search(r"`([0-9a-f]{7,40})`", head)
-                return (d.group(0) if d else None), (h.group(1) if h else None)
-        return None, None
+        if self.state == "unclear":
+            return f"its status opens with '{self.word}', not proposed, active or complete"
+        if self.state == "complete":
+            return None if re.match(rf"complete, {ISO.pattern}", self.status) else "it is complete without 'complete, YYYY-MM-DD'"
+        if self.children and all(c.state == "complete" for c in self.children):
+            return f"it is {self.state}, but every row it was split into is complete"
+        if any(label in DONE_LABELS for label in self.labels):
+            return f"it is {self.state}, but records a delivery or closure"
+        if self.state == "active" and not re.match(rf"active, accepted {ISO.pattern}", self.status):
+            return "it is active without 'active, accepted YYYY-MM-DD'"
+        return None
 
     @property
     def date(self) -> str | None:
         """The date that best describes the row's current state."""
 
-        if self.state == "delivered":
-            dates = [d for d in [self.landed] + [c.date for c in self.children] if d]
-            if not dates and self.parent is not None:
-                dates = [self.parent.landed] if self.parent.landed else []
-            return max(dates) if dates else None
         span = re.search(rf"{ISO.pattern} to ({ISO.pattern})", self.status)
         if self.state == "complete" and span:
             return span.group(1)
@@ -267,8 +251,8 @@ def _all(rows: list[Row]):
         yield from _all(r.children)
 
 
-def build(root: Path, out: Path) -> tuple[Path, int]:
-    """Write the plan page to ``out``; return it and the checkpoint count."""
+def build(root: Path, out: Path) -> tuple[Path, int, list[str]]:
+    """Write the plan page to ``out``; return it, the checkpoint count and rows that break the Status rule."""
 
     src = (root / PLAN).read_text(encoding="utf-8").splitlines()
     try:
@@ -281,17 +265,9 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
 
     segments, top, order = parse(src)
     every = list(_all(top))
-    for r in every:
-        day, commit = r.landing()
-        if not day and commit:
-            try:
-                day = git(root, "show", "-s", "--format=%cs", commit).strip() or None
-            except PageError:
-                day = None
-        r.landed = day
     by_id = {r.id: r for r in every}
     paused = set(re.findall(r"Pause Segment ([A-Z])", order))
-    done = ("complete", "delivered")
+    done = ("complete",)
 
     def esc(t: str) -> str:
         return html.escape(t, quote=True)
@@ -299,7 +275,7 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
     def meta(r: Row) -> str:
         bits = []
         if r.date:
-            verb = {"complete": "completed", "delivered": "delivered", "accepted": "accepted", "active": "active since"}.get(r.state, "")
+            verb = {"complete": "completed", "active": "accepted"}.get(r.state, "")
             bits.append(f"{verb} {_day(r.date)}".strip())
         if r.after and r.state not in done:
             waiting = [a for a in r.after if a in by_id and by_id[a].state not in done]
@@ -321,17 +297,17 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
         kids = ""
         if r.children:
             kids = '<div class="kids">' + "".join(chip(c, True) for c in r.children) + "</div>"
-        return (f'<div class="{cls}"><button class="hit" data-row="{r.id}" aria-label="{esc(r.id + " " + r.title)}, {STATES[r.state]}">'
-                f'<span class="top"><b>{r.id}</b><span class="badge">{STATES[r.state]}{" · rides along" if r.rides else ""}</span></span>'
+        return (f'<div class="{cls}"><button class="hit" data-row="{r.id}" aria-label="{esc(r.id + " " + r.title)}, {NAMES[r.state]}">'
+                f'<span class="top"><b>{r.id}</b><span class="badge">{NAMES[r.state]}{" · rides along" if r.rides else ""}</span></span>'
                 f'<span class="ttl">{esc(r.title)}</span><span class="meta">{esc(meta(r))}</span>'
                 f'<span class="tags">{tags(r)}</span></button>{kids}</div>')
 
     def count_bar(rows: list[Row]) -> str:
         flat = [r for r in rows if not r.children] + [c for r in rows for c in _all(r.children) if not c.children]
-        counts = {s: sum(1 for r in flat if r.state == s) for s in STATES}
+        counts = {s: sum(1 for r in flat if r.state == s) for s in NAMES}
         total = max(1, len(flat))
-        bar = "".join(f'<i class="s-{s}" style="flex:{c}" title="{c} {STATES[s].lower()}"></i>' for s, c in counts.items() if c)
-        text = " · ".join(f"{c} {STATES[s].lower()}" for s, c in counts.items() if c)
+        bar = "".join(f'<i class="s-{s}" style="flex:{c}" title="{c} {NAMES[s].lower()}"></i>' for s, c in counts.items() if c)
+        text = " · ".join(f"{c} {NAMES[s].lower()}" for s, c in counts.items() if c)
         return f'<div class="bar">{bar}</div><div class="cnt">{text}</div>', counts, total
 
     def group_html(name: str, members: list[Row]) -> str:
@@ -351,7 +327,7 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
     for s in segments:
         rows = [r for r in top if r.segment == s["key"]]
         bar, counts, total = count_bar(rows)
-        finished = counts["complete"] + counts["delivered"] == total
+        finished = counts["complete"] == total
         state = "done" if finished else "paused" if s["key"] in paused else "open"
         seg_state[s["key"]] = state
         flag = {"done": "Done", "paused": "Paused", "open": ""}[state]
@@ -366,7 +342,7 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
 
     # Now: what is running, what comes next, what is paused, what finished recently.
     active_seg = next((s["key"] for s in segments if seg_state[s["key"]] == "open"), None)
-    running = [r for r in every if r.state in ("accepted", "active") and not r.children]
+    running = [r for r in every if r.state in ("active", "unclear") and not r.children]
     ready = [r for r in every if r.state == "proposed" and r.segment == active_seg and not r.children
              and all(a in by_id and by_id[a].state != "proposed" for a in r.after)][:4]
     recent = sorted((r for r in every if r.state in done and r.date and not r.children),
@@ -383,14 +359,14 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
 
     now = (
         '<div class="now">'
-        f'<div><h4>In progress</h4>{"".join(mini(r) for r in running) or "<p class=none>Nothing accepted and undelivered.</p>"}</div>'
+        f'<div><h4>In progress</h4>{"".join(mini(r) for r in running) or "<p class=none>No row is active.</p>"}</div>'
         f'<div><h4>Next{f" in {active_seg}" if active_seg else ""}</h4>{"".join(mini(r) for r in ready) or "<p class=none>No proposed row is ready.</p>"}</div>'
         f'<div><h4>Paused</h4>{"".join(held_text(s) for s in held) or "<p class=none>No segment is paused.</p>"}</div>'
         f'<div><h4>Recently finished</h4>{"".join(mini(r) for r in recent)}</div>'
         "</div>")
 
     legend = "".join(f'<span class="lg s-{s}"><i></i>{name}</span>' for s, name in STATES.items())
-    details = {r.id: {"html": _markdown(_panel_lines(r), inline), "state": STATES[r.state], "meta": meta(r),
+    details = {r.id: {"html": _markdown(_panel_lines(r), inline), "state": NAMES[r.state], "meta": meta(r),
                       "status": inline(r.status), "title": r.title, "seg": r.segment} for r in every}
     toc: list = []
     full = _markdown(src, inline, toc)
@@ -402,7 +378,7 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
 <p class="order">{inline(order)}</p><div class="legend">{legend}<span class="lg ride"><i></i>Rides along</span></div></header>
 <main>{now}
 <h2 class="bh">Checkpoints by segment</h2>
-<p class="hint">Select a checkpoint for its full row. Delivered means the row records a delivery or closure while its status still reads accepted.</p>
+<p class="hint">Select a checkpoint for its full row.</p>
 <div class="board">{''.join(columns)}</div>
 <details class="full"><summary>Full plan text</summary><div class="doc"><nav>{tochtml}</nav><article>{full}</article></div></details>
 </main>
@@ -423,7 +399,9 @@ document.addEventListener('keydown',e=>{{if(e.key==='Escape')P.hidden=true;}});}
 </body></html>"""
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page, encoding="utf-8", newline="\n")
-    return out, len(every)
+    missed = [f"{m.group(1)} (docs/M2_PLAN.md:{n}): it is not written '- **{m.group(1)} Title** (status)', so the board leaves it out"
+              for n, line in enumerate(src, 1) if (m := ROW_LIKE.match(line)) and not ROW.match(line)]
+    return out, len(every), missed + [f"M2-{r.id} (docs/M2_PLAN.md:{r.line + 1}): {r.problem}" for r in every if r.problem]
 
 
 def _groups(rows: list[Row]) -> list[tuple[str, list[Row]]]:
@@ -456,9 +434,9 @@ def _day(iso: str) -> str:
 
 _CSS = """
 :root{--bg:#f6f6f4;--fg:#1d1d1f;--mut:#666;--line:#deded9;--acc:#2f6fd6;--card:#fff;
---complete:#2e8b57;--delivered:#1f9c9c;--active:#d98a00;--accepted:#2f6fd6;--proposed:#9a9aa0}
+--complete:#2e8b57;--active:#d98a00;--unclear:#c8372d;--proposed:#9a9aa0}
 @media (prefers-color-scheme:dark){:root{--bg:#18181a;--fg:#e8e8e6;--mut:#9a9a9a;--line:#333;--acc:#7aa7ff;--card:#222225;
---complete:#4fbf80;--delivered:#3fc4c4;--active:#f0a830;--accepted:#6f9fff;--proposed:#76767c}}
+--complete:#4fbf80;--active:#f0a830;--unclear:#ff6f61;--proposed:#76767c}}
 *{box-sizing:border-box}body{margin:0;font:15px/1.55 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 a{color:var(--acc)}code{font:12.5px Consolas,monospace;background:var(--line);padding:0 4px;border-radius:3px;overflow-wrap:anywhere}
 .hd,main{padding:0 clamp(14px,2.5vw,40px)}.hd{padding-top:24px}h1{margin:0 0 6px;font-size:26px}
@@ -466,7 +444,7 @@ a{color:var(--acc)}code{font:12.5px Consolas,monospace;background:var(--line);pa
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut)}
 .lg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--c)}
 .lg.ride i{background:none;border:2px dashed var(--mut)}
-.s-complete{--c:var(--complete)}.s-delivered{--c:var(--delivered)}.s-active{--c:var(--active)}.s-accepted{--c:var(--accepted)}.s-proposed{--c:var(--proposed)}
+.s-complete{--c:var(--complete)}.s-active{--c:var(--active)}.s-unclear{--c:var(--unclear)}.s-proposed{--c:var(--proposed)}
 .now{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:20px 0}
 .now>div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .now h4{margin:0 0 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}

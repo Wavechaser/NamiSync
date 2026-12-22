@@ -99,16 +99,16 @@ _PLAN = """# M2 Plan
   2026-12-13). Frames the window.
   - **Decisions** (user, 2026-12-13). Keep the caption.
 - **M2-B6 History page** (proposed). See [the features](FEATURES.md).
-- **M2-B12 CLI parity** (accepted 2026-12-14; split into B12a and B12b).
+- **M2-B12 CLI parity** (complete, 2026-12-15; split into B12a and B12b).
   - **Closed** (2026-12-15) after review.
-- **M2-B12a Commit tokens** (accepted 2026-12-14).
+- **M2-B12a Commit tokens** (complete, 2026-12-14).
   - **Delivered** in `ef35014c`.
-- **M2-B12b Run-scoped verify** (accepted 2026-12-14; rides along).
+- **M2-B12b Run-scoped verify** (complete, 2026-12-15; rides along).
 
 ### Segment S — Simplify
 
 - **M2-S1 Proportionate review** (complete, 2026-12-16).
-- **M2-S2 Import law** (accepted, after S1).
+- **M2-S2 Import law** (active, accepted 2026-12-16, after S1).
 - **M2-S3 Execution admission** (proposed, after S2).
 - **M2-S4 Task observations** (proposed, after S3).
   - **Inherited from M2-A13** (2026-12-03). Joiners.
@@ -133,8 +133,8 @@ def test_plan_reads_states_from_the_register_structure() -> None:
     assert "X1" not in rows
     assert [c.id for c in rows["B12"].children] == ["B12a", "B12b"]
     assert {i: r.state for i, r in rows.items()} == {
-        "B1": "complete", "B6": "proposed", "B12": "delivered", "B12a": "delivered",
-        "B12b": "delivered", "S1": "complete", "S2": "accepted", "S3": "proposed", "S4": "proposed"}
+        "B1": "complete", "B6": "proposed", "B12": "complete", "B12a": "complete",
+        "B12b": "complete", "S1": "complete", "S2": "active", "S3": "proposed", "S4": "proposed"}
     assert rows["B1"].status == "complete, 2026-12-14; accepted 2026-12-13"
     assert rows["B1"].date == "2026-12-14"
     assert rows["B12b"].rides
@@ -147,16 +147,16 @@ def test_plan_page_board_now_strip_panel_and_full_text(tmp_path: Path) -> None:
     (root / "docs").mkdir(parents=True)
     (root / "docs" / "M2_PLAN.md").write_text(_PLAN, encoding="utf-8")
 
-    out, count = plan.build(root, tmp_path / "out" / "pages" / "plan.html")
+    out, count, warnings = plan.build(root, tmp_path / "out" / "pages" / "plan.html")
 
     page = out.read_text(encoding="utf-8")
     now = page.split('<div class="now">', 1)[1].split("</div></div>", 1)[0]
-    assert count == 9
+    assert count == 9 and warnings == []
     assert '<section class="seg g-paused">' in page and "<em>Paused</em>" in page
-    assert '<button class="mini s-accepted" data-row="S2"><b>S2</b> Import law' in now
+    assert '<button class="mini s-active" data-row="S2"><b>S2</b> Import law' in now
     assert '<button class="mini s-proposed" data-row="S3"><b>S3</b> Execution admission<span>waits for S2</span>' in page
     assert 'data-row="S4"><b>S4</b>' not in now
-    assert '<div class="chip s-delivered ride small"><button class="hit" data-row="B12b"' in page
+    assert '<div class="chip s-complete ride small"><button class="hit" data-row="B12b"' in page
     assert '<i class="tag">Inherited from</i>' in page
     assert '<li id="m2-b12a">' in page
     assert '<a href="../../repo/docs/FEATURES.md">the features</a>' in page
@@ -199,6 +199,33 @@ def test_plan_groups_rows_under_sub_headings_and_folds_finished_groups(tmp_path:
     page = plan.build(root, tmp_path / "plan.html")[0].read_text(encoding="utf-8")
     assert '<details class="fold grp"><summary>Foundation <span>S1–S2 · 2 done</span>' in page
     assert '<div class="grp"><h4>Further</h4>' in page
+
+
+def test_plan_reports_rows_that_break_the_status_rule(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "M2_PLAN.md").write_text("""### Segment B — See
+
+- **M2-B1 Unknown word** (in progress; accepted by the user, 2026-12-20).
+- **M2-B2 No date** (complete; `abc1234`).
+- **M2-B3 Parent left open** (proposed; split into B3a).
+- **M2-B3a Child** (complete, 2026-12-20).
+- **M2-B4 Closed but open** (active, accepted 2026-12-20).
+  - **Delivered** in `abc1234`.
+- **M2-B5 No acceptance** (active).
+- **M2-B6 Fine** (active, accepted 2026-12-20; waits for the user).
+- **M2-B7** (complete, 2026-12-20). No title.
+
+**M2-B8 Not a list item** (complete, 2026-12-20).
+""", encoding="utf-8")
+
+    out, _, warnings = plan.build(tmp_path, tmp_path / "plan.html")
+
+    assert [w.split(" ", 1)[0] for w in warnings] == [
+        "M2-B7", "M2-B8", "M2-B1", "M2-B2", "M2-B3", "M2-B4", "M2-B5"]
+    assert "leaves it out" in warnings[0] and "leaves it out" in warnings[1]
+    assert "opens with 'in'" in warnings[2] and "docs/M2_PLAN.md:3" in warnings[2]
+    # An unknown state never passes for a known one.
+    assert '<div class="chip s-unclear"><button class="hit" data-row="B1"' in out.read_text(encoding="utf-8")
 
 
 def test_architecture_model_resolves_against_this_checkout() -> None:

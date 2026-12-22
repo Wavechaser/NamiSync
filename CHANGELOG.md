@@ -357,6 +357,10 @@ import checks and installed Data, History and restore-on-close journeys passed.
   and database guidance their own blocks on the architecture page, so every
   source file has an owner again, and corrected its ledger version, CLI
   commands and control codes.
+- Narrowed the register's row states to proposed, active and complete, each
+  with its required date. The plan page shows only those and its build warns
+  about a row that breaks the rule. B3 is complete with its last split row.
+  G21 to G24 and S18 are written as rows, so the board counts them.
 
 #### Schedule desktop simplification before the rest of B (2026-12-16)
 

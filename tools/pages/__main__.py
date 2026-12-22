@@ -44,11 +44,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 path = render("architecture.html", data, out / "namisync-architecture.html")
                 print(f"{path}  {len(data['nodes'])} blocks, {len(data['edges'])} wires, "
                       f"{len(data['contracts'])} contracts, {len(data['traces'])} traces")
-                for warning in warnings:
-                    print(f"warning: {warning}", file=sys.stderr)
             else:
-                path, count = plan.build(ROOT, out / "namisync-m2-plan.html")
+                path, count, warnings = plan.build(ROOT, out / "namisync-m2-plan.html")
                 print(f"{path}  {count} checkpoints")
+            for warning in warnings:
+                print(f"warning: {warning}", file=sys.stderr)
     except PageError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -105,10 +105,11 @@ so review that input when the history or architecture changes.
   of the default suite, which adds a few seconds. `--no-test-count` leaves it
   out. The page says the figure is a collection count, not a run.
 - The plan page reads each `**M2-…**` row's status parenthetical and the bold
-  labels of its sub-bullets. It never summarizes prose. A row whose status is
-  still accepted but which has a **Delivered** or **Closed** label, or whose
-  parent is closed, shows as delivered, dated from that line or the commit it
-  names. "Next" lists proposed rows in the first open segment whose `after`
+  labels of its sub-bullets. It never summarizes prose. The build warns about a
+  status that breaks the register's
+  [Status rule](M2_PLAN.md#how-the-register-works), including a split row left
+  open after its last child completed, and about a row not written in the form
+  the board reads. A state it does not know shows as unclear. "Next" lists proposed rows in the first open segment whose `after`
   rows are no longer proposed. A segment named in the work order's "Pause
   Segment X" shows as paused.
 - The architecture build warns about any `namisync/` source file that no block

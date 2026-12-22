@@ -50,11 +50,16 @@ casually change the live production databases (M2-A1).
   or split (M2-B9a, M2-B9b), and an id is never reused once its row is
   accepted. Completed segments list
   their rows in numerical order.
-- **Status.** Proposed, accepted, active or complete. Every row is proposed
-  until the user accepts it, and a proposed row authorizes nothing. The
-  commit that closes a row, or records its delivery, changes its status to
-  `complete, YYYY-MM-DD` with the closing date, keeping the acceptance date
-  after it; a split row's parent completes when its last child does.
+- **Status.** A row reads `- **M2-A1 Title** (status)`. Its status opens with
+  one of three states and no other word:
+  - `proposed`: every row until the user accepts it. It authorizes nothing.
+  - `active, accepted YYYY-MM-DD`: from the user's acceptance until the row
+    closes. A wait or hold is said after the date, not by another state.
+  - `complete, YYYY-MM-DD`: set, with the closing date, by the commit that
+    closes the row or records its delivery. The acceptance date may follow. The
+    commit that completes a split row's last child completes its parent.
+
+  `python -m tools.pages plan` warns about a row that breaks this.
 - **Where requirements go.** A checkpoint's first commit moves the decisions it
   relies on from the feature specification into the owning documents (FEATURES,
   ARCHITECTURE, DATABASE and the component documents), makes any pending
@@ -865,8 +870,8 @@ Checkpoints:
     release, replay, queued sessions returning to pending, queue control)
     found none outside `obsolete/`, plus link and diff checks. No product
     tests, since nothing executable changed.
-- **M2-B3 Data page** (proposed; split into B3a to B3c by user direction,
-  2026-12-13). Reconciled FEATURES' Location Forgetting. Depends on A3 and
+- **M2-B3 Data page** (complete, 2026-12-23; split into B3a to B3c by user
+  direction, 2026-12-13). Reconciled FEATURES' Location Forgetting. Depends on A3 and
   A4.
 - **M2-B21 Staged migration and ledger indexes** (complete, 2026-12-19;
   proposed 2026-12-18 by user direction, before B3a). The migration
@@ -1945,11 +1950,11 @@ review. New maintenance functions and B3b bug fixes stay outside this segment.
   what History recorded at the time ([BUG-0447](BUGS.md#bug-0447), `08cacba6`).
   All 268 affected checks and the installed maintenance journey passed again.
   No bridge, ledger, CLI or keyboard behavior changed.
-- **M2-G2 Keyboard navigation** (complete 2026-12-21, `49afd5df`). History
+- **M2-G2 Keyboard navigation** (complete, 2026-12-21, `49afd5df`). History
   runs, Locations, Presets and Recent pairs have one Tab stop for row actions per table.
   Up, Down, Home and End move focus. Enter and Space activate the button.
   The preset editor, plain tables and tree keep their keyboard behavior.
-- **M2-G3 Volume identity** (complete 2026-12-21, `3560f4a8`). Locations
+- **M2-G3 Volume identity** (complete, 2026-12-21, `3560f4a8`). Locations
   shows the recorded label when present and always the serial. The recorded
   path remains unchanged. Drive letter resolution stays deferred.
   See [Locations and Database](DESKTOP_UI.md#locations-and-database).
@@ -1961,13 +1966,13 @@ development window closed. At `fe2e0da6`, 10069 ordinary tests passed and
 The installed Locations journey checks keyboard travel to an offscreen
 row, activation, Tab exit and serial visibility at both window sizes.
 
-- **M2-G4 Record pages** (complete 2026-12-21, `134c6643`). The three
+- **M2-G4 Record pages** (complete, 2026-12-21, `134c6643`). The three
   pages use cards. Runs and Locations share tree resize controls, with
   Folders and Location absorbing both drag and window changes. Presets
   and Recent pairs have no handles.
-- **M2-G5 Database icons** (complete 2026-12-21, `444d09c4`). Database
+- **M2-G5 Database icons** (complete, 2026-12-21, `444d09c4`). Database
   Settings marks the entrance. Restore and Delete keep their dialogs.
-- **M2-G6 Preset editing** (complete 2026-12-21, `60f81be5`). Edit fills
+- **M2-G6 Preset editing** (complete, 2026-12-21, `60f81be5`). Edit fills
   when active. The rename controls fit the same width as Availability.
   Delete arms for five seconds and requires a second activation.
 
@@ -1975,15 +1980,15 @@ G4–G6 passed independent and integrated review. All 59 headed tests passed at 
 rerunning the frame and default task-shell checks. The ordinary suite
 passed 10069 tests with 6 skipped.
 
-- **M2-G7 Inline creation and feedback** (complete 2026-12-21, `78534683`).
+- **M2-G7 Inline creation and feedback** (complete, 2026-12-21, `78534683`).
   Setup places Save preset before Add pair. The Presets table uses a narrower
   name column and appends the temporary editor, scrolling as needed. The
   saved row takes its place. Exceptional feedback sits beside the title.
-- **M2-G8 Saved ordering** (complete 2026-12-21, `a0059f39`). The new
+- **M2-G8 Saved ordering** (complete, 2026-12-21, `a0059f39`). The new
   [bridge operation](BRIDGE.md#preset-values) moves a preset within its
   type. The store checks the submitted order under its mutex and preserves
   the other type's slots. No file format change or automatic replay.
-- **M2-G9 Edit handles** (complete 2026-12-21, `25211ee7`, `223f050c`). Drag the
+- **M2-G9 Edit handles** (complete, 2026-12-21, `25211ee7`, `223f050c`). Drag the
   dotted handle to an insertion line or move with Up and Down. Only the
   reread changes the displayed order. G9 also covers a reserved handle
   slot aligned with Name and transparent editor actions. The installed
@@ -1999,14 +2004,14 @@ The installed gate passed 58 of 59 at `223f050c`. Setup missed online
 hover, then offline pointer feedback on retry. All 16 private-desktop
 journeys passed, including Setup. The cause remains unconfirmed.
 
-- **M2-G10 Clear buttons** (complete 2026-12-21, `803a1f3f`). Rail,
+- **M2-G10 Clear buttons** (complete, 2026-12-21, `803a1f3f`). Rail,
   Setup and review controls share the clear button states. Active toggles
   retain their accents and inline Save uses outline artwork.
-- **M2-G11 Volume identity** (complete 2026-12-21, `3ec591c3`, `ffcca25e`).
+- **M2-G11 Volume identity** (complete, 2026-12-21, `3ec591c3`, `ffcca25e`).
   The [preset bridge](BRIDGE.md#preset-values) carries saved serials and
   labels from the existing availability probe, independent of folder
   presence. No drive letters or storage changes.
-- **M2-G12 Preset presentation** (complete 2026-12-21, `75fb13ea`).
+- **M2-G12 Preset presentation** (complete, 2026-12-21, `75fb13ea`).
   [Presets](DESKTOP_UI.md#presets) center marked paths with middle
   clipping beside four fixed Sync indicators. Integrity keeps one path.
 
@@ -2015,15 +2020,15 @@ G10–G12 passed independent and integrated review.
 All 59 installed desktop tests, 13 import contracts and the pinned
 icon catalog check passed.
 
-- **M2-G13 Gallery header** (complete 2026-12-21, `33efc9bf`). Gallery
+- **M2-G13 Gallery header** (complete, 2026-12-21, `33efc9bf`). Gallery
   controls wrap below the caption strip. The installed gallery checks
   placement at catalog and minimum window sizes.
-- **M2-G14 Volume badges and checksums** (complete 2026-12-21, `421b0ea6`).
+- **M2-G14 Volume badges and checksums** (complete, 2026-12-21, `421b0ea6`).
   Presets badge both label and serial. Locations badges only the serial.
   Volume serials and item detail checksums use monospace.
-- **M2-G15 Active indicators** (complete 2026-12-21, `41a580d3`). Plan
+- **M2-G15 Active indicators** (complete, 2026-12-21, `41a580d3`). Plan
   and Presets use pinned Filled artwork for active settings.
-- **M2-G16 Preset table** (complete 2026-12-21, `ebd09ffd`, `fcc2ffb8`). Empty tables
+- **M2-G16 Preset table** (complete, 2026-12-21, `ebd09ffd`, `fcc2ffb8`). Empty tables
   retain their five slots. Names wrap to two lines in 10rem. Source and
   Target stay in tooltips and accessible labels.
 
@@ -2032,7 +2037,7 @@ At `ebd09ffd`, 10,085 ordinary tests passed with 6 skipped.
 All 59 installed desktop checks passed. After the badge spacing and font
 adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
 
-- **M2-G17 Calendar preview** (complete 2026-12-21). The gallery exercises
+- **M2-G17 Calendar preview** (complete, 2026-12-21). The gallery exercises
   single dates and inclusive ranges with keyboard navigation, native
   continuous scrolling, first-day month labels, interruptible header
   jumps, optional date limits, circular days, connected
@@ -2041,12 +2046,12 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   wheel, icon and gallery-support checks passed. History integration
   follows in G18.
 
-- **M2-G18 History calendar** (complete 2026-12-21). A single calendar
+- **M2-G18 History calendar** (complete, 2026-12-21). A single calendar
   offers Range, From, Through and Clear. Apply commits whole local dates.
   History keeps its ten calendar years, paging and existing bridge. All
   344 focused tests and five installed History and gallery checks passed.
 
-- **M2-G19 History and Data controls** (complete 2026-12-21). Filter by a bounded set
+- **M2-G19 History and Data controls** (complete, 2026-12-21). Filter by a bounded set
   of activities before cursor paging across the web bridge, service,
   workflow and History reader. Keep single-kind and CLI reads, date bounds,
   stale reply handling and existing page destinations. Use Until, ISO
@@ -2054,29 +2059,31 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   Ordinary tests passed except one parallel mid-copy restore refusal.
   Both interrupted restore cases passed serially. The cause is unknown.
 
-- **M2-G20 Gallery layout** (complete 2026-12-21). Responsive grids
+- **M2-G20 Gallery layout** (complete, 2026-12-21). Responsive grids
   use the page width for states and icons. Legacy lists remain offscreen
   for diagnostics. The inventory joins section overlap checks. All four
   installed checks passed after [BUG-0452](BUGS.md#bug-0452).
 
-- **G21–G24** (complete 2026-12-22).
-  - **M2-G21** (complete 2026-12-22). Editable Setup has its own Sync
-    and Integrity selector. Title selectors align with work cards. Setup,
-    task shell and 18 frame checks passed, including long status text.
-  - **M2-G22** (complete 2026-12-22). Locations uses the review search
-    control. The workflow matches recorded paths and volume identities
-    before paging, without an index or live probes. Reader, bridge and
-    installed Data checks covered literal matches, prefixes and paging.
-    The frontend probe covered stale reads and selection reset. The path
-    identity guard counts the two text-search expressions explicitly.
-    Location actions still use reviewed ledger identities.
-  - **M2-G23** (complete 2026-12-22). Inline copy and verification bars
-    reuse the shared progress painter and reduced-motion rules. Row probes
-    and installed execution and Integrity journeys passed.
-  - **M2-G24** The gallery shows an interactive selector and calendars
-    after the control matrix. Buttons keep their measured states in the
-    preview. All four installed checks passed after
-    [BUG-0453](BUGS.md#bug-0453).
+- **M2-G21 Setup selectors** (complete, 2026-12-22). Editable Setup has its own Sync
+  and Integrity selector. Title selectors align with work cards. Setup,
+  task shell and 18 frame checks passed, including long status text.
+
+- **M2-G22 Location search** (complete, 2026-12-22). Locations uses the review search
+  control. The workflow matches recorded paths and volume identities
+  before paging, without an index or live probes. Reader, bridge and
+  installed Data checks covered literal matches, prefixes and paging.
+  The frontend probe covered stale reads and selection reset. The path
+  identity guard counts the two text-search expressions explicitly.
+  Location actions still use reviewed ledger identities.
+
+- **M2-G23 Inline progress** (complete, 2026-12-22). Inline copy and verification bars
+  reuse the shared progress painter and reduced-motion rules. Row probes
+  and installed execution and Integrity journeys passed.
+
+- **M2-G24 Gallery controls** (complete, 2026-12-22). The gallery shows an interactive selector and calendars
+  after the control matrix. Buttons keep their measured states in the
+  preview. All four installed checks passed after
+  [BUG-0453](BUGS.md#bug-0453).
 
 ### Segment S — Simplify The Desktop
 
@@ -2811,40 +2818,40 @@ sets stay protected. B3c retains its migration backup question.
 
 #### Maintenance close
 
-**M2-S18 Segment close** (complete, 2026-12-20). Reviewed `94c5eadd`
-through `fb2f148a`. The earlier closes below keep their own baselines.
+- **M2-S18 Segment close** (complete, 2026-12-20). Reviewed `94c5eadd`
+  through `fb2f148a`. The earlier closes below keep their own baselines.
 
-- **Guidance and recording.** Desktop guidance still targets the selected
-  database pair. Check owns CLI diagnosis. Forget and Purge share CLI
-  confirmation and result handling but keep distinct review tokens and
-  transactions. Both adapters read the same advisory History result without
-  a second diagnosis. History keeps the location lookup for other runs.
-  An unfinished Forget or Purge remains unknown even if a later run ends.
-  Only Restore begins recording after its effect is confirmed.
-- **Desktop actions.** Locations and Database share confirmation and
-  settlement. A lost reply prompts a fresh read without replay. The tests
-  still distinguish wrong command targets and false success from rewording.
-  Rotation uses generation for order only. Individual deletion uses the
-  listed file's identity under the owning claim. No bulk or update backup
-  deletion was added.
-- **Size.** [S9 counts](#test-simplification-and-exit) include shared
-  helpers. Per-row deltas are above. S23–S28 met both reduction targets.
-  S29–S31 are reported separately. No unrelated code changed.
+  - **Guidance and recording.** Desktop guidance still targets the selected
+    database pair. Check owns CLI diagnosis. Forget and Purge share CLI
+    confirmation and result handling but keep distinct review tokens and
+    transactions. Both adapters read the same advisory History result without
+    a second diagnosis. History keeps the location lookup for other runs.
+    An unfinished Forget or Purge remains unknown even if a later run ends.
+    Only Restore begins recording after its effect is confirmed.
+  - **Desktop actions.** Locations and Database share confirmation and
+    settlement. A lost reply prompts a fresh read without replay. The tests
+    still distinguish wrong command targets and false success from rewording.
+    Rotation uses generation for order only. Individual deletion uses the
+    listed file's identity under the owning claim. No bulk or update backup
+    deletion was added.
+  - **Size.** [S9 counts](#test-simplification-and-exit) include shared
+    helpers. Per-row deltas are above. S23–S28 met both reduction targets.
+    S29–S31 are reported separately. No unrelated code changed.
 
-  | Scope | Product | Tests | Tools | Total |
-  | --- | ---: | ---: | ---: | ---: |
-  | G1 `94c5eadd` | 109,664 | 254,925 | 25,740 | 390,329 |
-  | S23–S28 | −333 | −180 | 0 | −513 |
-  | S29–S31 | +199 | +180 | 0 | +379 |
-  | Integrated `fb2f148a` | 109,530 | 254,925 | 25,740 | 390,195 |
-  | Net | −134 | 0 | 0 | −134 |
+    | Scope | Product | Tests | Tools | Total |
+    | --- | ---: | ---: | ---: | ---: |
+    | G1 `94c5eadd` | 109,664 | 254,925 | 25,740 | 390,329 |
+    | S23–S28 | −333 | −180 | 0 | −513 |
+    | S29–S31 | +199 | +180 | 0 | +379 |
+    | Integrated `fb2f148a` | 109,530 | 254,925 | 25,740 | 390,195 |
+    | Net | −134 | 0 | 0 | −134 |
 
-- **Verification.** Serial ordinary suite 10,069 passed, six skipped
-  (five link privilege cases and one exFAT case). All 13 import contracts and the installed
-  Data, History and restore-on-close journeys passed.
-- **Outside S.** [BUG-0441](BUGS.md#bug-0441) remains deferred.
-  [BUG-0445](BUGS.md#bug-0445) and [BUG-0446](BUGS.md#bug-0446)
-  remain open. B3c and B22 stay on hold.
+  - **Verification.** Serial ordinary suite 10,069 passed, six skipped
+    (five link privilege cases and one exFAT case). All 13 import contracts and the installed
+    Data, History and restore-on-close journeys passed.
+  - **Outside S.** [BUG-0441](BUGS.md#bug-0441) remains deferred.
+    [BUG-0445](BUGS.md#bug-0445) and [BUG-0446](BUGS.md#bug-0446)
+    remain open. B3c and B22 stay on hold.
 
 #### Renewed segment close
 
