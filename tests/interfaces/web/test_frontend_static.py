@@ -404,7 +404,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "bridge.js": ["./causes.js"],
         "causes.js": [],
         "execution_confirmation.js": ["./render.js"],
-        "file_row.js": [],
+        "file_row.js": ["./render.js"],
         "icons.js": [],
         "integrity.js": ["./file_row.js", "./icons.js", "./render.js"],
         "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
@@ -1684,12 +1684,12 @@ def test_plan_row_renderer_is_active_and_consumes_only_projected_views(
     assert "presenceForm" not in integrity
     assert ".dataset.form" not in integrity
     assert 'label.className = "nami-file-state-label";' in integrity
-    assert "cell.append(label);" in integrity
+    assert "cell.replaceChildren(label);" in integrity
     assert 'progress.className = "nami-progress nami-progress--inline";' in file_row
     assert 'progress.setAttribute("role", "progressbar");' in file_row
     assert 'progress.ariaLabel = label;' in file_row
     assert 'progress.ariaValueNow = String(percent);' in file_row
-    assert 'bar.style.setProperty("--nami-progress-value", `${percent}%`);' in file_row
+    assert 'paintProgress(progress, { value: percent, lifecycle }, key);' in file_row
     assert "item_bytes_done" not in dormant_renderers
     assert "item_bytes_total" not in dormant_renderers
 

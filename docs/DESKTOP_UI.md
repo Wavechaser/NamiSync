@@ -356,7 +356,10 @@ a canceled session's is canceled, and an indeterminate one stops animating with
 them. A rising value glides linearly over the time since its last change, clamped
 to 50–400 ms, so the bar trails the reported value by about one update and never
 shows unreported progress; a falling value or a different task or session jumps.
-Reduced motion keeps the instant transition.
+Reduced motion keeps the instant transition. Inline copy and verification
+bars use the same painter. A live row retains its track across updates.
+A new row or a different item in Integrity details starts at its own
+reported value.
 
 | Shared geometry | Contract |
 | --- | --- |

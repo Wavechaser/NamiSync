@@ -329,16 +329,14 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           ? `${ordinaryItem.detail_omitted_count} details omitted` : null].filter(Boolean).join(" · ")
       : row.is_container || row.row_id === null ? stateText
         : `${label(row.presence)} · ${label(row.verification_state)}${row.reappeared ? " · Reappeared" : ""}`;
-    const key = JSON.stringify([live, percent, ordinaryItem?.result, stateKey, stateText, title]);
+    // Details shares one status slot across items, even within a single run.
+    const progressKey = live ? `${record.sessionId(task)}:${active.item_id}` : null;
+    const key = JSON.stringify([progressKey, percent, ordinaryItem?.result, stateKey, stateText, title]);
     if (reuse && renderedPresence.get(state) === key) return;
-    const content = createIntegrityCell(document, "", "primary",
-      live ? "" : ordinaryItem?.result ?? stateKey, live && percent !== undefined ? "verifying" : undefined,
-      stateText, percent);
-    state.replaceChildren(...Array.from(content.children));
-    delete state.dataset.integrity;
-    delete state.dataset.lifecycle;
     delete state.dataset.integrityState;
-    Object.assign(state.dataset, content.dataset);
+    createIntegrityCell(document, "", "primary",
+      live ? "" : ordinaryItem?.result ?? stateKey, live && percent !== undefined ? "verifying" : undefined,
+      stateText, percent, state, progressKey);
     if (!live && ordinaryItem !== null) state.dataset.integrityState = ordinaryItem.result;
     state.title = title;
     renderedPresence.set(state, key);

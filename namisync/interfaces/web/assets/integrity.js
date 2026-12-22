@@ -2,12 +2,10 @@ import { renderFileProgress } from "./file_row.js";
 import { createIcon } from "./icons.js";
 import { renderText } from "./render.js";
 
-function createCell(ownerDocument, className, column, text) {
+function createCell(ownerDocument, className) {
   const cell = ownerDocument.createElement("div");
   cell.className = `nami-file-row__cell ${className}`;
-  cell.dataset.fileColumn = column;
   cell.setAttribute("role", "cell");
-  renderText(cell, text);
   return cell;
 }
 
@@ -19,10 +17,14 @@ export function createIntegrityCell(
   lifecycle,
   text,
   progressPercent,
+  cell = createCell(ownerDocument, className),
+  progressKey,
 ) {
-  const cell = createCell(ownerDocument, className, column, "");
+  cell.dataset.fileColumn = column;
+  delete cell.dataset.integrity;
+  delete cell.dataset.lifecycle;
   if (lifecycle === "verifying") {
-    renderFileProgress(cell, text, progressPercent, lifecycle);
+    renderFileProgress(cell, text, progressPercent, lifecycle, progressKey);
     return cell;
   }
   if (lifecycle !== undefined) {
@@ -33,7 +35,7 @@ export function createIntegrityCell(
   const label = ownerDocument.createElement("span");
   label.className = "nami-file-state-label";
   renderText(label, text);
-  cell.append(label);
+  cell.replaceChildren(label);
   return cell;
 }
 

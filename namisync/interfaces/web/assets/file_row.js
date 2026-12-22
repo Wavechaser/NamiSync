@@ -1,19 +1,21 @@
-export function renderFileProgress(cell, label, percent, lifecycle) {
-  const ownerDocument = cell.ownerDocument;
+import { paintProgress } from "./render.js";
+
+// Keep the track attached for the same row so its width transition can run.
+export function renderFileProgress(cell, label, percent, lifecycle, key = lifecycle) {
   cell.dataset.lifecycle = lifecycle;
-
-  const progress = ownerDocument.createElement("div");
-  progress.className = "nami-progress nami-progress--inline";
-  progress.dataset.lifecycle = lifecycle;
-  progress.setAttribute("role", "progressbar");
+  let progress = cell.children[0];
+  if (!progress?.classList.contains("nami-progress")) {
+    progress = cell.ownerDocument.createElement("div");
+    progress.className = "nami-progress nami-progress--inline";
+    progress.setAttribute("role", "progressbar");
+    progress.ariaValueMin = "0";
+    progress.ariaValueMax = "100";
+    const bar = cell.ownerDocument.createElement("div");
+    bar.className = "nami-progress__bar";
+    progress.append(bar);
+    cell.replaceChildren(progress);
+  }
   progress.ariaLabel = label;
-  progress.ariaValueMin = "0";
-  progress.ariaValueMax = "100";
   progress.ariaValueNow = String(percent);
-
-  const bar = ownerDocument.createElement("div");
-  bar.className = "nami-progress__bar";
-  bar.style.setProperty("--nami-progress-value", `${percent}%`);
-  progress.append(bar);
-  cell.append(progress);
+  paintProgress(progress, { value: percent, lifecycle }, key);
 }

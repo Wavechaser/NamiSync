@@ -2188,9 +2188,15 @@ const progressPresence = progressRow.querySelector(".nami-integrity-row__presenc
 progressCheckbox.focus();
 const activeBar = () => progressPresence.querySelector(".nami-progress");
 assert.equal(activeBar().ariaValueNow, "25");
+const originalTrack = activeBar();
+assert.equal(originalTrack.style.values.get("--nami-progress-step"), "0ms");
 presentationTask.snapshot.progressPresentation = {...presentationTask.snapshot.progressPresentation, itemPercent:70};
 presentationPane.render(presentationTask);
 assert.equal(activeBar().ariaValueNow, "70");
+assertSameNode(activeBar(), originalTrack, "progress keeps the live track attached");
+assert.equal(originalTrack.detachCount ?? 0, 0);
+const glide = parseInt(originalTrack.style.values.get("--nami-progress-step"), 10);
+assert.ok(glide >= 50 && glide <= 400);
 assertSameNode(progressCheckbox.parentElement.parentElement, progressRow, "progress retains the row");
 assertSameNode(document.activeElement, progressCheckbox, "progress retains checkbox focus");
 for (const patch of [{itemPercent:null}, {activeItem:{item_type:"integrity", item_id:"foreign:row"}}]) {

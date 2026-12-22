@@ -622,10 +622,14 @@ class RowElement {
   constructor(tagName, ownerDocument) {
     this.tagName = tagName; this.ownerDocument = ownerDocument;
     this.children = []; this.dataset = {}; this.attributes = {}; this.className = "";
-    this.style = { setProperty() {} };
+    this.style = { setProperty(name, value) { this[name] = value; } };
   }
   get classList() {
-    return { add: (...names) => { this.className = [...new Set([...this.className.split(" ").filter(Boolean), ...names])].join(" "); } };
+    return {
+      add: (...names) => { this.className = [...new Set([...this.className.split(" ").filter(Boolean), ...names])].join(" "); },
+      contains: name => this.className.split(" ").includes(name),
+      toggle: (name, enabled) => { if (enabled) this.classList.add(name); },
+    };
   }
   get textContent() { return this.text ?? ""; }
   set textContent(value) { this.text = value; this.children = []; rowTextWrites += 1; }
@@ -705,17 +709,31 @@ const originalCells = [...updating.children];
 const intentCell = updating.children.find(child => child.dataset.fileColumn === "primary");
 const checksumCell = updating.children.find(child => child.className.includes("nami-plan-row__checksum"));
 const notesCell = updating.children.find(child => child.className.includes("nami-file-row__notes"));
+let previousTrack;
 for (const patch of [
   {lifecycleKey:"executing", intentText:"Copying", progressPercent:40},
   {progressPercent:80},
+  {progressPercent:20},
   {lifecycleKey:"completed", intentText:"Completed", progressPercent:undefined,
     checksumText:"abcdef01", notesText:"Recording delayed"},
   {verification:true, verificationProgressPercent:30},
+  {verificationProgressPercent:60},
   {verification:undefined, verificationProgressPercent:undefined, notesText:""},
   {lifecycleKey:undefined, intentKey:"copy", intentText:"Copy"},
 ]) {
   Object.assign(changingView, patch);
   updatePlanRowExecution(updating, changingView);
+  const track = descendants(intentCell).find(child => child.attributes.role === "progressbar");
+  if (track) {
+    const percent = changingView.progressPercent ?? changingView.verificationProgressPercent;
+    const step = parseInt(track.style["--nami-progress-step"], 10);
+    if (previousTrack) assert.ok(previousTrack === track, "rising and falling updates keep the track");
+    if (percent === 80 || percent === 60) assert.ok(step >= 50 && step <= 400);
+    else assert.equal(step, 0, "new and falling values snap");
+    assert.equal(track.ariaValueNow, String(percent));
+    assert.equal(track.style["--nami-progress-value"], `${percent}%`);
+  }
+  previousTrack = track;
   for (const [index, cell] of originalCells.entries()) assert.equal(updating.children[index] === cell, true,
     "dynamic facts keep every existing cell and its static controls");
   assert.equal(checksumCell.textContent, changingView.checksumText);

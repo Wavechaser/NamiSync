@@ -64,8 +64,8 @@ export function renderFilesystemText(element, text) {
   renderText(element, visibleFilesystemText(text));
 }
 
-// The persistent progress bars' one painter (the task rail and the status
-// card on Plan and Integrity). bar: { value, indeterminate, lifecycle }; key
+// The persistent progress bars' one painter (rail, status and file rows
+// on Plan and Integrity). bar: { value, indeterminate, lifecycle }; key
 // names whose progress the bar shows, so a different subject never animates
 // from the last one's value. A rising value glides linearly over the time
 // since the last change (clamped), so steady updates read as steady motion one

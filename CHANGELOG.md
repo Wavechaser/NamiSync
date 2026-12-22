@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Smooth file progress in review tables (2026-12-22)
+
+Copy and verification bars now glide between updates for the same item.
+Falling values and new items display immediately.
+
 #### Search all recorded locations (2026-12-22)
 
 Locations searches across pages by recorded path, volume label and serial.

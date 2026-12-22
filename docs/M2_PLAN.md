@@ -2059,8 +2059,9 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
     before paging, without an index or live probes. Reader, bridge and
     installed Data checks covered literal matches, prefixes and paging.
     The frontend probe covered stale reads and selection reset.
-  - **M2-G23** Match review progress smoothing within the same file row.
-    Check resets, motion preferences and both review pages.
+  - **M2-G23** (complete 2026-12-22). Inline copy and verification bars
+    reuse the shared progress painter and reduced-motion rules. Row probes
+    and installed execution and Integrity journeys passed.
   - **M2-G24** Show the selector and nearby calendars in the gallery.
     Verify button states and geometry in the installed gallery modes.
 

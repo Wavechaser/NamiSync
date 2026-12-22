@@ -101,9 +101,14 @@ function createCell(ownerDocument, className, column) {
   return cell;
 }
 
-function renderIntent(intent, rowView) {
+function renderIntent(intent, rowView, previous) {
   const ownerDocument = intent.ownerDocument;
-  intent.replaceChildren();
+  const keepVerification = previous?.verificationProgressPercent !== undefined
+    && rowView.verificationProgressPercent !== undefined
+    && previous.progressPercent === undefined && rowView.progressPercent === undefined;
+  const keepExecution = previous?.progressPercent !== undefined && rowView.progressPercent !== undefined
+    && !previous.verification && !rowView.verification;
+  if (!keepVerification && !keepExecution) intent.replaceChildren();
   delete intent.dataset.lifecycle;
   delete intent.dataset.intent;
   if (rowView.lifecycleKey !== undefined) {
@@ -118,6 +123,8 @@ function renderIntent(intent, rowView) {
       rowView.progressPercent,
       rowView.lifecycleKey,
     );
+  } else if (keepVerification) {
+    updateText(intent.children[0], rowView.intentText);
   } else {
     const intentLabel = ownerDocument.createElement("span");
     intentLabel.className = "nami-file-state-label";
@@ -125,7 +132,7 @@ function renderIntent(intent, rowView) {
     intent.append(intentLabel);
   }
   if (rowView.verification === true) {
-    const verification = ownerDocument.createElement("div");
+    const verification = keepVerification ? intent.children[1] : ownerDocument.createElement("div");
     verification.className = "nami-plan-row__verification";
     if (rowView.verificationProgressPercent === undefined) {
       verification.dataset.lifecycle = "verifying";
@@ -138,7 +145,7 @@ function renderIntent(intent, rowView) {
         "verifying",
       );
     }
-    intent.append(verification);
+    if (!keepVerification) intent.append(verification);
   }
 }
 
@@ -194,7 +201,9 @@ export function updatePlanRowExecution(element, rowView) {
     throw new TypeError("updatePlanRowExecution view is invalid");
   }
   const rendered = renderedRows.get(element);
-  if (INTENT_FIELDS.some(key => rendered.view[key] !== rowView[key])) renderIntent(rendered.intent, rowView);
+  if (INTENT_FIELDS.some(key => rendered.view[key] !== rowView[key])) {
+    renderIntent(rendered.intent, rowView, rendered.view);
+  }
   updateText(rendered.checksum, rowView.checksumText);
   updateText(rendered.notes, rowView.notesText);
   rendered.view = {...rowView};
