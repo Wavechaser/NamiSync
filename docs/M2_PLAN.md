@@ -19,7 +19,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's manual pruning and reset are
-complete. Its automatic pruning waits for a design discussion with the user.
+complete. Its automatic pruning is in progress (user, 2026-12-22).
 B22 remains on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1112,8 +1112,7 @@ Checkpoints:
     conditions worded as access problems on the command line. BUG-0442 and
     BUG-0443 were fixed in M2-B3c.
 - **M2-B3c History pruning and archive-and-reset** (manual pruning and reset
-  delivered, 2026-12-22; automatic pruning waits for its design with the
-  user). Depends on B3a and B6. Accepted by the user, 2026-12-20. Delivered:
+  delivered, 2026-12-22; automatic pruning in progress). Depends on B3a and B6. Accepted by the user, 2026-12-20. Delivered:
   - **O1** (`ece84e83`). [Pruning](HISTORY.md#pruning) in the History
     database. v10 adds a mark per run and stage and counts of what each stage
     removed. A pruned run's outcome and counts read as before.
@@ -1135,24 +1134,37 @@ Checkpoints:
        reappearances. Everything else becomes a count.
     2. Archive-and-reset, for either database, is on the command line only.
     3. Manual pruning comes first. The two dates are a setting.
-    4. Automatic pruning joins this row after it, not instead of it. How it
-       runs needs more design and discussion with the user before any build.
-       The user leans toward startup, when nothing is running, within a fixed
-       time, pruning as much as fits.
+    4. Automatic pruning joins this row after it, not instead of it (O6).
   - **Defaults taken** (orchestrator, 2026-12-22). A run's age counts from its
     recorded end in whole local days. 30 and 365 days, 1 to 18,250, the
     second never shorter than the first. No backup is made first, and the
     confirmation says so. Moves, case changes, degraded recordings and
     unknown kinds are kept at stage one. A scan records no file details in
     History, so its disappearances and reappearances are only in the ledger.
-  - **Automatic pruning, to discuss.** The rate was about 1 s per 100,000
-    receipts in the design study. It needs no compaction, since later runs
-    reuse the freed space. A fixed time falls behind when a start's share is
-    larger than what was added since the last one, and an app left open or
-    used only from the command line has no start. Inferred: turning it on
-    through an ordinary counted prune would clear the backlog and be the
-    consent. Alternative to a fixed time: prune just after the window opens,
-    batch by batch, and stop when a task starts.
+  - **O6 Automatic pruning** (accepted by the user, 2026-12-22; in progress).
+    Measured on a scratch History: 188,800 details in 3.1 s in 22 batches,
+    the longest 0.7 s. A weekly sync of 100,000 files therefore adds a second
+    or two of pruning a week, so there is no fixed time limit.
+    - *When.* Desktop only. After the window is ready, and again after a task
+      settles, at most one completed pass a local day per window. It works
+      batch by batch in the service's idle interval. A task start waits for
+      the current batch, and pruning stops once a start is waiting.
+    - *Consent.* Off by default. Turning it on runs the ordinary counted
+      prune, and it is on only once that prune completes. Shortening either
+      period, on any surface, turns it off, so a shorter period is always
+      confirmed. No further question is asked.
+    - *Effects.* The same stages, validation and claims as a manual prune. No
+      compaction, since new runs reuse the space, and no History run (user).
+      The Database page shows when History was last pruned, read from the marks.
+    - *Declined* (user). No guard against a wrong clock. Moving across time
+      zones costs about a day of detail at most, and a changed system time is
+      the user's own.
+    - *Limits.* A command in another process can be refused while one batch
+      holds History, as with a manual prune. One run too large for the
+      five-second wait refuses a start once, retryably.
+    - *Gate.* A real task start during a pass, two processes, real kills
+      between and inside batches, each consent rule at its owner, and the
+      installed Data journey.
   - **Open for the user.** Update backups still have no removal (from M2-B21).
     The design consult advises against a control: whether one is safe to
     delete takes a full check, and even then a 0.1.0 backup may hold the only
