@@ -1275,10 +1275,18 @@ Checkpoints:
     and forget checks.
 - **M2-B9 Same-task retry and Edit setup** (proposed). In-place replacement with
   its routing, close-at-admission and reserved slot; Verification retries; task-
-  owned admitted bindings. Replacing a paused run (the predecessor wait) may
-  split off as B9b. Reconciles FEATURES' Plan Again. Depends on A5 and B6. Closes
-  on: routing tests for unrun, ran, degraded and unknown attempts, retry on a full
-  rail, and two tasks never running together.
+  owned admitted bindings. Reconciles FEATURES' Plan Again. Depends on A5 and B6.
+  Closes on routing tests for unrun, ran, degraded and unknown attempts,
+  including degraded and healthy audits after manual and automatic pruning,
+  retry on a full rail, and no overlap between a run and its replacement.
+  - **Proposed split** (2026-12-23). B9a keeps admitted bindings and prefills
+    Edit setup with Back. B9b covers ordinary replacement, routing, admission
+    recovery, capacity and Previous run. B9c covers verification retry and
+    its scope. B9d replaces paused, held and queued work, including the
+    predecessor wait.
+  - **Open.** Revisit the reserved slot against A9's 128-task limit.
+    Reserving the last slot for replacement would admit 127 ordinary tasks.
+    Refusing replacement at 128 would change the full-rail requirement.
   - **Moved forward to S3–S5.** Reuse the existing task's admission,
     settlement and review owners for replacement. B9 still owns the new
     predecessor and retry policy.
@@ -1292,6 +1300,10 @@ Checkpoints:
   bounds (64 browser command attempts and 144 admitted handlers since M2-A9),
   stop latency against A2's measurement, and a stop during
   planning ending canceled with volume custody released.
+  - **Proposed split** (2026-12-23). B10a covers planner cancellation and
+    individual Stop. B10b covers task classification, filtering and the
+    guidance below. B10c covers Stop all, batch runner pause and terminal
+    releases on a full rail. B10d covers both batch Close actions.
   - The registry's close/create race (the slot freed before the task leaves
     the registry's list) moved to M2-A13a (user direction, 2026-12-03), which
     removes it by construction before Batch Close widens it.
@@ -3407,7 +3419,13 @@ safety are settled here, and the rest are deferred to the owning segment.
 - **Verification retries.** Let users retry terminal verification or verify remaining files, including standalone verification. Same-task retry's routing and close-at-admission rules apply. “Remaining” means what the new attempt finds; the old attempt's candidates and progress do not carry over (user decision, 2026-11-20), which is the simplest model to implement.
 - **Same-task retry.** User decisions (2026-11-18, refined 2026-11-19). A retry is a fresh attempt: new scans, plan, review and sessions, with no selection, commitment or authorization carried over. To the user it happens in the same tab, as Inventory Refresh does.
   - **Model.** The in-place model is the priority. It is built from new-task parts: Retry and Edit setup create a new task from the old task's settings, which takes the old task's place in the rail, and the old task closes through the ordinary task Close when the new task's first session is admitted. Old and new are different tasks, so no attempt identity, per-attempt start-response retirement or finished-to-planning transition is needed, and a late control aimed at the closed task gets `not-found`, reported as “already finished”. The three-button alternative (Retry, Plan again in a new task and Edit setup in a new task, always offered and never closing the old task) stays available if the in-place rules prove unworkable: it is that same mechanism without the close, always predictable, but grows tabs and resident plans with every rerun. In place is the default (user decision, 2026-11-20); FEATURES' [Plan Again](FEATURES.md) fresh-task outcome survives only as the secondary “Plan again in a new task” and is reconciled when this design is accepted. Durable task recovery's lineage link keeps Task-Grouped History whole across replacements.
-  - **Where it runs.** Every result already says whether the attempt ran. An unrun attempt (a reviewed plan never started, an execution refused at preflight, a canceled scan or plan) changed no files and is rebuilt by planning again, so it always closes at admission; history is irrelevant to it. An attempt that ran closes only while its history is reliable. When its audit degraded, history holds only a committed prefix and the old page holds the only complete per-item account ([HISTORY](HISTORY.md)), so the old task is kept and the new task says why. While any outcome of the old attempt is unknown (lost updates, an unknown control or close result), no retry is offered, because it could overlap work whose result is not yet known. The user does not choose: one Retry, routed by these rules. Plan again in a new task, which never closes the old one, stays as a secondary action for comparing two setups side by side.
+  - **Where it runs.** Every result already says whether the attempt ran. An unrun attempt (a reviewed plan never started, an execution refused at preflight, a canceled scan or plan) changed no files and is rebuilt by planning again, so it always closes at admission.
+    When an attempt ran and its audit degraded, Retry keeps the old task
+    and the new task says why. The old page may hold the only complete
+    per-item account ([HISTORY](HISTORY.md)). Manual and automatic pruning
+    deliberately remove details. Neither blocks replacement on its own,
+    and neither clears an audit degradation (user decision, 2026-12-23).
+    While any outcome of the old attempt is unknown (lost updates, an unknown control or close result), no retry is offered, because it could overlap work whose result is not yet known. The user does not choose: one Retry, routed by these rules. Plan again in a new task, which never closes the old one, stays as a secondary action for comparing two setups side by side.
   - **When the old task closes.** At admission of the new task's first session. An opened but unsent Edit setup draft, a submitted start awaiting its answer, and a refused start all keep the old task; an unknown start answer keeps it behind the existing recovery fence until resolved. The old plan is closed before the new scan can produce one, so memory stays at one plan per tab.
   - **Availability.** Edit setup is offered while no session of the task is running, pausing or canceling: on finished, paused and held tasks. Otherwise it is disabled with guidance (“Pause or stop the run to change its setup”); scans and plans cannot pause, and use Stop. Opening the draft has no side effect: NamiSync never pauses a run because a form opened. For a paused run (user decision, 2026-11-20): the new task's session is admitted waiting on its predecessor (Session progress and hold reason), so a refused start still costs nothing; then the paused run is canceled. No user action releases that wait: not Resume, Resume all or a relaunch. When the cancel settles, its terminal is recorded in History, the new session becomes an ordinary pending session and the old task closes under the routing above. If the cancel fails, its outcome is unknown or it passes its deadline, the new pending session is canceled instead, which affects no files, and the old task stays. The same applies when the paused run is waiting to resume. The two tasks never both run, and the old one is never left beside a running replacement. Replacing a held or queued committed execution is intended: it was unrun, so it closes at admission like any unrun attempt, after Edit setup's confirmation, and History keeps its admission record (FEATURES' Queue Discard Audit).
   - **Confirmation and notice.** Admission happens server-side after submit, so any confirmation is on submit, and only when something would be lost: when the old task is not safe to close (Task rail batch actions), such as a paused run that could still resume, a reviewed plan whose selection a new plan does not carry, or a held or queued committed execution. Otherwise the new task shows a quiet notice (“Replaced the previous attempt”) with the “Previous run” link when the old attempt ran.
