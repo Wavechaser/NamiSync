@@ -1286,20 +1286,44 @@ Checkpoints:
   decides when replacement is allowed, what would be lost and whether the
   old task stays. B10 uses the same decisions. Review each part separately,
   then exercise replacement through a lost reply, Close and reconstruction.
+  - **Recheck** (against `a9af14ae`, 2026-12-23) and **decisions** (user,
+    2026-12-23). Order: B10a beside B9a, then B9b, B9c, B9d, B10b, B10c,
+    B10d.
+    - The host decides replacement and close eligibility from its own
+      facts. An unknown outcome is known only to the page, which may
+      withhold an action and never grant one. B9b, B10b and B10d share
+      this rule.
+    - Host task order is the rail order. A replacement is inserted beside
+      its predecessor.
+    - 127+1 is the full-rail rule. It is a threshold on the one slot
+      count, with no reservation counter. When both tasks stay, the
+      replacement keeps the last slot until a Close, and the refusal says
+      so.
+    - A paused run is not replaced in M2: its task says to stop the run
+      first. The predecessor wait, typed hold reason and cancel deadline
+      are [deferred](#ride-alongs-and-later).
+    - Verification retry stays a new session in the same task.
 - **M2-B9a Admitted bindings and Edit setup** (proposed, after B6). Keep
   admitted folder identities with the task even if no plan was produced.
   Prefill the draft from the task's settings. Resolve Sync folders and
   Inventory roots afresh, including offline, ambiguous and changed mounts.
-  Check remembered ledger ids against the originating instance (B22).
+  Keep volume identity and path only, re-admitted the way a preset's
+  folders are, with no new ingress grammar. The kept record holds no
+  ledger id, so B22's check has nothing to bind. One record per task
+  serves the draft, Plan again and readiness.
   Verify that opening the draft and going Back preserve a review, its
   selection and any session. Also test a canceled scan without a plan
-  and a reassigned drive letter. B9b adds submission.
+  and a reassigned drive letter, using B10a's Stop. B9b adds submission.
 - **M2-B9b Retry and ordinary replacement** (proposed, after B9a). Submit
   Edit setup or Retry as a fresh task in the same rail position. Keep
   Plan again in a new task as a separate action. Preserve the old task
   through refusal or an unknown reply. On admission apply the routing and
   127+1 rule under Same-task retry. Previous run opens the original History
   run by token and handles a missing run without substituting another.
+  The child keeps its predecessor's session, and History resolves the
+  token when the link is opened. A late control for a closed task reads
+  as already finished. The replaced plan is retired before the new plan
+  is published.
   - **Verify** unrun, ran, degraded and unknown outcomes, including healthy
     and degraded audits after either kind of pruning. Check the old review's
     commitment (A13a), fresh default selection and a new explicit commitment.
@@ -1311,30 +1335,41 @@ Checkpoints:
   and copied-file verification. Resolve the intended scope afresh without
   widening a selection or carrying progress or candidates forward. Verify
   changed eligibility, partial runs and a task with both execution and
-  verification results. Preserve each run's outcome and apply B9b's routing.
-- **M2-B9d Replace paused, held and queued work** (proposed, after B9c).
-  Confirm loss on submit. A held or queued commitment that never started
-  keeps its discard audit. For a paused run, including one queued to
-  resume, admit the replacement on hold before canceling the predecessor.
-  Give the hold reason a type and narrow the release check shared by
-  Resume and Resume all (A5, 2026-11-27).
-  - **Verify** that only predecessor settlement releases the wait. Race
-    Resume, Resume all, Close and lost replies. Failed, unknown or timed-out
-    cancellation must leave the original task available and cancel the
-    waiting replacement. The two runs must never overlap.
-- **M2-B10 Rail actions** (proposed, after B9). Split into B10a to B10d on
+  verification results. Preserve each run's outcome. The retry is a new
+  integrity session in the same task and replaces no task (user,
+  2026-12-23), so B9b's routing does not apply.
+- **M2-B9d Replace held and queued work** (proposed, after B9c).
+  Reduced by user decision, 2026-12-23. Confirm loss on submit. Cancel a
+  held or queued commitment that never started, keep its discard audit,
+  then replace the task as B9b does. A paused run, including one queued
+  to resume, offers no Retry or Edit setup and says to stop the run first.
+  - **Check first** that canceling an unrun commitment leaves the old
+    task usable when the replacement is then refused.
+  - **Verify** a commitment that starts between the confirmation and its
+    cancel: it is never replaced while running. Race Resume, Resume all,
+    Close and lost replies. A failed or unknown cancel leaves the original
+    task and starts no replacement. The two runs must never overlap.
+  - **Inherited.** A5 sent a refused resume returning to paused to
+    Unowned, where it is no longer listed. Trace it here.
+- **M2-B10 Rail actions** (proposed; B10b to B10d after B9b). Split into B10a to B10d on
   2026-12-23. Also depends on A5 and B8. Review each part separately, then
   exercise the actions together on a full rail with B9 replacements.
-- **M2-B10a Stop checking, scanning and planning** (proposed, after B9).
+- **M2-B10a Stop checking, scanning and planning** (proposed, beside B9a).
   Offer individual Stop through planning. Add cooperative cancellation
-  checks in planner loops (user decision, 2026-11-24). Compare time from
+  checks in planner loops (user decision, 2026-11-24) and between the
+  scans and saving the plan, with none after the save. Add the bridge
+  command that cancels a plan or scan session without closing its task.
+  Stop is offered once the session is known. Checking has no session, so
+  its Stop abandons the folder check. Compare time from
   cancel to custody release with A2's measurements. A stop during planning
   ends canceled, releases volume custody and publishes no plan. Setup and
   bindings remain available for B9. A late stop leaves a finished outcome
   unchanged, including after release.
-- **M2-B10b Rail groups, filtering and guidance** (proposed, after B10a).
+- **M2-B10b Rail groups, filtering and guidance** (proposed, after B9b).
   Derive one group per task and the available actions from server status
-  using B9's eligibility rules. Keep the current task visible, count hidden
+  using B9's eligibility rules. The host publishes safe to close on the
+  task summary; one page function derives the group. A fifth group, not
+  started, holds blank and draft tasks (user, 2026-12-23). Keep the current task visible, count hidden
   tasks and reset the filter on creation. Verify that filtering never
   removes a task or loses a replacement, and a reviewed plan awaiting
   execution is never finished.
@@ -1345,8 +1380,10 @@ Checkpoints:
 - **M2-B10c Stop all and terminal releases** (proposed, after B10b).
   Pause all before showing the count for confirmation. Pause the batch
   runner between submissions and leave unsubmitted rows queued. On
-  confirmation issue one server-side bulk cancellation. Check dismissal,
-  explicit resume, a submission in flight, predecessor waits and late stops.
+  confirmation issue one server-side bulk cancellation, a new dispatcher
+  operation beside Pause all. The count is of tasks that can stop, and
+  may trail a submission in flight. Check dismissal, explicit resume, a
+  submission in flight and late stops.
   - **From A9** (2026-12-02). More than 64 pending sessions can finish
     together on cancellation. Present results immediately. Pace unsent
     releases at the existing browser task drains, leaving room for other
@@ -1361,7 +1398,9 @@ Checkpoints:
     without duplicates or stale releases. Keep the existing limits of 64
     browser attempts, 64 command posts and 144 admitted host handlers.
 - **M2-B10d Close finished tasks** (proposed, after B10c). Offer Close
-  finished tasks and Close other finished tasks. Count finished tasks
+  finished tasks and Close other finished tasks. Tasks not started are
+  eligible too, and their count may be shown (user, 2026-12-23). One
+  host command takes the page's proposed tasks and rechecks each. Count finished tasks
   with degraded audits explicitly before discarding their details. Verify
   both actions with a filter, the current task, a reviewed plan, an unknown
   outcome and a concurrent replacement. Recheck eligibility at Close and
@@ -3451,6 +3490,11 @@ low priority); Scheduling (beyond M2).
 beyond Segment B with no later checkpoint assigned. Reconsider each
 independently if the user brings it back.
 
+- **Replacing a paused run** (from B9d and A5; user decision,
+  2026-12-23, replacing the paused-run decision of 2026-11-20). No M2 row
+  needs the predecessor wait, the typed hold reason, the narrowed release
+  check or a cancel deadline. Until then a paused run is stopped before
+  its setup changes. No later checkpoint is assigned.
 - **Update a preset in place** (from B13b outcome 8, 2026-12-16).
   Until then, save changes under a new name. The proposed Update in
   Presets edit mode names the preset and confirms replacement of all
@@ -3498,7 +3542,7 @@ safety are settled here, and the rest are deferred to the owning segment.
     waiting on a predecessor follows the settlement rule below.
   - **Availability.** Edit setup is offered while no session of the task is running, pausing or canceling: on finished, paused and held tasks. Otherwise it is disabled with guidance (“Pause or stop the run to change its setup”); scans and plans cannot pause, and use Stop. Opening the draft has no side effect: NamiSync never pauses a run because a form opened. For a paused run (user decision, 2026-11-20): the new task's session is admitted waiting on its predecessor (Session progress and hold reason), so a refused start still costs nothing; then the paused run is canceled. No user action releases that wait: not Resume, Resume all or a relaunch. When the cancel settles, its terminal is recorded in History, the new session becomes an ordinary pending session and the old task closes under the routing above. If the cancel fails, its outcome is unknown or it passes its deadline, the new pending session is canceled instead, which affects no files, and the old task stays. The same applies when the paused run is waiting to resume. The two runs never overlap. An old task retained for degraded audit is terminal. Replacing a held or queued committed execution is intended: it was unrun, so it closes at admission like any unrun attempt, after Edit setup's confirmation, and History keeps its admission record (FEATURES' Queue Discard Audit).
   - **Confirmation and notice.** Admission happens server-side after submit, so any confirmation is on submit, and only when something would be lost: when the old task is not safe to close (Task rail batch actions), such as a paused run that could still resume, a reviewed plan whose selection a new plan does not carry, or a held or queued committed execution. Otherwise the new task shows a quiet notice (“Replaced the previous attempt”) with the “Previous run” link when the old attempt ran.
-  - **Full rail** (B9b, 2026-12-23). Reserve the last of A9's 128 task
+  - **Full rail** (B9b; user decision, 2026-12-23). Reserve the last of A9's 128 task
     slots for replacement. At 0–126 occupied slots, admit ordinary starts
     and replacements. At 127 only a replacement can take a new slot.
     At 128 refuse both until a slot is released. This includes the case
