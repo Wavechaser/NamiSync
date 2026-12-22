@@ -384,10 +384,13 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
-#### Clarify the proposed Retry behavior (2026-12-23)
+#### Plan the remaining Segment B work (2026-12-23)
 
-- The B9 design keeps the old task when its audit degraded. Manual or
-  automatic History pruning alone lets Retry replace it.
+- Split B9 and B10 into four parts each. The Retry design reserves the
+  last task slot and keeps the old task when its audit degraded. Pruning
+  alone allows replacement. Stop all paces terminal releases.
+- B11 puts notes in History. Preset Update and continuous History
+  scrolling are deferred beyond Segment B.
 
 #### Keep high-contrast table rows readable (2026-12-22)
 

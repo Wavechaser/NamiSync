@@ -15,12 +15,14 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-22).** [G1–G24](#segment-g--gui-polish) are complete.
+**Work order (2026-12-23).** [G1–G24](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's pruning, manual and
 automatic, reset and recovery messages are complete.
-B22 remains on hold for the user.
+B22 remains on hold for the user. B11 can proceed independently of B22.
+B9a–B9d precede B10a–B10d. Both former B20 outcomes are
+[deferred beyond Segment B](#ride-alongs-and-later).
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -559,17 +561,16 @@ copied-fact mechanism too.
 
 - **Resumed** after [test consolidation](#test-consolidation) and S18
   on 2026-12-18. B6 and B21 completed on 2026-12-19, B3a, B23 and B3b on
-  2026-12-20. G1 followed B3b. Recheck pending
-  designs against the new owners before accepting them, including B20's
-  runner and estimate.
+  2026-12-20. G1 followed B3b. Recheck pending designs against the new
+  owners before accepting them.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
   or change a task in place, and act on many tasks at once.
 - **Entry:** A3 and A4 for anything that reads or changes the databases in a new
   way; A5 for retry and rail actions; A7 for new tables; A2's framing spike
   for the window rows.
-- **Exit:** the History and Data pages, maintenance in the desktop, in-place
-  retry and Edit setup, the recorded queue contract, rail actions and CLI
-  parity's decided parts.
+- **Exit:** the History and Data pages, run notes, maintenance in the
+  desktop, in-place retry and Edit setup, the recorded queue contract,
+  rail actions and CLI parity's decided parts.
 - **Non-goals:** anything surviving a restart beyond M1's behavior (C).
 - **Reorganized** (user direction, 2026-12-13, after the Segment A review).
   No row had been accepted, so the rows were renumbered to the proposed work
@@ -762,9 +763,9 @@ Checkpoints:
     the page at the minimum window.
   - **Decisions** (user). SH-G-9 reworded for item pages; event pages not
     shown. No schema change, polling, reconstructed plan or historical
-    settings. Paging accepted; continuous scrolling and folder nesting of
-    items are M2-B20 outcome 2. Ledger id reuse after a restore goes to
-    M2-B3b.
+    settings. Paging accepted. Continuous scrolling and folder nesting of
+    items are [deferred beyond B](#ride-alongs-and-later) (former B20
+    outcome 2). Ledger id reuse after a restore goes to M2-B3b.
   - **Accepted limitation** (minor, user, 2026-12-19). The summary and first
     item page are separate reads. A commit between them can leave the summary
     showing three items while the pager shows four. Refresh reads both again.
@@ -1273,59 +1274,104 @@ Checkpoints:
   - **Non-goals.** Schema or primary key changes, polling, automatic scans
     and redesigning task persistence. Reuse existing plan, resume, purge
     and forget checks.
-- **M2-B9 Same-task retry and Edit setup** (proposed). In-place replacement with
-  its routing, close-at-admission and reserved slot; Verification retries; task-
-  owned admitted bindings. Reconciles FEATURES' Plan Again. Depends on A5 and B6.
-  Closes on routing tests for unrun, ran, degraded and unknown attempts,
-  including degraded and healthy audits after manual and automatic pruning,
-  retry on a full rail, and no overlap between a run and its replacement.
-  - **Proposed split** (2026-12-23). B9a keeps admitted bindings and prefills
-    Edit setup with Back. B9b covers ordinary replacement, routing, admission
-    recovery, capacity and Previous run. B9c covers verification retry and
-    its scope. B9d replaces paused, held and queued work, including the
-    predecessor wait.
-  - **Open.** Revisit the reserved slot against A9's 128-task limit.
-    Reserving the last slot for replacement would admit 127 ordinary tasks.
-    Refusing replacement at 128 would change the full-rail requirement.
-  - **Moved forward to S3–S5.** Reuse the existing task's admission,
-    settlement and review owners for replacement. B9 still owns the new
-    predecessor and retry policy.
-  - **Inherited from M2-A5** (user decision, 2026-11-27): the hold reason gets
-    its type when B9 adds the predecessor wait, and B9 narrows the one release
-    predicate that single resume and Resume all share.
-- **M2-B10 Rail actions** (proposed). Stop all, batch Close, the rail filter, the
-  batch runner's pause, and Stop while checking, scanning or planning, with a
-  stoppable planner (user decision, 2026-11-24). Depends on A5, B8 and B9.
-  Closes on: the late-stop-is-harmless test, a full rail within the bridge's
-  bounds (64 browser command attempts and 144 admitted handlers since M2-A9),
-  stop latency against A2's measurement, and a stop during
-  planning ending canceled with volume custody released.
-  - **Proposed split** (2026-12-23). B10a covers planner cancellation and
-    individual Stop. B10b covers task classification, filtering and the
-    guidance below. B10c covers Stop all, batch runner pause and terminal
-    releases on a full rail. B10d covers both batch Close actions.
-  - The registry's close/create race (the slot freed before the task leaves
-    the registry's list) moved to M2-A13a (user direction, 2026-12-03), which
-    removes it by construction before Batch Close widens it.
-  - **Inherited from M2-A9** (accepted residual, user decisions 2026-12-02):
-    sessions reserve their volumes, but canceled pending sessions end without
-    a reservation, so a bulk cancel could end more than 64 sessions together.
-    The excess releases are refused locally before sending, and each task
-    keeps its terminal state and offers Retry. No current UI path does this;
-    Stop all could.
-  - **From Unowned** (user direction, 2026-12-13; found at the A11 review,
-    2026-12-02):
-    - The rail prints `inventoryError` without checking that the named
-      control is usable (`rail.js`), so "…then select Refresh inventory." can
-      show while a pending action disables Refresh.
-    - While observation is lost, Plan and Inventory status lines show the
-      recovery message instead of Check/Reload guidance; with no retry
-      available it reads "Task updates stopped." with no next step.
-    - A held task's "Use Resume all" follows the global bulk availability,
-      which may not resume that task.
-- **M2-B11 Task annotations** (proposed). Notes on History runs, first in run
-  detail. Decides whether the table moves to History through A3's migration.
-  Depends on B6.
+- **M2-B9 Same-task retry and Edit setup** (proposed). Split into B9a to
+  B9d on 2026-12-23. Depends on A5 and B6. Reconcile Plan Again in
+  [FEATURES](FEATURES.md) with the [feature specification](#feature-specification).
+  Reuse the admission, settlement and review owners from S3–S5. The server
+  decides when replacement is allowed, what would be lost and whether the
+  old task stays. B10 uses the same decisions. Review each part separately,
+  then exercise replacement through a lost reply, Close and reconstruction.
+- **M2-B9a Admitted bindings and Edit setup** (proposed, after B6). Keep
+  admitted folder identities with the task even if no plan was produced.
+  Prefill the draft from the task's settings. Resolve Sync folders and
+  Inventory roots afresh, including offline, ambiguous and changed mounts.
+  Check remembered ledger ids against the originating instance (B22).
+  Verify that opening the draft and going Back preserve a review, its
+  selection and any session. Also test a canceled scan without a plan
+  and a reassigned drive letter. B9b adds submission.
+- **M2-B9b Retry and ordinary replacement** (proposed, after B9a). Submit
+  Edit setup or Retry as a fresh task in the same rail position. Keep
+  Plan again in a new task as a separate action. Preserve the old task
+  through refusal or an unknown reply. On admission apply the routing and
+  127+1 rule under Same-task retry. Previous run opens the original History
+  run by token and handles a missing run without substituting another.
+  - **Verify** unrun, ran, degraded and unknown outcomes, including healthy
+    and degraded audits after either kind of pruning. Check the old review's
+    commitment (A13a), fresh default selection and a new explicit commitment.
+    Lose the admission reply and recover the same child exactly once.
+    Race ordinary starts, replacements and Close at 126–128 occupied slots.
+    Cover a retained pair and recovery of capacity after Close.
+- **M2-B9c Verification retry** (proposed, after B9b). Distinguish retrying
+  Sync from retrying Verify or verifying remaining files. Cover standalone
+  and copied-file verification. Resolve the intended scope afresh without
+  widening a selection or carrying progress or candidates forward. Verify
+  changed eligibility, partial runs and a task with both execution and
+  verification results. Preserve each run's outcome and apply B9b's routing.
+- **M2-B9d Replace paused, held and queued work** (proposed, after B9c).
+  Confirm loss on submit. A held or queued commitment that never started
+  keeps its discard audit. For a paused run, including one queued to
+  resume, admit the replacement on hold before canceling the predecessor.
+  Give the hold reason a type and narrow the release check shared by
+  Resume and Resume all (A5, 2026-11-27).
+  - **Verify** that only predecessor settlement releases the wait. Race
+    Resume, Resume all, Close and lost replies. Failed, unknown or timed-out
+    cancellation must leave the original task available and cancel the
+    waiting replacement. The two runs must never overlap.
+- **M2-B10 Rail actions** (proposed, after B9). Split into B10a to B10d on
+  2026-12-23. Also depends on A5 and B8. Review each part separately, then
+  exercise the actions together on a full rail with B9 replacements.
+- **M2-B10a Stop checking, scanning and planning** (proposed, after B9).
+  Offer individual Stop through planning. Add cooperative cancellation
+  checks in planner loops (user decision, 2026-11-24). Compare time from
+  cancel to custody release with A2's measurements. A stop during planning
+  ends canceled, releases volume custody and publishes no plan. Setup and
+  bindings remain available for B9. A late stop leaves a finished outcome
+  unchanged, including after release.
+- **M2-B10b Rail groups, filtering and guidance** (proposed, after B10a).
+  Derive one group per task and the available actions from server status
+  using B9's eligibility rules. Keep the current task visible, count hidden
+  tasks and reset the filter on creation. Verify that filtering never
+  removes a task or loses a replacement, and a reviewed plan awaiting
+  execution is never finished.
+  - **From A11 via Unowned** (user direction, 2026-12-13). Offer Refresh
+    inventory only when usable. Show actionable Check or Reload guidance
+    when Plan or Inventory loses observation. Recommend Resume all only
+    when it can release that particular task.
+- **M2-B10c Stop all and terminal releases** (proposed, after B10b).
+  Pause all before showing the count for confirmation. Pause the batch
+  runner between submissions and leave unsubmitted rows queued. On
+  confirmation issue one server-side bulk cancellation. Check dismissal,
+  explicit resume, a submission in flight, predecessor waits and late stops.
+  - **From A9** (2026-12-02). More than 64 pending sessions can finish
+    together on cancellation. Present results immediately. Pace unsent
+    releases at the existing browser task drains, leaving room for other
+    commands. Start measurements at eight concurrent releases. Refill as
+    capacity returns, accounting for host cleanup that can outlast browser
+    attempts. Retire stale queued work on Close or replacement. Recover
+    unknown outcomes through the original attempt without replay.
+  - **Verify** Stop all on a full rail with pending sessions. Exercise
+    a burst of 128 terminal releases alongside interactive commands.
+    All healthy releases finish without manual Retry.
+    Inject a stalled release and a lost reply. Other tasks must still drain
+    without duplicates or stale releases. Keep the existing limits of 64
+    browser attempts, 64 command posts and 144 admitted host handlers.
+- **M2-B10d Close finished tasks** (proposed, after B10c). Offer Close
+  finished tasks and Close other finished tasks. Count finished tasks
+  with degraded audits explicitly before discarding their details. Verify
+  both actions with a filter, the current task, a reviewed plan, an unknown
+  outcome and a concurrent replacement. Recheck eligibility at Close and
+  retain A13a's slot accounting through registry detachment.
+- **M2-B11 Task annotations** (proposed, after B6). Add, edit and remove
+  one trimmed plain-text note per run in History detail. Use a dedicated
+  History table keyed by the immutable run token through A3's migration
+  path. Leave the ledger's generic annotations table in place.
+  - **Verify** migration of released and current History, the 256-character
+    limit, removal, both pruning stages, History backup and the effects of
+    restoring or resetting either database. A stale editor cannot write
+    to a different run or silently overwrite a newer edit. Exercise
+    concurrent edits and restore with a reused numeric id.
+  - **Non-goals.** A generic annotation framework, live task editor, note
+    search and lineage UI.
 - **M2-B12 CLI parity** (complete, 2026-12-15; accepted 2026-12-14; split into B12a to B12e by user
   decision the same day). The [feature specification](#feature-specification)'s
   CLI parity entry. Tokens (B12a) and run-scoped refusals (B12b) serve the
@@ -1635,8 +1681,9 @@ Checkpoints:
     user's visual review passed from the journey screenshots (2026-12-15).
     Evidence [EV-0060](../evidence/EV-0060/README.md). Not run: a second
     whole-checkpoint review after the runner, the options line, edit mode and
-    M2-B19, each of which had its own review. Deferred: the in-place Update
-    (M2-B20). Open: [BUG-0398](BUGS.md#bug-0398),
+    M2-B19, each of which had its own review. The in-place Update is
+    [deferred beyond B](#ride-alongs-and-later) (former B20 outcome 1).
+    Open: [BUG-0398](BUGS.md#bug-0398),
     [BUG-0400](BUGS.md#bug-0400), [BUG-0402](BUGS.md#bug-0402) to
     [BUG-0404](BUGS.md#bug-0404).
   - **Decisions** (user, 2026-12-14). Recent locations stay a ledger query
@@ -1833,29 +1880,6 @@ Checkpoints:
     the card. The Update was deferred 2026-12-16 as M2-B20: the build estimate for part A's
     successor was 550 to 750 lines across store, runtime, service, a new bridge
     command, the card and tests, more than the small change the user allowed.
-- **M2-B20 Preset Update and History scrolling** (proposed 2026-12-16;
-  second outcome added by the user, 2026-12-19). Two mid-sized UI outcomes,
-  each delivered and reviewed on its own.
-  - **Outcome 1: Update a preset in place** (deferred from M2-B13b outcome 8
-    by the user's rule). In Setup's Presets edit mode, an Update action
-    overwrites a preset with the current Setup's folders and, for Sync, its
-    options, after a confirmation that names the preset and says every
-    option is replaced. Shape: a store `replace` under the existing mutex
-    that keeps the row's place and refuses a missing name; one runtime
-    method per kind that admits the current folders afresh as save does,
-    never reusing stale slots; one bridge command beside save with an exact
-    reply; one runner outcome and its texts; a probing re-read afterwards.
-    Open: whether Update is offered when Setup's type differs from the
-    preset's, and its interplay with an open rename or delete. Estimated 550
-    to 750 lines with tests.
-  - **Outcome 2: History continuous scrolling** (from M2-B6, user,
-    2026-12-19). The user prefers one long scrolling list to History's run
-    and item pages. Needs more work than paging and a product decision on
-    the scrollbar jumping when older pages load; paging is accepted
-    meanwhile. Bounded browser memory (B6's rule) still holds. Also deferred
-    here (user, 2026-12-19, non-blocking): a run's items nested and organized
-    by folder as Sync's and Integrity's review tables are, which needs the
-    same windowed tree mode.
 - **M2-B19 Folder choice table under applies** (complete, 2026-12-16; accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
@@ -3406,6 +3430,23 @@ Checksum adoption stays unassigned; it needs A3, and its Browse home needs D3.
 Later: MCP adapter (postponed, after B12); Hydration-proof scanning (postponed,
 low priority); Scheduling (beyond M2).
 
+**Former M2-B20** (user decision, 2026-12-23). Both outcomes are deferred
+beyond Segment B with no later checkpoint assigned. Reconsider each
+independently if the user brings it back.
+
+- **Update a preset in place** (from B13b outcome 8, 2026-12-16).
+  Until then, save changes under a new name. The proposed Update in
+  Presets edit mode names the preset and confirms replacement of all
+  folders and Sync options. Admit folders afresh, preserve row order,
+  refuse a missing preset under the store mutex and probe again after
+  saving. Recheck the runner and estimate at first use. Decide whether
+  Setup and preset types must match and how rename and delete interact.
+- **Continuous History scrolling** (from B6, 2026-12-19). Keep the
+  accepted run and item pages meanwhile. A continuous list must retain
+  bounded browser memory and correct traversal across pruning and restore.
+  Decide how the scrollbar behaves as older pages load. Folder grouping
+  of a run's items stays deferred with the windowed tree it needs.
+
 ## Feature Specification
 
 Design review here is bounded (user decision, 2026-11-20). This plan
@@ -3418,7 +3459,13 @@ safety are settled here, and the rest are deferred to the owning segment.
 - **Execution retries.** Folded into Same-task retry: retrying a run is a fresh attempt. Retrying a reviewed subset of the same plan is dropped, because idempotent replanning after a partial run already yields only the remaining work for a small new review. Revisit only if rescanning large HDD trees measures as a real cost.
 - **Verification retries.** Let users retry terminal verification or verify remaining files, including standalone verification. Same-task retry's routing and close-at-admission rules apply. “Remaining” means what the new attempt finds; the old attempt's candidates and progress do not carry over (user decision, 2026-11-20), which is the simplest model to implement.
 - **Same-task retry.** User decisions (2026-11-18, refined 2026-11-19). A retry is a fresh attempt: new scans, plan, review and sessions, with no selection, commitment or authorization carried over. To the user it happens in the same tab, as Inventory Refresh does.
-  - **Model.** The in-place model is the priority. It is built from new-task parts: Retry and Edit setup create a new task from the old task's settings, which takes the old task's place in the rail, and the old task closes through the ordinary task Close when the new task's first session is admitted. Old and new are different tasks, so no attempt identity, per-attempt start-response retirement or finished-to-planning transition is needed, and a late control aimed at the closed task gets `not-found`, reported as “already finished”. The three-button alternative (Retry, Plan again in a new task and Edit setup in a new task, always offered and never closing the old task) stays available if the in-place rules prove unworkable: it is that same mechanism without the close, always predictable, but grows tabs and resident plans with every rerun. In place is the default (user decision, 2026-11-20); FEATURES' [Plan Again](FEATURES.md) fresh-task outcome survives only as the secondary “Plan again in a new task” and is reconciled when this design is accepted. Durable task recovery's lineage link keeps Task-Grouped History whole across replacements.
+  - **Model.** Retry and Edit setup create a fresh task. It takes the
+    old task's rail position when the old task closes through ordinary
+    Close. A late control for the closed task reports “already finished”.
+    If routing keeps both tasks, explain why the old one remains.
+    Keep “Plan again in a new task” as the explicit way to compare two
+    setups (user decision, 2026-11-20). Durable recovery's lineage link
+    keeps Task-Grouped History together across replacements.
   - **Where it runs.** Every result already says whether the attempt ran. An unrun attempt (a reviewed plan never started, an execution refused at preflight, a canceled scan or plan) changed no files and is rebuilt by planning again, so it always closes at admission.
     When an attempt ran and its audit degraded, Retry keeps the old task
     and the new task says why. The old page may hold the only complete
@@ -3426,13 +3473,30 @@ safety are settled here, and the rest are deferred to the owning segment.
     deliberately remove details. Neither blocks replacement on its own,
     and neither clears an audit degradation (user decision, 2026-12-23).
     While any outcome of the old attempt is unknown (lost updates, an unknown control or close result), no retry is offered, because it could overlap work whose result is not yet known. The user does not choose: one Retry, routed by these rules. Plan again in a new task, which never closes the old one, stays as a secondary action for comparing two setups side by side.
-  - **When the old task closes.** At admission of the new task's first session. An opened but unsent Edit setup draft, a submitted start awaiting its answer, and a refused start all keep the old task; an unknown start answer keeps it behind the existing recovery fence until resolved. The old plan is closed before the new scan can produce one, so memory stays at one plan per tab.
-  - **Availability.** Edit setup is offered while no session of the task is running, pausing or canceling: on finished, paused and held tasks. Otherwise it is disabled with guidance (“Pause or stop the run to change its setup”); scans and plans cannot pause, and use Stop. Opening the draft has no side effect: NamiSync never pauses a run because a form opened. For a paused run (user decision, 2026-11-20): the new task's session is admitted waiting on its predecessor (Session progress and hold reason), so a refused start still costs nothing; then the paused run is canceled. No user action releases that wait: not Resume, Resume all or a relaunch. When the cancel settles, its terminal is recorded in History, the new session becomes an ordinary pending session and the old task closes under the routing above. If the cancel fails, its outcome is unknown or it passes its deadline, the new pending session is canceled instead, which affects no files, and the old task stays. The same applies when the paused run is waiting to resume. The two tasks never both run, and the old one is never left beside a running replacement. Replacing a held or queued committed execution is intended: it was unrun, so it closes at admission like any unrun attempt, after Edit setup's confirmation, and History keeps its admission record (FEATURES' Queue Discard Audit).
+  - **When the old task closes.** For ordinary replacement, close at
+    admission of the new task's first session when routing allows it.
+    Keep the old task while editing, awaiting a reply or after a refusal.
+    Resolve an unknown reply through the existing recovery path. Retire
+    the replaced plan before the new scan can produce one. A replacement
+    waiting on a predecessor follows the settlement rule below.
+  - **Availability.** Edit setup is offered while no session of the task is running, pausing or canceling: on finished, paused and held tasks. Otherwise it is disabled with guidance (“Pause or stop the run to change its setup”); scans and plans cannot pause, and use Stop. Opening the draft has no side effect: NamiSync never pauses a run because a form opened. For a paused run (user decision, 2026-11-20): the new task's session is admitted waiting on its predecessor (Session progress and hold reason), so a refused start still costs nothing; then the paused run is canceled. No user action releases that wait: not Resume, Resume all or a relaunch. When the cancel settles, its terminal is recorded in History, the new session becomes an ordinary pending session and the old task closes under the routing above. If the cancel fails, its outcome is unknown or it passes its deadline, the new pending session is canceled instead, which affects no files, and the old task stays. The same applies when the paused run is waiting to resume. The two runs never overlap. An old task retained for degraded audit is terminal. Replacing a held or queued committed execution is intended: it was unrun, so it closes at admission like any unrun attempt, after Edit setup's confirmation, and History keeps its admission record (FEATURES' Queue Discard Audit).
   - **Confirmation and notice.** Admission happens server-side after submit, so any confirmation is on submit, and only when something would be lost: when the old task is not safe to close (Task rail batch actions), such as a paused run that could still resume, a reviewed plan whose selection a new plan does not carry, or a held or queued committed execution. Otherwise the new task shows a quiet notice (“Replaced the previous attempt”) with the “Previous run” link when the old attempt ran.
-  - **Full rail.** One task slot and its start-response slot are reserved for replacements (user decision, 2026-11-20), so Retry and Edit setup still work on a full rail. Only a replacement may use them; a second replacement submitted while one is still being admitted gets a brief busy refusal. The reserved slot is lent once (user decision, 2026-11-20). If both tasks stay (the old one kept for a degraded audit, or the new one canceled because the old run's cancel failed), the rail is over its bound by one until the user closes a task. Meanwhile new tasks and further replacements are refused with “Rail full: close a finished task”; existing tasks are unaffected.
+  - **Full rail** (B9b, 2026-12-23). Reserve the last of A9's 128 task
+    slots for replacement. At 0–126 occupied slots, admit ordinary starts
+    and replacements. At 127 only a replacement can take a new slot.
+    At 128 refuse both until a slot is released. This includes the case
+    where both tasks stay after a degraded audit or failed predecessor
+    cancellation. Existing tasks can still use their own slots.
+    TaskLifecycle counts reservations and retiring tasks under the same
+    lock as admission. The page uses the host's refusal and must not infer
+    room from visible rows. Keep the 304 start-response bound. Explain
+    the reserved slot on an ordinary refusal at 127.
   - **Back.** The Edit setup draft is page state on the old tab; nothing exists server-side until submit, and the old review stays intact behind it. Back means leaving the draft, or returning after a refused start. After admission there is no back: stopping the new scan leaves a canceled task, and the user edits Setup again from there. An attempt that ran is reached from the new task's “Previous run” link into History.
   - **Dependencies.** The History page, only for attempts that ran, since the app would be closing their only GUI view. Editing Setup before starting needs nothing from History.
-  - **Batch actions.** Each task has at most one live session at a time, and Pause all, Stop all and the rail filter act on those sessions. Which tasks a batch action or filter group covers comes from the task's status, not from whether a session is live (user decision, 2026-11-20; see Task rail batch actions): a reviewed plan waiting to start has no live session but is not finished.
+  - **Batch actions.** Each task has at most one live session. Controls
+    target that session. Filter groups and batch eligibility follow task
+    status. For example, a plan awaiting review has no live session and
+    still needs the user's decision.
 - **Edit setup.** Opportunistic, bundled with Same-task retry. Opens a new Setup draft in the same tab, prefilled from the task, so the user can adjust some settings before planning. Nothing is reverted: the draft becomes a new task that replaces the old one at admission, under Same-task retry's rules. Settings are already available: every started plan task keeps a frozen Setup snapshot with the complete options, including filters and the linked-verification choice, in the editable form's shape, even when canceled before an artifact exists. Paths need work: the snapshot keeps only display text and a `location_id`, and the reviewed volume binding lives only in the plan artifact, which a canceled scan or plan never produces. Display text is not authority after drive-letter reassignment ([BUGS](BUGS.md#bug-0167)), and admission by `location_id` fails for locations never executed, which is exactly the first-setup case. The task therefore keeps its admitted bindings on its own process-live record, and one new admission candidate naming a task and side resolves them server-side (the resolution Plan again already uses) into an ordinary choice slot, with the existing offline, ambiguous and changed states. That is one ingress grammar addition under [BRIDGE](BRIDGE.md), one service method and page wiring; inventory roots work the same way. Plan again is then Edit setup followed by an immediate start.
 - **Verification open lookahead.** Investigate bounded concurrent first opens within automatic post-copy Verify before changing scheduling. Current serial fresh-file measurements do not establish a concurrency benefit. Preserve ordered classification/recording, honest native readback, bounded handle/buffer ownership and full worker settlement on control; review earlier observation and sharing-lock timing explicitly. Keep Execute→Verify sequential unless a separate workflow redesign is accepted. [PERFORMANCE](PERFORMANCE.md#verification-overlap-scope) owns the scope investigation. This proposal is not implementation authorization.
 - **Session cleanup.** Let users explicitly clean up NamiSync-owned session temporary files and trash. Holding volume custody shows that nothing is using the volume now, not that a saved run has given up its artifacts (user decision, 2026-11-20). Cleanup therefore touches only artifacts of runs whose History record is terminal. Artifacts of paused, held, unknown or unrecorded runs are kept and counted (“Kept 3 folders from runs that haven't finished”). Pruned runs keep their summary, so their terminal status survives pruning, and the rule holds before and after Durable work. `.synctrash/<run-id>` is the artifact that clearly needs this. M1's preflight temp recovery already deletes other runs' temps in the touched target folders ([EXECUTOR](EXECUTOR.md)); that stays safe under durable pause only if a paused run owns no temps, which M1's pause at an operation boundary suggests but the design must confirm.
@@ -3506,14 +3570,22 @@ safety are settled here, and the rest are deferred to the owning segment.
 - **User-defined presets.** Create, customize and persist reusable sync pairs and inventory roots that otherwise populate Setup and use availability checks like ledger-derived recent pairs. Persistent records and bridge commands are new work; presets do not retain admission or execution authority. Presets live in a small db-owned config file of their own, beside `settings.json` and outside the ledger and History, with its own format, migration and backup (user direction, 2026-11-23). Whether Recent locations move into it is settled before presets go live (M2-B13).
 - **Schema migration.** Delivered by M2-A3: the migration order, format constants, per-database metadata, the open rule, the ledger instance id and the never-reused-id rule with its inventory are now in [DATABASE → Schema Evolution](DATABASE.md#schema-evolution). What remains here is not A3's:
   - **Restore lineage.** Delivered by M2-A4 (user decisions, 2026-11-20 and 2026-11-25): a restored ledger gets a new instance id and keeps the backup's ancestry, and a run is current only inside that ancestor chain ([DATABASE → Ledger instance and ids](DATABASE.md#ledger-instance-and-ids)).
-  - **Stale references fail cleanly.** History, the recovery store's bindings, stored plans and, if they stay in the ledger, annotations get not-found instead of a wrong match, and History shows a forgotten location as such, never as another path.
+  - **Stale references fail cleanly.** History, recovery bindings and
+    stored plans must never resolve a reused id to another record. History
+    shows a forgotten location as such. B11 binds notes to History runs.
 
   Missing databases: delivered by M2-A4 ([DATABASE → One database missing](DATABASE.md#one-database-missing)); the History page's display of the boundary follows in B3. The old history is kept and never treated as describing the new ledger, and ledger records are never rebuilt from history. More history than ledger is acceptable, including after a ledger restore. Less history than ledger, after a History restore, is equivalent to History pruning, which the ledger already tolerates. Policy refinements with no open decision: an invalidating step for values that cannot be converted keeps observations and marks attestations unverified instead of resetting; `settings.json` and UI state carry their own versions; and a fixture database saved from every released version (today only v0.1.0) is migrated in tests.
 - **Database maintenance gate.** Delivered by M2-A3: the owner, the cross-process mechanism, who holds the claim and what stays outside it are now in [DATABASE → Maintenance Claim](DATABASE.md#maintenance-claim). The earlier accepted residual, that the first migration is unprotected against processes released before the gate, is superseded: migration refuses while any process has either database open (M2-A3). M2-A4 delivered the instance check for plans held in memory and refusal at admission under maintenance. What remains here is for B8 (stored plans and paused continuations) and B3 (refusal that names waiting work):
   - **Waiting work.** Every plan, held in memory or stored, and every paused continuation records the ledger instance it was planned against, and preflight refuses a mismatch (user decisions, 2026-11-20 and 2026-11-24, the in-memory case from M2-A4). Because restore and archive-and-reset give the ledger a new instance id (Schema migration), work planned before them can never record against reused ids. On top of that, restore and archive-and-reset refuse while any reviewed plan, held or queued execution or paused run exists, and name them (“3 queued syncs were reviewed against the current ledger; stop them first”), so the user is not surprised later. The gate alone does not see this work because it is not writing.
   - Maintenance that touches files still takes volume custody through the dispatcher.
 - **History page.** The desktop form of the [History Dialog](FEATURES.md) feature: a run list and paged run detail over the existing history readers, with an activity-kind filter, so inventory and later pages need no history page of their own. [INTERFACES](INTERFACES.md) SH-G-9 applies. User decisions (2026-11-19): History storage stays as it is. A reopened run is a static record page, not a revived task: it shows the summary and per-item outcomes it retains (history keeps outcomes, not the plan's review tree), and only the summary once detail retention prunes items. It offers no Retry. “Open in Setup” opens a new task's Setup draft with the run's paths entered as typed paths, admitted by the ordinary checks, and settings at the current defaults, which the page says. Run settings are not stored: storing them would need a schema change and compatibility rules for every later settings change, to save a few clicks. History is permanent, so it would carry those rules forever, unlike the recovery store, which may discard a mismatch. FEATURES' [Restorable Task Setup](FEATURES.md) is narrowed to paths when this design is accepted. Recording location ids for the paths stays negotiable; sync runs already share a `run_token` with the ledger's run row.
-- **Task annotations.** Implements FEATURES' [Task Annotations](FEATURES.md#history) over [Generic Annotations](FEATURES.md#files-ledger) (added 2026-11-20). A note attaches to a History run, so replacing a task in place strands nothing, and the lineage link shows the chain. Only the ledger's `annotations` table exists today (`namisync/db/schema.py`); there is no repository, writer path, workflow or bridge command. Because the table is in the ledger while runs live in History, a ledger restore or archive-and-reset would roll back or lose notes on runs History keeps, and after a History restore, reused History run ids could attach notes to the wrong runs. Both favor moving the table to History through Schema migration; decide at design. Where the note box goes is open; History's run detail is the likely first home.
+- **Task annotations** (M2-B11, 2026-12-23). In History run detail, a
+  user can add, edit or remove one trimmed plain-text note of up to 256
+  characters ([FEATURES](FEATURES.md)). The note belongs to the run even
+  when its task is replaced. It survives both stages of item pruning.
+  History backup and restore include notes. A History reset leaves them
+  in the archive. Ledger restore or reset has no effect on them. Refuse
+  a stale save or removal if the run is gone or the note has changed.
 - **Locations and Database.** Location-level ledger management plus database maintenance, without per-record browsing. Each tracked location shows its row count, last scan and verified, unverified, stale, missing and acknowledged counts. Actions: purge acknowledged-missing rows, forget a location (with the sync pairings that use it), and the [Data Protection](DATABASE.md#data-protection) maintenance sessions: check, backup and restore, with history pruning's placement still open; archive-and-reset is on the command line only (user decision, 2026-12-20). Purging is irreversible evidence loss. User decisions (2026-11-19): it asks for confirmation in a modal with the count, like destructive confirmations; the modal need not offer a backup, since Backup is a separate action on Database. It deletes in one transaction under the ledger's exclusive claim, as forgetting does, and refuses while any run holds the ledger (user decision, 2026-12-19, replacing volume custody and batches). Forgetting is the user's explicit choice: a later scan that includes the folder records it again, and a preset's filters are the way to keep it out, since exclusions belong to one run. Forgetting is an immediate, non-restorable delete behind the same counted confirmation modal as purge, since it loses more evidence than a purge (user decisions, 2026-11-20); FEATURES' [Location Forgetting](FEATURES.md#data-protection) owns the product statement. History keeps referring to forgotten locations, by ids that are never reused (Schema migration). Maintenance sessions are not rail tasks: their progress shows on the Database page. Pause all leaves them alone, and a restore never stops mid-swap, so Stop all and closing the app wait for it (user decision, 2026-11-20). Reclaiming file space, purging and pruning take the Database maintenance gate. Restore returns the ledger to the backup's state (user decision, 2026-11-20): evidence the backup does not hold, including mismatches and missing files, is gone until the next scan or Verify finds it again, as with any restored file. The restored ledger gets a new instance id with a lineage link to the one it replaced (Schema migration), so History never resolves later runs against reused ids. That is behind, not wrong, because every attestation is a dated claim. Evidence is therefore shown with its date: Inventory's details already show Last observed and Last verified, which stays as is.
 - **Recent locations.** Sync recents are a bounded ledger query (five each) over sync runs that started execution on active mappings; they are not a stored list and do not use history. History is the wrong source, because it stores path text instead of volume identity and has its own retention. Inventory roots have no ledger run row. To study: one ledger-owned last-used record per location and purpose (sync source or target, inventory root, browse), written only by runs, as FEATURES' Run-Derived Recent Locations requires. Planned pairs that never executed are not recorded (user decision, 2026-11-20): Durable task recovery already keeps their reviewed plans across restarts. It is a schema change, so it follows Schema migration. Read-only use of the Browse page (disk usage scans, and comparisons with the ledger switch off) keeps no recents (user decision, 2026-11-19), as the disk usage [Non-Goals](#non-goals) already state; a comparison with the switch on records last-used paths as Inventory does. The write itself would be harmless (one small upsert behind SQLite's single writer, invisible to WAL readers), but it would make a read-only page create and write the ledger, and tie it to Schema migration and the Data page's forget and purge. If they are wanted later, they belong in UI state, not the ledger.
 - **Shared review surface.** Plan and Inventory each build their own header, view switcher, status card, table and details pane (Plan composes the table controller directly, Inventory through `tree.js`), and they drifted repeatedly in M1. Examples: switcher labels Plan/Verify versus Sync/Integrity, and differing details empty-state and missing-value text. Build one review component that owns the shared chrome, the table and the details fact list and its states. Pages supply columns, cells, facts, a data source and actions; any deviation is an explicit option. Guard it with a parity test that renders both pages from one fixture against a documented list of allowed differences, plus a static check that pages do not assemble shared parts directly. The gallery shows the real component. It lands before any new M2 table.
@@ -3522,7 +3594,7 @@ safety are settled here, and the rest are deferred to the owning segment.
 - **Easier exclusions.** Extends FEATURES' [Filter Rule Editor and Filter Exclusion Explanation](FEATURES.md#filters). Plan and Inventory row menus offer “Exclude this folder”, “Exclude this file” and “Exclude files like this”. Each composes a pattern, shows the pattern and its effect before applying it, and starts a fresh plan or scan; a reviewed plan's frozen filters never change. Patterns get plain-language explanations while typing, and presets carry their filters. Inventory has no user exclusions today. Exclusions are temporary and belong to one run, as in Sync, and Inventory's work the same way (user decision, 2026-11-20): during a filtered scan an excluded subtree gets no coverage and is never marked missing; its rows simply fall behind until a scan includes it again. Nothing is stored per location, and a sync recording rows inside a subtree that an earlier Inventory scan excluded is ordinary. Keeping a folder out every time is a preset's job, since presets carry their filters.
 - **Drag-and-drop Setup.** Refines FEATURES' [Drag-and-Drop Setup](FEATURES.md#desktop-ui). Each path field is its own drop target, with no guessing of source or target order. One dropped folder fills that field and goes through the same admission as a picker choice. A dropped file shows the existing “not a folder” refusal, and several items are refused with guidance. The paths come from WebView2's native dropped-file objects, received by the host; the page only forwards the drop. pywebview's own drop helper matches paths by bare file name, so NamiSync needs its own bounded host handler instead. A spike confirms folder paths and the elevation boundary.
   - **Spike result** (M2-A2, 2026-11-24; [EV-0040](../evidence/EV-0040/README.md) `drop/`). With drops simulated through DevTools (not yet a real Explorer drag), the page forwards `dataTransfer.files` with `postMessageWithAdditionalObjects`. The host then receives `CoreWebView2File` objects whose `Path` is the full path, for folders, files, Unicode names and a 437-character path. `FileSystemHandle` objects arrive as null through pythonnet. The host can read the item count and message length before parsing, so the bound belongs there. A folder and a file look alike, so the host decides by its own stat before admission, and page-reported names and kinds are untrusted. pywebview reads dropped files only for its own `FilesDropped` message, which NamiSync never sends. Its handler does see every web message, so NamiSync's drop message must be an object, never a three-element list. Real Explorer drags ([EV-0041](../evidence/EV-0041/README.md), runtime 158.0.4370.33) match for folders, a file, two folders, another drive and Unicode names, and change three conclusions. Paths longer than about 260 characters arrive as an empty drop (251 arrived, 312 did not), elevated or not, so an empty drop needs guidance toward Browse. An unprevented drop never reaches `NavigationStarting`: WebView2 hands the item to Windows, which opens it in its default app, so the page must prevent dragover and drop on the whole window, not only on the fields. And an elevated window accepted drops from unelevated Explorer, so the expected elevation limitation did not appear on this machine (cause not investigated). pywebview's handler logs a caught `ValueError` for every NamiSync message, as predicted, which NamiSync must keep out of its log. UNC paths remain unchecked.
-- **Task rail filter.** The rail holds up to the task bound (128 since M2-A9, at most 256 under Task capacity), and batches can fill it. A presentation-only filter by state group (active, ready for review, needs attention, finished), using existing snapshot facts. Each task status maps to exactly one group, by the precedence in Task rail batch actions. It never hides the current task, shows how many tasks are hidden, and resets for newly created tasks. Durable tasks make it more valuable.
+- **Task rail filter.** Filter all admitted tasks, including a replacement in the reserved slot. A presentation-only filter by state group (active, ready for review, needs attention, finished), using existing snapshot facts. Each task status maps to exactly one group, by the precedence in Task rail batch actions. It never hides the current task, shows how many tasks are hidden, and resets for newly created tasks. Durable tasks make it more valuable.
 - **Task rail batch actions.** A rail context menu first: Close finished tasks, Close other finished tasks, Pause all, Resume all paused and Stop all. Batch Close acts only on tasks in the finished group; closing a running task stays a deliberate single-task cancel-then-close. A finished task whose page holds the only complete per-item account (degraded audit) closes like any other, as it does individually; Batch Close's count names such tasks (“2 of these have item details that History doesn't”) (user decision, 2026-11-20).
   - **Eligibility** (user decisions, 2026-11-20). Bulk eligibility and filter groups come from the task's status, which every task already has, never from whether a session is live: a reviewed but uncommitted plan has no live session and is not finished. Each status maps to exactly one group, with the precedence needs attention, ready for review, active, finished, so Close finished tasks never reaches a plan awaiting review. The server derives three capabilities from status in the interface layer, never in page code: can pause, can stop, and safe to close. Safe to close is false while a task holds a resumable paused run, a reviewed plan (committed or not), a held or queued execution, a page with a degraded audit, or an unknown outcome. It does not change a task's group; it feeds Batch Close's count, the app-close dialog's counts and Edit setup's confirmation.
 
@@ -3531,7 +3603,10 @@ safety are settled here, and the rest are deferred to the owning segment.
   - **Resume all paused** re-queues paused and held sessions in their original admission order (`admission_order` is already kept on each record). Sessions started while everything was held stay ahead of them. Resume still never preempts. It also resumes runs the user paused individually before Pause all; that is intended (user decision, 2026-11-20).
   - **Stop all** applies Pause all first, then asks for confirmation with a count, like destructive confirmations. Confirm cancels every unfinished session; regret leaves everything paused for an explicit resume. Pausing includes tasks with an Edit setup draft open: Edit setup's rule only means that opening the draft is not itself a reason to pause (user decision, 2026-11-20). Pausing first closes the race window for everything except running scans and plans: if they finish, they are harmless; if not, they receive the blanket stop. No preflight or fingerprint is needed. A late stop must be harmless by contract, not by accident. Finished states have no outgoing transitions and cancel on them returns `illegal-state` without a change; a released session returns `not-found`. Both are reported as “already finished”, and a test names this guarantee. Batch admissions (user decisions, 2026-11-20): a batch only ever starts scans, which are read-only, cost nothing to rerun and are canceled on confirmation if still running; no batch row starts execution or verification. The preferred design pauses the batch runner too, best-effort and page-side: the runner is a serial page loop that already checks before each row whether it may still submit, so Pause all sets a page flag before sending its command, the loop stops before its next row, and unstarted rows stay queued. Resume all restarts the runner for a batch it stopped, and Stop all's confirmation leaves queued rows queued, since they are not sessions. One row already being submitted can still start a scan, which confirmation cancels, and a close dialog the page does not own falls back to the plain race. That plain race is also an acceptable fallback if pausing the runner proves costly: the batch was started before the pause, scans it starts during the dialog are covered by the blanket stop, and the worst case is a count race (the dialog counts x and x+n are stopped). Harm would lie only where execution or verification could start without user confirmation; Durable queue rules that out.
 
-  Same-task retry defines “finished” and which session a batch action targets. A server-side bulk command keeps a full rail within the bridge's bounds (64 browser command attempts and 144 admitted handlers since M2-A9). Ctrl/Shift multi-select, like browser tabs, is optional later; it needs listbox keyboard and screen-reader semantics, and a selected set distinct from the current task.
+  Same-task retry defines which session a batch action targets. B10b
+  classifies finished tasks. B10c paces terminal releases separately
+  from bulk cancellation within the existing [bridge limits](BRIDGE.md).
+  Ctrl/Shift multi-select, like browser tabs, is optional later; it needs listbox keyboard and screen-reader semantics, and a selected set distinct from the current task.
 - **Stop while checking, scanning or planning.** The review shell shows Checking, Scanning and Planning with no Stop control; Stop exists only for execution, so stopping a scan today means closing the task. Add the existing Stop control there. The scanner already checks cancellation between directory entries, and cancellation releases volume custody at settlement, so stopping should take well under a second. A single blocking Windows call cannot be interrupted, so a sleeping HDD's spin-up or an unresponsive network share can take longer. Planning computation after the scan has no checkpoints, but it does not use the scanned volumes. To measure: cancel-to-release latency on the HDD fixture ([PERFORMANCE](PERFORMANCE.md)). Spike result (M2-A2, 2026-11-24; [EV-0040](../evidence/EV-0040/README.md) `stop-latency/`, CPython 3.13.17 on a loaded machine). On NVMe a cancelled scan raised within 0.4 ms, and volume custody was free 3.6–11 ms at p50 and at most 23 ms after the cancel request (30 warm samples each for inventory, plan source and plan target scans). On the `J:` HDD fixture (130,000 files under `J:\NamiSyncSpike\stop-latency`) custody was free 4.2–11.4 ms at p50 and at most 17.5 ms, with directory metadata already cached. A cold scan of a sleeping disk needs a reboot first and was not measured. Two findings change this entry. Planning has no checkpoints, so a plan cancelled after its scans keeps volume custody until planning finishes and then ends completed with a plan. Planning time also grows faster than the trees: 10 s at 10k/3k files and 41 s at 30k/9k. User decision (2026-11-24): planning is stoppable no later than B10. The planner checks for cancellation in its loops, as the scanner does, so even a pathological stall can be interrupted without taking the session down with it; a plan stopped while planning ends canceled with no artifact and releases custody. The superlinear planning time was not expected; it is investigated, then optimized, under A9. A stopped scan or plan has no artifact, but the task keeps its setup and admitted bindings, so Retry and Edit setup rebuild it in place under Same-task retry.
 - **Task capacity and resource policy.** User direction (2026-11-17): NamiSync bounds what it promises, not what users may attempt. Twenty 100k-file syncs are allowed. Keep a task count only as a transport-safety bound, raised from 48 to at most 256 (user preference, 2026-11-19; the value is chosen after profiling: 128, with 304 start-response entries, user decision 2026-12-02 in M2-A9) together with the start-response slots, which each open task holds until Close ([INTERFACES](INTERFACES.md)). Raising one without the other only moves the refusal; Command-result retention is the lasting fix. Do not refuse on memory. Instead, inform: the README notes that open tasks keep their plans in memory, and that memory follows rows; the in-app rows notice was dropped because unselected tasks no longer load their reviews (user decision 2026-12-02, M2-A9). Optimize large tasks first. The measured roughly 2.4 GB whole-application peak at 100k entries is about 23 KB per entry, browser included. Profile the plan, presentation projections, view windows and renderer before choosing compact row storage or releasing execution-only state after settlement. [PERFORMANCE](PERFORMANCE.md) owns the measurements.
 - **CLI parity.** Accepted as M2-B12 and split into B12a to B12e (user
