@@ -151,9 +151,11 @@ instead: the SHA-256 of the same projection (`_topology_digest`), frozen in
 `schema.py` and checked against the fixture. A frozen later version (ledger
 v5 and History v9, in `_FROZEN_VERSIONS`) is compared the same way with its
 pinned digest, checked against the saved v5 pair under `tests/assets/v5_pair/`.
-Tests also pin the current ledger v6's digest and metadata literals, for a
-fresh and a stepped ledger alike, so the next ledger change must be a step
-that freezes them.
+Tests also pin the current ledger v6's and History v10's digest and metadata
+literals, for a fresh and a stepped database alike and, for History, for the
+saved v10 database under `tests/assets/history_v10/`
+(`tools/fixtures/history_v10.py`), so the next change to either must be a
+step that freezes them.
 
 Only these SQLite-owned table definitions are optional, at most once each:
 `CREATE TABLE sqlite_stat1(tbl,idx,stat)` and
@@ -1232,15 +1234,23 @@ verified once, with one backup of its source version.
   stored hash is reinterpreted. A trigger makes it write-once, since no hash
   covers it, and a history observer refuses to reopen a run under a different
   stamp ([HISTORY](HISTORY.md)). The column is nullable: the runtime, the only production writer,
-  supplies it from the ledger it admitted, except for a History restored
-  beside no readable ledger ([Data Protection](#data-protection)), and direct
+  supplies it from the ledger it admitted, or, for an Inventory or integrity
+  run whose location id was read from a named instance, that instance, so the
+  id is never paired with a replacement ledger. A History restored beside no
+  readable ledger ([Data Protection](#data-protection)) gets none, and direct
   `HistoryStore` writers in tests and measurement tools have no ledger. The
   read rule below places a run with no stamp in an earlier ledger, except a
   restore.
 - A location id the desktop remembers outside the ledger travels with the
   instance id it was read beside, and is used only in that ledger: a restore
   gives the same numbers to other folders
-  ([BRIDGE](BRIDGE.md#slot-lifetime)).
+  ([BRIDGE](BRIDGE.md#slot-lifetime)). An Inventory or integrity request keeps
+  that instance to its last folder lookup, and its run compares it again right
+  after its `LedgerRecorder` takes the ledger's shared claim, before the scan
+  or any ledger write. A refused Inventory run ends `FAILED` with
+  `RememberedLocationReplaced`. An Inventory task keeps the instance its scan
+  recorded in, read under that claim, for its next run. A location id given on
+  the command line names no instance, and is read and used inside one command.
 - **Restore lineage** (M2-A4, user decisions 2026-11-20 and 2026-11-25). Ledger
   v5 holds `ledger_lineage`, added to the unreleased schema in place with no
   new version or migration step. A `backup-cut` row `(X, T)` says that History
@@ -1403,22 +1413,24 @@ verified once, with one backup of its source version.
   instance its saved progress belongs to (user decision, 2026-11-26). Each
   stretch reads the instance right after its `LedgerRecorder` takes the
   ledger's shared claim, and the continuation keeps it beside the saved
-  selection and completed items; a run with no saved progress yet keeps none
-  and compares nothing. On resume a different instance is refused
-  at that same point, before the inventory scan, any ledger write or reuse of
-  the saved progress, through the recording-open-failure path: `FAILED+RAN`,
-  recording degraded, typed `IntegrityLedgerChanged` (“The ledger was replaced
-  (restored or reset) while this baseline run was paused, so it cannot resume:
-  the results it reported before the pause belong to the replaced ledger, not
-  the current one. Start a new baseline run against the current ledger.”).
-  Restore always issues a new instance, so a restore from a backup taken
-  moments earlier is refused too. The workflow holds no claim across the
-  pause, so restore stays available unless a healthy History observer holds
-  its claims. Items reported before the pause stay in the
-  session's terminal record, exactly once: they are the run's account of
-  what it did, and the message says they belong to the replaced ledger. A
-  view that presents one as the current ledger's attestation is defective. Inventory does not pause. Tests:
-  the restored-ledger, audit-failed, placement and under-claim cases in
+  selection and completed items; before any progress is saved it keeps the
+  instance its location id was read from, if the request named one, and is
+  refused in another with wording for a run that checked nothing. On resume a
+  different instance is refused at that same point, before the inventory scan,
+  any ledger write or reuse of the saved progress, through the
+  recording-open-failure path: `FAILED+RAN`, recording degraded, typed
+  `IntegrityLedgerChanged` (“The ledger was replaced (restored or reset) while
+  this baseline run was paused, so it cannot resume: the results it reported
+  before the pause belong to the replaced ledger, not the current one. Start a
+  new baseline run against the current ledger.”). Restore always issues a new
+  instance, so a restore from a backup taken moments earlier is refused too.
+  The workflow holds no claim across the pause, so restore stays available
+  unless a healthy History observer holds its claims. Items reported before the
+  pause stay in the session's terminal record, exactly once: they are the run's
+  account of what it did, and the message says they belong to the replaced
+  ledger. A view that presents one as the current ledger's attestation is
+  defective. Inventory does not pause. Tests: the restored-ledger,
+  audit-failed, placement and under-claim cases in
   `tests/workflows/test_inventory_runtime.py`, with a real in-place restore.
 
 ### Migration
@@ -1972,7 +1984,9 @@ was nothing to do.
   failing the History open as an audit failure (`tests/workflows/test_inventory_runtime.py`,
   a child-process History restore stopped mid-copy, naming the run's ledger
   and another). The ledger instance the observer stamps on the History run
-  is read once, under the ledger's claim. A `DatabaseMaintenanceActive` on
+  is read once, under the ledger's claim, unless the request names the
+  instance its location id was read beside
+  ([Ledger instance and ids](#ledger-instance-and-ids)). A `DatabaseMaintenanceActive` on
   either becomes the core `SessionAdmissionRefused`, which the dispatcher
   raises to the submitter before anything is stored, published, attached or
   queued, with any claim already taken released; every other factory failure
@@ -1980,7 +1994,7 @@ was nothing to do.
   admitted holding both claims, and while its observer is open every
   maintenance attempt naming its ledger, whichever History it names, is
   refused (`DatabaseInUse`, `database-in-use`), so no restore replaces the
-  ledger a run's stamp names while the observer is open
+  ledger a run records in while the observer is open
   (`tests/workflows/test_inventory_runtime.py`, for execution, inventory and integrity,
   with maintenance naming another History). Sessions without an audit observer
   (planning) write neither database and are not refused. A session whose
@@ -2087,9 +2101,11 @@ was nothing to do.
   folder choices are no task and do not block, although after a restore their
   location id can name another folder: each carries the instance id of the
   ledger it was read from, and admission refuses it in any other
-  ([BRIDGE](BRIDGE.md#slot-lifetime)). A restore by another process while a
-  start is between its admission and its bind is M2-B22's
-  ([Data Protection](#data-protection)).
+  ([BRIDGE](BRIDGE.md#slot-lifetime)). An Inventory task's view does not block
+  another process's restore either: its next Refresh, Baseline, Verify or
+  Rebaseline carries the instance the view's ids were read from and is refused.
+  What the view shows, and Acknowledge and Restore by row id, are not yet bound
+  to that instance.
 
 ## Data Protection
 

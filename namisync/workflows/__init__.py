@@ -135,6 +135,7 @@ def integrity_request(
     selected_paths: tuple[str, ...] = (),
     selected_mount: str | None = None,
     accept_current_evidence: bool = False,
+    ledger_instance: str | None = None,
 ) -> IntegrityRequest:
     """Translate a primitive interface request into a typed integrity request."""
 
@@ -146,6 +147,7 @@ def integrity_request(
         selected_paths=selected_paths,
         selected_mount=selected_mount,
         accept_current_evidence=accept_current_evidence,
+        ledger_instance=ledger_instance,
     )
 
 

@@ -73,6 +73,9 @@ class InventoryReviewState:
     scan_scope: tuple[str, str | None] | None = field(default=("location", None), kw_only=True)
     scan_request_id: str | None = field(default=None, kw_only=True)
     recall: RecallSummary | None = field(default=None, kw_only=True)
+    # The ledger the projection's location id was read from. An Inventory task
+    # takes it from its scan; the rows are a later read that nothing binds to it.
+    ledger_instance: str | None = field(default=None, kw_only=True)
     selected_row_ids: frozenset[str] = field(default_factory=frozenset, kw_only=True)
     highlight_revision: int = field(default=0, kw_only=True)
     highlighted_node_ids: frozenset[str] = field(default_factory=frozenset, kw_only=True)
@@ -228,7 +231,8 @@ class InventoryReviewState:
                     observed_count: int | None, missing_count: int | None, *,
                     scan_scope: tuple[str, str | None] | None,
                     scan_request_id: str | None = None,
-                    recall: RecallSummary | None = None) -> InventoryReviewState:
+                    recall: RecallSummary | None = None,
+                    ledger_instance: str | None = None) -> InventoryReviewState:
         """Stage one complete replacement while preserving surviving gestures."""
         revision = next_revision(self.view_revision)
         collapsed = frozenset(
@@ -236,8 +240,10 @@ class InventoryReviewState:
             if node_id in projection.position_by_node_id
             and projection.node_for_id(node_id).is_container
         )
+        # Another ledger gives the same ids to other folders and files.
+        same_ledger = ledger_instance == self.ledger_instance
         retained = (projection.position_by_node_id
-                    if projection.location_id == self.projection.location_id else {})
+                    if same_ledger and projection.location_id == self.projection.location_id else {})
         return InventoryReviewState(
             self.task_id, request_id, projection, root_path, scan_complete,
             observed_count, missing_count, revision,
@@ -245,6 +251,7 @@ class InventoryReviewState:
             scan_scope=scan_scope,
             scan_request_id=scan_request_id,
             recall=recall,
+            ledger_instance=ledger_instance,
             highlight_revision=next_revision(self.highlight_revision),
             highlighted_node_ids=self.highlighted_node_ids.intersection(retained),
             highlight_anchor_node_id=(self.highlight_anchor_node_id
@@ -253,7 +260,7 @@ class InventoryReviewState:
                 if self.highlight_focus_node_id in retained else None),
             selected_row_ids=frozenset(
                 row_id for row_id in self.selected_row_ids
-                if row_id in projection.node_id_by_row_id
+                if same_ledger and row_id in projection.node_id_by_row_id
                 and projection.row_for_id(row_id).entry_kind is not None
                 and projection.row_for_id(row_id).entry_kind.value == "file"),
         )

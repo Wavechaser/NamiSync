@@ -435,9 +435,10 @@ repository query, declares physical-volume resource keys, owns detached typed
 process-local checkpoints, starts ledger recording only after commitment and
 fresh preflight, and supplies the dispatcher history observer. The observer's
 admission takes the ledger's shared maintenance claim, reads the ledger
-instance it stamps on the History run under that claim, then opens the observer
+instance it stamps on the History run under that claim (a request that names
+its location id's ledger is stamped with that one), then opens the observer
 (History's claim); the ledger's claim is released when the observer closes, so
-no maintenance replaces the stamped ledger while the run lives, whichever
+no maintenance replaces the ledger it read while the run lives, whichever
 History it names. A refusal of either claim refuses the session at admission
 ([DATABASE](DATABASE.md#maintenance-claim)). Planning and declined review do
 not create either database. Invalid database locations are rejected before the
@@ -740,7 +741,11 @@ not plan- or mapping-dependent. The workflow resolves or registers one selected
 location, re-resolves its volume identity at start/resume, performs full or
 selected refresh, commits inventory, constructs canonical selection, runs the
 integrity module with the required XXH3-128 factory, flushes recorder, and
-returns inventory plus nominal phase-tagged outcomes. Missing inventory is
+returns inventory plus nominal phase-tagged outcomes. A request that names a
+location by an id read earlier also names the ledger instance it was read
+from. Binding refuses another ledger's, and so does the run once its recorder
+holds the ledger's claim, before the scan
+([DATABASE](DATABASE.md#ledger-instance-and-ids)). Missing inventory is
 created automatically; the user is not told to run a hidden prerequisite
 manually.
 

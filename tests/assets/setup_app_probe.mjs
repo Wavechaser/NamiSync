@@ -157,7 +157,7 @@ async function loadScenario({
     recentProbes: 0,
     probeRecentPairs() {
       harness.recentProbes += 1;
-      return Promise.resolve({ pairs: harness.recents.pairs.map((pair) => ({
+      return Promise.resolve({ ledger_instance: harness.recents.pairs[0]?.source.ledger_instance, pairs: harness.recents.pairs.map((pair) => ({
         mapping_id: pair.mapping_id, source_id: pair.source.location_id,
         target_id: pair.target.location_id, source_state: "resolved", target_state: "resolved",
       })) });
@@ -403,8 +403,9 @@ cases.set("create-from-null-selection", async () => {
 
 cases.set("recent-pair-probe-coalescing", async () => {
   const pair = {
-    mapping_id: "91", source: { location_id: "92", display: "S:\\source", last_used_at: "2026-09-11T00:00:00+00:00" },
-    target: { location_id: "93", display: "T:\\target", last_used_at: "2026-09-11T00:00:00+00:00" },
+    mapping_id: "91",
+    source: { location_id: "92", ledger_instance: LEDGERS.old, display: "S:\\source", last_used_at: "2026-09-11T00:00:00+00:00" },
+    target: { location_id: "93", ledger_instance: LEDGERS.old, display: "T:\\target", last_used_at: "2026-09-11T00:00:00+00:00" },
     last_used_at: "2026-09-11T00:00:00+00:00",
   };
   const harness = await loadScenario({ recents: { sources: [], targets: [], pairs: [pair] } });
@@ -423,7 +424,7 @@ cases.set("recent-pair-probe-coalescing", async () => {
   assert.equal(harness.model.setup.recents.pairs[0].mapping_id, "91", "older defaults cannot erase newer recents");
   assert.equal(harness.recentProbes, 1, "startup and unchanged rereads share one check");
   harness.readSetup = readSetup;
-  const observation = (sourceState, targetState, targetId = "93") => ({ pairs: [{
+  const observation = (sourceState, targetState, targetId = "93") => ({ ledger_instance: LEDGERS.old, pairs: [{
     mapping_id: "91", source_id: "92", target_id: targetId,
     source_state: sourceState, target_state: targetState,
   }] });
@@ -569,15 +570,52 @@ async function ledgerScenario() {
   harness.startInventory = (task, root, ...rest) =>
     slots.get(root) !== undefined && slots.get(root) !== ledger ? lapsed("slot_unavailable") : startInventory(task, root, ...rest);
   return { harness, callbacks: harness.callbacks, admitted,
-    restore() {
+    restore({ elsewhere = false } = {}) {
       ledger = LEDGERS.restored;
       harness.recents = { sources: [], targets: [], pairs: [ledgerPair("7", LEDGERS.restored)] };
-      harness.data.afterRestore("ledger");
+      if (!elsewhere) harness.data.afterRestore("ledger");
     },
     starts: () => harness.calls.filter(([name]) => name === "start-plan" || name === "start-inventory").length };
 }
 const bothAgain = /Choose both folders again/;
 
+// M2-B22: another process restored the ledger, so nothing told the page to read
+// its list again. The probe reads the ledger open now, where the same ids can
+// name other folders.
+cases.set("ledger-restored-probe", async () => {
+  const { harness, callbacks, restore, starts } = await ledgerScenario();
+  const availability = () => harness.setup.recentPairAvailability["7"];
+  const listed = () => harness.model.setup.recents.pairs[0].source.ledger_instance;
+  await until(() => availability()?.source === "online", "the listed pair is available");
+  await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
+  const form = harness.model;
+  restore({ elsewhere: true });
+  const { readSetup } = harness;
+  const reread = deferred();
+  let reads = 0;
+  harness.readSetup = (...values) => { reads += 1; return reread.promise.then(() => readSetup(...values)); };
+  const probes = harness.recentProbes;
+  callbacks.onRefreshRecents();
+  await until(() => reads === 1, "a reply from another ledger reads the list again");
+  assert.deepEqual(availability(), { source: "unknown", target: "unknown" }, "it says nothing of the old list");
+  assert.equal(listed(), LEDGERS.old, "nor gives its rows the new ledger");
+
+  reread.resolve();
+  await until(() => listed() === LEDGERS.restored && availability()?.source === "online"
+    && availability()?.target === "online", "the restored ledger's list");
+  await turns();
+  assert.deepEqual([reads, harness.recentProbes - probes], [1, 2], "one read and one check of the new list");
+
+  // The folders chosen before stay the old ledger's, and are refused until chosen again.
+  for (const row of [form.source, form.target]) assert.equal(row.candidate.ledger_instance, LEDGERS.old);
+  callbacks.onStartPlan();
+  await until(() => form.attempt === null && form.actionMessage !== null, "a refused start");
+  assert.match(wording(form.actionMessage), bothAgain);
+  assert.equal(starts(), 0);
+  await callbacks.onRecentPair(form.setup.recents.pairs[0], form);
+  callbacks.onStartPlan();
+  await until(() => starts() === 1, "the folders chosen again start");
+});
 cases.set("ledger-restored-draft", async () => {
   const { harness, callbacks, restore, starts } = await ledgerScenario();
   await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);

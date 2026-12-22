@@ -1364,8 +1364,8 @@ function validateRecentPairProbe(value) {
     "placeholder", "remote", "unsupported_volume", "offline", "ambiguous",
     "unavailable", "changed",
   ]);
-  return isExactObject(value, ["pairs"]) && Array.isArray(value.pairs)
-    && value.pairs.length <= 5
+  return isExactObject(value, ["ledger_instance", "pairs"]) && isLedgerInstance(value.ledger_instance)
+    && Array.isArray(value.pairs) && value.pairs.length <= 5
     && value.pairs.every((pair) => isExactObject(pair, [
       "mapping_id", "source_id", "target_id", "source_state", "target_state",
     ]) && isLocationId(pair.mapping_id) && isLocationId(pair.source_id)

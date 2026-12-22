@@ -45,6 +45,7 @@ SETUP_APP_SCENARIOS = (
     "create-from-null-selection",
     "recent-pair-probe-coalescing",
     "recent-pairs-reload-when-setup-opens",
+    "ledger-restored-probe",
     "ledger-restored-draft",
     "ledger-restored-typed-and-inventory",
     "ledger-restored-remembered-root",

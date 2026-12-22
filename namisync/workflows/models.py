@@ -50,6 +50,8 @@ class InventoryPublication:
     projection: InventoryProjection
     root_path: str | None
     scan_details: InventoryDetails | None
+    # The ledger the projection's ids were read from.
+    ledger_instance: str
 
 
 @dataclass(frozen=True, slots=True)

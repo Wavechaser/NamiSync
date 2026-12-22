@@ -679,6 +679,36 @@ def test_a_remembered_id_is_looked_up_only_in_the_ledger_it_was_read_from(tmp_pa
         LocationCandidate.remembered(1, ledger_instance="A" * 32)
 
 
+@pytest.mark.parametrize("kind", ("inventory", "verify"))
+def test_a_request_keeps_the_ledger_its_location_id_was_read_from_to_its_bind(
+    tmp_path: Path, kind: str,
+) -> None:
+    ledger_path = tmp_path / "ledger.db"
+    setup = setup_recorder(ledger_path, plan(()))
+    setup.recorder.close()
+    with LedgerRepository(ledger_path) as repository:
+        read_from = repository.ledger_instance_id()
+
+    def request(**location: object):
+        if kind == "inventory":
+            return InventoryRequest("request", **location)
+        return IntegrityRequest("request", IntegrityMode.VERIFY, **location)
+
+    bind = bind_inventory_request if kind == "inventory" else bind_integrity_request
+    replace_ledger_instance(ledger_path)
+    # Refused before any drive is asked.
+    with pytest.raises(RememberedLocationReplaced) as refused:
+        bind(
+            request(location_id=setup.source_location_id, ledger_instance=read_from),
+            ledger_path=ledger_path, backend=SimpleNamespace(), resolver=SimpleNamespace(),
+        )
+    assert refused.value.ledger_instance == read_from
+    with pytest.raises(ValueError, match="cannot name a ledger"):
+        request(root_path="C:\\a", ledger_instance=read_from)
+    with pytest.raises(ValueError, match="instance id is malformed"):
+        request(location_id=1, ledger_instance="A" * 32)
+
+
 def test_a_restore_as_a_remembered_id_is_looked_up_refuses_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

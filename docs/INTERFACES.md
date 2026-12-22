@@ -647,11 +647,12 @@ no task, session, location, mapping, run or recent activity.
 
 The desktop's separate `probe_recent_pairs` read composes remembered pairs and
 the existing fresh candidate resolver without issuing choice/continuation slots.
-It returns at most five pair identity tuples and raw endpoint states, deduping
-at most ten location probes. Availability is presentation evidence only; selecting
-an online pair and starting still use ordinary fresh admission. The browser
-loads Setup before probing, coalesces refreshes and rejects superseded or
-identity-mismatched observations. No background polling is introduced.
+It returns the ledger instance of the pairs it probed with at most five pair
+identity tuples and raw endpoint states, deduping at most ten location probes.
+Availability is presentation evidence only; selecting an online pair and
+starting still use ordinary fresh admission. The browser loads Setup before
+probing, coalesces refreshes and rejects superseded, identity-mismatched or
+other-ledger observations. No background polling is introduced.
 
 Location starts use the same candidate admission route, preserving their
 existing five-state resolution synchronously before dispatcher

@@ -642,7 +642,7 @@ for (const invalid of [
   assert.equal(testWindow.requests.length, before + 1, "invalid admission cannot resubmit Execute");
 }
 
-const recentPairProbe = { pairs: [{
+const recentPairProbe = { ledger_instance: "a".repeat(32), pairs: [{
   mapping_id: "1", source_id: "2", target_id: "3",
   source_state: "resolved", target_state: "offline",
 }] };
@@ -653,15 +653,17 @@ assert.equal(testWindow.requests.length, probeFailureCount + 1, "transport failu
 testWindow.queueResults("probe_recent_pairs", recentPairProbe);
 assert.deepEqual(await bridge.probeRecentPairs(), recentPairProbe);
 for (const invalid of [
-  { pairs: [...recentPairProbe.pairs, ...recentPairProbe.pairs] },
-  { pairs: Array.from({ length: 6 }, (_, index) => ({
+  { pairs: recentPairProbe.pairs },
+  { ...recentPairProbe, ledger_instance: null },
+  { ...recentPairProbe, pairs: [...recentPairProbe.pairs, ...recentPairProbe.pairs] },
+  { ...recentPairProbe, pairs: Array.from({ length: 6 }, (_, index) => ({
     ...recentPairProbe.pairs[0], mapping_id: String(index + 1),
     source_id: String(20 + index * 2), target_id: String(21 + index * 2),
   })) },
-  { pairs: [{ ...recentPairProbe.pairs[0], source_state: "online" }] },
-  { pairs: [{ ...recentPairProbe.pairs[0], source_id: "02" }] },
-  { pairs: [{ ...recentPairProbe.pairs[0], target_id: "2" }] },
-  { pairs: [{ ...recentPairProbe.pairs[0], choice_id: "not-authority" }] },
+  { ...recentPairProbe, pairs: [{ ...recentPairProbe.pairs[0], source_state: "online" }] },
+  { ...recentPairProbe, pairs: [{ ...recentPairProbe.pairs[0], source_id: "02" }] },
+  { ...recentPairProbe, pairs: [{ ...recentPairProbe.pairs[0], target_id: "2" }] },
+  { ...recentPairProbe, pairs: [{ ...recentPairProbe.pairs[0], choice_id: "not-authority" }] },
 ]) {
   testWindow.queueResults("probe_recent_pairs", invalid);
   const count = testWindow.requests.length;

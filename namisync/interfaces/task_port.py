@@ -523,14 +523,14 @@ class TaskLifecyclePort(Protocol):
     ) -> TaskStartView | TaskStartOutcome: ...
 
     def start_task_inventory_refresh(
-        self, task_id: str, request_id: str, *, location_id: int,
+        self, task_id: str, request_id: str, *, location_id: int, ledger_instance: str,
         selected_paths: tuple[str, ...], subtree_roots: tuple[str, ...],
         command_id: str, signature: tuple[object, ...],
         delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView: ...
 
     def start_task_inventory_integrity(
-        self, task_id: str, request_id: str, *, location_id: int,
+        self, task_id: str, request_id: str, *, location_id: int, ledger_instance: str,
         selected_paths: tuple[str, ...], mode: str, accept_current_evidence: bool,
         command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView: ...

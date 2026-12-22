@@ -61,6 +61,7 @@ from namisync.workflows import (
     INVENTORY_KIND,
     PLAN_KIND,
     LocationCandidate,
+    RememberedLocationReplaced,
     SessionAdmissionRefused,
 )
 from namisync.workflows.database_maintenance import (
@@ -1075,7 +1076,12 @@ def test_start_response_is_singleflight_and_changed_intent_conflicts() -> None:
         (
             LedgerRestoredError("private C:\\maintenance\\ledger.db"),
             LedgerRestoredError,
-            "the ledger was restored while the task was starting",
+            "the ledger was restored after the folder was chosen",
+        ),
+        (
+            RememberedLocationReplaced("1" * 32),
+            LedgerRestoredError,
+            "the ledger was restored after the folder was chosen",
         ),
         (ValueError("private generic"), RuntimeError, "task start failed"),
     ),

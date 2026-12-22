@@ -517,6 +517,8 @@ class NamiSyncService:
         self._task_execution_bindings: dict[str, RetainedExecutionBinding] = {}
         self._visibility_receipts: dict[str, tuple[object, ...] | _TaskInventoryVisibilityReceipt] = {}
         self._task_inventory_details: dict[str, tuple[str, InventoryDetails | None]] = {}
+        # The location each task's last ordinary integrity session started on.
+        self._task_integrity_locations: dict[str, int] = {}
         self._closed = False
         self._shutdown: ShutdownView | None = None
         self._runtime_closed = False
@@ -1358,6 +1360,7 @@ class NamiSyncService:
                 ),
                 location_id=admitted.binding.location_id,
                 selected_mount=admitted.binding.selected_mount,
+                ledger_instance=root.ledger_instance,
             )
 
             def publish(receipt, session_id):
@@ -1396,26 +1399,35 @@ class NamiSyncService:
         )
 
     def start_task_inventory_refresh(
-        self, task_id: str, request_id: str, *, location_id: int,
+        self, task_id: str, request_id: str, *, location_id: int, ledger_instance: str,
         selected_paths: tuple[str, ...], subtree_roots: tuple[str, ...],
         command_id: str, signature: tuple[object, ...],
         delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView:
-        """Attach a fresh location-scoped scan to a released inventory task."""
+        """Attach a fresh location-scoped scan to a released inventory task.
+
+        ``ledger_instance`` is the ledger the caller read ``location_id`` from;
+        any other refuses it with ``RememberedLocationReplaced``.
+        """
 
         def build(claimed_task_id, attach, _prepared):
             with self._lock:
                 captured = self._task_inventory_details.get(task_id)
+            if captured is not None and captured[1] is not None and captured[1].ledger_instance != ledger_instance:
+                # Another ledger's scan, or one refused before recording, says
+                # nothing of this id, nor gives its mount.
+                captured = None
             if (captured is not None and captured[1] is not None
                     and captured[1].location_id != location_id):
                 raise TaskUnavailableError("inventory location is unavailable")
             if captured is None or captured[1] is None:
+                self._require_location_ledger(location_id, ledger_instance)
                 binding = self._task_execution_bindings.get(task_id)
                 if binding is None or self.get_task_execution_inventory(
                         task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
                     raise TaskUnavailableError("inventory location is unavailable")
             fresh_id = uuid4().hex
-            request = InventoryRequest(fresh_id, location_id=location_id,
+            request = InventoryRequest(fresh_id, location_id=location_id, ledger_instance=ledger_instance,
                 selected_paths=selected_paths, subtree_roots=subtree_roots,
                 selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount)
             sink = attach()
@@ -1441,12 +1453,15 @@ class NamiSyncService:
         )
 
     def start_task_inventory_integrity(
-        self, task_id: str, request_id: str, *, location_id: int,
+        self, task_id: str, request_id: str, *, location_id: int, ledger_instance: str,
         selected_paths: tuple[str, ...], mode: str, accept_current_evidence: bool,
         command_id: str, signature: tuple[object, ...],
         delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView:
-        """Start one ordinary integrity session on a released inventory task."""
+        """Start one ordinary integrity session on a released inventory task.
+
+        ``ledger_instance`` is checked as ``start_task_inventory_refresh`` does.
+        """
         if mode not in {BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND}:
             raise ValueError("ordinary integrity mode is invalid")
         if type(accept_current_evidence) is not bool or (mode == REBASELINE_KIND and not accept_current_evidence):
@@ -1457,7 +1472,10 @@ class NamiSyncService:
         def build(claimed_task_id, attach, _prepared):
             with self._lock:
                 captured = self._task_inventory_details.get(task_id)
+            if captured is not None and captured[1] is not None and captured[1].ledger_instance != ledger_instance:
+                captured = None  # As start_task_inventory_refresh does.
             if captured is None or captured[1] is None:
+                self._require_location_ledger(location_id, ledger_instance)
                 binding = self._task_execution_bindings.get(task_id)
                 if binding is None or self.get_task_execution_inventory(
                         task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
@@ -1465,13 +1483,15 @@ class NamiSyncService:
             elif captured[1].location_id != location_id:
                 raise TaskUnavailableError("inventory location is unavailable")
             fresh_id = uuid4().hex
-            request = integrity_request(mode, fresh_id, location_id=location_id,
+            request = integrity_request(mode, fresh_id, location_id=location_id, ledger_instance=ledger_instance,
                 selected_paths=selected_paths, selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount,
                 accept_current_evidence=accept_current_evidence)
             sink = attach()
 
             def publish(receipt, session_id):
                 self._runtime.retire_inventory_integrity(task_id)
+                with self._lock:
+                    self._task_integrity_locations[task_id] = location_id
                 return TaskStartView(
                     claimed_task_id, receipt.request_id, str(session_id)
                 )
@@ -1491,6 +1511,13 @@ class NamiSyncService:
             ),
             build=build,
             delivery_factory=delivery_factory,
+        )
+
+    def _require_location_ledger(self, location_id: int, ledger_instance: str) -> None:
+        """Refuse an id of a replaced ledger as that, before its folder is looked up anew."""
+
+        self._runtime.admit_location_candidate(
+            LocationCandidate.remembered(location_id, ledger_instance=ledger_instance)
         )
 
     def read_task_inventory_integrity(self, task_id: str) -> RetainedInventoryIntegrity:
@@ -2776,6 +2803,7 @@ class NamiSyncService:
         with self._lock:
             self._task_execution_bindings.pop(task_id, None)
             self._task_inventory_details.pop(task_id, None)
+            self._task_integrity_locations.pop(task_id, None)
             for command_id, receipt in tuple(self._visibility_receipts.items()):
                 if type(receipt) is _TaskInventoryVisibilityReceipt and receipt.task_id == task_id:
                     self._visibility_receipts.pop(command_id, None)
@@ -2855,7 +2883,7 @@ class NamiSyncService:
             captured = self._task_inventory_details.get(task_id)
         details = None if captured is None else captured[1]
         if details is not None and details.location_id == publication.projection.location_id:
-            return InventoryPublication(publication.projection, publication.root_path, details)
+            return replace(publication, scan_details=details)
         return publication
 
     def read_task_copied_paths(self, task_id: str) -> tuple[str, ...]:
@@ -3442,16 +3470,10 @@ class NamiSyncService:
             if not retire_plan:
                 if (task_id is not None and delivery is not None
                         and self._lifecycle.settlement_binding(work).kind == "task-integrity"):
+                    # Never looked up again: the ledger open now can be another.
                     with self._lock:
-                        captured_entry = self._task_inventory_details.get(task_id)
-                        execution_binding = self._task_execution_bindings.get(task_id)
-                    captured = None if captured_entry is None else captured_entry[1]
-                    if captured is not None and captured.location_id is not None:
-                        location_id = captured.location_id
-                    elif execution_binding is not None:
-                        location_id = self.get_task_execution_inventory(task_id,
-                            execution_binding.request_id, execution_binding.session_id).projection.location_id
-                    else:
+                        location_id = self._task_integrity_locations.get(task_id)
+                    if location_id is None:
                         raise TaskUnavailableError("inventory location is unavailable")
                     self._runtime.capture_inventory_integrity(task_id, work.detail_owner[1],
                         session_id, delivery.record.kind, location_id, terminal_result)

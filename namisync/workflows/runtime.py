@@ -2422,6 +2422,9 @@ class LocalWorkflowRuntime:
             raise KeyError("execution target location is unavailable")
         relative = _volume_relative_path(plan.target_root.path, plan.target_volume_evidence)
         with self._ledger_read() as repository:
+            # Read before the ids: a ledger replaced in between then refuses
+            # them, and is never named as theirs.
+            ledger_instance = repository.ledger_instance_id()
             location = repository.find_location(plan.target_volume_id, relative)
             if location is None:
                 raise KeyError("execution target location is unavailable")
@@ -2429,6 +2432,7 @@ class LocalWorkflowRuntime:
         from .inventory_projection import build_inventory_projection
         return InventoryPublication(
             build_inventory_projection(location.location_id, rows), plan.target_root.path, None,
+            ledger_instance,
         )
 
     def read_copied_paths(self, execution: RetainedExecutionBinding) -> tuple[str, ...]:
@@ -2498,6 +2502,7 @@ class LocalWorkflowRuntime:
                 activity_kind=activity_kind,
                 subject_kind="location",
                 subject_id=_location_subject_id(request.binding),
+                ledger_instance_id=request.ledger_instance_id,
             ),
         )
 
@@ -2505,6 +2510,10 @@ class LocalWorkflowRuntime:
         self, managed_roots: tuple[str, ...], record: SessionRecord, context: HistoryContext,
     ) -> _LedgerClaimedObserver:
         """Open the observer stamped with the ledger read under both claims.
+
+        A context that names the ledger its subject id was read from keeps that
+        stamp: if another process replaced it since, the run refuses the
+        replacement, and its id must not name a folder there.
 
         Both shared claims are taken, ledger first in maintenance's order,
         before either database is opened, so maintenance on either refuses
@@ -2518,8 +2527,9 @@ class LocalWorkflowRuntime:
         claim = acquire_database_claim(self.ledger_path, exclusive=False)
         try:
             with acquire_database_claim(self.history_path, exclusive=False):
+                current = self._ledger_instance_id()
                 observer = self._ensure_history_store(managed_roots).observer(
-                    record, replace(context, ledger_instance_id=self._ledger_instance_id()),
+                    record, replace(context, ledger_instance_id=context.ledger_instance_id or current),
                 )
             return _LedgerClaimedObserver(observer, claim)
         except BaseException:

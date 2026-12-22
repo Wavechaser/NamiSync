@@ -189,7 +189,7 @@ export function createSetupCommands({
       && a.target.location_id === b.target.location_id && a.source.ledger_instance === b.source.ledger_instance;
   }
 
-  // Read again after a ledger restore too (M2-B3b). A choice already made from
+  // Read again after a ledger restore too (M2-B3b, M2-B22). A choice already made from
   // the recents read before it needs no clearing: it names the ledger it came
   // from, and using it is refused (lapseChoice).
   async function loadDefaultSetup() {
@@ -243,8 +243,11 @@ export function createSetupCommands({
       const result = await probeRecentPairs();
       if (!current()) return;
       for (const pair of defaultSetup.recents.pairs) {
-        const observed = result.pairs.find((item) => item.mapping_id === pair.mapping_id
-          && item.source_id === pair.source.location_id && item.target_id === pair.target.location_id);
+        // Ids name the listed folders only in the ledger the list was read from.
+        const observed = result.ledger_instance === pair.source.ledger_instance
+          ? result.pairs.find((item) => item.mapping_id === pair.mapping_id
+            && item.source_id === pair.source.location_id && item.target_id === pair.target.location_id)
+          : undefined;
         const endpointState = (state) => state === "resolved" ? "online"
           : state === "offline" || state === "missing" ? "offline"
             : state === undefined ? "unknown" : "unavailable";
@@ -253,6 +256,8 @@ export function createSetupCommands({
           target: endpointState(observed?.target_state),
         };
       }
+      // Another process replaced the ledger: nothing listed can be chosen, so read the list again.
+      if (recents.pairs[0].source.ledger_instance !== result.ledger_instance) void loadDefaultSetup();
     } catch (_error) {
       if (current()) {
         for (const pair of defaultSetup.recents.pairs) {

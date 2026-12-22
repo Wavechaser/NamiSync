@@ -261,7 +261,8 @@ def test_a_ledger_restore_refuses_while_the_window_holds_anything_read_from_it(
     desktop.release(verified, base.session_id)
     location = service.list_locations().locations[0].location_id
     integrity = service.start_task_inventory_integrity(
-        verified, base.request_id, location_id=location, selected_paths=("a.txt",),
+        verified, base.request_id, location_id=location,
+        ledger_instance=service.remembered_locations().ledger_instance, selected_paths=("a.txt",),
         mode="baseline", accept_current_evidence=False, command_id=_command(),
         signature=("baseline", verified), delivery_factory=lambda _task: desktop.updates.append,
     )

@@ -954,7 +954,7 @@ def test_inventory_refresh_resolves_only_server_domain_scope(scope):
         request = service.refresh_calls[0][2]
         assert request["selected_paths"] == ((r"folder\one.txt",) if scope == "exact" else ())
         assert request["subtree_roots"] == (("folder",) if scope == "recursive" else ())
-        assert request["location_id"] == 1
+        assert (request["location_id"], request["ledger_instance"]) == (1, "c" * 32)
         assert registry.open_inventory_view(start.task_id)["request_id"] == start.request_id
         current = registry.read_task_snapshot(start.task_id, fresh.session_id, after_revision=None)
         assert current["session_id"] == fresh.session_id

@@ -1046,7 +1046,7 @@ def production_command_specs(
                     "target_state": states[pair.target.location_id],
                 }
             )
-        return {"pairs": pairs}
+        return {"ledger_instance": recents.ledger_instance, "pairs": pairs}
 
     def prepare_setup(payload: object) -> object:
         if type(payload) is not _PrepareSetupPayload:

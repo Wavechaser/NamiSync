@@ -552,7 +552,7 @@ service shutdown retryable.
 | `maintenance_pending` | NamiSync is finishing maintenance. Try again in a moment. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
 | `ledger_restoring` | The ledger is being restored now. Wait for it to end, then start this again. |
-| `ledger_restored` | The ledger was restored while this was starting. Choose the folder again, then start this again. |
+| `ledger_restored` | The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run. |
 | `observation_conflict` | That desktop task is already observing different work. |
 | `bridge_busy` | NamiSync is busy. Try this action again. |
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
@@ -593,7 +593,10 @@ succeed once maintenance ends. The message names no path.
 meets a ledger restore in this window (M2-B3b), a plan or an inventory of
 another folder included. The second means the start was admitted before the restore and
 submitted after it, so retrying it unchanged is not offered: the
-folder is chosen again. A folder remembered from the replaced ledger is refused
+folder is chosen again. It also answers an Inventory start, Refresh, Baseline,
+Verify or Rebaseline whose location id was read from a ledger that another
+process has replaced since (M2-B22); the task stays as it was. A folder
+remembered from the replaced ledger is refused
 earlier, as a choice no longer available ([Slot lifetime](#slot-lifetime)).
 
 ## Implemented command map
@@ -611,7 +614,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `read_setup` | `{task_id:null\|TaskId}` | `{task_id:null\|TaskId,snapshot:SetupSnapshot,recents:null\|RecentLocations}` | 5 s; one identical-payload retry |
 | `read_setup_defaults` | `{}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `commit_setup_defaults` | `{patch:SetupDefaultsPatch}` | canonical `SetupOptions` | async-small; current-state recovery; 5 s feedback; no mutation replay |
-| `probe_recent_pairs` | `{}` | `{pairs:[{mapping_id:LocationId,source_id:LocationId,target_id:LocationId,source_state:LocationState,target_state:LocationState}]}` | async-small; 5 s; no automatic retry |
+| `probe_recent_pairs` | `{}` | `{ledger_instance:HexId,pairs:[{mapping_id:LocationId,source_id:LocationId,target_id:LocationId,source_state:LocationState,target_state:LocationState}]}` | async-small; 5 s; no automatic retry |
 | `prepare_setup` | `{options:SetupOptions}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `admit_location` | `{purpose:"source"\|"target"\|"inventory",candidate:LocationCandidate}` or `{purpose:"source"\|"target"\|"inventory",continuation_id:SlotId,mount_index:SafeInt}` | `LocationChoice` | current-state recovery; 5 s feedback; no mutation replay |
 | `read_presets` | `{}` | `{state:PresetsState,presets:[PresetSummary]}` | 5 s; one identical-payload retry |
@@ -1073,16 +1076,20 @@ retains the exact command and snapshot, fencing selection and Close until the
 admission result is known. DESKTOP_UI owns modality and focus behavior.
 
 `probe_recent_pairs` reads at most five remembered pairs, deduplicates at most
-ten endpoint resolutions, and returns only exact IDs and raw states. LocationId
+ten endpoint resolutions, and returns only exact IDs, raw states and the
+instance id of the ledger those IDs were read from. LocationId
 is a canonical positive decimal string in the existing signed 64-bit identity
 domain. LocationState uses the same closed state vocabulary as LocationChoice.
 The result forbids additional fields and duplicate mapping IDs. No choice slot,
 continuation, task, session or durable record is created. Its worker uses the
 existing resolver directly, separately from the initial Setup read. The browser
-coalesces refreshes, rejects replaced-page/list observations and matches all
-three IDs before displaying a status. A five-second deadline marks the status
-unknown; it does not cancel native work or authorize automatic retries. Online
-does not replace fresh admission when selecting or starting.
+coalesces refreshes, rejects replaced-page/list observations and matches the
+ledger instance and all three IDs before displaying a status; a reply from
+another ledger than the list's leaves its statuses unknown and reads the list
+again, once. A five-second
+deadline marks the status unknown; it does not cancel native work or authorize
+automatic retries. Online does not replace fresh admission when selecting or
+starting.
 
 `create_task` publishes a process-live shell with no session, request, plan, or
 result. `list_tasks` observes published blank and session-backed tasks within
@@ -1150,11 +1157,14 @@ another ledger's is the same `slot_unavailable` (or its named one). So an old id
 admitted after a restore, whoever made it, never reaches the folder that has its
 number in the new ledger, whatever still holds it. A restore made in this window
 during a start, between its admission and its submit, refuses that start
-([Fixed errors](#fixed-errors)); one made by another process there is M2-B22's
-and not covered here. A slot keeps the candidate with its instance, so none is
-dropped by a restore. A literal path carries none and is unaffected.
-The browser cannot promote display to path authority. Workflow admission
-reprobes candidates at a real start; the slot does not preserve mount authority.
+([Fixed errors](#fixed-errors)). One made by another process refuses it too:
+the request keeps the instance to its last folder lookup, and the run compares
+it once more under its ledger claim, ending failed before it scans
+([DATABASE](DATABASE.md#ledger-instance-and-ids)). A slot keeps the candidate
+with its instance, so none is dropped by a restore. A literal path carries none
+and is unaffected. The browser cannot promote display to path authority.
+Workflow admission reprobes candidates at a real start; the slot does not
+preserve mount authority.
 
 ### Setup and location values
 

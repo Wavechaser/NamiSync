@@ -1942,6 +1942,7 @@ def test_probe_recent_pairs_deduplicates_bounded_locations_and_projects_raw_stat
     )
 
     assert _invoke(commands["probe_recent_pairs"], {}) == {
+        "ledger_instance": LEDGER,
         "pairs": [
             {
                 "mapping_id": str(index),

@@ -48,7 +48,7 @@ export const ERROR_MESSAGES = Object.freeze({
     "Database maintenance is in progress. Wait for it to end, then start this again.",
   ledger_restoring: "The ledger is being restored now. Wait for it to end, then start this again.",
   ledger_restored:
-    "The ledger was restored while this was starting. Choose the folder again, then start this again.",
+    "The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run.",
   inventory_capacity: "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
   observation_conflict:
     "That desktop task is already observing different work.",

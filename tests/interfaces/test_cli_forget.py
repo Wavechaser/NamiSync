@@ -466,7 +466,8 @@ def test_the_desktop_names_an_inventory_task_and_its_integrity_result(tmp_path: 
         # Settled: the task holds the view.
         assert _refused_tasks(service, location)[0] == [(shell.task_id, "inventory")]
         integrity = service.start_task_inventory_integrity(
-            shell.task_id, start.request_id, location_id=location, selected_paths=("a.txt",),
+            shell.task_id, start.request_id, location_id=location,
+            ledger_instance=service.remembered_locations().ledger_instance, selected_paths=("a.txt",),
             mode="baseline", accept_current_evidence=False, command_id="e" * 32,
             signature=("baseline", shell.task_id), delivery_factory=lambda _task: updates.append,
         )

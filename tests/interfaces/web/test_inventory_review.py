@@ -285,6 +285,20 @@ def test_inventory_multi_highlight_does_not_expand_folder_but_single_folder_does
     assert replaced.selected_row_ids == view.selected_row_ids
 
 
+def test_inventory_replacement_from_another_ledger_keeps_no_row_of_the_old_one():
+    view = _view()
+    view.ledger_instance = "a" * 32
+    _select(view)
+    view.mutate_highlight(expected_view_revision=view.view_revision, expected_highlight_revision=0,
+        gesture="replace", node_id=view.projection.node_id_by_row_id["1"])
+    assert view.selected_row_ids and view.highlighted_node_ids
+    for ledger, kept in (("a" * 32, True), ("b" * 32, False)):
+        replaced = view.replacement("f" * 32, view.projection, view.root_path, True, 2, 0,
+            scan_scope=("location", None), ledger_instance=ledger)
+        assert replaced.ledger_instance == ledger
+        assert bool(replaced.selected_row_ids) is bool(replaced.highlighted_node_ids) is kept
+
+
 def test_inventory_replacement_prunes_missing_highlights_and_rejects_old_gestures():
     view = _view()
     first, second = (view.projection.node_id_by_row_id[key] for key in ("1", "2"))

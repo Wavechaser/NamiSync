@@ -55,6 +55,7 @@ from namisync.workflows import (
     ExecutionEvidenceResult,
     ExecutionEvidenceWindow,
     PlanSortColumn,
+    RememberedLocationReplaced,
     RetainedExecutionItemWindow,
     RetainedExecutionSummary,
     RetainedIntegrityItemWindow,
@@ -125,7 +126,7 @@ _START_FAILURES = MappingProxyType(
         ),
         _START_FAILURE_LEDGER_RESTORED: (
             LedgerRestoredError,
-            "the ledger was restored while the task was starting",
+            "the ledger was restored after the folder was chosen",
         ),
         _START_FAILURE_INTERRUPTED: (
             KeyboardInterrupt,
@@ -145,7 +146,9 @@ def _classify_start_failure(error: BaseException) -> str:
     # window's forget or purge. Their messages (some with a path) stay private.
     if isinstance(error, LedgerRestoringError):
         return _START_FAILURE_LEDGER_RESTORING
-    if isinstance(error, LedgerRestoredError):
+    # Its own restore, or another process's replacement of the ledger that the
+    # start's location id was read from.
+    if isinstance(error, (LedgerRestoredError, RememberedLocationReplaced)):
         return _START_FAILURE_LEDGER_RESTORED
     if isinstance(error, SessionAdmissionRefused):
         return _START_FAILURE_DATABASE_MAINTENANCE
@@ -1078,9 +1081,10 @@ class TaskRegistry:
             if task.task_kind == "sync-plan":
                 publication = self._lifecycle.get_task_execution_inventory(task_id, task.plan_request_id, task.execution_session_id)
                 projection, root_path, details = publication.projection, publication.root_path, publication.scan_details
+                ledger_instance = publication.ledger_instance
             else:
                 projection, details = self._lifecycle.get_task_inventory_projection(task_id, identity[1])
-                root_path = details.resolution.root_path
+                root_path, ledger_instance = details.resolution.root_path, details.ledger_instance
             make_view = InventoryReviewState if existing is None else existing.replacement
             args = (task_id, identity[1]) if existing is None else (identity[1],)
             selection = {}
@@ -1098,6 +1102,7 @@ class TaskRegistry:
                 scan_scope=None if details is None else inventory_scan_scope(details),
                 scan_request_id=None if details is None else details.request_id,
                 recall=None if details is None else details.recall,
+                ledger_instance=ledger_instance,
                 **selection,
             )
         except BaseException:
@@ -1307,7 +1312,7 @@ class TaskRegistry:
             options = ({"subtree_roots": subtree_roots} if mode is None
                        else {"mode": mode, "accept_current_evidence": accept_current_evidence})
             return start(task_id, request_id, location_id=view.projection.location_id,
-                selected_paths=selected_paths, command_id=command_id, signature=wire_intent,
+                ledger_instance=view.ledger_instance, selected_paths=selected_paths, command_id=command_id, signature=wire_intent,
                 delivery_factory=delivery_factory, **options)
 
         def publish(candidate: object) -> TaskStartView:

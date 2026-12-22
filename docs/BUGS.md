@@ -1788,6 +1788,24 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Inventory action targeting
 
+<a id="bug-0460"></a>
+
+- MODERATE - FIXED (2026-12-23). Remembered location instance loss. After
+  `namisync restore` in another process, Refresh, Baseline or Verify on an open
+  Inventory task could scan and record a different folder than the task's, and
+  show that folder in it; an Inventory start could do so if the restore landed
+  while it was starting. Recent pairs could show another folder's availability.
+  Ledger rows still named the folder really scanned, but History could name one
+  never chosen: it stored the old id with the replacement's stamp. Cause:
+  location ids are reused across a restore, and Setup's choice carried the
+  ledger instance its id was read from, but the Inventory and integrity
+  requests, the task's view and the probe reply dropped it, so the last lookup
+  took any ledger. They now carry it to that lookup and to the History stamp,
+  and the run compares it again under its ledger claim before scanning. Real
+  cross-process restores cover each start and the gap before the claim.
+  Inventory view reads, Acknowledge and Restore are still not bound to the
+  instance.
+
 <a id="bug-0096"></a>
 
 - MINOR - FIXED (2026-10-06). Highlight/detail target divergence. Status-card

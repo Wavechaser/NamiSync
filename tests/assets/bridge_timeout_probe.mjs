@@ -364,7 +364,7 @@ function success(request) {
         propagate_source_casing: false, verify_after_execute: true } };
   }
   if (request.command === "probe_recent_pairs") {
-    return { schema_version: 1, request_id: request.request_id, ok: true, result: { pairs: [] } };
+    return { schema_version: 1, request_id: request.request_id, ok: true, result: { ledger_instance: "a".repeat(32), pairs: [] } };
   }
   const identity = (++wireId).toString(16).padStart(32, "0");
   let result;
@@ -814,7 +814,7 @@ for (const [code, message] of [
   ["maintenance_pending", "NamiSync is finishing maintenance. Try again in a moment."],
   ["database_maintenance", "Database maintenance is in progress. Wait for it to end, then start this again."],
   ["ledger_restoring", "The ledger is being restored now. Wait for it to end, then start this again."],
-  ["ledger_restored", "The ledger was restored while this was starting. Choose the folder again, then start this again."],
+  ["ledger_restored", "The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run."],
   ["admission_busy", "NamiSync is busy starting or cleaning up a session. Try again in a moment."],
 ]) {
   let captured;

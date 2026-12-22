@@ -507,7 +507,8 @@ def _inventory_read_registry(*, selected_paths=(), subtree_roots=(), path="one.t
     binding = LocationBinding(VolumeId("test", "NTFS"), "", "C:\\", ("C:\\",), False, location_id=1)
     details = InventoryDetails(REQUEST, VolumeResolution(VolumeResolutionState.RESOLVED,
         binding, r"C:\root", "C:\\"), location_id=1, observed_count=1, complete=False,
-        selected_paths=selected_paths, subtree_roots=subtree_roots, recall=RecallSummary())
+        selected_paths=selected_paths, subtree_roots=subtree_roots, recall=RecallSummary(),
+        ledger_instance="c" * 32)
     class Service(_Service):
         def __init__(self):
             super().__init__()

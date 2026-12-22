@@ -581,7 +581,10 @@ class RememberedLocationReplaced(LookupError):
     """
 
     def __init__(self, ledger_instance: str) -> None:
-        super().__init__("remembered location belongs to a replaced ledger")
+        super().__init__(
+            "The ledger was replaced (restored or reset) after this folder was "
+            "chosen, so nothing was scanned. Choose the folder again."
+        )
         self.ledger_instance = ledger_instance
 
 
@@ -597,10 +600,12 @@ class InventoryRequest:
     selected_paths: tuple[str, ...] = ()
     selected_mount: str | None = None
     subtree_roots: tuple[str, ...] = ()
+    # The ledger the location id was read from (LocationCandidate.ledger_instance).
+    ledger_instance: str | None = None
 
     def __post_init__(self) -> None:
         _validate_location_request(
-            self.request_id, self.root_path, self.location_id
+            self.request_id, self.root_path, self.location_id, self.ledger_instance
         )
         if self.selected_mount is not None:
             require_utf16_path(self.selected_mount, "selected volume mount")
@@ -622,10 +627,12 @@ class IntegrityRequest:
     selected_mount: str | None = None
     stale_before: datetime | None = None
     accept_current_evidence: bool = False
+    # The ledger the location id was read from (LocationCandidate.ledger_instance).
+    ledger_instance: str | None = None
 
     def __post_init__(self) -> None:
         _validate_location_request(
-            self.request_id, self.root_path, self.location_id
+            self.request_id, self.root_path, self.location_id, self.ledger_instance
         )
         if type(self.mode) is not IntegrityMode:
             raise TypeError("integrity mode has the wrong type")
@@ -658,6 +665,9 @@ class InventoryDetails:
     warnings: tuple[ScanWarning, ...] = ()
     subtree_roots: tuple[str, ...] = ()
     recall: RecallSummary | None = None
+    # The ledger the run recorded in, read under its recorder claim: the one
+    # ``location_id`` names a folder in. None exactly while ``location_id`` is.
+    ledger_instance: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -666,9 +676,13 @@ class InventoryWorkflowRequest:
     binding: LocationBinding
     selected_paths: tuple[str, ...] = ()
     subtree_roots: tuple[str, ...] = ()
+    # The ledger the bound location id was read from, when its request named one.
+    ledger_instance_id: str | None = None
 
     def __post_init__(self) -> None:
         _require_workflow_request(self.request_id, self.binding)
+        if self.ledger_instance_id is not None:
+            _require_ledger_instance(self.ledger_instance_id)
         scope = ScanScope.scoped(
             selected_paths=self.selected_paths,
             subtree_roots=self.subtree_roots,
@@ -693,7 +707,8 @@ class IntegrityWorkflowRequest:
     recording_issues: tuple[TaskRecordingIssue, ...] = ()
     omitted_detail_count: int = 0
     # The ledger instance read under the recorder claim that saved this
-    # progress; a request with no saved progress yet has none.
+    # progress; before any is saved, the one the bound location id was read
+    # from, when its request named one.
     ledger_instance_id: str | None = None
 
     def __post_init__(self) -> None:
@@ -841,6 +856,7 @@ def _exact_inventory_request(value: object) -> InventoryRequest:
         selected_paths=value.selected_paths,
         selected_mount=value.selected_mount,
         subtree_roots=value.subtree_roots,
+        ledger_instance=value.ledger_instance,
     )
 
 
@@ -856,6 +872,7 @@ def _exact_integrity_request(value: object) -> IntegrityRequest:
         selected_mount=value.selected_mount,
         stale_before=value.stale_before,
         accept_current_evidence=value.accept_current_evidence,
+        ledger_instance=value.ledger_instance,
     )
 
 
@@ -869,6 +886,7 @@ def _exact_inventory_workflow_request(
         value.binding,
         value.selected_paths,
         value.subtree_roots,
+        value.ledger_instance_id,
     )
 
 
@@ -896,28 +914,34 @@ def _exact_integrity_workflow_request(
 
 
 class IntegrityLedgerChanged(RuntimeError):
-    """The ledger was replaced while an integrity run was paused."""
+    """The ledger was replaced after an integrity run's folder was chosen or while it was paused."""
 
 
 def _require_integrity_ledger(
-    saved: str | None, current: str, mode: IntegrityMode,
+    request: IntegrityWorkflowRequest, current: str,
 ) -> None:
-    """Refuse saved progress that belongs to another ledger instance.
+    """Refuse a location id or saved progress that belongs to another ledger instance.
 
-    A request that saved no progress names no instance and has nothing to
-    compare.
+    A request that names no instance has nothing to compare.
     """
 
-    if saved is not None and current != saved:
+    if request.ledger_instance_id in (None, current):
+        return
+    mode = request.mode.value
+    if not request.selection_item_ids:
         raise IntegrityLedgerChanged(
-            f"The ledger was replaced (restored or reset) while this {mode.value} "
-            "run was paused, so it cannot resume: the results it reported before "
-            "the pause belong to the replaced ledger, not the current one. Start a "
-            f"new {mode.value} run against the current ledger."
+            "The ledger was replaced (restored or reset) after this folder was "
+            f"chosen, so this {mode} run checked nothing. Choose the folder again."
         )
+    raise IntegrityLedgerChanged(
+        f"The ledger was replaced (restored or reset) while this {mode} "
+        "run was paused, so it cannot resume: the results it reported before "
+        "the pause belong to the replaced ledger, not the current one. Start a "
+        f"new {mode} run against the current ledger."
+    )
 
 
-def _ledger_instance(deps: IntegrityDependencies) -> str:
+def _ledger_instance(deps: InventoryDependencies) -> str:
     with LedgerRepository(
         deps.ledger_path, database=None if deps.database is None else deps.database(),
     ) as repository:
@@ -1500,6 +1524,7 @@ def bind_inventory_request(
         request.root_path,
         request.location_id,
         request.selected_mount,
+        request.ledger_instance,
         ledger_path=ledger_path,
         backend=backend,
         resolver=resolver,
@@ -1510,6 +1535,7 @@ def bind_inventory_request(
         binding,
         request.selected_paths,
         request.subtree_roots,
+        request.ledger_instance,
     )
 
 
@@ -1526,6 +1552,7 @@ def bind_integrity_request(
         request.root_path,
         request.location_id,
         request.selected_mount,
+        request.ledger_instance,
         ledger_path=ledger_path,
         backend=backend,
         resolver=resolver,
@@ -1537,6 +1564,7 @@ def bind_integrity_request(
         request.mode,
         request.selected_paths,
         request.stale_before,
+        ledger_instance_id=request.ledger_instance,
     )
 
 
@@ -1710,6 +1738,10 @@ def run_inventory(
             deps.ledger_path, clock=deps.clock, managed_roots=(root,),
             database=None if deps.database is None else deps.database(),
         ) as recorder:
+            # The recorder's shared claim keeps this the ledger until it closes.
+            ledger_instance = _ledger_instance(deps)
+            if request.ledger_instance_id not in (None, ledger_instance):
+                raise RememberedLocationReplaced(request.ledger_instance_id)
             host_id, location_id, scan = _register_and_scan(
                 request.request_id,
                 scope_token,
@@ -1779,6 +1811,7 @@ def run_inventory(
             _inventory_publication_warnings(scan, location_id, scope_token, deps),
             request.subtree_roots,
             recall=scan_recall_summary(scan),
+            ledger_instance=ledger_instance,
         )
     )
     return OperationResult(SessionState.COMPLETED)
@@ -1888,6 +1921,7 @@ def run_integrity(
                     request.selected_paths,
                     _inventory_publication_warnings(scan, location_id, scope_token, deps),
                     recall=scan_recall_summary(scan),
+                    ledger_instance=ledger_instance,
                 )
             )
             if not scan.complete and not (
@@ -2423,9 +2457,9 @@ def _integrity_recorder(
     recorder_observation: list[_ObservedTaskRecordingIssue | None],
     request: IntegrityWorkflowRequest,
 ) -> Iterator[tuple[LedgerRecorder, str]]:
-    """Open the ledger owner for the ledger the request's progress belongs to.
+    """Open the ledger owner for the ledger the request belongs to.
 
-    The instance is read, and checked against the saved progress, while the
+    The instance is read, and checked against the request's, while the
     recorder holds the ledger's shared claim, which a restore needs
     exclusively; it cannot change until the recorder closes. A mismatch is a
     recording-open failure: nothing is scanned or written. Close the owner
@@ -2447,9 +2481,7 @@ def _integrity_recorder(
         raise
     try:
         ledger_instance = _ledger_instance(deps)
-        _require_integrity_ledger(
-            request.ledger_instance_id, ledger_instance, request.mode,
-        )
+        _require_integrity_ledger(request, ledger_instance)
     except BaseException as error:
         if isinstance(error, Exception):
             recorder_observation[0] = _task_recording_issue(
@@ -2649,6 +2681,7 @@ def _bind_request_location(
     root_path: str | None,
     location_id: int | None,
     selected_mount: str | None,
+    ledger_instance: str | None,
     *,
     ledger_path: Path,
     backend: VolumeBindingBackend,
@@ -2659,6 +2692,7 @@ def _bind_request_location(
         LocationCandidate.remembered(
             location_id,
             selected_mount=selected_mount,
+            ledger_instance=ledger_instance,
         )
         if location_id is not None
         else LocationCandidate.literal(
@@ -3181,7 +3215,10 @@ def _refused_resolution(resolution: VolumeResolution) -> OperationResult:
 
 
 def _validate_location_request(
-    request_id: str, root_path: str | None, location_id: int | None
+    request_id: str,
+    root_path: str | None,
+    location_id: int | None,
+    ledger_instance: str | None,
 ) -> None:
     require_utf8_text(
         request_id,
@@ -3199,6 +3236,10 @@ def _validate_location_request(
         require_safe_int(location_id, "location id")
         if location_id < 1:
             raise ValueError("location id must be positive")
+    if ledger_instance is not None:
+        if location_id is None:
+            raise ValueError("a request without a location id cannot name a ledger")
+        _require_ledger_instance(ledger_instance)
 
 
 def _require_workflow_request(

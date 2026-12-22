@@ -384,6 +384,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Refuse folders chosen before another program restored the ledger (2026-12-23)
+
+- An Inventory or integrity start, Refresh and Verify keep the ledger
+  their folder was chosen in through the final lookup and the recording
+  claim. After a restore by another program they refuse and scan nothing,
+  where a reused id could reach another folder (BUG-0460).
+- A run refused this way is recorded in History against the earlier
+  ledger, and its task can still be closed. Recent pairs are read again.
+
 #### Plan the remaining Segment B work (2026-12-23)
 
 - Split B9 and B10 into four parts each. The Retry design reserves the
