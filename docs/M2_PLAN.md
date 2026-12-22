@@ -19,8 +19,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's pruning, manual and
-automatic, and reset are complete. Its recovery messages are next (user,
-2026-12-22).
+automatic, reset and recovery messages are complete.
 B22 remains on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1112,8 +1111,8 @@ Checkpoints:
   - **Left open** (pre-existing, in [BUGS](BUGS.md)): BUG-0441, the same
     conditions worded as access problems on the command line. BUG-0442 and
     BUG-0443 were fixed in M2-B3c.
-- **M2-B3c History pruning and archive-and-reset** (pruning and reset
-  delivered, 2026-12-22; recovery messages accepted). Depends on B3a and B6. Accepted by the user, 2026-12-20. Delivered:
+- **M2-B3c History pruning and archive-and-reset** (complete,
+  2026-12-23). Depends on B3a and B6. Accepted by the user, 2026-12-20. Delivered:
   - **O1** (`ece84e83`). [Pruning](HISTORY.md#pruning) in the History
     database. v10 adds a mark per run and stage and counts of what each stage
     removed. A pruned run's outcome and counts read as before.
@@ -1183,7 +1182,7 @@ Checkpoints:
     read as failed, and an unusable temporary folder stopped a large prune
     partway. Two older ones are open: [BUG-0456](BUGS.md#bug-0456) and
     [BUG-0457](BUGS.md#bug-0457).
-  - **Recovery messages.** [BUG-0454](BUGS.md#bug-0454),
+  - **Recovery messages** (`a24f3d5b`). [BUG-0454](BUGS.md#bug-0454),
     [BUG-0455](BUGS.md#bug-0455) and BUG-0456 share one mechanism
     (the ledger's last line). The user accepted fixing the three together,
     2026-12-22. A missing or unreadable database is never shown as empty

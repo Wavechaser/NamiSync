@@ -386,7 +386,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   A stripe marks highlighted rows, a solid outline marks the active row and
   a dashed outline marks hover.
 
-#### Prune History and reset a database (2026-12-22)
+#### Prune History and reset a database (2026-12-22 – 2026-12-23)
 
 - [B3c](docs/M2_PLAN.md#segment-b--see-and-act-on-what-happened) removes old
   file details from History, from the Database page or `namisync
@@ -408,6 +408,12 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - An interrupted restore or reset that leaves a database in parts is now
   named by `namisync check`, with commands that copy the parts back
   ([BUG-0443](docs/BUGS.md#bug-0443)).
+- A missing database with files kept beside it is no longer shown as empty
+  or as an access problem. `check` names a database that an interrupted
+  restore or reset set aside whole. Schema text that cannot be read is
+  reported as damage at startup, in sync and in History
+  ([BUG-0454](docs/BUGS.md#bug-0454), [BUG-0455](docs/BUGS.md#bug-0455),
+  [BUG-0456](docs/BUGS.md#bug-0456)).
 - History moves to version 10 and `settings.json` to version 4 at the first
   start. Older versions of NamiSync refuse both without changing them.
 
