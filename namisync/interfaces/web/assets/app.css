@@ -993,7 +993,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   gap: var(--space-2);
 }
 
-.nami-data__retention label {
+.nami-data__retention label:not(.nami-toggle) {
   display: grid;
   grid-column: 1 / 4;
   grid-template-columns: subgrid;
@@ -1005,6 +1005,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   grid-row: 2;
 }
 
+.nami-data__retention .nami-toggle,
 .nami-data__retention .nami-field__hint {
   grid-column: 1 / -1;
 }
@@ -1012,6 +1013,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 .nami-data__retention [role="status"] {
   /* Feedback must not resize the columns between pointer down and click. */
   contain: inline-size;
+  white-space: pre-line;
 }
 
 .nami-data__retention [role="status"]:empty {

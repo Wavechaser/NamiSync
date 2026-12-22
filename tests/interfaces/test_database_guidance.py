@@ -389,7 +389,6 @@ _START = re.compile(r"\b(?:re)?(?:start(?:ing)?|open(?:ing)?) NamiSync\b", re.IG
 # Page texts that rightly say so: the page failed, not a database.
 _PAGE_FAILED = re.compile(
     r"NamiSync to (?:review (?:its )?current state|load a compatible desktop page)"
-    r"|Renderer maintenance is still pending"
 )
 
 

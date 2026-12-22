@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, fields, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
@@ -104,7 +104,7 @@ from namisync.db.contracts import (
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
 from namisync.db.prune import (
     PRUNE_TOKEN_LENGTH, HistoryPruneResult, HistoryPruneReview, PruneCheck,
-    commit_history_prune, is_prune_token, review_history_prune,
+    auto_prune_batch, commit_history_prune, is_prune_token, last_pruned, review_history_prune,
 )
 from namisync.db.purge import PurgeCheck, commit_location_purge
 from namisync.db.history import (
@@ -114,6 +114,7 @@ from namisync.db.history import (
     HistoryContext,
     HistoryEventPage,
     HistoryForgetRun,
+    HistoryIntegrityError,
     HistoryItemPage,
     HistoryObserver,
     HistoryRepository,
@@ -541,6 +542,8 @@ class PruneReview(HistoryPruneReview):
 @dataclass(frozen=True, slots=True)
 class PruneResult(HistoryPruneResult):
     history: MaintenanceRecord | None = None
+    enabled: bool = False
+    settings_failed: bool = False
 
 
 def prune_removals(result: HistoryPruneResult) -> str:
@@ -910,6 +913,7 @@ class LocalWorkflowRuntime:
             result = restore_database_from_backup(
                 self.ledger_path, self.history_path, role, backup, clock=self.clock,
                 held_open=owner is not None, task_references=task_references, listed=listed,
+                settings=self._settings_store,
             )
             if result.restore is None:
                 return result
@@ -1161,20 +1165,72 @@ class LocalWorkflowRuntime:
 
     def _prune_cutoffs(
         self, all_details_days: int | None, changes_days: int | None,
+        *, confirmed: tuple[int, int] | None = None,
     ) -> tuple[datetime, datetime]:
         self._require_open()
         settings = self._settings_store.read()
+        if confirmed is not None and confirmed != (settings.all_details_days, settings.changes_days):
+            raise PruneRefused("changed", "Settings changed.")
         days = replace(
             settings,
             all_details_days=settings.all_details_days if all_details_days is None else all_details_days,
             changes_days=settings.changes_days if changes_days is None else changes_days,
         )
+        return self._cutoffs_for(days, self.clock.now().astimezone().date())
+
+    @staticmethod
+    def _cutoffs_for(days: SemanticSettings, day: date) -> tuple[datetime, datetime]:
         # Resolve each local midnight separately, with the offset on that date.
-        today = datetime.combine(self.clock.now().astimezone().date(), datetime.min.time())
+        today = datetime.combine(day, datetime.min.time())
         return (
             (today - timedelta(days=days.all_details_days)).astimezone(timezone.utc),
             (today - timedelta(days=days.changes_days)).astimezone(timezone.utc),
         )
+
+    def disable_auto_prune(self) -> SavedSettingsView:
+        self._require_open()
+        return _saved_settings(self._settings_store.set_auto_prune(None))
+
+    def last_pruned(self) -> tuple[date, int] | None:
+        with closing(self._database(history=True).open_reader(self.history_path)) as connection:
+            return last_pruned(connection)
+
+    def prune_when_idle(self, day: date, after: int) -> int | None:
+        """One automatic batch. A busy database or disabled setting ends this attempt."""
+
+        if not self._maintenance_lock.acquire(blocking=False):
+            raise PruneRefused("history-in-use", "Other maintenance is running.")
+        try:
+            self._require_open()
+            self._automatic_settings()
+            self._require_prunable_history()
+            with acquire_database_claim(self.history_path, exclusive=True) as claim:
+                # A restore may have turned pruning off before we got the claim.
+                a, b = self._cutoffs_for(self._automatic_settings(), day)
+                return auto_prune_batch(
+                    self.history_path, database=self._database(history=True), claim=claim,
+                    cutoff_a=a, cutoff_b=b, after=after,
+                )
+        except PruneRefused:
+            raise
+        except HistoryIntegrityError as error:
+            raise PruneRefused("damaged-run", str(error)) from error
+        except Exception as error:
+            if isinstance(error, (DatabaseInUse, DatabaseBusyError)) or _holds_sqlite_lock(error):
+                raise PruneRefused("history-in-use", "History is in use.") from error
+            reason = "write-failed" if isinstance(error, (sqlite3.Error, OSError)) else "preparation"
+            raise PruneRefused(reason, str(error)) from error
+        finally:
+            self._maintenance_lock.release()
+
+    def _automatic_settings(self) -> SemanticSettings:
+        try:
+            settings = self._settings_store.read()
+        except (ValueError, OSError, RecursionError) as error:
+            raise PruneRefused("disabled", "Settings are unavailable.") from error
+        if not settings.auto_prune:
+            raise PruneRefused("disabled", "Automatic pruning is off.")
+        return settings
 
     def _prune_review(self, a: datetime, b: datetime) -> tuple[PruneReview, str]:
         with closing(self._database(history=True).open_reader(self.history_path)) as connection:
@@ -1202,7 +1258,10 @@ class LocalWorkflowRuntime:
 
     def commit_prune(
         self, token: str, *, all_details_days: int | None = None, changes_days: int | None = None,
+        enable: tuple[int, int] | None = None,
     ) -> PruneResult:
+        if enable is not None and (all_details_days is not None or changes_days is not None):
+            raise ValueError("automatic pruning requires the saved periods")
         if not is_prune_token(token):
             raise ValueError("a prune token is 32 lowercase hex digits")
         if not self._maintenance_lock.acquire(blocking=False):
@@ -1214,7 +1273,7 @@ class LocalWorkflowRuntime:
             commit_began = True
 
         try:
-            a, b = self._prune_cutoffs(all_details_days, changes_days)
+            a, b = self._prune_cutoffs(all_details_days, changes_days, confirmed=enable)
             self._require_prunable_history()
             try:
                 claim = acquire_database_claim(self.history_path, exclusive=True)
@@ -1226,12 +1285,24 @@ class LocalWorkflowRuntime:
                 review, digest = self._prune_review(a, b)
                 if review.token != token:
                     raise PruneRefused("changed", "The dates or file details differ from this review.")
-                result = commit_history_prune(
-                    self.history_path, database=self._database(history=True), claim=claim,
-                    cutoff_a=a, cutoff_b=b, token=digest, committing=committing,
-                )
+                if enable is not None and not (review.stage_one.runs or review.stage_two.runs):
+                    # No removals to confirm. Free pages alone do not authorize compaction.
+                    result = HistoryPruneResult(PruneCheck.PRUNED)
+                else:
+                    result = commit_history_prune(
+                        self.history_path, database=self._database(history=True), claim=claim,
+                        cutoff_a=a, cutoff_b=b, token=digest, committing=committing,
+                    )
                 if result.check is PruneCheck.CHANGED:
                     raise PruneRefused("changed", "History changed during the review.")
+                enabled = settings_failed = False
+                if enable is not None and result.check is PruneCheck.PRUNED:
+                    try:
+                        saved = self._settings_store.set_auto_prune(enable)
+                    except Exception:
+                        settings_failed = True
+                    else:
+                        enabled = saved.auto_prune and enable == (saved.all_details_days, saved.changes_days)
             one, two = result.stage_one, result.stage_two
             record = None
             if one.runs or two.runs:
@@ -1242,7 +1313,7 @@ class LocalWorkflowRuntime:
                     if result.error:
                         message = f"{result.error} {message}"
                     return PruneResult(PruneCheck.INTERRUPTED, one, two, result.compacted, message)
-            return PruneResult(result.check, one, two, result.compacted, result.error, record)
+            return PruneResult(result.check, one, two, result.compacted, result.error, record, enabled, settings_failed)
         except (Exception, KeyboardInterrupt) as error:
             if commit_began or isinstance(error, PruneRefused):
                 raise
@@ -4358,7 +4429,7 @@ def _semantic_settings_view(
 
 
 def _saved_settings(value: SemanticSettings) -> SavedSettingsView:
-    return SavedSettingsView(setup_defaults_view(value), value.all_details_days, value.changes_days)
+    return SavedSettingsView(setup_defaults_view(value), value.all_details_days, value.changes_days, value.auto_prune)
 
 
 def _settings_patch_keeps(current: SemanticSettings, patch: SemanticSettingsPatch) -> bool:

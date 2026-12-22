@@ -732,7 +732,9 @@ path is still quoted.
   place, beside an idle window), or `files were kept at <path>` when it had
   foreign key violations, was damaged or was otherwise unusable and was renamed
   aside with its sidecars, which needs it closed in every NamiSync process, or that there was
-  no database to replace. Then one line says what History recorded of the
+  no database to replace. A History restore reports if it turned automatic
+  pruning off or if a settings failure means it may still be on. The restore
+  stands either way. Then one line says what History recorded of the
   restore ([DATABASE](DATABASE.md#data-protection)): `History run: <token>`,
   or `History could not record this restore (<problem>). The restore stands.
   <what to do>`, or `History run <token> has no recorded end (<problem>). The
@@ -811,9 +813,12 @@ service, renders and maps exits; the owners are the desktop's.
 - `settings show` prints the Setup defaults the desktop saves: `filters`,
   `deletion_policy`, `trash_on_update`, `preserve_created`, `preserve_acl`,
   `propagate_source_casing` and `verify_after_execute`, plus History's
-  `all_details_days` and `changes_days` ([bounds and defaults](DATABASE.md#implemented-foundation)), from the
+  `all_details_days`, `changes_days` and `auto_prune` ([bounds and defaults](DATABASE.md#implemented-foundation)), from the
   `settings.json` beside the selected ledger, and says when none is saved yet
-  and these are the defaults. `settings set KEY VALUE` saves one of them
+  and these are the defaults. The command line never prunes automatically.
+  Only the desktop can switch it on after review. Shortening either period
+  switches it off and the command says when it did so.
+  `settings set KEY VALUE` saves any key except `auto_prune`
   through the same validation and owner as desktop Setup
   (`NamiSyncService.save_changed_settings`, then
   [`SemanticSettingsStore`](DATABASE.md#implemented-foundation)'s locked,

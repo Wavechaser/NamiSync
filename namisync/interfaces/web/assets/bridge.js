@@ -40,6 +40,7 @@ const COMMAND_POLICY_JSON = `{
   "list_locations": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_location_counts": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_prune_days": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "read_prune_status": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "save_prune_days": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "review_prune": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "commit_prune": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
@@ -759,6 +760,7 @@ export async function closeTask(taskId, sessionId = null, onDelayed = null) {
     try {
       const result = await resultPromise;
       if (result.disposition === "closed" && task !== undefined) stopTask(task);
+      if (result.disposition === "closed") taskSettled?.();
       if (taskCloseFences.get(taskId) === sessionId) taskCloseFences.delete(taskId);
       return result;
     } catch (error) {
@@ -1937,11 +1939,30 @@ export function readPruneDays(onDelayed = null) {
   return dispatchData("read_prune_days", {}, (value) => validDays(value) || settingsRefusal(value), onDelayed);
 }
 
+let taskSettled = null;
+export function onTaskSettled(callback) {
+  taskSettled = callback;
+}
+
+export function readPruneStatus() {
+  return dispatchData("read_prune_status", {}, (value) => settingsRefusal(value) || (
+    isExactObject(value, ["auto_prune", "running", "last", "stopped"])
+    && typeof value.auto_prune === "boolean" && typeof value.running === "boolean"
+    && (value.stopped === null || value.stopped === "write-failed" || pruneRefusal(value.stopped))
+    && (value.last === null || (isExactObject(value.last, ["day", "items"])
+      && typeof value.last.day === "string" && isHistoryInstant(value.last.day + "T00:00:00.000Z")
+      && isNonnegativeInteger(value.last.items)))
+  ), null);
+}
+
 function settingsRefusal(value) {
   return pruneRefusal(value) && value.reason === "settings-unavailable";
 }
 
 export function savePruneDays(days, onDelayed = null) {
+  if (isExactObject(days, ["auto_prune"]) && days.auto_prune === false) {
+    return dispatchData("save_prune_days", days, (value) => validDays(value) || settingsRefusal(value), onDelayed);
+  }
   const key = ["all_details_days", "changes_days"].find(name => isExactObject(days, [name]));
   if (!key || !Number.isInteger(days[key]) || days[key] < 1 || days[key] > MAX_KEEP_DAYS) {
     throw new TypeError("invalid pruning days");
@@ -1977,11 +1998,16 @@ export function reviewPrune(days, onDelayed = null) {
   }, onDelayed);
 }
 
-export function commitPrune(token, onDelayed = null) {
+export function commitPrune(token, onDelayed = null, enable = null) {
   if (!isDeletionToken(token)) throw new TypeError("invalid prune token");
-  return dispatchData("commit_prune", { token }, (value) => {
+  if (enable !== null && !validDays(enable)) throw new TypeError("invalid pruning days");
+  return dispatchData("commit_prune", enable ? { token, enable } : { token }, (value) => {
     if (pruneRefusal(value)) return true;
-    if (!isExactObject(value, ["state", "stage_one", "stage_two", "compacted", "compact_failed", "history", "direction"])
+    const fields = ["state", "stage_one", "stage_two", "compacted", "compact_failed", "history", "direction"];
+    if (enable) fields.push("enabled", "settings_failed");
+    if (!isExactObject(value, fields)
+        || (enable && (typeof value.enabled !== "boolean" || typeof value.settings_failed !== "boolean"
+          || (value.enabled && value.settings_failed) || ((value.enabled || value.settings_failed) && value.state !== "done")))
         || !isOneOf(value.state, ["done", "stopped"]) || !pruneCounts(value)
         || typeof value.compacted !== "boolean" || typeof value.compact_failed !== "boolean"
         || (value.compact_failed && (value.compacted || value.state !== "done"))) return false;
@@ -2028,7 +2054,7 @@ export function deleteDatabaseFile(role, token, onDelayed = null) {
 }
 
 export function restoreDatabase(role, backup, onDelayed = null) {
-  return dispatchData("restore_database", restorePayload(role, backup), validateDatabaseRestore, onDelayed);
+  return dispatchData("restore_database", restorePayload(role, backup), value => validateDatabaseRestore(value, role), onDelayed);
 }
 
 const BACKUP_NAME = /^[^\\/:*?"<>|\x00-\x1f]+\.(?:archive-|backup-(?:v[1-9][0-9]{0,5}-|g[1-9][0-9]*-)?)\d{8}T\d{12}Z$/;
@@ -2069,8 +2095,13 @@ function validateDatabaseBackup(value) {
     : value.state === "refused" && isReason(value.reason) && ["", "ledger", "ledger,history"].includes(roles);
 }
 
-function validateDatabaseRestore(value) {
-  if (!isExactObject(value, ["state", "reason", "guidance", "task_ids", "other_tasks", "kept", "history"])
+function validateDatabaseRestore(value, role) {
+  const fields = ["state", "reason", "guidance", "task_ids", "other_tasks", "kept", "history"];
+  if (role === "history" && (value?.state === "done" || value?.reason === "restore-unconfirmed")
+      && typeof value.auto_prune_disabled === "boolean") {
+    fields.push("auto_prune_disabled");
+  }
+  if (!isExactObject(value, fields)
       || !(value.reason === null ? value.guidance.length === 0 : isReason(value.reason)) || !isGuidance(value.guidance)
       || !isTaskIds(value.task_ids) || !isNonnegativeInteger(value.other_tasks)
       || !(value.kept === null || isHistoryText(value.kept, 255))
@@ -3235,6 +3266,7 @@ function isCurrentTaskRelease(task, epoch) {
 }
 
 function settleTaskRelease(task, epoch) {
+  taskSettled?.();
   if (!isCurrentTaskRelease(task, epoch)) {
     return;
   }

@@ -811,7 +811,7 @@ for (const code of ["internal_error", "response_too_large"]) {
 
 // A received admission refusal is definitive and starts no recovery observation.
 for (const [code, message] of [
-  ["maintenance_pending", "Renderer maintenance is still pending. Retry or restart NamiSync."],
+  ["maintenance_pending", "NamiSync is finishing maintenance. Try again in a moment."],
   ["database_maintenance", "Database maintenance is in progress. Wait for it to end, then start this again."],
   ["ledger_restoring", "The ledger is being restored now. Wait for it to end, then start this again."],
   ["ledger_restored", "The ledger was restored while this was starting. Choose the folder again, then start this again."],

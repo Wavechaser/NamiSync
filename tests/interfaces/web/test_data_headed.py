@@ -207,8 +207,10 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert prune["initial"] == ["30", "365"] and prune["invalid"]
     assert prune["cancel_focused"] and prune["open_dialogs"] == 1
     assert "1 file detail from 1 run" in prune["lines"][1]
-    assert len(prune["notes"]) == 2 and "1 detail without a change" in prune["notes"][0]
+    assert len(prune["notes"]) == 3 and "1 detail without a change" in prune["notes"][0]
     assert "None is made now" in prune["notes"][1]
+    assert prune["notes"][2] == "From now on NamiSync prunes without asking."
+    assert report["pruned"]["off"] and "1 detail removed" in report["pruned"]["last"]
     assert "Removed 1 file detail from 1 run. History recorded the run." in report["pruned"]["notice"]
     assert report["pruned"]["run"][2:] == ["History", "1 detail removed"]
 

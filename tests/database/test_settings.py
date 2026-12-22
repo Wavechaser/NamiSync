@@ -153,7 +153,7 @@ def test_setup_defaults_partial_preservation_and_verification_round_trip(tmp_pat
     assert second.verify_after_execute is True
     assert store.read() == second
     assert original.to_sync_options().preservation == PreservationPolicy(True, True, False)
-    assert json.loads(store.path.read_text(encoding="utf-8"))["schema_version"] == 3
+    assert json.loads(store.path.read_text(encoding="utf-8"))["schema_version"] == 4
 
 
 @pytest.mark.parametrize("value", [0, 1, "true"])
@@ -220,7 +220,10 @@ def test_settings_upgrade_only_on_change_and_validate_the_pair_under_lock(tmp_pa
     saved = store.commit(SemanticSettingsPatch(changes_days=18250))
     assert saved.verify_after_execute and saved.filters.patterns == ("*.tmp",)
     current = json.loads(store.path.read_bytes())
-    assert current == dict(old, schema_version=3, all_details_days=30, changes_days=18250)
+    assert current == dict(old, schema_version=4, all_details_days=30, changes_days=18250, auto_prune=False)
+    v3 = dict(old, schema_version=3, all_details_days=30, changes_days=18250)
+    store.path.write_text(json.dumps(v3))
+    assert store.read() == saved and not saved.auto_prune
     store.commit(SemanticSettingsPatch(all_details_days=18250))
     with pytest.raises(ValueError, match="changes_days"):
         store.commit(SemanticSettingsPatch(changes_days=18249))
@@ -229,11 +232,25 @@ def test_settings_upgrade_only_on_change_and_validate_the_pair_under_lock(tmp_pa
         dict(old, changes_days=365), dict(old, schema_version=3), dict(current, extra=1),
         dict(current, all_details_days=True), dict(current, changes_days=18251),
         dict(current, all_details_days=0), dict(current, changes_days=30.0),
-        dict(current, changes_days=29),
+        dict(current, changes_days=29), dict(current, auto_prune=1),
     ):
         store.path.write_text(json.dumps(invalid))
         with pytest.raises(SettingsFormatError):
             store.read()
+
+
+@pytest.mark.parametrize("key", ["all_details_days", "changes_days"])
+def test_shortening_revokes_consent_in_the_same_save(tmp_path, key):
+    first = SemanticSettingsStore(tmp_path / "settings.json")
+    second = SemanticSettingsStore(first.path)
+    assert not first.read().auto_prune
+    assert first.set_auto_prune((30, 365)).auto_prune
+    days = getattr(first.read(), key)
+    assert second.commit(SemanticSettingsPatch(**{key: days + 1})).auto_prune
+    assert first.commit(SemanticSettingsPatch(verify_after_execute=True)).auto_prune
+    assert not second.commit(SemanticSettingsPatch(**{key: days - 1})).auto_prune
+    assert not first.set_auto_prune((30, 365)).auto_prune
+    assert not second.read().auto_prune
 
 
 @pytest.mark.parametrize("schema_version", [True, 1.0, "1"])

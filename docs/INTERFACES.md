@@ -321,7 +321,10 @@ commit_forget(location_id, token) -> ForgetResultView   # or ForgetRefused
 read_settings() -> SavedSettingsView
 save_changed_settings(patch, *, all_details_days=None, changes_days=None) -> SettingsSaveView
 review_prune(*, all_details_days=None, changes_days=None) -> PruneReview
-commit_prune(token, *, all_details_days=None, changes_days=None) -> PruneResult
+commit_prune(token, *, all_details_days=None, changes_days=None, enable=None) -> PruneResult
+disable_auto_prune() -> SavedSettingsView
+prune_status() -> (running, failure, last)
+start_auto_prune() -> None
 review_purge(location_id) -> PurgeReviewView | None
 commit_purge(location_id, token) -> PurgeResultView     # or PurgeRefused
 start_plan(source, target, *, deletion_policy=None, command_id=None)
@@ -434,8 +437,24 @@ exact name again under the same claims. Archives cannot be deleted.
 Database reads and saves pruning days through the CLI's settings owner.
 Each save changes one field and returns both limits. A conflict leaves
 the saved limits in effect. They stay separate from Setup defaults.
-Prune takes the service gate without waiting. Closing names the prune
-and waits through recording.
+Prune review waits its turn. Commit waits for an automatic batch or a
+file listing and can refuse while other maintenance runs.
+Closing names the prune and waits through recording.
+Only a completed counted prune can enable automatic pruning. A compaction
+failure still counts as completion. A changed pair at the settings write
+leaves the switch off. A failed settings write preserves the prune result
+and reports that automatic pruning could not be enabled.
+
+The desktop starts one worker after ordinary commands open and after
+each successful task settlement, following renderer collection. Passes
+never overlap. Each batch rereads settings in its own service idle
+interval. A waiting start gets the next interval. Manual database work
+goes first after the current batch, and closing prevents another batch.
+Busy History, a refused interval or unreadable settings end the pass
+quietly until another settlement. Completion or failure suppresses
+further passes for that local date in this window. A completed manual
+prune, a History restore here or a switch change clears the failure and
+allows another pass. Nothing schedules work at midnight.
 History shows original counts and pages through the remaining items.
 
 `read_execution_evidence` is a read-only forwarding surface. The runtime owns
@@ -1560,15 +1579,16 @@ there is no pending admission and every retained session has completed release.
 Release follows dispatcher worker retirement; paused, queued, running and
 terminal-but-unreleased sessions therefore all prevent collection. New session
 admissions wait for that interval to end, while the native operation runs outside
-the lifecycle condition. A busy or overlapping attempt is skipped; a later
-release or close can try again. Retained task cards do not themselves prevent
+the lifecycle condition. During automatic pruning the service remembers one
+collection and tries it when the pass ends. Other busy attempts wait for a
+later release or close. Retained task cards do not themselves prevent
 collection.
 
 The host submits only `HeapProfiler.collectGarbage` through the existing native
 WebView2 binding, on its UI thread, and waits off that thread for completion or
 renderer exit. The idle reservation lasts through that wait and releases even
 on failure. Collection failure is logged without changing the already settled
-release/close result. This runs before the small command response and frontend
+release/close result. Except for deferred collection, this runs before the small command response and frontend
 task teardown, so it reclaims accumulated garbage rather than promising immediate
 collection of the just-closed task's still-live page objects. There is no periodic
 or phase-transition collection, heap limit, memory-target change, new browser
@@ -1578,8 +1598,8 @@ New session admission uses a five-second wait budget for an existing idle-mainte
 reservation, with one monotonic deadline across condition wakeups. If maintenance
 is still pending, admission returns a definitive retryable refusal without
 starting a session. Provisional task-start state is retired by the existing
-failure path. The reservation itself remains until actual collection completion
-or renderer exit, and a later request can succeed after settlement. Service close
+failure path. The reservation itself remains until the prune batch ends,
+collection completes or the renderer exits during collection. Service close
 still wakes waiting admissions. This bounds admission waiting, not the original
 release/close handler or the native collection operation. A timeout does not
 cancel queued GC or authorize it to overlap execution.

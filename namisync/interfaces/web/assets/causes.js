@@ -43,7 +43,7 @@ export const ERROR_MESSAGES = Object.freeze({
   task_unavailable: "That desktop task is no longer available.",
   task_capacity: `All ${TASK_CAPACITY} task slots are in use. Close a finished task, then try again.`,
   admission_busy: "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
-  maintenance_pending: "Renderer maintenance is still pending. Retry or restart NamiSync.",
+  maintenance_pending: "NamiSync is finishing maintenance. Try again in a moment.",
   database_maintenance:
     "Database maintenance is in progress. Wait for it to end, then start this again.",
   ledger_restoring: "The ledger is being restored now. Wait for it to end, then start this again.",

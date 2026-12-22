@@ -28,9 +28,11 @@ const modules = await assetModules(process.argv[2], {
     export const readLocationCounts = call("counts");
     export const MAX_KEEP_DAYS = 18250;
     export const readPruneDays = async () => ({ all_details_days: 30, changes_days: 365 });
+    export const readPruneStatus = async () => globalThis.dataProbe.status ?? {auto_prune: false};
+    export const onTaskSettled = callback => { globalThis.dataProbe.settled = callback; };
     export const savePruneDays = call("save");
     export const reviewPrune = call("review prune");
-    export const commitPrune = call("commit prune");
+    export const commitPrune = (token, delay, enable) => call("commit prune")(token, delay, ...(enable ? [enable] : []));
     export const reviewPurge = call("review purge");
     export const commitPurge = call("commit purge");
     export const reviewForget = call("review forget");
@@ -127,7 +129,7 @@ function dataApp() {
   }]));
   const page = createDataPage((render, confirm) => createDataCommands({
     nav, confirm, taskName: (id) => TASKS[id] ?? null, afterRestore: (role) => restored.push(role),
-    render: (value) => { model = value; render(value); },
+    render: (value, statusOnly) => { model = value; render(value, statusOnly); },
   }), confirmations);
   let root = null;
   const view = {
@@ -793,13 +795,104 @@ const cases = {
     assert.equal(all.value, "200");
     assert.match(view.root.textContent, /other limit changed.*100 days.*in effect/);
   },
+  async automatic() {
+    const view = await backupsPage();
+    const toggle = walk(view.root).find(e => e.dataset.action === "auto-prune");
+    const field = walk(view.root).find(e => e.name === "all_details_days");
+    const days = {all_details_days: 30, changes_days: 365};
+    const empty = {items: 0, runs: 0};
+    const review = {stage_one: {items: 2, runs: 1}, stage_two: empty, token: TOKEN, reclaimable_bytes: 500};
+    toggle.click();
+    await flush();
+    await answer("review prune", {state: "reviewed", review});
+    const dialog = view.dialogs.pop();
+    assert.equal(dialog.notes.at(-1), "From now on NamiSync prunes without asking.");
+    dialog.onCancel();
+    assert.equal(toggle.checked, false);
+    assert.deepEqual(sent(), []);
+    for (const reply of [{settings_failed: true}, {enabled: false}, {state: "refused", reason: "history-in-use"}]) {
+      toggle.click();
+      await flush();
+      assert.doesNotMatch(view.root.textContent, /Check the saved days/);
+      await answer("review prune", {state: "reviewed", review});
+      view.dialogs.pop().onConfirm();
+      await flush();
+      await answer("commit prune", {...review, state: "done", history: "recorded", enabled: false, ...reply});
+      assert.equal(toggle.checked, false);
+      if (reply.settings_failed) {
+        assert.match(view.root.textContent, /could not be turned on.*settings.json/);
+        assert.match(view.root.textContent, /Removed 2 file details/);
+      }
+      assert.equal(view.root.textContent.includes("Check the saved days"), reply.enabled === false);
+    }
+    toggle.click();
+    await flush();
+    await answer("review prune", {state: "reviewed", review: {...review, stage_one: empty}});
+    assert.equal(view.dialogs.length, 0);
+    assert.deepEqual(sent(), [["commit prune", TOKEN, days]]);
+    dataProbe.status = {auto_prune: true};
+    await answer("commit prune", {state: "done", enabled: true, stage_one: empty, stage_two: empty});
+    assert.equal(toggle.checked, true);
+    field.focus();
+    field.value = "20";
+    field.dispatch("input");
+    // A keystroke already in the control but not yet delivered to the model.
+    field.value = "201";
+    const timers = [];
+    globalThis.setTimeout = callback => timers.push(callback);
+    dataProbe.status = {auto_prune: true, running: true};
+    await dataProbe.settled();
+    assert.equal(timers.length, 1, "poll a running pass");
+    dataProbe.status = Promise.reject(new Error("status unavailable"));
+    timers.shift()();
+    await flush();
+    assert.ok(toggle.checked && !toggle.disabled);
+    assert.equal(timers.length, 1, "a failed poll must retry");
+    dataProbe.status = {state: "refused", reason: "settings-unavailable"};
+    await dataProbe.settled();
+    timers.shift()(); // Superseded by the settlement read.
+    await flush();
+    assert.equal(timers.length, 1, "a failed settlement read must replace the poll");
+    dataProbe.status = {auto_prune: true, last: {day: "2026-12-22", items: 7},
+      stopped: {state: "refused", reason: "damaged-run"}};
+    timers.shift()();
+    await flush();
+    assert.equal(timers.length, 0);
+    assertSameNode(document.activeElement, field);
+    assert.equal(field.value, "201", "status must not repaint the fields");
+    field.value = "20";
+    assert.match(view.root.textContent, /Last pruned 2026-12-22.*7 details removed/);
+    assert.match(view.root.textContent, /Automatic pruning stopped. A recorded run is damaged/);
+    field.dispatch("keydown", { key: "Enter" });
+    dataProbe.status = {auto_prune: false};
+    await answer("save", {...days, all_details_days: 20});
+    assert.equal(toggle.checked, false);
+    assert.match(view.root.textContent, /Turn it on again to confirm the shorter period/);
+    field.value = "30";
+    field.dispatch("input");
+    field.dispatch("keydown", { key: "Enter" });
+    await answer("save", days);
+    assert.doesNotMatch(view.root.textContent, /confirm the shorter period/);
+    await view.enter("database");
+    await answer("files", BACKUPS);
+    assert.doesNotMatch(view.root.textContent, /confirm the shorter period/);
+    dataProbe.status = {auto_prune: true};
+    await dataProbe.settled();
+    dataProbe.status = {state: "refused", reason: "settings-unavailable"};
+    await dataProbe.settled();
+    assert.ok(toggle.checked && !toggle.disabled);
+    toggle.click();
+    assert.deepEqual(sent(), [["save", {auto_prune: false}]]);
+    await answer("save", days);
+    assert.equal(toggle.checked, false);
+  },
   async prune() {
     const view = await backupsPage();
     const groups = byClass(view.root, "nami-data__file-groups").children;
     assert.ok(!byClass(groups[0], "nami-data__retention"), "the control belongs only to History");
     assertSameNode(groups[1].children.at(-1), byClass(groups[1], "nami-data__retention"));
     assert.ok(groups[1].children[0].contains(view.details("history")), "File details precedes the fields");
-    const fields = walk(byClass(groups[1], "nami-data__retention")).filter(e => e.tagName === "INPUT");
+    const fields = walk(byClass(groups[1], "nami-data__retention")).filter(e => e.tagName === "INPUT" && e.name);
     const [all, changes] = fields;
     const prune = view.button("Prune…");
     assert.deepEqual(fields.map(field => field.value), ["30", "365"]);
@@ -1121,9 +1214,9 @@ const cases = {
     assert.deepEqual(view.dialogs[2].notes, ["The current History is kept as a backup. The ledger is not replaced."]);
     view.dialogs[2].onConfirm();
     assert.equal(view.notice()[1], "Restoring History; no inventory, sync or integrity check can start meanwhile.");
-    assert.deepEqual(await answer("restore", restoredReply({ kept: "history.db.backup-20261220T010203456789Z" })),
+    assert.deepEqual(await answer("restore", restoredReply({ auto_prune_disabled: true, kept: "history.db.backup-20261220T010203456789Z" })),
       ["history", own.name]);
-    assert.equal(view.notice()[1], "History restored. The previous one is kept as history.db.backup-20261220T010203456789Z.");
+    assert.equal(view.notice()[1], "History restored. Automatic pruning is now off. The previous one is kept as history.db.backup-20261220T010203456789Z.");
     assert.equal(view.database("history")[0], "Not checked since restore");
     assert.deepEqual([view.restored, sent()], [["ledger", "history"], [["files"]]]);
   },
@@ -1202,6 +1295,19 @@ const cases = {
       assert.ok(!/not restored|nothing was changed/i.test(view.notice()[1]));
       assert.deepEqual([sent(), view.restored], [[["files"]], ["ledger"]]);
     }
+
+    const history = await backupsPage();
+    dataProbe.status = {auto_prune: true};
+    await dataProbe.settled();
+    const toggle = walk(history.root).find(e => e.dataset.action === "auto-prune");
+    assert.ok(toggle.checked);
+    history.restores().at(-1).click();
+    await answer("review restore", restoreReview(BACKUPS.databases[1].backups[0]));
+    history.dialogs.at(-1).onConfirm();
+    dataProbe.status = {state: "refused", reason: "settings-unavailable"};
+    await answer("restore", restoreRefused("restore-unconfirmed", {auto_prune_disabled: true}));
+    assert.equal(toggle.checked, false);
+    assert.match(history.notice()[1], /could not be confirmed\. Automatic pruning is now off\./);
 
     // There was no database to keep: nothing is said to be a backup now.
     const none = await backupsPage();
@@ -1289,8 +1395,8 @@ const cases = {
     await answer("review restore", restoreReview(BACKUPS.databases[1].backups[0]));
     assert.equal(view.dialogs.at(-1).kind, "restore-history");
     view.dialogs.at(-1).onConfirm();
-    await answer("restore", restoredReply({ kept: "history.db.backup-20261220T010203456789Z" }));
-    assert.ok(view.notice()[1].startsWith("History restored."));
+    await answer("restore", restoredReply({ auto_prune_disabled: false, kept: "history.db.backup-20261220T010203456789Z" }));
+    assert.ok(view.notice()[1].startsWith("History restored. Automatic pruning may still be on."));
     await view.enter();
     assert.equal(view.notice()[1], "Purged 7 rows from E:\\Folder 5. History recorded the run.");
   },

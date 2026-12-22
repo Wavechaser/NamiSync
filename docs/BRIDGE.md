@@ -549,7 +549,7 @@ service shutdown retryable.
 | `task_unavailable` | That desktop task is no longer available. |
 | `task_capacity` | All 128 task slots are in use. Close a finished task, then try again. |
 | `admission_busy` | NamiSync is busy starting or cleaning up a session. Try again in a moment. |
-| `maintenance_pending` | Renderer maintenance is still pending. Retry or restart NamiSync. |
+| `maintenance_pending` | NamiSync is finishing maintenance. Try again in a moment. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
 | `ledger_restoring` | The ledger is being restored now. Wait for it to end, then start this again. |
 | `ledger_restored` | The ledger was restored while this was starting. Choose the folder again, then start this again. |
@@ -577,7 +577,7 @@ and the refusal triggers no automatic resubmission or uncertain-result recovery.
 Existing pending-response observation may already have begun before the refusal
 arrives; the definitive response settles that wait. Retry
 can succeed once maintenance actually settles. The timeout does not release
-the idle reservation or cancel native collection; [INTERFACES](INTERFACES.md)
+the idle reservation or cancel native collection or pruning. [INTERFACES](INTERFACES.md)
 owns that lifecycle boundary.
 
 `database_maintenance` is likewise a definitive refusal before session
@@ -628,9 +628,10 @@ BOOTSTRAP rows, commands require OPEN.
 | `list_locations` | `{after:null\|LocationId,query?:string}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
 | `read_location_counts` | `{location_id:LocationId}` | `{state:"counted"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
 | `read_prune_days` | `{}` | `PruneDays` or settings refusal | 5 s feedback, no deadline or retry |
-| `save_prune_days` | one field of `PruneDays` | saved `PruneDays`, conflict or settings refusal | 5 s feedback, no deadline or retry |
+| `read_prune_status` | `{}` | `PruneStatus` or settings refusal | 5 s feedback, no deadline or retry |
+| `save_prune_days` | one field of `PruneDays` or `{auto_prune:false}` | saved `PruneDays`, conflict or settings refusal | 5 s feedback, no deadline or retry |
 | `review_prune` | `PruneDays` | `{state:"reviewed",review:PruneReview}` or `PruneRefusal` | 5 s feedback, no deadline or retry |
-| `commit_prune` | `{token:HexId}` | `PruneResult` or `PruneRefusal` | 5 s feedback, no deadline or retry |
+| `commit_prune` | `{token:HexId}` optionally with `enable:PruneDays` | `PruneResult` or `PruneRefusal` | 5 s feedback, no deadline or retry |
 | `review_purge` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|PurgeReview}` | 5 s feedback; no deadline or automatic retry |
 | `commit_purge` | `{location_id:LocationId,token:HexId}` | `LocationCommit` | 5 s feedback; no deadline; no mutation replay |
 | `review_forget` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|ForgetReview}` | 5 s feedback; no deadline or automatic retry |
@@ -1427,7 +1428,7 @@ reviewed, and is checked inside the delete's transaction, so a token from a
 replaced ledger, another location, the other action or an older state deletes
 nothing and answers `changed`.
 
-M2-B3c uses four direct calls. `PruneDays` is exactly
+M2-B3c uses five direct calls. `PruneDays` is exactly
 `{all_details_days,changes_days}`. Both are whole days from 1 to 18,250.
 The second must be at least the first. A save sends exactly one changed
 field. The settings owner merges it and returns both saved values.
@@ -1436,6 +1437,15 @@ in effect. Reads and saves can also return a `PruneRefusal` with reason
 `settings-unavailable`. Review requires the saved pair.
 Commit uses the saved settings again. The workflow token binds both
 cutoffs and the selected receipts ([HISTORY](HISTORY.md#pruning)).
+
+`PruneStatus` is exactly `{auto_prune,running,last,stopped}`. The first two
+are booleans. While running, both remaining fields are null. Otherwise
+`last` is null or `{day,items}` with a local date and a nonnegative safe
+integer, and `stopped` is null, `"write-failed"` or a `PruneRefusal`. A save can only turn
+the switch off. Unreadable marks leave `last` null. Only a commit with
+`enable` adds the booleans `enabled` and `settings_failed` to its result.
+A settings failure leaves the counts intact and `enabled` false.
+With no removals this commit skips compaction.
 
 `PruneReview` is exactly
 `{stage_one,stage_two,all_details_before,changes_before,reclaimable_bytes,token}`.
@@ -1524,6 +1534,8 @@ the last null or the reason History cannot record a ledger restore now.
 the replaced database's file, and `history` null unless `done`, then exactly
 `{state:"recorded"|"partial"|"not-recorded",problem,direction}`. `done` can
 still carry a reason and guidance, about the pair as the restore left it.
+A completed or unconfirmed History restore adds `auto_prune_disabled` when it turned
+automatic pruning off (true) or could not confirm that change (false).
 `target-held-open` is the one refusal whose guidance is a restore command.
 A bridge string cannot ask for a file outside the listing, and the page cannot
 ask for a restore of an unsound database.

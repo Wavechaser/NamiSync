@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from dataclasses import asdict, astuple, dataclass, replace
 from hashlib import sha256
 from json import dumps
 import logging
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from types import MappingProxyType
 from typing import Callable, Iterator, Mapping, Never
 from uuid import uuid4
@@ -500,11 +500,17 @@ class NamiSyncService:
         self._ledger_epoch = 0
         # Held across a forget, a purge, a leftover listing, a check, a backup
         # and a restore, so none of this window's own refuses another as in
-        # use. Taken before every other lock and under none, only by ``_claims``
-        # and ``finish_maintenance``.
+        # use. Only automatic pruning tries it under the priority gate,
+        # always without waiting.
         self._claims_lock = Lock()
         self._claims_work: str | None = None  # what holds it; written by its holder
         self._maintenance_finished = False
+        self._prune_gate = Lock()
+        self._manual_claims = 0
+        self._pruning = False
+        self._pending_collection: Callable[[], None] | None = None
+        self._prune_day: date | None = None
+        self._prune_failure: PruneRefused | None = None
         self._admitting: list[str] = []
         self._lifecycle = TaskLifecycle()
         self._plan_selections: dict[str, _PlanSelectionState] = {}
@@ -639,20 +645,24 @@ class NamiSyncService:
     def _claims(self, work: str) -> Iterator[None]:
         """Run one piece of database work alone in this window, under its name."""
 
-        if not self._claims_lock.acquire(blocking=work != "prune"):
-            raise PruneRefused("history-in-use", "Other maintenance is running. Try again later.")
+        # Register before waiting. A background batch can never jump this queue.
+        with self._prune_gate:
+            if (work == "prune" and self._claims_work not in (None, "database file listing", "prune review")
+                    and not (self._claims_work == "prune" and self._pruning)):
+                raise PruneRefused("history-in-use", "Other maintenance is running. Try again later.")
+            self._manual_claims += 1
         try:
-            # Named before the check, as ``finish_maintenance`` closes before
-            # it reads the name: one of the two always sees the other.
-            self._claims_work = work
-            try:
-                if self._maintenance_finished:
-                    raise RuntimeError("service is closing")
-                yield
-            finally:
-                self._claims_work = None
+            with self._claims_lock:
+                self._claims_work = work
+                try:
+                    if self._maintenance_finished:
+                        raise RuntimeError("service is closing")
+                    yield
+                finally:
+                    self._claims_work = None
         finally:
-            self._claims_lock.release()
+            with self._prune_gate:
+                self._manual_claims -= 1
 
     def finish_maintenance(self, waiting: Callable[[str | None], None]) -> None:
         """Let the database work running here end, and start no more for good.
@@ -665,8 +675,9 @@ class NamiSyncService:
         none runs.
         """
 
-        self._maintenance_finished = True
-        work = self._claims_work
+        with self._prune_gate:
+            self._maintenance_finished = True
+            work = "prune" if self._claims_work == "prune review" else self._claims_work
         if work is not None:
             waiting(work)
         with self._claims_lock:
@@ -761,6 +772,8 @@ class NamiSyncService:
         if role != "ledger":
             with self._claims("restore"):
                 result = self._runtime.restore_database(role, backup, listed=listed)
+                if result.restore is not None or result.contract.reason == "restore-unconfirmed":
+                    self._reset_prune_status()
                 self._log_awaited_restore(result)
             return self._with_restore_command(role, backup, result, listed)
         with self._forget_gate:
@@ -876,20 +889,107 @@ class NamiSyncService:
             with self._forget_gate:
                 self._forgets -= 1
 
+    def start_auto_prune(self) -> None:
+        """Desktop readiness and task settlement are the only triggers."""
+
+        with self._prune_gate:
+            if self._maintenance_finished or self._pruning or self._closed:
+                return
+            day = self._runtime.clock.now().astimezone().date()
+            if self._prune_day == day:
+                return
+            self._pruning = True
+            try:
+                Thread(target=self._auto_prune, args=(day,), name="namisync-auto-prune").start()
+            except Exception:
+                self._pruning = False
+                raise
+
+    def _auto_prune(self, day: date) -> None:
+        after = 0
+
+        def batch() -> None:
+            nonlocal after
+            try:
+                after = self._runtime.prune_when_idle(day, after)
+            except PruneRefused as error:
+                after = None
+                if error.reason in ("disabled", "history-in-use") or (error.remedy and error.remedy.kind == "wait"):
+                    return
+                retire_exception_graph(error)
+                self._prune_day = day
+                self._prune_failure = error
+            else:
+                if after is None:
+                    self._prune_day = day
+                    self._prune_failure = None
+
+        try:
+            while after is not None:
+                with self._prune_gate:
+                    if (self._closed or self._maintenance_finished or self._manual_claims
+                            or not self._claims_lock.acquire(False)):
+                        return
+                    self._claims_work = "prune"
+                try:
+                    if not self.run_when_idle(batch):
+                        return
+                    if after is None:
+                        # Keep close waiting, but yield the idle interval to a waiting start.
+                        with self._prune_gate:
+                            if self._maintenance_finished or self._manual_claims:
+                                return
+                            collect = self._pending_collection
+                        if collect is not None:
+                            self.run_when_idle(collect)
+                finally:
+                    self._claims_work = None
+                    self._claims_lock.release()
+        finally:
+            with self._prune_gate:
+                self._pending_collection = None
+                self._pruning = False
+
+    def _reset_prune_status(self) -> None:
+        with self._prune_gate:
+            self._prune_failure = self._prune_day = None
+
+    def prune_status(self) -> tuple[bool, PruneRefused | None, tuple[date, int] | None]:
+        with self._prune_gate:
+            if self._pruning:
+                return True, None, None
+            failure = self._prune_failure
+        try:
+            last = self._runtime.last_pruned()
+        except Exception:
+            # Unreadable marks must not hide the switch or the reason pruning stopped.
+            last = None
+        return False, failure, last
+
+    def disable_auto_prune(self) -> SavedSettingsView:
+        saved = self._runtime.disable_auto_prune()
+        self._reset_prune_status()
+        return saved
+
     def review_prune(
         self, *, all_details_days: int | None = None, changes_days: int | None = None,
     ) -> PruneReview:
         self._require_open()
-        return self._runtime.review_prune(all_details_days=all_details_days, changes_days=changes_days)
+        with self._claims("prune review"):
+            return self._runtime.review_prune(all_details_days=all_details_days, changes_days=changes_days)
 
     def commit_prune(
         self, token: str, *, all_details_days: int | None = None, changes_days: int | None = None,
+        enable: tuple[int, int] | None = None,
     ) -> PruneResult:
         self._require_open()
         with self._claims("prune"):
-            return self._runtime.commit_prune(
-                token, all_details_days=all_details_days, changes_days=changes_days,
+            result = self._runtime.commit_prune(
+                token, all_details_days=all_details_days, changes_days=changes_days, enable=enable,
             )
+            if result.check == "pruned":
+                self._reset_prune_status()
+            return result
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None:
         """What purging a location's acknowledged-missing rows removes, with its
@@ -1702,9 +1802,12 @@ class NamiSyncService:
         """Save changed settings only. Equal values write nothing."""
 
         self._require_open()
-        return self._runtime.save_changed_settings(
+        result = self._runtime.save_changed_settings(
             patch, all_details_days=all_details_days, changes_days=changes_days,
         )
+        if result.before.auto_prune and not result.after.auto_prune:
+            self._reset_prune_status()
+        return result
 
     # Presets (M2-B13a): the runtime owns admission and the store; these pass
     # primitive views through.
@@ -2479,11 +2582,15 @@ class NamiSyncService:
     def get_session(self, session_id: str) -> SessionRecordView:
         return session_record_view(self._dispatcher.get(session_id))
 
-    def run_when_idle(self, operation: Callable[[], None]) -> bool:
+    def run_when_idle(self, operation: Callable[[], None], *, collection: bool = False) -> bool:
         """Run host maintenance after all sessions release, excluding new admission."""
 
-        if not self._lifecycle.begin_idle_maintenance():
-            return False
+        with self._prune_gate if collection else nullcontext():
+            if collection and self._pruning:
+                self._pending_collection = operation
+                return False
+            if not self._lifecycle.begin_idle_maintenance():
+                return False
         try:
             operation()
         finally:

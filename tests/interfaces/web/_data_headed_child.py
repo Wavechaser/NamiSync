@@ -409,7 +409,7 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return before;
 """, "data-minimum"),
     ("prune_asked", r"""
-  const fields = [...groups()[1].querySelectorAll(".nami-data__retention input")];
+  const fields = [...groups()[1].querySelectorAll(".nami-data__retention input[name]")];
   const initial = fields.map(field => field.value);
   const edit = value => {
     fields[0].value = value;
@@ -420,7 +420,9 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   const invalid = action("prune").disabled && fields[0].value === "366";
   edit("21");
   fields[0].blur();
-  action("prune").click();
+  const toggle = action("auto-prune");
+  await until(() => !toggle.disabled && !toggle.checked, "automatic pruning off");
+  toggle.click();
   await until(() => dialog("prune").open, "the prune confirmation");
   await sleep(300);
   return {initial, invalid, ...asked("prune")};
@@ -430,7 +432,18 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
 """, None),
     ("pruned", r"""
   await until(() => notice().startsWith("Removed") && !dialog("prune").open, "the prune outcome");
-  return {notice: notice(), run: (await historyRuns("Prune"))[0]};
+  const result = notice();
+  const toggle = action("auto-prune");
+  const retention = groups()[1].querySelector(".nami-data__retention");
+  await until(() => toggle.checked && retention.innerText.includes("Last pruned"), "automatic pruning on");
+  const last = retention.innerText;
+  const field = retention.querySelector("input[name=all_details_days]");
+  field.focus();
+  field.value = "20";
+  field.dispatchEvent(new Event("input", {bubbles: true}));
+  field.blur();
+  await until(() => !toggle.checked && retention.innerText.includes("shorter period"), "renewed consent");
+  return {notice: result, last, off: !toggle.checked, run: (await historyRuns("Prune"))[0]};
 """, None),
 )
 

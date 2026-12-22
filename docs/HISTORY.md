@@ -197,7 +197,14 @@ number held items by position in original order, from one through the held
 count. Receipt checks still use the stored order. Event sequences never
 change. A reader must start a fresh item traversal after pruning.
 
-After releasing the exclusive claim, a prune that removed receipts records
+Automatic pruning validates one batch at a time and uses the same stages,
+deletes, counts and marks. It advances by run id even when a run loses
+nothing. A failed batch rolls back. A new pass starts at the beginning and
+skips stages already marked. There is no review token, compaction or
+advisory run for these passes. The latest pruning date and its detail count
+come from the same marks for manual and automatic pruning, grouped by local day.
+
+After releasing the exclusive claim, a manual prune that removed receipts records
 one advisory `prune` run without a ledger stamp. Its source context gives
 each stage's committed run and file counts and any stop or compaction
 failure. Its phases compare committed file counts with reviewed counts.

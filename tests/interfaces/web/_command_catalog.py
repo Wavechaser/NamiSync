@@ -62,6 +62,8 @@ COMMAND_POLICY = MappingProxyType({
         "feedback-only", "none", "open"),
     "read_prune_days": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
+    "read_prune_status": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
+        "feedback-only", "none", "open"),
     "save_prune_days": CommandPolicy("mutating", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
     "review_prune": CommandPolicy("read-only", "forbidden", "forbidden", "direct",

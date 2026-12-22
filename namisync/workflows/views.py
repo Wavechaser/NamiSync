@@ -336,6 +336,7 @@ class SavedSettingsView:
     setup: SetupOptionsView
     all_details_days: int
     changes_days: int
+    auto_prune: bool
 
 
 @dataclass(frozen=True, slots=True)

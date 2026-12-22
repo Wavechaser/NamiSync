@@ -81,6 +81,7 @@ class DesktopReadinessGate:
             | None
         ) = None
         self._open_desktop: Callable[[int], bool] | None = None
+        self._after_open: Callable[[], None] | None = None
         self._refuse_desktop: Callable[[Exception], None] | None = None
 
     def is_open(self) -> bool:
@@ -163,6 +164,7 @@ class DesktopReadinessGate:
         ],
         open_desktop: Callable[[int], bool],
         refuse_desktop: Callable[[Exception], None],
+        after_open: Callable[[], None] | None = None,
     ) -> None:
         if not all(
             callable(callback)
@@ -180,6 +182,7 @@ class DesktopReadinessGate:
             self._request_surface_settlement = request_surface_settlement
             self._request_challenge_post = request_challenge_post
             self._open_desktop = open_desktop
+            self._after_open = after_open
             self._refuse_desktop = refuse_desktop
             generation = self._generation
         self._advance(generation)
@@ -446,6 +449,8 @@ class DesktopReadinessGate:
                 cancel = None
                 result = False
         self._cancel_safely(cancel)
+        if result and self._after_open is not None:
+            self._after_open()
         return result
 
     def _refuse_generation(self, generation: int, error: Exception) -> None:

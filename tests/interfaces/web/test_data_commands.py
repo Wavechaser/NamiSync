@@ -69,7 +69,7 @@ DATA_COMMANDS = (
     "list_locations", "read_location_counts", "review_purge", "commit_purge",
     "review_forget", "commit_forget", "list_database_leftovers", "check_databases", "backup_databases",
     "review_restore", "restore_database", "delete_database_file",
-    "read_prune_days", "save_prune_days", "review_prune", "commit_prune",
+    "read_prune_days", "read_prune_status", "save_prune_days", "review_prune", "commit_prune",
 )
 
 
@@ -407,7 +407,8 @@ def _restore(dispatcher: BridgeDispatcher, role: str, name: str) -> dict[str, ob
     return _call(dispatcher, "restore_database", {"role": role, "backup": name})
 
 
-def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_path: Path) -> None:
+def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_path: Path, monkeypatch) -> None:
+    from namisync.db import settings
     service, ledger, history = _open_pair(tmp_path)
     with service:
         dispatcher = _dispatcher(TaskRegistry(service))
@@ -438,7 +439,19 @@ def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_pat
 
         [name] = _backups(dispatcher, "history")
         assert _call(dispatcher, "review_restore", {"role": "history", "backup": name})["state"] == "reviewed"
-        assert _restore(dispatcher, "history", name)["state"] == "done"
+        store = settings.SemanticSettingsStore(service.settings_path)
+        store.set_auto_prune((30, 365))
+        assert _restore(dispatcher, "history", name)["auto_prune_disabled"] is True
+        assert not service.read_settings().auto_prune
+
+        def fail_write(path, payload):
+            raise PermissionError(path)
+
+        store.set_auto_prune((30, 365))
+        monkeypatch.setattr(settings, "_atomic_write", fail_write)
+        result = _restore(dispatcher, "history", name)
+        assert result["state"] == "done" and result["auto_prune_disabled"] is False
+        assert service.read_settings().auto_prune
 
 
 @pytest.mark.parametrize("role", ["ledger", "history"])
@@ -474,6 +487,64 @@ def test_prune_days_preserve_the_other_windows_edit(tmp_path):
         }
 
 
+@pytest.mark.parametrize("change", ["other-window", "cli", "failed", "compaction", "empty", "save", "empty-save"])
+def test_auto_prune_requires_completion_and_the_same_saved_pair(tmp_path, monkeypatch, change):
+    from namisync.db import prune
+    from namisync.db.settings import SemanticSettingsStore
+    from tests.interfaces._location_cli import _databases as options, _real
+
+    ledger, history = _databases(tmp_path)
+    if change not in ("empty", "empty-save"):
+        seed_prunable_run(history)
+    with NamiSyncService(ledger, history) as first, NamiSyncService(ledger, history) as second:
+        dispatcher = _dispatcher(TaskRegistry(first))
+        days = _call(dispatcher, "read_prune_days", {})
+        review = _call(dispatcher, "review_prune", days)["review"]
+        assert not first.read_settings().auto_prune
+        original = SemanticSettingsStore.set_auto_prune
+
+        def intervene(store, confirmed):
+            if confirmed and change in ("save", "empty-save"):
+                raise PermissionError("settings.json")
+            if confirmed and change == "other-window":
+                second.save_changed_settings(SemanticSettingsPatchView(), changes_days=500)
+            if confirmed and change == "cli":
+                assert _real(tmp_path, "settings", "set", "all_details_days", "10", *options(tmp_path))[0] == 0
+            return original(store, confirmed)
+
+        def fail(*args):
+            raise sqlite3.OperationalError("full")
+
+        monkeypatch.setattr(SemanticSettingsStore, "set_auto_prune", intervene)
+        if change == "failed":
+            monkeypatch.setattr(prune, "_remove_run", fail)
+        if change == "compaction":
+            monkeypatch.setattr(prune, "_compact", fail)
+        payload = {"token": review["token"], "enable": days}
+        with acquire_database_claim(history, exclusive=False):
+            assert _call(dispatcher, "commit_prune", payload)["reason"] == "history-in-use"
+        assert not second.read_settings().auto_prune
+        result = _call(dispatcher, "commit_prune", payload)
+        enabled = change in ("empty", "compaction")
+        assert result["enabled"] == second.read_settings().auto_prune == enabled
+        assert result["settings_failed"] == (change in ("save", "empty-save"))
+        if change == "save":
+            assert result["stage_one"]["items"] == 1 and result["history"] == "recorded"
+        assert result["compact_failed"] == (change == "compaction")
+        assert result["state"] == ("stopped" if change == "failed" else "done")
+        status = _call(dispatcher, "read_prune_status", {})
+        assert status["auto_prune"] == enabled
+        assert (status["last"] is None) == (change in ("empty", "empty-save", "failed"))
+        if enabled:
+            monkeypatch.setattr(first._runtime, "last_pruned", fail)
+            status = _call(dispatcher, "read_prune_status", {})
+            assert status["auto_prune"] and status["last"] is None
+            _call(dispatcher, "save_prune_days", {"auto_prune": False})
+            assert not second.read_settings().auto_prune
+            assert _real(tmp_path, "settings", "set", "auto_prune", "true", *options(tmp_path))[0] == 2
+            assert not first.read_settings().auto_prune
+
+
 def test_prune_guidance_for_unusable_settings(tmp_path):
     ledger, history = _databases(tmp_path)
     seed_prunable_run(history)
@@ -507,6 +578,25 @@ def test_prune_guidance_for_a_damaged_run(tmp_path):
                 db.execute(sql)
         assert _call(dispatcher, "review_prune", days)["reason"] == "damaged-run"
         assert _call(dispatcher, "commit_prune", {"token": token})["reason"] == "damaged-run"
+        from namisync.db.settings import SemanticSettingsStore
+        SemanticSettingsStore(service.settings_path).set_auto_prune((30, 365))
+        service.start_auto_prune()
+        deadline = monotonic() + 10
+        while service._pruning:
+            assert monotonic() < deadline
+            sleep(0.005)
+        status = _call(dispatcher, "read_prune_status", {})
+        assert status["stopped"]["reason"] == "damaged-run" and status["last"] is None
+        root = tmp_path / "source"
+        root.mkdir()
+        session = service.start_inventory(root_path=str(root))
+        service.observe(session.session_id, lambda _update: None)
+        assert service.wait(session.session_id).state == "completed"
+        service.close_session(session.session_id)
+        service.start_auto_prune()
+        assert not service._pruning
+        assert _call(dispatcher, "read_prune_status", {}) == status
+        assert _call(dispatcher, "review_prune", days)["reason"] == "damaged-run"
 
 
 def test_prune_uses_saved_days_and_rechecks_history(tmp_path):
@@ -955,6 +1045,9 @@ BAD_BACKUPS = (
 
 @pytest.mark.parametrize(("command", "payload"), [
     ("read_prune_days", {"extra": 1}),
+    ("read_prune_status", {"extra": 1}),
+    ("save_prune_days", {"auto_prune": True}),
+    ("commit_prune", {"token": TOKEN, "enable": True}),
     *(("commit_prune", payload) for payload in (
         {}, {"token": TOKEN, "confirmed": True}, *({"token": token} for token in BAD_TOKENS))),
     *(("save_prune_days", payload) for payload in (
@@ -1149,6 +1242,7 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
         replies["prune"] = _call(dispatcher, "review_prune", replies["saved"])
         replies["pruned"] = _call(dispatcher, "commit_prune", {"token": replies["prune"]["review"]["token"]})
         assert replies["pruned"]["history"] == "recorded"
+        replies["status"] = _call(dispatcher, "read_prune_status", {})
         replies["purged"] = _on(dispatcher, "commit_purge", photos, token=replies["purge"]["review"]["token"])
         replies |= databases | {
             "checked": _call(dispatcher, "check_databases", {}),

@@ -225,12 +225,13 @@ class TaskLifecycle:
         self._next_claim_id = 0
         self._closed = False
         self._idle_maintenance = False
+        self._waiting_admissions = 0
 
     def begin_idle_maintenance(self) -> bool:
         """Reserve a worker-free interval without calling outside this aggregate."""
 
         with self._condition:
-            if (self._closed or self._idle_maintenance or self._admissions
+            if (self._closed or self._idle_maintenance or self._admissions or self._waiting_admissions
                     or any(not association.session_released
                            for association in self._sessions.values())):
                 return False
@@ -839,7 +840,11 @@ class TaskLifecycle:
                 remaining = deadline - monotonic()
                 if remaining <= 0:
                     raise LifecycleMaintenanceTimeoutError("idle maintenance is pending")
-                self._condition.wait(remaining)
+                self._waiting_admissions += 1
+                try:
+                    self._condition.wait(remaining)
+                finally:
+                    self._waiting_admissions -= 1
             if self._closed:
                 raise RuntimeError("service is closed")
             prior_session_id: str | None = None

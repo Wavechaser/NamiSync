@@ -26,6 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 import namisync.db.maintenance as maintenance
+from namisync.db.settings import SemanticSettingsStore
 from namisync.core.session import (
     FailureDetail, OperationResult, PhaseResult, PhaseStatus, SessionState,
 )
@@ -466,6 +467,8 @@ def test_a_ready_pair_checks_backs_up_and_restores_each_role(tmp_path: Path) -> 
     assert re.fullmatch("History run: [0-9a-f]{32}", lines[2])
     assert len(lines) == 3
 
+    settings = SemanticSettingsStore(tmp_path / "settings.json")
+    settings.set_auto_prune((30, 365))
     before = _instance(ledger)
     restored = _main(["restore", "ledger", str(ledger_backup), *flags])
     assert (restored.code, restored.err) == (EXIT_SUCCESS, "")
@@ -481,6 +484,13 @@ def test_a_ready_pair_checks_backs_up_and_restores_each_role(tmp_path: Path) -> 
         r"The replaced ledger was backed up to .*ledger\.db\.backup-.*Z\.", lines[2]
     )
     assert _instance(ledger) != before
+    assert settings.read().auto_prune and "Automatic pruning" not in restored.out
+    restored = _main(["restore", "history", str(history_backup), *flags])
+    assert restored.code == EXIT_SUCCESS and "Automatic pruning is now off." in restored.out
+    assert not settings.read().auto_prune
+    settings.path.write_text("{", encoding="utf-8")
+    restored = _main(["restore", "history", str(history_backup), *flags])
+    assert restored.code == EXIT_SUCCESS and "Automatic pruning may still be on." in restored.out
     assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
 
 
@@ -1318,24 +1328,29 @@ def test_building_the_service_opens_no_database_and_creates_no_file(
 # --- failures after the point of no return -----------------------------------------------
 
 
+@pytest.mark.parametrize("role", ["ledger", "history"])
 def test_a_restore_that_cannot_be_confirmed_says_so_and_names_what_it_kept(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str,
 ) -> None:
     ledger, history = _pair(tmp_path)
     flags = _flags(ledger, history)
-    backup = _backup(ledger, history)["ledger"]
+    backup = _backup(ledger, history)[role]
+    settings = SemanticSettingsStore(tmp_path / "settings.json")
+    settings.set_auto_prune((30, 365))
     monkeypatch.setattr(
         maintenance, "_confirm", lambda *a, **k: (_ for _ in ()).throw(OSError("read back failed")),
     )
 
-    run = _main(["restore", "ledger", str(backup), *flags])
+    run = _main(["restore", role, str(backup), *flags])
 
     assert (run.code, run.out) == (EXIT_FAILED, "")
     assert run.err.splitlines()[0] == "Database pair refused: restore-unconfirmed."
+    assert settings.read().auto_prune == (role == "ledger")
+    assert ("Automatic pruning is now off." in run.err) == (role == "history")
     assert "could not be confirmed" in run.err
     assert "Run namisync check" in run.err
     pre_restore = [
-        path for path in tmp_path.glob("ledger.db.backup-*")
+        path for path in tmp_path.glob(f"{role}.db.backup-*")
         if path != backup and str(path) in run.err
     ]
     assert len(pre_restore) == 1

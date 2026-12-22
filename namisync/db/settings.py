@@ -25,13 +25,13 @@ from namisync.core.pathing import from_extended_length_path
 from namisync.core.scalars import require_utf16_path
 
 
-SETTINGS_SCHEMA_VERSION = 3
+SETTINGS_SCHEMA_VERSION = 4
 MAX_KEEP_DAYS = 18_250
 _MAX_JSON_CHARACTER_ESCAPE_BYTES = 6
 _LONGEST_FIXED_SETTINGS_DOCUMENT = (
     b'{"deletion_policy":"additive","filters":[],"preservation":'
     b'{"preserve_acl":false,"preserve_ads":false,"preserve_created":false},'
-    b'"propagate_source_casing":false,"schema_version":3,'
+    b'"propagate_source_casing":false,"schema_version":4,"auto_prune":false,'
     + f'"all_details_days":{MAX_KEEP_DAYS},"changes_days":{MAX_KEEP_DAYS},'.encode() +
     b'"trash_on_update":false,"verify_after_execute":false}\n'
 )
@@ -57,6 +57,7 @@ class SemanticSettings:
     verify_after_execute: bool = False
     all_details_days: int = 30
     changes_days: int = 365
+    auto_prune: bool = False
 
     def __post_init__(self) -> None:
         for days in (self.all_details_days, self.changes_days):
@@ -81,6 +82,7 @@ class SemanticSettings:
             type(self.trash_on_update) is not bool
             or type(self.propagate_source_casing) is not bool
             or type(self.verify_after_execute) is not bool
+            or type(self.auto_prune) is not bool
         ):
             raise TypeError("semantic settings switches must be bools")
         if self.deletion_policy not in {
@@ -231,9 +233,36 @@ class SemanticSettingsStore:
         ):
             current = self.read()
             updated = _apply_patch(current, patch)
+            if (updated.all_details_days < current.all_details_days
+                    or updated.changes_days < current.changes_days):
+                updated = replace(updated, auto_prune=False)
             if updated != current or not self.path.exists():
                 _atomic_write(self.path, _encode_settings(updated))
             return updated
+
+    def set_auto_prune(self, confirmed: tuple[int, int] | None) -> SemanticSettings:
+        """None turns it off. Only the exact pair just pruned can turn it on."""
+
+        return self._change_auto_prune(confirmed)[1]
+
+    def disable_after_restore(self) -> bool:
+        """Report whether this restore actually turned pruning off."""
+        # Turning it on requires the exclusive History claim held by restore.
+        if not self.read().auto_prune:
+            return False
+        return self._change_auto_prune(None)[0].auto_prune
+
+    def _change_auto_prune(
+        self, confirmed: tuple[int, int] | None,
+    ) -> tuple[SemanticSettings, SemanticSettings]:
+        with _WindowsNamedMutex(self.mutex_name, timeout_seconds=self._mutex_timeout_seconds):
+            current = self.read()
+            if confirmed is not None and confirmed != (current.all_details_days, current.changes_days):
+                return current, current
+            updated = replace(current, auto_prune=confirmed is not None)
+            if updated != current:
+                _atomic_write(self.path, _encode_settings(updated))
+            return current, updated
 
 
 class _WindowsNamedMutex:
@@ -339,11 +368,13 @@ def _encode_settings(value: SemanticSettings) -> bytes:
         verify_after_execute=value.verify_after_execute,
         all_details_days=value.all_details_days,
         changes_days=value.changes_days,
+        auto_prune=value.auto_prune,
     )
     payload = {
         "schema_version": SETTINGS_SCHEMA_VERSION,
         "all_details_days": value.all_details_days,
         "changes_days": value.changes_days,
+        "auto_prune": value.auto_prune,
         "filters": list(value.filters.patterns),
         "deletion_policy": value.deletion_policy.value,
         "trash_on_update": value.trash_on_update,
@@ -384,10 +415,12 @@ def _decode_settings(value: object) -> SemanticSettings:
         "verify_after_execute",
     }
     version = value.get("schema_version")
-    retention = ("all_details_days", "changes_days") if version == SETTINGS_SCHEMA_VERSION else ()
+    retention = ("all_details_days", "changes_days") if version in (3, 4) else ()
+    if version == 4:
+        retention += ("auto_prune",)
     if set(value) != expected.union(retention):
         raise SettingsFormatError("settings.json has missing or unknown keys")
-    if type(version) is not int or version not in (2, SETTINGS_SCHEMA_VERSION):
+    if type(version) is not int or version not in (2, 3, SETTINGS_SCHEMA_VERSION):
         raise SettingsFormatError(f"unsupported settings schema version: {version}")
     filters = value["filters"]
     if type(filters) is not list:

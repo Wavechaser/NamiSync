@@ -81,6 +81,7 @@ export function confirmationRequest(kind, review) {
         ...(one.runs ? [`Ended before ${a}: ${counted(one.items, "detail")} without a change.`] : []),
         ...(two.runs ? [`Ended before ${b}: all ${counted(two.items, "remaining detail")}.`] : []),
         "Only a backup can bring them back. None is made now.",
+        ...(review.enable ? ["From now on NamiSync prunes without asking."] : []),
       ],
     };
   }
@@ -143,6 +144,7 @@ const DATABASE_RUNNING = Object.freeze({
 // The one line about the action in progress.
 export function actionText(action) {
   if (action.kind === "prune") {
+    if (action.step === "disable") return "Turning off automatic pruning…";
     if (action.step === "confirm") return "Confirm Prune in the dialog.";
     const text = action.step === "review" ? "Reviewing History…" : "Pruning History…";
     return action.delayed ? text + " Still working. Large databases can take a minute or more." : text;
@@ -274,17 +276,20 @@ function restoreOutcome(outcome) {
     return { tone: "refused", text: `The restore of ${NAMES[role]} could not be confirmed and may have completed. Select Check `
       + "databases to see what state both are in." };
   }
+  const pruning = outcome.auto_prune_disabled === true ? " Automatic pruning is now off."
+    : outcome.auto_prune_disabled === false ? " Automatic pruning may still be on." : "";
   if (state === "done") {
-    const sentences = [`${title} restored.`];
+    const sentences = [`${title} restored.${pruning}`];
     if (kept !== null) sentences.push(`The previous one is kept as ${kept}.`);
     if (history.state !== "recorded") {
       sentences.push(recordingWarning(history.state, history.direction, history.problem, "restore"));
     }
     if (reason !== null) sentences.push("The databases still need attention.");
-    return { tone: reason === null && history.state === "recorded" ? "done" : "attention", text: sentences.join(" "), guidance };
+    const ok = reason === null && history.state === "recorded" && outcome.auto_prune_disabled !== false;
+    return { tone: ok ? "done" : "attention", text: sentences.join(" "), guidance };
   }
   if (reason === "restore-unconfirmed") {
-    return { tone: "refused", text: `The restore of ${NAMES[role]} could not be confirmed.${keeps}`, guidance };
+    return { tone: "refused", text: `The restore of ${NAMES[role]} could not be confirmed.${pruning}${keeps}`, guidance };
   }
   const refused = (sentence) => ({ tone: "refused", text: `${title} not restored.${sentence && ` ${sentence}`}${keeps}` });
   if (reason === "tasks") return { ...refused(taskNames(outcome.tasks)), guidance };
@@ -311,6 +316,8 @@ function deletionOutcome({ state, role, temporary }) {
   }[state];
   return { tone: "refused", text };
 }
+
+const reviewAgain = "Select Prune to review again.";
 
 function pruneOutcome(value) {
   const { state, reason, direction, history, stage_one: one, stage_two: two } = value;
@@ -340,7 +347,7 @@ function pruneOutcome(value) {
   } else lines.push("No details were removed.");
   if (value.compacted) lines.push("History was compacted.");
   else if (value.compact_failed) lines.push("History could not be compacted.");
-  if (state === "stopped" && !value.compacted) lines.push("Select Prune to review again.");
+  if (state === "stopped" && !value.compacted) lines.push(reviewAgain);
   const attention = state === "stopped" || value.compact_failed || (history && history !== "recorded");
   return { tone: attention ? "attention" : "done", text: lines.join(" ") };
 }
@@ -426,14 +433,18 @@ export function createDataPage(createCommands, confirmations) {
   let model = null;
   let view = null;
   const paging = createPaging();
-  const commands = createCommands((next) => {
+  const commands = createCommands((next, statusOnly) => {
     model = next;
-    if (view !== null) paint();
+    if (view !== null) {
+      if (statusOnly) paintPruneStatus();
+      else paint();
+    }
   }, (kind, review, handlers) => confirmations[kind].show({
     ...confirmationRequest(kind, review),
     // Where focus goes as the dialog ends: the action, or, when its location is
     // gone by then, the next usable control.
     returnFocus: () => {
+      if (kind === "prune" && review.enable) return view.automatic;
       if (kind === "prune" || kind === "forget" || kind === "purge") return usable(view[kind]) ? view[kind] : focusTarget();
       const key = kind.startsWith("restore-")
         ? restoreKey(kind.slice("restore-".length), review.name) : review.deletion;
@@ -561,7 +572,27 @@ export function createDataPage(createCommands, confirmations) {
     });
     const dayStatus = element("span", "nami-field__hint");
     dayStatus.setAttribute("role", "status");
-    retention.append(prune, dayStatus);
+    const toggle = element("label", "nami-toggle");
+    const automatic = element("input", "nami-toggle__control");
+    automatic.type = "checkbox";
+    automatic.setAttribute("role", "switch");
+    automatic.dataset.action = "auto-prune";
+    let pressedAuto;
+    toggle.addEventListener("pointerdown", () => {
+      pressed = model.retention.draft;
+      pressedAuto = model.retention.automatic;
+    });
+    automatic.addEventListener("click", (event) => {
+      automatic.checked = !!model.retention.automatic;
+      if (!event.detail || (pressed === model.retention.draft && pressedAuto === model.retention.automatic)) {
+        void commands.toggleAutoPrune();
+      }
+      pressed = null;
+    });
+    toggle.append(automatic, element("span", "", "Prune automatically"));
+    const pruneStatus = element("span", "nami-field__hint");
+    pruneStatus.setAttribute("role", "status");
+    retention.append(prune, dayStatus, toggle, pruneStatus);
     const filesMessage = element("p", "nami-data__files-message");
     filesMessage.setAttribute("role", "status");
     const groups = element("div", "nami-data__file-groups");
@@ -581,7 +612,7 @@ export function createDataPage(createCommands, confirmations) {
     view = {
       root, heading, search, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
       place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, columns, fileActions: new Map(),
-      details: new Map(), dayFields, prune, dayStatus,
+      details: new Map(), dayFields, prune, dayStatus, automatic, pruneStatus,
     };
   }
 
@@ -786,8 +817,25 @@ export function createDataPage(createCommands, confirmations) {
   let shownDatabases = undefined;
   let shownChecks = null;
 
+  function paintPruneStatus() {
+    const { automatic, last, stopped, shortened, errors, draft } = model.retention;
+    view.automatic.checked = !!automatic;
+    view.automatic.disabled = automatic === null || (!automatic && (!draft || !!Object.keys(errors).length))
+      || (model.action !== null && model.action.kind !== "prune");
+    view.automatic.ariaDisabled = model.action?.kind === "prune" ? "true" : null;
+    const lines = [];
+    if (shortened) lines.push("Turn it on again to confirm the shorter period.");
+    if (stopped) {
+      const cause = stopped === "write-failed" ? "History could not save the batch. " + reviewAgain : pruneOutcome(stopped).text;
+      lines.push("Automatic pruning stopped. " + cause);
+    }
+    if (last) lines.push(`Last pruned ${last.day} · ${counted(last.items, "detail")} removed`);
+    updateText(view.pruneStatus, lines.join("\n"));
+  }
+
   // One action at a time: the one that runs keeps focus, every other waits.
   function paintDatabaseActions() {
+    paintPruneStatus();
     const { action } = model;
     const { draft, errors, message, saving } = model.retention;
     for (const [key, { field, error }] of view.dayFields) {

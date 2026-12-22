@@ -1232,8 +1232,23 @@ def run_desktop(
         slots = _folder_slots()
         picker = _NativeFolderPicker(webview_module)
 
+        def start_auto_prune() -> None:
+            try:
+                service.start_auto_prune()
+            except Exception as error:
+                _log_presentation_failure("history.auto_prune_start_failed", error)
+
+        def collect() -> None:
+            try:
+                window.native.browser.collect_garbage()
+            except Exception as error:
+                _log_presentation_failure("renderer.collection_failed", error)
+
         def collect_when_idle() -> None:
-            service.run_when_idle(window.native.browser.collect_garbage)
+            try:
+                service.run_when_idle(collect, collection=True)
+            finally:
+                start_auto_prune()
 
         commands = _production_commands(
             picker=picker,
@@ -1569,6 +1584,7 @@ def run_desktop(
                 request_challenge_post=request_challenge_post,
                 open_desktop=open_desktop,
                 refuse_desktop=refuse_startup,
+                after_open=start_auto_prune,
             )
             window.events.loaded += loaded_watchdog
 

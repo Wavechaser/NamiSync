@@ -582,8 +582,12 @@ not claim parent-directory write-through across sudden power loss; preferences
 are not part of the audit ledger's durability contract.
 Schema v3 adds `all_details_days` (30) and `changes_days` (365). Both are
 whole numbers from 1 to 18,250. Keep changes at least as long as all
-details. A v2 read supplies both defaults and leaves the file alone until
-a save. Each version requires its exact keys. Other schemas are refused
+details. A v2 read supplies both defaults. Schema v4 adds `auto_prune`,
+false by default and when reading v2 or v3. Reading leaves older files
+alone. Under the write mutex, shortening either period clears the switch
+in the same save. Lengthening preserves it. Turning it on requires the
+stored periods still to match the pair the desktop just pruned.
+Each version requires its exact keys. Other schemas are refused
 without rewriting or deleting their files. Partial preservation
 patches merge creation-time and ACL switches into the latest stored policy under
 the same mutex, preserving ADS and omitted sibling switches. A full preservation
@@ -1850,9 +1854,18 @@ purge (M2-B3a) each hold the ledger's claim exclusively for their one
 transaction and History's shared while they record themselves
 ([Forget](#forget), [Purge](#purge)).
 
-[Pruning](HISTORY.md#pruning) requires History's held exclusive claim from
-token recheck through compaction. No ledger or backup is required. Only its
-private writer disables triggers and foreign keys. The receipt self-reference
+[Manual pruning](HISTORY.md#pruning) holds History's exclusive claim from
+token recheck through compaction and any switch-on write. A completed or
+unconfirmed History restore checks the switch before releasing the claims
+and takes the settings mutex only if it needs to turn automatic pruning off.
+A settings failure adds a warning without changing the restore result.
+Killing the process between publication and the settings write can leave
+automatic pruning on. Ledger restore leaves the switch alone.
+Automatic pruning takes and releases History's claim per batch and
+rechecks the switch under that claim. It scans up to 32 run ids before filtering
+and applies the same receipt budget before reading details.
+Neither needs the ledger or a backup. Only the private pruning
+writer disables triggers and foreign keys. The receipt self-reference
 has no child index, so each affected run checks surviving links once against
 the parent key before commit. Each batch commits deletes, counts and marks
 together. Failure or interruption reports completed batches. An

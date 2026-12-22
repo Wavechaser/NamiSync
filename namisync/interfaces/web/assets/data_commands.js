@@ -19,7 +19,7 @@ const RESTORED = Object.freeze({ state: "restored", guidance: Object.freeze([]),
 // Reads lease "data-read", renewed by each entry, page move and Refresh, and
 // count only while the page shows, so an older reply drops. Counts are read one
 // location at a time, the selected one first, because a large location's take
-// part of a second. Nothing polls and no read repeats by itself.
+// part of a second. Only the automatic prune status repeats, while it runs.
 //
 // A purge or forget acts on exactly what its review returned: the confirmation
 // names the review's own location and the commit sends that review's id and
@@ -56,6 +56,12 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   let draft = null;
   let saving = null;
   let daysMessage = "";
+  let automatic = null;
+  let last = null;
+  let stopped = null;
+  let shortenedFrom = null;
+  let statusRequest = 0;
+  let pruneRunning = false;
   // Each database's last check here, by role. A possible restore clears it.
   let checks = Object.freeze({ ledger: null, history: null });
   // The action in progress: {kind, step}, step "review", "confirm" or "commit",
@@ -69,7 +75,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   const shownLocations = () => list.page?.locations ?? [];
   const locationOf = (id) => shownLocations().find((location) => location.location_id === id) ?? null;
 
-  function publish() {
+  function publish(statusOnly = false) {
     const result = results[nav.location.page];
     if (result && action === null) result.shown = true;
     const listed = list.state === "listed";
@@ -86,11 +92,12 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       checks,
       retention: Object.freeze({
         draft, errors: Object.freeze(dayErrors()), message: daysMessage, saving: saving !== null,
+        automatic, last, stopped, shortened: shortenedFrom !== null,
       }),
       delayed: list.delayed,
       action: action === null ? null : Object.freeze({ ...action }),
       outcome: result?.value ?? null,
-    }));
+    }), statusOnly);
   }
 
   function renewed() {
@@ -198,9 +205,42 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     return errors;
   }
 
-  function showDays(days) {
+  function rememberDays(days) {
     saved = days;
+    if (shortenedFrom && days.all_details_days >= shortenedFrom.all_details_days
+        && days.changes_days >= shortenedFrom.changes_days) shortenedFrom = null;
+  }
+
+  function showDays(days) {
+    rememberDays(days);
     draft = Object.freeze({ all_details_days: String(days.all_details_days), changes_days: String(days.changes_days) });
+  }
+
+  async function readStatus() {
+    if (nav.location.page !== "database") return;
+    const request = ++statusRequest;
+    const current = () => request === statusRequest && nav.location.page === "database";
+    const poll = () => setTimeout(() => { if (current()) void readStatus(); }, 250);
+    let status;
+    try {
+      status = await bridge.readPruneStatus();
+    } catch {
+      // A missed read says nothing about the setting or a running pass.
+    }
+    if (!current()) return;
+    if (!status || status.state === "refused") {
+      if (pruneRunning) poll();
+      return;
+    }
+    automatic = status.auto_prune;
+    if (automatic) shortenedFrom = null;
+    pruneRunning = status.running;
+    if (pruneRunning) poll();
+    else {
+      last = status.last;
+      stopped = automatic ? status.stopped : null;
+    }
+    publish(true);
   }
 
   async function readDays(live) {
@@ -271,7 +311,13 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     }
     const conflict = reply.state === "conflict";
     const previous = saved;
-    saved = conflict ? reply.days : reply;
+    rememberDays(conflict ? reply.days : reply);
+    if (automatic && (saved.all_details_days < previous.all_details_days || saved.changes_days < previous.changes_days)) {
+      shortenedFrom = previous;
+      automatic = false;
+      stopped = null;
+    }
+    void readStatus();
     const changed = previous[other] !== saved[other];
     if (changed) {
       // Invalidate the press and any waiting click. Keep an independent
@@ -288,18 +334,40 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     return !lost && !conflict;
   }
 
-  async function prune() {
+  async function toggleAutoPrune() {
+    if (action || automatic === null) return;
+    if (!automatic) return prune(true);
+    const attempt = { kind: "prune", step: "disable", delayed: false };
+    begin(attempt);
+    try {
+      const reply = await bridge.savePruneDays({ auto_prune: false });
+      if (reply.state === "refused") daysMessage = reply.direction;
+      else {
+        automatic = false;
+        stopped = null;
+      }
+    } catch {
+      daysMessage = "Could not confirm the change. Select Refresh.";
+    }
+    action = null;
+    publish();
+    void readStatus();
+  }
+
+  async function prune(enable = false) {
     const asked = draft;
     const live = lease(reads);
     if (action || nav.location.page !== "database" || !await saveDays()) return;
     if (action || !live() || nav.location.page !== "database" || draft !== asked) return;
-    return review({ kind: "prune", days: saved });
+    daysMessage = "";
+    return review({ kind: "prune", days: saved, enable });
   }
 
   // Everything the page shows, read afresh at the place it is at.
   function refresh() {
     const live = renewed();
     if (nav.location.page === "database") {
+      void readStatus();
       if (action?.kind !== "prune") void readDays(live);
       void readLeftovers(live);
     }
@@ -311,6 +379,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   function enter() {
     if (action?.step === "review") action = null;
     const page = nav.location.page;
+    if (page === "database") bridge.onTaskSettled(readStatus);
     if (results[page]?.shown) results[page] = null;
     Object.assign(list, { after: null, earlier: [], page: null, state: "idle", delayed: false });
     refresh();
@@ -434,6 +503,9 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       return;
     }
     const { review } = reply;
+    if (target.enable && !review.stage_one.runs && !review.stage_two.runs) {
+      return commit(attempt, review.token);
+    }
     if (kind === "prune" && !review.stage_one.runs && !review.stage_two.runs && !review.reclaimable_bytes) {
       settled({ kind, state: "nothing" });
       return;
@@ -451,7 +523,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     attempt.step = "confirm";
     attempt.delayed = false;
     publish();
-    ask(attempt, review);
+    ask(attempt, target.enable ? { ...review, enable: true } : review);
   }
 
   function ask(attempt, review) {
@@ -484,7 +556,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       const delayed = () => delay(attempt);
       reply = kind === "delete" ? await bridge.deleteDatabaseFile(role, attempt.token, delayed)
         : kind === "restore" ? await bridge.restoreDatabase(role, name, delayed)
-        : kind === "prune" ? await bridge.commitPrune(token, delayed)
+        : kind === "prune" ? await bridge.commitPrune(token, delayed, attempt.enable ? attempt.days : null)
         : await STEPS[kind].commit(id, token, delayed);
     } catch {
       // A lost reply may follow a commit. Reread without replay.
@@ -495,7 +567,16 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       return;
     }
     if (kind === "prune") {
+      if (reply?.state === "done") stopped = null;
+      if (attempt.enable) {
+        automatic = reply?.enabled === true;
+        if (automatic) shortenedFrom = null;
+        daysMessage = !reply ? "Could not confirm automatic pruning. Select Refresh."
+          : reply.settings_failed ? "Automatic pruning could not be turned on. NamiSync could not save settings.json."
+          : reply.state === "done" && !automatic ? "Automatic pruning is off. Check the saved days and try again." : "";
+      }
       settled({ kind, ...(reply ?? { state: "unconfirmed" }) });
+      void readStatus();
       if (!reply || reply.stage_one?.runs || reply.stage_two?.runs) afterRestore("history");
       return;
     }
@@ -554,6 +635,10 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
 
   function finishRestore(role, reply) {
     const replaced = reply === null || reply.state === "done" || reply.reason === "restore-unconfirmed";
+    if (role === "history" && replaced && reply !== null) {
+      stopped = null;
+      if (reply.auto_prune_disabled !== false) automatic = false;
+    }
     if (replaced) {
       checks = Object.freeze({ ...checks, [role]: RESTORED });
       if (role === "ledger") {
@@ -567,11 +652,12 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     if (replaced && role === "ledger" && nav.location.page === "locations") refresh();
     else relist();
     if (replaced) afterRestore(role);
+    if (replaced && role === "history") void readStatus();
   }
 
   publish();
   return Object.freeze({
-    enter, refresh, search, next, previous, select, editDay, saveDays, prune,
+    enter, refresh, search, next, previous, select, editDay, saveDays, prune, toggleAutoPrune,
     purge: () => start("purge"), forget: () => start("forget"), check, backup, restore, remove,
   });
 }

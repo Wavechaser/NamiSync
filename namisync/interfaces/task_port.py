@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 
 from namisync.interfaces.database_guidance import DesktopGuidance
@@ -50,7 +50,7 @@ from namisync.workflows.presets import (
     PresetProbeView,
     PresetsView,
 )
-from namisync.workflows.runtime import PruneResult, PruneReview
+from namisync.workflows.runtime import PruneRefused, PruneResult, PruneReview
 from namisync.workflows.views import (
     SavedSettingsView,
     SettingsSaveView,
@@ -473,7 +473,11 @@ class TaskLifecyclePort(Protocol):
 
     def review_prune(self, *, all_details_days: int, changes_days: int) -> PruneReview: ...
 
-    def commit_prune(self, token: str) -> PruneResult: ...
+    def commit_prune(self, token: str, *, enable: tuple[int, int] | None = None) -> PruneResult: ...
+
+    def disable_auto_prune(self) -> SavedSettingsView: ...
+
+    def prune_status(self) -> tuple[bool, PruneRefused | None, tuple[date, int] | None]: ...
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None: ...
 

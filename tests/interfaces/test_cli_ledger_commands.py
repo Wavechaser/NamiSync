@@ -148,7 +148,7 @@ def test_settings_show_prints_the_defaults_and_writes_nothing(tmp_path: Path) ->
         "filters": [], "deletion_policy": "trash", "trash_on_update": True,
         "preserve_created": True, "preserve_acl": False,
         "propagate_source_casing": False, "verify_after_execute": False,
-        "all_details_days": 30, "changes_days": 365,
+        "all_details_days": 30, "changes_days": 365, "auto_prune": False,
     }
     assert shown["settings_file"] == {
         "path": str(tmp_path / "settings.json"), "exists": False,
@@ -184,6 +184,11 @@ def test_settings_set_saves_through_the_settings_owner_in_a_real_process(
     assert code == EXIT_SUCCESS, saved
     assert saved["settings"]["filters"] == ["*.tmp", "-draft*"]
     assert saved["settings"]["deletion_policy"] == "additive"
+
+    from namisync.db.settings import SemanticSettingsStore
+    SemanticSettingsStore(tmp_path / "settings.json").set_auto_prune((30, 365))
+    code, text, _ = _cli("settings", "set", "all_details_days", "20", *databases)
+    assert code == EXIT_SUCCESS and "Automatic pruning is now off." in text
 
     # An option written after -- would name another pair's settings: refused.
     before = _state(tmp_path)

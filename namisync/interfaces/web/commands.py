@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Protocol
@@ -358,7 +358,11 @@ class TaskAuthority(Protocol):
 
     def review_prune(self, *, all_details_days: int, changes_days: int) -> PruneReview: ...
 
-    def commit_prune(self, token: str) -> PruneResult: ...
+    def commit_prune(self, token: str, *, enable: tuple[int, int] | None = None) -> PruneResult: ...
+
+    def disable_auto_prune(self) -> SavedSettingsView: ...
+
+    def prune_status(self) -> tuple[bool, PruneRefused | None, tuple[date, int] | None]: ...
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None: ...
 
@@ -1329,10 +1333,29 @@ def production_command_specs(
         except ValueError as error:
             return _prune_refusal(error)
 
+    def read_prune_status(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("read_prune_status received an unvalidated payload")
+        try:
+            enabled = registry.read_settings().auto_prune
+        except ValueError as error:
+            return _prune_refusal(error)
+        running, failure, last = registry.prune_status()
+        if type(enabled) is not bool or type(running) is not bool:
+            raise RuntimeError("invalid pruning status")
+        return {
+            "auto_prune": enabled, "running": running,
+            "stopped": (None if failure is None else "write-failed" if failure.reason == "write-failed"
+                        else _prune_refusal(failure)),
+            "last": None if last is None else {"day": last[0].isoformat(), "items": _prune_count(last[1])},
+        }
+
     def save_prune_days(payload: object) -> object:
         if type(payload) is not _PruneDay:
             raise TypeError("save_prune_days received an unvalidated payload")
         try:
+            if payload.key == "auto_prune":
+                return _saved_days(registry.disable_auto_prune())
             saved = registry.save_changed_settings(SemanticSettingsPatchView(), **{payload.key: payload.days})
         except ValueError as error:
             if type(error) is ValueError:  # The other limit can change under the settings lock.
@@ -1370,10 +1393,10 @@ def production_command_specs(
         }}
 
     def commit_prune(payload: object) -> object:
-        if type(payload) is not str:
+        if type(payload) is not _CommitPrune:
             raise TypeError("commit_prune received an unvalidated payload")
         try:
-            result = registry.commit_prune(payload)
+            result = registry.commit_prune(payload.token, enable=payload.enable)
         except PruneRefused as error:
             return _prune_refusal(error)
         if (type(result) is not PruneResult or result.check not in ("pruned", "failed", "interrupted")
@@ -1393,6 +1416,7 @@ def production_command_specs(
             raise RuntimeError("invalid compaction result")
         return {
             "state": "done" if result.check == "pruned" else "stopped",
+            **({"enabled": result.enabled, "settings_failed": result.settings_failed} if payload.enable is not None else {}),
             **_prune_counts(result), "compacted": result.compacted,
             "compact_failed": compact_failed,
             "history": history, "direction": _prune_direction(
@@ -1550,6 +1574,7 @@ def production_command_specs(
         kept = result.kept if restore is None else restore.kept
         return {
             "state": "refused" if restore is None else "done",
+            **({"auto_prune_disabled": result.auto_prune_disabled} if result.auto_prune_disabled is not None else {}),
             "reason": None if ready else contract.reason or str(contract.state),
             "guidance": (
                 [{"command": True, "text": result.command}] if result.command is not None
@@ -2298,6 +2323,15 @@ def production_command_specs(
             "read_prune_days": CommandSpec(
                 validate_payload=_validate_no_fields("read_prune_days"),
                 handler=read_prune_days,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "read_prune_status": CommandSpec(
+                validate_payload=_validate_no_fields("read_prune_status"),
+                handler=read_prune_status,
                 access=CommandAccess.READ_ONLY,
                 command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN,
@@ -3112,6 +3146,8 @@ class _PruneDay:
 
 
 def _validate_prune_day(value: object) -> _PruneDay:
+    if type(value) is dict and set(value) == {"auto_prune"} and value["auto_prune"] is False:
+        return _PruneDay("auto_prune", False)
     if type(value) is not dict or len(value) != 1 or not value.keys() <= {"all_details_days", "changes_days"}:
         raise CommandPayloadError("invalid pruning field")
     key, days = next(iter(value.items()))
@@ -3142,11 +3178,18 @@ def _saved_days(value: SavedSettingsView) -> dict[str, int]:
     return days
 
 
-def _validate_commit_prune(value: object) -> str:
-    if (type(value) is not dict or set(value) != {"token"}
+@dataclass(frozen=True, slots=True)
+class _CommitPrune:
+    token: str
+    enable: tuple[int, int] | None
+
+
+def _validate_commit_prune(value: object) -> _CommitPrune:
+    if (type(value) is not dict or set(value) not in ({"token"}, {"token", "enable"})
             or type(value["token"]) is not str or not _OPAQUE_ID.fullmatch(value["token"])):
         raise CommandPayloadError("invalid prune token")
-    return value["token"]
+    days = _validate_prune_days(value["enable"]) if "enable" in value else None
+    return _CommitPrune(value["token"], (days.all_details_days, days.changes_days) if days else None)
 
 
 def _prune_count(value: int) -> int:
@@ -3181,7 +3224,9 @@ def _prune_refusal(error: Exception) -> dict[str, object]:
     direction = None
     if name == "namisync.db.settings.SettingsFormatError":
         reason, direction = "settings-unavailable", SETTINGS_UNAVAILABLE
-    elif name == "namisync.db.history.HistoryIntegrityError":
+    elif name == "namisync.db.history.HistoryIntegrityError" or (
+        isinstance(error, PruneRefused) and error.reason == "damaged-run"
+    ):
         reason = "damaged-run"
     elif isinstance(error, PruneRefused) and error.remedy and error.remedy.kind == "wait":
         reason = "history-in-use"

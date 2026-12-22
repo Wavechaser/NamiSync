@@ -42,6 +42,7 @@ from namisync.db.maintenance import (
 )
 from namisync.db.migration import DatabaseBackupFailed
 from namisync.db.schema import DatabaseCause, DatabaseFacts, PeerState
+from namisync.db.settings import SemanticSettingsStore
 
 from .database_pair import (
     DatabasePairContract,
@@ -150,6 +151,8 @@ class DatabasePairRestore:
     ledger's as both claims were held: the new one of a restored ledger, or
     that of the ledger beside a restored History (None without a readable one).
     ``history`` is a completed restore's record, which the runtime fills.
+    ``auto_prune_disabled`` is true for a switch turned off, false for a
+    settings failure and None when no change was needed.
     """
 
     contract: DatabasePairContract
@@ -159,6 +162,7 @@ class DatabasePairRestore:
     command: str | None = None
     ledger_instance_id: str | None = None
     history: MaintenanceRecord | None = None
+    auto_prune_disabled: bool | None = None
 
 
 # History states beside which a ledger is not restored. A restored ledger
@@ -461,6 +465,7 @@ def restore_database_from_backup(
     held_open: bool = False,
     task_references: Callable[[], tuple[ForgetTaskReference, ...]] | None = None,
     listed: bool = False,
+    settings: SemanticSettingsStore | None = None,
 ) -> DatabasePairRestore:
     """Restore the ledger or History from a backup, updated in its image if older.
 
@@ -483,6 +488,14 @@ def restore_database_from_backup(
     it names any; it also asks when the claims are refused, since those tasks
     may be what holds them.
     """
+
+    def disable_pruning() -> bool | None:
+        if role != "history" or settings is None:
+            return None
+        try:
+            return True if settings.disable_after_restore() else None
+        except Exception:
+            return False
 
     if role not in ROLES:
         raise ValueError("restore replaces the ledger or History")
@@ -511,13 +524,21 @@ def restore_database_from_backup(
                         f"The backup {backup} is no longer beside the {role} database."
                     )))
                 backup = found.path
-            restored = restore_database(
-                main, backup,
-                history=role == "history",
-                claim=claim,
-                now=now,
-                held_open=held_open, other=other,
-            )
+            try:
+                restored = restore_database(
+                    main, backup,
+                    history=role == "history",
+                    claim=claim,
+                    now=now,
+                    held_open=held_open, other=other,
+                )
+            except DatabaseRestoreFailed as error:
+                reason = "restore-unconfirmed" if error.unconfirmed else "restore-failed"
+                return DatabasePairRestore(
+                    _refused(reason, guidance=str(error), facts=error.facts), kept=error.kept,
+                    auto_prune_disabled=disable_pruning() if error.unconfirmed else None,
+                )
+            disabled = disable_pruning()
             contract = validate_database_pair(ledger, history)
             instance_id = (
                 restored.instance_id if role == "ledger"
@@ -539,13 +560,8 @@ def restore_database_from_backup(
         return DatabasePairRestore(_refused(
             error.reason, guidance=str(error), facts=replace(error.facts, restoring=True),
         ))
-    except DatabaseRestoreFailed as error:
-        reason = "restore-unconfirmed" if error.unconfirmed else "restore-failed"
-        return DatabasePairRestore(
-            _refused(reason, guidance=str(error), facts=error.facts), kept=error.kept,
-        )
     except (sqlite3.Error, OSError) as error:
         # Met before the point of no return: restore_database reports any
         # later failure as unconfirmed.
         return DatabasePairRestore(_unavailable("restore-failed", error))
-    return DatabasePairRestore(contract, restored, ledger_instance_id=instance_id)
+    return DatabasePairRestore(contract, restored, ledger_instance_id=instance_id, auto_prune_disabled=disabled)

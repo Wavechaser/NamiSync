@@ -192,6 +192,9 @@ class Service:
 
     adopt_database_contracts = validate_database_contracts
 
+    def start_auto_prune(self):
+        pass
+
     def start_plan(self, *_args, **_kwargs):
         raise AssertionError("planning is outside this startup witness")
 

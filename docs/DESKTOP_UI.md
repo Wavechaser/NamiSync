@@ -1594,7 +1594,7 @@ Restore (History icon) and Delete (Delete icon) have accessible action names
 and tooltips identifying the action and file. Back up databases' tooltip says
 how many backups it keeps.
 
-History ends with two aligned rows below its backups and File details.
+History has two aligned rows below its backups and File details.
 They read **Keep all details for** and **Keep changes for** in days.
 The second field's tooltip describes changes. **Prune** ends that row.
 Refreshing lists or changing windows leaves typing alone. Enter or leaving
@@ -1603,10 +1603,23 @@ and blocks Prune. A failed save keeps the draft and shows the days in
 effect when known. Prune waits for the save. If the other limit changed
 elsewhere, show it and stop before review.
 
+**Prune automatically** starts off. Turning it on saves and reviews the
+days just like Prune. With removals the dialog adds “From now on NamiSync
+prunes without asking.” With none it turns on directly. Shortening either
+period turns it off and prompts the user to confirm again until the
+previous limits are restored or the user turns it on. A History restore
+reports if it turned pruning off or if it may still be on.
+Show **Last pruned** with the local date and details removed that day
+only when marks exist. A failed pass shows one reason beside the switch
+and leaves Prune available. While Database is open, refresh this status
+after settlement and until the pass ends. Keep the switch usable at its
+last known value after a failed status read. Update it in place without
+rebuilding the lists or touching the day fields.
+
 One dialog totals the details and runs. It gives a date and count only
 for stages with removals. Each run keeps its outcome and counts.
 The user's files stay untouched.
-Only a backup can recover details. Prune makes none. With no removals,
+Only a backup can recover details. Prune makes none. For manual pruning with no removals,
 ask only about available compaction. With neither, show a status alone.
 Report committed counts even after a stop or failed compaction.
 A later prune can compact again. Say whether History recorded the prune.

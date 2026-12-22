@@ -871,8 +871,14 @@ class TaskRegistry:
     def review_prune(self, *, all_details_days, changes_days):
         return self._lifecycle.review_prune(all_details_days=all_details_days, changes_days=changes_days)
 
-    def commit_prune(self, token):
-        return self._lifecycle.commit_prune(token)
+    def commit_prune(self, token, *, enable=None):
+        return self._lifecycle.commit_prune(token, enable=enable)
+
+    def disable_auto_prune(self):
+        return self._lifecycle.disable_auto_prune()
+
+    def prune_status(self):
+        return self._lifecycle.prune_status()
 
     def review_purge(self, location_id):
         return self._lifecycle.review_purge(location_id)

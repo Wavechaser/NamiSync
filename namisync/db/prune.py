@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import StrEnum
 import hashlib
 from pathlib import Path
@@ -95,16 +95,15 @@ class HistoryPruneResult:
 
 def _batches(
     connection: sqlite3.Connection, cutoff_a: datetime, cutoff_b: datetime,
+    *, after: int = 0, through: int = 2**63 - 1,
 ) -> Iterator[list[sqlite3.Row]]:
     a, b = encode_utc(cutoff_a), encode_utc(cutoff_b)
     if b > a:
         raise ValueError("stage two cutoff must not be later than stage one")
-    after = 0
     while rows := connection.execute(
-        f"""SELECT run.*, {_WATERMARK_COLUMNS},
-                   CASE WHEN ended_at < ?1 THEN 2 ELSE 1 END AS stage
+        """SELECT run.id, run.last_committed_seq
               FROM history_runs AS run
-             WHERE id > ?2 AND terminal_payload_hash IS NOT NULL
+             WHERE id > ?2 AND id <= ?5 AND terminal_payload_hash IS NOT NULL
                AND item_count > 0 AND ended_at < ?3
                AND NOT EXISTS (
                    SELECT 1 FROM history_prune_marks
@@ -112,7 +111,7 @@ def _batches(
                       AND (stage = 2 OR run.ended_at >= ?1)
                )
              ORDER BY id LIMIT ?4""",
-        (b, after, a, _BATCH_RUNS),
+        (b, after, a, _BATCH_RUNS, through),
     ).fetchall():
         # Lossy progress leaves sequence gaps, so this bounds all receipts
         # without counting them. Never split a run across transactions.
@@ -120,11 +119,29 @@ def _batches(
         for index, row in enumerate(rows):
             count = row["last_committed_seq"]
             if index > start and receipts + count > _BATCH_RECEIPTS:
-                yield rows[start:index]
+                yield _runs(connection, rows[start:index], b)
                 start, receipts = index, 0
             receipts += count
-        yield rows[start:]
+        yield _runs(connection, rows[start:], b)
         after = rows[-1]["id"]
+
+
+def _runs(connection: sqlite3.Connection, rows: list[sqlite3.Row], b: str) -> list[sqlite3.Row]:
+    # Watermarks can scan held receipts. Load only the runs inside the budget.
+    keys = tuple(row["id"] for row in rows)
+    placeholders = ",".join("?" for _ in keys)
+    return connection.execute(
+        f"""SELECT run.*, {_WATERMARK_COLUMNS}, CASE WHEN ended_at < ? THEN 2 ELSE 1 END AS stage
+              FROM history_runs AS run WHERE id IN ({placeholders}) ORDER BY id""",
+        (b, *keys),
+    ).fetchall()
+
+
+def _validate_batch(connection: sqlite3.Connection, batch: list[sqlite3.Row]) -> None:
+    phases = _load_phase_snapshots(connection, tuple(run["id"] for run in batch))
+    for run in batch:
+        _validate_terminal_snapshot(run, tuple(phases[run["id"]]))
+        _validate_physical_watermarks(run)
 
 
 def review_history_prune(
@@ -140,11 +157,9 @@ def review_history_prune(
         _section(digest, b"head", ("namisync-prune-digest-v1",))
         totals = [PruneStage(), PruneStage()]
         for batch in _batches(connection, cutoff_a, cutoff_b):
-            phases = _load_phase_snapshots(connection, tuple(run["id"] for run in batch))
+            _validate_batch(connection, batch)
             for run in batch:
                 key, stage = run["id"], run["stage"]
-                _validate_terminal_snapshot(run, tuple(phases[key]))
-                _validate_physical_watermarks(run)
                 items = receipts = 0
                 for seq, order, receipt_hash in connection.execute(_REMOVALS, (key, stage)):
                     if not receipts:
@@ -213,6 +228,71 @@ def _remove_run(connection: sqlite3.Connection, run: sqlite3.Row) -> tuple[int, 
     return items, deleted
 
 
+def _prepare_removals(connection: sqlite3.Connection) -> None:
+    # SQLite would scan every child for each parent deleted. Check surviving
+    # links once per run instead. Only compaction needs a temporary folder.
+    connection.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
+    connection.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY, False)
+    connection.execute("PRAGMA temp_store = MEMORY")
+    connection.execute(
+        "CREATE TEMP TABLE removed(event_seq INTEGER PRIMARY KEY, item_order INTEGER)"
+    )
+
+
+def _remove_batch(
+    connection: sqlite3.Connection, batch: list[sqlite3.Row], totals: list[PruneStage],
+) -> list[PruneStage]:
+    pending = totals.copy()
+    for run in batch:
+        items, receipts = _remove_run(connection, run)
+        if receipts:
+            index = run["stage"] - 1
+            pending[index] = pending[index].add(run["ended_at"], items, receipts)
+    return pending
+
+
+def auto_prune_batch(
+    path: Path, *, database: DatabaseConnectionOwner, claim: DatabaseClaim,
+    cutoff_a: datetime, cutoff_b: datetime, after: int,
+) -> int | None:
+    """Return the last examined run id, including runs with no removals, or None at EOF."""
+
+    resolved = validate_database_path(path)
+    require_exclusive_claim(claim, resolved, "prune requires History's held exclusive claim")
+    database.require_role(resolved, history=True)
+    with closing(database.open_writer(resolved, busy_timeout_ms=0)) as connection:
+        # Bound the scan even across years of ineligible or already marked runs.
+        ids = connection.execute(
+            "SELECT id FROM history_runs WHERE id > ? ORDER BY id LIMIT ?", (after, _BATCH_RUNS),
+        ).fetchall()
+        if not ids:
+            return None
+        through = ids[-1][0]
+        batch = next(_batches(connection, cutoff_a, cutoff_b, after=after, through=through), None)
+        if batch is None:
+            return through
+        _validate_batch(connection, batch)
+        _prepare_removals(connection)
+        connection.execute("BEGIN IMMEDIATE")
+        _remove_batch(connection, batch, [PruneStage(), PruneStage()])
+        connection.commit()
+        return batch[-1]["id"]
+
+
+def last_pruned(connection: sqlite3.Connection) -> tuple[date, int] | None:
+    """Group UTC marks by the local day of the most recent one."""
+
+    latest = None
+    items = 0
+    for stamp, count in connection.execute("SELECT pruned_at, items FROM history_prune_marks"):
+        day = decode_utc(stamp).astimezone().date()
+        if latest is None or day > latest:
+            latest, items = day, count
+        elif day == latest:
+            items += count
+    return None if latest is None else (latest, items)
+
+
 def _compact(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA busy_timeout = 0")
     connection.execute("VACUUM")
@@ -256,26 +336,12 @@ def commit_history_prune(
                     committing()
                 return _finish_prune(connection, review.stage_one, review.stage_two)
             return HistoryPruneResult(PruneCheck.PRUNED)
-        # SQLite would scan every child in the run for each parent deleted.
-        # Disable that check only here and check all links before each commit.
-        connection.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
-        connection.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY, False)
         totals = [PruneStage(), PruneStage()]
         try:
-            # Two integers per receipt of one run, so memory holds them. Only
-            # compaction needs a usable temporary folder.
-            connection.execute("PRAGMA temp_store = MEMORY")
-            connection.execute(
-                "CREATE TEMP TABLE removed(event_seq INTEGER PRIMARY KEY, item_order INTEGER)"
-            )
+            _prepare_removals(connection)
             for batch in _batches(connection, cutoff_a, cutoff_b):
-                pending = totals.copy()
                 connection.execute("BEGIN IMMEDIATE")
-                for run in batch:
-                    items, receipts = _remove_run(connection, run)
-                    if receipts:
-                        index = run["stage"] - 1
-                        pending[index] = pending[index].add(run["ended_at"], items, receipts)
+                pending = _remove_batch(connection, batch, totals)
                 if committing is not None:
                     committing()
                 try:

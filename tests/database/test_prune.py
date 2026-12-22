@@ -2,7 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 from itertools import product
 from pathlib import Path
 import sqlite3
@@ -388,6 +388,49 @@ def test_batches_bound_receipts_and_isolate_oversized_runs(tmp_path, monkeypatch
         batches = [[run["id"] for run in batch] for batch in prune._batches(connection, LATER, NOW)]
     assert batches == [[1], [2, 3], [4], [5], [6]]
     assert _commit(path, review).stage_one == review.stage_one
+
+
+def test_automatic_cursor_passes_unmarked_runs_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(prune, "_BATCH_RECEIPTS", 9)
+    path = tmp_path / "history.db"
+    for number in range(1, 70):
+        _record(path, [COPY], number=number)
+    _record(path, [NOOP], number=70)
+    seen = []
+    remove = prune._remove_run
+
+    def visit(connection, run):
+        seen.append(run["id"])
+        return remove(connection, run)
+
+    monkeypatch.setattr(prune, "_remove_run", visit)
+    with closing(DatabaseConnectionOwner(path, history=True)) as database:
+        after = 0
+        while after is not None:
+            before = len(seen)
+            with acquire_database_claim(path, exclusive=True) as claim:
+                after = prune.auto_prune_batch(
+                    path, database=database, claim=claim, cutoff_a=LATER, cutoff_b=NOW, after=after,
+                )
+            assert len(seen) - before <= min(prune._BATCH_RUNS, 9)
+    assert seen == list(range(1, 71))
+    with closing(connect_history_reader(path)) as connection:
+        assert connection.execute("SELECT count(*) FROM history_prune_marks").fetchone()[0] == 1
+        assert prune.last_pruned(connection)[1] == 1
+
+
+def test_last_pruned_groups_marks_across_utc_midnight(monkeypatch):
+    class LocalClock(datetime):
+        def astimezone(self, tz=None):
+            return super().astimezone(tz or timezone(timedelta(hours=8)))
+
+    monkeypatch.setattr(prune, "decode_utc", LocalClock.fromisoformat)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE history_prune_marks(pruned_at, items)")
+        db.executemany("INSERT INTO history_prune_marks VALUES (?, ?)", [
+            ("2026-12-21T15:59:00Z", 100), ("2026-12-21T16:00:00Z", 2), ("2026-12-22T01:00:00Z", 3),
+        ])
+        assert prune.last_pruned(db) == (date(2026, 12, 22), 5)
 
 
 _KILL = """

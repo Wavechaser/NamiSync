@@ -2061,6 +2061,7 @@ def _settings_values(settings) -> dict[str, object]:
         "verify_after_execute": options.verify_after_execute,
         "all_details_days": settings.all_details_days,
         "changes_days": settings.changes_days,
+        "auto_prune": settings.auto_prune,
     }
 
 
@@ -2300,6 +2301,8 @@ def _save_setting(
             f"{_setting_text(before[name])}) in {_safe(path)}.",
             file=stdout,
         )
+        if before["auto_prune"] and not after["auto_prune"]:
+            print("Automatic pruning is now off.", file=stdout)
     if name == "filters":
         for pattern in after[name]:
             print(f"  {_safe(pattern)}", file=stdout)
@@ -4119,6 +4122,11 @@ def _render_restore(
 
 
 def _render_replacement(result, kind: str, stdout: TextIO, stderr: TextIO, *, selected) -> int:
+    def report_pruning(stream: TextIO) -> None:
+        if kind == "restore" and result.auto_prune_disabled is not None:
+            print("Automatic pruning is now off." if result.auto_prune_disabled
+                  else "Automatic pruning may still be on.", file=stream)
+
     contract = result.contract
     completed = result.restore if kind == "restore" else result.reset
     _record("pair", cli_contract(contract))
@@ -4151,12 +4159,14 @@ def _render_replacement(result, kind: str, stdout: TextIO, stderr: TextIO, *, se
                 "them.",
                 file=stderr,
             )
+            report_pruning(stderr)
         if selected is not None:
             print(selected(stderr), file=stderr)
         _reason("maintenance-refused", reason)
         return EXIT_FAILED if unconfirmed or reason == f"{kind}-failed" else EXIT_REFUSED
     if kind == "restore":
         _restored_message(completed, stdout)
+        report_pruning(stdout)
     else:
         print(f"Reset the {completed.role} database.", file=stdout)
         kept = "Archive" if completed.kept_as == "archive" else "Files set aside, with any sidecars"

@@ -363,6 +363,9 @@ class _Service:
     def finish_maintenance(self, waiting):
         """No database work runs here."""
 
+    def start_auto_prune(self):
+        """No History in this host double."""
+
     def admit_location_candidate(self, candidate):
         root = candidate.path
         assert root is not None
@@ -2207,6 +2210,9 @@ class _RecordedService:
     def finish_maintenance(self, waiting):
         self._service.finish_maintenance(waiting)
 
+    def start_auto_prune(self):
+        self._service.start_auto_prune()
+
     def close(self):
         self._order.append("service.close")
         return self._service.close()
@@ -2519,6 +2525,74 @@ class _GatedService:
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._inner, name)
+
+
+def test_automatic_prune_starts_after_open_and_does_not_hold_readiness(tmp_path, monkeypatch):
+    from threading import current_thread
+    from namisync.db import prune
+    from namisync.db.schema import initialize_ledger
+    from namisync.db.settings import SemanticSettingsStore
+    from namisync.interfaces.service import NamiSyncService
+    from _db_fixtures import seed_prunable_run
+
+    entered, release, collected = Event(), Event(), Event()
+    observed = []
+    remove = prune._remove_run
+
+    def hold(connection, run):
+        observed.append((webview.window.startup_gate.command_context().phase, current_thread()))
+        entered.set()
+        assert release.wait(10)
+        return remove(connection, run)
+
+    def start(webview, *, on_initialized, storage_path):
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        gate = window.startup_gate
+        generation = gate.command_context().generation
+        gate.acknowledge_shell(generation)
+        window.events.loaded.emit()
+        challenge = window._startup_test_channel.take()["challenge"]
+        assert not entered.is_set()
+        try:
+            assert gate.acknowledge_echo(generation, challenge)
+            assert entered.wait(5)
+            assert gate.command_context().phase is CommandPhase.OPEN
+            assert observed[0][0] is CommandPhase.OPEN and observed[0][1] is not current_thread()
+            window.native = SimpleNamespace(browser=SimpleNamespace(collect_garbage=collected.set))
+            settle = next(item[1]["task_settled"] for item in order if item[0] == "production_commands")
+            settle()
+            assert service.prune_status()[0] and not collected.is_set()
+        finally:
+            release.set()
+        assert collected.wait(5)
+        observed[0][1].join(5)
+        service.disable_auto_prune()
+        SemanticSettingsStore(paths.settings).set_auto_prune((30, 365))
+        seed_prunable_run(paths.history, 61)
+        entered.clear()
+        collected.clear()
+        release.clear()
+        try:
+            settle()
+            assert collected.is_set() and service.prune_status()[0]
+            assert entered.wait(5)
+        finally:
+            release.set()
+        assert window.events.closing.emit() == [False]
+        assert window.destroyed.wait(5)
+
+    paths, order, webview, _, reports = _patch_primary(monkeypatch, tmp_path, start=start)
+    paths.root.mkdir(parents=True, exist_ok=True)
+    initialize_ledger(paths.ledger)
+    seed_prunable_run(paths.history)
+    SemanticSettingsStore(paths.settings).set_auto_prune((30, 365))
+    monkeypatch.setattr(prune, "_remove_run", hold)
+    service = NamiSyncService(paths.ledger, paths.history, settings_path=paths.settings)
+    monkeypatch.setattr(host, "_create_service", lambda p: service)
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 0
+    assert not reports
 
 
 @pytest.mark.parametrize("scenario", ("ready", "fresh", "v5"))

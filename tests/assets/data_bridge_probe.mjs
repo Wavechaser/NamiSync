@@ -58,6 +58,12 @@ const otherToken = replies.forget.review.token;
 const days = { all_details_days: 20, changes_days: 365 };
 const pruneToken = replies.prune.review.token;
 await accepts(() => bridge.readPruneDays(), replies.days, "read_prune_days", {});
+await accepts(() => bridge.readPruneStatus(), replies.status, "read_prune_status", {});
+await refuses(() => bridge.readPruneStatus(), replies.status, {
+  count: v => v.last.items = -1, enabled: v => v.auto_prune = 0, date: v => v.last.day = "yesterday",
+});
+assert.throws(() => bridge.savePruneDays({auto_prune: true}), TypeError);
+await accepts(() => bridge.savePruneDays({auto_prune: false}), replies.days, "save_prune_days", {auto_prune: false});
 const dayPatch = {all_details_days: 20};
 await accepts(() => bridge.savePruneDays(dayPatch), replies.saved, "save_prune_days", dayPatch);
 const settingsFailure = {state: "refused", reason: "settings-unavailable", direction: "Correct settings.json."};
@@ -75,6 +81,8 @@ await accepts(() => bridge.savePruneDays(dayPatch), conflict, "save_prune_days",
 await refuses(() => bridge.savePruneDays(dayPatch), conflict, {invalid: v => v.days.changes_days = 0, extra: v => v.x = 1});
 await accepts(() => bridge.reviewPrune(days), replies.prune, "review_prune", days);
 await accepts(() => bridge.commitPrune(pruneToken), replies.pruned, "commit_prune", { token: pruneToken });
+await accepts(() => bridge.commitPrune(pruneToken, null, days),
+  {...replies.pruned, enabled: false, settings_failed: true}, "commit_prune", {token: pruneToken, enable: days});
 await refuses(() => bridge.readPruneDays(), replies.days, {
   extra: v => v.x = 1, order: v => v.changes_days = 1, limit: v => v.changes_days = 18251,
 });
@@ -120,6 +128,11 @@ for (const reason of ["busy", "damaged", "admission-refused", "unavailable"]) {
 const { backups } = replies.files.databases[0];
 const name = backups[0].name;
 const restore = { role: "ledger", backup: name };
+await accepts(() => bridge.restoreDatabase("history", name),
+  {...replies.restored, auto_prune_disabled: true}, "restore_database", {...restore, role: "history"});
+await accepts(() => bridge.restoreDatabase("history", name),
+  {...replies.backupGone, reason: "restore-unconfirmed", auto_prune_disabled: false},
+  "restore_database", {...restore, role: "history"});
 const deletion = { role: "ledger", token: backups[0].deletion };
 for (const state of ["done", "gone", "database-in-use", "unavailable"]) {
   await accepts(() => bridge.deleteDatabaseFile("ledger", deletion.token), { state }, "delete_database_file", deletion);
