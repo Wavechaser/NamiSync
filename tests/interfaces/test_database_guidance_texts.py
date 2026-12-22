@@ -308,7 +308,7 @@ _FINDINGS = (
     ("foreign-key-violations", {"problems": ("x",)}, _KEEP + _SEE),
     ("is-backup", {}, _KEEP + _SEE),
     ("missing", {}, f"{_CLOSE}." + _SEE),
-    ("missing", {"problems": ("x",)}, _KEEP + _SEE),
+    ("missing", {"facts": DatabaseFacts("ledger")}, _KEEP + _SEE),
     ("older", {}, _UPDATE),
     ("older", {"problems": ("x",)}, _KEEP + _SEE),
     ("older", {"problems": ("x",), "released": True}, _KEEP + _SEE),

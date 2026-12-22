@@ -207,14 +207,14 @@ _LEDGER_RESTORE_OLDER_LEDGER = (
 def _ledger_restore_refusal(
     ledger: Path, history: Path, claims: MaintenanceClaims,
 ) -> DatabasePairContract | None:
-    beside = check_database(history, history=True, claim=claims.history)
+    beside = check_database(history, history=True, claim=claims.history, other=ledger)
     refusal = _LEDGER_RESTORE_HISTORY.get(beside.state)
     # The ledger's version alone first, so a current ledger, the usual case,
     # gets no integrity pass beyond restore's own check of its target.
     if refusal is None and (
         _healthy_older(beside) or beside.state is DatabaseCheckState.OK
     ) and database_is_older(ledger, history=False, claim=claims.ledger) and _healthy_older(
-        check_database(ledger, history=False, claim=claims.ledger),
+        check_database(ledger, history=False, claim=claims.ledger, other=history),
     ):
         refusal = (
             _LEDGER_RESTORE_OLDER_PAIR if _healthy_older(beside)
@@ -418,7 +418,7 @@ def reset_one_database(
     try:
         with hold_maintenance_claims(ledger, history) as claims:
             if role == "ledger":
-                beside = check_database(history, history=True, claim=claims.history)
+                beside = check_database(history, history=True, claim=claims.history, other=ledger)
                 if beside.state is DatabaseCheckState.NEWER:
                     return DatabasePairReset(_refused(
                         "history-newer", guidance="Use the newer NamiSync that wrote History.",

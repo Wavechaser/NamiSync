@@ -27,7 +27,13 @@ from typing import Callable, Collection, TypeVar
 
 from .claims import DatabaseClaim, DatabaseInUse, claim_path, require_exclusive_claim
 from .connections import DEFAULT_BUSY_TIMEOUT_MS, validate_database_path
-from .contracts import _read_artifact, _validate_file_contract, retry_database_validation
+from .contracts import (
+    DatabaseMissingError,
+    _read_artifact,
+    _validate_file_contract,
+    is_damage,
+    retry_database_validation,
+)
 from .migration import (
     DatabaseBackupFailed,
     MigrationContext,
@@ -245,18 +251,6 @@ def _exists(path: Path) -> bool:
     return os.path.lexists(path)
 
 
-def _damage(error: BaseException) -> bool:
-    # CPython reports text it cannot decode without an SQLite code: a value as
-    # OperationalError, SQLite's own message naming it as UnicodeDecodeError.
-    if isinstance(error, UnicodeDecodeError):
-        return True
-    if isinstance(error, sqlite3.OperationalError) and not hasattr(error, "sqlite_errorcode"):
-        return str(error).startswith("Could not decode to UTF-8 column ")
-    return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (
-        sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
-    )
-
-
 def _read_cold(path: Path, inspect: Callable[[sqlite3.Connection], _Result]) -> _Result:
     """Read a live database without writing it or its sidecars."""
 
@@ -342,7 +336,7 @@ class _ForeignKeyViolations(_BackupVerificationFailed):
 
 
 def check_database(
-    path: str | Path, *, history: bool, claim: DatabaseClaim, other: Path | None = None,
+    path: str | Path, *, history: bool, claim: DatabaseClaim, other: Path,
 ) -> DatabaseCheck:
     """Classify one database without writing it, then run SQLite's own checks.
 
@@ -367,22 +361,13 @@ def check_database(
         return DatabaseCheck(role, state, tuple(problems), released, facts)
 
     try:
-        if not _exists(resolved):
-            stray = [
-                f"{resolved.name}{suffix} is present without its database"
-                for suffix in _SIDECARS if _exists(_sidecar(resolved, suffix))
-            ]
-            facts = None
-            if stray and other is not None:
-                try:
-                    files = find_database_leftovers(resolved, history=history, claim=claim, other=other)
-                    copies = _recovery_copies(resolved, files.replacement)
-                except OSError:
-                    pass  # A listing failure does not change the missing main's state.
-                else:
-                    if copies:
-                        facts = DatabaseFacts(role, path=resolved, peer_path=other, recovery_copies=copies)
-            return result(DatabaseCheckState.MISSING, *stray, facts=facts)
+        try:
+            if not database_exists(resolved, history=history, other=other):
+                return result(DatabaseCheckState.MISSING)
+        except DatabaseMissingError as error:
+            return result(DatabaseCheckState.MISSING, *(
+                f"{sidecar.name} is present without its database" for sidecar in error.sidecars
+            ), facts=error.facts)
         if _exists(_sidecar(resolved, "-journal")):
             return result(
                 DatabaseCheckState.DAMAGED,
@@ -419,7 +404,7 @@ def check_database(
         # No facts: the pair decides which databases a reset discards.
         return result(DatabaseCheckState.UNSUPPORTED, str(error))
     except (DatabaseAdmissionError, OSError, sqlite3.Error, ValueError) as error:
-        if _damage(error):
+        if is_damage(error):
             return result(DatabaseCheckState.DAMAGED, f"{type(error).__name__}: {error}")
         return result(DatabaseCheckState.UNAVAILABLE, f"{type(error).__name__}: {error}")
     if integrity:
@@ -499,7 +484,7 @@ def _backup_failed(role: str, path: Path, error: BaseException) -> DatabaseBacku
             path,
             DatabaseFacts(role, cause=DatabaseCause.FOREIGN_KEYS),
         )
-    if isinstance(error, _BackupVerificationFailed) or _damage(error):
+    if isinstance(error, _BackupVerificationFailed) or is_damage(error):
         # The backup is a page-for-page copy, so it fails only for a damaged
         # source; space or permissions advice cannot help.
         detail = (
@@ -747,9 +732,11 @@ class DatabaseArchive:
 
 @dataclass(frozen=True, slots=True)
 class DatabaseLeftovers:
-    """NamiSync's own temporaries and backups beside one database.
+    """NamiSync's own temporaries, backups and set-aside files beside one database.
 
-    ``maintenance_backups`` is newest first.
+    ``maintenance_backups`` is newest first. ``set_aside`` is what a restore or
+    reset renamed aside, sidecars included. ``replacement`` is, only beside a
+    missing database, the one set-aside main that may be its original.
     """
 
     role: str
@@ -763,6 +750,44 @@ class DatabaseLeftovers:
     @property
     def archives(self) -> tuple[Path, ...]:
         return tuple(archive.path for archive in self.archive_backups)
+
+
+def database_exists(path: str | Path, *, history: bool, other: Path) -> bool:
+    """Whether a database's main is there, or its place is truly empty.
+
+    The one reading of a missing main. ``DatabaseMissingError`` when files that
+    may hold its records lie beside it: a live sidecar, or a main that a
+    restore or reset renamed aside. Its facts name one set to copy back unless
+    the match is in doubt, and call it restorable once no live sidecar is in a
+    backup's way. A folder that is not there holds nothing; one that cannot be
+    read raises its ``OSError``. Takes no claim and writes nothing.
+    """
+
+    main = Path(path)
+    if _entry_exists(main):
+        return True
+    sidecars = tuple(
+        sidecar for suffix in _SIDECARS if _entry_exists(sidecar := _sidecar(main, suffix))
+    )
+    try:
+        files = _list_beside(main, history=history, other=other)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    if sidecars or any(not file.name.endswith(_SIDECARS) for file in files.set_aside):
+        raise DatabaseMissingError(DatabaseFacts(
+            files.role, restorable=not sidecars, path=main, peer_path=other,
+            recovery_copies=_recovery_copies(main, files.replacement),
+        ), sidecars)
+    return False
+
+
+def _entry_exists(path: Path) -> bool:
+    # Unlike ``_exists``, an access error is raised, never read as absence.
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _recovery_copies(main: Path, kept: Path | None) -> tuple[tuple[Path, Path], ...]:
@@ -814,6 +839,12 @@ def find_database_leftovers(
     resolved = validate_database_path(path)
     if not claim.held or claim.path != claim_path(resolved):
         raise ValueError("listing leftovers requires this database's held claim")
+    return _list_beside(resolved, history=history, other=other, for_deletion=for_deletion)
+
+
+def _list_beside(
+    resolved: Path, *, history: bool, other: Path, for_deletion: bool = False,
+) -> DatabaseLeftovers:
     role = _role(history)
     prefix = os.path.normcase(resolved.name)
     kept = {
@@ -850,7 +881,7 @@ def find_database_leftovers(
                 at = datetime.strptime(copy[2], _STAMP).replace(tzinfo=timezone.utc)
             except ValueError:
                 continue
-            if copy[1] == "replaced-reset":
+            if copy[1] != "archive":
                 set_aside.append(found)
             if not copy[3]:
                 if copy[1] == "archive":
@@ -1119,7 +1150,7 @@ def _validate_restore_source(source: Path, *, history: bool) -> _SourceFacts:
     except DatabaseRestoreRefused:
         raise
     except (sqlite3.Error, ValueError) as error:
-        if _damage(error):
+        if is_damage(error):
             raise _refused(
                 "backup-damaged",
                 f"The backup {source} is damaged or is not a SQLite database "
@@ -1320,7 +1351,7 @@ def restore_database(
     claim: DatabaseClaim,
     now: datetime,
     held_open: bool = False,
-    other: Path | None = None,
+    other: Path,
 ) -> DatabaseRestore:
     """Replace one database with a verified image of a backup, updated if older.
 
@@ -1360,7 +1391,7 @@ def restore_database(
 
 def _replacement_target(
     resolved: Path, *, history: bool, claim: DatabaseClaim, held_open: bool = False,
-    other: Path | None, reset: bool = False,
+    other: Path, reset: bool = False,
 ) -> DatabaseCheck:
     role = _role(history)
     target = check_database(resolved, history=history, claim=claim, other=other)
@@ -1373,11 +1404,10 @@ def _replacement_target(
             None if reset else DatabaseFacts(role, cause=DatabaseCause.SWAPPED, restoring=True),
         )
     if target.state is DatabaseCheckState.MISSING and target.problems:
-        keep = "" if target.facts else " Keep those files for inspection."
         raise _refused(
             "target-inconsistent",
             f"The {role} database {resolved} is missing but its sidecars are present "
-            f"({'; '.join(target.problems)}).{keep}",
+            f"({'; '.join(target.problems)}).",
             resolved, target.facts,
         )
     if target.state is DatabaseCheckState.UNAVAILABLE:
@@ -1393,6 +1423,7 @@ def _replacement_target(
             raise _refused(
                 "target-missing",
                 f"There is no {role} database at {resolved}. Nothing to reset.", resolved,
+                target.facts,
             )
         if target.state is DatabaseCheckState.NEWER:
             raise _refused(
@@ -1478,7 +1509,7 @@ def reset_database(
 
 def _publish_replacement(
     resolved: Path, target: DatabaseCheck | ResetReview, *, history: bool,
-    claim: DatabaseClaim, now: datetime, other: Path | None,
+    claim: DatabaseClaim, now: datetime, other: Path,
     source: Path | None, facts: _SourceFacts | None, stamp: str,
 ) -> tuple[Path | None, str | None, str | None, bool]:
     """Publish a verified backup image or, for reset, an empty image."""

@@ -2837,6 +2837,7 @@ def test_startup_and_commands_refuse_a_split_wal_until_manual_recovery(
     assert run_desktop(paths, _identity(), startup_error=reports.append) == 1
     report, = reports
     assert "inconsistent-pair" in report and " check " in report
+    assert "files beside it may hold its records" in report and "permissions" not in report
     assert all(str(path).replace("'", "''") in report for path in (ledger, history))
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()

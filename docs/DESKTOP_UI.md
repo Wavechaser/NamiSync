@@ -1468,7 +1468,7 @@ unreadable files (Locations says the same of the ledger, M2-B23), a run
 History no
 longer holds, a run that changed under the traversal ("History changed while
 reading this run. Select Refresh to read it again.") or a cursor it cannot
-follow ("Select Newest."). An absent History lists no runs. A read slower than
+follow ("Select Newest."). A History never made lists no runs. A read slower than
 the bridge's delay notice shows a quiet "Still reading History…". Nothing polls:
 each entry reads the first run page under the kept filter, or the open run from
 a new traversal, and the desktop's own live run shows as History holds it,

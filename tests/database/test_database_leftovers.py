@@ -16,9 +16,11 @@ from namisync.db.maintenance import (
     MaintenanceBackup,
     MigrationBackup,
     backup_database,
+    database_exists,
     find_database_leftovers,
     restore_database,
 )
+from namisync.db.contracts import DatabaseMissingError
 from namisync.db.schema import initialize_history, initialize_ledger
 
 
@@ -64,6 +66,12 @@ def test_only_namisync_temporaries_and_backups_of_this_database_are_listed(
         "ledger.db.backup-20261218T010203456789Z": 8,
         "ledger.db.backup-20261219T010203456789Z": 9,
     }
+    # What a restore or a reset renamed aside, sidecars included.
+    set_aside = (
+        "ledger.db.replaced-20261219T010203456789Z",
+        "ledger.db.replaced-20261219T010203456789Z-wal",
+        "ledger.db.replaced-reset-20261218T010203456789Z",
+    )
     ignored = (
         "ledger.db.migration-0123456789abcde.tmp",      # 15 hex digits
         "ledger.db.migration-0123456789abcdef0.tmp",    # 17
@@ -80,7 +88,6 @@ def test_only_namisync_temporaries_and_backups_of_this_database_are_listed(
         "ledger.db.backup-20261219T010203456789Z.old",
         "ledger.db.backup-20261219T010203456789Z-wal",
         "ledger.db.backup-٢٠261219T010203456789Z",  # not ASCII digits
-        "ledger.db.replaced-20261219T010203456789Z",
         "history.db.backup-20261219T010203456789Z",
         "ledgex.db.backup-20261219T010203456789Z",      # another name as long
         "ledger.db.backup-v-20261219T010203456789Z",    # no version
@@ -98,7 +105,7 @@ def test_only_namisync_temporaries_and_backups_of_this_database_are_listed(
     )
     for name, size in listed.items():
         (tmp_path / name).write_bytes(b"x" * size)
-    for name in ignored:
+    for name in (*set_aside, *ignored):
         (tmp_path / name).write_bytes(b"x")
     (tmp_path / f"ledger.db.restore-{'1' * 16}.tmp").mkdir()
     (tmp_path / "ledger.db.backup-v5-20261219T010203456789Z.dir").mkdir()
@@ -145,6 +152,7 @@ def test_only_namisync_temporaries_and_backups_of_this_database_are_listed(
                 datetime(2026, 12, 18, 1, 2, 3, 456789, tzinfo=timezone.utc), 8,
             ),
         ),
+        set_aside=tuple(tmp_path / name for name in set_aside),
     )
     # Never opened or changed.
     after = {path.name: path.stat().st_mtime_ns for path in tmp_path.iterdir()}
@@ -221,7 +229,9 @@ def test_backups_made_by_backup_and_kept_by_restore_are_listed_newest_first(
     with hold_maintenance_claims(ledger_main, history_main) as claims:
         claim = claims.history if history else claims.ledger
         backup = backup_database(main, history=history, claim=claim, now=backed_up_at)
-        restored = restore_database(main, backup, history=history, claim=claim, now=restored_at)
+        restored = restore_database(
+            main, backup, history=history, claim=claim, now=restored_at, other=other,
+        )
     assert restored.kept_as == "backup"
 
     found = _list(main, other, history=history)
@@ -285,3 +295,62 @@ def test_listing_requires_this_databases_held_claim(tmp_path: Path) -> None:
         for claim in (released, others):
             with pytest.raises(ValueError, match="held claim"):
                 find_database_leftovers(main, history=False, claim=claim, other=other)
+
+
+# --- a missing database ---------------------------------------------------------
+
+
+_KEPT = "ledger.db.replaced-20261219T010203456789Z"
+
+
+def test_a_missing_database_beside_nothing_of_its_own_was_never_made(tmp_path: Path) -> None:
+    main, other = tmp_path / "ledger.db", tmp_path / "history.db"
+
+    def exists() -> bool:
+        return database_exists(main, history=False, other=other)
+
+    assert not exists()
+    assert not database_exists(tmp_path / "none" / "ledger.db", history=False, other=other)
+    # Not an original: a folder, a link, a sidecar without its main, another
+    # database's file, and the other database itself.
+    (tmp_path / _KEPT).mkdir()
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    _junction(tmp_path / "ledger.db.replaced-20261220T010203456789Z", target)
+    for name in ("ledger.db.replaced-20261221T010203456789Z-wal", f"history.{_KEPT[7:]}",
+                 f"{_KEPT}.old", "ledger.db.backup-20261219T010203456789Z"):
+        (tmp_path / name).write_bytes(b"x")
+    assert not exists()
+    selected = tmp_path / "ledger.db.replaced-20261222T010203456789Z"
+    selected.write_bytes(b"history")
+    assert not database_exists(main, history=False, other=selected)
+    try:
+        os.symlink(selected, tmp_path / "ledger.db.replaced-reset-20261223T010203456789Z")
+    except OSError:
+        pass  # A file link needs a privilege this account may lack.
+    else:
+        assert not database_exists(main, history=False, other=selected)
+
+
+@pytest.mark.parametrize("name", (_KEPT, "ledger.db.replaced-reset-20261219T010203456789Z"))
+def test_a_missing_database_beside_a_kept_original_names_it(tmp_path: Path, name: str) -> None:
+    main, other = tmp_path / "ledger.db", tmp_path / "history.db"
+    (tmp_path / name).write_bytes(b"original")
+    with pytest.raises(DatabaseMissingError) as raised:
+        database_exists(main, history=False, other=other)
+    assert raised.value.sidecars == () and raised.value.facts.restorable
+    assert raised.value.facts.recovery_copies == ((tmp_path / name, main),)
+
+
+@pytest.mark.parametrize("suffix", ("-wal", "-shm", "-journal"))
+def test_a_missing_database_beside_its_sidecar_may_have_been_there(
+    tmp_path: Path, suffix: str,
+) -> None:
+    main, other = tmp_path / "ledger.db", tmp_path / "history.db"
+    sidecar = Path(f"{main}{suffix}")
+    sidecar.write_bytes(b"left")
+    with pytest.raises(DatabaseMissingError) as raised:
+        database_exists(main, history=False, other=other)
+    assert raised.value.sidecars == (sidecar,)
+    # Restore refuses beside it, so none is offered, and there is nothing to copy.
+    assert (raised.value.facts.restorable, raised.value.facts.recovery_copies) == (False, ())

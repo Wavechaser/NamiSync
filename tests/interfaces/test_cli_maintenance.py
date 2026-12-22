@@ -67,6 +67,17 @@ def _flags(ledger: Path, history: Path) -> list[str]:
     return ["--database", str(ledger), "--history-database", str(history)]
 
 
+def _checked_beside_kept(flags: list[str]) -> str:
+    """``check`` after a restore, without the lines that name the files it set aside."""
+
+    checked = _main(["check", *flags])
+    lines = checked.out.splitlines(keepends=True)
+    kept = [line for line in lines if line.startswith(
+        "  Set aside by a restore or reset, unverified: ")]
+    assert kept and checked.code == EXIT_SUCCESS, checked
+    return "".join(line for line in lines if line not in kept)
+
+
 def _selected(ledger: Path, history: Path) -> str:
     return (
         f"These databases were selected with --database '{ledger}' "
@@ -875,7 +886,7 @@ def test_a_damaged_role_is_named_by_check_and_restore_sets_it_aside(
     assert replaced.read_bytes() == damaged_bytes
     assert f"The replaced {role}'s files were kept at {replaced} " in restored.out
     assert other.read_bytes() == other_before
-    assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+    assert _checked_beside_kept(flags) == "ledger: ok\nhistory: ok\n"
 
 
 def _discarding(text: str) -> list[str]:
@@ -1037,7 +1048,7 @@ def test_foreign_key_violations_are_refused_by_backup_and_restored_aside(tmp_pat
     restored = _main(["restore", "ledger", str(backup), *flags])
     assert (restored.code, restored.err) == (EXIT_SUCCESS, "")
     assert "The replaced ledger's files were kept at" in restored.out
-    assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+    assert _checked_beside_kept(flags) == "ledger: ok\nhistory: ok\n"
 
 
 def test_a_ledger_copied_into_place_from_a_backup_is_restored_by_the_named_command(
@@ -1066,7 +1077,7 @@ def test_a_ledger_copied_into_place_from_a_backup_is_restored_by_the_named_comma
     assert (restored.code, restored.err) == (EXIT_SUCCESS, "")
     assert "The replaced ledger's files were kept at" in restored.out
     assert next(tmp_path.glob("ledger.db.replaced-*Z")).read_bytes() == backup.read_bytes()
-    assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+    assert _checked_beside_kept(flags) == "ledger: ok\nhistory: ok\n"
 
 
 def test_a_v5_ledger_copied_into_place_from_a_backup_is_reported_and_never_updated(
@@ -1109,7 +1120,7 @@ def test_a_v5_ledger_copied_into_place_from_a_backup_is_reported_and_never_updat
         "format; the backup file itself is unchanged."
     )
     assert "The replaced ledger's files were kept at" in restored.out
-    assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+    assert _checked_beside_kept(flags) == "ledger: ok\nhistory: ok\n"
     assert _main(["inventory", str(root), *flags]).code == EXIT_SUCCESS
 
 
@@ -1145,7 +1156,7 @@ def test_a_backup_moved_into_place_and_restored_from_itself_is_named_as_the_back
         "beside it), not leftover files: keep it as you would any backup."
     ) in lines
     assert "The replaced ledger's files" not in restored.out
-    assert _main(["check", *flags]).out == "ledger: ok\nhistory: ok\n"
+    assert _checked_beside_kept(flags) == "ledger: ok\nhistory: ok\n"
 
 
 def test_a_backup_hard_linked_into_place_is_not_called_moved(tmp_path: Path) -> None:

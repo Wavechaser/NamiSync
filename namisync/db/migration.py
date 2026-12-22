@@ -34,7 +34,7 @@ from namisync.core.pathing import fold_validated_path, to_extended_length_path
 
 from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
 from .connections import validate_database_path
-from .contracts import DatabaseDamagedError
+from .contracts import DatabaseDamagedError, is_damage
 from .schema import (
     HISTORY_SCHEMA_VERSION,
     HISTORY_V10_PRUNING,
@@ -554,7 +554,7 @@ def migrate_database(
             # reached (it reads the schema only) is met before any backup.
             counts = _row_counts(connection, _tables(connection))
         except sqlite3.Error as error:
-            if _is_damage(error):
+            if is_damage(error):
                 raise _source_damaged(
                     role, resolved, version, f"{type(error).__name__}: {error}",
                 ) from error
@@ -569,7 +569,7 @@ def migrate_database(
             )
         except (_BackupVerificationFailed, OSError, sqlite3.Error) as error:
             verification = isinstance(error, _BackupVerificationFailed)
-            if verification or _is_damage(error):
+            if verification or is_damage(error):
                 # The backup is a page-for-page copy, so it fails only for a
                 # damaged source; space or permissions advice cannot help.
                 raise _source_damaged(
@@ -621,12 +621,6 @@ def migrate_database(
 
 def _report_nothing(_phase: DatabaseWorkPhase, _role: str | None) -> None:
     pass
-
-
-def _is_damage(error: BaseException) -> bool:
-    return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (
-        sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
-    )
 
 
 def _source_damaged(

@@ -1678,6 +1678,13 @@ def _run_location_workflow(
         )
         if refusal is not None:
             return refusal
+        if location_id is not None:
+            ended = _without_ledger(
+                service, namespace, ledger, history, stderr,
+                lambda: _no_ledger(ledger, location_id, stderr),
+            )
+            if ended is not None:
+                return ended
         try:
             common = {
                 "root_path": root_path,
@@ -2351,6 +2358,22 @@ def _ledger_read_failed(
     return EXIT_FAILED
 
 
+def _without_ledger(
+    service: NamiSyncService, namespace: argparse.Namespace, ledger: Path, history: Path,
+    stderr: TextIO, empty: Callable[[], int],
+) -> int | None:
+    """End a command that has no ledger to read, or None to go on.
+
+    ``empty`` ends it in a truly empty place. A missing ledger beside files that
+    may hold its records is refused: it is not an empty one.
+    """
+
+    try:
+        return None if service.ledger_exists() else empty()
+    except DatabaseAdmissionError as error:
+        return _ledger_refused(error, namespace, ledger, history, stderr)
+
+
 def _no_ledger(ledger: Path, location_id: int, stderr: TextIO) -> int:
     print(
         f"Unknown location: {location_id}; no ledger exists at {_safe(ledger)}.",
@@ -2397,14 +2420,18 @@ def _run_recent(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -
         return opened
     service, ledger, history = opened
     try:
-        if not ledger.is_file():
+        def empty() -> int:
             _record("recent", {"sources": [], "targets": [], "pairs": []})
             print(
-                f"No recent locations: no ledger exists at {_safe(ledger)} yet. A "
-                "sync or inventory command creates it.",
+                f"No recent locations: no ledger exists at {_safe(ledger)} yet. A sync or "
+                "inventory command creates it.",
                 file=stdout,
             )
             return EXIT_SUCCESS
+
+        ended = _without_ledger(service, namespace, ledger, history, stderr, empty)
+        if ended is not None:
+            return ended
         try:
             recent = service.remembered_locations()
         except DatabaseAdmissionError as error:
@@ -2462,7 +2489,7 @@ def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
         return opened
     service, ledger, history = opened
     try:
-        if not ledger.is_file():
+        def empty() -> int:
             _record("locations", [])
             print(
                 f"No locations: no ledger exists at {_safe(ledger)} yet. A sync or "
@@ -2470,6 +2497,10 @@ def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
                 file=stdout,
             )
             return EXIT_SUCCESS
+
+        ended = _without_ledger(service, namespace, ledger, history, stderr, empty)
+        if ended is not None:
+            return ended
         listed = []
         try:
             after = None
@@ -2792,8 +2823,12 @@ def _run_location_maintenance(
     service, ledger, history = opened
     selected = _selected_databases(namespace, ledger, history)
     try:
-        if not ledger.is_file():
-            return _no_ledger(ledger, location_id, stderr)
+        ended = _without_ledger(
+            service, namespace, ledger, history, stderr,
+            lambda: _no_ledger(ledger, location_id, stderr),
+        )
+        if ended is not None:
+            return ended
         refusal = _database_refusal(
             service, stdout, stderr, roots=(), selected=selected, ledger_only=True,
         )
@@ -3006,8 +3041,12 @@ def _list_rows(
         return opened
     service, ledger, history = opened
     try:
-        if not ledger.is_file():
-            return _no_ledger(ledger, location_id, stderr)
+        ended = _without_ledger(
+            service, namespace, ledger, history, stderr,
+            lambda: _no_ledger(ledger, location_id, stderr),
+        )
+        if ended is not None:
+            return ended
         try:
             page = service.list_inventory_page(
                 location_id, limit=limit, after_row_id=namespace.after,
@@ -3098,9 +3137,13 @@ def _change_missing_visibility(
     service, ledger, history = opened
     selected = _selected_databases(namespace, ledger, history)
     try:
-        if not ledger.is_file():
-            # A --location-id command never creates the ledger.
-            return _no_ledger(ledger, location_id, stderr)
+        # A --location-id command never creates the ledger.
+        ended = _without_ledger(
+            service, namespace, ledger, history, stderr,
+            lambda: _no_ledger(ledger, location_id, stderr),
+        )
+        if ended is not None:
+            return ended
         refusal = _database_refusal(
             service, stdout, stderr, roots=(), selected=selected,
         )
@@ -3785,12 +3828,6 @@ def _check_meaning(
             "beside it."
         )
     if state == "missing":
-        if has_problems:
-            return (
-                f"Only sidecar files of the {role} database remain (listed above), "
-                "which NamiSync does not treat as a database. Keep them for "
-                "inspection."
-            )
         return (
             f"There is no {role} database at this path. If the other database is "
             "healthy, start NamiSync, or run a sync or inventory command, once to "
@@ -3922,7 +3959,7 @@ def _render_leftovers(entry, stdout: TextIO) -> None:
     for archive in entry.archives:
         print(f"  Reset archive, never removed automatically: {_safe(archive)}", file=stdout)
     for path in entry.set_aside:
-        print(f"  Set aside by reset, unverified: {_safe(path)}", file=stdout)
+        print(f"  Set aside by a restore or reset, unverified: {_safe(path)}", file=stdout)
     backups = entry.migration_backups
 
     def described(backup) -> str:
@@ -3949,7 +3986,7 @@ def _render_leftovers(entry, stdout: TextIO) -> None:
 
 def _print_recovery(facts, stream: TextIO) -> None:
     paths = [path for pair in facts.recovery_copies for path in pair]
-    for path in (*paths, facts.peer_path):
+    for path in (*paths, facts.peer_path) if paths else ():
         if not _can_quote_path(path, stream):
             print(
                 f"A path (shown here as {_safe(path)}) holds characters that cannot be shown here. "
@@ -3986,7 +4023,7 @@ def _render_check(
         _print_refusal(contract, stderr, "Nothing was changed.", selected)
         _reason("maintenance-refused", contract.reason)
         return EXIT_REFUSED
-    if str(contract.state) == "fresh":
+    if str(contract.state) == "fresh" and all(check.facts is None for check in result.checks):
         _render_no_databases(ledger, history, stdout)
         for entry in result.files:
             if entry.temporaries or entry.migration_backups or entry.archives or entry.set_aside:
@@ -4039,7 +4076,7 @@ def _print_refusal(
     """
 
     print(f"Database pair refused: {_safe(contract.reason)}.", file=errors)
-    if contract.reason == "target-inconsistent" and contract.facts:
+    if contract.reason in ("target-inconsistent", "target-missing") and contract.facts:
         print(_safe(contract.guidance), file=errors)
         _print_recovery(contract.facts, errors)
     elif guidance := cli_refusal(contract):

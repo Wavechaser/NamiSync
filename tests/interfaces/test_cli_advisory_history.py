@@ -133,7 +133,7 @@ BROKEN: dict[str, tuple[Callable[[Path], None], str, str]] = {
     "ledger": (_a_ledger, "History's path holds a ledger database", CHECK),
     "newer": (_newer, "History was written by a newer version of NamiSync", CHECK),
     "folder": (_a_folder, "what is at History's path is not a file", CHECK),
-    "leftovers": (_leftovers, "only other files of History are there, not its database", CHECK),
+    "leftovers": (_leftovers, "History is missing, but files beside it may hold its records", CHECK),
     "read-only": (_read_only, "NamiSync cannot write to History's file history.db (PermissionError)",
                   WRITABLE.format("history.db")),
     "claim-read-only": (

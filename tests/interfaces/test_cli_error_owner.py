@@ -399,8 +399,9 @@ def test_the_table_counts() -> None:
     # command, and RememberedLocationGone, raised only at a location's start.
     # M2-B3b added an Unreachable: RememberedLocationReplaced, for a choice only
     # the desktop remembers.
-    # M2-B3c adds PruneRefused at the prune-history command.
-    assert kinds == {"Row": 25, "Site": 15, "Unreachable": 29}
+    # M2-B3c adds PruneRefused at the prune-history command, and the row of
+    # DatabaseMissingError.
+    assert kinds == {"Row": 26, "Site": 15, "Unreachable": 29}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

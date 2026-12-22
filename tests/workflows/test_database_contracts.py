@@ -36,6 +36,7 @@ from namisync.db.schema import (
     initialize_history,
     initialize_ledger,
 )
+from namisync.interfaces.database_guidance import cli_refusal
 from namisync.interfaces.service import NamiSyncService
 from namisync.workflows._database_pair_native import (
     OwnedArtifactLease,
@@ -239,9 +240,68 @@ def test_orphan_database_sidecar_refuses_without_mutation(
 
     assert result.state == "refused"
     assert result.reason == "inconsistent-pair"
-    assert "preserve" in result.guidance
+    # The files are there and readable: no access advice, no creation.
+    assert result.guidance == (
+        f"The {role} database is missing at {path}, but files beside it may hold its records."
+    )
+    assert cli_refusal(result).startswith(f"{result.guidance} Keep every file, and run namisync check ")
     assert _snapshot(ledger, history) == before
     service.close()
+
+
+@pytest.mark.parametrize("role", ("ledger", "history"))
+@pytest.mark.parametrize("change", (
+    "sql=CAST(sql || x'202d2dff' AS TEXT)",
+    # SQLite's message then quotes the name, which Python cannot decode either.
+    "name=CAST(name || x'ff' AS TEXT), sql='CREATE x'",
+))
+def test_undecodable_schema_text_is_damage_at_admission(
+    tmp_path: Path, role: str, change: str,
+) -> None:
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    assert database_pair.initialize_database_pair(ledger, history).state == "ready"
+    with closing(sqlite3.connect(ledger if role == "ledger" else history)) as db, db:
+        db.execute("PRAGMA writable_schema=ON")
+        db.execute(f"UPDATE sqlite_schema SET {change} WHERE type='trigger'")
+    before = _snapshot(ledger, history)
+    result = database_pair.validate_database_pair(ledger, history)
+    assert (result.reason, result.facts.role) == ("database-damaged", role)
+    assert "permissions" not in result.guidance
+    assert _snapshot(ledger, history) == before
+
+
+def _sqlite_error(code: int) -> sqlite3.Error:
+    error = sqlite3.DatabaseError("coded")
+    error.sqlite_errorcode = code
+    return error
+
+
+@pytest.mark.parametrize(("error", "damage"), (
+    (sqlite3.OperationalError("Could not decode to UTF-8 column 'sql' with text 'x'"), True),
+    (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"), True),
+    (_sqlite_error(sqlite3.SQLITE_CORRUPT), True),
+    (_sqlite_error(sqlite3.SQLITE_CORRUPT | 1 << 8), True),
+    (_sqlite_error(sqlite3.SQLITE_NOTADB), True),
+    # No SQLite code and not that text: nothing says the file is damaged.
+    (sqlite3.OperationalError("unable to open database file"), False),
+    (sqlite3.DatabaseError("Could not decode to UTF-8 column 'sql' with text 'x'"), False),
+    (UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed"), False),
+    (_sqlite_error(sqlite3.SQLITE_CANTOPEN), False),
+    (_sqlite_error(sqlite3.SQLITE_IOERR), False),
+))
+def test_only_named_damage_is_reported_as_damage_at_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, damage: bool,
+) -> None:
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    assert database_pair.initialize_database_pair(ledger, history).state == "ready"
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(file_contracts, "_validate_connection", fail)
+    result = database_pair.validate_database_pair(ledger, history)
+    assert result.state == "refused" and result.reason == (
+        "database-damaged" if damage else "database-unavailable")
 
 
 @pytest.mark.parametrize("present_role", ("ledger", "history"))
@@ -798,7 +858,7 @@ def test_fresh_pair_cannot_ignore_a_journal_seen_after_the_sidecar_scan(
         nonlocal lookups
         if path == journal:
             lookups += 1
-            if lookups == 2:
+            if lookups == 1:
                 journal.write_bytes(b"external journal")
         return entry_exists(path)
 
@@ -810,7 +870,7 @@ def test_fresh_pair_cannot_ignore_a_journal_seen_after_the_sidecar_scan(
 
     result = database_pair.validate_database_pair(ledger, history)
 
-    assert lookups == 2
+    assert lookups == 1
     assert _snapshot(ledger, history) == {journal: b"external journal"}
     assert result.state == "refused"
     assert result.reason == "inconsistent-pair"

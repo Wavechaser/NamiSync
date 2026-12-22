@@ -62,6 +62,41 @@ class DatabaseDamagedError(DatabaseAdmissionError):
     reason = "database-damaged"
 
 
+class DatabaseMissingError(DatabaseAdmissionError):
+    """A main is missing, but files that may hold its records lie beside it.
+
+    ``sidecars`` are the live SQLite ones left without it; with none, only
+    originals that an interrupted or finished replacement kept lie there.
+    """
+
+    reason = "inconsistent-pair"
+
+    def __init__(self, facts: DatabaseFacts, sidecars: tuple[Path, ...]) -> None:
+        super().__init__(
+            f"The {facts.role} database is missing at {facts.path}, but files beside it "
+            "may hold its records.",
+            facts=facts,
+        )
+        self.sidecars = sidecars
+
+
+def is_damage(error: BaseException) -> bool:
+    """Whether an error reading a database says that its contents are damaged.
+
+    The one classifier for admission, maintenance and updates. SQLite's codes
+    say so, except for text CPython cannot decode, which carries none: a value
+    is an OperationalError, SQLite's own message naming it a UnicodeDecodeError.
+    """
+
+    if isinstance(error, UnicodeDecodeError):
+        return True
+    if isinstance(error, sqlite3.OperationalError) and not hasattr(error, "sqlite_errorcode"):
+        return str(error).startswith("Could not decode to UTF-8 column ")
+    return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (
+        sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
+    )
+
+
 def retry_database_validation(operation: Callable[[], _ValidationResult]) -> _ValidationResult:
     """Retry a complete, effect-free validation; never retry failed cleanup."""
 
@@ -318,9 +353,7 @@ def probe_database_file_contract(path: str | Path, *, history: bool) -> Database
     except (DatabaseArtifactsChanged, DatabaseAdmissionError):
         raise
     except (OSError, sqlite3.Error, ValueError) as error:
-        if (
-            getattr(error, "sqlite_errorcode", 0) & 0xFF
-        ) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+        if is_damage(error):
             role = "history" if history else "ledger"
             raise DatabaseDamagedError(
                 f"The {role} database is corrupt or is not a SQLite database.",

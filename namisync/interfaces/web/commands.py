@@ -1214,7 +1214,7 @@ def production_command_specs(
                 return "cursor-invalid", None
             if type(page) is not HistoryRunPageView:
                 raise RuntimeError("history service returned invalid data")
-            # An absent History is an empty first page, as in the runtime.
+            # A History never made is an empty first page, as in the runtime.
             return "listed", {"runs": page.runs, "next_cursor": page.next_cursor}
 
         return _read_database(read, "page")
@@ -3045,6 +3045,7 @@ _HISTORY_UNREADABLE_BY_TYPE = {
     "namisync.db.claims.DatabaseClaimRefused": "busy",
     "namisync.db.contracts.DatabaseDamagedError": "damaged",
     "namisync.db.history.HistoryIntegrityError": "damaged",
+    "namisync.db.contracts.DatabaseMissingError": "admission-refused",
     # Only these refusals are answered by migrate, restore or reset.
     "namisync.db.schema.SchemaResetRequired": "admission-refused",
     "namisync.db.schema.DatabaseMigrationRequired": "admission-refused",

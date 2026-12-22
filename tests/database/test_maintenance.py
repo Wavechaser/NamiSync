@@ -224,8 +224,10 @@ def test_maintenance_requires_the_databases_own_exclusive_claim(tmp_path: Path) 
     with hold_maintenance_claims(ledger, history) as claims:
         for call in (
             lambda: backup_database(ledger, history=False, claim=claims.history, now=_T1),
-            lambda: check_database(history, history=True, claim=claims.ledger),
-            lambda: restore_database(ledger, ledger, history=False, claim=claims.history, now=_T1),
+            lambda: check_database(history, history=True, claim=claims.ledger, other=ledger),
+            lambda: restore_database(
+                ledger, ledger, history=False, claim=claims.history, now=_T1, other=history,
+            ),
             lambda: rotate_backups(ledger, claim=claims.history, keep=3, protect=(ledger,)),
         ):
             with pytest.raises(ValueError, match="exclusive maintenance claim"):
@@ -336,6 +338,7 @@ def _check(ledger: Path, history: Path, *, role_history: bool = False):
             history if role_history else ledger,
             history=role_history,
             claim=claims.history if role_history else claims.ledger,
+            other=ledger if role_history else history,
         )
 
 
@@ -486,6 +489,7 @@ def _restore(ledger: Path, history: Path, backup: Path, *, role_history: bool = 
         return restore_database(
             history if role_history else ledger, backup, history=role_history,
             claim=claims.history if role_history else claims.ledger, now=_T2,
+            other=ledger if role_history else history,
         )
 
 

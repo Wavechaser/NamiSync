@@ -501,7 +501,7 @@ summary and page requests, serializing each complete query and projection with
 its own role lock. Successful requests leave no open read transaction. A query
 failure retires that reader; a failed close quiesces the runtime and retains the
 handle for close retry. Every replacement reader receives full admission. Runtime
-shutdown owns the final close, while an absent history file remains an empty
+shutdown owns the final close, while a History never made remains an empty
 listing or unknown run when no reader is owned. `DATABASE.md` owns the complete
 reader-lifetime, reset, and admission-cost boundary and diagnostic fixtures.
 

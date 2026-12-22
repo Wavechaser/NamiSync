@@ -30,10 +30,11 @@ from namisync.db.contracts import (
     DatabaseConnectionOwner,
     DatabaseDamagedError,
     DatabaseFileEvidence,
+    DatabaseMissingError,
     probe_database_file_contract,
     retry_database_validation,
 )
-from namisync.db.maintenance import DatabaseCreationFailed, create_database
+from namisync.db.maintenance import DatabaseCreationFailed, create_database, database_exists
 from namisync.db.migration import (
     DatabaseBackupFailed,
     DatabaseMigration,
@@ -198,11 +199,18 @@ def _validate_database_pair_once(
     history_database: DatabaseConnectionOwner | None,
 ) -> DatabasePairContract:
 
+    mains = []
     try:
-        ledger_main = _entry_exists(ledger)
-        history_main = _entry_exists(history)
-        ledger_sidecars = any(_entry_exists(path) for path in _sidecars(ledger))
-        history_sidecars = any(_entry_exists(path) for path in _sidecars(history))
+        for main, other, is_history in ((ledger, history, False), (history, ledger, True)):
+            try:
+                mains.append(database_exists(main, history=is_history, other=other))
+            except DatabaseMissingError as error:
+                # Whether a missing database may be created beside what is there
+                # is decided here alone. A kept original does not prevent it.
+                if error.sidecars:
+                    return _refused(error.reason, guidance=str(error))
+                mains.append(False)
+        ledger_main, history_main = mains
         # Check both before either role can open SQLite, including an empty,
         # directory, or dangling-link journal entry.
         journals = any(_entry_exists(Path(f"{path}-journal")) for path in (ledger, history))
@@ -212,13 +220,9 @@ def _validate_database_pair_once(
     if journals:
         return _refused("inconsistent-pair")
     if not ledger_main and not history_main:
-        if ledger_sidecars or history_sidecars:
-            return _refused("inconsistent-pair")
         return DatabasePairContract(DatabasePairState.FRESH)
     if ledger_main != history_main:
-        if (history_sidecars if ledger_main else ledger_sidecars) or not (
-            ledger if ledger_main else history
-        ).is_file():
+        if not (ledger if ledger_main else history).is_file():
             return _refused("inconsistent-pair")
         if ledger_main:
             return _validate_lone_role(ledger, history, history=False, database=ledger_database)

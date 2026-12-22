@@ -42,11 +42,12 @@ creates the missing database ([One database missing](#one-database-missing)).
 A journal or an orphan sidecar is
 refused by read-only validation before mutating startup or CLI work, with
 non-destructive inspection or retry guidance, as are access failures and
-observed activity. Older supported and newer databases are typed admission
-refusals without reset guidance, as is a database at the other role's path
-(the two paths look swapped) or one whose `role` this version does not know,
-and a ledger backup copied into place by hand (`ledger-is-backup`).
-If SQLite reports corruption or an invalid database file during cold admission,
+observed activity ([A missing database](#a-missing-database)). Older supported
+and newer databases are typed admission refusals without reset guidance, as is
+a database at the other role's path (the two paths look swapped) or one whose
+`role` this version does not know, and a ledger backup copied into place by hand
+(`ledger-is-backup`). If SQLite reports corruption, an invalid database file or
+schema text that cannot be decoded during cold admission,
 the refusal identifies the affected role, and each interface directs the user to
 preserve both databases and their sidecars for inspection, to check them, and,
 given a backup NamiSync made, to restore it
@@ -222,12 +223,14 @@ inaccessible, journal-bearing, or otherwise unreadable artifacts refuse with
 non-destructive inspection/access guidance; none of these observations proves
 incompatibility or warrants resetting the pair. Only a stable confirmed schema
 mismatch carries the existing reset direction. SQLite `SQLITE_CORRUPT` and
-`SQLITE_NOTADB` produce a `database-damaged` pair refusal with preservation
-guidance. An older supported database (`DatabaseMigrationRequired`) and a
-newer one (`DatabaseNewerVersion`) are typed refusals with their own
-direction. CLI history reports typed admission refusals with exit code 3;
-unrelated later history-read failures retain exit code 4. Retries never replay a
-task or execute database initialization, recovery, or other effects.
+`SQLITE_NOTADB`, and schema text that cannot be decoded, produce a
+`database-damaged` pair refusal with preservation guidance. `is_damage` in
+`db/contracts.py` decides this for admission, maintenance and updates alike. An
+older supported database (`DatabaseMigrationRequired`) and a newer one
+(`DatabaseNewerVersion`) are typed refusals with their own direction. CLI
+history reports typed admission refusals with exit code 3; unrelated later
+history-read failures retain exit code 4. Retries never replay a task or execute
+database initialization, recovery, or other effects.
 
 Existing-file initializers return after this preflight without an ordinary
 source connection or `CREATE IF NOT EXISTS` repair. A pre-existing empty main
@@ -463,7 +466,7 @@ raised as itself once cleanup completed, so admission reports it as below
 the destructive development reset. A crash-shaped one-main pair is
 `incomplete`, and the next start creates the missing database. An orphan
 sidecar or a `-journal` is refused as `inconsistent-pair` with direction to
-preserve the files and run `namisync check`, and a database of another role as
+keep the files and run `namisync check`, and a database of another role as
 `<role>-wrong-role`; neither gets reset advice. Only an empty or unversioned
 file, or unsupported metadata, topology or version, is refused with the
 manual-reset direction ([Migration](#migration)). None of these mutates.
@@ -1758,6 +1761,20 @@ per stage, claims and open handles), `tests/interfaces/test_cli_completion.py`, 
 startup case in `tests/interfaces/web/test_host.py` and the backup and restore
 cases in `tests/workflows/test_database_maintenance.py`.
 
+<a id="a-missing-database"></a>
+
+- **A missing database.** `database_exists` in `db/maintenance.py` is the one
+  reading of a missing main, for admission, reads, `check`, restore and reset.
+  The place is empty only if no live sidecar and no main kept by a restore or
+  reset (`.replaced-`, `.replaced-reset-`) lies there. Otherwise
+  `DatabaseMissingError` says that files beside it may hold its records, and
+  names one set to copy back or none ([Data Protection](#data-protection)).
+  Only a regular file counts as a kept main: not a folder, a link or a sidecar
+  alone. A folder that does not exist yet is empty; one that cannot be listed
+  is refused as `database-unavailable`. Reads refuse every place but the
+  empty one; while another operation holds the database they say it is in use.
+  Pair classification refuses live sidecars as `inconsistent-pair`. A kept
+  main alone does not stop creation.
 - **Classification.** With exactly one main present, no `-wal`, `-shm` or
   `-journal` of the missing one and no journal anywhere, the present database
   is classified on its own. Its refusals are returned unchanged (damaged,
@@ -2136,19 +2153,20 @@ restores killed midway, then the real entry point).
   run, at most 20 problems in all. States: `ok`; `foreign-key-violations`
   (admitted, `integrity_check` passes, `foreign_key_check` reports rows, which
   are listed; backup refuses it and restore sets it aside); `missing` (stray
-  sidecars are listed); `damaged` (SQLite damage,
-  undecodable schema text, a failed `integrity_check`, or a `-journal` beside the main); `older`;
-  `newer`; `wrong-role`; `unsupported` (reset required, such as an old-shape
-  schema-5 ledger); `is-backup` (a backup copied into place, current or, from
-  ledger v5 on, older; never reported as `older`); `unavailable`.
-  Violations found beside another state are listed under it; beside `older`
-  they mean an update refuses the database as `database-damaged`, and the CLI
-  says so. Each role's result also says whether it was classified as 0.1.0's
-  version (`released`), kept when SQLite's checks then fail, so the CLI offers
-  restore for a `damaged` or such an `older` role only as the update's refusal
-  does: never for a 0.1.0 database, which no `namisync backup` copied. An `unsupported`
-  role's problem says only what was found: which databases a reset discards is
-  the pair contract's decision, once the other role is classified.
+  sidecars are listed, and what to do with files that may hold its records);
+  `damaged` (SQLite damage, undecodable schema text, a failed `integrity_check`,
+  or a `-journal` beside the main); `older`; `newer`; `wrong-role`;
+  `unsupported` (reset required, such as an old-shape schema-5 ledger);
+  `is-backup` (a backup copied into place, current or, from ledger v5 on, older;
+  never reported as `older`); `unavailable`. Violations found beside another
+  state are listed under it; beside `older` they mean an update refuses the
+  database as `database-damaged`, and the CLI says so. Each role's result also
+  says whether it was classified as 0.1.0's version (`released`), kept when
+  SQLite's checks then fail, so the CLI offers restore for a `damaged` or such
+  an `older` role only as the update's refusal does: never for a 0.1.0 database,
+  which no `namisync backup` copied. An `unsupported` role's problem says only
+  what was found: which databases a reset discards is the pair contract's
+  decision, once the other role is classified.
 - **Files beside each database** (B21 closure, 2026-12-19). Under the same
   claims check also lists, per role, by name alone (`find_database_leftovers`
   in `db/maintenance.py`, never opening a file or following a link, regular
@@ -2177,19 +2195,21 @@ restores killed midway, then the real entry point).
   listing under both claims (`listed_backup`), refusing `backup-gone` otherwise.
 
   None of these changes a state, the pair contract or the exit code.
-  When sidecars remain without a main, check and the `target-inconsistent`
-  refusals consider only the newest UTC stamp across regular `.replaced-`
-  and `.replaced-reset-` mains. A tie or a sidecar suffix present both
-  live and beside that main rules out the suggestion, with no fallback to
-  an older stamp. Names alone cannot prove a match. For an interrupted
-  replacement the PowerShell commands copy that main's sidecars first,
-  then the main, preserving every kept file. They end with `namisync check`
-  on the selected pair before any other use. Nothing is copied automatically.
-  The other database's files (even at custom paths matching these names)
+  When files that may hold its records remain without a main
+  ([A missing database](#a-missing-database)), check, the
+  `target-inconsistent` refusals and reset's `target-missing` consider only the
+  newest UTC stamp across regular `.replaced-` and `.replaced-reset-` mains. A
+  tie or a sidecar suffix present both live and beside that main rules out the
+  suggestion, with no fallback to an older stamp. Names alone cannot prove a
+  match. For an interrupted replacement the PowerShell commands copy that main's
+  sidecars first, then the main, preserving every kept file. They end with
+  `namisync check` on the selected pair before any other use. Nothing is copied
+  automatically. With no live sidecar in its way, restoring a backup is offered
+  as well. The other database's files (even at custom paths matching these names)
   are excluded. A folder that cannot
   be listed is never reported as an empty one: check leaves that role out of
-  `files` and prints nothing about it, and the Database page says it could not be
-  listed. Ownership records and automatic removal are
+  `files`, a missing main there is `unavailable`, and the Database page says it
+  could not be listed. Ownership records and automatic removal are
   not part of this. The desktop's Database page (M2-B3a) lists the same files while
   tasks run (`list_pair_leftovers`), each role under its own shared claim held
   only for the listing. That keeps the guarantee: no exclusive claim is held
@@ -2410,8 +2430,9 @@ restores killed midway, then the real entry point).
   and no live main until the new one is published. With any sidecar still
   in place, admission refuses `inconsistent-pair`. Restore and reset refuse
   `target-inconsistent` until manual recovery. Once the entire set is aside,
-  ordinary missing-database handling applies. A crash's image temporary
-  stays, is never reused, and check reports it.
+  `check` and reads still name the kept files, and rerunning the restore works.
+  A start, sync or inventory then creates an empty database beside them. A
+  crash's image temporary stays, is never reused, and check reports it.
 - **A completed restore is recorded in History** (M2-B3b outcome 4; user
   decision) as one `restore` run, from the desktop's service and from
   `namisync restore` alike. Check and backup are not, nor is a restore that

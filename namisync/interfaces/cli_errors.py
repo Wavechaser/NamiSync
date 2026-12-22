@@ -150,6 +150,7 @@ TABLE: dict[str, Entry] = {
     ),
     "namisync.db.contracts.DatabaseBusyError": _IN_USE,
     "namisync.db.contracts.DatabaseDamagedError": _PAIR,
+    "namisync.db.contracts.DatabaseMissingError": _PAIR,
     "namisync.db.history.HistoryIntegrityError": Row(
         _FAILED, "history-unreadable", None, "History could not be read",
         "History's records failed an integrity check. Run namisync check, with "
@@ -186,7 +187,7 @@ TABLE: dict[str, Entry] = {
     "namisync.db.schema.DatabaseAdmissionError": Site(
         (
             "_run_history", "_run_recent", "_run_locations", "_list_rows",
-            "_change_missing_visibility", "_run_location_maintenance",
+            "_change_missing_visibility", "_run_location_maintenance", "_without_ledger",
         ),
         "History's refusal, followed with exactly the database options given; "
         "the ledger readers' refusal, followed with the pair selected",

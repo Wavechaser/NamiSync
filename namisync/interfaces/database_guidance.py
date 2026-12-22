@@ -165,7 +165,19 @@ def cli_history(remedy) -> str | None:
 
 
 def cli_recovery(facts) -> str:
-    """One possible set, copied in the database owner's order."""
+    """What to do with the files beside a missing database.
+
+    One possible set, copied in the database owner's order, then a backup
+    instead where nothing is in its way. None is named when the match is in
+    doubt.
+    """
+    restore = (
+        f"Or restore a backup instead with namisync restore {facts.role} <backup file>.",
+    ) if facts.restorable else ()
+    if not facts.recovery_copies:
+        return "\n".join((
+            "Files beside it may hold its records. Keep them for inspection.", *restore,
+        ))
     ledger, history = facts.path, facts.peer_path
     if facts.role == "history":
         ledger, history = history, ledger
@@ -176,19 +188,20 @@ def cli_recovery(facts) -> str:
     return "\n".join((
         "If a restore or reset was interrupted, close NamiSync. The newest kept file may be "
         "the original. These commands leave the kept files unchanged.",
-        "Run the PowerShell commands in order. Stop if any copy fails. The final check already "
-        "names both databases. Run it before anything else opens them.",
+        f"Run the PowerShell commands in order, and only while the {facts.role} database is "
+        "still missing. Stop if any copy fails. The final check already names both databases. Run it before anything else opens them.",
         *copies,
         f"namisync check --database {powershell_quoted(ledger)} --history-database {powershell_quoted(history)}",
+        *restore,
     ))
 
 
 def _cli_direction(reason: str | None, facts) -> str | None:
     if reason == "inconsistent-pair":
-        return "Run namisync check to see which files need attention."
+        return "Keep every file, and run namisync check to see which files need attention."
     if facts is None:
         return None
-    if reason in ("missing", "target-inconsistent") and facts.recovery_copies:
+    if reason in ("missing", "target-inconsistent", "target-missing"):
         return cli_recovery(facts)
     role = facts.role
     restore = f"namisync restore {role} <backup file>"
@@ -383,7 +396,7 @@ class DesktopGuidance:
             )
         if check.state == "older" and not check.problems:
             return f"{_CLOSE}, then {_START_AGAIN} to update it."
-        keep = "" if check.state == "missing" and not check.problems else ", and keep its files"
+        keep = "" if check.state == "missing" and check.facts is None else ", and keep its files"
         return f"{_CLOSE}{keep}.{self._check()}"
 
     def lines(self, text: str | None) -> tuple[tuple[bool, str], ...]:

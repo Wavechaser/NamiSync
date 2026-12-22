@@ -218,15 +218,16 @@ It never migrates or completes a pair: a history written by NamiSync 0.1.0
 exits `3` with `History admission refused:` and direction to start NamiSync,
 or run a sync or inventory command, once, which also creates its ledger if it
 is missing. With only a ledger present it prints `No retained history runs.`
-and creates nothing. When database options were given, a `History admission
-refused:` refusal ends with a line naming them. With `--database`, or both,
-it is `This command was run with <options>. Add the same options to any
-NamiSync command above.` With `--history-database` alone it names that option,
-says no `--database` was given, and says any command above must also name this
-History's own ledger with `--database`, since otherwise it pairs the History
-with the default ledger; it suggests no ledger path. A path the line would
-show with `[U+XXXX]` markers is described, not quoted, as for the [maintenance
-commands](#maintenance-commands).
+and creates nothing. When files beside a missing history may hold its records
+it exits `3` with `History admission refused:` instead. When database options
+were given, a `History admission refused:` refusal ends with a line naming them.
+With `--database`, or both, it is `This command was run with <options>. Add the
+same options to any NamiSync command above.` With `--history-database` alone it
+names that option, says no `--database` was given, and says any command above
+must also name this History's own ledger with `--database`, since otherwise it
+pairs the History with the default ledger; it suggests no ledger path. A path
+the line would show with `[U+XXXX]` markers is described, not quoted, as for the
+[maintenance commands](#maintenance-commands).
 
 `history` reads the ledger only to mark which runs belong to it, by the read
 rule in [DATABASE](DATABASE.md#ledger-instance-and-ids), and never refuses or
@@ -623,12 +624,14 @@ path is still quoted.
   then run `namisync check` again, which then says which database a reset
   discards. A pair with no databases at all prints `No NamiSync databases were
   found at <ledger> and <history>.` and a note on how they are created, then
-  any files listed beside them (below) under a `ledger:` or `history:` line. Exit `0` for `ok` and `ok`, and for a pair with no databases; exit
-  `4` when any role is anything else, `older`, `missing` and
-  `foreign-key-violations` included. `4` means check found something that
-  needs attention, or could not finish; a state NamiSync still opens
-  (`foreign-key-violations`) and one it cannot use (`damaged`) share the code,
-  and the output, not the code, tells them apart and says what to do. For
+  any files listed beside them (below) under a `ledger:` or `history:` line.
+  With files that may hold a missing database's records it is not such a pair:
+  the role is `missing` and check exits `4`. Exit `0` for `ok` and `ok`, and for
+  a pair with no databases; exit `4` when any role is anything else, `older`,
+  `missing` and `foreign-key-violations` included. `4` means check found
+  something that needs attention, or could not finish; a state NamiSync still
+  opens (`foreign-key-violations`) and one it cannot use (`damaged`) share the
+  code, and the output, not the code, tells them apart and says what to do. For
   `foreign-key-violations` it says that `backup` refuses such a database, so
   a copy of it cannot displace a backup that restores, and that with an
   earlier backup `namisync restore <role> <backup file>` replaces it and keeps
@@ -662,18 +665,21 @@ path is still quoted.
     Kept from updates, never removed automatically: <path> (version <N>, <yyyy-mm-dd hh:mm:ss> UTC, <size>)
   ```
 
-  Check also lists reset archives and files set aside by reset, including
-  sidecars. `namisync backup`'s own rotated backups are not listed.
-  When a main is missing but sidecars remain, check and both replacement
-  refusals consider only the newest stamp across `.replaced-` and
-  `.replaced-reset-` mains. A tie or a sidecar suffix present in both sets
-  means no commands are offered. The stamp alone cannot prove a match.
-  If a restore or reset was interrupted, close NamiSync and run the printed
-  PowerShell commands in order. They copy the kept sidecars with that stamp
-  first and the main last, leaving every kept file intact. Stop if a copy
-  fails. Run the printed `namisync check` for both databases before anything
-  else opens them. If the console cannot show a path, repeat check in one
-  that can. If unsure, keep everything for inspection.
+  Check also lists reset archives and files set aside by a restore or reset,
+  including sidecars, as unverified. They do not make a healthy pair a problem.
+  `namisync backup`'s own rotated backups are not listed. When a main is missing
+  but its sidecars or a file set aside remain, check and both replacement
+  refusals say so. They consider only the newest stamp across `.replaced-` and
+  `.replaced-reset-` mains. A tie or a sidecar suffix present in both sets means
+  no commands are offered. The stamp alone cannot prove a match. If a restore or
+  reset was interrupted, close NamiSync and run the printed PowerShell commands
+  in order, and only while the database is still missing: they would replace a
+  newer one. They copy the kept sidecars with that stamp first and the main last,
+  leaving every kept file intact. Stop if a copy fails. Run the printed
+  `namisync check` for both databases before anything else opens them. With no
+  sidecar left at the database's own path, they also offer `namisync restore
+  ROLE FILE` with a backup. If the console cannot show a path, repeat check in
+  one that can. If unsure, keep everything for inspection.
 - `reset ROLE` starts one database empty. Close NamiSync first. Read the
   check findings and counts. Type `reset` to confirm, or press Enter to keep
   the database. A ledger
@@ -851,7 +857,9 @@ service, renders and maps exits; the owners are the desktop's.
   and where its volume was mounted when last used; a location id finds the
   volume wherever it is mounted now. Syncs of a location forgotten since are
   not listed, and an empty list says so. With no ledger yet it says so and
-  exits `0`, creating nothing.
+  exits `0`, creating nothing. A missing ledger beside files that may hold its
+  records is refused instead (`3`, `ledger-admission-refused`), here and by
+  every command that reads the ledger.
 - `locations` lists every location the ledger holds, oldest id first, so its
   id can be given to `--location-id`. Each shows its id, where its volume was
   mounted when last recorded (display only, as `recent` and History name a
@@ -1335,7 +1343,7 @@ comes from a session, a failed planning session included. By command:
 - `check`: `pair`, `checks` (per role, `role`, `state`, `problems` and
   `released`, true when read as NamiSync 0.1.0's) and `files` (per role, `temporaries` with `path`,
   `kind` and `size`, and `migration_backups` with `path`, `role`, `version`,
-  `at` and `size`, and `archives` and `set_aside` with reset file paths.
+  `at` and `size`, and `archives` and `set_aside` with file paths.
   A role whose folder could not be listed has no entry). `backup`: `pair`, `backups`, `removed` and
   `removal_failures`; `restore`: `pair`, `restore`, `kept` and `history`
   (`state`, which is `recorded`, `partial` or `not-recorded`, `run`, `problem`

@@ -27,10 +27,11 @@ from namisync.core.session import (
     SessionState,
 )
 from namisync.db.claims import DatabaseInUse, DatabaseMaintenanceActive
-from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
+from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError, DatabaseMissingError
 from namisync.db.history import HistoryContext, HistoryIntegrityError, HistoryObserver, HistoryStore
 from namisync.db.schema import (
     DatabaseAdmissionError,
+    DatabaseFacts,
     DatabaseMigrationRequired,
     DatabaseNewerVersion,
     DatabaseRoleMismatch,
@@ -421,6 +422,7 @@ def test_an_unexpected_failure_stays_internal_error() -> None:
     (DatabaseMaintenanceActive("maintenance", Path("history.db")), "busy"),
     (DatabaseDamagedError("x"), "damaged"),
     (HistoryIntegrityError("x"), "damaged"),
+    (DatabaseMissingError(DatabaseFacts("history"), ()), "admission-refused"),
     (DatabaseMigrationRequired("x"), "admission-refused"),
     (DatabaseNewerVersion("x"), "admission-refused"),
     (SchemaResetRequired("x"), "admission-refused"),

@@ -4520,36 +4520,47 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0456"></a>
 
-- MODERATE - OPEN (2026-12-22). Interrupted restore original omission.
+- MODERATE - FIXED (2026-12-22). Interrupted restore original omission.
   A restore over a database that does not check `ok`, killed after its last
   set-aside rename and before the new image arrives, leaves the original
   whole under `<main>.replaced-<stamp>Z`. `namisync check` then reports the
   database missing and offers to start a new one or restore a backup,
-  without naming that file. A sync then starts an empty database, and `check`
-  reads `ok`. Nothing is deleted. Cause: `check` names a kept original only
-  while a sidecar remains beside the missing main. Reset's own set-aside
-  files are listed. Reproduced at `631a310a` too. Akin to
-  [BUG-0455](#bug-0455).
+  without naming that file. Nothing is deleted. Cause: `check` named a kept
+  original only while a sidecar remained beside the missing main, and listed
+  only reset's set-aside files. Fixed with [BUG-0455](#bug-0455): `check` and
+  reset now give the commands that copy it back, even with both databases
+  gone, and `check` lists what a restore set aside.
+  Accepted by the user, 2026-12-23: a start, sync or inventory still creates
+  an empty database beside a kept original with no sidecar left, and `check`
+  then lists that file without the copy commands. The state lasted 0.7 ms
+  (median) and 1.7 ms at most in 40 restores of a small damaged ledger, and
+  otherwise needs the last rename to fail. The original had already failed
+  its check, and the backup being restored remains. Refusing would also stop
+  a user who deleted a database on purpose after an earlier restore.
 
 <a id="bug-0455"></a>
 
-- MODERATE - OPEN (2026-12-22). Interrupted replacement and empty state
+- MODERATE - FIXED (2026-12-22). Interrupted replacement and empty state
   conflation. After the main moves but a sidecar remains, `namisync locations`
-  says there is no ledger yet or `namisync history` reports no retained runs.
-  Both exit 0. Cause: `_run_locations` in `interfaces/cli.py` and
-  `_history_read` in `workflows/runtime.py` treat an absent main alone as
-  an empty result. Users can mistake a split database for a fresh one and
-  miss the files beside it that may hold their records.
+  said there is no ledger yet or `namisync history` reported no retained runs.
+  Both exited 0, so a split database read as a fresh one. Start and sync
+  refused it with advice to check access. Cause: each reader took an absent
+  main alone as an empty place. `database_exists` in `db/maintenance.py` now
+  reads a missing main once for admission, reads, `check`, restore and reset.
+  Commands that read the ledger, and `history`, refuse with exit 3 beside files
+  that may hold its records. A folder that cannot be listed is never empty.
+  Tested with real kills after each rename, for both databases.
 
 <a id="bug-0454"></a>
 
-- MODERATE - OPEN (2026-12-22). Schema damage admission misclassification.
-  At startup, sync and History, undecodable schema text still produces
-  `database-unavailable` and access advice. Cause: the admission probe in
-  `db/contracts.py` recognizes damage by SQLite error code. The text
-  decoding failures in [BUG-0442](#bug-0442) have no such code. Users are
-  sent to check access without being directed to `namisync check`, which
-  can identify the damage.
+- MODERATE - FIXED (2026-12-22). Schema damage admission misclassification.
+  At startup, sync and History, undecodable schema text produced
+  `database-unavailable` and access advice instead of a direction to
+  `namisync check`, which identifies the damage. Cause: the admission probe in
+  `db/contracts.py` recognized damage by SQLite error code alone, and the text
+  decoding failures in [BUG-0442](#bug-0442) have none. `is_damage` there is
+  now the one classifier for admission, maintenance and updates. Any other
+  uncoded error stays an access problem.
 
 <a id="bug-0447"></a>
 
@@ -4608,10 +4619,10 @@ entries to fit a batch; use explicit record offsets/limits.
   and blocked replacement. Python's SQLite binding reports this text
   decoding failure without an SQLite error code, or raises
   `UnicodeDecodeError` when SQLite's own message quotes the damaged name.
-  `_damage` in `db/maintenance.py` now recognizes both for check, restore
+  `is_damage` in `db/contracts.py` recognizes both for check, restore
   and reset. Other uncoded errors retain their classification. Restore and
   reset both replace the damaged History in the regression test. Admission
-  remains open under [BUG-0454](#bug-0454).
+  followed under [BUG-0454](#bug-0454).
 
 <a id="bug-0441"></a>
 

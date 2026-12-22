@@ -512,7 +512,9 @@ def test_a_damaged_older_ledger_is_refused_as_damaged_and_restore_recovers_it(
     assert restored.returncode == EXIT_SUCCESS, restored.stderr
     assert list(ledger.parent.glob("ledger.db.replaced-*"))
     again = _isolated_process(tmp_path, "check", *flags)
-    assert (again.returncode, again.stdout) == (EXIT_SUCCESS, "ledger: ok\nhistory: ok\n")
+    states = [line for line in again.stdout.splitlines() if not line.startswith(
+        "  Set aside by a restore or reset, unverified: ")]
+    assert (again.returncode, states) == (EXIT_SUCCESS, ["ledger: ok", "history: ok"])
     assert _isolated_process(tmp_path, "inventory", str(root), *flags).returncode == EXIT_SUCCESS
 
 

@@ -97,11 +97,13 @@ from namisync.db.claims import (
     acquire_database_claim, acquire_existing_shared_claim, claim_path,
     require_database_writable,
 )
-from namisync.db.connections import SQLITE_SIDECAR_SUFFIXES, validate_database_path
+from namisync.db.connections import validate_database_path
 from namisync.db.contracts import (
-    DatabaseBusyError, DatabaseConnectionOwner, DatabaseDamagedError,
+    DATABASE_UNAVAILABLE_DIRECTION, DatabaseBusyError, DatabaseConnectionOwner,
+    DatabaseDamagedError, DatabaseMissingError,
 )
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
+from namisync.db.maintenance import database_exists
 from namisync.db.prune import (
     PRUNE_TOKEN_LENGTH, HistoryPruneResult, HistoryPruneReview, PruneCheck,
     auto_prune_batch, commit_history_prune, is_prune_token, last_pruned, review_history_prune,
@@ -148,7 +150,7 @@ from namisync.db.settings import (
     SemanticSettingsStore,
 )
 from namisync.db.schema import (
-    DatabaseMigrationRequired, DatabaseNewerVersion, DatabaseRoleMismatch,
+    DatabaseAdmissionError, DatabaseMigrationRequired, DatabaseNewerVersion, DatabaseRoleMismatch,
     SchemaResetRequired,
 )
 from namisync.db.writer import DEFAULT_RETRY_TIMEOUT_SECONDS, RecordingBusyError
@@ -1089,6 +1091,35 @@ class LocalWorkflowRuntime:
                 repository.get_recent_sync_activity()
             )
 
+    def ledger_exists(self) -> bool:
+        """Whether there is a ledger to read; writes and opens nothing.
+
+        False only for a truly empty place. A missing ledger beside files that
+        may hold its records, or one whose folder cannot be read, is refused.
+        """
+
+        self._require_open()
+        return self._database_exists(history=False)
+
+    def _database_exists(self, *, history: bool) -> bool:
+        main, other = self.ledger_path, self.history_path
+        if history:
+            main, other = other, main
+        try:
+            try:
+                return database_exists(main, history=history, other=other)
+            except DatabaseMissingError:
+                # A restore renames the files in turn: while one runs, its claim
+                # refuses here as in use; once none does, the place holds still.
+                claim = acquire_existing_shared_claim(main)
+                try:
+                    return database_exists(main, history=history, other=other)
+                finally:
+                    if claim is not None:
+                        claim.release()
+        except OSError as error:
+            raise DatabaseAdmissionError(DATABASE_UNAVAILABLE_DIRECTION) from error
+
     def list_locations(self, *, after: int | None = None, query: str = "") -> LedgerLocationPageView:
         """One page of the ledger's locations by id, after location ``after``; writes nothing.
 
@@ -1675,12 +1706,13 @@ class LocalWorkflowRuntime:
             try:
                 mode = os.lstat(to_extended_length_path(str(history))).st_mode
             except FileNotFoundError:
-                for suffix in SQLITE_SIDECAR_SUFFIXES:
-                    if os.path.lexists(to_extended_length_path(f"{history}{suffix}")):
-                        return _HistoryProblem(
-                            "only other files of History are there, not its database",
-                            _HISTORY_CHECK,
-                        )
+                try:
+                    database_exists(history, history=True, other=self.ledger_path)
+                except DatabaseMissingError:
+                    return _HistoryProblem(
+                        "History is missing, but files beside it may hold its records",
+                        _HISTORY_CHECK,
+                    )
                 return _HistoryProblem(
                     "History does not exist", HistoryRemedy(HistoryRemedyKind.CREATE),
                 )
@@ -3343,6 +3375,7 @@ class LocalWorkflowRuntime:
         with self._ledger_reader_lock:
             self._require_open()
             if self._ledger_reader is None:
+                self._database_exists(history=False)
                 self._ledger_reader = LedgerRepository(self.ledger_path, database=self._database())
             try:
                 yield self._ledger_reader
@@ -3356,7 +3389,7 @@ class LocalWorkflowRuntime:
         with self._history_reader_lock:
             self._require_open()
             if self._history_reader is None:
-                if not self.history_path.exists():
+                if not self._database_exists(history=True):
                     yield None
                     return
                 self._history_reader = HistoryRepository(

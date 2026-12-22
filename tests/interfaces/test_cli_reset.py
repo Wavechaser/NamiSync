@@ -329,7 +329,6 @@ def test_undecodable_history_schema_can_be_replaced(tmp_path, pair, operation, c
         db.execute(f"UPDATE sqlite_schema SET {change} WHERE type='trigger'")
     checked = _json("check", *options)[1]["checks"][1]
     assert checked["state"] == "damaged" and problem in checked["problems"][0], checked
-    assert not maintenance._damage(sqlite3.OperationalError("access denied"))
     args = ("restore", "history", backup) if operation == "restore" else ("reset", "history")
     assert _cli(*args, *options, stdin=io.StringIO("reset\n"))[0] == 0
 

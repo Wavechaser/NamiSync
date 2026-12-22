@@ -1389,14 +1389,17 @@ task's Setup as typed text, so they reach `admit_location` only as the
 `literal_path` candidate any typed path sends, under the same admission, and
 never as a choice, slot or id. `HistoryItemPage` is exactly
 `{run_token,through_order,next_after_order,has_more,items:[{item_order,event_seq,item}]}`
-with dense positions among held items. An absent History lists no runs and knows no run.
+with dense positions among held items. A History never made lists no
+runs and knows no run; a missing one beside files that may hold its records is
+unreadable (`admission-refused`).
 `unknown-run` names a token History does not hold on a first page; a held
 `through_order` History no longer reaches, or a run gone under a traversal,
 answers `run-changed`, a terminal state the page ends its traversal on.
 `HistoryUnreadable` says what to do next and carries no diagnostic text or
 path: `busy` (another reader, writer or maintenance holds the database; wait
 and retry), `damaged` (keep the files for inspection), `admission-refused`
-(only a schema refusal that migration, restore or reset answers) or
+(a schema refusal that migration, restore or reset answers, or a missing
+History beside files that may hold its records) or
 `unavailable` (the files could not be read, including any other admission
 refusal such as a file another process holds locked; check access, then
 Refresh). Any other failure is `internal_error`. An

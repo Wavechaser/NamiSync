@@ -842,6 +842,12 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.remembered_locations()
 
+    def ledger_exists(self) -> bool:
+        """Whether there is a ledger to read; refused where its files lie without it."""
+
+        self._require_open()
+        return self._runtime.ledger_exists()
+
     def list_locations(self, *, after: int | None = None, query: str = "") -> LedgerLocationPageView:
         """One page of the ledger's locations by id; reads no root and writes nothing."""
 

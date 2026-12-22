@@ -928,7 +928,9 @@ def test_a_v5_backup_copied_into_place_is_refused_before_any_backup(tmp_path: Pa
     with hold_maintenance_claims(ledger, history) as claims:
         with pytest.raises(LedgerIsBackup, match="backup copied into place"):
             migrate_database(ledger, history=False, claim=claims.ledger)
-        checked = check_database(ledger, history=False, claim=claims.ledger)
+        checked = check_database(
+            ledger, history=False, claim=claims.ledger, other=history,
+        )
     assert checked.state is DatabaseCheckState.IS_BACKUP
     assert {
         path.name: path.read_bytes() for path in ledger.parent.iterdir()

@@ -1189,7 +1189,8 @@ Checkpoints:
     2026-12-22. A missing or unreadable database is never shown as empty
     or as an access problem, and a kept original is named wherever the
     user meets it. Not included: automatic recovery, looser admission and
-    BUG-0457.
+    BUG-0457. *Declined* (user, 2026-12-23): refusing to create a database
+    beside a kept original; [BUG-0456](BUGS.md#bug-0456) has the reason.
   - **Not verified.** Daylight-saving zones, a clock moved back, a full disk,
     a network share, power loss, a packaged build, a screen reader.
   - **Non-goals.** Pruning by run, activity or folder, History export, and
