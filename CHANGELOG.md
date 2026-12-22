@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Keep button states visible in the gallery (2026-12-22)
+
+The button matrix retains its hover, pressed and focus examples after
+the window tests. An interactive selector and the calendar examples
+now follow the matrix.
+
 #### Smooth file progress in review tables (2026-12-22)
 
 Copy and verification bars now glide between updates for the same item.

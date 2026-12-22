@@ -555,6 +555,9 @@ overlap. The minimum-size execution shell is measured separately.
 Control states and the icon inventory span the gallery and wrap into
 columns. The inventory participates in section overlap detection. Legacy
 lifecycle and action cues are measured offscreen and removed after the icon checks.
+The selector and calendars follow the control matrix. Keep the matrix
+attached while measuring the minimum window so WebView2 retains forced
+states. Compare the final button styles with the initial measurements.
 
 For the gallery's execution layout matrix, the page observes, the child checks
 bounded transport and drives native input/capture, and the parent owns the

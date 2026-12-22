@@ -3897,8 +3897,10 @@ window.addEventListener("unhandledrejection", (event) => {
     blockSize: planReviewPanel.element.style.blockSize,
     gridColumn: planReviewPanel.element.style.gridColumn,
   };
-  const catalogStash = document.createDocumentFragment();
-  catalogStash.append(...catalogNodes);
+  // Removing the matrix from the document drops WebView2's forced pseudo-states.
+  const controlsIndex = catalogNodes.indexOf(controlsSection);
+  controlsSection.hidden = true;
+  for (const node of catalogNodes) if (node !== controlsSection) node.remove();
   app.style.removeProperty("block-size");
   app.style.removeProperty("grid-template-rows");
   app.style.removeProperty("overflow");
@@ -3912,8 +3914,8 @@ window.addEventListener("unhandledrejection", (event) => {
   renderText(minimumHeading, "NamiSync");
   renderText(minimumStatus, "Execution review");
   // The shell shows the task function selector after the title on a review page.
-  const { createViewSelector: createMinimumSelector } = await import("/view_selector.js");
-  const minimumSelector = createMinimumSelector("Task function", () => {});
+  const { createViewSelector } = await import("/view_selector.js");
+  const minimumSelector = createViewSelector("Task function", () => {});
   minimumSelector.render(galleryTaskFunctions(planReviewTask, "plan"));
   const minimumTools = document.createElement("div");
   minimumTools.className = "nami-shell__tools";
@@ -4100,7 +4102,11 @@ window.addEventListener("unhandledrejection", (event) => {
   // Changing panes can queue scroll events. Observe the toolbar after the menu and keyboard checks.
   galleryMeasurementStep = "native_minimum_layout";
   assertLinkedVerifyToolbar();
-  app.replaceChildren(...catalogNodes);
+  minimumHeader.remove();
+  minimumWork.remove();
+  controlsSection.before(...catalogNodes.slice(0, controlsIndex));
+  controlsSection.after(...catalogNodes.slice(controlsIndex + 1));
+  controlsSection.hidden = false;
   app.style.blockSize = catalogRootStyle.blockSize;
   app.style.gridTemplateRows = catalogRootStyle.gridTemplateRows;
   app.style.overflow = catalogRootStyle.overflow;
@@ -4520,7 +4526,20 @@ window.addEventListener("unhandledrejection", (event) => {
   fields.style.gap = "var(--space-3)";
   calendars.append(calendarHeading, fields);
   app.querySelector('[data-gallery-section="calendar"]')?.remove();
-  app.append(calendars);
+  const selectorSection = document.createElement("section");
+  selectorSection.dataset.gallerySection = "selector";
+  selectorSection.style.gridColumn = "1 / -1";
+  const selectorHeading = document.createElement("h2");
+  renderText(selectorHeading, "Selector bar");
+  const selector = createViewSelector("Gallery view", selectView);
+  function selectView(current) {
+    selector.render(["History", "Locations", "Database"].map((label) => ({
+      id: label.toLowerCase(), label, available: true, current: label.toLowerCase() === current,
+    })));
+  }
+  selectView("history");
+  selectorSection.append(selectorHeading, selector.element);
+  controlsSection.after(selectorSection, calendars);
   {
     const scroll = document.scrollingElement.scrollTop;
     const applied = [];
@@ -4797,6 +4816,16 @@ window.addEventListener("unhandledrejection", (event) => {
   galleryStage = "report";
   galleryMeasurementStep = "report_assembly";
   galleryFailureReason = "report_invariant";
+  // The preview must still show the states measured before the minimum-window test.
+  for (const sample of controls) {
+    if (!sample.control.startsWith("button")) continue;
+    const button = document.getElementById(`gallery-control-${sample.control}-${sample.state}`);
+    const style = getComputedStyle(button);
+    if (style.backgroundColor !== sample.background || style.outlineStyle !== sample.outline_style
+        || style.color !== sample.foreground || style.borderColor !== sample.border) {
+      throw new Error("gallery button state lost after measuring the shell");
+    }
+  }
   for (const section of [controlsSection, inventory]) {
     if (section.scrollWidth > section.clientWidth + 1) throw new Error("gallery samples overflow");
   }

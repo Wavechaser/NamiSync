@@ -15,7 +15,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (2026-12-21).** [G1–G20](#segment-g--gui-polish) are complete.
+**Work order (2026-12-22).** [G1–G24](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c and B22 remain on hold for the user.
@@ -2048,9 +2048,7 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   for diagnostics. The inventory joins section overlap checks. All four
   installed checks passed after [BUG-0452](BUGS.md#bug-0452).
 
-- **G21–G24** (active, separate commits). Keep B3c and B22 on hold.
-  Use the project stops. Verify each change with focused probes and the
-  installed journeys that exercise it.
+- **G21–G24** (complete 2026-12-22). B3c and B22 remain on hold.
   - **M2-G21** (complete 2026-12-22). Editable Setup has its own Sync
     and Integrity selector. Title selectors align with work cards. Setup,
     task shell and 18 frame checks passed, including long status text.
@@ -2062,8 +2060,10 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   - **M2-G23** (complete 2026-12-22). Inline copy and verification bars
     reuse the shared progress painter and reduced-motion rules. Row probes
     and installed execution and Integrity journeys passed.
-  - **M2-G24** Show the selector and nearby calendars in the gallery.
-    Verify button states and geometry in the installed gallery modes.
+  - **M2-G24** The gallery shows an interactive selector and calendars
+    after the control matrix. Buttons keep their measured states in the
+    preview. All four installed checks passed after
+    [BUG-0453](BUGS.md#bug-0453).
 
 ### Segment S — Simplify The Desktop
 

@@ -85,6 +85,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Component gallery
 
+<a id="bug-0453"></a>
+
+- MINOR - FIXED (2026-12-22). Gallery button state loss.
+  Hovered, pressed and focused buttons looked idle in the finished
+  preview. The minimum-window probe detached the control matrix after
+  measuring it, losing the pseudo-states WebView2 applied to its nodes.
+  The matrix now stays attached and hidden during that probe. The gallery
+  compares normal, primary and clear button styles with the earlier
+  measurements after restoring the catalog.
+
 <a id="bug-0452"></a>
 
 - MINOR - FIXED (2026-12-21). Gallery geometry mismatch.
