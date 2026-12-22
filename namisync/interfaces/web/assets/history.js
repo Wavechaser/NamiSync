@@ -11,7 +11,7 @@ import { NOT_RECORDED, endedRunStatement, executionLabel, sessionSubject } from 
 // ended-run statement words them (task_status.js).
 const KIND_SESSIONS = Object.freeze({
   sync: "sync-execution", inventory: "inventory", baseline: "baseline", verify: "verify", rebaseline: "rebaseline",
-  purge: "purge", forget: "forget", restore: "restore", reset: "reset",
+  purge: "purge", forget: "forget", restore: "restore", reset: "reset", prune: "prune",
 });
 const ACTIVITIES = Object.keys(KIND_SESSIONS).map((kind) => [kind, kindLabel(kind)]);
 const RUN_ROW_HEIGHT = 40;

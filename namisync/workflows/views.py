@@ -332,11 +332,16 @@ class SetupOptionsView:
 
 
 @dataclass(frozen=True, slots=True)
-class SetupDefaultsSaveView:
-    """The Setup defaults before and after a save, and whether settings.json was written."""
+class SavedSettingsView:
+    setup: SetupOptionsView
+    all_details_days: int
+    changes_days: int
 
-    before: SetupOptionsView
-    after: SetupOptionsView
+
+@dataclass(frozen=True, slots=True)
+class SettingsSaveView:
+    before: SavedSettingsView
+    after: SavedSettingsView
     saved: bool
 
 

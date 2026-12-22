@@ -1155,6 +1155,8 @@ reprobes candidates at a real start; the slot does not preserve mount authority.
 
 `SetupOptions` has exactly `filters`, `deletion_policy`, `trash_on_update`,
 `preservation`, `propagate_source_casing`, and `verify_after_execute`.
+History retention stays in the settings file and is absent from Setup
+patches, Setup options and presets.
 Preservation has exactly `preserve_ads`, `preserve_created`, and `preserve_acl`.
 All switches are booleans, ADS must be false, and deletion is trash or additive.
 Filters contain at most 64 strings, each at most 1,024 UTF-8 bytes and together
@@ -1304,8 +1306,8 @@ rejects without replay or observation; its caller reads the presets again.
 The History reads (M2-B6) expose the existing readers
 ([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
 `ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `inventory`,
-`baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`, `reset`).
-The activity filter accepts null for all, one kind, or an array of 2–9
+`baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`, `reset`, `prune`).
+The activity filter accepts null for all, one kind, or an array of 2–10
 unique kinds. A run must match any one selected kind before paging.
 `HistoryCursor` is the reader's opaque
 `next_cursor`: at ingress a positive row id of at most 16 digits, `@`, and a
@@ -1331,6 +1333,9 @@ page of such items can exceed the response limit; it is refused as
 `response_too_large`, never truncated, and with a fixed page size the
 traversal cannot pass that page.
 
+The run summary includes `held_item_count`, `removed_item_count`,
+`prune_stage` and `pruned_at` ([History](HISTORY.md#pruning)). The two
+counts sum to `item_count`. The audit verdict is independent of pruning.
 `HistoryRunSummary` is the runtime's run summary view with
 `history_holds:"whole"|"prefix"|"unfinished"`, the run-scope rule's
 whole-run test ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)); an unfinished run is
@@ -1364,7 +1369,7 @@ its backup was cut, `source_context` is the backup file and `target_context`
 the kept file or null ([HISTORY](HISTORY.md#incomplete-runs)); the wrapper
 refuses any other shape. A `reset` run also has subject kind `database`.
 Its subject id is the role alone, its source is the kept file and its target
-is null. Only restore and reset runs can have `unrecorded` ledger membership.
+is null. Only prune, restore and reset runs can have `unrecorded` ledger membership.
 For a purge, forget, restore or reset with no recorded end, `unfinished` is
 `{outcome,text}`. The outcome is `restored` for Restore, `reset` for Reset and
 `unknown` for Forget and Purge. The page shows the workflow's sentence as
@@ -1375,7 +1380,7 @@ task's Setup as typed text, so they reach `admit_location` only as the
 `literal_path` candidate any typed path sends, under the same admission, and
 never as a choice, slot or id. `HistoryItemPage` is exactly
 `{run_token,through_order,next_after_order,has_more,items:[{item_order,event_seq,item}]}`
-with dense item orders. An absent History lists no runs and knows no run.
+with dense positions among held items. An absent History lists no runs and knows no run.
 `unknown-run` names a token History does not hold on a first page; a held
 `through_order` History no longer reaches, or a run gone under a traversal,
 answers `run-changed`, a terminal state the page ends its traversal on.

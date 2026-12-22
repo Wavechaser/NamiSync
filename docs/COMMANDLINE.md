@@ -242,11 +242,12 @@ ledger at <path>.` Run detail adds `Ledger: current`, `Ledger: earlier
 (recorded against an earlier ledger; its ids are not looked up)`,
 `Ledger: not recorded (no ledger could be identified when this restore was
 recorded)` (or “this reset” for a reset) or `Ledger: unknown (no usable ledger)`.
+A prune has no ledger label in the list. Its detail says `Ledger: not used`.
 
 History listing reads summary rows without decoding event detail. `history RUN`
 prints terminal axes when finalized or an explicit incomplete state/phase and
 committed watermark when no terminal row exists, then requests
-item pages of at most 256 rows through the summary's fixed item-count watermark.
+item pages of at most 256 rows through the summary's fixed held-item-count watermark.
 Detail memory remains page-bounded, and an incomplete history row does not
 claim that filesystem execution can resume.
 
@@ -509,6 +510,10 @@ line naming custom database options follows. The reasons:
   finished record of it either: `Run RUN has not finished, or it stopped before
   History or the ledger recorded its end, so History cannot say which files it
   copied.`;
+- a run pruned at stage two: `Run RUN's file details were pruned on DATE.`
+  Stage one keeps every successful copy. If it leaves no details, a run
+  with a complete audit copied no files (exit `0`). A degraded audit
+  still gets the refusal below.
 - a degraded audit, one finalized with `audit=degraded`: `History's record of
   run RUN is incomplete (its audit was degraded): History has 1,204 of this
   run's 1,310 copies. Verifying only those would leave the rest unchecked.` The
@@ -542,10 +547,9 @@ session: its scope is exactly known and empty, an explicit no-op like sync's
 ledger, exits `4` with `Verify could not start:` and the error, except that a
 database in use or refused, or a read past the population limit, ends as any
 command's typed error does ([Output And Exit Status](#output-and-exit-status));
-once verify has
-started, its own failures are reported as any verify's are. Pruned runs
-gain their refusal through the same resolver with M2-B3c
-([Accepted M2 Additions](#accepted-m2-additions)).
+once verify has started, its own failures are reported as any verify's are.
+If pruning changes the run while it is being read, nothing is verified.
+Run the same command again.
 
 ### Maintenance Commands
 
@@ -790,6 +794,7 @@ namisync recent
 namisync locations
 namisync forget --location-id ID [--review-only | --commit TOKEN]
 namisync purge --location-id ID [--review-only | --commit TOKEN]
+namisync prune-history [--all-details-days N] [--changes-days N] [--review-only | --commit TOKEN]
 namisync inventory --location-id ID --no-refresh [--limit N] [--after ROW]
 namisync missing list --location-id ID [--acknowledged] [--limit N] [--after ROW]
 namisync missing {acknowledge,restore} --location-id ID (--path RELATIVE_PATH ... | --all)
@@ -805,11 +810,12 @@ service, renders and maps exits; the owners are the desktop's.
 
 - `settings show` prints the Setup defaults the desktop saves: `filters`,
   `deletion_policy`, `trash_on_update`, `preserve_created`, `preserve_acl`,
-  `propagate_source_casing` and `verify_after_execute`, from the
+  `propagate_source_casing` and `verify_after_execute`, plus History's
+  `all_details_days` and `changes_days` ([bounds and defaults](DATABASE.md#implemented-foundation)), from the
   `settings.json` beside the selected ledger, and says when none is saved yet
   and these are the defaults. `settings set KEY VALUE` saves one of them
   through the same validation and owner as desktop Setup
-  (`NamiSyncService.save_changed_setup_defaults`, then
+  (`NamiSyncService.save_changed_settings`, then
   [`SemanticSettingsStore`](DATABASE.md#implemented-foundation)'s locked,
   atomic replace), printing the new and previous value. A value already in
   effect (compared as saved: filters sorted, duplicates merged, `/` as `\`)
@@ -861,6 +867,22 @@ service, renders and maps exits; the owners are the desktop's.
   (a concurrent forget) prints `location N: no longer in the ledger` and is
   left out of `--json`. With no ledger yet, or none recorded, it says so and
   exits `0`, creating nothing.
+- `prune-history` reviews two groups by the local date each run ended.
+  Before the first date it keeps changes only. Before the second it
+  removes all remaining file details. Counts do not overlap. Both day
+  options override the saved values for this call only.
+  Each run keeps its headline and counts. Only a backup can bring back
+  the details. Pruning makes no backup. Type `prune` to confirm, or use
+  `--review-only` and then `--commit TOKEN` with the same options.
+  `--json` requires one of those flags. A changed review, unavailable
+  History or another user of its claim refuses the commit (exit `3`).
+  With nothing to remove it exits `0`. If free pages remain, confirmation
+  compacts History without recording another run. A stopped prune or failed
+  compaction exits `4`. Ctrl+C reports what the completed batches removed.
+  Review again to finish. A failed compaction leaves the prune complete.
+  If Ctrl+C interrupts the History record itself, the command reports
+  the removals and says it could not confirm the record.
+  An otherwise successful prune that History could not fully record exits `7`.
 - Forget and Purge share command admission and confirmation. Each accepts
   only its own review token and applies its own transaction. Even an empty
   Purge must validate a supplied token before reporting nothing to do.
@@ -986,9 +1008,12 @@ service, renders and maps exits; the owners are the desktop's.
   a file was kept; with no recorded end, also a `Restore:` line saying it had
   happened. A reset run names the database and where it was kept. With no
   recorded end, its detail says that the reset had already happened.
+- `history` and `history RUN` show the latest pruning stage and time,
+  how many details were removed in all and how many remain. Only held
+  details are listed. Reopen a run if it changed while paging.
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
-  `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore` or
-  `reset`), and `--since DATE` only runs that started at or after a date or time:
+  `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`,
+  `reset` or `prune`), and `--since DATE` only runs that started at or after a date or time:
   `2026-12-01` or `2026-12-01T09:30` is local time, and an offset such as
   `+01:00` or `Z` is honored. When more runs match than `--limit` shows, the last line is
   `More runs follow: run the same command with --after <cursor> to list
@@ -1088,7 +1113,7 @@ cancellation settled ([Machine Output](#machine-output)).
 the [ledger commands](#ledger-commands): `0` for a result or an explicit no-op,
 `2` for a usage, input or settings-file error, `3` for a ledger or settings
 lock that refused admission, and `4` for a read or change that failed;
-`forget` and `purge` add `3` for their refusals and `7` when History did not
+`forget`, `purge` and `prune-history` add `3` for refusals and `7` when History did not
 record the whole run.
 
 A typed error from below the command line ends every command the same way,
@@ -1199,6 +1224,7 @@ diagnostic text from the system can hold one.
 `ledger-unreadable`, `no-databases`, `needs-attention`, `maintenance-refused`,
 `forget-refused` and `purge-refused` (`reason_detail` `changed`,
 `ledger-in-use` or `tasks`),
+`prune-refused` (`changed`, `history-in-use` or `history-unavailable`),
 `history-degraded` (`not-recorded` or `partial`), `could-not-finish`,
 `unexpected-error` or `interrupted`. The [ledger
 commands](#ledger-commands) add these `reason_detail` values:
@@ -1208,7 +1234,8 @@ commands](#ledger-commands) add these `reason_detail` values:
 `json-needs-review-only-or-commit` (`usage`), and
 `settings-key`, `settings-value`, `settings-option-as-value`, `merged-filters`,
 `listing-cursor`, `history-cursor`, `unknown-path`, `visibility-path`,
-`forget-token-unreadable`, `purge-token-unreadable` and `reset-token-unreadable` (`input`).
+`forget-token-unreadable`, `purge-token-unreadable`, `prune-history-token-unreadable`,
+`prune-days` and `reset-token-unreadable` (`input`).
 `merged-filters` also ends a `sync` whose saved filters with `--exclude`
 exceed the filter limits. A `missing acknowledge` or `restore` that stops
 part way ends `could-not-finish` with the error's type name as a
@@ -1253,7 +1280,15 @@ comes from a session, a failed planning session included. By command:
   copied paths.
 - `history`: `runs`, `next_cursor` (`null` when no more runs match) and
   `filters` (`kind`, and `since` as UTC text, each `null` when not given), or
-  with `RUN` the `run` and every one of its `items`.
+  with `RUN` the `run` and every held item in `items`. Both include
+  `held_item_count`, `removed_item_count`, `prune_stage` and `pruned_at`
+  ([History](HISTORY.md#pruning)).
+- `prune-history` returns `review` with `stage_one` and `stage_two` counts,
+  `all_details_before` and `changes_before` in UTC, `reclaimable_bytes` and
+  `token`. After commit, `prune` holds the actual stages, `check`, `compacted`,
+  `error` and the advisory `history` record (`state`, `run`, `problem`,
+  `direction`) or null. On Ctrl+C during pruning or compaction, `check`
+  is `interrupted` and the counts cover only committed batches.
 - `settings show` and `settings set`: `settings` (every key's value) and
   `settings_file` (`path`, `exists`); `settings set` adds `setting` (`key`,
   `value`, `previous`, and `saved`, `false` when the value was already in
@@ -1418,20 +1453,11 @@ verify](#run-scoped-verify), machine output (M2-B12c) to [Machine
 Output](#machine-output), selection with per-run options (M2-B12d) to
 [Selection and per-run options](#selection-and-per-run-options) and the ledger
 commands (M2-B12e) to [Ledger Commands](#ledger-commands). No flag plans and
-executes unreviewed. What remains below arrives with other rows.
+executes unreviewed.
 
-- **Pruned runs (M2-B3c).** The pruned refusal of a run-scoped command ("Run
-  X's file details were pruned on <date>; to verify the whole destination, run
-  `namisync verify --location-id <id>`", naming the location the run wrote as
-  the other refusals do) arrives with pruning in M2-B3c, through the same
-  run-scope resolver. The History page's run detail (M2-B6) shares the
-  resolver's whole-run rule without walking the run: the run summary's
-  `history_holds` (`whole`, `prefix` or `unfinished`) comes from the one
-  workflows test the resolver uses.
-- **Data commands (M2-B3c).** Pruning arrives with M2-B3c.
-  `reset` is in [Maintenance Commands](#maintenance-commands).
-  `locations`, `forget` and `purge` (M2-B3a) are in [Ledger
-  Commands](#ledger-commands).
+[Ledger Commands](#ledger-commands) covers locations, forget, purge and
+History pruning. [Maintenance Commands](#maintenance-commands) covers reset.
+The pruned refusal is under [Run-scoped verify](#run-scoped-verify).
 
 Not ported: tree browsing, search and sort (query the JSON instead), batches
 (shell loops and exit codes), the folder picker, appearance, Plan Again (run

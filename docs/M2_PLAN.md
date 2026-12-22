@@ -1227,7 +1227,7 @@ Checkpoints:
       is discussed with the user before anything is built.
   - **Rules fixed at expansion.** A run's age counts from its recorded end, in
     whole local days, so a review stays valid all day. The dates are days
-    kept: 30 and 365 by default, 1 to 36,500, the second never shorter than
+    kept: 30 and 365 by default, 1 to 18,250, the second never shorter than
     the first. Both cuts come from one review. Pruning takes History's
     exclusive claim without waiting and refuses while tasks use it. It makes
     no backup first, and its confirmation says the details cannot be brought

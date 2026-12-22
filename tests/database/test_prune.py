@@ -269,6 +269,31 @@ def test_remove_run_rolls_back_on_dangling_links_or_missing_counts(tmp_path, mon
     assert _review(path) == review
 
 
+def test_interrupt_as_commit_returns_counts_the_durable_batch(tmp_path, monkeypatch):
+    path = tmp_path / "history.db"
+    for i in (1, 2):
+        _record(path, [NOOP], number=i)
+    open_writer = DatabaseConnectionOwner.open_writer
+
+    class InterruptAfterCommit:
+        def __init__(self, owner, path):
+            self.connection = open_writer(owner, path)
+
+        def __getattr__(self, name):
+            return getattr(self.connection, name)
+
+        def commit(self):
+            self.connection.commit()
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(prune, "_BATCH_RUNS", 1)
+    monkeypatch.setattr(DatabaseConnectionOwner, "open_writer", lambda owner, path: InterruptAfterCommit(owner, path))
+    result = _commit(path, _review(path))
+    assert result.check == PruneCheck.INTERRUPTED
+    assert result.stage_one == PruneStage(1, 1, 1, NOW, NOW)
+    assert _review(path).stage_one.runs == 1
+
+
 def test_batch_failure_and_busy_compaction_report_committed_counts(tmp_path, monkeypatch):
     path = tmp_path / "history.db"
     for i in (1, 2):

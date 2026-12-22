@@ -127,6 +127,9 @@ for (const run of replies.reset.page.runs) {
 sent = await accepts(() => bridge.listHistoryRuns({ activityKind: "reset" }), replies.reset);
 assert.equal(sent[0].payload.activity_kind, "reset");
 // Location subjects in every state, and under a ledger that could not be read.
+await accepts(() => bridge.listHistoryRuns(), replies.pruned);
+assert.ok(replies.pruned.page.runs.some((run) => run.activity_kind === "prune"));
+assert.ok(replies.pruned.page.runs.some((run) => run.prune_stage === 2 && run.removed_item_count > 0));
 await accepts(() => bridge.listHistoryRuns(), replies.located.list);
 await accepts(() => bridge.listHistoryRuns(), replies.located.unreadable_ledger);
 const located = (key) => clone(replies.located.list.page.runs.find((run) => run.run_token === key.repeat(32)));
@@ -136,6 +139,7 @@ const withLocation = (key, change) => {
   return locatedListing({ ...run, subject_location: { ...run.subject_location, ...change } });
 };
 for (const [label, reply] of Object.entries({
+  "removed detail without a mark": locatedListing({ ...replies.runs[whole].run, removed_item_count: 1 }),
   "a resolved run of an earlier ledger": withLocation("6", { state: "resolved", text: "E:\\Photos", reason: null }),
   "a resolved run of an unknown ledger": locatedListing({ ...located("7"), ledger_membership: "unknown" }),
   "a resolved location without text": withLocation("7", { text: null }),

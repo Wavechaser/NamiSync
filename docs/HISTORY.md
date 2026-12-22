@@ -116,8 +116,8 @@ History readers mark each run's
 ledger membership (`current`, `earlier`, `unrecorded` or `unknown`) from it by
 the ancestor-chain read rule in
 [DATABASE](DATABASE.md#ledger-instance-and-ids); a run with no stamp belongs to
-an earlier ledger, except for a restore or reset, whose missing stamp says only that no
-ledger could be identified when it was recorded (`unrecorded`).
+an earlier ledger, except for a restore or reset with no identifiable ledger
+and a prune, which never uses the ledger. These read as `unrecorded`.
 
 `history_events` is the reliable-event journal, append-only for ordinary connections. Its primary
 key is `(run_id, event_seq)`. Every row retains timestamp, schema/body type,
@@ -196,6 +196,17 @@ items must equal the recorded count. Stage two holds no items. Item pages
 number held items by position in original order, from one through the held
 count. Receipt checks still use the stored order. Event sequences never
 change. A reader must start a fresh item traversal after pruning.
+
+After releasing the exclusive claim, a prune that removed receipts records
+one advisory `prune` run without a ledger stamp. Its source context gives
+each stage's committed run and file counts and any stop or compaction
+failure. Its phases compare committed file counts with reviewed counts.
+Ctrl+C rolls back an open batch and records a stopped prune if any batch
+removed details. Killing the process during pruning records no prune
+run. Each run in a committed batch still carries its mark. If Ctrl+C
+interrupts recording itself, the advisory run may be incomplete.
+If compaction fails, the prune is complete and its record says
+compaction failed. Compaction alone records no run.
 
 ## Window Policy
 
@@ -493,15 +504,18 @@ values. The service exposes `list_history()`,
 `get_history_summary()`, `get_history_items()`, and `get_history_events()`.
 There is no unbounded `get_history()` compatibility path. History-detail CLI
 rendering streams item pages without assembling a complete run. A healthy live
-terminal CLI render also replays the fixed finalized item watermark, so a run
+terminal CLI render also reads through the held item count, so a run
 that finishes before observation still has canonical itemized output; a
 degraded audit falls back to the items observed live.
 
 The workflow's run-scope resolver (`resolve_run_scope`, behind `verify --run`
 in [COMMANDLINE](COMMANDLINE.md#run-scoped-verify)) reads one summary and then
-item pages through its fixed item watermark, requiring every canonical item up
-to it. It takes a run's items as the whole run only when the run is finalized
-with `audit=ok`. A finalized degraded run, or an incomplete one whose end the
+item pages through the held count. Stage one keeps every successful copy.
+If stage one leaves no items, a complete audit proves the run copied
+nothing. A degraded audit still gets its usual refusal. Only stage two
+causes a refusal with the pruning date.
+The resolver requires a finalized run with `audit=ok` for copy scope.
+A finalized degraded run, or an incomplete one whose end the
 ledger recorded, is a prefix: its rejected receipts and lost tail hold item
 bodies History does not have, though an incomplete one may only be moments
 from finalizing. An incomplete run the ledger has not finished is left

@@ -6,7 +6,7 @@ import json
 import re
 import shutil
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -278,6 +278,29 @@ def test_a_held_watermark_history_no_longer_holds_ends_the_traversal(
             assert fresh["state"] == "unknown-run"
 
 
+def test_prune_between_pages_restarts_on_the_held_positions(tmp_path):
+    ledger, history = _databases(tmp_path)
+    instance = stored_ledger_instance(ledger)
+    items = _copies(35)
+    noop = replace(items[0], kind="noop")
+    _record_run(history, WHOLE, (noop, *items[1:]), ledger_instance_id=instance)
+    _record_run(history, PREFIX, (noop,), ledger_instance_id=instance, audit=RecordingStatus.DEGRADED)
+    with NamiSyncService(ledger, history) as service:
+        service._runtime.clock = FakeClock(NOW + timedelta(days=40))
+        dispatcher = _dispatcher(TaskRegistry(service))
+        first = _items(dispatcher, WHOLE)["page"]
+        assert first["through_order"] == 35
+        result = service.commit_prune(service.review_prune().token)
+        assert result.history.state == "recorded" and result.compacted
+        assert _items(dispatcher, WHOLE, 32, 35)["state"] == "run-changed"
+        fresh = _items(dispatcher, WHOLE)["page"]
+        assert fresh["through_order"] == 34
+        assert fresh["items"][0]["item"]["path"] == "f2.txt"
+        scope = service._runtime.resolve_run_scope(PREFIX)
+        assert scope.refusal == "degraded-audit" and scope.history_copies == 0
+        assert _items(dispatcher, PREFIX)["page"]["through_order"] == 0
+
+
 def test_absent_history_lists_nothing_and_knows_no_run(tmp_path: Path) -> None:
     ledger = tmp_path / "ledger.db"
     initialize_ledger(ledger)
@@ -518,6 +541,7 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
         subject_id=None, source_context=path, target_context=path, created_at=NOW,
         started_at=NOW, ended_at=NOW, completion_status="finalized", current_state="failed",
         current_phase=text, last_committed_seq=MAX_SAFE_INTEGER, item_count=MAX_SAFE_INTEGER,
+        held_item_count=MAX_SAFE_INTEGER, removed_item_count=0, prune_stage=None, pruned_at=None,
         duplicate_item_count=MAX_SAFE_INTEGER, rejected_event_count=MAX_SAFE_INTEGER,
         last_committed_at=NOW, filesystem_status="failed", recording_status="degraded",
         audit_status="degraded", disposition="ran", canceled=False, integrity_status="incomplete",
@@ -819,6 +843,9 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
                      for token in (WHOLE, PREFIX, OPEN_RUN, VERIFY_RUN)},
             "items": {token: _items(dispatcher, token) for token in (WHOLE, OPEN_RUN, VERIFY_RUN)},
         }
+        service._runtime.clock = FakeClock(NOW + timedelta(days=400))
+        service.commit_prune(service.review_prune().token)
+        replies["pruned"] = _list(dispatcher)
     # And every run the released v0.1.0 History holds, once migrated: each
     # kind, location subjects and integrity items of every phase.
     ledger, history = copy_released_pair(tmp_path / "released")

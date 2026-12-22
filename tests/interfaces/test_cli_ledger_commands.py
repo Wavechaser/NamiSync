@@ -148,6 +148,7 @@ def test_settings_show_prints_the_defaults_and_writes_nothing(tmp_path: Path) ->
         "filters": [], "deletion_policy": "trash", "trash_on_update": True,
         "preserve_created": True, "preserve_acl": False,
         "propagate_source_casing": False, "verify_after_execute": False,
+        "all_details_days": 30, "changes_days": 365,
     }
     assert shown["settings_file"] == {
         "path": str(tmp_path / "settings.json"), "exists": False,

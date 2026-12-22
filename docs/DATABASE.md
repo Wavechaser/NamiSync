@@ -580,8 +580,11 @@ that does not share delete still fails a save. Such a save reports the
 replacement's error and leaves the old document whole. The settings store does
 not claim parent-directory write-through across sudden power loss; preferences
 are not part of the audit ledger's durability contract.
-Schema v2 adds the desktop Setup automatic-verification default. Other schemas
-are refused without rewriting or deleting their files. Partial preservation
+Schema v3 adds `all_details_days` (30) and `changes_days` (365). Both are
+whole numbers from 1 to 18,250. Keep changes at least as long as all
+details. A v2 read supplies both defaults and leaves the file alone until
+a save. Each version requires its exact keys. Other schemas are refused
+without rewriting or deleting their files. Partial preservation
 patches merge creation-time and ACL switches into the latest stored policy under
 the same mutex, preserving ADS and omitted sibling switches. A full preservation
 replacement cannot be combined with partial preservation switches.
@@ -1256,6 +1259,7 @@ verified once, with one backup of its source version.
 - **Read rule.** A History run is `current` when its stamp is the ledger's
   instance, or when a `backup-cut` names its stamp and the run started strictly
   before that cut; a run that never started is judged by its creation time.
+  A `prune` run uses no ledger and reads as `unrecorded`.
   A `restore` or `reset` run with no stamp is `unrecorded`, whatever ledger there is now or
   none: no ledger could be identified when it was recorded, which does not say
   that another one was there. Every other run, one with no stamp included, is
@@ -1851,7 +1855,10 @@ token recheck through compaction. No ledger or backup is required. Only its
 private writer disables triggers and foreign keys. The receipt self-reference
 has no child index, so each affected run checks surviving links once against
 the parent key before commit. Each batch commits deletes, counts and marks
-together. Failure reports completed batches.
+together. Failure or interruption reports completed batches. An
+`INTERRUPTED` result excludes the rolled-back batch, if any. A later
+review reports any free pages.
+With no eligible details, a confirmed commit can still reclaim that space.
 
 Allow space beside History for the write-ahead log (WAL) of the largest
 batch. A batch takes up to 32 runs and budgets 5,000 receipts using the sum

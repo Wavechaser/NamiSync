@@ -120,6 +120,9 @@ from namisync.workflows.node_tree import (
 )
 from namisync.workflows.runtime import (
     HISTORY_WRITER_RETRY_TIMEOUT_SECONDS,
+    PruneRefused,
+    PruneResult,
+    PruneReview,
     build_plan_node_tree,
     execution_selection_digest_hex,
 )
@@ -137,7 +140,8 @@ from namisync.workflows.views import (
     PreservationSettingsView,
     SemanticSettingsPatchView,
     SemanticSettingsView,
-    SetupDefaultsSaveView,
+    SavedSettingsView,
+    SettingsSaveView,
     SetupOptionsView,
     SessionEventView,
     SessionRecordView,
@@ -634,7 +638,9 @@ class NamiSyncService:
     def _claims(self, work: str) -> Iterator[None]:
         """Run one piece of database work alone in this window, under its name."""
 
-        with self._claims_lock:
+        if not self._claims_lock.acquire(blocking=work != "prune"):
+            raise PruneRefused("history-in-use", "Other maintenance is running. Try again later.")
+        try:
             # Named before the check, as ``finish_maintenance`` closes before
             # it reads the name: one of the two always sees the other.
             self._claims_work = work
@@ -644,6 +650,8 @@ class NamiSyncService:
                 yield
             finally:
                 self._claims_work = None
+        finally:
+            self._claims_lock.release()
 
     def finish_maintenance(self, waiting: Callable[[str | None], None]) -> None:
         """Let the database work running here end, and start no more for good.
@@ -866,6 +874,21 @@ class NamiSyncService:
         finally:
             with self._forget_gate:
                 self._forgets -= 1
+
+    def review_prune(
+        self, *, all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> PruneReview:
+        self._require_open()
+        return self._runtime.review_prune(all_details_days=all_details_days, changes_days=changes_days)
+
+    def commit_prune(
+        self, token: str, *, all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> PruneResult:
+        self._require_open()
+        with self._claims("prune"):
+            return self._runtime.commit_prune(
+                token, all_details_days=all_details_days, changes_days=changes_days,
+            )
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None:
         """What purging a location's acknowledged-missing rows removes, with its
@@ -1667,13 +1690,20 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.commit_setup_defaults(patch)
 
-    def save_changed_setup_defaults(
-        self, patch: SemanticSettingsPatchView,
-    ) -> SetupDefaultsSaveView:
-        """Commit Setup defaults only when they differ; equal values write nothing."""
+    def read_settings(self) -> SavedSettingsView:
+        self._require_open()
+        return self._runtime.read_settings()
+
+    def save_changed_settings(
+        self, patch: SemanticSettingsPatchView, *,
+        all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> SettingsSaveView:
+        """Save changed settings only. Equal values write nothing."""
 
         self._require_open()
-        return self._runtime.save_changed_setup_defaults(patch)
+        return self._runtime.save_changed_settings(
+            patch, all_details_days=all_details_days, changes_days=changes_days,
+        )
 
     # Presets (M2-B13a): the runtime owns admission and the store; these pass
     # primitive views through.

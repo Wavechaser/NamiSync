@@ -453,7 +453,8 @@ custody. `ExecutionCheckpoint` construction preserves every fingerprint input,
 including `SyncOptions.propagate_source_casing`, and snapshots the mutable
 execution overlays. Its `materialize()` operation creates fresh overlays for
 each open. The complete semantic snapshot remains available through primitive
-service read/partial-commit views, but no settings CLI command is added.
+service read/partial-commit views. The CLI's saved settings also carry
+History retention. These days never enter Setup, presets or a plan.
 Whatever interface commits the source-casing choice, review and commitment bind
 it rather than letting execution reinterpret filename spelling.
 The interface-facing `PlanOperationView` retains `prior_target_path` separately
@@ -876,6 +877,15 @@ for delivery and regression history.
 ## Other Workflows
 
 - History browsing is read-only and runs alongside mutating sessions.
+- `review_prune` and `commit_prune` use only History. The runtime subtracts
+  each retention period from today's local date and converts each midnight
+  separately to UTC. The token binds both boundaries and the database's
+  receipt digest. Commit takes History's exclusive claim without waiting,
+  rechecks the review and releases the claim before recording the result.
+  [Pruning](HISTORY.md#pruning) owns the stages and batch boundaries.
+- Run-scoped verify pages the held items. The first stage keeps every copy.
+  Only stage two returns `pruned` with the removal time. If stage one
+  leaves no details, the ordinary audit and no-copy checks still apply.
 - Replay reconstructs scope from retained detail and plans fresh.
 - Undo/repair generates an ordinary plan and mandatory review.
 - Database check, backup and restore are direct operations on the pair, not

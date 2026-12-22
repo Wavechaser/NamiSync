@@ -108,12 +108,12 @@ READS = frozenset({
     "mapping_ids_for_location", "list_history", "get_history_summary",
     "get_history_items", "get_session", "observe", "wait", "unsubscribe",
     # M2-B12e's ledger and settings readers.
-    "read_setup_options", "remembered_locations", "list_inventory_page",
+    "read_setup_options", "read_settings", "remembered_locations", "list_inventory_page",
     "missing_row_scope", "list_history_page",
     # M2-B3a's location listing and per-location counts.
     "list_locations", "read_location_counts",
     # M2-B3a's forget and purge reviews: one read snapshot of the ledger and History's claim.
-    "review_forget", "review_purge", "ledger_contract_state",
+    "review_forget", "review_purge", "review_prune", "ledger_contract_state",
     # _wait_for_result's one control call is cancel on the first Ctrl+C.
     "_wait_for_result", "_terminal_items", "_render_inventory",
 })
@@ -399,7 +399,8 @@ def test_the_table_counts() -> None:
     # command, and RememberedLocationGone, raised only at a location's start.
     # M2-B3b added an Unreachable: RememberedLocationReplaced, for a choice only
     # the desktop remembers.
-    assert kinds == {"Row": 25, "Site": 14, "Unreachable": 29}
+    # M2-B3c adds PruneRefused at the prune-history command.
+    assert kinds == {"Row": 25, "Site": 15, "Unreachable": 29}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

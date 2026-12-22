@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -81,6 +81,7 @@ class PruneCheck(StrEnum):
     CHANGED = "changed"
     PRUNED = "pruned"
     FAILED = "failed"
+    INTERRUPTED = "interrupted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,6 +225,10 @@ def _finish_prune(
 ) -> HistoryPruneResult:
     try:
         _compact(connection)
+    except KeyboardInterrupt:
+        return HistoryPruneResult(
+            PruneCheck.INTERRUPTED, stage_one, stage_two, error="Compaction was interrupted.",
+        )
     except (sqlite3.Error, OSError) as error:
         return HistoryPruneResult(PruneCheck.PRUNED, stage_one, stage_two, error=str(error))
     return HistoryPruneResult(PruneCheck.PRUNED, stage_one, stage_two, compacted=True)
@@ -232,6 +237,7 @@ def _finish_prune(
 def commit_history_prune(
     path: str | Path, *, database: DatabaseConnectionOwner, claim: DatabaseClaim,
     cutoff_a: datetime, cutoff_b: datetime, token: str,
+    committing: Callable[[], None] | None = None,
 ) -> HistoryPruneResult:
     """The exclusive claim excludes writers across review, commits and compaction."""
 
@@ -246,6 +252,8 @@ def commit_history_prune(
             return HistoryPruneResult(PruneCheck.CHANGED)
         if not (review.stage_one.runs or review.stage_two.runs):
             if review.reclaimable_bytes:
+                if committing is not None:
+                    committing()
                 return _finish_prune(connection, review.stage_one, review.stage_two)
             return HistoryPruneResult(PruneCheck.PRUNED)
         # SQLite would scan every child in the run for each parent deleted.
@@ -265,9 +273,20 @@ def commit_history_prune(
                     if receipts:
                         index = run["stage"] - 1
                         pending[index] = pending[index].add(run["ended_at"], items, receipts)
-                connection.commit()
-                totals = pending
+                if committing is not None:
+                    committing()
+                try:
+                    connection.commit()
+                    totals = pending
+                except KeyboardInterrupt:
+                    # A signal can arrive as COMMIT returns, before totals advance.
+                    if not connection.in_transaction:
+                        totals = pending
+                    raise
+            return _finish_prune(connection, *totals)
+        except KeyboardInterrupt:
+            connection.rollback()
+            return HistoryPruneResult(PruneCheck.INTERRUPTED, *totals, error="Pruning was interrupted.")
         except (sqlite3.Error, HistoryIntegrityError, OSError) as error:
             connection.rollback()
             return HistoryPruneResult(PruneCheck.FAILED, *totals, error=str(error))
-        return _finish_prune(connection, *totals)

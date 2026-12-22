@@ -194,7 +194,7 @@ const PRESETS_LIMIT = 32;
 const PRESET_NAME_CHARACTERS = 64;
 const PRESET_NAME_INGRESS_UNITS = 256;
 const PRESET_PATH_UNITS = 32767;
-const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset"]);
+const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]);
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
 const HISTORY_LOCATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
 // The adapter's location page size and its cap on listed leftover files.
@@ -1704,6 +1704,7 @@ function validateHistoryRunSummary(value) {
     "source_context", "target_context", "created_at", "started_at", "ended_at",
     "completion_status", "current_state", "current_phase", "last_committed_seq",
     "item_count", "duplicate_item_count", "rejected_event_count", "last_committed_at",
+    "held_item_count", "removed_item_count", "prune_stage", "pruned_at",
     "filesystem_status", "recording_status", "audit_status", "disposition", "canceled",
     "integrity_status", "headline", "bytes_done", "bytes_total", "recording_degraded_items",
     "recording_issues", "omitted_detail_count", "review_refusal", "succeeded_count",
@@ -1724,6 +1725,7 @@ function validateHistoryRunSummary(value) {
       || !(value.current_phase === null || isBoundedV5Text(value.current_phase, true))
       || ![
         value.last_committed_seq, value.item_count, value.duplicate_item_count,
+        value.held_item_count, value.removed_item_count,
         value.rejected_event_count, value.succeeded_count, value.skipped_count,
         value.failed_count, value.canceled_count, value.deferred_count, value.blocked_count,
       ].every(isNonnegativeInteger)
@@ -1736,9 +1738,14 @@ function validateHistoryRunSummary(value) {
       // The recorded error type and message, 1,024 UTF-8 bytes each, and ": ".
       || !(value.error === null || (typeof value.error === "string" && isValidUnicode(value.error)
         && new TextEncoder().encode(value.error).length <= 2050))
-      // A restore or reset can be recorded without an identifiable ledger.
+      || value.held_item_count + value.removed_item_count !== value.item_count
+      || !(value.prune_stage === null
+        ? value.pruned_at === null && value.removed_item_count === 0
+        : value.completion_status === "finalized" && isUtcTimestamp(value.pruned_at)
+          && (value.prune_stage === 1 || (value.prune_stage === 2 && value.held_item_count === 0)))
+      // Pruning uses no ledger. A restore or reset may also have none.
       || !(isOneOf(value.ledger_membership, ["current", "earlier", "unknown"])
-        || (value.ledger_membership === "unrecorded" && ["restore", "reset"].includes(value.activity_kind)))) return false;
+        || (value.ledger_membership === "unrecorded" && ["restore", "reset", "prune"].includes(value.activity_kind)))) return false;
   const terminal = [
     value.ended_at, value.filesystem_status, value.recording_status, value.audit_status,
     value.disposition, value.canceled, value.bytes_done, value.bytes_total,

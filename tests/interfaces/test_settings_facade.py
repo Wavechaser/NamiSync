@@ -21,6 +21,20 @@ from _place_aliases import admin_share
 from _service_fixtures import make_service
 
 
+def test_retention_survives_setup_save_without_changing_plan_or_preset_options(tmp_path):
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        runtime = service._runtime
+        before = service.read_setup_options()
+        plan = runtime.create_plan_request("first", "source", "target")
+        service.save_changed_settings(SemanticSettingsPatchView(), all_details_days=1, changes_days=2)
+        assert service.read_setup_options() == before
+        assert runtime.create_plan_request("later", "source", "target").options == plan.options
+        assert runtime._preset_options(before).to_sync_options() == plan.options
+        service.commit_setup_defaults(SemanticSettingsPatchView(verify_after_execute=True))
+        saved = service.read_settings()
+        assert (saved.all_details_days, saved.changes_days) == (1, 2)
+
+
 def test_setup_defaults_save_is_partial_and_never_changes_frozen_requests(tmp_path: Path) -> None:
     runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
     service = make_service(runtime=runtime)

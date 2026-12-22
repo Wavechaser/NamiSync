@@ -520,6 +520,7 @@ def test_stage5_commands_are_explicit_parser_choices() -> None:
         "missing",
         "forget",
         "purge",
+        "prune-history",
     }
 
 
@@ -1214,7 +1215,7 @@ def test_history_detail_streams_fixed_watermark_item_pages(
         current_state="completed",
         current_phase="execute",
         last_committed_seq=8,
-        item_count=2,
+        item_count=5, held_item_count=2, removed_item_count=3, prune_stage=1, pruned_at=NOW,
         duplicate_item_count=3,
         rejected_event_count=1,
         filesystem_status="completed",
@@ -1400,7 +1401,7 @@ def test_terminal_items_reconstruct_a_healthy_fixed_history_watermark() -> None:
             return SimpleNamespace(
                 completion_status="finalized",
                 audit_status="ok",
-                item_count=2,
+                item_count=5, held_item_count=2,
             )
 
         def get_history_items(

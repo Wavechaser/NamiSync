@@ -9,9 +9,9 @@ import stat
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, fields, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
@@ -102,6 +102,10 @@ from namisync.db.contracts import (
     DatabaseBusyError, DatabaseConnectionOwner, DatabaseDamagedError,
 )
 from namisync.db.forget import ForgetCheck, commit_location_forget, is_forget_token
+from namisync.db.prune import (
+    PRUNE_TOKEN_LENGTH, HistoryPruneResult, HistoryPruneReview, PruneCheck,
+    commit_history_prune, is_prune_token, review_history_prune,
+)
 from namisync.db.purge import PurgeCheck, commit_location_purge
 from namisync.db.history import (
     DEFAULT_HISTORY_WINDOW_POLICY,
@@ -309,7 +313,8 @@ from .views import (
     ResultClassificationFacts,
     SemanticSettingsPatchView,
     SemanticSettingsView,
-    SetupDefaultsSaveView,
+    SavedSettingsView,
+    SettingsSaveView,
     SetupOptionsView,
     classify_result_facts,
     inventory_row_view,
@@ -359,6 +364,7 @@ FORGET_KIND = "forget"
 PURGE_KIND = "purge"
 RESTORE_KIND = "restore"
 RESET_KIND = "reset"
+PRUNE_KIND = "prune"
 
 _INTEGRITY_KINDS = {
     BASELINE_KIND: IntegrityMode.BASELINE,
@@ -370,6 +376,7 @@ HISTORY_ACTIVITY_KINDS = (
     "sync", INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND, "purge", "forget",
     RESTORE_KIND,
     RESET_KIND,
+    PRUNE_KIND,
 )
 # The most missing rows one page of a visibility change reads before changing them.
 _MISSING_VISIBILITY_PAGE_ROWS = 1_000
@@ -515,6 +522,24 @@ def default_database_paths() -> tuple[Path, Path]:
     # Only the PyInstaller release owns the live root (M2-A1).
     app = root / ("NamiSync" if getattr(sys, "frozen", False) else "NamiSync-Development")
     return app / "ledger.db", app / "history.db"
+
+
+class PruneRefused(Exception):
+    def __init__(self, reason: str, message: str, remedy: HistoryRemedy | None = None):
+        super().__init__(message)
+        self.reason = reason
+        self.remedy = remedy
+
+
+@dataclass(frozen=True, slots=True)
+class PruneReview(HistoryPruneReview):
+    all_details_before: datetime
+    changes_before: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PruneResult(HistoryPruneResult):
+    history: MaintenanceRecord | None = None
 
 
 class LocalWorkflowRuntime:
@@ -901,9 +926,11 @@ class LocalWorkflowRuntime:
         return self._finish_recording(recording)
 
     @staticmethod
-    def _finish_recording(recording: _MaintenanceRecording) -> MaintenanceRecord:
+    def _finish_recording(
+        recording: _MaintenanceRecording, result: OperationResult | None = None,
+    ) -> MaintenanceRecord:
         try:
-            recording.end(OperationResult(SessionState.COMPLETED))
+            recording.end(result or OperationResult(SessionState.COMPLETED))
         finally:
             recording.close()
         return recording.result()
@@ -1117,6 +1144,126 @@ class LocalWorkflowRuntime:
             review.token,
             self._history_problem_note(),
         )
+
+    def _prune_cutoffs(
+        self, all_details_days: int | None, changes_days: int | None,
+    ) -> tuple[datetime, datetime]:
+        self._require_open()
+        settings = self._settings_store.read()
+        days = replace(
+            settings,
+            all_details_days=settings.all_details_days if all_details_days is None else all_details_days,
+            changes_days=settings.changes_days if changes_days is None else changes_days,
+        )
+        # Resolve each local midnight separately, with the offset on that date.
+        today = datetime.combine(self.clock.now().astimezone().date(), datetime.min.time())
+        return (
+            (today - timedelta(days=days.all_details_days)).astimezone(timezone.utc),
+            (today - timedelta(days=days.changes_days)).astimezone(timezone.utc),
+        )
+
+    def _prune_review(self, a: datetime, b: datetime) -> tuple[PruneReview, str]:
+        with closing(self._database(history=True).open_reader(self.history_path)) as connection:
+            review = review_history_prune(connection, a, b)
+        # The database digest binds the receipts. Also bind the two reviewed
+        # dates, even on a day when no run crosses either boundary.
+        material = f"prune-history:{a.isoformat()}:{b.isoformat()}:{review.token}"
+        token = sha256(material.encode("ascii")).hexdigest()[:PRUNE_TOKEN_LENGTH]
+        return PruneReview(
+            review.stage_one, review.stage_two, token, review.reclaimable_bytes, a, b,
+        ), review.token
+
+    def _require_prunable_history(self) -> None:
+        problem = self._history_recording_problem()
+        if problem is not None:
+            raise PruneRefused("history-unavailable", problem.text, problem.remedy)
+
+    def review_prune(
+        self, *, all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> PruneReview:
+        cutoffs = self._prune_cutoffs(all_details_days, changes_days)
+        self._require_prunable_history()
+        review, _ = self._prune_review(*cutoffs)
+        return review
+
+    def commit_prune(
+        self, token: str, *, all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> PruneResult:
+        if not is_prune_token(token):
+            raise ValueError("a prune token is 32 lowercase hex digits")
+        if not self._maintenance_lock.acquire(blocking=False):
+            raise PruneRefused("history-in-use", "Other maintenance is running. Try again later.")
+        commit_began = False
+
+        def committing() -> None:
+            nonlocal commit_began
+            commit_began = True
+
+        try:
+            a, b = self._prune_cutoffs(all_details_days, changes_days)
+            self._require_prunable_history()
+            try:
+                claim = acquire_database_claim(self.history_path, exclusive=True)
+            except DatabaseInUse:
+                raise PruneRefused(
+                    "history-in-use", "Other NamiSync work is using History. Let it finish first."
+                ) from None
+            with claim:
+                review, digest = self._prune_review(a, b)
+                if review.token != token:
+                    raise PruneRefused("changed", "The dates or file details differ from this review.")
+                result = commit_history_prune(
+                    self.history_path, database=self._database(history=True), claim=claim,
+                    cutoff_a=a, cutoff_b=b, token=digest, committing=committing,
+                )
+                if result.check is PruneCheck.CHANGED:
+                    raise PruneRefused("changed", "History changed during the review.")
+            one, two = result.stage_one, result.stage_two
+            record = None
+            if one.runs or two.runs:
+                try:
+                    record = self._record_prune(review, result)
+                except KeyboardInterrupt:
+                    message = "History recording was interrupted. The prune run could not be confirmed."
+                    if result.error:
+                        message = f"{result.error} {message}"
+                    return PruneResult(PruneCheck.INTERRUPTED, one, two, result.compacted, message)
+            return PruneResult(result.check, one, two, result.compacted, result.error, record)
+        except (Exception, KeyboardInterrupt) as error:
+            if commit_began or isinstance(error, PruneRefused):
+                raise
+            raise PruneRefused("preparation", str(error)) from error
+        finally:
+            self._maintenance_lock.release()
+
+    def _record_prune(self, review: PruneReview, result: HistoryPruneResult) -> MaintenanceRecord:
+        one, two = result.stage_one, result.stage_two
+        failed = result.check in (PruneCheck.FAILED, PruneCheck.INTERRUPTED)
+        counts = (
+            f"Stage one removed {one.items} file details from {one.runs} runs. "
+            f"Stage two removed {two.items} file details from {two.runs} runs."
+        )
+        if result.check is PruneCheck.INTERRUPTED:
+            counts += f" {result.error}"
+        elif failed:
+            counts += " Pruning stopped before it finished."
+        elif not result.compacted:
+            counts += " Compaction failed."
+        recording = _MaintenanceRecording(
+            self, PRUNE_KIND, "database", "history", counts, ledger_instance=lambda: None,
+        )
+        return self._finish_recording(recording, OperationResult(
+            SessionState.FAILED if failed else SessionState.COMPLETED,
+            phases=tuple(
+                PhaseResult(
+                    name, PhaseStatus.COMPLETED if done == planned else PhaseStatus.INCOMPLETE,
+                    done.items, planned.items, 0, 0,
+                )
+                for name, done, planned in (
+                    ("stage-one", one, review.stage_one), ("stage-two", two, review.stage_two),
+                )
+            ),
+        ))
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None:
         """What purging a location's acknowledged-missing rows removes, with its token.
@@ -1583,10 +1730,15 @@ class LocalWorkflowRuntime:
             self._settings_store.commit(_semantic_settings_patch(patch))
         )
 
-    def save_changed_setup_defaults(
-        self, patch: SemanticSettingsPatchView,
-    ) -> SetupDefaultsSaveView:
-        """Commit Setup defaults only when they differ from the effective ones.
+    def read_settings(self) -> SavedSettingsView:
+        self._require_open()
+        return _saved_settings(self._settings_store.read())
+
+    def save_changed_settings(
+        self, patch: SemanticSettingsPatchView, *,
+        all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> SettingsSaveView:
+        """Save settings only when they differ from the effective ones.
 
         ``commit_setup_defaults``, which desktop Setup uses, writes
         settings.json when it does not exist yet even if nothing differs.
@@ -1601,13 +1753,15 @@ class LocalWorkflowRuntime:
         patch.__post_init__()
         if patch.preservation is not None:
             raise ValueError("Setup defaults require individual preservation switches")
-        semantic = _semantic_settings_patch(patch)
+        semantic = replace(
+            _semantic_settings_patch(patch), all_details_days=all_details_days, changes_days=changes_days,
+        )
         current = self._settings_store.read()
-        before = setup_defaults_view(current)
+        before = _saved_settings(current)
         if _settings_patch_keeps(current, semantic):
-            return SetupDefaultsSaveView(before, before, False)
-        after = setup_defaults_view(self._settings_store.commit(semantic))
-        return SetupDefaultsSaveView(before, after, True)
+            return SettingsSaveView(before, before, False)
+        after = _saved_settings(self._settings_store.commit(semantic))
+        return SettingsSaveView(before, after, True)
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
         """Canonicalize a complete task-local Setup snapshot."""
@@ -2963,18 +3117,29 @@ class LocalWorkflowRuntime:
             return RunScope(
                 run_token, RunScopeRefusal.UNFINISHED, kind, target, location_id
             )
+        # Stage one keeps every successful copy, even when the set is empty.
+        if summary.prune_stage == 2:
+            return RunScope(
+                run_token, RunScopeRefusal.PRUNED, kind, target, location_id,
+                pruned_at=summary.pruned_at,
+            )
         copies: list[str] = []
         read = after_order = 0
-        while after_order < summary.item_count:
+        while after_order < summary.held_item_count:
             with self._history_read() as repository:
                 if repository is None:
                     raise RuntimeError("History closed while its run was read")
-                page = repository.get_item_page(
-                    run_token,
-                    after_order=after_order,
-                    through_order=summary.item_count,
-                    limit=MAX_HISTORY_PAGE_SIZE,
-                )
+                try:
+                    page = repository.get_item_page(
+                        run_token,
+                        after_order=after_order,
+                        through_order=summary.held_item_count,
+                        limit=MAX_HISTORY_PAGE_SIZE,
+                    )
+                except (KeyError, ValueError) as error:
+                    raise RuntimeError(
+                        "History changed while the run was read. Nothing was verified. Run the command again."
+                    ) from error
             copies.extend(
                 snapshot.item.path
                 for snapshot in page.items
@@ -2987,7 +3152,7 @@ class LocalWorkflowRuntime:
                 raise RuntimeError("history item page did not advance")
             after_order = page.next_after_order
         # A short read would narrow the scope without saying so.
-        if read != summary.item_count:
+        if read != summary.held_item_count:
             raise RuntimeError("history item watermark is incomplete")
         if not healthy:
             whole = recorded is not None and recorded.finished and recorded.recording_ok
@@ -3797,7 +3962,7 @@ def _ledger_membership(value: HistoryRunSummary, lineage: LedgerLineage | None) 
     """
 
     instance_id = value.ledger_instance_id
-    if instance_id is None and value.activity_kind in (RESTORE_KIND, RESET_KIND):
+    if instance_id is None and value.activity_kind in (RESTORE_KIND, RESET_KIND, PRUNE_KIND):
         return "unrecorded"
     if lineage is None:
         return "unknown"
@@ -4005,6 +4170,10 @@ def _history_summary_view(
         current_phase=value.current_phase,
         last_committed_seq=value.last_committed_seq,
         item_count=value.item_count,
+        held_item_count=value.held_item_count,
+        removed_item_count=value.removed_item_count,
+        prune_stage=value.prune_stage,
+        pruned_at=value.pruned_at,
         duplicate_item_count=value.duplicate_item_count,
         rejected_event_count=value.rejected_event_count,
         last_committed_at=value.last_committed_at,
@@ -4074,7 +4243,7 @@ def _history_summary_view(
 
 
 def _history_holds(value: HistoryRunSummary) -> str:
-    """How much of a run's items History holds: the run-scope rule, kept here once.
+    """Audit completeness before pruning, shared by summaries and run scope.
 
     "whole" only for a finalized run with a healthy audit. A finalized run
     whose audit degraded holds a "prefix": rejected receipts and a lost tail
@@ -4175,6 +4344,10 @@ def _semantic_settings_view(
     value: SemanticSettings,
 ) -> SemanticSettingsView:
     return _sync_options_view(value.to_sync_options())
+
+
+def _saved_settings(value: SemanticSettings) -> SavedSettingsView:
+    return SavedSettingsView(setup_defaults_view(value), value.all_details_days, value.changes_days)
 
 
 def _settings_patch_keeps(current: SemanticSettings, patch: SemanticSettingsPatch) -> bool:

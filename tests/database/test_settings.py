@@ -153,7 +153,7 @@ def test_setup_defaults_partial_preservation_and_verification_round_trip(tmp_pat
     assert second.verify_after_execute is True
     assert store.read() == second
     assert original.to_sync_options().preservation == PreservationPolicy(True, True, False)
-    assert json.loads(store.path.read_text(encoding="utf-8"))["schema_version"] == 2
+    assert json.loads(store.path.read_text(encoding="utf-8"))["schema_version"] == 3
 
 
 @pytest.mark.parametrize("value", [0, 1, "true"])
@@ -204,6 +204,36 @@ def test_semantic_settings_reject_hidden_mirror_and_bad_schema(tmp_path: Path) -
         SemanticSettingsStore(tmp_path / "mirror-settings.json").commit(
             SemanticSettingsPatch(deletion_policy=DeletionPolicy.MIRROR)
         )
+
+
+def test_settings_upgrade_only_on_change_and_validate_the_pair_under_lock(tmp_path):
+    store = SemanticSettingsStore(tmp_path / "settings.json")
+    old = {
+        "schema_version": 2, "deletion_policy": "additive", "filters": ["*.tmp"],
+        "preservation": {"preserve_ads": False, "preserve_created": True, "preserve_acl": False},
+        "propagate_source_casing": False, "trash_on_update": True, "verify_after_execute": True,
+    }
+    raw = json.dumps(old).encode()
+    store.path.write_bytes(raw)
+    assert (store.read().all_details_days, store.read().changes_days) == (30, 365)
+    assert store.path.read_bytes() == raw
+    saved = store.commit(SemanticSettingsPatch(changes_days=18250))
+    assert saved.verify_after_execute and saved.filters.patterns == ("*.tmp",)
+    current = json.loads(store.path.read_bytes())
+    assert current == dict(old, schema_version=3, all_details_days=30, changes_days=18250)
+    store.commit(SemanticSettingsPatch(all_details_days=18250))
+    with pytest.raises(ValueError, match="changes_days"):
+        store.commit(SemanticSettingsPatch(changes_days=18249))
+    assert store.read().changes_days == 18250
+    for invalid in (
+        dict(old, changes_days=365), dict(old, schema_version=3), dict(current, extra=1),
+        dict(current, all_details_days=True), dict(current, changes_days=18251),
+        dict(current, all_details_days=0), dict(current, changes_days=30.0),
+        dict(current, changes_days=29),
+    ):
+        store.path.write_text(json.dumps(invalid))
+        with pytest.raises(SettingsFormatError):
+            store.read()
 
 
 @pytest.mark.parametrize("schema_version", [True, 1.0, "1"])
@@ -323,7 +353,7 @@ def test_settings_derived_document_limit_is_attained_by_the_writer() -> None:
         for index in range(64)
     )
     settings = SemanticSettings(
-        filters=FilterSet(patterns),
+        filters=FilterSet(patterns), all_details_days=18250, changes_days=18250,
         deletion_policy=DeletionPolicy.ADDITIVE,
         trash_on_update=False,
         preservation=PreservationPolicy(

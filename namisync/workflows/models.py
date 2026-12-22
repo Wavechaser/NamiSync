@@ -1062,6 +1062,10 @@ class HistoryRunSummaryView:
     current_phase: str | None
     last_committed_seq: int
     item_count: int
+    held_item_count: int
+    removed_item_count: int
+    prune_stage: int | None
+    pruned_at: datetime | None
     duplicate_item_count: int
     rejected_event_count: int
     last_committed_at: datetime | None
@@ -1087,10 +1091,10 @@ class HistoryRunSummaryView:
     phases: tuple[PhaseResultView, ...]
     error: str | None
     # "current", "earlier" (recorded against an earlier ledger; its ids are
-    # not looked up), "unrecorded" (a restore recorded while no ledger could be
-    # identified) or "unknown" (no usable ledger was read).
+    # not looked up), "unrecorded" (a prune or a restore/reset without a
+    # ledger stamp) or "unknown" (no usable ledger was read).
     ledger_membership: str
-    # How much of the run's items History holds, by the run-scope rule:
+    # Audit completeness before any pruning, by the run-scope rule:
     # "whole" (finalized, audit ok), "prefix" (finalized, audit degraded) or
     # "unfinished" (not finalized; never a claim the run was interrupted).
     history_holds: str
@@ -1158,7 +1162,7 @@ class RunScopeRefusal(StrEnum):
     """Why History cannot define the files one run copied.
 
     A command scoped to a run refuses on any of these rather than widen or
-    narrow its scope; more reasons may follow (pruned runs, M2-B3c).
+    narrow its scope.
     """
 
     UNKNOWN_RUN = "unknown-run"
@@ -1166,6 +1170,7 @@ class RunScopeRefusal(StrEnum):
     EARLIER_LEDGER = "earlier-ledger"
     UNFINISHED = "unfinished"
     DEGRADED_AUDIT = "degraded-audit"
+    PRUNED = "pruned"
     TARGET_UNRECORDED = "target-unrecorded"
     TOO_MANY_COPIES = "too-many-copies"
 
@@ -1198,6 +1203,7 @@ class RunScope:
     run_copies: int | None = None
     history_finished: bool = True
     copy_limit: int | None = None
+    pruned_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if self.refusal is not None and self.copied_paths:
@@ -1211,7 +1217,8 @@ class RunScope:
         degraded = self.refusal is RunScopeRefusal.DEGRADED_AUDIT
         too_many = self.refusal is RunScopeRefusal.TOO_MANY_COPIES
         if (
-            (degraded or too_many) != (self.history_copies is not None)
+            (self.refusal is RunScopeRefusal.PRUNED) != (self.pruned_at is not None)
+            or (degraded or too_many) != (self.history_copies is not None)
             or too_many != (self.copy_limit is not None)
             or (self.run_copies is not None and not degraded)
             or (not self.history_finished and not degraded)

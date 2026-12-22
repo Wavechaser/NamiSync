@@ -68,6 +68,19 @@ def _databases(tmp_path: Path) -> tuple[str, ...]:
             "--history-database", str(tmp_path / "history.db"))
 
 
+def run_printed_command(tmp_path: Path, command: str) -> str:
+    """Run a printed NamiSync command as pasted against the temporary pair."""
+    assert command.startswith("namisync ") and "--database " in command and "--history-database " in command
+    environment = _environment(tmp_path)
+    environment["PATH"] = str(Path(sys.executable).parent) + os.pathsep + environment["PATH"]
+    process = subprocess.run(
+        [shutil.which("pwsh") or "powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+        cwd=tmp_path, capture_output=True, env=environment, timeout=60,
+    )
+    assert process.returncode == 0, (process.stdout, process.stderr)
+    return process.stdout.decode("utf-8", errors="replace")
+
+
 def run_recovery_commands(tmp_path: Path, text: str) -> str:
     """Run the printed copies and the check as pasted, outside the database folder."""
     commands = [line for line in text.splitlines() if line.startswith(("Copy-Item ", "namisync check "))]

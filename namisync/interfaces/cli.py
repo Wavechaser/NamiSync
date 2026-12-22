@@ -51,6 +51,7 @@ from namisync.interfaces.service import (
     PathValidationError,
     PlanOptionOverrides,
     PlanReadiness,
+    PruneRefused,
     PurgeRefused,
     RememberedLocationGone,
     RunScopeRefusal,
@@ -126,14 +127,14 @@ LISTING_MAX_LIMIT = 10_000
 _COMMANDS = frozenset(
     {"sync", "history", "inventory", "baseline", "verify", "rebaseline",
      "check", "backup", "restore", "reset", "settings", "recent", "locations", "missing",
-     "forget", "purge"}
+     "forget", "purge", "prune-history"}
 )
 # Commands whose action is a second word; --json results name both.
 _GROUPED_COMMANDS = frozenset({"settings", "missing"})
-# The Setup defaults the desktop saves, by their settings.json names.
+_DAY_KEYS = ("all_details_days", "changes_days")
 _SETTING_KEYS = (
     "filters", "deletion_policy", "trash_on_update", "preserve_created",
-    "preserve_acl", "propagate_source_casing", "verify_after_execute",
+    "preserve_acl", "propagate_source_casing", "verify_after_execute", *_DAY_KEYS,
 )
 # settings set's own options, refused as values (see _settings_patch).
 _SETTINGS_SET_OPTIONS = frozenset(
@@ -692,19 +693,19 @@ def build_parser() -> argparse.ArgumentParser:
     _add_database_arguments(reset)
 
     settings = subcommands.add_parser(
-        "settings", help="show or change the saved Setup defaults"
+        "settings", help="show or change Setup and History defaults"
     )
     settings_actions = settings.add_subparsers(
         dest="action", required=True, metavar="ACTION"
     )
     settings_show = settings_actions.add_parser(
-        "show", help="print the saved Setup defaults"
+        "show", help="print the saved settings"
     )
     _add_database_arguments(settings_show)
     settings_set = settings_actions.add_parser(
         "set",
-        help="save one Setup default",
-        description="Save one Setup default, as desktop Setup saves it. "
+        help="save one setting",
+        description="Save one setting. all_details_days and changes_days take whole days. "
         "filters takes zero or more patterns and replaces the saved list "
         "(none clears it; put options before KEY, and -- before a pattern "
         "that starts with -); "
@@ -781,6 +782,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="purge the rows if they still match the review that printed TOKEN",
     )
     _add_database_arguments(purge)
+
+    prune = subcommands.add_parser(
+        "prune-history", help="review and remove old file details from History",
+    )
+    prune.add_argument("--all-details-days", type=int, metavar="N", help="days to keep every detail this time")
+    prune.add_argument("--changes-days", type=int, metavar="N", help="days to keep changes this time")
+    prune_mode = prune.add_mutually_exclusive_group()
+    prune_mode.add_argument("--review-only", action="store_true", help="show counts and a token only")
+    prune_mode.add_argument("--commit", metavar="TOKEN", help="prune only what this token reviewed")
+    _add_database_arguments(prune)
 
     missing = subcommands.add_parser(
         "missing", help="list, acknowledge or restore missing files in the ledger"
@@ -975,6 +986,8 @@ def _main(
         return _run_recent(namespace, output, errors)
     if namespace.command == "locations":
         return _run_locations(namespace, output, errors)
+    if namespace.command == "prune-history":
+        return _run_prune(namespace, input_stream, output, errors)
     if namespace.command in ("forget", "purge"):
         return _run_location_maintenance(namespace, input_stream, output, errors)
     if namespace.command == "missing":
@@ -1885,14 +1898,21 @@ def _run_history(
             _record("run", run)
             items: list[object] = []
             after_order = 0
-            through_order = run.item_count
+            through_order = run.held_item_count
             while True:
-                page = service.get_history_items(
-                    namespace.run,
-                    after_order=after_order,
-                    through_order=through_order,
-                    limit=256,
-                )
+                try:
+                    page = service.get_history_items(
+                        namespace.run,
+                        after_order=after_order,
+                        through_order=through_order,
+                        limit=256,
+                    )
+                except (KeyError, ValueError) as error:
+                    if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                        return code
+                    print("History changed while reading this run. Open it again.", file=stderr)
+                    _reason("history-unreadable", "run-changed")
+                    return EXIT_FAILED
                 for retained in page.items:
                     if report is None:
                         _render_history_item(retained.item, stdout)
@@ -1949,6 +1969,7 @@ def _run_history(
             context = (
                 f"{_safe(_restored_database(run)[0])} restored from {_safe(run.source_context)}"
                 if run.activity_kind == "restore"
+                else _safe(run.source_context) if run.activity_kind == "prune"
                 else f"{_safe(run.subject_id)} reset, kept at {_safe(run.source_context)}"
                 if run.activity_kind == "reset"
                 else f"{_safe(run.subject_kind)}={_safe(run.subject_id)}"
@@ -1956,19 +1977,19 @@ def _run_history(
                 else f"{_safe(run.source_context)} -> {_safe(run.target_context)}"
             )
             occurred_at = run.started_at or run.created_at
+            ledger_axis = "" if run.activity_kind == "prune" else f"ledger={run.recording_status} "
             axes = (
                 f"state={run.current_state} completion=incomplete"
                 if run.completion_status == "incomplete"
                 else f"filesystem={run.filesystem_status} "
                 f"integrity={run.integrity_status} "
-                f"ledger={run.recording_status} "
-                f"audit={run.audit_status}"
+                f"{ledger_axis}audit={run.audit_status}"
             )
-            membership = _LISTED_MEMBERSHIP.get(run.ledger_membership, "")
+            membership = "" if run.activity_kind == "prune" else _LISTED_MEMBERSHIP.get(run.ledger_membership, "")
             print(
                 f"{run.run_token}  {occurred_at.isoformat()}  "
                 f"{run.activity_kind}  {run.headline}  "
-                f"{axes}  {context}{_place_note(run)}{exceptions}{membership}",
+                f"{axes}  {context}{_place_note(run)}{exceptions}{membership}{_prune_note(run)}",
                 file=stdout,
             )
         if page.next_cursor is not None:
@@ -2026,8 +2047,8 @@ def _open_service(
         return EXIT_USAGE
 
 
-def _settings_values(options) -> dict[str, object]:
-    """The Setup defaults by their settings.json names."""
+def _settings_values(settings) -> dict[str, object]:
+    options = settings.setup
 
     return {
         "filters": list(options.filters),
@@ -2037,6 +2058,8 @@ def _settings_values(options) -> dict[str, object]:
         "preserve_acl": options.preservation.preserve_acl,
         "propagate_source_casing": options.propagate_source_casing,
         "verify_after_execute": options.verify_after_execute,
+        "all_details_days": settings.all_details_days,
+        "changes_days": settings.changes_days,
     }
 
 
@@ -2065,8 +2088,8 @@ def _names_settings_option(value: str) -> bool:
 
 def _settings_patch(
     key: str, values: list[str], stderr: TextIO,
-) -> tuple[str, SemanticSettingsPatchView] | int:
-    """``settings set`` as the patch desktop Setup saves, or an input exit."""
+) -> tuple[str, SemanticSettingsPatchView | int] | int:
+    """A single retention period or Setup patch, or an input exit."""
 
     name = key.replace("-", "_")
     if name not in _SETTING_KEYS:
@@ -2095,6 +2118,12 @@ def _settings_patch(
         return EXIT_USAGE
     if name == "filters":
         value: object = tuple(values)
+    elif name in _DAY_KEYS:
+        if len(values) != 1 or not re.fullmatch(r"[0-9]{1,10}", values[0]):
+            print(f"Give {name} one whole number of days. Nothing was saved.", file=stderr)
+            _reason("input", "settings-value")
+            return EXIT_USAGE
+        return name, int(values[0])
     elif len(values) != 1:
         print(
             f"Input error: {name} takes one value, and {len(values)} were given.",
@@ -2137,7 +2166,7 @@ def _settings_patch(
 def _run_settings(
     namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO,
 ) -> int:
-    """Show or save the Setup defaults through the owner desktop Setup uses."""
+    """Show or save settings through the owner desktop Setup uses."""
 
     patch = None
     if namespace.action == "set":
@@ -2159,7 +2188,7 @@ def _run_settings(
 def _show_settings(service: NamiSyncService, stdout: TextIO, stderr: TextIO) -> int:
     path = service.settings_path
     try:
-        values = _settings_values(service.read_setup_options())
+        values = _settings_values(service.read_settings())
     except Exception as error:
         # A read only: whatever ended it, settings.json is as it was.
         if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
@@ -2195,7 +2224,7 @@ _SETTINGS_MAY_HAVE_CHANGED = (
 
 def _save_setting(
     service: NamiSyncService,
-    patch: tuple[str, SemanticSettingsPatchView],
+    patch: tuple[str, SemanticSettingsPatchView | int],
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
@@ -2203,7 +2232,10 @@ def _save_setting(
     path = service.settings_path
     try:
         # Writes settings.json only when the value differs from the one read.
-        save = service.save_changed_setup_defaults(value)
+        if type(value) is int:
+            save = service.save_changed_settings(SemanticSettingsPatchView(), **{name: value})
+        else:
+            save = service.save_changed_settings(value)
     except TimeoutError as error:
         if (code := _typed_end(
             error, stderr, nothing=None, unknown=_SETTINGS_MAY_HAVE_CHANGED,
@@ -2235,7 +2267,7 @@ def _save_setting(
             error, stderr, nothing=None, unknown=_SETTINGS_MAY_HAVE_CHANGED,
         )) is not None:
             return code
-        # The patch is validated before settings.json is read.
+        # Retention is checked against the other saved value under the mutex.
         print(f"Input error: {name} is refused: {_safe(error)}.", file=stderr)
         print(
             (
@@ -2498,6 +2530,15 @@ def _run_locations(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
         _close_service(service, stderr)
 
 
+def _maintenance_history(record) -> dict | None:
+    if record is None:
+        return None
+    return {
+        "state": record.state, "run": record.run, "problem": record.problem,
+        "direction": cli_history(record.remedy),
+    }
+
+
 def _recording_message(kind: str, record, direction: str | None) -> str:
     if record.state == "recorded":
         return f"History run: {record.run}"
@@ -2565,6 +2606,170 @@ def _confirmed(kind: str, prompt: str, stdin: TextIO, stdout: TextIO) -> bool:
     print(f"Type '{kind}' {prompt}: ", end="", file=stdout)
     stdout.flush()
     return stdin.readline().strip() == kind
+
+
+def _prune_preparation_failed(error: BaseException, stderr: TextIO) -> int:
+    if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+        return code
+    if isinstance(error, KeyboardInterrupt):
+        print("Prune interrupted. Nothing was changed.", file=stderr)
+        _reason("interrupted")
+        return EXIT_FAILED
+    if not isinstance(error, ValueError):
+        problem = cli_error(error) or type(error).__name__
+        print(f"Prune could not start: {_safe(problem)}. Nothing was changed.", file=stderr)
+        _reason("could-not-finish")
+        return EXIT_FAILED
+    return _prune_input_error(error, stderr)
+
+
+def _prune_input_error(error: ValueError, stderr: TextIO) -> int:
+    message = str(error)
+    for key in _DAY_KEYS:
+        message = message.replace(key, "--" + key.replace("_", "-"))
+    print(f"Prune refused: {_safe(message).rstrip('.')}. Nothing was changed.", file=stderr)
+    _reason("input", "prune-days")
+    return EXIT_USAGE
+
+
+def _review_prune(namespace, service, days, command, stdin, stdout, stderr) -> str | int:
+    try:
+        if (code := _review_input_error(namespace, command(stderr), stderr)) is not None:
+            return code
+        try:
+            review = service.review_prune(**days)
+        except ValueError as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                return code
+            return _prune_input_error(error, stderr)
+        _record("review", review)
+        for what, stage, cutoff in (
+            ("Keep changes only", review.stage_one, review.all_details_before),
+            ("Remove all remaining details", review.stage_two, review.changes_before),
+        ):
+            print(
+                f"{what}: remove {stage.items:,} file detail(s) from {stage.runs:,} run(s) "
+                f"ended before {cutoff.astimezone().date()}.", file=stdout,
+            )
+        empty = not (review.stage_one.runs or review.stage_two.runs)
+        if empty:
+            print("Nothing to prune.", file=stdout)
+            if review.reclaimable_bytes:
+                print(f"Compaction can reclaim {review.reclaimable_bytes:,} bytes.", file=stdout)
+        else:
+            print("Each run keeps its headline and counts. Removed details cannot be brought "
+                  "back except from a backup. No backup is made.", file=stdout)
+        if empty and not review.reclaimable_bytes and namespace.commit in (None, review.token):
+            _reason("nothing-to-do")
+            return EXIT_SUCCESS
+        if namespace.review_only:
+            print(f"Prune token: {review.token}", file=stdout)
+            print(f"To commit this review, run {command(stdout)} --commit {review.token}", file=stdout)
+            return EXIT_SUCCESS
+        token = namespace.commit
+        if token is None:
+            action = "compact History" if empty else "remove these details"
+            if not _confirmed("prune", f"to {action}, or press Enter to cancel", stdin, stdout):
+                print("Nothing was changed.", file=stdout)
+                return EXIT_SUCCESS
+            token = review.token
+        return token
+    except PruneRefused:
+        raise
+    except (Exception, KeyboardInterrupt) as error:
+        if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+            return code
+        if isinstance(error, KeyboardInterrupt):
+            print("Prune interrupted. Nothing was changed.", file=stderr)
+            _reason("interrupted")
+        else:
+            print(f"Prune review failed: {_safe(cli_error(error))}. Nothing was changed.", file=stderr)
+            _reason("could-not-finish")
+        return EXIT_FAILED
+
+
+def _run_prune(namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO) -> int:
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
+    days = {key: getattr(namespace, key) for key in _DAY_KEYS if getattr(namespace, key) is not None}
+    given = _given_options(namespace, ledger, history)
+
+    def command(stream):
+        options, retype = _database_options(given, stream)
+        flags = "".join(f" --{key.replace('_', '-')} {value}" for key, value in days.items())
+        pair = "with the same database options" if retype else options
+        return f"namisync prune-history{flags} {pair}".rstrip()
+
+    try:
+        token = _review_prune(namespace, service, days, command, stdin, stdout, stderr)
+        if type(token) is int:
+            return token
+        unknown = f"Some details may have been removed. Review again with {command(stderr)} --review-only"
+        try:
+            result = service.commit_prune(token, **days)
+        except PruneRefused:
+            raise
+        except (Exception, KeyboardInterrupt) as error:
+            if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
+                return code
+            interrupted = isinstance(error, KeyboardInterrupt)
+            print("Prune interrupted." if interrupted else f"Prune could not finish: {_safe(cli_error(error))}", file=stderr)
+            print(unknown, file=stderr)
+            _reason("interrupted" if interrupted else "could-not-finish")
+            return EXIT_FAILED
+        recording = _maintenance_history(result.history)
+        _record("prune", {
+            **{f.name: getattr(result, f.name) for f in fields(result) if f.name != "history"},
+            "history": recording,
+        })
+        for name, stage in (("Stage one", result.stage_one), ("Stage two", result.stage_two)):
+            if stage.runs:
+                print(f"{name}: removed {stage.items:,} file detail(s) from {stage.runs:,} run(s).", file=stdout)
+        record = result.history
+        if record is not None:
+            message = _recording_message("prune", record, recording["direction"])
+            print(message, file=stdout if record.state == "recorded" else stderr)
+            if record.state != "recorded" and (given_text := _given_databases(namespace, ledger, history, stderr)):
+                print(given_text, file=stderr)
+        if result.error is not None:
+            if result.check == "interrupted":
+                print(_safe(result.error), file=stderr)
+                _reason("interrupted")
+            elif result.check == "failed":
+                print(f"Pruning stopped before it finished: {_safe(result.error)}.", file=stderr)
+                _reason("could-not-finish", "prune")
+            else:
+                print(f"History compaction failed: {_safe(result.error)}.", file=stderr)
+                _reason("could-not-finish", "compaction")
+            if not (result.stage_one.runs or result.stage_two.runs):
+                print("Nothing was changed.", file=stderr)
+            elif result.compacted:
+                print("Those removals stand. History was compacted.", file=stderr)
+            else:
+                print(f"Those removals stand. Review again with {command(stderr)} --review-only", file=stderr)
+            return EXIT_FAILED
+        if result.compacted:
+            print("History was compacted.", file=stdout)
+        if record is not None and record.state != "recorded":
+            _reason("history-degraded", record.state)
+            return EXIT_DEGRADED
+        return EXIT_SUCCESS
+    except PruneRefused as error:
+        if error.reason == "preparation":
+            return _prune_preparation_failed(error.__cause__, stderr)
+        print(f"Prune refused: {_safe(error).rstrip('.')}. Nothing was changed.", file=stderr)
+        if error.reason == "changed":
+            print(f"Review again with {command(stderr)} --review-only", file=stderr)
+        elif error.remedy is not None:
+            print(_safe(cli_history(error.remedy)), file=stderr)
+            if given_text := _given_databases(namespace, ledger, history, stderr):
+                print(given_text, file=stderr)
+        _reason("prune-refused", error.reason)
+        return EXIT_REFUSED
+    finally:
+        _close_service(service, stderr)
 
 
 def _run_location_maintenance(
@@ -3090,7 +3295,7 @@ def _terminal_items(
             raise RuntimeError("healthy terminal history is not finalized")
         retained_items: list[object] = []
         after_order = 0
-        through_order = summary.item_count
+        through_order = summary.held_item_count
         while True:
             page = service.get_history_items(
                 run_token,
@@ -3920,10 +4125,8 @@ def _render_replacement(result, kind: str, stdout: TextIO, stderr: TextIO, *, se
     _record(kind, completed)
     _record("kept", result.kept)
     record = result.history
-    direction = None if record is None else cli_history(record.remedy)
-    _record("history", None if record is None else {
-        "state": record.state, "run": record.run, "problem": record.problem, "direction": direction,
-    })
+    recording = _maintenance_history(record)
+    _record("history", recording)
     if completed is None:
         # Every refusal here is the maintenance workflow's own: its result,
         # not its guidance, says what changed.
@@ -3959,7 +4162,7 @@ def _render_replacement(result, kind: str, stdout: TextIO, stderr: TextIO, *, se
         kept = "Archive" if completed.kept_as == "archive" else "Files set aside, with any sidecars"
         print(f"{kept}: {_safe(completed.kept)}", file=stdout)
     # Advisory: the database was replaced, so the exit stays a success.
-    print(_recording_message(kind, record, direction), file=stdout)
+    print(_recording_message(kind, record, recording["direction"]), file=stdout)
     if str(contract.state) != "ready":
         print(f"Note: the database pair is not ready yet ({_safe(contract.reason)}).", file=stdout)
         print(_safe(cli_refusal(contract)), file=stdout)
@@ -4579,6 +4782,8 @@ def _render_run_scope_refusal(scope, errors: TextIO) -> None:
             "or reset, or another database was given), so this ledger holds no "
             "evidence of its copies."
         )
+    elif reason is RunScopeRefusal.PRUNED:
+        text = f"Run {run}'s file details were pruned on {scope.pruned_at.astimezone().date()}."
     elif reason is RunScopeRefusal.UNFINISHED:
         text = (
             f"Run {run} has not finished, or it stopped before History or the "
@@ -4733,9 +4938,21 @@ def _restored_database(run) -> tuple[str, str]:
     return role, cut_at
 
 
+def _prune_note(run) -> str:
+    if run.prune_stage is None:
+        return ""
+    what = "non-change details" if run.prune_stage == 1 else "all file details"
+    return (
+        f"  Pruned {what} on {run.pruned_at.astimezone().isoformat()}"
+        f" (removed {run.removed_item_count:,} in all, still held {run.held_item_count:,})"
+    )
+
+
 def _render_history_run(run, output: TextIO) -> None:
     print(f"Run: {run.run_token}", file=output)
     print(f"Activity: {run.activity_kind}", file=output)
+    if note := _prune_note(run):
+        print(note.strip(), file=output)
     if run.activity_kind == "restore":
         role, cut_at = _restored_database(run)
         print(f"Restored: {_safe(role)}", file=output)
@@ -4744,6 +4961,8 @@ def _render_history_run(run, output: TextIO) -> None:
             print(f"Backup cut: {_safe(cut_at)}", file=output)
         if run.target_context is not None:
             print(f"Replaced database was kept at: {_safe(run.target_context)}", file=output)
+    elif run.activity_kind == "prune":
+        print(f"Prune: {_safe(run.source_context)}", file=output)
     elif run.activity_kind == "reset":
         print(f"Reset: {_safe(run.subject_id)}", file=output)
         print(f"Kept at: {_safe(run.source_context)}", file=output)
@@ -4793,6 +5012,8 @@ def _render_history_run(run, output: TextIO) -> None:
     membership = _LEDGER_MEMBERSHIP[run.ledger_membership]
     if run.activity_kind == "reset" and run.ledger_membership == "unrecorded":
         membership = "not recorded (no ledger could be identified when this reset was recorded)"
+    if run.activity_kind == "prune":
+        membership = "not used"
     print(f"Ledger: {membership}", file=output)
     for phase in run.phases:
         items_total = (

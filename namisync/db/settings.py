@@ -25,12 +25,14 @@ from namisync.core.pathing import from_extended_length_path
 from namisync.core.scalars import require_utf16_path
 
 
-SETTINGS_SCHEMA_VERSION = 2
+SETTINGS_SCHEMA_VERSION = 3
+MAX_KEEP_DAYS = 18_250
 _MAX_JSON_CHARACTER_ESCAPE_BYTES = 6
 _LONGEST_FIXED_SETTINGS_DOCUMENT = (
     b'{"deletion_policy":"additive","filters":[],"preservation":'
     b'{"preserve_acl":false,"preserve_ads":false,"preserve_created":false},'
-    b'"propagate_source_casing":false,"schema_version":2,'
+    b'"propagate_source_casing":false,"schema_version":3,'
+    + f'"all_details_days":{MAX_KEEP_DAYS},"changes_days":{MAX_KEEP_DAYS},'.encode() +
     b'"trash_on_update":false,"verify_after_execute":false}\n'
 )
 SETTINGS_MAX_BYTES = (
@@ -53,8 +55,18 @@ class SemanticSettings:
     preservation: PreservationPolicy = PreservationPolicy()
     propagate_source_casing: bool = False
     verify_after_execute: bool = False
+    all_details_days: int = 30
+    changes_days: int = 365
 
     def __post_init__(self) -> None:
+        for days in (self.all_details_days, self.changes_days):
+            if type(days) is not int or not 1 <= days <= MAX_KEEP_DAYS:
+                raise ValueError(f"give whole days from 1 to {MAX_KEEP_DAYS:,}")
+        if self.changes_days < self.all_details_days:
+            raise ValueError(
+                "changes_days must be at least all_details_days. "
+                "Raise changes_days first or lower all_details_days"
+            )
         validate_filter_set(self.filters)
         if type(self.deletion_policy) is not DeletionPolicy:
             raise TypeError("semantic deletion policy has the wrong type")
@@ -101,6 +113,8 @@ class SemanticSettingsPatch:
     verify_after_execute: bool | None = None
     preserve_created: bool | None = None
     preserve_acl: bool | None = None
+    all_details_days: int | None = None
+    changes_days: int | None = None
 
     def __post_init__(self) -> None:
         if self.filters is not None:
@@ -208,6 +222,8 @@ class SemanticSettingsStore:
             verify_after_execute=patch.verify_after_execute,
             preserve_created=patch.preserve_created,
             preserve_acl=patch.preserve_acl,
+            all_details_days=patch.all_details_days,
+            changes_days=patch.changes_days,
         )
         with _WindowsNamedMutex(
             self.mutex_name,
@@ -296,6 +312,8 @@ def _apply_patch(
             "preservation",
             "propagate_source_casing",
             "verify_after_execute",
+            "all_details_days",
+            "changes_days",
         )
         if (value := getattr(patch, field)) is not None
     }
@@ -319,9 +337,13 @@ def _encode_settings(value: SemanticSettings) -> bytes:
         preservation=value.preservation,
         propagate_source_casing=value.propagate_source_casing,
         verify_after_execute=value.verify_after_execute,
+        all_details_days=value.all_details_days,
+        changes_days=value.changes_days,
     )
     payload = {
         "schema_version": SETTINGS_SCHEMA_VERSION,
+        "all_details_days": value.all_details_days,
+        "changes_days": value.changes_days,
         "filters": list(value.filters.patterns),
         "deletion_policy": value.deletion_policy.value,
         "trash_on_update": value.trash_on_update,
@@ -361,15 +383,12 @@ def _decode_settings(value: object) -> SemanticSettings:
         "propagate_source_casing",
         "verify_after_execute",
     }
-    if set(value) != expected:
+    version = value.get("schema_version")
+    retention = ("all_details_days", "changes_days") if version == SETTINGS_SCHEMA_VERSION else ()
+    if set(value) != expected.union(retention):
         raise SettingsFormatError("settings.json has missing or unknown keys")
-    if (
-        type(value["schema_version"]) is not int
-        or value["schema_version"] != SETTINGS_SCHEMA_VERSION
-    ):
-        raise SettingsFormatError(
-            f"unsupported settings schema version: {value['schema_version']}"
-        )
+    if type(version) is not int or version not in (2, SETTINGS_SCHEMA_VERSION):
+        raise SettingsFormatError(f"unsupported settings schema version: {version}")
     filters = value["filters"]
     if type(filters) is not list:
         raise SettingsFormatError("settings filters must be a list of strings")
@@ -409,6 +428,7 @@ def _decode_settings(value: object) -> SemanticSettings:
             ),
             propagate_source_casing=value["propagate_source_casing"],
             verify_after_execute=value["verify_after_execute"],
+            **{key: value[key] for key in retention},
         )
     except (TypeError, ValueError) as error:
         raise SettingsFormatError("settings.json contains an invalid value") from error

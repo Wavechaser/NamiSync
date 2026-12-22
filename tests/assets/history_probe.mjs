@@ -249,7 +249,7 @@ const cases = {
     const trigger = view.filterTrigger();
     const menu = byClass(trigger.parentElement, "nami-filter-menu__popup");
     assert.deepEqual(menu.children.map((option) => option.ariaLabel),
-      ["All", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore", "Reset"]);
+      ["All", "Sync", "Inventory scan", "Baseline", "Verification", "Rebaseline", "Purge", "Forget", "Restore", "Reset", "Prune"]);
     menu.dispatch("keydown", { key: "Escape" });
     assert.equal(trigger.ariaExpanded, "false");
     trigger.dispatch("keydown", { key: "ArrowDown" });
@@ -533,7 +533,7 @@ const cases = {
       assert.ok(!statement.notes.includes(`${title}.`), `${title}: no note restates the title`);
     }
     // A plain success of every kind has nothing to say beyond its title.
-    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset"]) {
+    for (const kind of ["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]) {
       const run = summary({ activity_kind: kind, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
       assert.deepEqual(historyRunStatement(run).notes, [], `${kind}: a plain success has no notes`);
     }
@@ -591,7 +591,7 @@ const cases = {
       error, ...(kind === "sync" ? {} : { source_context: null, target_context: null }) });
     const expectedFailed = {
       sync: [error], inventory: [error], baseline: [error], verify: [error], rebaseline: [error],
-      purge: [error], forget: [error], restore: [error], reset: [error],
+      purge: [error], forget: [error], restore: [error], reset: [error], prune: [error],
     };
     for (const [kind, notes] of Object.entries(expectedFailed)) {
       assert.deepEqual(historyRunStatement(failed(kind)).notes, notes, `${kind} failed`);

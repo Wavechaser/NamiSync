@@ -958,7 +958,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 current_state="completed",
                 current_phase="execute",
                 last_committed_seq=12,
-                item_count=2,
+                item_count=2, held_item_count=2, removed_item_count=0, prune_stage=None, pruned_at=None,
                 duplicate_item_count=1,
                 rejected_event_count=0,
                 last_committed_at=datetime(
@@ -1005,7 +1005,8 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "current_state": "completed",
                 "current_phase": "execute",
                 "last_committed_seq": 12,
-                "item_count": 2,
+                "item_count": 2, "held_item_count": 2, "removed_item_count": 0,
+                "prune_stage": None, "pruned_at": None,
                 "duplicate_item_count": 1,
                 "rejected_event_count": 0,
                 "last_committed_at": "2026-08-13T10:15:00+00:00",

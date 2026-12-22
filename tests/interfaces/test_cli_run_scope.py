@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sqlite3
 import subprocess
 import sys
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ from namisync.workflows.database_maintenance import (
 )
 
 from _db_fixtures import NOW, FakeClock, stored_ledger_instance
+from tests.interfaces._location_cli import run_printed_command
 
 
 def _cli(*arguments: str, stdin: str = "") -> tuple[int, str, str]:
@@ -169,6 +171,35 @@ def _corrupt(path: Path) -> None:
     data[0] ^= 0x01
     path.write_bytes(bytes(data))
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+
+def test_pruned_run_keeps_exact_copy_scope_until_last_details_go(tmp_path):
+    folder = tmp_path / "Jane's [1]"
+    folder.mkdir()
+    source, target = _roots(folder, "unchanged")
+    databases = _databases(folder)
+    _sync(source, target, databases)
+    (source / "new").write_text("added")
+    run = _sync(source, target, databases)
+    clock = FakeClock(datetime.now(timezone.utc) + timedelta(days=60))
+    with closing(runtime_module.LocalWorkflowRuntime(databases[1], databases[3], clock=clock)) as runtime:
+        scope = runtime.resolve_run_scope(run)
+        assert scope.copied_paths == ("new",)
+        runtime.commit_prune(runtime.review_prune().token)
+        assert runtime.resolve_run_scope(run) == scope
+        code, out, err = _cli("history", run, *databases, "--json")
+        assert code == 0, (out, err)
+        assert len(json.loads(out)["items"]) == 1
+        assert _cli("verify", "--run", run, *databases)[0] == 0
+        clock.value += timedelta(days=365)
+        runtime.commit_prune(runtime.review_prune().token)
+        removed = runtime.get_history_summary(run).pruned_at
+        code, out, err = _cli("verify", "--run", run, *databases)
+        assert code == EXIT_REFUSED and f"pruned on {removed.astimezone().date()}" in err
+        command = err.split("`")[1]
+        assert command == f"namisync verify --location-id {scope.location_id}"
+        options = err.split("These databases were selected with ")[1].split(". Add the same")[0]
+        assert "verified=2" in run_printed_command(tmp_path, f"{command} {options}")
 
 
 def test_verify_run_hashes_only_the_files_that_run_copied(tmp_path: Path) -> None:
@@ -475,6 +506,24 @@ def _baseline(target: Path, databases: tuple[str, ...]) -> tuple[int, str, str]:
     return _cli("baseline", str(target), *databases)
 
 
+def test_verify_stops_if_pruning_changes_the_run_during_read(tmp_path, monkeypatch, no_session):
+    source, target = _roots(tmp_path, "a.txt")
+    databases = _databases(tmp_path)
+    run = _sync(source, target, databases)
+    original = runtime_module.HistoryRepository.get_item_page
+
+    def prune_first(reader, *args, **kwargs):
+        clock = FakeClock(datetime.now(timezone.utc) + timedelta(days=400))
+        with closing(runtime_module.LocalWorkflowRuntime(databases[1], databases[3], clock=clock)) as runtime:
+            runtime.commit_prune(runtime.review_prune().token)
+        return original(reader, *args, **kwargs)
+
+    monkeypatch.setattr(runtime_module.HistoryRepository, "get_item_page", prune_first)
+    code, _, errors = _cli("verify", "--run", run, *databases)
+    assert code == 4 and "History changed while the run was read" in errors
+    assert "Nothing was verified" in errors and "again" in errors and "watermark" not in errors
+
+
 def test_a_sync_run_that_copied_nothing_has_nothing_to_verify(
     tmp_path: Path, no_session: None
 ) -> None:
@@ -490,6 +539,13 @@ def test_a_sync_run_that_copied_nothing_has_nothing_to_verify(
     assert output == f"Nothing to verify: run {all_noop} copied no files.\n"
     assert errors == ""
     assert _runs(tmp_path / "history.db") == runs
+
+    clock = FakeClock(datetime.now(timezone.utc) + timedelta(days=60))
+    with closing(runtime_module.LocalWorkflowRuntime(databases[1], databases[3], clock=clock)) as runtime:
+        runtime.commit_prune(runtime.review_prune().token)
+        summary = runtime.get_history_summary(all_noop)
+        assert summary.prune_stage == 1 and summary.held_item_count == 0
+    assert _cli("verify", "--run", all_noop, *databases) == (code, output, errors)
 
 
 @pytest.mark.parametrize(

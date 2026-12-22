@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 import os
 from pathlib import Path
 import sqlite3
@@ -427,6 +428,22 @@ def runtime(tmp_path: Path):
         thread.join(2)
         assert done.is_set(), "runtime reader cleanup did not finish"
         assert not errors, f"runtime reader cleanup failed: {errors}"
+
+
+def test_prune_review_uses_local_calendar_days_and_expires_at_midnight(runtime):
+    initialize_history(runtime.history_path)
+    # No runs cross either cutoff, so only the date can invalidate the review.
+    midnight = datetime(2026, 3, 9)
+    runtime.clock.value = midnight.astimezone(UTC)
+    review = runtime.review_prune(all_details_days=1, changes_days=18250)
+    assert review.all_details_before == datetime(2026, 3, 8).astimezone(UTC)
+    assert review.changes_before == (midnight - timedelta(days=18250)).astimezone(UTC)
+    runtime.clock.value = midnight.replace(hour=23, minute=59).astimezone(UTC)
+    assert runtime.review_prune(all_details_days=1, changes_days=18250) == review
+    runtime.clock.value += timedelta(minutes=1)
+    with pytest.raises(runtime_module.PruneRefused, match="differ"):
+        runtime.commit_prune(review.token, all_details_days=1, changes_days=18250)
+    assert not runtime.ledger_path.exists()
 
 
 def _record() -> SessionRecord:
