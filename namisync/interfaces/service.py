@@ -40,6 +40,7 @@ from namisync.workflows import (
     ExecutionEvidenceWindow,
     HistoryEventPageView,
     HistoryItemPageView,
+    HistoryNoteSaveView,
     HistoryRunPageView,
     HistoryRunSummaryView,
     HISTORY_ACTIVITY_KINDS,
@@ -3119,6 +3120,17 @@ class NamiSyncService:
     ) -> HistoryRunSummaryView:
         self._require_open()
         return self._runtime.get_history_summary(run_token, read_ledger=read_ledger)
+
+    def save_history_note(
+        self, run_token: str, expected: str | None, note: str | None,
+    ) -> HistoryNoteSaveView:
+        """Save or remove a run's note unless it is no longer ``expected``.
+
+        Outside ``_claims``: a save is refused beside maintenance, not queued behind it.
+        """
+
+        self._require_open()
+        return self._runtime.save_history_note(run_token, expected, note)
 
     def start_run_verify(
         self,

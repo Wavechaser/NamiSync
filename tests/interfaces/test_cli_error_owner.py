@@ -401,7 +401,8 @@ def test_the_table_counts() -> None:
     # the desktop remembers.
     # M2-B3c adds PruneRefused at the prune-history command, and the row of
     # DatabaseMissingError.
-    assert kinds == {"Row": 26, "Site": 15, "Unreachable": 29}
+    # M2-B11 adds an Unreachable: HistoryNoteInvalid, since no command saves a note.
+    assert kinds == {"Row": 26, "Site": 15, "Unreachable": 30}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

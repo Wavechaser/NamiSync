@@ -1030,3 +1030,34 @@ def test_history_lists_item_less_purge_and_forget_runs_by_kind(tmp_path: Path) -
     assert code == EXIT_SUCCESS, detail
     code, text, errors = _cli("history", tokens[("forget", False)], *databases)
     assert code == EXIT_SUCCESS and "Activity: forget" in text, (text, errors)
+
+def test_history_shows_one_runs_note_and_the_listing_does_not(tmp_path: Path) -> None:
+    _source, _target, databases = _synced(tmp_path)
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    code, listing = _json("history", *databases)
+    run = listing["runs"][0]
+    assert code == EXIT_SUCCESS and run["note"] is None
+    token = run["run_token"]
+    assert "Note:" not in _cli("history", token, *databases)[1]
+
+    note = "before the move [draft] \u202e 数据"
+    with NamiSyncService(ledger, history) as service:
+        assert service.save_history_note(token, None, note).state == "saved"
+
+    code, detail, errors = _cli("history", token, *databases)
+    assert (code, errors) == (EXIT_SUCCESS, "")
+    assert "\nNote: before the move [[draft] [U+202E] 数据\n" in detail
+    code, text, errors = _cli("history", *databases)
+    assert (code, errors) == (EXIT_SUCCESS, "") and token in text
+    assert "before the move" not in text
+    # --json carries the text exactly, in the listing's summaries too.
+    assert _json("history", token, *databases)[1]["run"]["note"] == note
+    assert _json("history", *databases)[1]["runs"][0]["note"] == note
+
+    # Text no save could store is still escaped.
+    with sqlite3.connect(history) as connection:
+        connection.execute("UPDATE history_notes SET note = 'a' || char(27) || '[2Jb' || char(10) || 'Run: x'")
+    connection.close()
+    code, detail, errors = _cli("history", token, *databases)
+    assert (code, errors) == (EXIT_SUCCESS, "")
+    assert "\nNote: a[U+001B][[2Jb[U+000A]Run: x\n" in detail

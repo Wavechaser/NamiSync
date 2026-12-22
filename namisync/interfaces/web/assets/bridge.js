@@ -201,6 +201,7 @@ const PRESET_NAME_INGRESS_UNITS = 256;
 const PRESET_PATH_UNITS = 32767;
 const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]);
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
+const HISTORY_NOTE_CHARACTERS = 256;
 const HISTORY_LOCATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
 // The adapter's location page size and its cap on listed leftover files.
 const LOCATION_PAGE_SIZE = 32;
@@ -1689,6 +1690,13 @@ function isHistoryText(value, units) {
     && isValidUnicode(value);
 }
 
+// A stored note: one line, bounded in characters. What counts as an edge space is
+// the store's rule alone, since trim() does not strip what Python's does.
+function isHistoryNote(value) {
+  return isHistoryText(value, HISTORY_NOTE_CHARACTERS * 2) && !/\p{Cc}/u.test(value)
+    && [...value].length <= HISTORY_NOTE_CHARACTERS;
+}
+
 // A cursor follows only a full page; every run once, of the kind asked for and
 // started inside the range asked for. A stored time's microseconds truncate to
 // the millisecond, and the bounds have none, so the comparison is exact.
@@ -1721,6 +1729,7 @@ function validateHistoryRunSummary(value) {
     "recording_issues", "omitted_detail_count", "review_refusal", "succeeded_count",
     "skipped_count", "failed_count", "canceled_count", "deferred_count", "blocked_count",
     "phases", "error", "ledger_membership", "history_holds", "subject_location", "unfinished",
+    "note",
   ]) || !validateHistoryLocation(value) || !validateUnfinishedRun(value) || !validateRestoreRun(value)
       || !isHistoryRunToken(value.run_token) || typeof value.session_id !== "string"
       || !ID_PATTERN.test(value.session_id) || !isOneOf(value.activity_kind, HISTORY_ACTIVITY_KINDS)
@@ -1749,6 +1758,7 @@ function validateHistoryRunSummary(value) {
       // The recorded error type and message, 1,024 UTF-8 bytes each, and ": ".
       || !(value.error === null || (typeof value.error === "string" && isValidUnicode(value.error)
         && new TextEncoder().encode(value.error).length <= 2050))
+      || !(value.note === null || isHistoryNote(value.note))
       || value.held_item_count + value.removed_item_count !== value.item_count
       || !(value.prune_stage === null
         ? value.pruned_at === null && value.removed_item_count === 0

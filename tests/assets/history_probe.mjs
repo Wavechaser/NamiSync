@@ -85,7 +85,7 @@ function summary(patch = {}) {
     headline: "success", bytes_done: "10", bytes_total: "10", recording_degraded_items: 0, recording_issues: [],
     omitted_detail_count: 0, review_refusal: null, succeeded_count: 3, skipped_count: 0, failed_count: 0,
     canceled_count: 0, deferred_count: 0, blocked_count: 0, phases: [], error: null, ledger_membership: "current",
-    history_holds: "whole", subject_location: null, unfinished: null, ...patch,
+    history_holds: "whole", subject_location: null, unfinished: null, note: null, ...patch,
   };
 }
 const unfinished = (patch = {}) => summary({
@@ -268,7 +268,11 @@ const cases = {
     await answer("list", listed([]));
     assert.equal(view.listMessage().textContent, "History holds no runs matching the selected activities.");
     view.filter("");
-    await answer("list", listed([]));
+    // The list never draws a run's note.
+    await answer("list", listed([summary({ note: "a private note" })]));
+    assert.equal(view.rows(view.list()).length, 1);
+    assert.ok(walk(view.list()).every((node) => ![node.textContent, node.title, node.ariaLabel]
+      .some((text) => String(text ?? "").includes("private"))));
   },
 
   // A filter change, Refresh, Back and leaving the page each drop an older

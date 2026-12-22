@@ -1973,7 +1973,8 @@ was nothing to do.
   construction at admission until `close()`, across pauses and after
   `finalize`, because the History connection is shared and outlives runs;
   `close()` releases it after its final flush attempt, even a failed one, and
-  construction failures release it. `HistoryStore` holds none. The runtime's
+  construction failures release it. `HistoryStore` holds none; saving a run's
+  [note](HISTORY.md#notes) takes History's for its one transaction. The runtime's
   observer for an admitted run also holds the ledger's shared claim for that
   lifetime: taken before History's and before the stamped ledger instance is
   read, released when the observer closes, after History's, and by every

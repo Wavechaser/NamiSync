@@ -989,6 +989,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 history_holds="whole",
                 subject_location=HistoryLocationView("resolved", "12", HOSTILE_TEXT, None),
                 unfinished=UnfinishedRunView("unknown", HOSTILE_TEXT),
+                note=HOSTILE_TEXT,
             ),
             {
                 "run_token": "run-token",
@@ -1040,6 +1041,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                     "reason": None,
                 },
                 "unfinished": {"outcome": "unknown", "text": HOSTILE_TEXT},
+                "note": HOSTILE_TEXT,
             },
         ),
     ),

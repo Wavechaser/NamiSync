@@ -1106,6 +1106,27 @@ class HistoryRunSummaryView:
     # What is known of a purge, forget or restore with no recorded end; None
     # for a finalized run and for every other kind.
     unfinished: UnfinishedRunView | None
+    # The user's note on the run, or None.
+    note: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryNoteSaveView:
+    """What saving a run's note did.
+
+    ``state`` is "saved"; "changed" (the stored note was not the one the
+    editor loaded, so nothing was written); "unknown-run"; or "refused" with
+    ``reason``: "note-invalid" (``problem`` says what the text breaks), or a
+    prune's "history-in-use" and "history-unavailable", with History's problem
+    and remedy. ``note`` is the note stored now, None for no note and whenever
+    no stored note was read.
+    """
+
+    state: str
+    note: str | None
+    reason: str | None = None
+    problem: str | None = None
+    remedy: HistoryRemedy | None = None
 
 
 class HistoryCursorError(ValueError):

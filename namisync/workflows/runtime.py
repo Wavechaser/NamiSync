@@ -118,6 +118,7 @@ from namisync.db.history import (
     HistoryForgetRun,
     HistoryIntegrityError,
     HistoryItemPage,
+    HistoryNoteInvalid,
     HistoryObserver,
     HistoryRepository,
     HistoryRunSummary,
@@ -153,7 +154,7 @@ from namisync.db.schema import (
     DatabaseAdmissionError, DatabaseMigrationRequired, DatabaseNewerVersion, DatabaseRoleMismatch,
     SchemaResetRequired,
 )
-from namisync.db.writer import DEFAULT_RETRY_TIMEOUT_SECONDS, RecordingBusyError
+from namisync.db.writer import DEFAULT_RETRY_TIMEOUT_SECONDS, RecordingBusyError, RecordingError
 from namisync.modules.executor import (
     ExecutorPolicies,
     NativeCopyBackend,
@@ -258,6 +259,7 @@ from .models import (
     HistoryItemView,
     HistoryCursorError,
     HistoryLocationView,
+    HistoryNoteSaveView,
     HistoryRunPageView,
     HistoryRunSummaryView,
     CommitMismatch,
@@ -1700,7 +1702,7 @@ class LocalWorkflowRuntime:
         try:
             claim = acquire_existing_shared_claim(history)
         except DatabaseMaintenanceActive:
-            return _HistoryProblem("database maintenance holds History", _HISTORY_WAIT)
+            return _HISTORY_MAINTAINED
         except OSError as error:
             return _history_access_problem(error, claim_path(history))
         try:
@@ -3216,6 +3218,42 @@ class LocalWorkflowRuntime:
             ledger = self._history_ledger((summary,), repository) if read_ledger else None
             return _history_summary_view(summary, ledger)
 
+    def save_history_note(
+        self, run_token: str, expected: str | None, note: str | None,
+    ) -> HistoryNoteSaveView:
+        """Save, or with blank text remove, one run's note (``HistoryStore.save_note``).
+
+        One short transaction under History's shared claim, so it runs beside
+        sessions recording there and is refused, never queued, while
+        maintenance holds History. Every expected failure is the view's
+        ``reason``. A missing History knows no run and is not created: the
+        check below creates nothing, and once it passes the open owner keeps
+        the file in place.
+        """
+
+        if type(run_token) is not str or not (expected is None or type(expected) is str):
+            raise TypeError("a note save needs a run token and the note it replaces")
+        self._require_open()
+        problem = self._history_recording_problem()
+        if problem is None:
+            try:
+                with acquire_database_claim(self.history_path, exclusive=False):
+                    saved = self._ensure_history_store(()).save_note(run_token, expected, note)
+                return HistoryNoteSaveView(saved.check.value, saved.note)
+            except HistoryNoteInvalid as error:
+                return HistoryNoteSaveView("refused", None, "note-invalid", str(error))
+            except DatabaseMaintenanceActive:
+                problem = _HISTORY_MAINTAINED
+            except (RecordingError, sqlite3.Error, OSError) as error:
+                problem = _history_write_problem(error)
+        if problem.remedy.kind is HistoryRemedyKind.CREATE:
+            return HistoryNoteSaveView("unknown-run", None)
+        busy = problem.remedy.kind is HistoryRemedyKind.WAIT
+        return HistoryNoteSaveView(
+            "refused", None, "history-in-use" if busy else "history-unavailable",
+            problem.text, problem.remedy,
+        )
+
     def resolve_run_scope(self, run_token: str) -> RunScope:
         """The files one sync run copied, as History records them, or why not.
 
@@ -4381,6 +4419,7 @@ def _history_summary_view(
         history_holds=_history_holds(value),
         subject_location=_history_location(value, ledger, membership),
         unfinished=_unfinished_run(value),
+        note=value.note,
     )
 
 
@@ -4715,6 +4754,7 @@ class _HistoryProblem:
 _HISTORY_WAIT = HistoryRemedy(HistoryRemedyKind.WAIT)
 _HISTORY_CHECK = HistoryRemedy(HistoryRemedyKind.CHECK)
 _HISTORY_BUSY = _HistoryProblem("other work is changing History", _HISTORY_WAIT)
+_HISTORY_MAINTAINED = _HistoryProblem("database maintenance holds History", _HISTORY_WAIT)
 _ERROR_SHARING_VIOLATION = 32
 
 
@@ -4761,6 +4801,17 @@ def _history_access_problem(error: OSError, path: Path) -> _HistoryProblem:
     return _HistoryProblem(
         f"NamiSync cannot write to History's file {denied.name} ({type(error).__name__})",
         HistoryRemedy(HistoryRemedyKind.ALLOW_FILE, denied.name),
+    )
+
+
+def _history_write_problem(error: Exception) -> _HistoryProblem:
+    """Why a write to a History that looked able to record failed."""
+
+    if _holds_sqlite_lock(error):
+        return _HISTORY_BUSY
+    return _HistoryProblem(
+        f"History could not record ({type(error).__name__})",
+        HistoryRemedy(HistoryRemedyKind.FREE),
     )
 
 
@@ -4852,13 +4903,7 @@ class _MaintenanceRecording:
         return MaintenanceRecord(self.state, self.run_token, self.problem, self.remedy)
 
     def _failed(self, error: Exception) -> None:
-        if _holds_sqlite_lock(error):
-            known = _HISTORY_BUSY
-        else:
-            known = _HistoryProblem(
-                f"History could not record ({type(error).__name__})",
-                HistoryRemedy(HistoryRemedyKind.FREE),
-            )
+        known = _history_write_problem(error)
         self.problem, self.remedy = known.text, known.remedy
 
     def close(self) -> None:

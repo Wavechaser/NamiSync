@@ -1024,6 +1024,8 @@ service, renders and maps exits; the owners are the desktop's.
 - `history` and `history RUN` show the latest pruning stage and time,
   how many details were removed in all and how many remain. Only held
   details are listed. Reopen a run if it changed while paging.
+- `history RUN` prints the run's [note](HISTORY.md#notes) as a `Note:` line
+  when it has one. The list does not show notes, and no command edits one.
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
   `inventory`, `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`,
   `reset` or `prune`), and `--since DATE` only runs that started at or after a date or time:
@@ -1295,7 +1297,7 @@ comes from a session, a failed planning session included. By command:
   `filters` (`kind`, and `since` as UTC text, each `null` when not given), or
   with `RUN` the `run` and every held item in `items`. Both include
   `held_item_count`, `removed_item_count`, `prune_stage` and `pruned_at`
-  ([History](HISTORY.md#pruning)).
+  ([History](HISTORY.md#pruning)), and each run's `note` or `null`.
 - `prune-history` returns `review` with `stage_one` and `stage_two` counts,
   `all_details_before` and `changes_before` in UTC, `reclaimable_bytes` and
   `token`. After commit, `prune` holds the actual stages, `check`, `compacted`,

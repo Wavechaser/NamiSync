@@ -388,6 +388,7 @@ list_history(limit=50, *, read_ledger=True) -> tuple[HistoryRunSummaryView, ...]
 list_history_page(limit=50, *, activity_kind=None, since=None, until=None,
     after=None, read_ledger=True) -> HistoryRunPageView
 get_history_summary(run_token, *, read_ledger=True) -> HistoryRunSummaryView
+save_history_note(run_token, expected, note) -> HistoryNoteSaveView
 get_history_items(run_token, *, after_order=0, through_order=None,
     removed_item_count=None, limit=256) -> HistoryItemPageView
 get_history_events(run_token, *, after_seq=0, through_seq=None, limit=256)

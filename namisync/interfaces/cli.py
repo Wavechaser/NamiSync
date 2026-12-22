@@ -5002,6 +5002,8 @@ def _render_history_run(run, output: TextIO) -> None:
     print(f"Activity: {run.activity_kind}", file=output)
     if note := _prune_note(run):
         print(note.strip(), file=output)
+    if run.note is not None:
+        print(f"Note: {_safe(run.note)}", file=output)
     if run.activity_kind == "restore":
         role, cut_at = _restored_database(run)
         print(f"Restored: {_safe(role)}", file=output)

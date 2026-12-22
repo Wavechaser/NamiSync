@@ -1354,7 +1354,7 @@ integrity request id). Ingress requires exact keys, and an item page's
 `after_order` is 0) and otherwise at least `after_order`;
 `removed_item_count` is null exactly with it. Page sizes are
 adapter constants, never browser input: 25 runs, whose largest summaries
-stay under 5.3 MB, and 32 items, which fit the direct response limit while
+stay under 5.4 MB, and 32 items, which fit the direct response limit while
 each item holds no more than its path and one other maximal path. Known
 limit: the event contract allows an item up to eight detail path leaves, so a
 page of such items can exceed the response limit; it is refused as
@@ -1406,6 +1406,9 @@ For a purge, forget, restore or reset with no recorded end, `unfinished` is
 `{outcome,text}`. The outcome is `restored` for Restore, `reset` for Reset and
 `unknown` for Forget and Purge. The page shows the workflow's sentence as
 supplied (at most 1,024 characters). Every other run has null `unfinished`.
+`note` is the run's [note](HISTORY.md#notes) or null. The wrapper accepts 1 to
+256 characters of valid Unicode without a control character, and does not check
+for edge spaces, because JavaScript's `trim()` and Python's `strip()` differ.
 A sync run's `source_context` and `target_context` are
 recorded path text, no more: Open in Setup (M2-B6 O3) re-enters them in a new
 task's Setup as typed text, so they reach `admit_location` only as the

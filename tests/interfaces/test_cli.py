@@ -1230,6 +1230,7 @@ def test_history_detail_streams_fixed_watermark_item_pages(
         phases=(),
         error=None,
         ledger_membership="earlier",
+        note=None,
     )
     calls: list[tuple[int, int | None, int | None, int]] = []
 

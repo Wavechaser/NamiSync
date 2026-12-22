@@ -159,6 +159,11 @@ TABLE: dict[str, Entry] = {
         # Received only from History's readers; its writers run in sessions.
         Effect.NOTHING,
     ),
+    "namisync.db.history.HistoryNoteInvalid": Unreachable(
+        "raised only by HistoryStore.save_note, which only the runtime's "
+        "save_history_note calls; it returns it as a refused view, and no CLI "
+        "command saves a note"
+    ),
     "namisync.db.maintenance.DatabaseCreationFailed": _MAINTENANCE,
     "namisync.db.maintenance.DatabaseRestoreFailed": _MAINTENANCE,
     "namisync.db.maintenance.DatabaseRestoreInUse": _MAINTENANCE,

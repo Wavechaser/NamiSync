@@ -33,6 +33,7 @@ from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError, Datab
 from namisync.db.history import HistoryContext, HistoryIntegrityError, HistoryObserver, HistoryStore
 from namisync.db.maintenance import backup_database, restore_database
 from namisync.db.schema import (
+    HISTORY_NOTE_CHARACTERS,
     DatabaseAdmissionError,
     DatabaseFacts,
     DatabaseMigrationRequired,
@@ -584,6 +585,7 @@ def test_the_largest_pages_fit_the_response_wall() -> None:
         deferred_count=MAX_SAFE_INTEGER, blocked_count=MAX_SAFE_INTEGER,
         phases=(phase, phase, phase), error=f"{text}: {text}", ledger_membership="unknown",
         history_holds="prefix", subject_location=None, unfinished=None,
+        note="\U0001f30a" * HISTORY_NOTE_CHARACTERS,
     )
     # A location run has no contexts: its subject or its location's text is
     # the one long path it carries.
@@ -864,6 +866,11 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
     # browser's validators are checked against what Python actually sends.
     ledger, history = _seeded(tmp_path)
     with NamiSyncService(ledger, history) as service:
+        # Notes at the bound in characters that are two UTF-16 units each, and
+        # with an edge character JavaScript's trim() strips and Python's keeps.
+        notes = {WHOLE: "\U0001f30a" * HISTORY_NOTE_CHARACTERS, VERIFY_RUN: "\ufeffnote\ufeff"}
+        for token, note in notes.items():
+            assert service.save_history_note(token, None, note).note == note
         dispatcher = _dispatcher(TaskRegistry(service))
         replies = {
             "list": _list(dispatcher),
@@ -874,6 +881,9 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
                      for token in (WHOLE, PREFIX, OPEN_RUN, VERIFY_RUN)},
             "items": {token: _items(dispatcher, token) for token in (WHOLE, OPEN_RUN, VERIFY_RUN)},
         }
+        assert {run["run_token"]: run["note"] for run in replies["list"]["page"]["runs"]} == {
+            PREFIX: None, OPEN_RUN: None, **notes}
+        assert replies["runs"][WHOLE]["run"]["note"] == notes[WHOLE]
         service._runtime.clock = FakeClock(NOW + timedelta(days=400))
         service.commit_prune(service.review_prune().token)
         replies["pruned"] = _list(dispatcher)
@@ -936,6 +946,7 @@ def test_history_reply_vocabularies_and_bounds_match_python_owners() -> None:
 
     assert frozen("HISTORY_ACTIVITY_KINDS") == list(HISTORY_ACTIVITY_KINDS)
     assert frozen("HISTORY_UNREADABLE_REASONS") == list(commands.HISTORY_UNREADABLE_REASONS)
+    assert f"const HISTORY_NOTE_CHARACTERS = {HISTORY_NOTE_CHARACTERS};" in source
     assert re.findall(r"const HISTORY_RUN_PAGE_SIZE = (\d+);", source) == [
         str(commands._HISTORY_RUN_PAGE_SIZE)]
     assert re.findall(r"const HISTORY_ITEM_PAGE_SIZE = (\d+);", source) == [

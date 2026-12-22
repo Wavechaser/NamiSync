@@ -7,6 +7,7 @@ import json
 import math
 import sqlite3
 import time
+import unicodedata
 from dataclasses import dataclass, fields, is_dataclass, replace
 from datetime import datetime
 from enum import Enum, StrEnum
@@ -63,6 +64,7 @@ from .connections import (
 from .claims import acquire_database_claim
 from .contracts import DatabaseConnectionOwner, require_database_file_contract
 from .schema import (
+    HISTORY_NOTE_CHARACTERS,
     MAX_HISTORY_ERROR_MESSAGE_BYTES,
     MAX_HISTORY_ERROR_TYPE_BYTES,
     MAX_HISTORY_PHASE_NAME_BYTES,
@@ -302,6 +304,8 @@ class HistoryRunSummary:
     classification: HistoryClassificationAggregate
     error_type: str | None
     error_message: str | None
+    # The user's own text, outside every hash; None is no note.
+    note: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -803,6 +807,48 @@ _WATERMARK_COLUMNS = """
          THEN (SELECT count(*) FROM history_events
                 WHERE run_id = run.id AND item_order IS NOT NULL)
          ELSE run.item_count END AS held_items"""
+_NOTE_COLUMN = "(SELECT note FROM history_notes WHERE run_token = run.run_token) AS note"
+
+
+class HistoryNoteInvalid(ValueError):
+    """Text that cannot be a run's note, in words for the user."""
+
+
+def normalize_history_note(text: object) -> str | None:
+    """The one rule for a run's note: trimmed one-line text, or None for no note.
+
+    Blank text means no note. The table's CHECK cannot stand in for this:
+    SQLite's ``length()`` stops at the first NUL.
+    """
+
+    if text is None:
+        return None
+    if type(text) is not str:
+        raise HistoryNoteInvalid("a note must be text")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise HistoryNoteInvalid("a note must be valid Unicode") from None
+    note = text.strip()
+    if len(note) > HISTORY_NOTE_CHARACTERS:
+        raise HistoryNoteInvalid(f"a note has at most {HISTORY_NOTE_CHARACTERS} characters")
+    if any(unicodedata.category(character) == "Cc" for character in note):
+        raise HistoryNoteInvalid("a note is one line and cannot hold a control character")
+    return note or None
+
+
+class HistoryNoteCheck(StrEnum):
+    SAVED = "saved"
+    CHANGED = "changed"
+    UNKNOWN_RUN = "unknown-run"
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryNoteSave:
+    """What a save did, and the note stored after it."""
+
+    check: HistoryNoteCheck
+    note: str | None
 
 
 class HistoryStore:
@@ -974,6 +1020,47 @@ class HistoryStore:
                         retire_exception_graph(close_error)
                         if not failure_in_flight:
                             raise
+
+    def save_note(
+        self, run_token: str, expected: str | None, note: str | None,
+    ) -> HistoryNoteSave:
+        """Set one run's note, or remove it, unless it changed since it was read.
+
+        ``expected`` is the note the editor loaded, compared as it is: stored
+        notes are already normal, so any other text only fails to match. A
+        note already stored is ``SAVED`` whatever was expected, so a save
+        whose reply was lost can be repeated. Raises ``HistoryNoteInvalid``
+        before the transaction. The caller holds History's claim.
+        """
+
+        text = normalize_history_note(note)
+
+        def apply(connection: sqlite3.Connection) -> HistoryNoteSave:
+            row = connection.execute(
+                """SELECT saved.note AS note
+                     FROM history_runs AS run
+                     LEFT JOIN history_notes AS saved ON saved.run_token = run.run_token
+                    WHERE run.run_token = ?""",
+                (run_token,),
+            ).fetchone()
+            if row is None:
+                return HistoryNoteSave(HistoryNoteCheck.UNKNOWN_RUN, None)
+            stored = row["note"]
+            if stored == text:
+                return HistoryNoteSave(HistoryNoteCheck.SAVED, text)
+            if stored != expected:
+                return HistoryNoteSave(HistoryNoteCheck.CHANGED, stored)
+            if text is None:
+                connection.execute("DELETE FROM history_notes WHERE run_token = ?", (run_token,))
+            else:
+                connection.execute(
+                    """INSERT INTO history_notes(run_token, note) VALUES (?, ?)
+                       ON CONFLICT(run_token) DO UPDATE SET note = excluded.note""",
+                    (run_token, text),
+                )
+            return HistoryNoteSave(HistoryNoteCheck.SAVED, text)
+
+        return self._writer.transact(apply)
 
     def close(self) -> None:
         self._writer.close()
@@ -1857,7 +1944,7 @@ class HistoryRepository:
                        SELECT run.*,
                               COALESCE(run.started_at, run.created_at)
                                   AS cursor_occurred_at,
-                              {_WATERMARK_COLUMNS},
+                              {_WATERMARK_COLUMNS}, {_NOTE_COLUMN},
                               CASE WHEN run.terminal_payload_hash IS NOT NULL
                                    THEN run.duplicate_item_count
                                    ELSE COALESCE(SUM(CASE
@@ -1897,7 +1984,7 @@ class HistoryRepository:
         self._begin_read()
         try:
             row = self._connection.execute(
-                f"""SELECT run.*, {_WATERMARK_COLUMNS},
+                f"""SELECT run.*, {_WATERMARK_COLUMNS}, {_NOTE_COLUMN},
                           CASE WHEN run.terminal_payload_hash IS NOT NULL
                                THEN run.duplicate_item_count
                                ELSE COALESCE(SUM(CASE
@@ -2827,6 +2914,7 @@ def _history_summary(
         error_message=(
             None if row["error_message"] is None else str(row["error_message"])
         ),
+        note=row["note"],
     )
 
 

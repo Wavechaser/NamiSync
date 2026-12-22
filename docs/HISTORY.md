@@ -76,11 +76,10 @@ ledger, not this aggregate byte pair, own settlement and publication truth.
 deterministic operation ids) and `format.recording` rows. Schema v9 added
 `history_runs.ledger_instance_id` (below). Schema v10 adds only the two guarded
 [pruning](#pruning) tables. Schema v11 adds only the `history_notes` table, one
-row a run keyed by its run token, holding a note of 1 to 256 characters. A note
-is user text outside every History hash, not audited evidence; v11 only adds
-the empty table so far, and nothing reads or writes it yet. v0.1.0's
-history v8 (contract `m1-history-v8-event-v5-recording-v1`) migrates through v9
-and v10 to v11, every row and hash kept; read-only reads refuse it until then
+row a run keyed by its run token, holding a [note](#notes) of 1 to 256
+characters. v0.1.0's history v8 (contract
+`m1-history-v8-event-v5-recording-v1`) migrates through v9 and v10 to v11,
+every row and hash kept; read-only reads refuse it until then
 with direction to start NamiSync once. NamiSync refuses history v1-v7, a v8
 database with another contract id, and a v9, v10 or v11 database with missing or
 mismatched metadata,
@@ -225,6 +224,46 @@ run. Each run in a committed batch still carries its mark. If Ctrl+C
 interrupts recording itself, the advisory run may be incomplete.
 If compaction fails, the prune is complete and its record says
 compaction failed. Compaction alone records no run.
+
+## Notes
+
+A run can carry one note, the user's own text. It is not audited evidence: it
+is outside every History hash and the prune token, and changing it touches no
+run or receipt, so finished and unfinished runs both take one. No row means no
+note. No revision, edit time or deletion mark is kept.
+
+`normalize_history_note` in `db/history.py` owns the text rule: valid Unicode,
+trimmed with Python's `str.strip()`, then at most `HISTORY_NOTE_CHARACTERS`
+(256) characters and no control character (category Cc), so a note is one line.
+Blank text means no note. The table's `CHECK` is only a backstop, since
+SQLite's `length()` stops at the first NUL.
+
+`HistoryStore.save_note(run_token, expected, note)` is the only writer. In one
+transaction it answers `unknown-run` if History has no such run, `saved` without
+writing if the note is already that text (so a save whose reply was lost can be
+repeated), and `changed` with the stored note if that is not `expected`, the
+text the editor loaded. Otherwise it writes or deletes the row. Two saves from
+the same text therefore never overwrite one another silently.
+Both summary reads return the note in their own snapshot, as stored.
+
+`save_history_note` in the runtime holds History's
+[shared claim](DATABASE.md#maintenance-claim) for that one transaction. It runs
+beside sessions recording in History, and while maintenance holds History it is
+refused at once, not queued. It shares the store's connection with every
+observer. If another program locks History, a waiting save holds up an observer
+no longer than that lock does, plus its own one-row write. Invalid text, a held
+or unusable History and an unknown run are all returned as data. A missing
+History knows no run and is not created. A run enters History with its first
+committed window, up to about a second after it starts; until then it is
+unknown.
+
+A note belongs to its run token, never to a row id, which a restored History
+can give to another run. Both pruning stages keep notes. A History backup
+includes them, and a restore brings back those of the backup (none from a
+History before v11). A reset leaves them in the kept archive. A restore or
+reset of the ledger does not affect them. Restore and reset do not mention
+notes: a note may be lost with the History that held it, but is never attached
+to another run.
 
 ## Window Policy
 
