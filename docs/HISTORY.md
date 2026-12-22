@@ -1,11 +1,11 @@
 # History Module
 
-Status: history schema v10 records exact core-event-v5 reliable receipts in
+Status: history schema v11 records exact core-event-v5 reliable receipts in
 bounded, incrementally durable windows and exposes bounded summary, item-page,
 and event-page reads. The database supports reviewed pruning. Export, durable
 task custody and execution resume remain unrealized.
 
-## Active Schema-V10 Persistence Boundary
+## Active Schema-V11 Persistence Boundary
 
 Status: active beside ledger v6. `DATABASE.md` owns the pair metadata,
 classification, refusal and reset guidance, and the migration of v0.1.0's
@@ -69,17 +69,21 @@ uses execute as the top-level byte domain. History records what NamiSync
 attempted and reported; reliable item receipts and the independent filesystem
 ledger, not this aggregate byte pair, own settlement and publication truth.
 
-## Schema V10 And Its Admission
+## Schema V11 And Its Admission
 
-`HISTORY_SCHEMA_VERSION = 10`, with `role`, `schema_version` and the
+`HISTORY_SCHEMA_VERSION = 11`, with `role`, `schema_version` and the
 `format.event`, `format.numeric`, `format.preimage` (operation item ids are
 deterministic operation ids) and `format.recording` rows. Schema v9 added
 `history_runs.ledger_instance_id` (below). Schema v10 adds only the two guarded
-[pruning](#pruning) tables. v0.1.0's
-history v8 (contract `m1-history-v8-event-v5-recording-v1`) migrates through v9 to v10,
-every row and hash kept; read-only reads refuse it until then with direction
-to start NamiSync once. NamiSync refuses history v1-v7, a v8 database with
-another contract id, and a v9 or v10 database with missing or mismatched metadata,
+[pruning](#pruning) tables. Schema v11 adds only the `history_notes` table, one
+row a run keyed by its run token, holding a note of 1 to 256 characters. A note
+is user text outside every History hash, not audited evidence; v11 only adds
+the empty table so far, and nothing reads or writes it yet. v0.1.0's
+history v8 (contract `m1-history-v8-event-v5-recording-v1`) migrates through v9
+and v10 to v11, every row and hash kept; read-only reads refuse it until then
+with direction to start NamiSync once. NamiSync refuses history v1-v7, a v8
+database with another contract id, and a v9, v10 or v11 database with missing or
+mismatched metadata,
 through a read-only connection and with the reset direction; a newer history
 is refused with direction to use the NamiSync that wrote it, and a ledger at
 the history path as swapped paths. A v0.1.0 history whose ledger is missing
@@ -486,7 +490,7 @@ hash-only rejection receipt.
 Every current `HistoryEventView.schema_version` is exactly 5. Recorded and
 duplicate rows authenticate and decode the exact canonical envelope; rejected
 receipts instead expose `body=None`. A mixed-version page is unrepresentable:
-history v8 through v10 hold only event-v5 rows, and unsupported, markerless or
+history v8 through v11 hold only event-v5 rows, and unsupported, markerless or
 incomplete database pairs refuse before mutating commands. The payload hash remains the identity of the
 retained envelope. Core source contains only the exact v5 decoder; no
 history row or repository route can select an older event decoder.

@@ -23,6 +23,7 @@ from namisync.db.history import HistoryRepository
 from namisync.db.repositories import LedgerRepository
 from namisync.db.schema import (
     HISTORY_FORMATS,
+    HISTORY_NOTE_CHARACTERS,
     HISTORY_SCHEMA_VERSION,
     LEDGER_FORMATS,
     LEDGER_SCHEMA_VERSION,
@@ -37,6 +38,7 @@ from namisync.db.schema import (
 )
 from namisync.core.formats import FORMAT_VERSIONS
 
+from _db_fixtures import NOW, seed_history_run
 from _place_aliases import ALIAS_KINDS, REFUSED_SPELLINGS, PlaceAliases
 
 
@@ -62,7 +64,7 @@ def test_current_schema_versions_and_released_source_markers_are_pinned() -> Non
         RELEASED_HISTORY_CONTRACT_ID,
     ) == (
         6,
-        10,
+        11,
         4,
         8,
         "m1-ledger-v4-event-v5-evidence-v2",
@@ -112,6 +114,34 @@ def test_history_connections_enforce_wal_foreign_keys_and_readonly(
     finally:
         reader.close()
         writer.close()
+
+
+def test_history_notes_are_bounded_and_name_a_recorded_run(tmp_path: Path) -> None:
+    path = tmp_path / "history.db"
+    initialize_history(path)
+    seed_history_run(path, "seeded", ledger_instance_id=None, created_at=NOW, started_at=NOW)
+    insert = "INSERT INTO history_notes(run_token, note) VALUES (?, ?)"
+    astral = "\U0001f600"
+
+    assert HISTORY_NOTE_CHARACTERS == 256
+    with closing(connect_history_writer(path)) as connection:
+        # The bound counts code points: 256 astral ones are 512 UTF-16 units.
+        for note in ("", "x" * 257, astral * 257):
+            with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint"):
+                connection.execute(insert, ("seeded", note))
+        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL constraint"):
+            connection.execute(insert, ("seeded", None))
+        # Product connections enforce foreign keys, so no note outlives no run.
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY constraint"):
+            connection.execute(insert, ("unrecorded", "note"))
+        for note in ("x", "x" * 256, astral * 256):
+            connection.execute(insert, ("seeded", note))
+            with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint"):
+                connection.execute(insert, ("seeded", "a second note"))
+            assert [tuple(row) for row in connection.execute("SELECT * FROM history_notes")] == [
+                ("seeded", note),
+            ]
+            connection.execute("DELETE FROM history_notes")
 
 
 def test_fresh_ledger_contains_schema_freeze_bones(tmp_path: Path) -> None:
@@ -902,7 +932,7 @@ def test_exact_schema_topology_refuses_definition_drift(history: bool, change: s
 
 def test_exact_schema_topology_refuses_loss_of_without_rowid() -> None:
     script = schema_module._schema_script(True)
-    assert script.count("STRICT, WITHOUT ROWID") == 2
+    assert script.count("STRICT, WITHOUT ROWID") == 3
     with closing(sqlite3.connect(":memory:")) as connection:
         connection.executescript(script.replace("STRICT, WITHOUT ROWID", "STRICT", 1))
         with pytest.raises(SchemaResetRequired, match="schema topology"):

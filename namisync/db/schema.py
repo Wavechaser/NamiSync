@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 LEDGER_SCHEMA_VERSION = 6
-HISTORY_SCHEMA_VERSION = 10
+HISTORY_SCHEMA_VERSION = 11
 # The core formats each current schema embeds, stored as ``format.<name>``
 # rows with their ``FORMAT_VERSIONS`` values. A core format change therefore
 # needs a new schema version and its migration (tests pin these sets), unless
@@ -56,7 +56,7 @@ _RELEASED_HISTORY_TOPOLOGY_SHA256 = (
 # aside), never derived from the current sources. A database of an older
 # version this table names classifies as older and supported only when both
 # match. The 0.1.0 imports build their targets to the same pins. Tests check
-# both roles' pins against the saved v5/v9 pair.
+# the pins against the saved v5/v9 pair and the saved History v10.
 _FROZEN_VERSIONS: dict[tuple[str, int], tuple[str, tuple[tuple[str, str], ...]]] = {
     ("ledger", 5): (
         "f8e829df9f497b1bae8762cc82c28d55c613165d44a1aff5aaff43d7fe7c52b5",
@@ -73,6 +73,13 @@ _FROZEN_VERSIONS: dict[tuple[str, int], tuple[str, tuple[tuple[str, str], ...]]]
             ("format.numeric", "1"), ("format.preimage", "1"), ("format.recording", "1"),
         ),
     ),
+    ("history", 10): (
+        "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd",
+        (
+            ("role", "history"), ("schema_version", "10"), ("format.event", "5"),
+            ("format.numeric", "1"), ("format.preimage", "1"), ("format.recording", "1"),
+        ),
+    ),
 }
 # What ledger v6 added (M2-B21): its step runs exactly these, and fresh
 # creation runs them as part of ``_LEDGER_STATEMENTS``.
@@ -84,6 +91,7 @@ _INSTANCE_ID = re.compile("[0-9a-f]{32}")
 MAX_HISTORY_PHASE_NAME_BYTES = 1_024
 MAX_HISTORY_ERROR_TYPE_BYTES = 1_024
 MAX_HISTORY_ERROR_MESSAGE_BYTES = 1_024
+HISTORY_NOTE_CHARACTERS = 256
 
 
 class DatabaseCause(StrEnum):
@@ -582,10 +590,18 @@ END"""
     for table in ("history_prune_marks", "history_prune_counts")
     for action in ("INSERT", "UPDATE", "DELETE")
 )
+# What History v11 added (M2-B11): one user note a run, outside every History hash.
+HISTORY_V11_NOTES = _statements(f"""
+CREATE TABLE history_notes (
+    run_token TEXT PRIMARY KEY REFERENCES history_runs(run_token),
+    note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND {HISTORY_NOTE_CHARACTERS})
+) STRICT, WITHOUT ROWID;
+""")
 # (role, the version that added them) -> additions that leave existing objects intact.
 _ADDED_STATEMENTS = {
     ("ledger", 6): LEDGER_V6_INDEXES,
     ("history", 10): HISTORY_V10_PRUNING,
+    ("history", 11): HISTORY_V11_NOTES,
 }
 
 _HISTORY_STATEMENTS = _statements(f"""
@@ -1191,7 +1207,7 @@ CREATE TABLE history_phases (
     CHECK(bytes_done >= 0),
     CHECK(bytes_total IS NULL OR bytes_total >= bytes_done)
 ) STRICT;
-""") + HISTORY_V10_PRUNING
+""") + HISTORY_V10_PRUNING + HISTORY_V11_NOTES
 
 
 _SchemaObject = tuple[str, str, str, str | None]

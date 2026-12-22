@@ -11,7 +11,6 @@ from contextlib import closing
 import dataclasses
 from datetime import datetime, timezone
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -68,6 +67,11 @@ from namisync.interfaces.database_guidance import cli_error
 
 from _child_process import WAIT_SECONDS, Child, run_child
 from _db_fixtures import damage_table_pages
+from _history_v10_fixture import (
+    HISTORY_V10_FIXTURE,
+    HISTORY_V10_PROVENANCE,
+    copy_history_v10,
+)
 from _released_fixture import (
     carried_rows,
     copy_released_pair,
@@ -94,6 +98,7 @@ PINNED_FORMATS = {
     },
     ("history", 9): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
     ("history", 10): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
+    ("history", 11): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
 }
 _HOLD_SQLITE = """
 import sqlite3, sys
@@ -761,17 +766,13 @@ def test_ledger_v6_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -
         )
 
 
-# --- History v10 (M2-B11) -------------------------------------------------------
+# --- History v10 to v11 (M2-B11) -------------------------------------------------
 
 # `tests/assets/history_v10/` holds a History written by this product at schema
 # 10, before any later step; `tools/fixtures/history_v10.py` is the method and
-# `PROVENANCE.json` the record. Tests read the tracked files only to copy them.
-HISTORY_V10_FIXTURE = Path(__file__).parents[1] / "assets" / "history_v10"
-HISTORY_V10_PROVENANCE = json.loads(
-    (HISTORY_V10_FIXTURE / "PROVENANCE.json").read_text(encoding="utf-8")
-)
-# Pinned as ledger v6 is above. The step that replaces v10 moves these literals
-# into ``_FROZEN_VERSIONS``.
+# `PROVENANCE.json` the record. The product's frozen v10 pins are these
+# literals. History v11 is pinned as ledger v6 is above; the step that replaces
+# v11 moves its literals into ``_FROZEN_VERSIONS``.
 HISTORY_V10_TOPOLOGY = (
     "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd", 32,
 )
@@ -783,18 +784,29 @@ HISTORY_V10_METADATA = {
     "format.preimage": "1",
     "format.recording": "1",
 }
+HISTORY_V11_TOPOLOGY = (
+    "c8cc4eae3811f1f937e3b20eb93795e6f7c411e112406152c6aa46ff50f70845", 33,
+)
+HISTORY_V11_METADATA = {**HISTORY_V10_METADATA, "schema_version": "11"}
 
 
-def _copy_history_v10(directory: Path) -> Path:
-    """Copy every saved file into ``directory``; return the live History main."""
+def _history_rows(main: Path) -> dict[str, list[tuple]]:
+    """Every row of every table but ``schema_metadata``, stored hashes included."""
 
-    directory.mkdir(parents=True)
-    for name in HISTORY_V10_PROVENANCE["files"]:
-        shutil.copyfile(HISTORY_V10_FIXTURE / name, directory / name)
-    return directory / "history.db"
+    with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+        tables = [
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_schema WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite_%' AND name <> 'schema_metadata' ORDER BY name"
+            )
+        ]
+        return {
+            table: sorted(connection.execute(f"SELECT * FROM {table}").fetchall(), key=repr)
+            for table in tables
+        }
 
 
-def test_the_saved_history_v10_opens_as_current_with_its_recorded_rows(
+def test_the_saved_history_v10_steps_to_v11_with_its_recorded_rows(
     tmp_path: Path,
 ) -> None:
     recorded = HISTORY_V10_PROVENANCE
@@ -803,14 +815,14 @@ def test_the_saved_history_v10_opens_as_current_with_its_recorded_rows(
     )
     assert recorded["product_tree_clean"] is True
     assert all(step["exit"] == step["expected"] for step in recorded["steps"])
-    history = _copy_history_v10(tmp_path / "data")
+    history = copy_history_v10(tmp_path / "data")
     for name, identity in recorded["files"].items():
         data = (history.parent / name).read_bytes()
         assert (len(data), hashlib.sha256(data).hexdigest()) == (
             identity["size"], identity["sha256"],
         ), name
 
-    assert _classify_cold(history, history=True) == "current"
+    assert _classify_cold(history, history=True) == "older"
     # The live History and its two maintenance backups.
     assert len(recorded["databases"]) == 3
     for name, expected in recorded["databases"].items():
@@ -848,26 +860,62 @@ def test_the_saved_history_v10_opens_as_current_with_its_recorded_rows(
         run["held_items"] == run["item_count"] > 0 and run["prune_stages"] is None
         for run in runs
     )
+    rows = _history_rows(history)
+
+    with acquire_database_claim(history, exclusive=True) as claim:
+        result = migrate_database(history, history=True, claim=claim)
+
+    assert result.source_version == 10
+    assert result.backup is not None
+    assert result.backup.name.startswith("history.db.backup-v10-")
+    assert _history_rows(result.backup) == rows
+    assert _history_rows(history) == {**rows, "history_notes": []}
+    assert _classify_cold(history, history=True) == "current"
     # The product's reader accounts for every item a prune removed.
     with HistoryRepository(history) as repository:
         assert len(repository.list_summaries()) == len(runs)
 
 
-def _assert_history_v10(main: Path) -> None:
-    topology = _topology(main)
-    assert (schema_module._topology_digest(topology), len(topology)) == HISTORY_V10_TOPOLOGY
+def _assert_history(main: Path, topology: tuple[str, int], metadata: dict[str, str]) -> None:
+    built = _topology(main)
+    assert (schema_module._topology_digest(built), len(built)) == topology
     with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
-        metadata = dict(connection.execute("SELECT key, value FROM schema_metadata"))
-    assert metadata == HISTORY_V10_METADATA
+        assert dict(connection.execute("SELECT key, value FROM schema_metadata")) == metadata
 
 
-def test_history_v10_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -> None:
-    assert HISTORY_SCHEMA_VERSION == 10
-    assert dict(schema_module._metadata_rows(True, None)) == HISTORY_V10_METADATA
-    _assert_history_v10(initialize_history(tmp_path / "fresh" / "history.db"))
-    _assert_history_v10(_copy_history_v10(tmp_path / "data"))
-    _ledger, stepped = copy_v5_with_current_history(tmp_path / "stepped")
-    _assert_history_v10(stepped)
+def test_the_frozen_history_v10_is_what_the_saved_file_was_made_under(tmp_path: Path) -> None:
+    digest, rows = schema_module._FROZEN_VERSIONS[("history", 10)]
+    assert (digest, dict(rows)) == (HISTORY_V10_TOPOLOGY[0], HISTORY_V10_METADATA)
+    with closing(sqlite3.connect(":memory:")) as connection:
+        for statement in schema_module._frozen_statements(True, 10):
+            connection.execute(statement)
+        built = schema_module._schema_topology(connection)
+    assert (schema_module._topology_digest(built), len(built)) == HISTORY_V10_TOPOLOGY
+    _assert_history(
+        copy_history_v10(tmp_path / "data"), HISTORY_V10_TOPOLOGY, HISTORY_V10_METADATA,
+    )
+
+
+@pytest.mark.parametrize("source", ("fresh", "v8", "v9", "v10"))
+def test_history_v11_is_pinned_so_the_next_change_must_be_a_step(
+    tmp_path: Path, source: str,
+) -> None:
+    assert HISTORY_SCHEMA_VERSION == 11
+    assert dict(schema_module._metadata_rows(True, None)) == HISTORY_V11_METADATA
+    if source == "fresh":
+        main = initialize_history(tmp_path / "data" / "history.db")
+    else:
+        if source == "v8":
+            main = copy_released_role(tmp_path / "data", history=True)
+        elif source == "v9":
+            main = copy_v5_pair(tmp_path / "data")[1]
+        else:
+            main = copy_history_v10(tmp_path / "data")
+        with acquire_database_claim(main, exclusive=True) as claim:
+            assert f"v{migrate_database(main, history=True, claim=claim).source_version}" == source
+
+    _assert_history(main, HISTORY_V11_TOPOLOGY, HISTORY_V11_METADATA)
+    assert _history_rows(main)["history_notes"] == []
 
 
 def test_cascade_deletes_on_a_stepped_ledger_look_correspondence_up_by_both_indexes(

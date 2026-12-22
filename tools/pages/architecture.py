@@ -146,7 +146,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("db.locmaint", "Purge and forget", "Review digest and one delete transaction for a location.", ["db/forget.py", "db/purge.py"], "db", "db/forget.py",
          desc="Purge deletes a location's acknowledged-missing rows; forget deletes the location with its rows and sync pairings. Both run outside the recorder, under the ledger's exclusive claim, and delete only if the population still matches the reviewed digest. No file on disk is touched.")
     node("db.history", "History", "HistoryObserver writes windowed, hash-chained audit; paged readers.", ["db/history.py", "db/prune.py"], "db", "db/history.py", states=["histdisp"])
-    node("db.schema", "Schema and migration", f"{schemas.capitalize()}. Supports migration from v4/v8 and v5/v9.", ["db/schema.py", "db/migration.py", "db/timestamps.py"], "db")
+    node("db.schema", "Schema and migration", f"{schemas.capitalize()}. Supports migration from v4/v8, v5/v9 and History v10.", ["db/schema.py", "db/migration.py", "db/timestamps.py"], "db")
     node("db.maint", "Claims and maintenance", "Shared or exclusive claims; check, backup, restore.", ["db/claims.py", "db/maintenance.py", "db/connections.py", "db/contracts.py", "db/__init__.py"], "db", states=["dbcheck"])
     node("db.settings", "Semantic settings", "settings.json v2 under a named mutex.", ["db/settings.py"], "db")
     node("db.presets", "Presets store", "presets.json: up to 32 named setups, one .bak, cross-process mutex.", ["db/presets.py"], "db", "db/presets.py", states=["presetsstate"],

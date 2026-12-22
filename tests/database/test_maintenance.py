@@ -20,11 +20,13 @@ import pytest
 import namisync.db.maintenance as maintenance
 from namisync.core.planning import OperationKind
 from namisync.db.claims import hold_maintenance_claims
+from namisync.db.connections import connect_history_writer
 from namisync.db.maintenance import (
     DatabaseCheckState,
     DatabaseRestoreFailed,
     backup_database,
     check_database,
+    reset_database,
     restore_database,
     rotate_backups,
 )
@@ -54,6 +56,7 @@ from _db_fixtures import (
     snapshot_ledger_instance as _instance,
     snapshot_query as _query,
 )
+from _history_v10_fixture import HISTORY_V10_BACKUPS, copy_history_v10
 from _released_fixture import copy_released_pair
 from _v5_fixture import V5_BACKUPS, copy_v5_pair, v5_rows
 
@@ -87,6 +90,15 @@ def _counts(main: Path) -> dict[str, int]:
         main, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
     )]
     return {table: _query(main, f"SELECT count(*) FROM {table}")[0][0] for table in tables}
+
+
+def _write_note(history: Path, run_token: str, note: str) -> None:
+    with closing(connect_history_writer(history)) as connection:
+        connection.execute("REPLACE INTO history_notes VALUES (?, ?)", (run_token, note))
+
+
+def _notes(history: Path) -> list[tuple]:
+    return _query(history, "SELECT run_token, note FROM history_notes ORDER BY run_token")
 
 
 def _immutable(path: Path) -> sqlite3.Connection:
@@ -770,7 +782,51 @@ def test_v9_history_upgrade_and_restore_keep_rows_and_add_only_empty_tables(tmp_
     assert v5_rows(history, tmp_path / "restored", history=True) == rows
     assert _counts(history) == {
         **_counts(backup), "history_prune_marks": 0, "history_prune_counts": 0,
+        "history_notes": 0,
     }
+
+
+@pytest.mark.parametrize("name", HISTORY_V10_BACKUPS)
+def test_a_v10_history_backup_is_updated_in_the_restore_image(tmp_path: Path, name: str) -> None:
+    ledger, history = _pair(tmp_path / "data")
+    _write_note(history, "seeded", "written after the backup")
+    backup = copy_history_v10(tmp_path / "saved").with_name(name)
+    original = backup.read_bytes()
+    before = _counts(backup)
+    runs = "SELECT * FROM history_runs ORDER BY id"
+    events = "SELECT * FROM history_events ORDER BY run_id, event_seq"
+    rows = _query(backup, runs), _query(backup, events)
+    assert "history_notes" not in before and rows[0] and rows[1]
+
+    restored = _restore(ledger, history, backup, role_history=True)
+
+    assert restored.updated_from == 10 and backup.read_bytes() == original
+    assert _check(ledger, history, role_history=True).state is DatabaseCheckState.OK
+    assert (_query(history, runs), _query(history, events)) == rows
+    assert _counts(history) == {**before, "history_notes": 0}
+    # The replaced History's note stays with its backup and attaches to no restored run.
+    assert _notes(restored.kept) == [("seeded", "written after the backup")]
+
+
+def test_history_backup_restore_and_reset_carry_notes(tmp_path: Path) -> None:
+    ledger, history = _pair(tmp_path)
+    _write_note(history, "seeded", "at the backup")
+    backup = _backup(ledger, history, role_history=True)
+    assert _notes(backup) == [("seeded", "at the backup")]
+    _write_note(history, "seeded", "edited since")
+
+    restored = _restore(ledger, history, backup, role_history=True)
+
+    assert restored.updated_from is None
+    assert _notes(history) == [("seeded", "at the backup")]
+    assert _notes(restored.kept) == [("seeded", "edited since")]
+    with hold_maintenance_claims(ledger, history) as claims:
+        reset = reset_database(
+            history, lambda review: review.token, history=True, claim=claims.history,
+            now=_T2 + timedelta(minutes=1), other=ledger,
+        )
+    assert _notes(history) == []
+    assert _notes(reset.kept) == [("seeded", "at the backup")]
 
 
 def _ledger_facts(main: Path) -> dict[str, object]:

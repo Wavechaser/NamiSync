@@ -162,7 +162,7 @@ def test_frozen_pins_are_the_ones_the_fixture_was_made_under() -> None:
         "format.numeric": "1", "format.preimage": "1", "format.recording": "1",
     }
     assert _topology(schema_module._schema_statements(True)) == (
-        "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd", 32,
+        "c8cc4eae3811f1f937e3b20eb93795e6f7c411e112406152c6aa46ff50f70845", 33,
     )
 
 

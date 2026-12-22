@@ -33,7 +33,7 @@ from namisync.db.prune import (
 )
 from namisync.db.schema import initialize_history, initialize_ledger
 
-from _db_fixtures import FakeClock, NOW
+from _db_fixtures import FakeClock, NOW, snapshot_query
 
 
 LATER = NOW + timedelta(days=1)
@@ -99,6 +99,9 @@ def test_counts_and_held_positions_survive_each_route_to_stage_two(tmp_path, sta
     operations.append(replace(operations[1], item_id="f" * 32))
     items = operations + integrity + degraded
     _record(path, items + [operations[0], integrity[0]])
+    with closing(connect_history_writer(path)) as connection:
+        connection.execute("INSERT INTO history_notes VALUES ('1', 'kept through pruning')")
+    note = [("1", "kept through pruning")]
     before = _summaries(path)
     size = path.stat().st_size
     if staged:
@@ -147,6 +150,7 @@ def test_counts_and_held_positions_survive_each_route_to_stage_two(tmp_path, sta
             assert events.events[-1].duplicate_of_seq == 1
             assert events.events[-1].event_seq < events.through_seq
         assert not _review(path).stage_one.runs
+        assert snapshot_query(path, "SELECT * FROM history_notes") == note
 
     review = _review(path, LATER)
     with patch.object(prune, "datetime") as clock:
@@ -154,6 +158,7 @@ def test_counts_and_held_positions_survive_each_route_to_stage_two(tmp_path, sta
         result = _commit(path, review, LATER)
     assert result.check == PruneCheck.PRUNED and result.compacted and path.stat().st_size < size
     assert result.stage_two == review.stage_two
+    assert snapshot_query(path, "SELECT * FROM history_notes") == note
     for old, new in zip(before, _summaries(path), strict=True):
         assert new == replace(old, held_item_count=0, prune_stage=2,
                               pruned_at=LATER, removed_item_count=len(items))

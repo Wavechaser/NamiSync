@@ -1,14 +1,14 @@
 # Database Module
 
 Status: schema bones, safe connection factories, ledger/repositories, inventory
-reconciliation, bounded receipt-journal history, the ledger-v6/history-v10
-schemas with forward migration from NamiSync 0.1.0, ledger v5 and History v9, the maintenance claim, and
+reconciliation, bounded receipt-journal history, the ledger-v6/history-v11
+schemas with forward migration from NamiSync 0.1.0, ledger v5 and History v9 and v10, the maintenance claim, and
 the semantic settings store are implemented, as are check, backup, restore and
 backup rotation ([Data Protection](#data-protection)). History supports reviewed pruning.
 
 ## Persistence Versions
 
-Status: ledger v6 (M2-B21, 2026-12-19) and history v10 (M2-B3c)
+Status: ledger v6 (M2-B21, 2026-12-19) and history v11 (M2-B11)
 are current. Each
 database is judged on its own as current, older and supported, newer, or
 refused; [Schema Evolution](#schema-evolution) owns the rules and the migrator.
@@ -16,7 +16,7 @@ refused; [Schema Evolution](#schema-evolution) owns the rules and the migrator.
 | Database | Schema | `schema_metadata` rows |
 | --- | ---: | --- |
 | ledger | 6 | `role`, `schema_version`, `format.event`, `format.evidence`, `format.identity`, `format.numeric`, `format.path-key`, `format.preimage`, `format.recording`, `instance_id` |
-| history | 10 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
+| history | 11 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
 
 `LEDGER_FORMATS` and `HISTORY_FORMATS` in `schema.py` declare the embedded
 formats; each row holds that format's `FORMAT_VERSIONS` value. Ledger v6 adds
@@ -149,13 +149,13 @@ statement list (`_LEDGER_STATEMENTS`, `_HISTORY_STATEMENTS`), so one authority
 holds. A released v0.1.0 database is compared with its released topology
 instead: the SHA-256 of the same projection (`_topology_digest`), frozen in
 `schema.py` and checked against the fixture. A frozen later version (ledger
-v5 and History v9, in `_FROZEN_VERSIONS`) is compared the same way with its
-pinned digest, checked against the saved v5 pair under `tests/assets/v5_pair/`.
-Tests also pin the current ledger v6's and History v10's digest and metadata
-literals, for a fresh and a stepped database alike and, for History, for the
-saved v10 database under `tests/assets/history_v10/`
-(`tools/fixtures/history_v10.py`), so the next change to either must be a
-step that freezes them.
+v5 and History v9 and v10, in `_FROZEN_VERSIONS`) is compared the same way with
+its pinned digest, checked against the saved v5 pair under
+`tests/assets/v5_pair/` and, for History v10, the saved database under
+`tests/assets/history_v10/` (`tools/fixtures/history_v10.py`).
+Tests also pin the current ledger v6's and History v11's digest and metadata
+literals, for a fresh and a stepped database alike, so the next change to
+either must be a step that freezes them.
 
 Only these SQLite-owned table definitions are optional, at most once each:
 `CREATE TABLE sqlite_stat1(tbl,idx,stat)` and
@@ -416,7 +416,7 @@ state is interface-owned and never shares this file.
 ## Implemented Foundation
 
 `schema.py` creates a version-6 ledger, with a random `instance_id` and
-`AUTOINCREMENT` ids for locations, mappings and inventory, and a version-9
+`AUTOINCREMENT` ids for locations, mappings and inventory, and a version-11
 history schema. The ledger
 freezes hosts, stable volumes plus mutable evidence, role-free locations,
 mappings, current versus attested inventory state, mapping-scoped
@@ -492,7 +492,7 @@ integrity, and mapping-pair statements use at most the batch size plus two
 parameters, row-ID statements use at most the batch size plus one, and
 two-column identity statements use at most twice the batch size plus one.
 
-History (version 10) creates a provisional `history_runs` row at the first durable
+History (version 11) creates a provisional `history_runs` row at the first durable
 window and appends disposition-bound reliable receipts to `history_events`.
 Canonical and exact-duplicate rows retain their envelopes; a supported
 oversized event retains only bounded metadata, reason, and its original payload
@@ -1155,8 +1155,9 @@ transaction, which rolls back. The first is ledger v5 to v6 (M2-B21): it
 creates the two correspondence indexes in place and sets the version, with
 no rebuild, so the instance, lineage and ids stay as they were. History v9
 to v10 adds only `history_prune_marks`, `history_prune_counts` and their
-write guards. Each 0.1.0 database takes both steps in one transaction,
-verified once, with one backup of its source version.
+write guards, and History v10 to v11 (M2-B11) only the empty `history_notes`
+table. Each 0.1.0 database takes every step from its version in one
+transaction, verified once, with one backup of its source version.
 
 ### Formats and metadata
 
@@ -1207,8 +1208,8 @@ verified once, with one backup of its source version.
   no reset and no "newer" claim. Any other role-less database above the current
   version is refused as unsupported. The supported older sources are v0.1.0's
   format, ledger v4 or history v8 with its released contract id, no `role`
-  row, and exactly the released topology, and ledger v5 and History v9 with exactly
-  their frozen metadata and topology (`_FROZEN_VERSIONS`).
+  row, and exactly the released topology, and ledger v5 and History v9 and v10
+  with exactly their frozen metadata and topology (`_FROZEN_VERSIONS`).
   `data_epoch` is not read; every 0.1.0 database is treated as epoch 8 (user
   decision, 2026-11-19).
 - Each database is judged and migrated on its own, in its own transaction (user
