@@ -216,8 +216,8 @@ def _remove_run(connection: sqlite3.Connection, run: sqlite3.Row) -> tuple[int, 
 def _compact(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA busy_timeout = 0")
     connection.execute("VACUUM")
-    if connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
-        raise sqlite3.OperationalError("History checkpoint busy")
+    # A reader elsewhere can only delay this. A later checkpoint returns the space.
+    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
 
 
 def _finish_prune(
@@ -262,6 +262,9 @@ def commit_history_prune(
         connection.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY, False)
         totals = [PruneStage(), PruneStage()]
         try:
+            # Two integers per receipt of one run, so memory holds them. Only
+            # compaction needs a usable temporary folder.
+            connection.execute("PRAGMA temp_store = MEMORY")
             connection.execute(
                 "CREATE TEMP TABLE removed(event_seq INTEGER PRIMARY KEY, item_order INTEGER)"
             )
@@ -283,6 +286,7 @@ def commit_history_prune(
                     if not connection.in_transaction:
                         totals = pending
                     raise
+            connection.execute("PRAGMA temp_store = DEFAULT")
             return _finish_prune(connection, *totals)
         except KeyboardInterrupt:
             connection.rollback()

@@ -1871,8 +1871,10 @@ budget gives no fixed byte ceiling.
 
 After deletion, allow roughly the kept database size twice for compaction,
 once in the temporary folder and once beside History. `VACUUM` and a
-truncating WAL checkpoint return space to disk. A failure leaves committed
-deletions in force. If both stages are empty and free pages remain, commit
+truncating WAL checkpoint return space to disk. A reader in another process
+can delay that until it finishes and History is next written, which is not a
+failure. Only compaction needs a usable temporary folder. A failure leaves
+committed deletions in force. If both stages are empty and free pages remain, commit
 retries compaction. For a `PRUNED` result, `compacted` is true on success.
 When false, an error indicates failed compaction and no error means there
 was nothing to do.

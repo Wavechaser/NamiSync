@@ -320,9 +320,37 @@ def test_batch_failure_and_busy_compaction_report_committed_counts(tmp_path, mon
         reader.execute("BEGIN")
         assert reader.execute("SELECT count(*) FROM history_events").fetchone()[0] == 1
         result = _commit(path, _review(path))
-    assert result.check == PruneCheck.PRUNED and result.error and not result.compacted
+    assert result.check == PruneCheck.PRUNED and result.error is None and result.compacted
     assert result.stage_one == PruneStage(1, 1, 1, NOW, NOW)
     assert not _review(path).stage_one.runs
+
+
+def test_a_reader_elsewhere_delays_only_the_return_of_space(tmp_path):
+    path = tmp_path / "history.db"
+    _record(path, [replace(NOOP, item_id=f"{i:032x}", path="x" * 4000) for i in range(100)])
+    size = path.stat().st_size
+    with closing(connect_history_reader(path)) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM history_events").fetchone()
+        result = _commit(path, _review(path))
+        assert result.compacted and result.error is None
+        assert path.stat().st_size >= size
+    _record(path, [COPY], number=2)
+    assert path.stat().st_size < size / 2
+
+
+def test_only_compaction_uses_the_temporary_folder(tmp_path, monkeypatch):
+    # A run too large for SQLite's page cache spilled to the folder mid-prune.
+    path = tmp_path / "history.db"
+    _record(path, [NOOP])
+    seen = []
+    for name in ("_remove_run", "_compact"):
+        def spy(connection, *args, name=name, original=getattr(prune, name)):
+            seen.append((name, connection.execute("PRAGMA temp_store").fetchone()[0]))
+            return original(connection, *args)
+        monkeypatch.setattr(prune, name, spy)
+    assert _commit(path, _review(path)).compacted
+    assert seen == [("_remove_run", 2), ("_compact", 0)]
 
 
 def test_empty_prune_retries_compaction_only_while_free_pages_remain(tmp_path, monkeypatch):
