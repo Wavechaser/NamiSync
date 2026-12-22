@@ -24,7 +24,7 @@ globalThis.dataProbe = {
 const modules = await assetModules(process.argv[2], {
   "bridge.js": `
     const call = (name) => (...args) => globalThis.dataProbe.call(name, args);
-    export const listLocations = call("list");
+    export const listLocations = (after, delay, query) => call("list")(after, delay, ...(query ? [query] : []));
     export const readLocationCounts = call("counts");
     export const reviewPurge = call("review purge");
     export const commitPurge = call("commit purge");
@@ -274,6 +274,59 @@ const cases = {
     await answer("list", listed([]));
     assert.equal(view.message(), "The ledger holds no locations. An inventory or a sync records the folders it uses.");
     assert.deepEqual(sent(), [], "nothing polls");
+  },
+
+  async search() {
+    let timer;
+    globalThis.setTimeout = (callback, delay) => { timer = { callback, delay }; return timer; };
+    globalThis.clearTimeout = (value) => { if (timer === value) timer = null; };
+    calls.length = 0;
+    const view = dataApp();
+    await view.enter();
+    await answer("list", fullPage(1, "32"));
+    const count = take("counts");
+    view.button("Next").click();
+    const old = take("list");
+    const search = byClass(view.root, "nami-plan-review__search");
+    const [field, clear] = search.children;
+    field.value = "vol:Archive";
+    field.dispatch("input");
+    assert.deepEqual(sent(), [], "typing is debounced");
+    field.dispatch("keydown", { key: "Enter" });
+    assert.deepEqual(sent(), [["list", null, "vol:Archive"]]);
+    old.resolve(listed([located(40)]));
+    count.resolve(counted());
+    await flush();
+    assert.equal(view.rows().length, 0);
+    await answer("list", fullPage(41, "72"));
+    view.select();
+    const late = take("counts");
+    view.button("Next").click();
+    assert.deepEqual(sent(), [["list", "72", "vol:Archive"]]);
+    const next = take("list");
+    field.value = "path:Other";
+    field.dispatch("input");
+    assert.equal(timer.delay, 150);
+    timer.callback();
+    assert.deepEqual(sent(), [["list", null, "path:Other"]]);
+    assert.deepEqual(view.offered(), [false, false]);
+    assert.equal(view.place(), "No location selected");
+    await answer("list", listed([]));
+    next.resolve(listed([located(73)]));
+    late.resolve(counted());
+    await flush();
+    assert.equal(view.message(), "No locations match your search.");
+    field.value = "é".repeat(32769);
+    field.dispatch("input");
+    timer.callback();
+    take("list").reject(new RangeError());
+    await flush();
+    assert.equal(view.message(), "Shorten or edit the search text and try again.");
+    clear.click();
+    assertSameNode(document.activeElement, field);
+    assert.deepEqual(sent(), [["list", null]]);
+    await view.enter("database");
+    assert.equal(search.hidden, true);
   },
 
   // Refresh, a page move and leaving each drop an older reply.

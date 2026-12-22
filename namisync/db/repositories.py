@@ -1160,6 +1160,7 @@ class LedgerRepository:
 
     def list_locations(
         self, *, after_location_id: int | None = None,
+        matches: Callable[[LocationSnapshot, str | None], bool] | None = None,
     ) -> LedgerLocationPage:
         """At most ``LOCATION_PAGE_SIZE`` locations in id order, after a location id.
 
@@ -1167,6 +1168,7 @@ class LedgerRepository:
         so a page costs the same whatever the inventory holds. Location ids
         only grow within a ledger instance, so a page's last id continues
         the listing; a location removed between pages is simply absent.
+        Stream past nonmatches within the same read, stopping at one extra match.
         """
 
         if after_location_id is not None:
@@ -1178,30 +1180,25 @@ class LedgerRepository:
                  FROM locations AS location
                  JOIN volumes AS volume ON volume.id = location.volume_id
                 WHERE location.id > ?
-                ORDER BY location.id
-                LIMIT ?""",
-            (
-                0 if after_location_id is None else after_location_id,
-                LOCATION_PAGE_SIZE + 1,
-            ),
-        ).fetchall()
-        return LedgerLocationPage(
-            tuple(
-                LedgerLocationSnapshot(
-                    LocationSnapshot(
-                        location_id=int(row["id"]),
-                        volume_id=VolumeId(row["serial"], row["fs_type"]),
-                        volume_relative_path=row["volume_relative_path"],
-                        mount_hint=row["device_id"],
-                    ),
-                    row["label"],
-                    decode_utc(row["created_at"]),
-                    decode_utc(row["last_seen_at"]),
-                )
-                for row in rows[:LOCATION_PAGE_SIZE]
-            ),
-            len(rows) > LOCATION_PAGE_SIZE,
+                ORDER BY location.id""",
+            (0 if after_location_id is None else after_location_id,),
         )
+        page: list[LedgerLocationSnapshot] = []
+        for row in rows:
+            location = LocationSnapshot(
+                location_id=int(row["id"]),
+                volume_id=VolumeId(row["serial"], row["fs_type"]),
+                volume_relative_path=row["volume_relative_path"],
+                mount_hint=row["device_id"],
+            )
+            if matches is not None and not matches(location, row["label"]):
+                continue
+            if len(page) == LOCATION_PAGE_SIZE:
+                return LedgerLocationPage(tuple(page), True)
+            page.append(LedgerLocationSnapshot(
+                location, row["label"], decode_utc(row["created_at"]), decode_utc(row["last_seen_at"]),
+            ))
+        return LedgerLocationPage(tuple(page), False)
 
     def review_location_forget(self, location_id: int):
         """Forget's population and token for one location in one read snapshot,

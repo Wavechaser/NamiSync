@@ -323,10 +323,19 @@ def test_the_listing_pages_every_location_by_id_without_reading_inventory(
             after_location_id=first.locations[-1].location.location_id,
         )
         past = repository.list_locations(after_location_id=10_000)
+        last = repository.list_locations(
+            matches=lambda location, label: location.volume_relative_path == f"Folder {LOCATION_PAGE_SIZE + 44}",
+        )
+        filtered = repository.list_locations(
+            matches=lambda location, label: label == "Backup",
+        )
 
     assert len(first.locations) == LOCATION_PAGE_SIZE and first.has_more
     assert len(second.locations) == 44 and not second.has_more
     assert past.locations == () and not past.has_more
+    assert last.locations == second.locations[-1:] and not last.has_more
+    assert len(filtered.locations) == LOCATION_PAGE_SIZE and filtered.has_more
+    assert all(item.volume_label == "Backup" for item in filtered.locations)
     ids = [item.location.location_id for item in (*first.locations, *second.locations)]
     assert ids == list(range(1, LOCATION_PAGE_SIZE + 45))
     root, seventh = first.locations[0], first.locations[6]

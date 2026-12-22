@@ -3,6 +3,7 @@ import { createTree } from "./data_table.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { button, cell, createPaging, element, iconButton, pageTable } from "./page_parts.js";
 import { hidesCharacters, renderFilesystemText, renderText, updateText, visibleFilesystemText, volumeLabel, volumeText } from "./render.js";
+import { createSearchBox } from "./review_toolbar.js";
 
 const ROW_HEIGHT = 40;
 const numeral = (count) => count.toLocaleString("en-US");
@@ -390,7 +391,12 @@ export function createDataPage(createCommands, confirmations) {
       commands.refresh();
     });
     const heading = element("h2");
-    header.append(heading, refresh);
+    const search = createSearchBox("locations", "Search locations", (query) => {
+      paging.release();
+      commands.search(query);
+    });
+    search.field.title = "Search recorded paths and volumes. Use path:, volume: or vol: to narrow your search.";
+    header.append(heading, search.element, refresh);
     const notice = element("div", "nami-data__notice");
     notice.setAttribute("role", "status");
 
@@ -463,7 +469,7 @@ export function createDataPage(createCommands, confirmations) {
     locationsPane.append(list, card, pager);
     root.append(header, notice, locationsPane, files);
     view = {
-      root, heading, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
+      root, heading, search, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
       place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, groups, fileActions: new Map(),
       details: new Map(),
     };
@@ -527,6 +533,11 @@ export function createDataPage(createCommands, confirmations) {
     const held = focused !== null && focused !== undefined && view.root.contains(focused);
     renderText(view.heading, model.database ? "Database" : "Locations");
     view.locationsPane.hidden = model.database;
+    view.search.element.hidden = model.database;
+    if (!view.search.pending && view.search.field.value !== model.list.query) {
+      view.search.field.value = model.list.query;
+      view.search.clear.hidden = model.list.query === "";
+    }
     view.files.hidden = !model.database;
     paintNotice();
     paintList();
@@ -578,9 +589,11 @@ export function createDataPage(createCommands, confirmations) {
 
   function paintList() {
     const { state, reason, rows, previous, next } = model.list;
-    const message = state === "unreadable" || state === "failed" ? unreadable(reason)
+    const message = state === "invalid-query" ? "Shorten or edit the search text and try again."
+      : state === "unreadable" || state === "failed" ? unreadable(reason)
       : state === "listed" && rows.length === 0
-        ? "The ledger holds no locations. An inventory or a sync records the folders it uses."
+        ? model.list.query ? "No locations match your search."
+          : "The ledger holds no locations. An inventory or a sync records the folders it uses."
         : model.delayed ? "Still reading the ledger…" : "";
     updateText(view.message, message);
     view.message.hidden = message === "";
@@ -763,6 +776,9 @@ export function createDataPage(createCommands, confirmations) {
       }
       return view.root;
     },
-    enter: commands.enter,
+    enter() {
+      view?.search.cancelTimer();
+      commands.enter();
+    },
   });
 }

@@ -625,7 +625,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `list_history_runs` | `{activity_kind:null\|ActivityKind\|[ActivityKind],since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
-| `list_locations` | `{after:null\|LocationId}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
+| `list_locations` | `{after:null\|LocationId,query?:string}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
 | `read_location_counts` | `{location_id:LocationId}` | `{state:"counted"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
 | `review_purge` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|PurgeReview}` | 5 s feedback; no deadline or automatic retry |
 | `commit_purge` | `{location_id:LocationId,token:HexId}` | `LocationCommit` | 5 s feedback; no deadline; no mutation replay |
@@ -1414,7 +1414,14 @@ nothing and answers `changed`.
 
 `list_locations` pages by id after the cursor, 32 at most (an adapter constant,
 never browser input): each text can be a maximal path, and 32 stay under 6.4 MB.
-`next_after` is the last id of a page that has more, otherwise null. A
+`query` is optional and uses the same UTF-8 bound as review search within
+the complete request wall. The workflow filters before paging by literal
+case-insensitive substring (Unicode case folding). The recorded path includes
+the mount when available. Volume identity includes the label when available,
+one separating space and the serial, or just the serial. A leading `path:`,
+`volume:` or `vol:` restricts the field, ignoring whitespace after the colon.
+An omitted or empty search term matches all. A changed query starts with a
+null cursor. `next_after` is the last id of a page that has more matches, otherwise null. A
 `LedgerLocation` is exactly `{location_id,text,volume_label,volume_serial,last_recorded_at}`,
 `text` and the volume fields display only. `LocationCounts` is exactly
 `{rows,verified,unverified,modified,mismatched,missing,acknowledged,mappings}`;

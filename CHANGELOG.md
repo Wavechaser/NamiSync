@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment G
 
+#### Search all recorded locations (2026-12-22)
+
+Locations searches across pages by recorded path, volume label and serial.
+Matches are literal and case-insensitive. Use `path:` to search only paths
+or `vol:` or `volume:` to search only volumes.
+
 #### Align title selectors and move Setup mode into the title strip (2026-12-22)
 
 Setup switches between Sync and Integrity above the work cards. Setup,

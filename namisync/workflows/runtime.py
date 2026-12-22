@@ -1019,15 +1019,14 @@ class LocalWorkflowRuntime:
                 repository.get_recent_sync_activity()
             )
 
-    def list_locations(self, *, after: int | None = None) -> LedgerLocationPageView:
+    def list_locations(self, *, after: int | None = None, query: str = "") -> LedgerLocationPageView:
         """One page of the ledger's locations by id, after location ``after``; writes nothing.
 
-        Reads locations and their volumes, never inventory, so a page costs
-        the same however many rows the ledger holds.
+        Search only the recorded path and volume identity, never live roots or inventory.
         """
 
         with self._ledger_read() as repository:
-            page = repository.list_locations(after_location_id=after)
+            page = repository.list_locations(after_location_id=after, matches=_location_filter(query))
         locations = tuple(
             LedgerLocationView(
                 record.location.location_id,
@@ -4240,6 +4239,32 @@ def _volume_relative_path(path: str, evidence: VolumeEvidence | None) -> str:
 
 def _volume_resource_key(volume: VolumeId) -> str:
     return f"{volume.serial}:{volume.fs_type}"
+
+
+def _location_filter(query: str) -> Callable[[LocationSnapshot, str | None], bool] | None:
+    folded = query.casefold()
+    field, colon, rest = folded.partition(":")
+    if colon and field in ("path", "volume", "vol"):
+        needle = rest.lstrip()
+    else:
+        field, needle = "", folded
+    if not needle:
+        return None
+
+    def matches(location: LocationSnapshot, label: str | None) -> bool:
+        if field != "path":
+            serial = location.volume_id.serial
+            identity = f"{label} {serial}" if label else serial
+            if needle in identity.casefold():
+                return True
+        if field in ("volume", "vol"):
+            return False
+        path = location.volume_relative_path
+        if location.mount_hint is not None:
+            path = _join_volume_root(location.mount_hint, path)
+        return needle in path.casefold()
+
+    return matches
 
 
 def _forget_location_text(location: LocationSnapshot) -> str:

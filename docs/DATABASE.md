@@ -826,12 +826,14 @@ newly committed history. No public repository method materializes all detail
 for a run.
 
 The location read model (M2-B3a: Locations and `namisync locations`) is
-two ledger reads. `LedgerRepository.list_locations(after_location_id=)`
+two ledger reads. `LedgerRepository.list_locations(after_location_id=, matches=)`
 returns at most `LOCATION_PAGE_SIZE` (256) locations after an id, in id
 order, each joined to its volume (serial, filesystem, label, mount hint) with
-its `created_at` and `last_seen_at`, and whether more follow: one range of
-the locations' primary key that reads no inventory, so a page costs the same
-however large the ledger. Location ids only grow within a ledger instance, so
+its `created_at` and `last_seen_at`, and whether more follow. The reader
+streams one primary-key range, applying the optional workflow predicate
+until the first match beyond the page or exhaustion. Sparse searches can
+visit every remaining location. No inventory read or search index is needed.
+Location ids only grow within a ledger instance, so
 the last id continues the listing.
 `read_location_counts(location_id)` counts one location's rows in one read
 snapshot: `total`, `verified`, `unverified`, `modified` and `mismatched`

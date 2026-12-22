@@ -1862,9 +1862,10 @@ function requireLocationId(value, caller) {
   if (!isLocationId(value)) throw new TypeError(`${caller} requires a location id`);
 }
 
-export function listLocations(after = null, onDelayed = null) {
+export function listLocations(after = null, onDelayed = null, query = "") {
   if (after !== null) requireLocationId(after, "listLocations");
-  return dispatchData("list_locations", { after },
+  if (!isSearchQuery(query)) throw new RangeError("listLocations requires a bounded search query");
+  return dispatchData("list_locations", query ? { after, query } : { after },
     (value) => validateHistoryReply(value, "page", ["listed"], (page) => validateLocationPage(page, after)),
     onDelayed);
 }
@@ -3545,12 +3546,15 @@ function isPlanViewGesture(value) {
   return isTreeViewGesture(value, filters);
 }
 
+function isSearchQuery(value) {
+  return isValidUnicode(value) && new TextEncoder().encode(value).length <= 65536;
+}
+
 function isTreeViewGesture(value, filters) {
   return isExactObject(value, [
     "searchQuery", "filters", "sortColumn", "sortDirection",
     "collapseNodeId", "collapsed",
-  ]) && isValidUnicode(value.searchQuery)
-    && new TextEncoder().encode(value.searchQuery).length <= 65536
+  ]) && isSearchQuery(value.searchQuery)
     && Array.isArray(value.filters) && value.filters.length <= filters.size
     && value.filters.every((item) => filters.has(item))
     && new Set(value.filters).size === value.filters.length

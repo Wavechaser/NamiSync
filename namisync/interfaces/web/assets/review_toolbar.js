@@ -26,6 +26,74 @@ function iconButton(className, label, action, ...icons) {
   return value;
 }
 
+export function createSearchBox(action, searchLabel, onSearch, onDraft = () => {}) {
+  const searchBox = element("div", "nami-plan-review__search");
+  const field = element("input", "nami-input");
+  field.type = "search";
+  field.autocomplete = "off";
+  field.dataset.action = `${action}-search`;
+  const clear = iconButton("nami-button nami-button--clear nami-button--icon nami-plan-review__search-clear",
+    "Clear search", `${action}-search-clear`, "dismiss");
+  clear.hidden = true;
+  const submit = iconButton("nami-button nami-button--clear nami-button--icon nami-plan-review__search-submit",
+    "Search now", `${action}-search-submit`, "search");
+  searchBox.append(field, clear, submit);
+  let timer = null;
+  let lastSubmit = -Infinity;
+  function setSearchLabel(text) { field.placeholder = field.ariaLabel = text; }
+  setSearchLabel(searchLabel);
+  function cancelTimer() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  }
+  function schedule(delay) {
+    cancelTimer();
+    timer = setTimeout(() => {
+      timer = null;
+      onSearch(field.value);
+    }, delay);
+  }
+
+  field.addEventListener("input", () => {
+    onDraft();
+    clear.hidden = field.value === "";
+    schedule(SEARCH_DELAY_MS);
+  });
+  // Enter and the submit button share one repeat guard; a guarded repeat
+  // leaves the pending typing timer in place.
+  function submitSearch() {
+    if (field.disabled) return;
+    const now = performance.now();
+    if (now - lastSubmit < SEARCH_DELAY_MS) return;
+    lastSubmit = now;
+    cancelTimer();
+    onSearch(field.value);
+  }
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submitSearch();
+    }
+  });
+  submit.addEventListener("click", submitSearch);
+  // Clear keeps focus in the field and searches at once, without the guard.
+  clear.addEventListener("pointerdown", (event) => event.preventDefault());
+  clear.addEventListener("click", () => {
+    if (field.disabled) return;
+    cancelTimer();
+    field.value = "";
+    onDraft();
+    clear.hidden = true;
+    field.focus();
+    onSearch("");
+  });
+
+  return Object.freeze({
+    element: searchBox, field, clear, submit, setSearchLabel, cancelTimer, schedule,
+    get pending() { return timer !== null; },
+  });
+}
+
 // filters: [[key, label]] categories after All. action names the search data
 // actions (`${action}-search`); subject names the current-target controls
 // ("operation" or "item"). onSearch(query), onFilters(selected),
@@ -41,17 +109,15 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     if (owner !== null && !filtersDisabled) onFilters(selected);
   });
   filterGroup.append(filterMenu.element);
-  const searchBox = element("div", "nami-plan-review__search");
-  const field = element("input", "nami-input");
-  field.type = "search";
-  field.autocomplete = "off";
-  field.dataset.action = `${action}-search`;
-  const clear = iconButton("nami-button nami-button--clear nami-button--icon nami-plan-review__search-clear",
-    "Clear search", `${action}-search-clear`, "dismiss");
-  clear.hidden = true;
-  const submit = iconButton("nami-button nami-button--clear nami-button--icon nami-plan-review__search-submit",
-    "Search now", `${action}-search-submit`, "search");
-  searchBox.append(field, clear, submit);
+  const search = createSearchBox(action, searchLabel, (query) => {
+    deferred = owner === null || !searchAdmitted;
+    if (!deferred) onSearch(query);
+  }, () => { draft = true; deferred = false; });
+  const { element: searchBox, field, clear, submit, setSearchLabel, cancelTimer } = search;
+  function arm(delay) {
+    deferred = false;
+    search.schedule(delay);
+  }
   toolbar.append(filterGroup, searchBox);
 
   const goToCurrent = element("div", "nami-plan-review__floating-controls");
@@ -80,65 +146,10 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
   let searchAdmitted = false;
   let draft = false; // typed text the server has not yet confirmed
   let deferred = false; // a typed search waiting until search is admitted
-  let timer = null;
-  let lastSubmit = -Infinity;
   let toggleFocusReturn = false; // the toggle lent focus to fallbackFocus
   for (const type of ["keydown", "pointerdown"]) {
     fallbackFocus.addEventListener(type, () => { toggleFocusReturn = false; });
   }
-  function setSearchLabel(text) { field.placeholder = field.ariaLabel = text; }
-  setSearchLabel(searchLabel);
-  function cancelTimer() {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-  }
-  // The typed search goes to the review rendered when the timer fires; while
-  // search is refused it waits for a later render that admits it.
-  function arm(delay) {
-    cancelTimer();
-    deferred = false;
-    timer = setTimeout(() => {
-      timer = null;
-      if (owner !== null && searchAdmitted) onSearch(field.value);
-      else deferred = true;
-    }, delay);
-  }
-
-  field.addEventListener("input", () => {
-    draft = true;
-    clear.hidden = field.value === "";
-    arm(SEARCH_DELAY_MS);
-  });
-  // Enter and the submit button share one repeat guard; a guarded repeat
-  // leaves the pending typing timer in place.
-  function submitSearch() {
-    if (owner === null || field.disabled) return;
-    const now = performance.now();
-    if (now - lastSubmit < SEARCH_DELAY_MS) return;
-    lastSubmit = now;
-    cancelTimer();
-    deferred = false;
-    onSearch(field.value);
-  }
-  field.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      submitSearch();
-    }
-  });
-  submit.addEventListener("click", submitSearch);
-  // Clear keeps focus in the field and searches at once, without the guard.
-  clear.addEventListener("pointerdown", (event) => event.preventDefault());
-  clear.addEventListener("click", () => {
-    if (owner === null || field.disabled) return;
-    cancelTimer();
-    deferred = false;
-    field.value = "";
-    draft = true;
-    clear.hidden = true;
-    field.focus();
-    onSearch("");
-  });
   go.addEventListener("click", () => {
     if (owner !== null && !go.disabled) onNavigateCurrent(false);
   });
@@ -157,7 +168,7 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
   // read or queued; the field then shows the server's query, including one a
   // conflict restored.
   function preserveSearch() {
-    if (owner !== null && (timer !== null || deferred)) owner.queuedSearchQuery = field.value;
+    if (owner !== null && (search.pending || deferred)) owner.queuedSearchQuery = field.value;
     cancelTimer();
     draft = deferred = false;
   }
@@ -168,7 +179,7 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     const replaced = next !== owner;
     if (nextScope !== scope) {
       preserveSearch();
-    } else if (replaced && timer !== null) {
+    } else if (replaced && search.pending) {
       cancelTimer();
       deferred = true;
     }
@@ -192,7 +203,7 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
       if (field.value !== view.query && field.value !== view.queued) arm(SEARCH_DELAY_MS);
       else deferred = false;
     } else if (deferred && searchAdmitted) arm(0);
-    if (draft && searchAdmitted && timer === null && !deferred && !view.viewPending && (view.queued ?? null) === null) draft = false;
+    if (draft && searchAdmitted && !search.pending && !deferred && !view.viewPending && (view.queued ?? null) === null) draft = false;
     if (!draft) field.value = view.queued ?? view.query;
     clear.hidden = field.value === "";
     filtersDisabled = view.admits.filters !== true;

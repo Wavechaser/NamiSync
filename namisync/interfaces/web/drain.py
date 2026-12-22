@@ -848,8 +848,8 @@ class TaskRegistry:
     # The Data page's reads and its forget and purge (M2-B3a) are not
     # task-bound: the service checks the window's tasks itself.
 
-    def list_locations(self, *, after):
-        return self._lifecycle.list_locations(after=after)
+    def list_locations(self, *, after, query=""):
+        return self._lifecycle.list_locations(after=after, query=query)
 
     def read_location_counts(self, location_id):
         return self._lifecycle.read_location_counts(location_id)

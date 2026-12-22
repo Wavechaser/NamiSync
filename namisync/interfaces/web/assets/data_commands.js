@@ -46,7 +46,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   const reads = slot("data-read");
   // after: the cursor of the page shown or asked for (null: the first page);
   // earlier: the cursors of the pages Next left, nearest last.
-  const list = { after: null, earlier: [], page: null, state: "idle", reason: null, delayed: false };
+  const list = { query: "", after: null, earlier: [], page: null, state: "idle", reason: null, delayed: false };
   // Each shown location's counts, by id.
   let counts = new Map();
   let selected = null;
@@ -73,7 +73,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     const rows = shownLocations().map(row);
     render(Object.freeze({
       list: Object.freeze({
-        state: list.state, reason: list.reason, rows: Object.freeze(rows),
+        query: list.query, state: list.state, reason: list.reason, rows: Object.freeze(rows),
         previous: list.earlier.length > 0, next: listed && list.page.next_after !== null,
       }),
       database: nav.location.page === "database",
@@ -137,9 +137,9 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
         if (!live()) return;
         list.delayed = true;
         publish();
-      });
-    } catch {
-      reply = { state: "failed", reason: null, page: null };
+      }, list.query);
+    } catch (error) {
+      reply = { state: error instanceof RangeError ? "invalid-query" : "failed", reason: null, page: null };
     }
     if (!live()) return;
     // The page's last location was forgotten: show the page before it.
@@ -191,6 +191,13 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     const page = nav.location.page;
     if (results[page]?.shown) results[page] = null;
     Object.assign(list, { after: null, earlier: [], page: null, state: "idle", delayed: false });
+    refresh();
+  }
+
+  function search(query) {
+    if (nav.location.page !== "locations" || query === list.query) return;
+    selected = null;
+    Object.assign(list, { query, after: null, earlier: [], page: null });
     refresh();
   }
 
@@ -427,7 +434,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
 
   publish();
   return Object.freeze({
-    enter, refresh, next, previous, select,
+    enter, refresh, search, next, previous, select,
     purge: () => start("purge"), forget: () => start("forget"), check, backup, restore, remove,
   });
 }

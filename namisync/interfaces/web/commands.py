@@ -338,7 +338,7 @@ class TaskAuthority(Protocol):
         self, run_token: str, *, after_order: int, through_order: int | None, limit: int,
     ) -> HistoryItemPageView: ...
 
-    def list_locations(self, *, after: int | None) -> LedgerLocationPageView: ...
+    def list_locations(self, *, after: int | None, query: str = "") -> LedgerLocationPageView: ...
 
     def read_location_counts(self, location_id: int) -> LocationCountsView | None: ...
 
@@ -841,6 +841,7 @@ class _ReadHistoryItemsPayload:
 @dataclass(frozen=True, slots=True)
 class _ListLocationsPayload:
     after: int | None
+    query: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1262,7 +1263,7 @@ def production_command_specs(
             raise TypeError("list_locations received an unvalidated payload")
 
         def read() -> tuple[str, object]:
-            page = registry.list_locations(after=payload.after)
+            page = registry.list_locations(after=payload.after, query=payload.query)
             if type(page) is not LedgerLocationPageView:
                 raise RuntimeError("ledger service returned invalid data")
             shown = page.locations[:_LOCATION_PAGE_SIZE]
@@ -2983,12 +2984,22 @@ def _location_id(value: object, command: str) -> int:
     raise CommandPayloadError(f"{command} payload is invalid")
 
 
+def _search_query(value: object, command: str) -> str:
+    try:
+        if type(value) is str and len(value.encode("utf-8")) <= 65_536:
+            return value
+    except UnicodeEncodeError as error:
+        raise CommandPayloadError(f"{command} payload is invalid") from error
+    raise CommandPayloadError(f"{command} payload is invalid")
+
+
 def _validate_list_locations(value: object) -> _ListLocationsPayload:
     command = "list_locations"
-    if type(value) is not dict or set(value) != {"after"}:
+    if type(value) is not dict or set(value) not in ({"after"}, {"after", "query"}):
         raise CommandPayloadError(f"{command} payload is invalid")
     after = value["after"]
-    return _ListLocationsPayload(None if after is None else _location_id(after, command))
+    query = _search_query(value.get("query", ""), command)
+    return _ListLocationsPayload(None if after is None else _location_id(after, command), query)
 
 
 def _validate_location(command: str) -> Callable[[object], _LocationPayload]:
@@ -3299,7 +3310,7 @@ def _validate_update_tree_view(value: object, allowed_filters: frozenset[str], c
         raise CommandPayloadError(f"{command} payload is invalid")
     task_id = value["task_id"]
     expected_revision = value["expected_revision"]
-    search_query = value["search_query"]
+    search_query = _search_query(value["search_query"], command)
     filters = value["filters"]
     collapse_node_id = value["collapse_node_id"]
     collapsed = value["collapsed"]
@@ -3308,7 +3319,6 @@ def _validate_update_tree_view(value: object, allowed_filters: frozenset[str], c
         or _TASK_ID.fullmatch(task_id) is None
         or not _is_javascript_safe_integer(expected_revision)
         or expected_revision < 0
-        or type(search_query) is not str
         or type(filters) is not list
         or len(filters) > len(allowed_filters)
         or any(type(item) is not str or item not in allowed_filters for item in filters)
@@ -3323,8 +3333,6 @@ def _validate_update_tree_view(value: object, allowed_filters: frozenset[str], c
     ):
         raise CommandPayloadError(f"{command} payload is invalid")
     try:
-        if len(search_query.encode("utf-8")) > 65_536:
-            raise ValueError
         sort_column = PlanSortColumn(value["sort_column"])
         sort_direction = SortDirection(value["sort_direction"])
         if sort_column is PlanSortColumn.PATH and sort_direction is not SortDirection.ASCENDING:

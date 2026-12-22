@@ -2054,10 +2054,11 @@ adjustment at `fcc2ffb8`, all five installed gallery and preset checks passed.
   - **M2-G21** (complete 2026-12-22). Editable Setup has its own Sync
     and Integrity selector. Title selectors align with work cards. Setup,
     task shell and 18 frame checks passed, including long status text.
-  - **M2-G22** Locations search uses the review search interaction and
-    filters recorded paths and volume identities before paging through
-    the bridge, workflow and ledger. Check scope prefixes, literal matches,
-    stale results and selection safety. No search index or live probes.
+  - **M2-G22** (complete 2026-12-22). Locations uses the review search
+    control. The workflow matches recorded paths and volume identities
+    before paging, without an index or live probes. Reader, bridge and
+    installed Data checks covered literal matches, prefixes and paging.
+    The frontend probe covered stale reads and selection reset.
   - **M2-G23** Match review progress smoothing within the same file row.
     Check resets, motion preferences and both review pages.
   - **M2-G24** Show the selector and nearby calendars in the gallery.

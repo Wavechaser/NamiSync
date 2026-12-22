@@ -58,6 +58,9 @@ const otherToken = replies.forget.review.token;
 const id = location;
 await accepts(() => bridge.listLocations(), replies.list, "list_locations", { after: null });
 await accepts(() => bridge.listLocations("32"), replies.last, "list_locations", { after: "32" });
+await accepts(() => bridge.listLocations("32", null, "path:%_"), replies.last, "list_locations",
+  { after: "32", query: "path:%_" });
+assert.throws(() => bridge.listLocations(null, null, "é".repeat(32769)), RangeError);
 await accepts(() => bridge.readLocationCounts(id), replies.counts, "read_location_counts", { location_id: id });
 await accepts(() => bridge.readLocationCounts(id), replies.gone, "read_location_counts", { location_id: id });
 await accepts(() => bridge.reviewPurge(id), replies.purge, "review_purge", { location_id: id });

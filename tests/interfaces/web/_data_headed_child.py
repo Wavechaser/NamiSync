@@ -184,6 +184,18 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(() => shown(selector()), "the History and Data selector");
   choose("locations");
   await until(settled, "every listed location's counts");
+  const field = action("locations-search");
+  const total = rows().length;
+  if (!inView(field) || field.getBoundingClientRect().right > page().querySelector(".nami-data__refresh").getBoundingClientRect().left)
+    throw new Error("Locations search layout");
+  field.value = "PATH:" + paths.library.toUpperCase();
+  field.dispatchEvent(new Event("input"));
+  await until(() => rows().length < total && library() && settled(), "filter by recorded path");
+  field.value = "vol:" + library().children[1].lastElementChild.textContent.toLowerCase();
+  field.dispatchEvent(new Event("input"));
+  await until(() => rows().length === total && settled(), "filter by volume serial");
+  action("locations-search-clear").click();
+  await until(() => rows().length === total && settled(), "clear location search");
   const body = page().querySelector(".nami-table__body");
   if (rows().at(-1).getBoundingClientRect().top < body.getBoundingClientRect().bottom) {
     throw new Error("the final row must start offscreen");

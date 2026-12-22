@@ -135,6 +135,39 @@ def _on(dispatcher: BridgeDispatcher, command: str, location: int, **more: objec
     return _call(dispatcher, command, {"location_id": str(location), **more})
 
 
+def test_location_search_matches_the_recorded_path_and_volume(tmp_path: Path) -> None:
+    ledger, history = _databases(tmp_path)
+    first = _location(ledger, "Archive")
+    second = _location(ledger, "Straße%_[]", None)
+    third = _location(ledger, "Backup")
+    with closing(sqlite3.connect(ledger)) as db, db:
+        for location, label, serial in (
+            (first, None, "11111111"), (second, "Ärchive", "ABCDEF01"), (third, "Archive", "33333333"),
+        ):
+            db.execute(
+                "UPDATE volumes SET label = ?, serial = ? WHERE id = (SELECT volume_id FROM locations WHERE id = ?)",
+                (label, serial, location),
+            )
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+
+        def ids(query: str) -> list[int]:
+            result = _call(dispatcher, "list_locations", {"after": None, "query": query})
+            return [int(row["location_id"]) for row in result["page"]["locations"]]
+
+        assert ids("archive") == [first, third]
+        assert ids("PATH: Archive") == [first]
+        assert ids("vol:Archive") == [third]
+        assert ids("VoLuMe: ärchive abc") == [second]
+        assert ids("vol:1111") == [first]
+        assert ids("bcde") == [second]
+        assert ids("path:bcde") == []  # Unmounted display includes the serial, but the path does not.
+        assert ids(r"e:\ar") == [first]
+        assert ids("path:strasse%_[]") == [second]
+        assert ids("%") == [second]
+        assert ids("vol:") == [first, second, third]
+
+
 def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
     ledger, history = _databases(tmp_path)
     ids = [_location(ledger, f"Folder {index}") for index in range(33)]
@@ -142,6 +175,13 @@ def test_locations_list_by_page_and_count_one_at_a_time(tmp_path: Path) -> None:
     with NamiSyncService(ledger, history) as service:
         dispatcher = _dispatcher(TaskRegistry(service))
         first = _call(dispatcher, "list_locations", {"after": None})
+        matched = _call(dispatcher, "list_locations", {"after": None, "query": "Folder"})["page"]
+        assert matched["next_after"] == str(ids[31])
+        tail = _call(dispatcher, "list_locations", {"after": matched["next_after"], "query": "Folder"})["page"]
+        assert [row["location_id"] for row in tail["locations"]] == [str(ids[32])]
+        assert tail["next_after"] is None
+        [match] = _call(dispatcher, "list_locations", {"after": None, "query": "photos"})["page"]["locations"]
+        assert match["location_id"] == str(photos)
         assert (first["state"], first["reason"]) == ("listed", None)
         assert [row["location_id"] for row in first["page"]["locations"]] == [str(i) for i in ids[:32]]
         assert first["page"]["next_after"] == str(ids[31])
@@ -822,6 +862,7 @@ BAD_BACKUPS = (
 @pytest.mark.parametrize(("command", "payload"), [
     ("list_locations", {}),
     ("list_locations", {"after": None, "limit": 5}),
+    *(("list_locations", {"after": None, "query": query}) for query in (None, [], 2)),
     *(("list_locations", {"after": value}) for value in BAD_IDS if value is not None),
     *((command, payload) for command in ("read_location_counts", "review_purge", "review_forget")
       for payload in ({}, {"location_id": "1", "token": TOKEN}, *({"location_id": value} for value in BAD_IDS))),
@@ -845,6 +886,15 @@ def test_data_payloads_are_bounded_before_any_call(command: str, payload: object
     with pytest.raises(CommandPayloadError):
         _dispatcher(registry)._commands[command].invoke(payload, context=OPEN)
     assert _call(_dispatcher(registry), command, payload) == {"error": "invalid_payload"}
+    assert registry.calls == []
+
+
+def test_location_query_bound_before_dispatch_independent_of_the_envelope_wall() -> None:
+    registry = _Registry()
+    command = _dispatcher(registry)._commands["list_locations"]
+    for invalid in ("é" * 32_769, "\ud800"):
+        with pytest.raises(CommandPayloadError):
+            command.invoke({"after": None, "query": invalid}, context=OPEN)
     assert registry.calls == []
 
 

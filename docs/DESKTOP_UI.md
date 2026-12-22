@@ -1502,6 +1502,14 @@ came to; `data.js` renders what it publishes, with the table frame and page
 buttons it shares with History (`page_parts.js`). It reaches the ledger only
 through the Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
 
+**Search locations** sits before Refresh. It shares the review field's
+150 ms typing delay, Enter, submit and Clear controls. Search matches a
+literal substring of the recorded path or volume identity, ignoring case.
+`path:` limits it to the path. `volume:` and `vol:` limit it to the label
+and serial. A new query drops earlier list and count replies, clears
+selection and starts at the first matching page. Refresh keeps the query.
+The [reader](DATABASE.md) filters before paging without probing disks.
+
 Locations is a row-action table (Location, Volume, Last recorded, Rows, Missing,
 Acknowledged) that scrolls inside its frame, with Previous and Next below it.
 The selected location occupies a right-hand card that scrolls independently.
