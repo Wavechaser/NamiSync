@@ -395,6 +395,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - One confirmation shows how many details go and from how many runs. Every
   run keeps its outcome and counts, and no file is touched. No backup is made
   first, and the confirmation says so.
+- **Prune automatically**, off by default, does the same in the window
+  after startup and after tasks, without asking again. Shortening a period
+  or restoring History turns it off. These prunes are not listed in
+  History. The Database page shows the last one.
 - `verify --run` still works after the first stage. After the second it
   refuses and names the date.
 - `namisync reset ledger` or `reset history` archives that database and
@@ -404,7 +408,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - An interrupted restore or reset that leaves a database in parts is now
   named by `namisync check`, with commands that copy the parts back
   ([BUG-0443](docs/BUGS.md#bug-0443)).
-- History moves to version 10 and `settings.json` to version 3 at the first
+- History moves to version 10 and `settings.json` to version 4 at the first
   start. Older versions of NamiSync refuse both without changing them.
 
 #### Check, back up and restore from the desktop (2026-12-20)

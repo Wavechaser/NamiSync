@@ -18,8 +18,9 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (2026-12-22).** [G1–G24](#segment-g--gui-polish) are complete.
 [Maintenance simplification](#maintenance-simplification) and
 [database file cleanup](#database-file-cleanup) are complete.
-[Segment S is closed](#maintenance-close). B3c's manual pruning and reset are
-complete. Its automatic pruning is in progress (user, 2026-12-22).
+[Segment S is closed](#maintenance-close). B3c's pruning, manual and
+automatic, and reset are complete. Its recovery messages are next (user,
+2026-12-22).
 B22 remains on hold for the user.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1111,8 +1112,8 @@ Checkpoints:
   - **Left open** (pre-existing, in [BUGS](BUGS.md)): BUG-0441, the same
     conditions worded as access problems on the command line. BUG-0442 and
     BUG-0443 were fixed in M2-B3c.
-- **M2-B3c History pruning and archive-and-reset** (manual pruning and reset
-  delivered, 2026-12-22; automatic pruning in progress). Depends on B3a and B6. Accepted by the user, 2026-12-20. Delivered:
+- **M2-B3c History pruning and archive-and-reset** (pruning and reset
+  delivered, 2026-12-22; recovery messages accepted). Depends on B3a and B6. Accepted by the user, 2026-12-20. Delivered:
   - **O1** (`ece84e83`). [Pruning](HISTORY.md#pruning) in the History
     database. v10 adds a mark per run and stage and counts of what each stage
     removed. A pruned run's outcome and counts read as before.
@@ -1141,7 +1142,7 @@ Checkpoints:
     confirmation says so. Moves, case changes, degraded recordings and
     unknown kinds are kept at stage one. A scan records no file details in
     History, so its disappearances and reappearances are only in the ledger.
-  - **O6 Automatic pruning** (accepted by the user, 2026-12-22; in progress).
+  - **O6 Automatic pruning** (`d873935a`; accepted by the user, 2026-12-22).
     Measured on a scratch History: 188,800 details in 3.1 s in 22 batches,
     the longest 0.7 s. A weekly sync of 100,000 files therefore adds a second
     or two of pruning a week, so there is no fixed time limit.
@@ -1153,6 +1154,9 @@ Checkpoints:
       prune, and it is on only once that prune completes. Shortening either
       period, on any surface, turns it off, so a shorter period is always
       confirmed. No further question is asked.
+    - *Restore.* A completed or unconfirmed History restore, on either
+      surface, turns it off and says so. Otherwise the next pass would
+      remove what the restore brought back (orchestrator, 2026-12-22).
     - *Effects.* The same stages, validation and claims as a manual prune. No
       compaction, since new runs reuse the space, and no History run (user).
       The Database page shows when History was last pruned, read from the marks.
@@ -1161,7 +1165,9 @@ Checkpoints:
       the user's own.
     - *Limits.* A command in another process can be refused while one batch
       holds History, as with a manual prune. One run too large for the
-      five-second wait refuses a start once, retryably.
+      five-second wait refuses a start once, retryably. A kill in the few
+      milliseconds between a restore's publication and the settings write
+      leaves the switch on. The backup it came from remains.
     - *Gate.* A real task start during a pass, two processes, real kills
       between and inside batches, each consent rule at its owner, and the
       installed Data journey.
@@ -1179,7 +1185,11 @@ Checkpoints:
     [BUG-0457](BUGS.md#bug-0457).
   - **Recovery messages.** [BUG-0454](BUGS.md#bug-0454),
     [BUG-0455](BUGS.md#bug-0455) and BUG-0456 share one mechanism
-    (the ledger's last line). It goes to the user as a proposed row.
+    (the ledger's last line). The user accepted fixing the three together,
+    2026-12-22. A missing or unreadable database is never shown as empty
+    or as an access problem, and a kept original is named wherever the
+    user meets it. Not included: automatic recovery, looser admission and
+    BUG-0457.
   - **Not verified.** Daylight-saving zones, a clock moved back, a full disk,
     a network share, power loss, a packaged build, a screen reader.
   - **Non-goals.** Pruning by run, activity or folder, History export, and
