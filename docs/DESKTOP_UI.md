@@ -1089,8 +1089,8 @@ coherent conflict aligns loaded viewport before asking another click. Old owners
 #### Highlighting, Details and confirmation
 
 In forced colors, review rows keep the system canvas behind content. A leading
-stripe and a thin line along the bottom mark each highlighted row even when
-scrolled horizontally. A solid inset outline marks the active row
+stripe marks each highlighted row. A thin line along the bottom stays visible
+when horizontal scrolling hides the stripe. A solid inset outline marks the active row
 and takes precedence over the dashed hover outline. Flat action tables use
 the same hover and keyboard focus outlines. Locations marks its selected row
 with the same stripe and line.
