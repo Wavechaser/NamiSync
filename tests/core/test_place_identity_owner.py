@@ -85,6 +85,12 @@ ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
         1, "a root's path below the mount root authority observed for its volume; "
            "root authority owns root identity",
     ),
+    ("namisync/workflows/runtime.py", "_location_filter.matches", "path.casefold()"): (
+        1, "case-insensitive search of the recorded path for the Locations listing",
+    ),
+    ("namisync/workflows/runtime.py", "_location_filter.matches", "needle in path.casefold()"): (
+        1, "a literal text query selects display rows only. Location actions still use reviewed ledger ids",
+    ),
     ("namisync/workflows/runtime.py", "_history_location",
      "location_id not in ledger[1]"): (
         1, "an integer ledger id's membership in the read's location map, not a path",
@@ -292,7 +298,7 @@ def test_guarded_scopes_compare_no_path_spellings_beyond_the_counted_allowlist()
     assert not stale, "allowlist entries no longer found: " + "; ".join(
         f"{m} {s}: {t}" for (m, s, t) in stale
     )
-    assert sum(allowed.values()) == 26  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 28  # growing it is a reviewed decision
 
 
 def test_every_guarded_function_still_exists() -> None:
