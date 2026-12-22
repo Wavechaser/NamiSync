@@ -33,6 +33,11 @@ export const DATA_CONFIRMATIONS = Object.freeze({
     consequence: "This permanently deletes this recovery copy. The current database stays unchanged.",
     count: (value, detail) => detail,
   }),
+  prune: Object.freeze({
+    id: "prune-confirmation", heading: "Confirm Prune", confirm: "Confirm Prune", least: 0,
+    consequence: "Every run keeps its outcome and counts. Your files are not touched.",
+    count: (value, detail) => detail,
+  }),
   purge: Object.freeze({
     id: "purge-confirmation", heading: "Confirm Purge", confirm: "Confirm Purge",
     consequence: "Purge permanently removes from the ledger the rows Inventory shows as acknowledged missing in this "
@@ -60,7 +65,25 @@ const RESTORE_NOTES = Object.freeze({
 
 // What the confirmation shows of a review: its own location and counts, and one
 // line for each warning. A broken History is a line here, never another dialog.
+const pruneCount = ({ items, runs }) => `${counted(items, "file detail")} from ${counted(runs, "run")}`;
+
 export function confirmationRequest(kind, review) {
+  if (kind === "prune") {
+    const { stage_one: one, stage_two: two, all_details_before: a, changes_before: b } = review;
+    if (!one.runs && !two.runs) {
+      return { destructiveOperationCount: 0,
+        countDetail: `No details to remove. Compact History? ${formatByteCount(review.reclaimable_bytes)} available to reclaim.` };
+    }
+    return {
+      destructiveOperationCount: one.items + two.items,
+      countDetail: `Removes ${pruneCount({ items: one.items + two.items, runs: one.runs + two.runs })}.`,
+      notes: [
+        ...(one.runs ? [`Ended before ${a}: ${counted(one.items, "detail")} without a change.`] : []),
+        ...(two.runs ? [`Ended before ${b}: all ${counted(two.items, "remaining detail")}.`] : []),
+        "Only a backup can bring them back. None is made now.",
+      ],
+    };
+  }
   if (kind === "delete" || kind === "delete-temporary") {
     const date = review.kind ? "" : ` · ${formatLocalDateTime(review.at, true)}`;
     return {
@@ -119,6 +142,11 @@ const DATABASE_RUNNING = Object.freeze({
 
 // The one line about the action in progress.
 export function actionText(action) {
+  if (action.kind === "prune") {
+    if (action.step === "confirm") return "Confirm Prune in the dialog.";
+    const text = action.step === "review" ? "Reviewing History…" : "Pruning History…";
+    return action.delayed ? text + " Still working. Large databases can take a minute or more." : text;
+  }
   if (action.kind === "delete") return action.step === "confirm" ? "Confirm deletion in the dialog." : "Deleting file…";
   const databases = DATABASE_RUNNING[action.kind];
   if (action.step === "commit" && databases !== undefined) {
@@ -284,7 +312,41 @@ function deletionOutcome({ state, role, temporary }) {
   return { tone: "refused", text };
 }
 
+function pruneOutcome(value) {
+  const { state, reason, direction, history, stage_one: one, stage_two: two } = value;
+  if (state === "nothing") return { tone: "done", text: "Nothing to prune or compact." };
+  if (state === "unconfirmed") {
+    return { tone: "refused", text: "Prune could not be confirmed. Select Prune again to review what remains." };
+  }
+  if (state === "review-failed" || state === "refused") {
+    const text = {
+      "history-in-use": "Prune needs exclusive access to History. Let running tasks or other NamiSync work finish, then try again.",
+      "history-unavailable": `History is unavailable. ${direction}`,
+      "settings-unavailable": direction,
+      "damaged-run": "A recorded run is damaged. Only restoring a History backup can make pruning possible.",
+      changed: "History or the cutoff dates changed. Select Refresh, then Prune to review again.",
+      preparation: "Prune could not start. Check databases, then try again.",
+    }[reason] ?? "History could not be reviewed. Check databases, then try again.";
+    return { tone: "refused", text };
+  }
+  const lines = [];
+  if (state === "stopped") lines.push("Pruning stopped.");
+  if (one.runs || two.runs) {
+    lines.push(`Removed ${pruneCount({ items: one.items + two.items, runs: one.runs + two.runs })}.`);
+    if (state === "stopped" || value.compact_failed) lines.push("Those removals stand.");
+    lines.push(history === "recorded" ? "History recorded the run."
+      : history === null ? "Recording the prune run could not be confirmed."
+        : (history === "partial" ? "History recorded only part of the run. " : "History did not record it. ") + direction);
+  } else lines.push("No details were removed.");
+  if (value.compacted) lines.push("History was compacted.");
+  else if (value.compact_failed) lines.push("History could not be compacted.");
+  if (state === "stopped" && !value.compacted) lines.push("Select Prune to review again.");
+  const attention = state === "stopped" || value.compact_failed || (history && history !== "recorded");
+  return { tone: attention ? "attention" : "done", text: lines.join(" ") };
+}
+
 const DATABASE_OUTCOMES = Object.freeze({
+  prune: pruneOutcome,
   check: checkOutcome, backup: backupOutcome, restore: restoreOutcome, delete: deletionOutcome,
 });
 
@@ -310,8 +372,8 @@ function tasksSentence({ tasks, otherTasks }, kind) {
 }
 
 // A backup's time and size, and that an update kept it.
-const backupWords = ({ at, version, size }) => [
-  formatLocalDateTime(at, true), formatByteCount(size), ...(version === null ? [] : ["Before update"]),
+const backupWords = ({ archive, at, version, size }) => [
+  formatLocalDateTime(at, true), formatByteCount(size), ...(archive ? ["Archive"] : version === null ? [] : ["Before update"]),
 ];
 const backupFacts = (backup) => backupWords(backup).join(" · ");
 
@@ -372,7 +434,7 @@ export function createDataPage(createCommands, confirmations) {
     // Where focus goes as the dialog ends: the action, or, when its location is
     // gone by then, the next usable control.
     returnFocus: () => {
-      if (kind === "forget" || kind === "purge") return usable(view[kind]) ? view[kind] : focusTarget();
+      if (kind === "prune" || kind === "forget" || kind === "purge") return usable(view[kind]) ? view[kind] : focusTarget();
       const key = kind.startsWith("restore-")
         ? restoreKey(kind.slice("restore-".length), review.name) : review.deletion;
       const origin = view.fileActions.get(key);
@@ -458,11 +520,59 @@ export function createDataPage(createCommands, confirmations) {
       });
       return value;
     });
-    backup.title = `Keeps the newest ${BACKUPS_KEPT} backups of each and removes older ones, except those an update kept`;
+    backup.title = `Keeps the newest ${BACKUPS_KEPT} backups of each and removes older ones, except archives and backups kept by updates`;
     filesHeader.append(element("h3", "", "Databases"), check, backup);
+    const retention = element("div", "nami-data__retention");
+    const dayFields = new Map();
+    for (const [key, label] of [["all_details_days", "Keep all details for"], ["changes_days", "Keep changes for"]]) {
+      const line = element("label");
+      const field = element("input", "nami-input");
+      field.inputMode = "numeric";
+      field.ariaLabel = label + " (days)";
+      field.name = key;
+      if (key === "changes_days") {
+        field.title = "Keeps copies, updates, moves, case changes, deletions, failures, blocked operations, "
+          + "mismatches, modified, missing or unsupported files, errors and uncertain results.";
+      }
+      field.addEventListener("input", () => commands.editDay(key, field.value));
+      field.addEventListener("blur", () => {
+        if (document.activeElement !== field) void commands.saveDays();
+      });
+      field.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        void commands.saveDays();
+      });
+      const error = element("span", "nami-field__hint");
+      error.id = key + "-error";
+      field.setAttribute("aria-describedby", error.id);
+      line.append(element("span", "", label), field, element("span", "", "days"), error);
+      retention.append(line);
+      dayFields.set(key, { field, error });
+    }
+    const prune = button("Prune…");
+    prune.dataset.action = "prune";
+    // Blur can save and reveal another window's edit between press and release.
+    let pressed;
+    prune.addEventListener("pointerdown", () => { pressed = model.retention.draft; });
+    prune.addEventListener("click", (event) => {
+      if (!event.detail || pressed === model.retention.draft) void commands.prune();
+      pressed = null;
+    });
+    const dayStatus = element("span", "nami-field__hint");
+    dayStatus.setAttribute("role", "status");
+    retention.append(prune, dayStatus);
     const filesMessage = element("p", "nami-data__files-message");
     filesMessage.setAttribute("role", "status");
     const groups = element("div", "nami-data__file-groups");
+    const columns = ["ledger", "history"].map((role) => {
+      const group = element("div", "nami-data__database");
+      const listing = element("div", "nami-data__listing");
+      group.append(listing);
+      if (role === "history") group.append(retention);
+      groups.append(group);
+      return { role, listing };
+    });
     files.append(filesHeader, filesMessage, groups);
 
     const locationsPane = element("div", "nami-data__locations");
@@ -470,8 +580,8 @@ export function createDataPage(createCommands, confirmations) {
     root.append(header, notice, locationsPane, files);
     view = {
       root, heading, search, locationsPane, card, files, refresh, notice, message, viewport: locations.viewport, body: locations.body, rows, pager, previous, next,
-      place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, groups, fileActions: new Map(),
-      details: new Map(),
+      place, facts, counts, values, hint, purge, forget, check, backup, filesMessage, columns, fileActions: new Map(),
+      details: new Map(), dayFields, prune, dayStatus,
     };
   }
 
@@ -663,8 +773,9 @@ export function createDataPage(createCommands, confirmations) {
       shownDatabases = databases;
       shownChecks = model.checks;
       view.fileActions.clear();
-      view.groups.replaceChildren(...["ledger", "history"].map((role) => databaseGroup(
-        role, databases?.find((database) => role === database.role) ?? null, model.checks[role])));
+      for (const { role, listing } of view.columns) {
+        paintListing(listing, role, databases?.find((database) => role === database.role) ?? null, model.checks[role]);
+      }
       paintDatabaseActions();
       if (held !== undefined) (view.fileActions.get(held) ?? view.check).focus();
       if (heldDetails !== undefined) (view.details.get(heldDetails)?.summary ?? view.check).focus();
@@ -678,6 +789,19 @@ export function createDataPage(createCommands, confirmations) {
   // One action at a time: the one that runs keeps focus, every other waits.
   function paintDatabaseActions() {
     const { action } = model;
+    const { draft, errors, message, saving } = model.retention;
+    for (const [key, { field, error }] of view.dayFields) {
+      const value = draft?.[key] ?? "";
+      if (field.value !== value) field.value = value;
+      field.disabled = !draft || action?.kind === "prune";
+      field.ariaInvalid = String(!!errors[key]);
+      updateText(error, errors[key] ?? "");
+      error.hidden = !errors[key];
+    }
+    updateText(view.dayStatus, saving ? "Saving…" : message);
+    view.prune.disabled = !draft || !!Object.keys(errors).length || (action !== null && action.kind !== "prune");
+    view.prune.ariaDisabled = action?.kind === "prune" ? "true" : null;
+    view.prune.title = Object.values(errors)[0] ?? "";
     const running = action?.kind === "restore" ? restoreKey(action.role, action.name) : action?.token ?? action?.kind;
     for (const [key, value] of [["check", view.check], ["backup", view.backup], ...view.fileActions]) {
       value.disabled = action !== null && running !== key;
@@ -685,8 +809,7 @@ export function createDataPage(createCommands, confirmations) {
     }
   }
 
-  function databaseGroup(role, database, found) {
-    const group = element("div", "nami-data__database");
+  function paintListing(group, role, database, found) {
     const line = (text, className = "") => {
       const value = element("p", className);
       renderFilesystemText(value, text);
@@ -701,11 +824,12 @@ export function createDataPage(createCommands, confirmations) {
     };
     const head = element("div", "nami-data__database-head");
     head.append(element("h4", "", TITLES[role]), line(findingText(found), "nami-data__finding"));
-    group.append(head, ...guidanceLines(found?.guidance ?? []));
+    group.replaceChildren(head, ...guidanceLines(found?.guidance ?? []));
+    delete group.dataset.state;
     if (found !== null && found.state !== "restored") group.dataset.state = found.state === "ok" ? "ok" : "attention";
     const open = view.details.get(role)?.details.open === true;
     view.details.delete(role);
-    if (database === null) return group;
+    if (database === null) return;
     const texts = databaseTexts(database);
     if (texts.backups !== null) group.append(line(texts.backups));
     else {
@@ -731,7 +855,6 @@ export function createDataPage(createCommands, confirmations) {
     }
     view.details.set(role, { details, summary });
     group.append(details);
-    return group;
   }
 
   function backupRow(role, file) {
@@ -740,7 +863,8 @@ export function createDataPage(createCommands, confirmations) {
     const words = element("span", "nami-data__backup-words");
     words.title = name;
     words.append(...backupWords(file).map((text) => element("span", "", text)));
-    const value = iconButton("history", `Restore ${NAMES[role]} from the backup of ${formatLocalDateTime(file.at, true)}`, name);
+    const copy = file.archive ? "archive" : "backup";
+    const value = iconButton("history", `Restore ${NAMES[role]} from the ${copy} of ${formatLocalDateTime(file.at, true)}`, name);
     value.addEventListener("click", () => {
       if (value.ariaDisabled === "true") return;
       paging.release();

@@ -23,11 +23,12 @@ from namisync.core.scalars import MAX_SAFE_INTEGER
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
 from namisync.db.contracts import DatabaseBusyError, DatabaseDamagedError
 from namisync.db.maintenance import (
-    DatabaseCheckState, DatabaseLeftovers, DatabaseTemporary, MaintenanceBackup, MigrationBackup, rotate_backups,
+    DatabaseArchive, DatabaseCheckState, DatabaseLeftovers, DatabaseTemporary, MaintenanceBackup, MigrationBackup,
+    rotate_backups,
 )
 from namisync.db.schema import DatabaseMigrationRequired, initialize_history, initialize_ledger
 from namisync.interfaces.cli import EXIT_SUCCESS, main
-from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.service import NamiSyncService, SemanticSettingsPatchView
 from namisync.interfaces.web import commands
 from namisync.interfaces.web.bridge import (
     MAX_BRIDGE_RESPONSE_JSON_BYTES,
@@ -55,7 +56,7 @@ from namisync.workflows.database_pair import DatabasePairContract, DatabasePairS
 from namisync.workflows.models import ForgetTaskReference, HistoryRemedy, HistoryRemedyKind, MaintenanceRecord
 
 from _command_catalog import COMMAND_POLICY
-from _db_fixtures import NOW, replace_ledger_instance
+from _db_fixtures import NOW, replace_ledger_instance, seed_prunable_run
 from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
 
 
@@ -68,6 +69,7 @@ DATA_COMMANDS = (
     "list_locations", "read_location_counts", "review_purge", "commit_purge",
     "review_forget", "commit_forget", "list_database_leftovers", "check_databases", "backup_databases",
     "review_restore", "restore_database", "delete_database_file",
+    "read_prune_days", "save_prune_days", "review_prune", "commit_prune",
 )
 
 
@@ -333,11 +335,11 @@ def test_leftovers_list_beside_running_work_and_never_under_maintenance(tmp_path
          "temporaries": [{"name": f"ledger.db.migration-{HEX}.tmp", "kind": "migration", "size": 2, "deletion": ANY}]},
         {**empty, "role": "history", "state": "listed", "folder": str(tmp_path), "name": "history.db",
          "backup_count": 3, "backups": [
-             {"name": "history.db.backup-g10-20261121T010203456789Z", "version": None,
+             {"name": "history.db.backup-g10-20261121T010203456789Z", "archive": False, "version": None,
               "at": "2026-11-21T01:02:03.456789+00:00", "size": 1, "deletion": ANY},
-             {"name": "history.db.backup-20261126T010203456789Z", "version": None,
+             {"name": "history.db.backup-20261126T010203456789Z", "archive": False, "version": None,
               "at": "2026-11-26T01:02:03.456789+00:00", "size": 1, "deletion": ANY},
-             {"name": "history.db.backup-v8-20261125T010203456789Z", "version": 8,
+             {"name": "history.db.backup-v8-20261125T010203456789Z", "archive": False, "version": 8,
               "at": "2026-11-25T01:02:03.456789+00:00", "size": 3, "deletion": None}]},
     ]}
     with NamiSyncService(ledger, history) as service:
@@ -437,6 +439,97 @@ def test_the_databases_are_checked_backed_up_and_restored_by_listed_name(tmp_pat
         [name] = _backups(dispatcher, "history")
         assert _call(dispatcher, "review_restore", {"role": "history", "backup": name})["state"] == "reviewed"
         assert _restore(dispatcher, "history", name)["state"] == "done"
+
+
+@pytest.mark.parametrize("role", ["ledger", "history"])
+def test_reset_archive_restores_only_by_exact_listed_name(tmp_path, role):
+    ledger, history = _databases(tmp_path)
+    with NamiSyncService(ledger, history) as service:
+        archive = service.reset_database(role, lambda review: review.token).reset.kept
+        dispatcher = _dispatcher(TaskRegistry(service))
+        files = _call(dispatcher, "list_database_leftovers", {})["databases"][int(role == "history")]
+        [row] = files["backups"]
+        assert row["archive"] is True
+        assert (files["backup_count"], row["name"], row["deletion"]) == (1, archive.name, None)
+        payload = {"role": role, "backup": archive.name}
+        assert _call(dispatcher, "review_restore", payload)["review"]["size"] == archive.stat().st_size
+        assert _restore(dispatcher, role, archive.name)["state"] == "done"
+        assert archive.exists()
+        archive.rename(tmp_path / "moved")
+        assert _call(dispatcher, "review_restore", payload)["state"] == "gone"
+        assert _restore(dispatcher, role, archive.name)["reason"] == "backup-gone"
+
+
+def test_prune_days_preserve_the_other_windows_edit(tmp_path):
+    ledger, history = _databases(tmp_path)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        assert _call(dispatcher, "read_prune_days", {})["changes_days"] == 365
+        service.save_changed_settings(SemanticSettingsPatchView(), changes_days=90)
+        assert _call(dispatcher, "save_prune_days", {"all_details_days": 20}) == {
+            "all_details_days": 20, "changes_days": 90,
+        }
+        assert _call(dispatcher, "save_prune_days", {"all_details_days": 100}) == {
+            "state": "conflict", "days": {"all_details_days": 20, "changes_days": 90},
+        }
+
+
+def test_prune_guidance_for_unusable_settings(tmp_path):
+    ledger, history = _databases(tmp_path)
+    seed_prunable_run(history)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        days = _call(dispatcher, "read_prune_days", {})
+        token = _call(dispatcher, "review_prune", days)["review"]["token"]
+        (tmp_path / "settings.json").write_text("{", encoding="utf-8")
+        for command, payload in (("read_prune_days", {}), ("save_prune_days", {"all_details_days": 2}),
+                                 ("review_prune", days), ("commit_prune", {"token": token})):
+            result = _call(dispatcher, command, payload)
+            assert result["reason"] == "settings-unavailable"
+            assert "settings.json beside the ledger database cannot be used" in result["direction"]
+
+
+def test_prune_guidance_for_a_damaged_run(tmp_path):
+    ledger, history = _databases(tmp_path)
+    seed_prunable_run(history)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        days = _call(dispatcher, "read_prune_days", {})
+        token = _call(dispatcher, "review_prune", days)["review"]["token"]
+        with closing(sqlite3.connect(history)) as db, db:
+            triggers = db.execute(
+                "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND tbl_name='history_runs'"
+            ).fetchall()
+            for name, _ in triggers:
+                db.execute(f'DROP TRIGGER "{name}"')
+            db.execute("UPDATE history_runs SET terminal_payload_hash = zeroblob(length(terminal_payload_hash))")
+            for _, sql in triggers:
+                db.execute(sql)
+        assert _call(dispatcher, "review_prune", days)["reason"] == "damaged-run"
+        assert _call(dispatcher, "commit_prune", {"token": token})["reason"] == "damaged-run"
+
+
+def test_prune_uses_saved_days_and_rechecks_history(tmp_path):
+    ledger, history = _databases(tmp_path)
+    seed_prunable_run(history)
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        days = _call(dispatcher, "read_prune_days", {})
+        review = _call(dispatcher, "review_prune", days)["review"]
+        assert review["stage_one"] == {"items": 1, "runs": 1}
+        payload = {"token": review["token"]}
+        with acquire_database_claim(history, exclusive=False):
+            assert _call(dispatcher, "commit_prune", payload)["reason"] == "history-in-use"
+        changed = {"all_details_days": 1, "changes_days": 1}
+        _call(dispatcher, "save_prune_days", {"all_details_days": 1})
+        assert _call(dispatcher, "save_prune_days", {"changes_days": 1}) == changed
+        assert service.read_settings().changes_days == 1
+        assert _call(dispatcher, "review_prune", days)["reason"] == "changed"
+        assert _call(dispatcher, "commit_prune", payload)["reason"] == "changed"
+        with acquire_database_claim(history, exclusive=True):
+            refused = _call(dispatcher, "review_prune", changed)
+            assert refused["reason"] == "history-in-use" and refused["direction"] is None
+        assert _call(dispatcher, "review_prune", changed)["review"]["stage_two"]["items"] == 1
 
 
 def test_delete_rechecks_the_selected_backup_under_its_claim(tmp_path: Path) -> None:
@@ -855,11 +948,22 @@ BAD_BACKUPS = (
     None, 1, "", STAMP, "ledger.db", "ledger.db.backup-20261125", f"{BACKUP}\n", f"{BACKUP} ", f"{BACKUP}-wal",
     f"C:\\Data\\{BACKUP}", f"..\\{BACKUP}", f"../{BACKUP}", f"{BACKUP}:stream", f"ledger.db:x{STAMP}",
     "ledger.db.backup-v0-20261125T010203456789Z", "ledger.db.restore-0123456789abcdef.tmp",
-    "x" * 255 + STAMP, [BACKUP],
+    "x" * 255 + STAMP, [BACKUP], "../ledger.db.archive-20261125T010203456789Z",
+    "ledger.db.archive-20261125T010203456789Z-wal",
 )
 
 
 @pytest.mark.parametrize(("command", "payload"), [
+    ("read_prune_days", {"extra": 1}),
+    *(("commit_prune", payload) for payload in (
+        {}, {"token": TOKEN, "confirmed": True}, *({"token": token} for token in BAD_TOKENS))),
+    *(("save_prune_days", payload) for payload in (
+        {}, {"all_details_days": 1, "changes_days": 365}, {"unexpected": 1},
+        {"changes_days": 18251}, {"all_details_days": False}, {"changes_days": 1.5}, {"all_details_days": 0},
+    )),
+    *(("review_prune", payload) for payload in ({}, {"all_details_days": 1}, {"all_details_days": 1, "changes_days": 2, "x": None},
+                      *({"all_details_days": a, "changes_days": b}
+                        for a, b in ((0, 1), (1, 18251), (True, 1), (2, 1), ("1", 2), (1, 1.5))))),
     ("list_locations", {}),
     ("list_locations", {"after": None, "limit": 5}),
     *(("list_locations", {"after": None, "query": query}) for query in (None, [], 2)),
@@ -908,6 +1012,7 @@ def test_the_largest_replies_fit_the_response_wall() -> None:
         tuple(DatabaseTemporary(Path(name), "migration", MAX_SAFE_INTEGER, TOKEN) for _ in range(5_000)),
         tuple(MigrationBackup(Path(name), "ledger", 99, NOW, MAX_SAFE_INTEGER) for _ in range(2_500)),
         tuple(MaintenanceBackup(Path(name), NOW, MAX_SAFE_INTEGER, deletion=TOKEN) for _ in range(2_500)),
+        tuple(DatabaseArchive(Path(name), NOW, MAX_SAFE_INTEGER) for _ in range(500)),
     )
     for command, payload, value in (
         ("list_locations", {"after": None}, LedgerLocationPageView((location,) * 256, 256)),
@@ -927,7 +1032,7 @@ def test_the_largest_replies_fit_the_response_wall() -> None:
             for database in result["databases"]:
                 assert (database["temporary_count"], len(database["temporaries"]),
                         database["backup_count"], len(database["backups"])) == (
-                    5_000, 256, 5_000, 256)
+                    5_000, 256, 5_500, 256)
 
 
 def test_a_running_commit_delays_no_other_command() -> None:
@@ -1037,6 +1142,13 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
             "files": _call(dispatcher, "list_database_leftovers", {}),
             "refused": _on(dispatcher, "commit_purge", photos, token=TOKEN),
         }
+        seed_prunable_run(history)
+        seed_prunable_run(history, 400)
+        replies["days"] = _call(dispatcher, "read_prune_days", {})
+        replies["saved"] = _call(dispatcher, "save_prune_days", dict(all_details_days=20))
+        replies["prune"] = _call(dispatcher, "review_prune", replies["saved"])
+        replies["pruned"] = _call(dispatcher, "commit_prune", {"token": replies["prune"]["review"]["token"]})
+        assert replies["pruned"]["history"] == "recorded"
         replies["purged"] = _on(dispatcher, "commit_purge", photos, token=replies["purge"]["review"]["token"])
         replies |= databases | {
             "checked": _call(dispatcher, "check_databases", {}),
@@ -1067,6 +1179,7 @@ def test_data_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: Pat
 
 def test_data_bounds_and_vocabularies_match_python_owners() -> None:
     source = (PROJECT_ROOT / ASSET_ROOT / "bridge.js").read_text(encoding="utf-8")
+    assert re.findall(r"const MAX_KEEP_DAYS = (\d+);", source) == [str(commands.MAX_KEEP_DAYS)]
     assert re.findall(r"const LOCATION_PAGE_SIZE = (\d+);", source) == [str(commands._LOCATION_PAGE_SIZE)]
     assert re.findall(r"const LEFTOVER_LIMIT = (\d+);", source) == [str(commands._LEFTOVER_LIMIT)]
     states = re.search(r"const CHECK_STATES = Object\.freeze\((\[[^\]]*\])\);", source)

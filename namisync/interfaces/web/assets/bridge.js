@@ -39,6 +39,10 @@ const COMMAND_POLICY_JSON = `{
   "read_history_items": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "list_locations": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_location_counts": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "read_prune_days": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "save_prune_days": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "review_prune": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "commit_prune": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "review_purge": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "commit_purge": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "review_forget": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
@@ -1787,6 +1791,10 @@ function validateRestoreRun(run) {
     return run.subject_kind === "database" && isOneOf(run.subject_id, DATABASE_ROLES)
       && run.source_context !== null && run.target_context === null;
   }
+  if (run.activity_kind === "prune") {
+    return run.subject_kind === "database" && run.subject_id === "history" && run.target_context === null
+      && isHistoryText(run.source_context, 32767) && run.ledger_membership === "unrecorded";
+  }
   if (run.activity_kind !== "restore") return true;
   if (run.subject_kind !== "database" || typeof run.subject_id !== "string" || run.source_context === null) return false;
   return isOneOf(run.subject_id, ["ledger", "history"])
@@ -1916,6 +1924,75 @@ function commitLocation(command, locationId, token, onDelayed) {
   return dispatchData(command, { location_id: locationId, token }, validateLocationCommit, onDelayed);
 }
 
+export const MAX_KEEP_DAYS = 18250;
+
+function validDays(value) {
+  return isExactObject(value, ["all_details_days", "changes_days"])
+    && Number.isInteger(value.all_details_days) && Number.isInteger(value.changes_days)
+    && value.all_details_days >= 1 && value.changes_days <= MAX_KEEP_DAYS
+    && value.changes_days >= value.all_details_days;
+}
+
+export function readPruneDays(onDelayed = null) {
+  return dispatchData("read_prune_days", {}, (value) => validDays(value) || settingsRefusal(value), onDelayed);
+}
+
+function settingsRefusal(value) {
+  return pruneRefusal(value) && value.reason === "settings-unavailable";
+}
+
+export function savePruneDays(days, onDelayed = null) {
+  const key = ["all_details_days", "changes_days"].find(name => isExactObject(days, [name]));
+  if (!key || !Number.isInteger(days[key]) || days[key] < 1 || days[key] > MAX_KEEP_DAYS) {
+    throw new TypeError("invalid pruning days");
+  }
+  return dispatchData("save_prune_days", days, (value) =>
+    (validDays(value) && value[key] === days[key]) || settingsRefusal(value)
+      || (isExactObject(value, ["state", "days"]) && value.state === "conflict" && validDays(value.days)), onDelayed);
+}
+
+function pruneRefusal(value) {
+  return isExactObject(value, ["state", "reason", "direction"]) && value.state === "refused"
+    && isOneOf(value.reason, ["changed", "history-in-use", "history-unavailable", "preparation", "damaged-run", "settings-unavailable"])
+    && (["history-unavailable", "settings-unavailable"].includes(value.reason)
+      ? isHistoryText(value.direction, 1024) : value.direction === null);
+}
+
+function pruneCounts(value) {
+  return [value.stage_one, value.stage_two].every((stage) => isExactObject(stage, ["runs", "items"])
+    && isNonnegativeInteger(stage.runs) && isNonnegativeInteger(stage.items) && (stage.runs > 0 || stage.items === 0));
+}
+
+export function reviewPrune(days, onDelayed = null) {
+  if (!validDays(days)) throw new TypeError("invalid pruning days");
+  return dispatchData("review_prune", days, (value) => {
+    if (pruneRefusal(value)) return true;
+    if (!isExactObject(value, ["state", "review"]) || value.state !== "reviewed") return false;
+    const r = value.review;
+    return isExactObject(r, ["stage_one", "stage_two", "all_details_before", "changes_before", "token", "reclaimable_bytes"])
+      && pruneCounts(r) && isNonnegativeInteger(r.reclaimable_bytes) && isDeletionToken(r.token)
+      && [r.all_details_before, r.changes_before].every((day) => typeof day === "string"
+        && isHistoryInstant(day + "T00:00:00.000Z"))
+      && r.changes_before <= r.all_details_before;
+  }, onDelayed);
+}
+
+export function commitPrune(token, onDelayed = null) {
+  if (!isDeletionToken(token)) throw new TypeError("invalid prune token");
+  return dispatchData("commit_prune", { token }, (value) => {
+    if (pruneRefusal(value)) return true;
+    if (!isExactObject(value, ["state", "stage_one", "stage_two", "compacted", "compact_failed", "history", "direction"])
+        || !isOneOf(value.state, ["done", "stopped"]) || !pruneCounts(value)
+        || typeof value.compacted !== "boolean" || typeof value.compact_failed !== "boolean"
+        || (value.compact_failed && (value.compacted || value.state !== "done"))) return false;
+    const removed = value.stage_one.runs || value.stage_two.runs;
+    if (value.history === null) return value.direction === null && (!removed || value.state === "stopped");
+    return !!removed && isOneOf(value.history, MAINTENANCE_RECORDS)
+      && (value.state !== "done" || value.compacted || value.compact_failed)
+      && (value.history === "recorded" ? value.direction === null : isHistoryText(value.direction, 1024));
+  }, onDelayed);
+}
+
 export function listDatabaseLeftovers(onDelayed = null) {
   return dispatchData("list_database_leftovers", {}, validateDatabaseLeftovers, onDelayed);
 }
@@ -1954,8 +2031,11 @@ export function restoreDatabase(role, backup, onDelayed = null) {
   return dispatchData("restore_database", restorePayload(role, backup), validateDatabaseRestore, onDelayed);
 }
 
+const BACKUP_NAME = /^[^\\/:*?"<>|\x00-\x1f]+\.(?:archive-|backup-(?:v[1-9][0-9]{0,5}-|g[1-9][0-9]*-)?)\d{8}T\d{12}Z$/;
+const isArchive = (name) => /\.archive-\d{8}T\d{12}Z$/.test(name);
+
 function restorePayload(role, backup) {
-  if (!isOneOf(role, DATABASE_ROLES) || !isHistoryText(backup, 255)) throw new TypeError("a restore names a listed backup");
+  if (!isOneOf(role, DATABASE_ROLES) || !isHistoryText(backup, 255) || !BACKUP_NAME.test(backup)) throw new TypeError("a restore names a listed backup");
   return { role, backup };
 }
 
@@ -2071,14 +2151,15 @@ function validateDatabaseLeftovers(value) {
           && (file.deletion === null || isDeletionToken(file.deletion))
           && isHistoryText(file.name, 255) && isOneOf(file.kind, TEMPORARY_KINDS) && isNonnegativeInteger(file.size))
         && database.backups.every((file) => isBackup(file, ["deletion"])
-          && (file.deletion === null || (file.version === null && isDeletionToken(file.deletion))));
+          && (file.deletion === null || (file.version === null && !file.archive && isDeletionToken(file.deletion))));
     });
 }
 
 // A listed backup; version is null unless an update kept it and named it.
 function isBackup(value, more = []) {
-  return isExactObject(value, ["name", "version", "at", "size", ...more]) && isHistoryText(value.name, 255)
-    && (value.version === null || isNonnegativeInteger(value.version)) && isUtcTimestamp(value.at)
+  return isExactObject(value, ["name", "version", "archive", "at", "size", ...more]) && isHistoryText(value.name, 255)
+    && BACKUP_NAME.test(value.name) && value.archive === isArchive(value.name)
+    && (value.version === null || (!value.archive && isNonnegativeInteger(value.version))) && isUtcTimestamp(value.at)
     && isNonnegativeInteger(value.size);
 }
 

@@ -23,11 +23,12 @@ from namisync.db.connections import (
     connect_history_reader, connect_history_writer, connect_ledger_reader, connect_ledger_writer,
 )
 from namisync.db.history import HistoryContext, HistoryRepository, HistoryStore
+from namisync.db.prune import HistoryPruneResult, PruneCheck, PruneStage
 from namisync.db.repositories import LedgerRepository
 from namisync.db.recorder import LedgerRecorder
 from namisync.db.schema import DatabaseAdmissionError, SchemaResetRequired, initialize_history, initialize_ledger
 from namisync.interfaces.service import NamiSyncService
-from namisync.workflows.runtime import LocalWorkflowRuntime
+from namisync.workflows.runtime import LocalWorkflowRuntime, prune_removals
 from namisync.workflows.models import PlanRequest
 
 from _db_fixtures import FakeClock, NOW, file_stat, operation, plan, setup_recorder
@@ -428,6 +429,20 @@ def runtime(tmp_path: Path):
         thread.join(2)
         assert done.is_set(), "runtime reader cleanup did not finish"
         assert not errors, f"runtime reader cleanup failed: {errors}"
+
+
+def test_prune_removals_name_only_the_details_removed():
+    first = PruneStage(runs=12, items=104233)
+    second = PruneStage(runs=3, items=340)
+    assert prune_removals(HistoryPruneResult(PruneCheck.PRUNED, first, second)) == (
+        "Removed 104,233 details without a change from 12 runs and all 340 remaining details from 3 runs."
+    )
+    assert prune_removals(HistoryPruneResult(PruneCheck.PRUNED, first)) == (
+        "Removed 104,233 details without a change from 12 runs."
+    )
+    assert prune_removals(HistoryPruneResult(PruneCheck.PRUNED, stage_two=second)) == (
+        "Removed all 340 remaining details from 3 runs."
+    )
 
 
 def test_prune_review_uses_local_calendar_days_and_expires_at_midnight(runtime):

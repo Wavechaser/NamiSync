@@ -55,6 +55,43 @@ async function refuses(call, reply, changes) {
 
 const token = replies.purge.review.token;
 const otherToken = replies.forget.review.token;
+const days = { all_details_days: 20, changes_days: 365 };
+const pruneToken = replies.prune.review.token;
+await accepts(() => bridge.readPruneDays(), replies.days, "read_prune_days", {});
+const dayPatch = {all_details_days: 20};
+await accepts(() => bridge.savePruneDays(dayPatch), replies.saved, "save_prune_days", dayPatch);
+const settingsFailure = {state: "refused", reason: "settings-unavailable", direction: "Correct settings.json."};
+await accepts(() => bridge.readPruneDays(), settingsFailure, "read_prune_days", {});
+await accepts(() => bridge.savePruneDays(dayPatch), settingsFailure, "save_prune_days", dayPatch);
+await refuses(() => bridge.readPruneDays(), settingsFailure, {
+  reason: v => v.reason = "changed", long: v => v.direction = "x".repeat(1025), missing: v => v.direction = null,
+});
+const damagedRun = {state: "refused", reason: "damaged-run", direction: null};
+await accepts(() => bridge.reviewPrune(days), damagedRun, "review_prune", days);
+await accepts(() => bridge.commitPrune(pruneToken), damagedRun, "commit_prune", {token: pruneToken});
+await refuses(() => bridge.reviewPrune(days), damagedRun, {extra: v => v.direction = "wrong"});
+const conflict = {state: "conflict", days: replies.days};
+await accepts(() => bridge.savePruneDays(dayPatch), conflict, "save_prune_days", dayPatch);
+await refuses(() => bridge.savePruneDays(dayPatch), conflict, {invalid: v => v.days.changes_days = 0, extra: v => v.x = 1});
+await accepts(() => bridge.reviewPrune(days), replies.prune, "review_prune", days);
+await accepts(() => bridge.commitPrune(pruneToken), replies.pruned, "commit_prune", { token: pruneToken });
+await refuses(() => bridge.readPruneDays(), replies.days, {
+  extra: v => v.x = 1, order: v => v.changes_days = 1, limit: v => v.changes_days = 18251,
+});
+await refuses(() => bridge.savePruneDays(dayPatch), replies.saved, { mismatch: v => v.all_details_days = 21 });
+await refuses(() => bridge.reviewPrune(days), replies.prune, {
+  extra: v => v.review.other = 1, token: v => v.review.token = "wrong",
+  date: v => v.review.changes_before = "2026-02-30", count: v => v.review.stage_one.runs = -1,
+  bytes: v => v.review.reclaimable_bytes = 2 ** 53,
+});
+await refuses(() => bridge.commitPrune(pruneToken), replies.pruned, {
+  extra: v => v.extra = null, compacted: v => v.compacted = 1, contradictory: v => v.compact_failed = true,
+  count: v => v.stage_two.items = -1, history: v => v.history = null, direction: v => v.direction = "unexpected",
+});
+const archive = "ledger.db.archive-20261219T010203456789Z";
+await accepts(() => bridge.reviewRestore("ledger", archive),
+  {state: "reviewed", review: {...replies.reviewed.review, archive: true, name: archive}},
+  "review_restore", {role: "ledger", backup: archive});
 const id = location;
 await accepts(() => bridge.listLocations(), replies.list, "list_locations", { after: null });
 await accepts(() => bridge.listLocations("32"), replies.last, "list_locations", { after: "32" });
@@ -187,6 +224,7 @@ await refuses(() => bridge.listDatabaseLeftovers(), replies.files, {
   "a count its list does not hold": (value) => { value.databases[0].temporary_count = 2; },
   "files listed under maintenance": (value) => { value.databases[0].state = "maintenance-active"; },
   "an unknown kind": (value) => { value.databases[0].temporaries[0].kind = "copy"; },
+  "deletable archive": v => Object.assign(v.databases[0].backups[0], {name: archive, archive: true}),
   "bad deletion token": (value) => { value.databases[0].backups[0].deletion = "bad"; },
   "a backup without a time": (value) => { value.databases[0].backups[0].at = null; },
   "a version that is not a number": (value) => { value.databases[0].backups[0].version = "5"; },
@@ -195,6 +233,16 @@ await refuses(() => bridge.listDatabaseLeftovers(), replies.files, {
 
 // A wrong argument sends nothing.
 const before = requests.length;
+for (const bad of [days, {all_details_days: 0}, {changes_days: 18251}, {changes_days: 1.5}, {other: 1}]) {
+  assert.throws(() => bridge.savePruneDays(bad), TypeError);
+}
+for (const call of [bridge.savePruneDays, bridge.reviewPrune]) {
+  for (const bad of [{...days, x: 0}, {...days, all_details_days: 1.5}, {...days, changes_days: 19}, {}]) {
+    assert.throws(() => call(bad), TypeError);
+  }
+}
+assert.throws(() => bridge.commitPrune("short"), TypeError);
+assert.throws(() => bridge.restoreDatabase("ledger", "../" + archive), TypeError);
 for (const bad of [null, undefined, 1, "", "0", "01", "-1", "1 ", "9".repeat(20), "E:\\Photos"]) {
   for (const call of [bridge.readLocationCounts, bridge.reviewPurge, bridge.reviewForget]) {
     assert.throws(() => call(bad), TypeError);
@@ -213,7 +261,7 @@ for (const call of [bridge.reviewRestore, bridge.restoreDatabase]) {
 assert.equal(requests.length, before);
 
 // A commit whose reply is lost is never sent again: its outcome is unknown.
-for (const call of [() => bridge.commitPurge(id, token), () => bridge.commitForget(id, token),
+for (const call of [() => bridge.commitPrune(token), () => bridge.commitPurge(id, token), () => bridge.commitForget(id, token),
   () => bridge.reviewPurge(id), () => bridge.listLocations(), () => bridge.restoreDatabase("ledger", name),
   () => bridge.deleteDatabaseFile("ledger", deletion.token),
   () => bridge.backUpDatabases(), () => bridge.checkDatabases()]) {

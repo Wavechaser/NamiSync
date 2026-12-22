@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 
 import _history_headed_child as child
+from _db_fixtures import seed_prunable_run
 from _page_journey import installed_page
 from _headed_native import clean_child_environment, require_absolute_local_test_root, scenario_deadline
 from tests.conftest import HeadedInstalledWheel
@@ -86,6 +87,13 @@ def test_history_layout_and_open_in_setup_create_one_task_with_the_run_folders(
         (folders["source"] / f"file-{index:02}.txt").write_bytes(b"NamiSync History journey\r\n")
     (folders["scanned"] / "item.txt").write_bytes(b"scanned\r\n")
     _record_inventory_runs(headed_installed_wheel, root, data, folders["scanned"])
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.paths import AppPaths
+
+    pair = AppPaths.from_root(data)
+    seed_prunable_run(pair.history)
+    with NamiSyncService(pair.ledger, pair.history) as service:
+        assert service.commit_prune(service.review_prune().token).stage_one.items == 1
 
     paths = {"source": str(folders["source"]), "target": str(folders["target"])}
     token = uuid4().hex
@@ -104,7 +112,7 @@ def test_history_layout_and_open_in_setup_create_one_task_with_the_run_folders(
 
     assert report["sync"]["execution"] == "completed"
     activities = report["list_default"]["activities"]
-    assert activities[0] == "Sync" and len(activities) == _INVENTORY_RUNS + 1, activities
+    assert activities[0] == "Sync" and len(activities) == _INVENTORY_RUNS + 3, activities
 
     # Layout at the default window and at the host's minimum: only a table body scrolls.
     _assert_layout(report["list_default"]["layout"], "list", scrolls=False)  # measured; may or may not overflow
@@ -130,3 +138,6 @@ def test_history_layout_and_open_in_setup_create_one_task_with_the_run_folders(
     assert opened["later"]["source"] == shown["source"]
     # History kept its place: the run is open again on return.
     assert report["returned"]["times"] == opened["started"]
+    assert "All recorded details pruned (1 item)" in report["pruned"]["holds"]
+    assert report["pruned"]["empty"] == "Items pruned."
+    assert report["pruned"]["counts"].startswith("1 item")

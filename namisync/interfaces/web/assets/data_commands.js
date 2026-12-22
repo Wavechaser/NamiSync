@@ -51,8 +51,12 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
   let counts = new Map();
   let selected = null;
   let leftovers = { state: "idle", databases: null, delayed: false };
-  // Each database's last check here, by role: {state, guidance, at}; state
-  // "restored" when a restore replaced it since, or may have.
+  // A draft keeps invalid text local. Only the saved pair can reach review.
+  let saved = null;
+  let draft = null;
+  let saving = null;
+  let daysMessage = "";
+  // Each database's last check here, by role. A possible restore clears it.
   let checks = Object.freeze({ ledger: null, history: null });
   // The action in progress: {kind, step}, step "review", "confirm" or "commit",
   // with a purge's or forget's {id, text} or a restore's {role, name}; and
@@ -80,6 +84,9 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       selected: rows.find((location) => location.location_id === selected) ?? null,
       leftovers: Object.freeze({ ...leftovers }),
       checks,
+      retention: Object.freeze({
+        draft, errors: Object.freeze(dayErrors()), message: daysMessage, saving: saving !== null,
+      }),
       delayed: list.delayed,
       action: action === null ? null : Object.freeze({ ...action }),
       outcome: result?.value ?? null,
@@ -177,10 +184,125 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     publish();
   }
 
+  function dayErrors() {
+    const errors = {};
+    if (!draft) return errors;
+    for (const [key, text] of Object.entries(draft)) {
+      if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > bridge.MAX_KEEP_DAYS) {
+        errors[key] = "Enter a whole number from 1 to 18,250.";
+      }
+    }
+    if (!Object.keys(errors).length && Number(draft.changes_days) < Number(draft.all_details_days)) {
+      errors.changes_days = "Keep changes at least as long as all details.";
+    }
+    return errors;
+  }
+
+  function showDays(days) {
+    saved = days;
+    draft = Object.freeze({ all_details_days: String(days.all_details_days), changes_days: String(days.changes_days) });
+  }
+
+  async function readDays(live) {
+    if (saving) return;
+    const before = draft;
+    const current = () => live() && draft === before && !saving && action?.kind !== "prune";
+    daysMessage = "";
+    try {
+      const days = await bridge.readPruneDays();
+      if (!current()) return;
+      if (days.state === "refused") {
+        saved = draft = null;
+        daysMessage = days.direction;
+      } else showDays(days);
+    } catch {
+      if (!current()) return;
+      daysMessage = "Could not read the saved days. Select Refresh.";
+    }
+    publish();
+  }
+
+  function editDay(key, value) {
+    if (!draft || action?.kind === "prune") return;
+    draft = Object.freeze({ ...draft, [key]: value });
+    daysMessage = "";
+    publish();
+  }
+
+  // A blur immediately before a click and an Enter before blur share the write.
+  async function saveDays() {
+    const asked = draft;
+    if (!asked || Object.keys(dayErrors()).length) return false;
+    // Both fields may have changed while a pair was invalid. Save the one
+    // that makes a valid intermediate pair first.
+    while (draft === asked) {
+      if (saving) {
+        if (!await saving) return false;
+        continue;
+      }
+      const all = Number(asked.all_details_days);
+      const changes = Number(asked.changes_days);
+      if (all === saved.all_details_days && changes === saved.changes_days) return true;
+      const key = all !== saved.all_details_days && all <= saved.changes_days ? "all_details_days" : "changes_days";
+      saving = writeDay(key, Number(asked[key]));
+      publish();
+      if (!await saving) return false;
+    }
+    return false;
+  }
+
+  async function writeDay(key, value) {
+    const other = key === "changes_days" ? "all_details_days" : "changes_days";
+    let reply;
+    let lost = false;
+    try {
+      reply = await bridge.savePruneDays({ [key]: value });
+    } catch {
+      // The write may have reached disk. Keep the draft even if the read fails.
+      lost = true;
+      try { reply = await bridge.readPruneDays(); } catch { /* unknown */ }
+    }
+    saving = null;
+    if (!reply || reply.state === "refused") {
+      daysMessage = reply ? (lost ? "Save unconfirmed. " : "Not saved. ") + reply.direction
+        : "Could not confirm the save or read the saved days. Select Refresh.";
+      publish();
+      return false;
+    }
+    const conflict = reply.state === "conflict";
+    const previous = saved;
+    saved = conflict ? reply.days : reply;
+    const changed = previous[other] !== saved[other];
+    if (changed) {
+      // Invalidate the press and any waiting click. Keep an independent
+      // edit in the other field and show its saved value alongside it.
+      const text = Number(draft[other]) === previous[other] ? String(saved[other]) : draft[other];
+      draft = Object.freeze({ ...draft, [other]: text });
+    }
+    const days = n => `${n.toLocaleString("en-US")} day${n === 1 ? "" : "s"}`;
+    const inEffect = `${days(saved.all_details_days)} for all details and ${days(saved.changes_days)} for changes are in effect.`;
+    daysMessage = conflict ? `Not saved. The limits conflict. ${inEffect}`
+      : lost ? (saved[key] === value ? `Save reply lost. ${inEffect}` : `Not saved. ${inEffect}`)
+        : changed ? `The other limit changed. ${inEffect}` : "";
+    publish();
+    return !lost && !conflict;
+  }
+
+  async function prune() {
+    const asked = draft;
+    const live = lease(reads);
+    if (action || nav.location.page !== "database" || !await saveDays()) return;
+    if (action || !live() || nav.location.page !== "database" || draft !== asked) return;
+    return review({ kind: "prune", days: saved });
+  }
+
   // Everything the page shows, read afresh at the place it is at.
   function refresh() {
     const live = renewed();
-    if (nav.location.page === "database") void readLeftovers(live);
+    if (nav.location.page === "database") {
+      if (action?.kind !== "prune") void readDays(live);
+      void readLeftovers(live);
+    }
     else void readList(live);
   }
 
@@ -284,6 +406,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     try {
       const delayed = () => delay(attempt);
       reply = kind === "restore" ? await bridge.reviewRestore(role, name, delayed)
+        : kind === "prune" ? await bridge.reviewPrune(target.days, delayed)
         : await STEPS[kind].review(id, delayed);
     } catch {
       // An unreadable review cannot be confirmed.
@@ -294,6 +417,10 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       return;
     }
     if (reply?.state !== "reviewed") {
+      if (kind === "prune") {
+        settled({ kind, ...(reply ?? { state: "review-failed" }) });
+        return;
+      }
       const gone = reply?.state === "gone";
       if (kind === "restore") {
         const reason = { gone: "backup-gone", "maintenance-active": "database-in-use" }[reply?.state] ?? "review-failed";
@@ -307,7 +434,11 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       return;
     }
     const { review } = reply;
-    if (kind !== "restore" && review.text !== text) {
+    if (kind === "prune" && !review.stage_one.runs && !review.stage_two.runs && !review.reclaimable_bytes) {
+      settled({ kind, state: "nothing" });
+      return;
+    }
+    if (id !== undefined && review.text !== text) {
       settled({ ...target, state: "moved" });
       reread(id, true);
       return;
@@ -353,6 +484,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
       const delayed = () => delay(attempt);
       reply = kind === "delete" ? await bridge.deleteDatabaseFile(role, attempt.token, delayed)
         : kind === "restore" ? await bridge.restoreDatabase(role, name, delayed)
+        : kind === "prune" ? await bridge.commitPrune(token, delayed)
         : await STEPS[kind].commit(id, token, delayed);
     } catch {
       // A lost reply may follow a commit. Reread without replay.
@@ -360,6 +492,11 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
     if (kind === "delete") {
       settled({ kind, role, temporary: attempt.temporary, state: reply?.state ?? "unconfirmed" });
       relist();
+      return;
+    }
+    if (kind === "prune") {
+      settled({ kind, ...(reply ?? { state: "unconfirmed" }) });
+      if (!reply || reply.stage_one?.runs || reply.stage_two?.runs) afterRestore("history");
       return;
     }
     if (kind === "restore") {
@@ -434,7 +571,7 @@ export function createDataCommands({ nav, render, confirm, taskName, afterRestor
 
   publish();
   return Object.freeze({
-    enter, refresh, search, next, previous, select,
+    enter, refresh, search, next, previous, select, editDay, saveDays, prune,
     purge: () => start("purge"), forget: () => start("forget"), check, backup, restore, remove,
   });
 }

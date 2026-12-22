@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
 
-from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, PhaseChanged
-from namisync.core.evidence import Attestation, ContentEvidence, Provenance
+from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome, PhaseChanged
+from namisync.core.evidence import Attestation, ContentEvidence, Outcome, Provenance
 from namisync.core.models import (
     CapabilityProfile,
     EntryKind,
@@ -47,7 +47,7 @@ from namisync.core.recording import (
     SyncRunCommand,
     VolumeCommand,
 )
-from namisync.core.session import SessionId, SessionRecord, SessionState
+from namisync.core.session import OperationResult, SessionId, SessionRecord, SessionState
 from namisync.db.claims import acquire_database_claim
 from namisync.db.history import HistoryContext, HistoryStore
 from namisync.db.recorder import LedgerRecorder, SyncRunRecorder
@@ -143,6 +143,20 @@ def stored_ledger_instance(ledger: Path) -> str:
         return connection.execute(
             "SELECT value FROM schema_metadata WHERE key = 'instance_id'"
         ).fetchone()[0]
+
+
+def seed_prunable_run(history: Path, days: int = 60) -> None:
+    """One old completed sync with an unchanged file."""
+    at = datetime.now(UTC) - timedelta(days=days)
+    token = f"{days:032x}"
+    record = SessionRecord(
+        SessionId(token), "sync-execution", SessionState.PENDING, (), b"payload", True, 1, at,
+    )
+    with HistoryStore(history, clock=FakeClock(at)) as store:
+        with closing(store.observer(record, HistoryContext(token, "host", activity_kind="sync"))) as observer:
+            item = ItemOutcome(token, "noop", "unchanged.txt", Outcome.SUCCEEDED)
+            observer.on_event(Envelope(record.session_id, 1, at, CORE_EVENT_SCHEMA_VERSION, item))
+            observer.finalize(OperationResult(SessionState.COMPLETED))
 
 
 def seed_history_run(

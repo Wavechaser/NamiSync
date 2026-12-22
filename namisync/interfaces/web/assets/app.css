@@ -966,7 +966,8 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   overflow: auto;
 }
 
-.nami-data__database {
+.nami-data__database,
+.nami-data__listing {
   align-content: start;
   display: grid;
   gap: var(--space-2);
@@ -982,6 +983,44 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-4);
+}
+
+.nami-data__retention {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.nami-data__retention label {
+  display: grid;
+  grid-column: 1 / 4;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.nami-data__retention button {
+  grid-column: 4;
+  grid-row: 2;
+}
+
+.nami-data__retention .nami-field__hint {
+  grid-column: 1 / -1;
+}
+
+.nami-data__retention [role="status"] {
+  /* Feedback must not resize the columns between pointer down and click. */
+  contain: inline-size;
+}
+
+.nami-data__retention [role="status"]:empty {
+  display: none;
+}
+
+.nami-data__retention .nami-input {
+  inline-size: 5rem;
+  text-align: end;
 }
 
 .nami-data__backups {
@@ -1037,13 +1076,13 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 @media (forced-colors: none) {
   .nami-data__notice[data-tone="done"],
-  .nami-data__database[data-state="ok"] .nami-data__finding {
+  .nami-data__listing[data-state="ok"] .nami-data__finding {
     color: var(--integrity-positive-foreground);
   }
 
   .nami-data__notice[data-tone="attention"],
   .nami-data__notice[data-tone="refused"],
-  .nami-data__database[data-state="attention"] .nami-data__finding {
+  .nami-data__listing[data-state="attention"] .nami-data__finding {
     color: var(--lifecycle-attention-foreground);
   }
 }

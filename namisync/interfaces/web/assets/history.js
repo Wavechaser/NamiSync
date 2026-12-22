@@ -59,12 +59,20 @@ export function historyRunStatement(run) {
     { actions: false });
 }
 
-const items = (count) => `${count} item${count === 1 ? "" : "s"}`;
+const items = (count) => `${count.toLocaleString("en-US")} item${count === 1 ? "" : "s"}`;
 
 // What History holds of a run, beside its statement: nothing more for a whole
 // run; a prefix is never shown as the whole run; an unfinished run is never
 // called interrupted, abandoned or resumable (HISTORY.md Incomplete Runs).
 export function historyHoldsText(run) {
+  if (run.prune_stage !== null && run.removed_item_count > 0) {
+    const prefix = run.history_holds === "prefix" ? `History recorded only part of this run (${items(run.item_count)}). ` : "";
+    const when = formatLocalDateTime(run.pruned_at);
+    const removed = items(run.removed_item_count);
+    return prefix + (run.held_item_count === 0
+      ? `All recorded details pruned (${removed}). Latest removal on ${when}.`
+      : `History pruned ${removed} with no recorded change on ${when}.`);
+  }
   if (run.history_holds === "prefix") {
     return `History holds only part of this run: ${items(run.item_count)} recorded, not the whole run.`;
   }
@@ -121,6 +129,7 @@ function runFolders(run) {
 // The run list's Folders cell: a sync run's source → target; a restored
 // database and its backup file's name; a shown location says what it is.
 function placeText(run) {
+  if (run.activity_kind === "prune") return "History";
   if (run.activity_kind === "reset") {
     return `${restoredParts(run).database} reset, kept at ${run.source_context.split(/[\\/]/).at(-1)}`;
   }
@@ -138,6 +147,11 @@ function placeText(run) {
 const ROW_COUNTS = Object.freeze({ purge: "Purged", forget: "Forgot" });
 
 function countsText(run) {
+  if (run.activity_kind === "prune") {
+    if (!run.phases.length) return "Count unavailable";
+    const removed = run.phases.reduce((total, phase) => total + phase.items_done, 0);
+    return `${removed.toLocaleString("en-US")} detail${removed === 1 ? "" : "s"} removed`;
+  }
   if (["restore", "reset"].includes(run.activity_kind)) return "1 database";
   const verb = ROW_COUNTS[run.activity_kind];
   const phase = run.phases.find((value) => value.phase === run.activity_kind);
@@ -345,7 +359,7 @@ export function createHistoryPage(createCommands) {
     v.summaryHeading.hidden = run === null;
     v.summaryTimes.hidden = run === null;
     v.outcome.hidden = run === null;
-    v.counts.hidden = run === null;
+    v.counts.hidden = run === null || run.activity_kind === "prune";
     v.notes.replaceChildren();
     v.folders.replaceChildren();
     const message = detail.summaryState === "found" || detail.summaryState === "reading" ? ""
@@ -358,7 +372,10 @@ export function createHistoryPage(createCommands) {
     const setupText = setup.offered ? wording(setup.message) ?? "" : "";
     renderText(v.setupMessage, setupText);
     v.setupMessage.hidden = setupText === "";
-    if (run === null) return;
+    if (run === null) {
+      v.holds.hidden = true;
+      return;
+    }
     const statement = historyRunStatement(run);
     renderText(v.summaryHeading, `${kindLabel(run.activity_kind)} run`);
     const { description } = historyTime(run);
@@ -377,6 +394,12 @@ export function createHistoryPage(createCommands) {
     const holds = historyHoldsText(run);
     renderText(v.holds, holds ?? "");
     v.holds.hidden = holds === null;
+    if (run.activity_kind === "prune") {
+      const sentence = element("p");
+      renderFilesystemText(sentence, run.source_context);
+      v.folders.append(sentence);
+      return;
+    }
     for (const [label, value] of runFolders(run)) {
       const line = element("p", "nami-labeled-path nami-history__folder");
       const caption = element("span", "", `${label}:`);
@@ -392,7 +415,10 @@ export function createHistoryPage(createCommands) {
   function paintItems(detail) {
     const v = view;
     const listed = detail.itemState === "listed";
-    const empty = listed && detail.through === 0 ? "History holds no items for this run." : "";
+    const run = detail.summary;
+    const empty = !listed || detail.through !== 0 || !run ? ""
+      : run?.removed_item_count > 0 && run.held_item_count === 0 ? "Items pruned."
+        : run?.activity_kind === "prune" ? "" : "History holds no items for this run.";
     // The summary already says it when both reads ended the same way.
     const sameAsSummary = detail.itemState === detail.summaryState && detail.itemReason === detail.summaryReason;
     const message = listed || detail.itemState === "reading" ? empty

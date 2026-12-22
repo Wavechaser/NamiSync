@@ -122,6 +122,7 @@ from namisync.workflows.runtime import (
     HISTORY_WRITER_RETRY_TIMEOUT_SECONDS,
     PruneRefused,
     PruneResult,
+    prune_removals,
     PruneReview,
     build_plan_node_tree,
     execution_selection_digest_hex,
@@ -656,7 +657,7 @@ class NamiSyncService:
     def finish_maintenance(self, waiting: Callable[[str | None], None]) -> None:
         """Let the database work running here end, and start no more for good.
 
-        For a host closing the service: a check, backup, restore, forget or
+        For a host closing the service: a check, backup, restore, prune, forget or
         purge that waits its turn is refused, having done nothing. Waits
         however long the running one takes, its History record included, and
         never interrupts it. ``waiting`` is told what it is, such as

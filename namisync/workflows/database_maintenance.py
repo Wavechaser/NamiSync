@@ -21,6 +21,7 @@ from namisync.db.maintenance import (
     BACKUP_KEEP,
     DatabaseCheck,
     DatabaseCheckState,
+    DatabaseArchive,
     DatabaseLeftovers,
     DatabaseReset,
     DatabaseRestore,
@@ -97,7 +98,7 @@ class RestoreReview:
     """
 
     state: str
-    backup: MaintenanceBackup | MigrationBackup | None
+    backup: MaintenanceBackup | MigrationBackup | DatabaseArchive | None
     history_problem: str | None
 
 
@@ -332,11 +333,11 @@ def delete_listed_file(ledger_path: Path, history_path: Path, role: str, token: 
 
 def listed_backup(
     files: DatabaseLeftovers, name: str,
-) -> MaintenanceBackup | MigrationBackup | None:
+) -> MaintenanceBackup | MigrationBackup | DatabaseArchive | None:
     """The listed backup of exactly this file name, or None."""
 
     return next((
-        backup for backup in (*files.maintenance_backups, *files.migration_backups)
+        backup for backup in (*files.maintenance_backups, *files.migration_backups, *files.archive_backups)
         if backup.path.name == name
     ), None)
 

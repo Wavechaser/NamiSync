@@ -1347,6 +1347,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "read_location_counts",
         "review_forget",
         "commit_forget",
+        "read_settings", "save_changed_settings", "review_prune", "commit_prune",
         "review_purge",
         "commit_purge",
         "list_database_leftovers",

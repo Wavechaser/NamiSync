@@ -1441,6 +1441,17 @@ A reset shows "Ledger reset, kept at <file name>" (or "History") and
 "1 database". The summary shows the role under "Reset" and the full path
 under "Kept at".
 
+Pruning leaves the original counts in place. The summary says how many
+details were removed and when History last pruned the run. It distinguishes
+unchanged and other non-change results from loss of all recorded details.
+Even the first stage can leave none. A partial recording still says how
+much was recorded. The empty table then says “Items pruned.”
+Positions and the pager count only held items.
+
+A Prune run lists History under Folders. Its count totals the details
+removed. Without final phases the list says the count is unavailable.
+The detail shows the recorded sentence alone. It offers no action.
+
 A read that fails ends with words and Refresh, never an automatic retry: History
 in use ("Wait a moment, then select Refresh."), damaged ("Its records look
 damaged. Keep its files: on the Database page, select Check databases, then restore a
@@ -1497,13 +1508,13 @@ parsed as markup.
 Entry and Refresh read only the page in view. Switching pages discards
 an unanswered review. A commit continues and both pages show its progress.
 Its result waits on the originating page so the next step is available there.
-Purge, Forget and Restore share one review and confirmation flow. Only the
+Purge, Forget, Prune and Restore share one review and confirmation flow. Only the
 current confirmation may send its reviewed operation, once. A possible
 replacement retires the affected reads before actions resume.
 M2-B3a, M2-B3b, M2-G1. `data_commands.js` owns both pages: the page of locations
 shown with its place, each one's counts, the selected location, the files listed
 beside the databases, what the last check in this window found of each, and the
-one purge, forget, check, backup or restore in progress with what the last one
+one purge, forget, prune, check, backup or restore in progress with what the last one
 came to; `data.js` renders what it publishes, with the table frame and page
 buttons it shares with History (`page_parts.js`). It reaches the ledger only
 through the Data commands ([BRIDGE](BRIDGE.md#data-page-values)).
@@ -1568,12 +1579,32 @@ sentences. Beside each name stands what the last check in this window found:
 "Passed check · 2026-12-20 10:02", a finding that needs action in full with its
 steps and command below it, "Not checked", or "Not checked since restore"; never a
 word on health without a check. Each backup is one row, its time to the second, its
-size, "Before update" when an update kept it, and Restore. The page keeps
+size, “Before update” for an update or “Archive” for a reset, and Restore.
+Archives never offer Delete. The page keeps
 [the listing order](BRIDGE.md) without recommending any copy. "N more not shown" counts those beyond the
 listed ones, "No backups" stands for none. The row's tooltip gives the file name.
 Restore (History icon) and Delete (Delete icon) have accessible action names
 and tooltips identifying the action and file. Back up databases' tooltip says
 how many backups it keeps.
+
+History ends with two aligned rows below its backups and File details.
+They read **Keep all details for** and **Keep changes for** in days.
+The second field's tooltip describes changes. **Prune** ends that row.
+Refreshing lists or changing windows leaves typing alone. Enter or leaving
+a field saves only changed values. Invalid text stays beside its reason
+and blocks Prune. A failed save keeps the draft and shows the days in
+effect when known. Prune waits for the save. If the other limit changed
+elsewhere, show it and stop before review.
+
+One dialog totals the details and runs. It gives a date and count only
+for stages with removals. Each run keeps its outcome and counts.
+The user's files stay untouched.
+Only a backup can recover details. Prune makes none. With no removals,
+ask only about available compaction. With neither, show a status alone.
+Report committed counts even after a stop or failed compaction.
+A later prune can compact again. Say whether History recorded the prune.
+A lost reply leaves the result unknown. After possible removals, reread
+visible History, including any open run.
 
 One closed disclosure under each database, File details, holds
 the database's file and folder, and the names and sizes of the temporary files
@@ -1630,7 +1661,7 @@ History page reads again. Starting a task while the ledger is restored, or one
 admitted before it ended, refuses with its own message
 ([BRIDGE](BRIDGE.md#fixed-errors)).
 
-Only the databases' list scrolls in this part, so its two actions stay in view.
+The database groups scroll together. Check and Back up stay in view.
 A command in the status line makes the line taller; in a small window the page
 itself then scrolls. A database another operation holds exclusively lists nothing and says to Refresh when that
 ends, and a folder that cannot be listed says so, never that nothing is there.

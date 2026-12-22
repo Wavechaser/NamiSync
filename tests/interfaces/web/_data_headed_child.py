@@ -70,7 +70,7 @@ const point = (element) => {
 // The databases: one group each, Ledger first, and a group's backups.
 const groups = () => [...page().querySelectorAll(".nami-data__database")];
 const backups = () => groups().map((group) => [...group.querySelectorAll(".nami-data__backup")]);
-const databases = () => groups().map((group) => [...group.children].map(text));
+const databases = () => groups().map((group) => [...group.querySelector(".nami-data__listing").children].map(text));
 async function askRestore() {
   const restore = backups()[0].find((item) => item.firstElementChild.title === journey.backup).querySelector("button");
   if (!restore.querySelector(".nami-icon--history") || restore.textContent) throw new Error("Restore icon");
@@ -239,10 +239,21 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   return {...await openDatabase(), files: databases()};
 """, "data-default"),
     ("checked", r"""
-  action("check").focus();
+  const field = groups()[1].querySelector("input[name=changes_days]");
+  await until(() => field.value === "365", "saved days");
+  let blurs = 0;
+  field.addEventListener("blur", () => blurs++, {once: true});
   action("check").click();
+  const running = notice().startsWith("Checking");
+  field.focus();
+  field.value = "100";
+  field.dispatchEvent(new Event("input", {bubbles: true}));
   await until(() => notice() === "Both databases passed.", "the check's result");
-  return {notice: notice(), databases: databases(), focus_kept: document.activeElement === action("check")};
+  const kept = document.activeElement === field && field.value === "100" && !blurs;
+  field.value = "365";
+  field.dispatchEvent(new Event("input", {bubbles: true}));
+  field.blur();
+  return {notice: notice(), databases: databases(), typing: running && kept};
 """, "data-checked"),
     ("backed_up", r"""
   action("backup").click();
@@ -397,6 +408,30 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(() => !dialog("delete-temporary").open, "the temporary dialog to close");
   return before;
 """, "data-minimum"),
+    ("prune_asked", r"""
+  const fields = [...groups()[1].querySelectorAll(".nami-data__retention input")];
+  const initial = fields.map(field => field.value);
+  const edit = value => {
+    fields[0].value = value;
+    fields[0].dispatchEvent(new Event("input", {bubbles: true}));
+  };
+  fields[0].focus();
+  edit("366");
+  const invalid = action("prune").disabled && fields[0].value === "366";
+  edit("21");
+  fields[0].blur();
+  action("prune").click();
+  await until(() => dialog("prune").open, "the prune confirmation");
+  await sleep(300);
+  return {initial, invalid, ...asked("prune")};
+""", None),
+    ("prune_confirm", r"""
+  return {click: point(dialog("prune").querySelector("[data-confirm-execution]"))};
+""", None),
+    ("pruned", r"""
+  await until(() => notice().startsWith("Removed") && !dialog("prune").open, "the prune outcome");
+  return {notice: notice(), run: (await historyRuns("Prune"))[0]};
+""", None),
 )
 
 

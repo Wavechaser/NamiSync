@@ -6,13 +6,13 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Protocol
 
-from namisync.interfaces.database_guidance import DesktopGuidance, desktop_history
+from namisync.interfaces.database_guidance import SETTINGS_UNAVAILABLE, DesktopGuidance, desktop_history
 from namisync.interfaces.ui_state import (
     APPEARANCE_VALUE_VERSION,
     MAX_JAVASCRIPT_SAFE_INTEGER,
@@ -104,8 +104,11 @@ from namisync.workflows import (
     SortDirection,
     is_history_activity_filter,
 )
+from namisync.workflows.runtime import MAX_KEEP_DAYS, PruneRefused, PruneResult, PruneReview
+from namisync.workflows.views import SavedSettingsView, SettingsSaveView
 from namisync.workflows.database_maintenance import (
     ROLES,
+    DatabaseArchive,
     DatabaseLeftoverListing,
     DatabasePairBackup,
     DatabasePairCheck,
@@ -345,6 +348,17 @@ class TaskAuthority(Protocol):
     def review_forget(self, location_id: int) -> ForgetReviewView | None: ...
 
     def commit_forget(self, location_id: int, token: str) -> ForgetResultView: ...
+
+    def read_settings(self) -> SavedSettingsView: ...
+
+    def save_changed_settings(
+        self, patch: SemanticSettingsPatchView, *,
+        all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> SettingsSaveView: ...
+
+    def review_prune(self, *, all_details_days: int, changes_days: int) -> PruneReview: ...
+
+    def commit_prune(self, token: str) -> PruneResult: ...
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None: ...
 
@@ -1307,6 +1321,85 @@ def production_command_specs(
 
         return _read_database(read, "counts")
 
+    def read_prune_days(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("read_prune_days received an unvalidated payload")
+        try:
+            return _saved_days(registry.read_settings())
+        except ValueError as error:
+            return _prune_refusal(error)
+
+    def save_prune_days(payload: object) -> object:
+        if type(payload) is not _PruneDay:
+            raise TypeError("save_prune_days received an unvalidated payload")
+        try:
+            saved = registry.save_changed_settings(SemanticSettingsPatchView(), **{payload.key: payload.days})
+        except ValueError as error:
+            if type(error) is ValueError:  # The other limit can change under the settings lock.
+                return {"state": "conflict", "days": _saved_days(registry.read_settings())}
+            return _prune_refusal(error)
+        if type(saved) is not SettingsSaveView:
+            raise RuntimeError("invalid settings result")
+        days = _saved_days(saved.after)
+        if days[payload.key] != payload.days:
+            raise RuntimeError("invalid settings result")
+        return days
+
+    def review_prune(payload: object) -> object:
+        if type(payload) is not _PruneDays:
+            raise TypeError("review_prune received an unvalidated payload")
+        try:
+            if _saved_days(registry.read_settings()) != asdict(payload):
+                return _prune_refusal(PruneRefused("changed", "Settings changed."))
+            review = registry.review_prune(
+                all_details_days=payload.all_details_days, changes_days=payload.changes_days,
+            )
+        except Exception as error:
+            return _prune_refusal(error)
+        if (type(review) is not PruneReview or type(review.token) is not str
+                or not _OPAQUE_ID.fullmatch(review.token)):
+            raise RuntimeError("invalid prune review")
+        a, b = review.all_details_before, review.changes_before
+        if a.tzinfo is None or b.tzinfo is None or b > a:
+            raise RuntimeError("invalid prune dates")
+        return {"state": "reviewed", "review": {
+            **_prune_counts(review), "token": review.token,
+            "all_details_before": a.astimezone().date().isoformat(),
+            "changes_before": b.astimezone().date().isoformat(),
+            "reclaimable_bytes": _prune_count(review.reclaimable_bytes),
+        }}
+
+    def commit_prune(payload: object) -> object:
+        if type(payload) is not str:
+            raise TypeError("commit_prune received an unvalidated payload")
+        try:
+            result = registry.commit_prune(payload)
+        except PruneRefused as error:
+            return _prune_refusal(error)
+        if (type(result) is not PruneResult or result.check not in ("pruned", "failed", "interrupted")
+                or type(result.compacted) is not bool):
+            raise RuntimeError("invalid prune result")
+        record = result.history
+        history = None if record is None else record.state
+        if record is not None and history not in ("recorded", "partial", "not-recorded"):
+            raise RuntimeError("invalid prune recording")
+        removed = bool(result.stage_one.runs or result.stage_two.runs)
+        if (record is not None and not removed or removed and record is None and result.check != "interrupted"):
+            raise RuntimeError("invalid prune recording")
+        compact_failed = result.check == "pruned" and result.error is not None
+        if result.compacted and compact_failed:
+            raise RuntimeError("invalid compaction result")
+        if result.check == "pruned" and removed and not (result.compacted or compact_failed):
+            raise RuntimeError("invalid compaction result")
+        return {
+            "state": "done" if result.check == "pruned" else "stopped",
+            **_prune_counts(result), "compacted": result.compacted,
+            "compact_failed": compact_failed,
+            "history": history, "direction": _prune_direction(
+                record.remedy if record else None, history in ("partial", "not-recorded"),
+            ),
+        }
+
     def review_purge(payload: object) -> object:
         if type(payload) is not _LocationPayload:
             raise TypeError("review_purge received an unvalidated payload")
@@ -2202,6 +2295,42 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 retry=CommandRetry.NONE,
             ),
+            "read_prune_days": CommandSpec(
+                validate_payload=_validate_no_fields("read_prune_days"),
+                handler=read_prune_days,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "save_prune_days": CommandSpec(
+                validate_payload=_validate_prune_day,
+                handler=save_prune_days,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "review_prune": CommandSpec(
+                validate_payload=_validate_prune_days,
+                handler=review_prune,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "commit_prune": CommandSpec(
+                validate_payload=_validate_commit_prune,
+                handler=commit_prune,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
             "review_purge": CommandSpec(
                 validate_payload=_validate_location("review_purge"),
                 handler=review_purge,
@@ -2972,8 +3101,96 @@ _LOCATION_ID = re.compile(r"[1-9][0-9]{0,18}")
 # backup suffix (db/maintenance.py), never a path.
 _FILE_NAME_LENGTH = 255
 _BACKUP_NAME = re.compile(
-    r'[^\\/:*?"<>|\x00-\x1f]+\.backup-(?:v[1-9][0-9]{0,5}-|g[1-9][0-9]*-)?[0-9]{8}T[0-9]{12}Z'
+    r'[^\\/:*?"<>|\x00-\x1f]+\.(?:archive-|backup-(?:v[1-9][0-9]{0,5}-|g[1-9][0-9]*-)?)[0-9]{8}T[0-9]{12}Z'
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _PruneDay:
+    key: str
+    days: int
+
+
+def _validate_prune_day(value: object) -> _PruneDay:
+    if type(value) is not dict or len(value) != 1 or not value.keys() <= {"all_details_days", "changes_days"}:
+        raise CommandPayloadError("invalid pruning field")
+    key, days = next(iter(value.items()))
+    if type(days) is not int or not 1 <= days <= MAX_KEEP_DAYS:
+        raise CommandPayloadError("invalid pruning days")
+    return _PruneDay(key, days)
+
+
+@dataclass(frozen=True, slots=True)
+class _PruneDays:
+    all_details_days: int
+    changes_days: int
+
+
+def _validate_prune_days(value: object) -> _PruneDays:
+    if (type(value) is not dict or set(value) != {"all_details_days", "changes_days"}
+            or any(type(day) is not int for day in value.values())
+            or not 1 <= value["all_details_days"] <= value["changes_days"] <= MAX_KEEP_DAYS):
+        raise CommandPayloadError("invalid pruning days")
+    return _PruneDays(**value)
+
+
+def _saved_days(value: SavedSettingsView) -> dict[str, int]:
+    if type(value) is not SavedSettingsView:
+        raise RuntimeError("invalid saved settings")
+    days = {"all_details_days": value.all_details_days, "changes_days": value.changes_days}
+    _validate_prune_days(days)
+    return days
+
+
+def _validate_commit_prune(value: object) -> str:
+    if (type(value) is not dict or set(value) != {"token"}
+            or type(value["token"]) is not str or not _OPAQUE_ID.fullmatch(value["token"])):
+        raise CommandPayloadError("invalid prune token")
+    return value["token"]
+
+
+def _prune_count(value: int) -> int:
+    if type(value) is not int or not 0 <= value <= MAX_JAVASCRIPT_SAFE_INTEGER:
+        raise RuntimeError("invalid prune count")
+    return value
+
+
+def _prune_counts(result: PruneReview | PruneResult) -> dict[str, object]:
+    counts = {}
+    for name in ("stage_one", "stage_two"):
+        stage = getattr(result, name)
+        counts[name] = {"items": _prune_count(stage.items), "runs": _prune_count(stage.runs)}
+        if not stage.runs and stage.items:
+            raise RuntimeError("invalid prune counts")
+    return counts
+
+
+def _prune_direction(remedy, required: bool) -> str | None:
+    direction = desktop_history(remedy)
+    if required != (direction is not None) or (
+        direction is not None and not 1 <= len(direction.encode("utf-16-le")) // 2 <= 1024
+    ):
+        raise RuntimeError("invalid History direction")
+    return direction
+
+
+def _prune_refusal(error: Exception) -> dict[str, object]:
+    # A commit wraps failures before its first write. A review reports them directly.
+    cause = error.__cause__ if isinstance(error, PruneRefused) and error.reason == "preparation" else error
+    name = f"{type(cause).__module__}.{type(cause).__qualname__}"
+    direction = None
+    if name == "namisync.db.settings.SettingsFormatError":
+        reason, direction = "settings-unavailable", SETTINGS_UNAVAILABLE
+    elif name == "namisync.db.history.HistoryIntegrityError":
+        reason = "damaged-run"
+    elif isinstance(error, PruneRefused) and error.remedy and error.remedy.kind == "wait":
+        reason = "history-in-use"
+    elif isinstance(error, PruneRefused) and error.reason in ("changed", "history-in-use", "history-unavailable", "preparation"):
+        reason = error.reason
+        direction = _prune_direction(error.remedy, reason == "history-unavailable")
+    else:
+        raise error
+    return {"state": "refused", "reason": reason, "direction": direction}
 
 
 def _location_id(value: object, command: str) -> int:
@@ -3105,7 +3322,7 @@ def _backup_to_wire(backup) -> dict[str, object]:
     # Only an update's backup names its version; the listing opens no file.
     return {
         "name": backup.path.name, "version": getattr(backup, "version", None),
-        "at": backup.at, "size": backup.size,
+        "at": backup.at, "size": backup.size, "archive": isinstance(backup, DatabaseArchive),
     }
 
 
@@ -3114,6 +3331,7 @@ def _leftovers_to_wire(listing: DatabaseLeftoverListing) -> dict[str, object]:
     temporaries = () if files is None else files.temporaries
     backups = () if files is None else (
         *files.maintenance_backups,
+        *sorted(files.archive_backups, key=lambda archive: archive.at, reverse=True),
         *sorted(files.migration_backups, key=lambda backup: (backup.at, backup.path.name), reverse=True),
     )
     return {

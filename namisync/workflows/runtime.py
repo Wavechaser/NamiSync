@@ -141,6 +141,7 @@ from namisync.db.presets import (
     require_preset_name,
 )
 from namisync.db.settings import (
+    MAX_KEEP_DAYS as MAX_KEEP_DAYS,
     SemanticSettings,
     SemanticSettingsPatch,
     SemanticSettingsStore,
@@ -540,6 +541,19 @@ class PruneReview(HistoryPruneReview):
 @dataclass(frozen=True, slots=True)
 class PruneResult(HistoryPruneResult):
     history: MaintenanceRecord | None = None
+
+
+def prune_removals(result: HistoryPruneResult) -> str:
+    parts = []
+    for stage, remaining in ((result.stage_one, False), (result.stage_two, True)):
+        if not stage.runs:
+            continue
+        details = "detail" if stage.items == 1 else "details"
+        runs = "run" if stage.runs == 1 else "runs"
+        what = (f"all {stage.items:,} remaining {details}" if remaining
+                else f"{stage.items:,} {details} without a change")
+        parts.append(f"{what} from {stage.runs:,} {runs}")
+    return "Removed " + " and ".join(parts) + "." if parts else "No details were removed."
 
 
 class LocalWorkflowRuntime:
@@ -1239,10 +1253,7 @@ class LocalWorkflowRuntime:
     def _record_prune(self, review: PruneReview, result: HistoryPruneResult) -> MaintenanceRecord:
         one, two = result.stage_one, result.stage_two
         failed = result.check in (PruneCheck.FAILED, PruneCheck.INTERRUPTED)
-        counts = (
-            f"Stage one removed {one.items} file details from {one.runs} runs. "
-            f"Stage two removed {two.items} file details from {two.runs} runs."
-        )
+        counts = prune_removals(result)
         if result.check is PruneCheck.INTERRUPTED:
             counts += f" {result.error}"
         elif failed:

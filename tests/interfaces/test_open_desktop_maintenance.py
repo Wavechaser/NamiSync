@@ -591,6 +591,7 @@ def test_closing_the_window_waits_for_a_restore_past_the_handler_bound(
     ("restore_database", lambda service: service.restore_database("ledger", "backup"), "restore"),
     ("restore_database", lambda service: service.restore_database("history", "backup"), "restore"),
     ("commit_forget", lambda service: service.commit_forget(1, "token"), "forget"),
+    ("commit_prune", lambda service: service.commit_prune("a" * 32), "prune"),
     ("commit_purge", lambda service: service.commit_purge(1, "token"), "purge"),
 ))
 def test_a_close_names_each_kind_of_work_only_while_it_waits_for_it(

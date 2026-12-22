@@ -52,6 +52,7 @@ from namisync.interfaces.service import (
     PlanOptionOverrides,
     PlanReadiness,
     PruneRefused,
+    prune_removals,
     PurgeRefused,
     RememberedLocationGone,
     RunScopeRefusal,
@@ -2724,9 +2725,8 @@ def _run_prune(namespace, stdin: TextIO, stdout: TextIO, stderr: TextIO) -> int:
             **{f.name: getattr(result, f.name) for f in fields(result) if f.name != "history"},
             "history": recording,
         })
-        for name, stage in (("Stage one", result.stage_one), ("Stage two", result.stage_two)):
-            if stage.runs:
-                print(f"{name}: removed {stage.items:,} file detail(s) from {stage.runs:,} run(s).", file=stdout)
+        if result.stage_one.runs or result.stage_two.runs:
+            print(prune_removals(result), file=stdout)
         record = result.history
         if record is not None:
             message = _recording_message("prune", record, recording["direction"])

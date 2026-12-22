@@ -860,6 +860,20 @@ class TaskRegistry:
     def commit_forget(self, location_id, token):
         return self._lifecycle.commit_forget(location_id, token)
 
+    def read_settings(self):
+        return self._lifecycle.read_settings()
+
+    def save_changed_settings(self, patch, *, all_details_days=None, changes_days=None):
+        return self._lifecycle.save_changed_settings(
+            patch, all_details_days=all_details_days, changes_days=changes_days,
+        )
+
+    def review_prune(self, *, all_details_days, changes_days):
+        return self._lifecycle.review_prune(all_details_days=all_details_days, changes_days=changes_days)
+
+    def commit_prune(self, token):
+        return self._lifecycle.commit_prune(token)
+
     def review_purge(self, location_id):
         return self._lifecycle.review_purge(location_id)
 

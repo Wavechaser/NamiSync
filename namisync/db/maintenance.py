@@ -739,6 +739,13 @@ class MaintenanceBackup:
 
 
 @dataclass(frozen=True, slots=True)
+class DatabaseArchive:
+    path: Path
+    at: datetime
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
 class DatabaseLeftovers:
     """NamiSync's own temporaries and backups beside one database.
 
@@ -749,9 +756,13 @@ class DatabaseLeftovers:
     temporaries: tuple[DatabaseTemporary, ...] = ()
     migration_backups: tuple[MigrationBackup, ...] = ()
     maintenance_backups: tuple[MaintenanceBackup, ...] = ()
-    archives: tuple[Path, ...] = ()
+    archive_backups: tuple[DatabaseArchive, ...] = ()
     set_aside: tuple[Path, ...] = ()
     replacement: Path | None = None
+
+    @property
+    def archives(self) -> tuple[Path, ...]:
+        return tuple(archive.path for archive in self.archive_backups)
 
 
 def _recovery_copies(main: Path, kept: Path | None) -> tuple[tuple[Path, Path], ...]:
@@ -812,7 +823,7 @@ def find_database_leftovers(
     temporaries: list[DatabaseTemporary] = []
     backups: list[MigrationBackup] = []
     maintenance: list[MaintenanceBackup] = []
-    archives: list[Path] = []
+    archives: list[DatabaseArchive] = []
     set_aside: list[Path] = []
     newest = ""
     replacement = None
@@ -836,14 +847,14 @@ def find_database_leftovers(
             continue
         if copy:
             try:
-                datetime.strptime(copy[2], _STAMP)
+                at = datetime.strptime(copy[2], _STAMP).replace(tzinfo=timezone.utc)
             except ValueError:
                 continue
             if copy[1] == "replaced-reset":
                 set_aside.append(found)
             if not copy[3]:
                 if copy[1] == "archive":
-                    archives.append(found)
+                    archives.append(DatabaseArchive(found, at, observed.st_size))
                 elif missing and copy[2] >= newest:
                     # Compare the fixed-width UTC stamps across both kinds. A
                     # tie or a sidecar naming the peer rules out this stamp.

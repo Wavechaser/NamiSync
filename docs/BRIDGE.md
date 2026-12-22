@@ -627,6 +627,10 @@ BOOTSTRAP rows, commands require OPEN.
 | `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
 | `list_locations` | `{after:null\|LocationId,query?:string}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
 | `read_location_counts` | `{location_id:LocationId}` | `{state:"counted"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
+| `read_prune_days` | `{}` | `PruneDays` or settings refusal | 5 s feedback, no deadline or retry |
+| `save_prune_days` | one field of `PruneDays` | saved `PruneDays`, conflict or settings refusal | 5 s feedback, no deadline or retry |
+| `review_prune` | `PruneDays` | `{state:"reviewed",review:PruneReview}` or `PruneRefusal` | 5 s feedback, no deadline or retry |
+| `commit_prune` | `{token:HexId}` | `PruneResult` or `PruneRefusal` | 5 s feedback, no deadline or retry |
 | `review_purge` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|PurgeReview}` | 5 s feedback; no deadline or automatic retry |
 | `commit_purge` | `{location_id:LocationId,token:HexId}` | `LocationCommit` | 5 s feedback; no deadline; no mutation replay |
 | `review_forget` | `{location_id:LocationId}` | `{state:"reviewed"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,review:null\|ForgetReview}` | 5 s feedback; no deadline or automatic retry |
@@ -1369,7 +1373,11 @@ its backup was cut, `source_context` is the backup file and `target_context`
 the kept file or null ([HISTORY](HISTORY.md#incomplete-runs)); the wrapper
 refuses any other shape. A `reset` run also has subject kind `database`.
 Its subject id is the role alone, its source is the kept file and its target
-is null. Only prune, restore and reset runs can have `unrecorded` ledger membership.
+is null. A prune has subject `database`, id `history` and no target.
+Its source says how many details without a change and how many remaining
+details it removed. It omits empty stages. The CLI prints the same sentence.
+Its completed record has both file counts in `phases`. It uses no ledger.
+Only prune, restore and reset runs can have `unrecorded` ledger membership.
 For a purge, forget, restore or reset with no recorded end, `unfinished` is
 `{outcome,text}`. The outcome is `restored` for Restore, `reset` for Reset and
 `unknown` for Forget and Purge. The page shows the workflow's sentence as
@@ -1419,6 +1427,34 @@ reviewed, and is checked inside the delete's transaction, so a token from a
 replaced ledger, another location, the other action or an older state deletes
 nothing and answers `changed`.
 
+M2-B3c uses four direct calls. `PruneDays` is exactly
+`{all_details_days,changes_days}`. Both are whole days from 1 to 18,250.
+The second must be at least the first. A save sends exactly one changed
+field. The settings owner merges it and returns both saved values.
+A conflict is exactly `{state:"conflict",days:PruneDays}` with the values
+in effect. Reads and saves can also return a `PruneRefusal` with reason
+`settings-unavailable`. Review requires the saved pair.
+Commit uses the saved settings again. The workflow token binds both
+cutoffs and the selected receipts ([HISTORY](HISTORY.md#pruning)).
+
+`PruneReview` is exactly
+`{stage_one,stage_two,all_details_before,changes_before,reclaimable_bytes,token}`.
+The cutoffs are exclusive local dates (`YYYY-MM-DD`). The token is a `HexId`.
+Each stage is exactly `{items,runs}`. All counts and bytes are nonnegative safe
+integers. A review with no runs can still offer compaction.
+
+`PruneResult` is exactly
+`{state,stage_one,stage_two,compacted,compact_failed,history,direction}`.
+The state is `done` or `stopped`. Both flags are booleans. The counts cover
+committed batches only. History is `recorded`, `partial` or `not-recorded`.
+It is null without removals or if recording itself was interrupted.
+Only partial or missing recordings with a known failure carry a direction.
+`PruneRefusal` is exactly `{state:"refused",reason,direction}`. Reasons are
+`changed`, `history-in-use`, `preparation`, `damaged-run`,
+`history-unavailable` and `settings-unavailable`. Only the last two
+carry guidance. Directions are null or at most 1,024 UTF-16 units.
+Never replay a lost commit.
+
 `list_locations` pages by id after the cursor, 32 at most (an adapter constant,
 never browser input): each text can be a maximal path, and 32 stay under 6.4 MB.
 `query` is optional and uses the same UTF-8 bound as review search within
@@ -1449,12 +1485,12 @@ the History problem met, at most 1,024 characters, worded for the window
 of this window's other work. Any other failure is `internal_error`; the delete
 may then have committed, so the page reads the ledger again and never repeats
 it. `DatabaseLeftovers`, the ledger's then History's, is exactly
-`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size,deletion}],backup_count,backups:[{name,version,at,size,deletion}]}`,
-`name` the database's own file name and `backups` its maintenance and update
-backups together. Maintenance backups come first in
-[rotation order](DATABASE.md#data-protection), then update backups by descending
-timestamp. `version` is null for a maintenance backup, whose
-name does not say it. At most 256 files of each kind stand beside the true
+`{role,state,folder,name,temporary_count,temporaries:[{name,kind,size,deletion}],backup_count,backups:[{name,version,archive,at,size,deletion}]}`,
+`name` the database's own file name and `backups` its maintenance backups, reset archives and update backups.
+Maintenance backups come first in [rotation order](DATABASE.md#data-protection).
+Archives follow, then update backups. Each of these groups is newest first.
+Only update backups have a version. An archive ends in
+`.archive-YYYYMMDDThhmmssffffffZ`. Its `archive` flag is true and its deletion token is always null. At most 256 files of each kind stand beside the true
 count, with `state` `listed`,
 `maintenance-active` (another operation holds that database exclusively) or
 `unavailable` (its claim could not be taken or its folder not listed).
@@ -1466,7 +1502,7 @@ the outcome unknown. Refresh the listing without replay.
 
 The database commands (M2-B3b) check, back up and restore
 ([DATABASE](DATABASE.md#data-protection)). A `BackupName` is a file name of the
-backup grammar, at most 255 characters, never a path: ingress refuses any
+backup or archive grammar, at most 255 characters, never a path: ingress refuses any
 separator, colon or other suffix, and the service looks the name up again among
 the backups beside that role's database, for the review under its shared claim
 and for the restore under both exclusive claims. A name no longer listed is
@@ -1480,7 +1516,7 @@ exactly when it is `ok`; `in-use` carries none. `DatabaseBackupResult` is
 exactly `{state:"done"|"refused",reason,guidance,backed_up,removed,not_removed,unlisted}`:
 the roles backed up, the count of older backups rotation removed, the names
 it could not, and the roles whose folder could not be looked through for older
-backups, which names nothing to remove. `RestoreReview` is exactly `{name,version,at,size,history_problem}`,
+backups, which names nothing to remove. `RestoreReview` is exactly `{name,version,archive,at,size,history_problem}`,
 the last null or the reason History cannot record a ledger restore now.
 `DatabaseRestoreResult` is exactly
 `{state:"done"|"refused",reason,guidance,task_ids,other_tasks,kept,history}`:
@@ -1497,7 +1533,7 @@ carries the result, so no event kind is added. A lost reply or
 `internal_error` leaves a backup or restore unknown. The page says that it could
 not be confirmed, sends nothing again and names the check.
 
-All eleven are direct calls. A direct call runs on its own native thread, so a
+All Data commands are direct calls. A direct call runs on its own native thread, so a
 commit that takes seconds, or a restore that takes a minute, holds one exchange
 and delays neither another command nor the window. While it holds the ledger's exclusive claim, new sessions are
 refused as under any maintenance, and this window's leftover listing waits for

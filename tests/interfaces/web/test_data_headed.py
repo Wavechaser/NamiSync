@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 
 import _data_headed_child as child
+from _db_fixtures import seed_prunable_run
 from _page_journey import installed_page
 from _headed_native import clean_child_environment, require_absolute_local_test_root, scenario_deadline
 from tests.conftest import HeadedInstalledWheel
@@ -90,6 +91,7 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
         cli("inventory", str(folder))
     for index in (0, 1):
         (library / f"file-{index}.txt").unlink()
+    seed_prunable_run(paths.history)
     location = str(cli("inventory", str(library))["location"]["location_id"])
     cli("missing", "acknowledge", "--location-id", location, "--all")
     (paths.ledger.parent / _LEFTOVER).write_bytes(b"x" * 2048)
@@ -125,7 +127,7 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     assert all(group[0].endswith("Not checked") for group in databases_shown["files"])
 
     checked = report["checked"]
-    assert checked["notice"] == "Both databases passed." and checked["focus_kept"] is True
+    assert checked["notice"] == "Both databases passed." and checked["typing"] is True
     assert all("Passed check · " in group[0] for group in checked["databases"])
     backed_up = report["backed_up"]
     assert backed_up["notice"] == "Backed up both databases."
@@ -201,7 +203,16 @@ def test_data_page_purges_forgets_and_restores_and_history_shows_each(
     _assert_layout(minimum["layout"], scrolls=True)
     assert minimum["layout"]["viewport"][0] <= child.MINIMUM[0] and minimum["layout"]["viewport"][1] <= child.MINIMUM[1]
 
-    # The ledger alone changed.
+    prune = report["prune_asked"]
+    assert prune["initial"] == ["30", "365"] and prune["invalid"]
+    assert prune["cancel_focused"] and prune["open_dialogs"] == 1
+    assert "1 file detail from 1 run" in prune["lines"][1]
+    assert len(prune["notes"]) == 2 and "1 detail without a change" in prune["notes"][0]
+    assert "None is made now" in prune["notes"][1]
+    assert "Removed 1 file detail from 1 run. History recorded the run." in report["pruned"]["notice"]
+    assert report["pruned"]["run"][2:] == ["History", "1 detail removed"]
+
+    # The user's files stayed intact.
     assert {path.name: path.read_bytes() for path in library.iterdir()} == library_files
     assert {path.relative_to(target): path.read_bytes() for path in target.rglob("*") if path.is_file()} == target_files
     listed = cli("locations")

@@ -18,6 +18,13 @@ import sys
 from namisync.interfaces.powershell import powershell_quoted
 
 
+SETTINGS_UNAVAILABLE = (
+    "settings.json beside the ledger database cannot be used. Correct it, or "
+    "move it aside to use the default settings; NamiSync writes it again only "
+    "when settings are saved."
+)
+
+
 # What becomes of the other database once a missing one is created.
 _KEPT_BESIDE_NEW = {
     "ledger": (

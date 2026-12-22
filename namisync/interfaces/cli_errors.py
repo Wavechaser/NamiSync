@@ -30,6 +30,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
+from namisync.interfaces.database_guidance import SETTINGS_UNAVAILABLE
+
 
 # COMMANDLINE "Output And Exit Status"; cli.py's EXIT_* names.
 _USAGE, _REFUSED, _FAILED = 2, 3, 4
@@ -196,9 +198,7 @@ TABLE: dict[str, Entry] = {
     "namisync.db.schema.SchemaResetRequired": _PAIR,
     "namisync.db.settings.SettingsFormatError": Row(
         _USAGE, "configuration", None, "Configuration error",
-        "settings.json beside the ledger database cannot be used. Correct it, or "
-        "move it aside to use the default settings; NamiSync writes it again only "
-        "when settings are saved.",
+        SETTINGS_UNAVAILABLE,
         Effect.NOTHING,
     ),
     "namisync.db.writer.RecordingBusyError": _WRITERS,

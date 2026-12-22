@@ -26,6 +26,11 @@ const modules = await assetModules(process.argv[2], {
     const call = (name) => (...args) => globalThis.dataProbe.call(name, args);
     export const listLocations = (after, delay, query) => call("list")(after, delay, ...(query ? [query] : []));
     export const readLocationCounts = call("counts");
+    export const MAX_KEEP_DAYS = 18250;
+    export const readPruneDays = async () => ({ all_details_days: 30, changes_days: 365 });
+    export const savePruneDays = call("save");
+    export const reviewPrune = call("review prune");
+    export const commitPrune = call("commit prune");
     export const reviewPurge = call("review purge");
     export const commitPurge = call("commit purge");
     export const reviewForget = call("review forget");
@@ -163,7 +168,7 @@ function dataApp() {
     // One database's parts: what a check found, then each line, the backups as a
     // list of rows, and the closed file details as {details: [...]}.
     database: (role = "ledger") => {
-      const [head, ...rest] = byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1].children;
+      const [head, ...rest] = byClass(root, "nami-data__file-groups").children[role === "ledger" ? 0 : 1].children[0].children;
       const words = (value) => value.tagName === "UL"
         ? value.children.map((item) => item.children[0]?.children.map((part) => part.textContent).join(" · ")
           || item.children[0]?.textContent || item.textContent)
@@ -222,6 +227,24 @@ async function run(view, kind, review, reply) {
   if (reply === null) await fail(`commit ${kind}`);
   else assert.deepEqual(await answer(`commit ${kind}`, reply), ["1", TOKEN], "the commit carries the review's token");
   return dialog;
+}
+
+async function failedSave(early) {
+  const view = await backupsPage();
+  const [, changes] = walk(byClass(view.root, "nami-data__retention")).filter(e => e.tagName === "INPUT");
+  changes.value = "3650";
+  changes.dispatch("input");
+  const prune = view.button("Prune…");
+  prune.dispatch("pointerdown");
+  changes.dispatch("blur");
+  if (early) await fail("save");
+  prune.dispatch("click", {detail: 1});
+  await flush();
+  assert.equal(sent()[0]?.[0], "save", "never review old days after a failed save");
+  await fail("save");
+  assert.equal(changes.value, "3650", "keep the draft");
+  assert.match(view.root.textContent, /not saved.*365.*in effect/i);
+  assert.deepEqual(sent(), []);
 }
 
 const cases = {
@@ -690,6 +713,205 @@ const cases = {
 
   // Each database with its backups, newest first and none called the best, and
   // the files an interrupted operation left.
+  async typing() {
+    const view = await backupsPage();
+    const field = walk(byClass(view.root, "nami-data__retention")).find(e => e.tagName === "INPUT");
+    // The fake DOM doesn't fire blur on removal. Catch the removal itself,
+    // including moves followed by focus restoration in the same repaint.
+    let detached = false;
+    for (const method of ["remove", "replaceChildren"]) {
+      const original = FakeElement.prototype[method];
+      FakeElement.prototype[method] = function (...args) {
+        if (view.root.contains(field) && this.contains(field)) detached = true;
+        return original.apply(this, args);
+      };
+    }
+    view.button("Check databases").click();
+    field.focus();
+    field.value = "3";
+    field.dispatch("input");
+    await answer("check", CHECKED());
+    assert.equal(detached, false, "the field must stay attached");
+    assertSameNode(document.activeElement, field);
+    field.dispatch("blur"); // the window lost focus
+    assert.deepEqual(sent(), [], "window blur does not commit");
+    assert.equal(field.value, "3");
+  },
+  async early_failure() { await failedSave(true); },
+  async late_failure() { await failedSave(false); },
+  async other_window() {
+    const view = await backupsPage();
+    const [all, changes] = walk(byClass(view.root, "nami-data__retention")).filter(e => e.tagName === "INPUT");
+    all.value = "20";
+    all.dispatch("input");
+    const prune = view.button("Prune…");
+    prune.dispatch("pointerdown");
+    all.dispatch("blur");
+    assert.deepEqual(sent(), [["save", {all_details_days: 20}]]);
+    await answer("save", {all_details_days: 20, changes_days: 100});
+    prune.dispatch("click", {detail: 1});
+    await flush();
+    assert.equal(changes.value, "100");
+    assert.deepEqual(sent(), [], "show the changed pair before another click");
+    changes.value = "40";
+    changes.dispatch("input");
+    changes.dispatch("blur");
+    prune.click();
+    assert.deepEqual(sent(), [["save", {changes_days: 40}]]);
+    await answer("save", {all_details_days: 25, changes_days: 40});
+    assert.equal(all.value, "25");
+    assert.deepEqual(sent(), [], "a sibling change after the click stops the review too");
+    all.value = "35";
+    all.dispatch("input");
+    all.dispatch("blur");
+    await answer("save", {state: "conflict", days: {all_details_days: 25, changes_days: 30}});
+    assert.equal(all.value, "35");
+    assert.equal(changes.value, "30");
+    assert.match(view.root.textContent, /Not saved.*conflict.*25.*30.*in effect/);
+    assert.equal(prune.disabled, true);
+    // Correcting the pair leaves two edits. Enter and blur must share both writes.
+    changes.value = "50";
+    changes.dispatch("input");
+    changes.dispatch("keydown", {key: "Enter"});
+    changes.dispatch("blur");
+    prune.click();
+    assert.deepEqual(sent(), [["save", {changes_days: 50}]]);
+    await answer("save", {all_details_days: 25, changes_days: 50});
+    assert.deepEqual(sent(), [["save", {all_details_days: 35}]]);
+    await answer("save", {all_details_days: 35, changes_days: 50});
+    assert.deepEqual(sent(), [["review prune", {all_details_days: 35, changes_days: 50}]]);
+    await answer("review prune", {state: "refused", reason: "settings-unavailable", direction: DIRECTION});
+    assert.equal(view.notice()[1], DIRECTION);
+    all.value = "200";
+    all.dispatch("input");
+    changes.value = "300";
+    changes.dispatch("input");
+    prune.click();
+    assert.deepEqual(sent(), [["save", {changes_days: 300}]]);
+    await answer("save", {all_details_days: 100, changes_days: 300});
+    assert.deepEqual(sent(), [], "stop even if the sibling also has an unsaved edit");
+    assert.equal(all.value, "200");
+    assert.match(view.root.textContent, /other limit changed.*100 days.*in effect/);
+  },
+  async prune() {
+    const view = await backupsPage();
+    const groups = byClass(view.root, "nami-data__file-groups").children;
+    assert.ok(!byClass(groups[0], "nami-data__retention"), "the control belongs only to History");
+    assertSameNode(groups[1].children.at(-1), byClass(groups[1], "nami-data__retention"));
+    assert.ok(groups[1].children[0].contains(view.details("history")), "File details precedes the fields");
+    const fields = walk(byClass(groups[1], "nami-data__retention")).filter(e => e.tagName === "INPUT");
+    const [all, changes] = fields;
+    const prune = view.button("Prune…");
+    assert.deepEqual(fields.map(field => field.value), ["30", "365"]);
+    assert.match(changes.title, /copies.*missing/);
+    const edit = (field, value) => {
+      field.value = value;
+      field.dispatch("input");
+    };
+    for (const bad of ["", "0", "-1", "3.5", "2e2", "18251", " 4"]) {
+      edit(all, bad);
+      all.dispatch("blur");
+      assert.equal(all.value, bad);
+      assert.equal(prune.disabled, true);
+      assert.match(prune.title, /whole number/);
+    }
+    edit(all, "366");
+    all.dispatch("keydown", { key: "Enter" });
+    assert.match(prune.title, /as long/);
+    assert.deepEqual(sent(), []);
+    edit(all, "20");
+    all.dispatch("keydown", { key: "Enter" });
+    assert.equal(sent()[0]?.[0], "save", "Enter commits");
+    all.dispatch("blur");
+    prune.click();
+    const days = {all_details_days: 20, changes_days: 365};
+    assert.deepEqual(sent(), [["save", {all_details_days: 20}]]);
+    await answer("save", days);
+    assert.deepEqual(sent(), [["review prune", days]]);
+    calls[0].delay();
+    assert.match(view.notice()[1], /Still working/);
+    const stage = (items) => ({items, runs: items ? 1 : 0});
+    const review = {stage_one: stage(2), stage_two: stage(1), reclaimable_bytes: 0, token: TOKEN,
+      all_details_before: "2026-12-01", changes_before: "2025-12-21"};
+    await answer("review prune", {state: "reviewed", review});
+    const dialog = view.dialogs.pop();
+    assert.equal(dialog.count, "Removes 3 file details from 2 runs.");
+    assert.deepEqual(dialog.notes, [
+      "Ended before 2026-12-01: 2 details without a change.",
+      "Ended before 2025-12-21: all 1 remaining detail.",
+      "Only a backup can bring them back. None is made now.",
+    ]);
+    assert.match(DATA_CONFIRMATIONS.prune.consequence, /outcome and counts.*files are not touched/);
+    dialog.onConfirm();
+    dialog.onConfirm();
+    assert.deepEqual(sent(), [["commit prune", TOKEN]]);
+    assert.equal(view.button("Check databases").disabled, true);
+    const result = {state: "done", stage_one: stage(2), stage_two: stage(1), compacted: true, history: "recorded"};
+    await answer("commit prune", result);
+    assert.match(view.notice()[1], /Removed 3 file details from 2 runs.*recorded the run/);
+    assert.deepEqual(view.restored, ["history"]);
+    const ask = async (patch = {}) => {
+      prune.click();
+      await flush();
+      await answer("review prune", {state: "reviewed", review: {...review, ...patch}});
+      return view.dialogs.pop();
+    };
+    const empty = {stage_one: stage(0), stage_two: stage(0)};
+    assert.equal(await ask(empty), undefined);
+    assert.match(view.notice()[1], /Nothing to prune or compact/);
+    const single = await ask({...empty, stage_two: stage(104573), changes_before: review.all_details_before});
+    assert.equal(single.count, "Removes 104,573 file details from 1 run.");
+    assert.deepEqual(single.notes, [
+      "Ended before 2026-12-01: all 104,573 remaining details.",
+      "Only a backup can bring them back. None is made now.",
+    ]);
+    single.onCancel();
+    const compact = await ask({...empty, reclaimable_bytes: 4096});
+    assert.ok(compact, "ask before compaction alone");
+    assert.match(compact.count, /Compact History.*4.00 KiB/);
+    compact.onCancel();
+    for (const [patch, message] of [
+      [{state:"stopped", compacted:false}, /stopped.*removals stand.*Select Prune/],
+      [{state:"stopped", compacted:true, history:null}, /Recording the prune run could not be confirmed/],
+      [{compact_failed:true, compacted:false}, /removals stand.*could not be compacted/],
+      [{history:"partial", direction:DIRECTION}, /only part.*Do exactly/],
+      [{history:"not-recorded", direction:DIRECTION}, /did not record.*Do exactly/],
+      [{state:"refused", reason:"changed"}, /changed.*review again/],
+      [{state:"refused", reason:"history-in-use"}, /running tasks/],
+      [{state:"refused", reason:"damaged-run"}, /recorded run is damaged.*Only restoring a History backup/],
+      [{state:"refused", reason:"settings-unavailable", direction:DIRECTION}, /^Do exactly/],
+      [{state:"refused", reason:"history-unavailable", direction:DIRECTION}, /Do exactly/],
+    ]) {
+      (await ask()).onConfirm();
+      await answer("commit prune", patch.state === "refused" ? patch : {...result, ...patch});
+      assert.match(view.notice()[1], message);
+      if (patch.compact_failed || patch.compacted) assert.doesNotMatch(view.notice()[1], /Select Prune/);
+    }
+    edit(changes, "400");
+    changes.dispatch("blur");
+    assert.equal(sent()[0]?.[0], "save", "blur commits");
+    prune.click();
+    await fail("save");
+    assert.deepEqual(fields.map(field => field.value), ["30", "400"]);
+    assert.match(view.root.textContent, /Not saved/);
+    edit(changes, "365");
+    assert.deepEqual(sent(), []);
+    (await ask()).onConfirm();
+    view.nav.go({page:"history"});
+    await fail("commit prune");
+    assert.equal(view.restored.length, 7);
+    assert.deepEqual(sent(), [], "lost reply never repeats the commit");
+    await view.enter("database");
+    const archive = backupOf("history", "19", {archive: true, name: "history.db.archive-20261219T010203456789Z"});
+    await answer("files", {databases:[database("ledger"), database("history", {backups:[archive]})]});
+    assert.match(view.notice()[1], /could not be confirmed/);
+    assert.match(view.root.textContent, /Archive/);
+    assert.equal(view.remove(), undefined);
+    view.restores()[0].click();
+    assert.deepEqual(await answer("review restore", restoreReview(archive)), ["history", archive.name]);
+    assert.match(view.dialogs.pop().count, /Archive/);
+  },
+
   async files() {
     const view = await onePage();
     await view.enter("database");
@@ -697,10 +919,10 @@ const cases = {
     assert.equal(view.looking(), null);
     const bare = (role) => ["Not checked", "No backups", { details: ["File details", `${role}.db in C:\\Data`] }];
     assert.deepEqual([view.database("ledger"), view.database("history")], [bare("ledger"), bare("history")]);
-    assert.deepEqual(byClass(view.root, "nami-data__file-groups").children.map((group) => group.children[0].children[0].textContent),
+    assert.deepEqual(byClass(view.root, "nami-data__file-groups").children.map((group) => byClass(group, "nami-data__database-head").children[0].textContent),
       ["Ledger", "History"]);
     assert.equal(view.button("Back up databases").title,
-      "Keeps the newest 3 backups of each and removes older ones, except those an update kept");
+      "Keeps the newest 3 backups of each and removes older ones, except archives and backups kept by updates");
     view.button("Refresh").click();
     const files = take("files");
     files.delay();

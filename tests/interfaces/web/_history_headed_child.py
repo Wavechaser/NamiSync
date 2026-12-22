@@ -75,7 +75,8 @@ const button = (label) => [...(page()?.querySelectorAll("button") ?? [])]
   .find((item) => shown(item) && (item.textContent === label || item.ariaLabel === label)) ?? null;
 const ROW = ".nami-data-table__row:not(.nami-data-table__row--filler)";
 const runRows = () => [...(list()?.querySelectorAll(ROW) ?? [])].filter(shown);
-const syncRow = () => runRows().find((row) => row.children[1]?.textContent === "Sync") ?? null;
+const syncRow = () => runRows().find((row) => row.children[1]?.textContent === "Sync"
+  && row.children[3].textContent.includes(paths.source)) ?? null;
 const itemRows = () => [...(detail()?.querySelectorAll(ROW) ?? [])].filter(shown);
 const inDetail = () => shown(detail()) && text(detail().querySelector(".nami-history__summary-heading")) === "Sync run"
   && itemRows().length > 0 && text(detail().querySelector(".nami-history__position")) !== "";
@@ -275,6 +276,15 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   document.querySelector(".nami-task-rail__history").click();
   await until(inDetail, "History's open run on return");
   return {times: text(detail().querySelector(".nami-history__times"))};
+""", None),
+    ("pruned", r"""
+  button("Back to runs").click();
+  await until(() => runRows().filter(row => row.children[1].textContent === "Sync").length === 2, "both sync runs");
+  runRows().filter(row => row.children[1].textContent === "Sync").at(-1).querySelector("button").click();
+  const empty = () => text(detail().querySelector(":scope > .nami-history__message"));
+  await until(() => empty() === "Items pruned.", "the pruned run");
+  return {holds: text(detail().querySelector(".nami-history__holds")), empty: empty(),
+    counts: text(detail().querySelector(".nami-history__counts"))};
 """, None),
 )
 

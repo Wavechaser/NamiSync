@@ -64,7 +64,9 @@ def test_review_and_pasted_commit_on_history_alone(tmp_path):
     assert not (folder / "ledger.db").exists()
     (folder / "ledger.db").write_bytes(b"broken")
     with acquire_database_claim(folder / "ledger.db", exclusive=True):
-        assert "History run:" in run_printed_command(tmp_path, command)
+        output = run_printed_command(tmp_path, command)
+        sentence = "Removed 1 detail without a change from 1 run and all 1 remaining detail from 1 run."
+        assert sentence in output and "History run:" in output
     assert settings.read_bytes() == saved
     assert (folder / "ledger.db").read_bytes() == b"broken"
     assert _json("prune-history", "--commit", review["review"]["token"], *overrides, *options)[0] == 3
@@ -78,7 +80,7 @@ def test_review_and_pasted_commit_on_history_alone(tmp_path):
         assert "Pruned" in _texts(detail)
     assert _cli("history", *options)[1].count("Pruned") == 2
     listing = _cli("history", "--kind", "prune", *options)[1]
-    assert "Stage two removed 1" in listing and "ledger" not in listing.lower()
+    assert sentence in listing and "ledger" not in listing.lower()
 
 
 @pytest.mark.parametrize(("state", "direction"), [
@@ -190,7 +192,7 @@ def test_compaction_only_after_failure_records_no_extra_run(tmp_path, monkeypatc
     with monkeypatch.context() as change:
         change.setattr(prune, "_compact", full)
         code, out, err = _cli("prune-history", *options, stdin=io.StringIO("prune\n"))
-        assert code == 4 and "compaction failed" in err and "removed 100" in out
+        assert code == 4 and "compaction failed" in err and "Removed 100" in out
     run, = _json("history", "--kind", "prune", *options)[1]["runs"]
     assert run["filesystem_status"] == "completed" and "Compaction failed" in run["source_context"]
     code, review = _real(tmp_path, "prune-history", "--review-only", *options)
@@ -210,7 +212,7 @@ def test_recording_failure_does_not_undo_removed_details(tmp_path, monkeypatch):
     options = _databases(tmp_path)
     token = _json("prune-history", "--review-only", *options)[1]["review"]["token"]
     code, report = _json("prune-history", "--commit", token, *options)
-    assert code == 7 and "could not record" in _texts(report) and "removed 1" in _texts(report)
+    assert code == 7 and "could not record" in _texts(report) and "Removed 1" in _texts(report)
     recording = report["prune"]["history"]
     assert set(recording) == {"state", "run", "problem", "direction"}
     assert recording["state"] == "not-recorded" and recording["direction"] in _texts(report)
@@ -265,10 +267,10 @@ def test_console_interrupt_records_committed_details_only(tmp_path, where, done)
     assert child.returncode == 4, child.stderr
     report = json.loads(child.stdout)
     assert report["reason"] == "interrupted"
-    assert f"removed {done} file detail" in _texts(report)
+    assert f"Removed {done} detail" in _texts(report)
     assert len(snapshot_query(tmp_path / "history.db", "SELECT * FROM history_prune_marks")) == done
     run, = _json("history", "--kind", "prune", *options)[1]["runs"]
-    assert f"Stage one removed {done} file details" in run["source_context"]
+    assert f"Removed {done} detail" in run["source_context"]
     if where == "record":
         assert run["completion_status"] == "incomplete" and not run["phases"]
         assert "recording was interrupted" in _texts(report)

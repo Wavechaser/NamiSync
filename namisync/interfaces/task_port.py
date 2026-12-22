@@ -50,7 +50,10 @@ from namisync.workflows.presets import (
     PresetProbeView,
     PresetsView,
 )
+from namisync.workflows.runtime import PruneResult, PruneReview
 from namisync.workflows.views import (
+    SavedSettingsView,
+    SettingsSaveView,
     SemanticSettingsPatchView,
     SessionEventView,
     SessionRecordView,
@@ -460,6 +463,17 @@ class TaskLifecyclePort(Protocol):
     def review_forget(self, location_id: int) -> ForgetReviewView | None: ...
 
     def commit_forget(self, location_id: int, token: str) -> ForgetResultView: ...
+
+    def read_settings(self) -> SavedSettingsView: ...
+
+    def save_changed_settings(
+        self, patch: SemanticSettingsPatchView, *,
+        all_details_days: int | None = None, changes_days: int | None = None,
+    ) -> SettingsSaveView: ...
+
+    def review_prune(self, *, all_details_days: int, changes_days: int) -> PruneReview: ...
+
+    def commit_prune(self, token: str) -> PruneResult: ...
 
     def review_purge(self, location_id: int) -> PurgeReviewView | None: ...
 

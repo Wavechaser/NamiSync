@@ -4,7 +4,7 @@ This document owns the implemented CLI and desktop adapters, service/task lifecy
 
 `BRIDGE.md` owns external desktop protocol, transport, retry/recovery, and its exact evidence. `PRESENTATION.md` owns tree/view/search/sort/selection behavior and visual scale evidence. The frozen v1 event-and-transport custody result is scoped to its bridge evidence and does not establish whole-runtime containment. The former BR-G-45 aggregate terminal-artifact model is retired. SH-G-15 is a scoped release criterion defined below, accepted for the R4 candidate.
 
-The active service and CLI support sync, inventory, baseline, verify and rebaseline. The desktop exposes the bounded host/transport foundation and process-live tasks with frozen Setup, typed/picker/recent locations, plan and standalone inventory starts, Plan again, navigation, reconstruction, and explicit close. Plan review supplies bounded hierarchy, sibling sorting, server-owned selection, destructive confirmation and same-task execution with live controls and retained result review. Inventory read projections, whole/selected Refresh, missing-item visibility and standalone integrity selection/controls use the same-task bridge actions. Same-task copied-file verification uses ordinary Inventory scan/Verify over workflow-admitted copied paths. Settings exposes saved Setup defaults and theme preferences. The History page reads recorded runs, and Locations lists ledger locations, purges and forgets. Database checks, backs up and restores the databases. Further settings remain unrealized outcomes. Their delivery register is [M2_PLAN.md](M2_PLAN.md).
+The active service and CLI support sync, inventory, baseline, verify and rebaseline. The desktop exposes the bounded host/transport foundation and process-live tasks with frozen Setup, typed/picker/recent locations, plan and standalone inventory starts, Plan again, navigation, reconstruction, and explicit close. Plan review supplies bounded hierarchy, sibling sorting, server-owned selection, destructive confirmation and same-task execution with live controls and retained result review. Inventory read projections, whole/selected Refresh, missing-item visibility and standalone integrity selection/controls use the same-task bridge actions. Same-task copied-file verification uses ordinary Inventory scan/Verify over workflow-admitted copied paths. Settings exposes saved Setup defaults and theme preferences. The History page reads recorded runs, and Locations lists ledger locations, purges and forgets. Database checks, backs up and restores the databases. It also prunes History after review. Further settings remain unrealized outcomes. Their delivery register is [M2_PLAN.md](M2_PLAN.md).
 
 
 ## Purpose
@@ -318,6 +318,10 @@ list_locations(*, after=None) -> LedgerLocationPageView
 read_location_counts(location_id) -> LocationCountsView | None
 review_forget(location_id) -> ForgetReviewView | None
 commit_forget(location_id, token) -> ForgetResultView   # or ForgetRefused
+read_settings() -> SavedSettingsView
+save_changed_settings(patch, *, all_details_days=None, changes_days=None) -> SettingsSaveView
+review_prune(*, all_details_days=None, changes_days=None) -> PruneReview
+commit_prune(token, *, all_details_days=None, changes_days=None) -> PruneResult
 review_purge(location_id) -> PurgeReviewView | None
 commit_purge(location_id, token) -> PurgeResultView     # or PurgeRefused
 start_plan(source, target, *, deletion_policy=None, command_id=None)
@@ -424,6 +428,15 @@ of a forget, a purge ([DATABASE](DATABASE.md#forget)) and a ledger restore
 ([DATABASE](DATABASE.md#data-protection)), and runs these, a leftover listing or deletion,
 a check, a backup and a History restore one at a time, so none of them makes
 another refuse as in use.
+
+The desktop lists reset archives with the backups. Restore looks up each
+exact name again under the same claims. Archives cannot be deleted.
+Database reads and saves pruning days through the CLI's settings owner.
+Each save changes one field and returns both limits. A conflict leaves
+the saved limits in effect. They stay separate from Setup defaults.
+Prune takes the service gate without waiting. Closing names the prune
+and waits through recording.
+History shows original counts and pages through the remaining items.
 
 `read_execution_evidence` is a read-only forwarding surface. The runtime owns
 the reusable ledger reader and the workflow owns all five-state attribution.
@@ -1173,7 +1186,7 @@ restart the shell or its observation machinery.
 
 Window close is host-owned. It rejects new dispatch while waiting boundedly for admitted calls, closes adapter delivery and wakes waiters, then invokes service close. Incomplete or exceptional closure leaves the window open with one owned Retry/Cancel interaction; only a completed shutdown closes appearance and permits programmatic destroy. A repeated load replaces the cached status target, so a late worker never queries a destroyed document.
 
-**Database work at close (M2-B3b).** A check, backup, restore, forget or purge
+**Database work at close (M2-B3b, M2-B3c).** A check, backup, restore, prune, forget or purge
 running in the window ends before the bounded wait for handlers starts, however
 long it takes; nothing stops a restore partway. The order is: refuse new
 commands, wake the waiting readers, finish maintenance, wait at most 35 seconds
@@ -1183,7 +1196,7 @@ lock is held across each of these calls, a restore's History record included,
 and names its holder. `finish_maintenance` refuses, for good, whatever has not
 started under that lock and waits for what has. Meanwhile the status line reads
 "NamiSync closes when the restore finishes." (or "database check", "backup",
-"forget", "purge", "database file listing"), then "Closing safely…" again. A
+"forget", "purge", "prune", "database file listing"), then "Closing safely…" again. A
 second close request changes nothing, and nothing more is asked of the user. A
 call that fails ends the wait like one that succeeds. Final cleanup takes the
 same steps when the window is already gone. A restore that did not complete
@@ -1252,6 +1265,11 @@ desktop (`DesktopGuidance`, `desktop_history`).
   give the direct step when restarting or waiting suffices. Otherwise
   say to close every window and command, keep existing files and run `check`. The page presents service guidance intact, adding local review,
   task and command context where needed. Each command has its own line.
+- **Prune** shows `desktop_history` guidance when History is unusable or
+  fails to record the operation. A wait remedy means History is in use.
+  A damaged run needs a History backup restored before pruning.
+  Unusable settings get the same settings.json guidance as the CLI.
+  A compaction failure leaves removals in place. It needs no immediate action.
 - **Elsewhere in the window**, History directions and the Locations and History pages
   show no command. For a database NamiSync does not admit they say to close NamiSync
   and start it again the same way, because starting refuses it too and says

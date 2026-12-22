@@ -962,6 +962,34 @@ const cases = {
     assert.equal(walk(view.root).length < 700, true, `the page's elements stay bounded: ${walk(view.root).length}`);
   },
 
+  async pruned() {
+    const sentence = "Removed 104,233 details without a change from 12 runs and all 340 remaining details from 3 runs.";
+    const prune = await openedRun(summary({
+      activity_kind: "prune", subject_kind: "database", subject_id: "history", source_context: sentence,
+      target_context: null, item_count: 0, held_item_count: 0, ledger_membership: "unrecorded",
+      phases: [{phase: "stage-one", items_done: 104233}, {phase: "stage-two", items_done: 340}],
+    }), 0);
+    assert.deepEqual(prune.folders(), [sentence]);
+    assert.equal(byClass(prune.root, "nami-history__counts").hidden, true);
+    prune.button("Back to runs").click();
+    assert.deepEqual(prune.rows(prune.list())[0].children.slice(3).map(cell => cell.textContent),
+      ["History", "104,573 details removed"]);
+    const run = summary({ item_count: 40, held_item_count: 35, removed_item_count: 5, prune_stage: 1,
+      pruned_at: "2026-12-19T10:00:00Z", audit_status: "degraded", history_holds: "prefix" });
+    const view = await openedRun(run, 35);
+    assert.match(view.holds().textContent, /only part.*40 items.*5 items.*no recorded change.*2026-12-19/);
+    assert.equal(view.position(), "Items 1–32 of 35");
+    view.button("Next").click();
+    await answer("items", items(run.run_token, 32, 35));
+    assert.equal(view.position(), "Items 33–35 of 35");
+    for (const prune_stage of [1, 2]) {
+      const empty = await openedRun({...run, held_item_count: 0, removed_item_count: 40, prune_stage}, 0);
+      assert.match(empty.holds().textContent, /only part.*All recorded details.*40 items.*2026-12-19/);
+      assert.equal(empty.itemMessage().textContent, "Items pruned.");
+      assert.match(byClass(empty.root, "nami-history__counts").textContent, /40 items/);
+    }
+  },
+
   async dates() {
     process.env.TZ = "America/New_York";
     assert.deepEqual(historyDateRange("2026-03-08", "2026-03-08"),
@@ -1085,6 +1113,15 @@ if (scenario === "--list") {
 }
 if (scenario === "--reset") {
   const { replies } = JSON.parse(await readFile(process.argv[4], "utf8"));
+  const prune = replies.pruned.page.runs.find(run => run.activity_kind === "prune");
+  const page = await openedRun(prune, 0);
+  assert.match(prune.source_context, /^Removed all 7 remaining details from /);
+  assert.deepEqual(page.folders(), [prune.source_context]);
+  assert.equal(byClass(page.root, "nami-history__counts").hidden, true);
+  assert.equal(page.button("Open in Setup").hidden, true);
+  page.button("Back to runs").click();
+  assert.deepEqual(page.rows(page.list())[0].children.slice(3).map(cell => cell.textContent),
+    ["History", "7 details removed"]);
   for (const run of replies.reset.page.runs) {
     const view = await openedRun(run, 0);
     const role = run.subject_id === "history" ? "History" : "Ledger";
