@@ -348,6 +348,10 @@ import checks and installed Data, History and restore-on-close journeys passed.
   wave no longer stops at its curated end date. Its lines-changed view
   shows added and removed lines apart, and the codebase size chart reads
   out any date on hover or with the arrow keys.
+- Gave the History page, the Locations and Database pages, purge and forget,
+  and database guidance their own blocks on the architecture page, so every
+  source file has an owner again, and corrected its ledger version, CLI
+  commands and control codes.
 
 #### Schedule desktop simplification before the rest of B (2026-12-16)
 

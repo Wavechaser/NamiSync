@@ -12,8 +12,8 @@ from pathlib import Path
 from ._common import source_figures
 
 # Review these two with the model whenever the architecture changes.
-STATUS = "with M2 Segment B paused for Segment S, the desktop simplification"
-REVIEWED = "16 Dec 2026"
+STATUS = "with M2's Segments A, S and G complete and Segment B in progress"
+REVIEWED = "22 Dec 2026"
 
 
 SOURCE_SUFFIXES = {".py", ".js", ".css", ".html"}
@@ -58,9 +58,13 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("page.setup", "Setup and defaults", "Sync-plan or inventory setup, recents, presets, batch pairs up to 48.", [A + "setup.js", A + "settings.js", A + "settings_commands.js", A + "presets.js"], "page")
     node("page.plan", "Plan review", "Plan pane: facets, selection, move destinations, execution confirm.", [A + "plan_review.js", A + "plan.js", A + "execution_confirmation.js"], "page")
     node("page.inv", "Inventory review", "Inventory pane: integrity runs, acknowledge and restore.", [A + "inventory_review.js", A + "integrity.js"], "page")
+    node("page.history", "History page", "Recorded runs by activity and date, one run's detail and items, Open in Setup.", [A + "history.js", A + "history_commands.js"], "page", A + "history.js",
+         desc="Reads only (M2-B6). history_commands.js owns the filter, the time range, the page of runs with its cursors, and the open run; history.js draws them. A run opens in Setup as typed folders only: no id, option or plan goes with it.")
+    node("page.data", "Locations and Database pages", "Ledger locations with counts, purge and forget; check, back up and restore the databases.", [A + "data.js", A + "data_commands.js"], "page", A + "data.js",
+         desc="One command owner (data_commands.js) holds the location list, each location's counts, what the last check found, and the single action in progress. Purge and forget take the same three steps: a review, one confirmation of what it counted, and a commit carrying the review's token.")
     node("page.review", "Shared review surface", "One toolbar, status card, details pane, task function selector and data table for Plan and Inventory.", [A + f for f in ["review_surface.js", "review_toolbar.js", "review_status.js", "review_details.js", "view_selector.js", "data_table.js"]], "page", A + "review_surface.js",
          desc="Segment A made Plan and Inventory one review surface: shared chrome (M2-A6a), one windowed row table that Setup also uses (M2-A6b, M2-A7), and one set of read flows with a single read owner and action renewer (M2-A13c).")
-    node("page.widgets", "Shared widgets", "Table controller, columns, filter and row menus, icons and formatting.", [A + f for f in ["table_controller.js", "table_columns.js", "filter_menu.js", "row_menu.js", "row_highlight.js", "file_row.js", "render.js", "format.js", "icons.js"]], "page")
+    node("page.widgets", "Shared widgets", "Table controller, columns, filter and row menus, calendar, page parts, icons and formatting.", [A + f for f in ["table_controller.js", "table_columns.js", "filter_menu.js", "row_menu.js", "row_highlight.js", "file_row.js", "calendar.js", "page_parts.js", "render.js", "format.js", "icons.js"]], "page")
     node("page.look", "Theme, readiness, about", "Theme combobox, OS appearance consumer, readiness echo, CSS tokens.", [A + f for f in ["theme.js", "theme_commands.js", "appearance.js", "readiness.js", "about.js", "legal_content.js", "*.css", "index.html"]], "page")
 
     # ---- desktop host
@@ -81,7 +85,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
 
     # ---- CLI
     node("cli", "CLI and launcher", "namisync and namisync-gui entry points.", area="cli", col="if", path="interfaces")
-    node("cli.cli", "CLI adapter", "sync, inventory, verify, history, settings, missing, recent, check, backup, restore; --json everywhere.", ["interfaces/cli.py", "interfaces/cli_errors.py"], "cli", "interfaces/cli.py")
+    node("cli.cli", "CLI adapter", "sync, inventory, baseline, verify, rebaseline, history, locations, purge, forget, missing, recent, settings, check, backup, restore; --json everywhere.", ["interfaces/cli.py", "interfaces/cli_errors.py"], "cli", "interfaces/cli.py")
     node("cli.launcher", "Launcher", "Starts the CLI or the desktop host; startup error dialog.", ["interfaces/launcher.py", "__main__.py", "__init__.py", "version.py", "interfaces/__init__.py", "modules/__init__.py"], "cli")
     node("cli.ingress", "Command ingress", "Whole-request 65,536-byte bound on CLI arguments.", ["interfaces/command_ingress.py"], "cli")
 
@@ -94,6 +98,9 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("app.port", "Task lifecycle port", "Narrow protocol and views the desktop may use.", ["interfaces/task_port.py"], "app", "interfaces/task_port.py", states=["tasksummary"])
     node("app.observer", "Session observer", "One thread per observed session turns event streams into sink views.", ["interfaces/session_observer.py"], "app", "interfaces/session_observer.py")
     node("app.ui", "UI state owner", "Versioned cosmetic sections in ui-state.json, never sync authority.", ["interfaces/ui_state.py"], "app", "interfaces/ui_state.py", states=["theme"])
+
+    node("app.guidance", "Database guidance", "Words the next step after a database or History problem, once per interface.", ["interfaces/database_guidance.py", "interfaces/powershell.py"], "app", "interfaces/database_guidance.py",
+         desc="The layers below state a condition with typed facts and never name a command. This module turns those facts into directions: the CLI's name its own commands, the desktop's are command lines that run as pasted, quoted by powershell.py.")
 
     # ---- dispatcher
     node("disp", "Dispatcher", "Domain-blind admission, custody, control and event fan-out. Imports core only.", area="disp", col="co", path="dispatcher", states=["session", "control"])
@@ -131,10 +138,12 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
 
     # ---- db
     node("db", "Database", "Sole ledger writer, history observer, readers, schema and claims.", area="db", col="db", path="db")
-    node("db.recorder", "Ledger recorder", "LedgerRecorder and run-bound SyncRunRecorder; sole ledger writer.", ["db/recorder.py", "db/writer.py"], "db", "db/recorder.py", states=["recdisp"])
+    node("db.recorder", "Ledger recorder", "LedgerRecorder and run-bound SyncRunRecorder; writes every run, inventory and evidence change.", ["db/recorder.py", "db/writer.py"], "db", "db/recorder.py", states=["recdisp"])
     node("db.repo", "Ledger repository", "Read-only inventory, mapping and evidence snapshots.", ["db/repositories.py"], "db", "db/repositories.py")
+    node("db.locmaint", "Purge and forget", "Review digest and one delete transaction for a location.", ["db/forget.py", "db/purge.py"], "db", "db/forget.py",
+         desc="Purge deletes a location's acknowledged-missing rows; forget deletes the location with its rows and sync pairings. Both run outside the recorder, under the ledger's exclusive claim, and delete only if the population still matches the reviewed digest. No file on disk is touched.")
     node("db.history", "History", "HistoryObserver writes windowed, hash-chained audit; paged readers.", ["db/history.py"], "db", "db/history.py", states=["histdisp"])
-    node("db.schema", "Schema and migration", "Ledger v5, history v9; v4/v8 migrate.", ["db/schema.py", "db/migration.py", "db/timestamps.py"], "db")
+    node("db.schema", "Schema and migration", "Ledger v6, history v9; v0.1.0's v4 and v8 migrate, as does ledger v5.", ["db/schema.py", "db/migration.py", "db/timestamps.py"], "db")
     node("db.maint", "Claims and maintenance", "Shared or exclusive claims; check, backup, restore.", ["db/claims.py", "db/maintenance.py", "db/connections.py", "db/contracts.py", "db/__init__.py"], "db", states=["dbcheck"])
     node("db.settings", "Semantic settings", "settings.json v2 under a named mutex.", ["db/settings.py"], "db")
     node("db.presets", "Presets store", "presets.json: up to 32 named setups, one .bak, cross-process mutex.", ["db/presets.py"], "db", "db/presets.py", states=["presetsstate"],
@@ -155,7 +164,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
         ("root", "Root authority", "Ephemeral root evidence and scoped holds.", ["root_authority.py"], []),
         ("paths", "Paths and scalars", "Path safety, place identity, NTFS path keys, canonical scalars, review admission.", ["pathing.py", "place_identity.py", "_ntfs_upcase.py", "scalars.py", "review.py"], []),
         ("rec", "Recording commands", "Ledger-bound host, volume, mapping, run, inventory commands.", ["recording.py"], []),
-        ("platform", "Disk, formats, clock", "Disk topology, persisted format versions, injected UTC clock.", ["disk_topology.py", "formats.py", "clock.py", "__init__.py"], []),
+        ("platform", "Disk, formats, clock", "Disk topology, persisted format versions, injected UTC clock, database work phases.", ["disk_topology.py", "formats.py", "clock.py", "database_work.py", "__init__.py"], []),
     ]:
         node("core." + cid, nm, sh, ["core/" + f for f in fs], "core", states=st)
 
@@ -215,6 +224,9 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("wfpre", "app.service", "wf.presets", "call", "preset views · apply", ["presetsfile"], "The runtime owns admission and the store; applying a preset finds and admits its folders as the folder picker does.")
     edge("prestore", "wf.presets", "db.presets", "call", "PresetStore", ["presetsfile"], "Atomic reads and serialized changes.")
     edge("wp", "db.presets", "ext.presets", "persist", "atomic write · .bak", ["presetsfile"], "Every save keeps one .bak generation and a copy of any older version it rewrites.")
+    edge("histread", "wf.runtime", "db.history", "call", "paged run and item reads", [], "The History page and namisync history read runs newest first by cursor, then one run's summary and items.")
+    edge("locmaint", "wf.runtime", "db.locmaint", "call", "review · commit(token)", ["loctoken"], "The runtime takes the ledger's exclusive claim without waiting, refuses while a task is bound to the location, and records the run in History as advice only.")
+    edge("wloc", "db.locmaint", "ext.ledger", "persist", "one delete transaction", ["loctoken", "claim"], "Recomputes the digest inside the transaction; a mismatch deletes nothing.")
     edge("sett", "wf.runtime", "db.settings", "call", "SemanticSettings", [], "Semantic defaults; cosmetic state never enters here.")
     edge("wl", "db.recorder", "ext.ledger", "persist", "serialized writer", ["claim"], "One serialized writer under a shared claim.")
     edge("wh", "db.history", "ext.history", "persist", "windowed commits", [], "Atomic windows, hash-chained receipts, tied to the ledger instance.")
@@ -232,7 +244,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     G1, G2, G3, G4, G5 = "Desktop wire", "Application", "Sessions and events", "Domain pipeline", "Persistence"
     con("bridgeenv", G1, "Bridge envelope v1", "host.bridge", ["page.bridge"], "interfaces/web/bridge.py", "One JSON request per command from the exact trusted origin; the complete request is bounded before any presentation value is built.",
         ["request ≤ 64 KiB UTF-8", "command: snake_case ≤ 64 chars, allowlisted", "response {schema_version: 1, request_id, ok, result}", "response ≤ 8 MiB canonical JSON"])
-    con("cmdspec", G1, "CommandSpec", "host.commands", ["host.bridge"], "interfaces/web/commands.py", "The immutable row for each of about 45 commands: how it is validated, who handles it and how it may be retried.",
+    con("cmdspec", G1, "CommandSpec", "host.commands", ["host.bridge"], "interfaces/web/commands.py", "The immutable row for each of about 70 commands: how it is validated, who handles it and how it may be retried.",
         ["validate_payload, handler", "access: read-only | mutating", "command_id, revision: forbidden | required", "retry: none | same-payload-once", "phase: bootstrap | open; work: direct | async-small"])
     con("snapshot", G1, "Task snapshot v7", "host.snapshot", ["page.bridge", "page.rail"], "interfaces/web/task_snapshot.py", "The host reduces ordered events continuously. Repeated reads consume nothing.",
         ["task_id, session_id, revision", "session_state, lifecycle_state, phase", "presentation, active_item, verify_entered", "gap_first_missed_seq, loss_count, lifecycle_changes", "terminal_result, can_pause, can_resume, can_stop"], ["session"])
@@ -243,7 +255,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     con("taskport", G2, "TaskLifecyclePort", "app.port", ["host.drain", "app.service"], "interfaces/task_port.py", "The narrow protocol the desktop adapter may call. It exposes no raw unsubscribe, dispatcher close, plan drop or rollback.",
         ["create_task_shell, close_task", "start_task_setup_plan | _setup_inventory | _plan_again | _execution | _inventory_integrity …", "pause / resume / cancel_task_session, pause_all, resume_all", "get_plan_projection, read_task_execution_items …", "release_task_session"], ["tasklife"])
     con("service", G2, "NamiSyncService", "app.service", ["cli.cli", "host.drain"], "interfaces/service.py", "The facade both adapters share, in primitive typed views.",
-        ["start_plan, start_execution, start_inventory, start_verify …", "observe, wait, cancel, pause, resume, close_session", "list_history, get_history_items", "check_databases, backup_databases, restore_database", "close(timeout) → ShutdownView"])
+        ["start_plan, start_execution, start_inventory, start_verify …", "observe, wait, cancel, pause, resume, close_session", "list_history_page, get_history_items", "list_locations, review_ / commit_purge, review_ / commit_forget", "check_databases, backup_databases, restore_database", "close(timeout) → ShutdownView"])
     con("uistate", G2, "ui-state.json sections", "app.ui", ["host.commands"], "interfaces/ui_state.py", "Versioned full-section reads and guarded replacements for cosmetic state only.",
         ["schema 1, appearance value 1", "revision (process-local)", "disposition: applied | noop | conflict", "≤ 1 MiB, atomic write"], ["theme"])
     con("views", G2, "Workflow views", "wf.proj", ["app.service", "app.observer", "host.drain"], "workflows/views.py", "UI-safe projections of records, events and rows.",
@@ -251,7 +263,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     con("registration", G3, "WorkflowRegistration", "disp.contracts", ["app.service", "disp.dispatcher", "wf.sync", "wf.inventory"], "dispatcher/contracts.py", "Registry data that lets the domain-blind dispatcher run a kind without reading its checkpoint.",
         ["prepare(request) → PreparedSession{checkpoint, resources}", "open(checkpoint) → WorkflowInvocation", "supports_pause", "settle_canceled, settle_failed", "read_scheduling_keys"])
     con("control", G3, "Control decision", "disp.contracts", ["app.service"], "dispatcher/contracts.py", "A pure matrix over action, state and pause support.",
-        ["ControlAction: pause | resume | cancel", "ControlCode: accepted | not_found | illegal_state | unsupported", "ControlResult{code, before, after}", "BulkControlResult{paused, held, still_running, resumed}"], ["control"])
+        ["ControlAction: pause | resume | cancel", "ControlCode: accepted | not-found | illegal-state | unsupported", "ControlResult{code, before, after}", "BulkControlResult{paused, held, still_running, resumed}"], ["control"])
     con("runctx", G3, "RunContext", "core.session", ["wf.sync", "wf.inventory", "mods.scanner", "mods.executor", "mods.verifier"], "core/session.py", "The one non-blocking checkpoint and event sink every cancellable loop receives.",
         ["emit(body)", "checkpoint() → continue, or raise pause/cancel"])
     con("envelope", G3, "Event envelope v5", "core.events", ["disp.bus", "app.observer", "db.history"], "core/events.py", "Versioned envelope with gap-free per-session sequence and injected UTC time.",
@@ -288,8 +300,10 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
         ["namisync.result, schema_version 1", "exit_code equals the process's, with reason", "typed result axes, data and messages", "typed errors end through one table (cli_errors.py)"])
     con("committoken", G4, "Commit token", "core.execution", ["wf.sync", "cli.cli"], "core/execution.py", "sync --plan-only prints one; sync --commit TOKEN plans again and runs only when everything it binds still matches.",
         ["ledger instance id", "plan fingerprint", "selection digest", "mismatch exits 3 naming the difference, nothing written"])
-    con("claim", G5, "Database claims", "db.maint", ["db.recorder", "db.history", "wf.dbpair"], "db/claims.py", "A LockFileEx sidecar per database: shared while in use, exclusive for migration, restore or pruning.",
-        ["acquire_database_claim(main, exclusive)", "refusals: DatabaseInUse, DatabaseMaintenanceActive", "schema: ledger v5, history v9"], ["dbcheck"])
+    con("loctoken", G5, "Purge and forget token", "db.locmaint", ["wf.runtime", "app.service", "cli.cli", "page.data"], "db/forget.py", "A digest of exactly what the user reviewed. The commit recomputes it inside the delete transaction, so anything that changed since refuses.",
+        ["32 lowercase hex digits", "binds the ledger instance, the location and every row to be deleted", "refusals: ledger in use, tasks bound, changed, unknown location", "files on disk are never touched"])
+    con("claim", G5, "Database claims", "db.maint", ["db.recorder", "db.history", "db.locmaint", "wf.dbpair"], "db/claims.py", "A LockFileEx sidecar per database: shared while in use, exclusive for migration, restore, purge or forget.",
+        ["acquire_database_claim(main, exclusive)", "refusals: DatabaseInUse, DatabaseMaintenanceActive", "schema: ledger v6, history v9"], ["dbcheck"])
 
     # ---------------- states
     S = []
@@ -313,7 +327,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
        groups=[["Live", ["pending", "running", "pausing", "paused", "canceling"]], ["Terminal", ["completed", "failed", "canceled", "refused"]], ["Reserved for durable-session reconciliation", ["interrupted"]]],
        note="The four terminal states share one node here: completed, failed, canceled and refused are each reachable wherever the arrow says any. No legal edge leads into interrupted yet: it waits for M2's durable reconciliation. Pause unwinds so volume custody can be released, and resume always re-enters admission and fresh preflight. Plan and inventory sessions do not support pause; execution and integrity sessions do.")
     st("control", "Control decision", "disp.contracts", "dispatcher/contracts.py", "The dispatcher's pure answer to pause, resume and cancel.",
-       groups=[["Accepted when", ["pause: running and kind supports pause", "resume: paused or interrupted", "cancel: not terminal and not canceling"]], ["Codes", ["accepted", "not_found", "illegal_state", "unsupported"]]])
+       groups=[["Accepted when", ["pause: running and kind supports pause", "resume: paused or interrupted", "cancel: not terminal and not canceling"]], ["Codes", ["accepted", "not-found", "illegal-state", "unsupported"]]])
     st("tasklife", "Task lifecycle claims", "app.lifecycle", "interfaces/task_lifecycle.py", "The application owner keeps receipts and single-flight claims, not a state enum. Teardown is ordered and each step is idempotent or monotone.",
        pos={"shell": [0, 0], "admission": [1, 0], "attached": [2, 0], "published": [3, 0], "observing": [3, 1], "settlement": [2, 1], "released": [1, 1], "closed": [0, 1]},
        tr=[("shell", "admission", "start"), ("admission", "attached", "session"), ("attached", "published", "publish"), ("published", "observing", ""), ("observing", "settlement", "terminal"),
@@ -439,7 +453,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
      figs=figs,
      cSub="Exact shapes live in source; these are the fields that matter when you cross the boundary. Click a card to light up where it travels.",
      sideIntro="<div class='crumb'>How to read this</div><h3>Pick a block, a wire or a trace</h3><p>Calls point down the layers. Dashed wires are events flowing back up through the dispatcher's event hub; amber wires touch disks and files.</p><p>Traces walk one real path step by step: from launch through planning, review, running or refusing a plan, pausing, inventory and a CLI verify. Use Previous and Next under the diagram, or the arrow keys.</p><p style='color:var(--mut);font-size:14px'>Not shown: every module imports core types, so those wires are left out; the core band is the floor they stand on.</p>",
-     src=f"Sources: <code>docs/ARCHITECTURE.md</code>, <code>docs/HANDOFF.md</code> and the package source. The blocks, wires, contracts, states and traces are curated in <code>tools/pages/architecture.py</code> and were last reviewed against the source on {REVIEWED}; line counts, format versions and the contract and test counts are read from the working tree when the page is built. The task-lifecycle and readiness diagrams are drawn from method and value names because neither has a transition table in source; they are marked as such. The desktop's History and Data pages shipped after that review and have no blocks of their own; <code>interrupted</code> sessions wait for Segment C's durable reconciliation.")
+     src=f"Sources: <code>docs/ARCHITECTURE.md</code>, <code>docs/HANDOFF.md</code> and the package source. The blocks, wires, contracts, states and traces are curated in <code>tools/pages/architecture.py</code> and were last reviewed against the source on {REVIEWED}; line counts, format versions and the contract and test counts are read from the working tree when the page is built. The task-lifecycle and readiness diagrams are drawn from method and value names because neither has a transition table in source; they are marked as such. <code>interrupted</code> sessions wait for Segment C's durable reconciliation.")
     unowned = sorted(f.relative_to(root).as_posix() for f in R.rglob("*")
                      if f.suffix in SOURCE_SUFFIXES and "__pycache__" not in f.parts and f not in owned)
     warnings = src["warnings"] + [f"no block owns {f}; add it to a block in tools/pages/architecture.py" for f in unowned]
