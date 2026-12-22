@@ -20,8 +20,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's pruning, manual and
 automatic, reset and recovery messages are complete.
-B22 remains on hold for the user. B11 can proceed independently of B22.
-B9a–B9d precede B10a–B10d. Both former B20 outcomes are
+B22 and B11 are active (user, 2026-12-23); B11's later commits follow B22's,
+which share files. B9a–B9d precede B10a–B10d and await a design recheck. Both former B20 outcomes are
 [deferred beyond Segment B](#ride-alongs-and-later).
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1205,7 +1205,7 @@ Checkpoints:
     a network share, power loss, a packaged build, a screen reader.
   - **Non-goals.** Pruning by run, activity or folder, History export, and
     any change to the append-only triggers.
-- **M2-B22 Ledger references across a restore** (proposed; split from M2-B3b by
+- **M2-B22 Ledger references across a restore** (active, accepted 2026-12-23; split from M2-B3b by
   user decision, 2026-12-20). A desktop action that uses a ledger id read
   before another process restored the ledger refuses instead of reaching
   another file or folder. Depends on M2-B3b, whose own restore refuses while
@@ -1265,6 +1265,11 @@ Checkpoints:
        offer a fresh folder lookup without rescanning. Use the desktop's
        restore signal locally. An external change may surface on the next
        read or action. A late reply must never reactivate a retired view.
+  - **Delivery** (2026-12-23). Two commits. The first covers outcome 1 and
+    records the instance in an Inventory task's details. The second binds
+    that task's reads, Refresh, integrity and acknowledge or restore to
+    it, which covers outcomes 2 and 3: a task never shows a replacement
+    ledger's rows. Outcome 4 is reported as a cost and not built.
   - **Verification.** From another process, restore a ledger that reuses
     both location and row ids for different folders and files. Exercise a
     restore between admission and binding, a hidden tab, a read in flight,
@@ -1361,7 +1366,7 @@ Checkpoints:
   both actions with a filter, the current task, a reviewed plan, an unknown
   outcome and a concurrent replacement. Recheck eligibility at Close and
   retain A13a's slot accounting through registry detachment.
-- **M2-B11 Task annotations** (proposed, after B6). Add, edit and remove
+- **M2-B11 Task annotations** (active, accepted 2026-12-23; after B6). Add, edit and remove
   one trimmed plain-text note per run in History detail. Use a dedicated
   History table keyed by the immutable run token through A3's migration
   path. Leave the ledger's generic annotations table in place.
@@ -1370,6 +1375,18 @@ Checkpoints:
     restoring or resetting either database. A stale editor cannot write
     to a different run or silently overwrite a newer edit. Exercise
     concurrent edits and restore with a reused numeric id.
+  - **Design** (recheck against `a9af14ae`, 2026-12-23). History v11 adds
+    `history_notes` through a registered step from v10, after a saved v10
+    fixture. No row means no note. A save sends the note the editor
+    loaded; it is refused when the stored note differs or the run token is
+    gone, so no revision is stored. Notes are one line, 256 code points
+    after trimming, outside every History hash. A write takes History's
+    shared claim for one transaction.
+  - **Decisions** (user, 2026-12-23). The note is shown and edited in run
+    detail only; the run list can follow later. `history --run` prints it
+    and the command line does not edit it. Restoring an older History
+    drops later notes without another confirmation, which is documented:
+    a note is expendable, and must never attach to another run.
   - **Non-goals.** A generic annotation framework, live task editor, note
     search and lineage UI.
 - **M2-B12 CLI parity** (complete, 2026-12-15; accepted 2026-12-14; split into B12a to B12e by user
