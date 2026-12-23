@@ -20,7 +20,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's pruning, manual and
 automatic, reset and recovery messages are complete.
-B22, B11 and B10a are complete (2026-12-23). B9a is active, then
+B22, B11, B10a and B9a are complete (2026-12-23). Next are
 B9b to B9d and B10b to B10d, under the B9 recheck. Both former B20 outcomes are
 [deferred beyond Segment B](#ride-alongs-and-later).
 
@@ -1269,17 +1269,31 @@ Checkpoints:
       first. The predecessor wait, typed hold reason and cancel deadline
       are [deferred](#ride-alongs-and-later).
     - Verification retry stays a new session in the same task.
-- **M2-B9a Admitted bindings and Edit setup** (active, accepted 2026-12-23). Keep
-  admitted folder identities with the task even if no plan was produced.
-  Prefill the draft from the task's settings. Resolve Sync folders and
-  Inventory roots afresh, including offline, ambiguous and changed mounts.
-  Keep volume identity and path only, re-admitted the way a preset's
-  folders are, with no new ingress grammar. The kept record holds no
-  ledger id, so B22's check has nothing to bind. One record per task
-  serves the draft, Plan again and readiness.
-  Verify that opening the draft and going Back preserve a review, its
-  selection and any session. Also test a canceled scan without a plan
-  and a reassigned drive letter, using B10a's Stop. B9b adds submission.
+- **M2-B9a Admitted bindings and Edit setup** (complete, 2026-12-23; accepted 2026-12-23).
+  A task keeps its admitted folders and opens its Setup as a draft (`41a30096`).
+  - **Shipped.** One host record a task, held by `TaskLifecycle`: volume
+    identity and root-relative path per folder, and the options, with no
+    ledger id, drive letter or absolute path. It is kept from the first
+    start, also when a scan or planning was canceled before any plan. The
+    draft, Plan again and readiness read it; a plan adds only the mount it
+    was reviewed at, as a search hint. Read-only command `edit_setup`
+    resolves the folders afresh through the preset owner. The host offers
+    it once the task's latest session has ended; that offer is not
+    replacement eligibility.
+  - **Left for B9b.** The draft has no start. Its note, and B10a's
+    "Create a new task…" texts, are replaced when submission lands.
+  - **Decide before a draft can be submitted** (BUG-0474). A volume
+    mounted only in a folder reads as not mounted in the draft, as for
+    presets, while Plan again finds it through the plan's hint. A task
+    canceled before any plan has no hint.
+  - **Verified.** A reassigned letter, an offline volume, another volume
+    at the old letter, an ambiguous identity, a missing folder and a
+    volume swapped during admission, with identity simulated at the
+    resolver. Opening the draft wrote nothing and took no claim. In a
+    real window, after a canceled plan scan and after a completed plan
+    with a selection, Back left the task as it was. Not reached: a
+    physically reassigned or cloned volume, an Inventory draft and an
+    explicit commitment in the window.
 - **M2-B9b Retry and ordinary replacement** (proposed, after B9a). Submit
   Edit setup or Retry as a fresh task in the same rail position. Keep
   Plan again in a new task as a separate action. Preserve the old task
