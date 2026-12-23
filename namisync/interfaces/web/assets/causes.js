@@ -199,12 +199,19 @@ const CAUSES = Object.freeze({
   plan_view_changed: { text: "View changed. Current view restored." },
   review_unavailable: { text: "Current review unavailable. Select Reload view to try again." },
   more_rows_unavailable: { text: "More rows unavailable. Scroll to retry." },
-  inventory_changed: { text: "Inventory changed. Select Reload view to continue." },
+  // rail: on a card, which offers no control of the task's page; rail-unread
+  // where selecting the task reads its Inventory again (U10).
+  inventory_changed: { text: "Inventory changed. Select Reload view to continue.", contexts: {
+    rail: "Inventory changed.",
+    "rail-unread": "Inventory changed. Select the task to continue.",
+  } },
   plan_changed: { text: "Plan view changed. Select Reload view to continue." },
-  inventory_refused_scan: { text: "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory." },
-  // A failed first read of a task's Inventory review; the rail words it for a
-  // task that is not selected when selecting it reads again (U10).
+  inventory_refused_scan: { text: "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory.", contexts: {
+    rail: "Inventory unavailable for the refused scan. Check the location and reconnect its drive if needed.",
+  } },
+  // A failed first read of a task's Inventory review.
   inventory_unavailable: { text: "Inventory unavailable. Select Reload view to retry.", contexts: {
+    rail: "Inventory unavailable.",
     "rail-unread": "Inventory unavailable. Select the task to retry.",
   } },
   inventory_rows_unavailable: { text: "Inventory rows unavailable. Select Reload view to retry." },

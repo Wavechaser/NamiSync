@@ -717,14 +717,22 @@ for (const page of [false, true, "Settings"]) {
     workPane: "verify", inventoryError: cause("inventory_unavailable") });
   assert.equal(card(inventoryFailed, null, "task")[1], "Inventory unavailable. Select the task to retry.",
     "selecting another task's card retries its Inventory read");
-  assert.equal(card(inventoryFailed, "unread", "task")[1], "Inventory unavailable. Select Reload view to retry.",
-    "the current task's page offers Reload view");
+  // A card names no control of the task's page, which alone offers Reload view and Refresh inventory.
+  assert.equal(card(inventoryFailed, "unread", "task")[1], "Inventory unavailable.", "its page offers Reload view");
+  const changed = taskWith(inventoryFailed, { inventoryError: cause("inventory_changed") });
+  assert.deepEqual([card(changed, "unread", "task")[1], card(changed, null, "task")[1]],
+    ["Inventory changed.", "Inventory changed. Select the task to continue."]);
+  const refusedScan = "Inventory unavailable for the refused scan. Check the location and reconnect its drive if needed.";
+  for (const selected of ["unread", null]) {
+    assert.deepEqual(card(taskWith(inventoryFailed, { sessionState: "refused",
+      inventoryError: cause("inventory_refused_scan") }), selected, "task").slice(1), [refusedScan, refusedScan]);
+  }
   // A sync task reads Inventory on selection only from its Integrity pane.
   const syncFailed = taskWith(unread, { executionExists: true, sessionReleased: true,
     inventoryError: cause("inventory_unavailable") });
   assert.equal(card(taskWith(syncFailed, { workPane: "verify" }), null, "task")[1],
     "Inventory unavailable. Select the task to retry.");
-  assert.equal(card(syncFailed, null, "task")[1], "Inventory unavailable. Select Reload view to retry.",
+  assert.equal(card(syncFailed, null, "task")[1], "Inventory unavailable.",
     "a sync task left on its Sync pane reads no Inventory when selected");
 }
 const setupSource = `

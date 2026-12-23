@@ -245,11 +245,14 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = wording(view?.closeBlockReason);
-      // Selecting a sync task reads Inventory only from its Integrity pane.
-      const inventoryErrorText = !current && record.inventoryError(task)?.code === "inventory_unavailable"
-          && (record.taskKind(task) === "inventory" || record.workPane(task) === "verify")
-        ? wording(record.inventoryError(task), "rail-unread")
-        : taskWording(task, record.inventoryError(task), view?.replaced === true, false);
+      // A card names no control of the task's page. Selecting a task reads its
+      // Inventory again, a sync task's only from its Integrity pane.
+      const inventoryError = record.inventoryError(task);
+      const readsAgain = !current && inventoryError?.code !== "inventory_refused_scan"
+        && (record.taskKind(task) === "inventory" || record.workPane(task) === "verify");
+      const inventoryErrorText = ["inventory_unavailable", "inventory_changed", "inventory_refused_scan"].includes(inventoryError?.code)
+        ? wording(inventoryError, readsAgain ? "rail-unread" : "rail")
+        : taskWording(task, inventoryError, view?.replaced === true, false);
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.currentSnapshot(task)?.terminal_result;
       // An ended run's statement words its line when its recording or audit

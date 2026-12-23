@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { assetModules } from "./asset_modules.mjs";
 import { installTaskShell, walk } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
-import { taskFixture, taskWith } from "./task_fixture.mjs";
+import { liveSnapshot, taskFixture, taskWith } from "./task_fixture.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { observedRail, pageSnapshots, taskProbe, turns } from "./task_probe.mjs";
 
@@ -112,7 +112,7 @@ if (process.argv[3] === "rail") {
   const calls = [], bulkControls = [];
   globalThis.probe = taskProbe();
   globalThis.taskHarness = {
-    listTasks: () => Promise.resolve({tasks: [{task_id: "task-"+"1".repeat(32), session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null}]}),
+    listTasks: () => Promise.resolve({tasks: ["1", "2"].map((digit) => ({task_id: "task-"+digit.repeat(32), session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null}))}),
     readSetup: () => Promise.resolve({snapshot: {setup_state:"default", task_kind:null,source:null,target:null,root:null,options:{filters:[],deletion_policy:"trash",trash_on_update:false,preservation:{preserve_ads:false,preserve_created:true,preserve_acl:false},propagate_source_casing:false,verify_after_execute:false},plan_again:null,can_edit:false},recents:{sources:[],targets:[],pairs:[]}}),
     controlAllTasks(action, onDelayed) {
       calls.push(["control-all",action]);
@@ -187,6 +187,23 @@ if (process.argv[3] === "rail") {
   bulkControls.at(-1).reject(new Error("bridge_busy"));
   await turns();
   assert.equal(appNotice.textContent, "Resume all did not run. Try again in a moment.");
+
+  // Each task is told whether Resume all can release it, not whether it can release any.
+  const { observeSession, observeDrain } = await modules.load("task_record.js");
+  const [paused, pausing] = ["1", "2"].map((digit) => probe.task("task-"+digit.repeat(32)));
+  for (const [task, state] of [[paused, "paused"], [pausing, "pausing"]]) {
+    const session = task.id.slice(-32);
+    observeSession(task, { session_id: session, session_state: "active", session_released: false, task_kind: "sync-plan",
+      request_id: null, plan_request_id: null, session_kind: "sync-execution" });
+    observeDrain(task, session, { ...liveSnapshot(session, state), task_id: task.id });
+  }
+  const released = () => [paused, pausing].map((task) => probe.views.get(task.id).bulkResumeAvailable);
+  press(appResumeAll);
+  await turns();
+  assert.deepEqual(released(), [false, false], "a request in flight offers no Resume all");
+  bulkControls.at(-1).reject(new Error("bridge_busy"));
+  await turns();
+  assert.deepEqual(released(), [true, false]);
 }
 }
 console.log("ok");

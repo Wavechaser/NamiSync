@@ -259,12 +259,13 @@ document.body.append(aboutNotices.element);
 
 // What the rail and the work panel show beside a task's record, derived from
 // app state for each render and never stored on the task.
-function taskView(task, bulkResumeAvailable) {
+function taskView(task) {
   const setup = task.attempts.start.form === null ? null : setupView(task);
   const successor = replacedBy(task);
   const closeBlockReason = taskCloseBlockReason(task);
   return Object.freeze({
-    bulkResumeAvailable,
+    // Whether Resume all, which the rail offers, can release this task.
+    bulkResumeAvailable: taskCommands.bulkControl?.running !== true && bulkControlAvailability([task]).resume,
     canCancelAfterFixedReviewOutcome: canCancelAfterFixedReviewOutcome(task),
     closeBlockReason,
     // "unknown", "submitting", "queued" or null: what the task's batch pairs still have open.
@@ -282,10 +283,9 @@ function taskView(task, bulkResumeAvailable) {
 function renderTasks() {
   const { createAttempt, bulkControl } = taskCommands;
   const ordered = taskArray();
-  const bulkResumeAvailable = bulkControl?.running !== true && bulkControlAvailability(ordered).resume;
   const views = new Map();
   for (const task of tasks.values()) {
-    views.set(task.id, taskView(task, bulkResumeAvailable));
+    views.set(task.id, taskView(task));
   }
   rail.render(
     ordered,

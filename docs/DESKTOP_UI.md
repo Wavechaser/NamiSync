@@ -1325,6 +1325,11 @@ the plan.", and the selected one "Loading the plan…". An unselected card whose
 first Plan read failed reads "Plan unavailable. Select the task to retry.", and
 one whose first Inventory read failed "Inventory unavailable. Select the task to
 retry.", since selecting it reads again. A failed first read heads its card Error.
+A card names no control of the task's page for a failed, changed or refused Inventory
+read: the current card reads "Inventory unavailable." or "Inventory changed.", and
+a refused scan's "Inventory unavailable for the refused scan. Check the location and
+reconnect its drive if needed." A held card names Resume all only when that can
+release its own task.
 A failed reload of a read review changes neither card: the review keeps "View
 response unavailable. Select Reload view to retry." on its page, retried when the
 task is selected again or Reload view is used, never by a task refresh. Stable card elements

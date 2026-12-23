@@ -384,6 +384,12 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Name only controls a task card can reach (2026-12-24)
+
+- A task card no longer names a button that is only on the task's page after
+  its inventory could not be read. A paused card names Resume all only when it
+  can release that task.
+
 #### Filter the task list (2026-12-24)
 
 - The task list can be filtered to tasks that need attention, are ready for
