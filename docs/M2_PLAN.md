@@ -1294,56 +1294,87 @@ Checkpoints:
     with a selection, Back left the task as it was. Not reached: a
     physically reassigned or cloned volume, an Inventory draft and an
     explicit commitment in the window.
-- **M2-B9b Retry and ordinary replacement** (active, accepted 2026-12-23). Submit
-  Edit setup or Retry as a fresh task in the same rail position. Keep
-  Plan again in a new task as a separate action. Preserve the old task
-  through refusal or an unknown reply. On admission apply the routing and
-  127+1 rule under Same-task retry. Previous run opens the original History
-  run by token and handles a missing run without substituting another.
-  The child keeps its predecessor's session, and History resolves the
-  token when the link is opened. A late control for a closed task reads
-  as already finished. The replaced plan is retired before the new plan
-  is published.
-  - **Verify** unrun, ran, degraded and unknown outcomes, including healthy
-    and degraded audits after either kind of pruning. Check the old review's
-    commitment (A13a), fresh default selection and a new explicit commitment.
-    Lose the admission reply and recover the same child exactly once.
-    Race ordinary starts, replacements and Close at 126–128 occupied slots.
-    Cover a retained pair and recovery of capacity after Close.
-  - **Design** (expanded 2026-12-23 against `74f0a043`). One command,
-    `replace_task {command_id, task_id, session_id, setup, accept_loss}`,
-    serves Retry (`setup` null, folders re-admitted from the kept record)
-    and a submitted draft. It claims through the existing start path. The
-    child is inserted directly after its predecessor, which then closes
-    through the existing close and drop path. The predecessor's plan and
-    selection are retired as the last act of the dispatcher's attach, the
-    only point after which a refusal no longer occurs and before the child
-    can save a plan. Routing reads retained results only, never History:
-    unrun and ran-with-sound-audits close the old task; any degraded
-    retained audit keeps it and the child says why; an unresolved
-    execution or unreleased session is not eligible. The child holds the
-    one predecessor record (`task_id`, `session_id`, `run_token`,
-    `reason`). An ordinary start is refused at 127 occupied slots with a
-    new cause and a replacement at 128, on the one count. A lost reply is
-    recovered by command id through the child's own receipt.
-  - **Decisions** (user, 2026-12-23). A replacement asks for confirmation
-    only when the plan is uncommitted and its selection was changed; the
-    host answers that confirmation is required. Retry shows after a
-    canceled, failed, refused, partial or unrun attempt; Edit setup's
-    start shows on every eligible task. A task that never ran passes its
-    predecessor's Previous run link on. BUG-0474 is kept as is: Retry
-    refuses for a folder-mounted volume without calling it disconnected.
-  - **Commits.** (1) Host replacement, the cap threshold and late
-    controls for a closed task. (2) Page submission, Retry, host rail
-    order and texts. (3) Previous run.
-- **M2-B9c Verification retry** (proposed, after B9b). Distinguish retrying
-  Sync from retrying Verify or verifying remaining files. Cover standalone
-  and copied-file verification. Resolve the intended scope afresh without
-  widening a selection or carrying progress or candidates forward. Verify
-  changed eligibility, partial runs and a task with both execution and
-  verification results. Preserve each run's outcome. The retry is a new
-  integrity session in the same task and replaces no task (user,
-  2026-12-23), so B9b's routing does not apply.
+- **M2-B9b Retry and ordinary replacement** (complete, 2026-12-23; accepted 2026-12-23).
+  Retry or a started Edit setup draft replaces a finished task in place
+  (`daceaec8`, `70ac8e83`, `293deb52`, `4624da02`).
+  - **Shipped.** One command, `replace_task`, serves Retry (folders
+    re-admitted from the kept record) and a submitted draft through the
+    existing start path. The new task is inserted directly after the old
+    one, which then closes through the ordinary close path. The old plan
+    and selection are retired as the last act of admission. Routing reads
+    retained results only: an unrun task, or one whose runs have sound
+    audits, closes; any run of the task with a degraded audit keeps it,
+    and the new task says why. The new task holds the one predecessor
+    record, and its page shows Previous run, opening that run in History
+    by token; History's Back then returns to the task. A late control for
+    a closed task reads as already finished.
+  - **Full rail.** An ordinary start is refused at 127 occupied slots and
+    a replacement at 128, on the one slot count.
+  - **Decisions** (user, 2026-12-23).
+    - Retry follows an attempt that ended abnormally, including a user
+      cancel, because a repeat can change it. A mismatch or an incomplete
+      verification is a finding of a run that ended normally and gets no
+      Retry; Verify is rerun on the page. Edit setup's start shows on
+      every eligible task. A plan refused for its size still shows Retry
+      beside text that names Edit setup.
+    - A replacement asks for confirmation only when the plan is
+      uncommitted and its selection was changed.
+    - A task that never ran passes its predecessor's link on. A Sync
+      task's link stays on its execution when a later Verify also ran.
+    - On an Inventory task Retry shows only for a first scan that
+      recorded nothing; checks and a Refresh over earlier rows keep the
+      task (see B9c).
+    - BUG-0474 is kept as is: Retry refuses for a folder-mounted volume
+      without calling it disconnected.
+    - History's Back is one contextual button: Back to task when the run
+      was opened from a task that is still listed, Back to runs otherwise.
+  - **Verified.** Faults at six steps of a first start left the rail and
+    the lifecycle with the same tasks. Thirty races of a release against
+    a replacement ended with the right link and reason. A lost reply is
+    recovered through Check outcome with no resend. In a real window: a
+    draft start and a Retry in the same rail position, the confirmation
+    and a refused start that left the review and selection intact,
+    Previous run and Back to task by keyboard, and the origin task
+    closing while its run was open.
+  - **Not reached in a real window.** A lost reply, a kept old task, the
+    127 and 128 limits, Retry on an Inventory task, a missing run and a
+    folder-mounted volume. Threaded stress at exactly 126–128 was not
+    run. B10d exercises the full rail.
+  - **Left.** Focus falls to the page body after a successful
+    replacement, as after any start. In the draft, Create is disabled
+    without a reason during the short wait for the old session's release.
+    Queued pairs of an Integrity task that is not replaced count toward
+    the 48 until it closes. If the app shuts down just after the old plan
+    is retired, the old task stays without its plan
+    ([INTERFACES](INTERFACES.md)).
+- **M2-B9c Verification retry** (active, accepted 2026-12-23). A check
+  is run again with the task's own Verify, Verify copied, Baseline or
+  Rebaseline: a new integrity session in the same task that replaces no
+  task (user, 2026-12-23), so B9b's routing does not apply. The scope is
+  resolved afresh, with no progress or candidates carried forward.
+  - **Recheck** (against `293deb52`, 2026-12-23). The page's own actions
+    already do this once a scan is recorded: copied-file and selected
+    scopes, changed eligibility and partial runs are covered by existing
+    host tests, and each run keeps its own History entry. Three gaps
+    remain.
+    - On an Inventory task, a check that ends before its scan is recorded
+      leaves the view refused for ever, with Verify and Baseline off and
+      a Reload view that never succeeds. The owner is the service's
+      retained inventory details.
+    - A failed Refresh over earlier rows has the same dead end (user,
+      2026-12-23: included). It presents like a canceled Refresh.
+    - After a canceled or incomplete automatic Verify, the Integrity page
+      does not name Verify copied.
+  - **Decisions** (user, 2026-12-23). There is no action for verifying
+    only the remaining files; a rerun covers its whole scope. Retry stays
+    as B9b built it after the copies finished and only the automatic
+    Verify was canceled: the user verifies the copied files, or selected
+    ones, on the page.
+  - **Verify** three modes by three endings and a drive lost after
+    admission, on both task kinds: the earlier scan shown as previous,
+    the selection kept, the rerun admitted. A replaced ledger is still
+    refused. A canceled automatic Verify followed by Verify copied leaves
+    the execution result unchanged.
 - **M2-B9d Replace held and queued work** (proposed, after B9c).
   Reduced by user decision, 2026-12-23. Confirm loss on submit. Cancel a
   held or queued commitment that never started, keep its discard audit,
@@ -1387,8 +1418,7 @@ Checkpoints:
     Cancel to custody release during planning: 61 ms median, 1.76 s at
     most at 100k files; the longest stretch without a check reached 2.7 s
     in the preflight judgment for 90k removals.
-  - **Left.** After a canceled plan or first scan the page says to create
-    a new task; B9 replaces that wording. Closing in the few milliseconds
+  - **Left.** Closing in the few milliseconds
     between a session ending and its record landing can still read
     "Canceling and closing…". The check of the actions together on a full
     rail waits for B10d.
@@ -3554,7 +3584,7 @@ Remaining smaller issues get one triage pass: those that cross features or touch
 safety are settled here, and the rest are deferred to the owning segment.
 
 - **Execution retries.** Folded into Same-task retry: retrying a run is a fresh attempt. Retrying a reviewed subset of the same plan is dropped, because idempotent replanning after a partial run already yields only the remaining work for a small new review. Revisit only if rescanning large HDD trees measures as a real cost.
-- **Verification retries.** Let users retry terminal verification or verify remaining files, including standalone verification. Same-task retry's routing and close-at-admission rules apply. “Remaining” means what the new attempt finds; the old attempt's candidates and progress do not carry over (user decision, 2026-11-20), which is the simplest model to implement.
+- **Verification retries.** A check is run again with the task's own Verify, Verify copied, Baseline or Rebaseline. It is a new integrity session in the same task and replaces no task, so Same-task retry's routing does not apply (user decision, 2026-12-23). It resolves the current selection, or the run's copied files, afresh; the old attempt's candidates and progress do not carry over (user decision, 2026-11-20). There is no separate action for the remaining files (user decision, 2026-12-23).
 - **Same-task retry.** User decisions (2026-11-18, refined 2026-11-19). A retry is a fresh attempt: new scans, plan, review and sessions, with no selection, commitment or authorization carried over. To the user it happens in the same tab, as Inventory Refresh does.
   - **Model.** Retry and Edit setup create a fresh task. It takes the
     old task's rail position when the old task closes through ordinary
@@ -3569,23 +3599,24 @@ safety are settled here, and the rest are deferred to the owning segment.
     per-item account ([HISTORY](HISTORY.md)). Manual and automatic pruning
     deliberately remove details. Neither blocks replacement on its own,
     and neither clears an audit degradation (user decision, 2026-12-23).
-    While any outcome of the old attempt is unknown (lost updates, an unknown control or close result), no retry is offered, because it could overlap work whose result is not yet known. The user does not choose: one Retry, routed by these rules. Plan again in a new task, which never closes the old one, stays as a secondary action for comparing two setups side by side.
+    While any outcome of the old attempt is unknown (lost updates, an unknown control or close result), no retry is offered, because it could overlap work whose result is not yet known. The user does not choose: one Retry, routed by these rules. Retry is offered after an attempt that ended abnormally, including a user cancel, because a repeat can change it; a mismatch is a finding of a run that ended normally (user decision, 2026-12-23). Plan again in a new task, which never closes the old one, stays as a secondary action for comparing two setups side by side.
   - **When the old task closes.** For ordinary replacement, close at
     admission of the new task's first session when routing allows it.
     Keep the old task while editing, awaiting a reply or after a refusal.
     Resolve an unknown reply through the existing recovery path. Retire
-    the replaced plan before the new scan can produce one. A replacement
-    waiting on a predecessor follows the settlement rule below.
-  - **Availability.** Edit setup is offered while no session of the task is running, pausing or canceling: on finished, paused and held tasks. Otherwise it is disabled with guidance (“Pause or stop the run to change its setup”); scans and plans cannot pause, and use Stop. Opening the draft has no side effect: NamiSync never pauses a run because a form opened. For a paused run (user decision, 2026-11-20): the new task's session is admitted waiting on its predecessor (Session progress and hold reason), so a refused start still costs nothing; then the paused run is canceled. No user action releases that wait: not Resume, Resume all or a relaunch. When the cancel settles, its terminal is recorded in History, the new session becomes an ordinary pending session and the old task closes under the routing above. If the cancel fails, its outcome is unknown or it passes its deadline, the new pending session is canceled instead, which affects no files, and the old task stays. The same applies when the paused run is waiting to resume. The two runs never overlap. An old task retained for degraded audit is terminal. Replacing a held or queued committed execution is intended: it was unrun, so it closes at admission like any unrun attempt, after Edit setup's confirmation, and History keeps its admission record (FEATURES' Queue Discard Audit).
+    the replaced plan before the new scan can produce one. No replacement
+    waits on a predecessor in M2
+    ([deferred](#ride-alongs-and-later)).
+  - **Availability.** As built in M2 (B9a, B9b; user decision, 2026-12-23), Edit setup is offered once the task's latest session has ended, and a paused run is stopped before its setup changes. The rest of this item, on replacing a paused run through a predecessor wait, is [deferred](#ride-alongs-and-later) and kept as the earlier design. Edit setup is offered while no session of the task is running, pausing or canceling: on finished, paused and held tasks. Otherwise it is disabled with guidance (“Pause or stop the run to change its setup”); scans and plans cannot pause, and use Stop. Opening the draft has no side effect: NamiSync never pauses a run because a form opened. For a paused run (user decision, 2026-11-20): the new task's session is admitted waiting on its predecessor (Session progress and hold reason), so a refused start still costs nothing; then the paused run is canceled. No user action releases that wait: not Resume, Resume all or a relaunch. When the cancel settles, its terminal is recorded in History, the new session becomes an ordinary pending session and the old task closes under the routing above. If the cancel fails, its outcome is unknown or it passes its deadline, the new pending session is canceled instead, which affects no files, and the old task stays. The same applies when the paused run is waiting to resume. The two runs never overlap. An old task retained for degraded audit is terminal. Replacing a held or queued committed execution is intended: it was unrun, so it closes at admission like any unrun attempt, after Edit setup's confirmation, and History keeps its admission record (FEATURES' Queue Discard Audit).
   - **Confirmation and notice.** Admission happens server-side after submit, so any confirmation is on submit, and only when something would be lost: when the old task is not safe to close (Task rail batch actions), such as a paused run that could still resume, a reviewed plan whose selection a new plan does not carry, or a held or queued committed execution. Otherwise the new task shows a quiet notice (“Replaced the previous attempt”) with the “Previous run” link when the old attempt ran.
   - **Full rail** (B9b; user decision, 2026-12-23). Reserve the last of A9's 128 task
     slots for replacement. At 0–126 occupied slots, admit ordinary starts
     and replacements. At 127 only a replacement can take a new slot.
     At 128 refuse both until a slot is released. This includes the case
-    where both tasks stay after a degraded audit or failed predecessor
-    cancellation. Existing tasks can still use their own slots.
-    TaskLifecycle counts reservations and retiring tasks under the same
-    lock as admission. The page uses the host's refusal and must not infer
+    where both tasks stay after a degraded audit or a failed close.
+    Existing tasks can still use their own slots. The rule is a threshold
+    on TaskLifecycle's one slot count, with no reservation counter. The
+    page uses the host's refusal and must not infer
     room from visible rows. Keep the 304 start-response bound. Explain
     the reserved slot on an ordinary refusal at 127.
   - **Back.** The Edit setup draft is page state on the old tab; nothing exists server-side until submit, and the old review stays intact behind it. Back means leaving the draft, or returning after a refused start. After admission there is no back: stopping the new scan leaves a canceled task, and the user edits Setup again from there. An attempt that ran is reached from the new task's “Previous run” link into History.
@@ -3594,7 +3625,7 @@ safety are settled here, and the rest are deferred to the owning segment.
     target that session. Filter groups and batch eligibility follow task
     status. For example, a plan awaiting review has no live session and
     still needs the user's decision.
-- **Edit setup.** Opportunistic, bundled with Same-task retry. Opens a new Setup draft in the same tab, prefilled from the task, so the user can adjust some settings before planning. Nothing is reverted: the draft becomes a new task that replaces the old one at admission, under Same-task retry's rules. Settings are already available: every started plan task keeps a frozen Setup snapshot with the complete options, including filters and the linked-verification choice, in the editable form's shape, even when canceled before an artifact exists. Paths need work: the snapshot keeps only display text and a `location_id`, and the reviewed volume binding lives only in the plan artifact, which a canceled scan or plan never produces. Display text is not authority after drive-letter reassignment ([BUGS](BUGS.md#bug-0167)), and admission by `location_id` fails for locations never executed, which is exactly the first-setup case. The task therefore keeps its admitted bindings on its own process-live record, and one new admission candidate naming a task and side resolves them server-side (the resolution Plan again already uses) into an ordinary choice slot, with the existing offline, ambiguous and changed states. That is one ingress grammar addition under [BRIDGE](BRIDGE.md), one service method and page wiring; inventory roots work the same way. Plan again is then Edit setup followed by an immediate start.
+- **Edit setup.** Opportunistic, bundled with Same-task retry. Opens a new Setup draft in the same tab, prefilled from the task, so the user can adjust some settings before planning. Nothing is reverted: the draft becomes a new task that replaces the old one at admission, under Same-task retry's rules. Settings are already available: every started plan task keeps a frozen Setup snapshot with the complete options, including filters and the linked-verification choice, in the editable form's shape, even when canceled before an artifact exists. Paths need work: the snapshot keeps only display text and a `location_id`, and the reviewed volume binding lives only in the plan artifact, which a canceled scan or plan never produces. Display text is not authority after drive-letter reassignment ([BUGS](BUGS.md#bug-0167)), and admission by `location_id` fails for locations never executed, which is exactly the first-setup case. The task therefore keeps its admitted bindings on its own process-live record. As built (B9a, B9b): the read-only `edit_setup` command resolves them server-side through the preset owner into ordinary choice slots, with the existing offline, ambiguous and changed states, and `replace_task` starts the draft or repeats the kept setup; inventory roots work the same way. Plan again stays a separate action that opens a new task.
 - **Verification open lookahead.** Investigate bounded concurrent first opens within automatic post-copy Verify before changing scheduling. Current serial fresh-file measurements do not establish a concurrency benefit. Preserve ordered classification/recording, honest native readback, bounded handle/buffer ownership and full worker settlement on control; review earlier observation and sharing-lock timing explicitly. Keep Execute→Verify sequential unless a separate workflow redesign is accepted. [PERFORMANCE](PERFORMANCE.md#verification-overlap-scope) owns the scope investigation. This proposal is not implementation authorization.
 - **Session cleanup.** Let users explicitly clean up NamiSync-owned session temporary files and trash. Holding volume custody shows that nothing is using the volume now, not that a saved run has given up its artifacts (user decision, 2026-11-20). Cleanup therefore touches only artifacts of runs whose History record is terminal. Artifacts of paused, held, unknown or unrecorded runs are kept and counted (“Kept 3 folders from runs that haven't finished”). Pruned runs keep their summary, so their terminal status survives pruning, and the rule holds before and after Durable work. `.synctrash/<run-id>` is the artifact that clearly needs this. M1's preflight temp recovery already deletes other runs' temps in the touched target folders ([EXECUTOR](EXECUTOR.md)); that stays safe under durable pause only if a paused run owns no temps, which M1's pause at an operation boundary suggests but the design must confirm.
 - **Small-file copy batching.** Design grouped parent-directory flushes and grouped ledger commits together. Preserve durability before acknowledging an item, and define how to settle published files after interruption, pause, cancellation or retry. The historical measured-volume saving for directory flushes alone was about 0.22 ms per 4 KiB file. [PERFORMANCE](PERFORMANCE.md) owns the measurement.
