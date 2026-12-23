@@ -1391,19 +1391,31 @@ Checkpoints:
     ([BUG-0475](BUGS.md#bug-0475)). Four conditions on Verify copied have
     no page test; the host refuses those starts itself. "Only the selected
     scope was rescanned." can follow a check that scanned nothing.
-- **M2-B9d Replace held and queued work** (proposed, after B9c).
-  Reduced by user decision, 2026-12-23. Confirm loss on submit. Cancel a
-  held or queued commitment that never started, keep its discard audit,
-  then replace the task as B9b does. A paused run, including one queued
-  to resume, offers no Retry or Edit setup and says to stop the run first.
-  - **Check first** that canceling an unrun commitment leaves the old
-    task usable when the replacement is then refused.
-  - **Verify** a commitment that starts between the confirmation and its
-    cancel: it is never replaced while running. Race Resume, Resume all,
-    Close and lost replies. A failed or unknown cancel leaves the original
-    task and starts no replacement. The two runs must never overlap.
-  - **Inherited.** A5 sent a refused resume returning to paused to
-    Unowned, where it is no longer listed. Trace it here.
+- **M2-B9d Replace held and queued work** (active, accepted 2026-12-24).
+  Reduced by user decision, 2026-12-23, and closed on the two-step path by
+  user decision, 2026-12-24: a held or queued commitment that never started
+  is canceled with Cancel execution, which records it in History as
+  canceled and never run; Retry or Edit setup then replaces the task as
+  B9b does. The one-step form is a [target behaviour](#ride-alongs-and-later)
+  with no owner. A paused run, including one queued to resume, offers no
+  Retry or Edit setup.
+  - **Recheck** (against `d57ea6dc`, 2026-12-24, on a real host). The path
+    already works. The cancel settles at once and leaves one finalized
+    History row. A replacement refused afterwards leaves the old task
+    unchanged, its plan readable and its commitment spent. In 160 raced
+    rounds of Cancel against the queue's start, Resume, Resume all and
+    Close, no replacement was accepted before the old session had ended.
+  - **Build.** The Sync page says "To change its setup, select Cancel
+    execution first." on a queued, held or paused execution while that
+    control is usable. After an execution that never ran, the page gives
+    the restart advice in place of pointing to item results. Host tests
+    pin the path, the refusals for a paused run and the races. No host,
+    dispatcher or bridge change.
+  - **Inherited.** A5's refused resume was moved to M2-C2 on 2026-12-13.
+    Traced 2026-12-24: the run ends failed and stays listed, History and
+    the ledger are correct, and Retry copies only the remaining files. A
+    file copied before the pause is not verified by the new run's
+    automatic Verify.
 - **M2-B10 Rail actions** (proposed; B10b to B10d after B9b). Split into B10a to B10d on
   2026-12-23. Also depends on A5 and B8. Review each part separately, then
   exercise the actions together on a full rail with B9 replacements.
@@ -3577,6 +3589,15 @@ independently if the user brings it back.
   needs the predecessor wait, the typed hold reason, the narrowed release
   check or a cancel deadline. Until then a paused run is stopped before
   its setup changes. No later checkpoint is assigned.
+- **Replace a held or queued commitment in one step** (from B9d; user
+  decision, 2026-12-24). Target behaviour, unowned and opportunistic: Edit
+  setup or Retry on a commitment that never started confirms the loss on
+  submit, cancels it and replaces the task, keeping the commitment until
+  the new setup is accepted. M2 ships the two-step path: Cancel execution,
+  then Retry or Edit setup. The one-step form needs a dispatcher cancel
+  limited to sessions that never started and a start held across that
+  cancel, which is the pattern B10a removed; its circumstances may be
+  uncommon. Take it up only with work that already touches those owners.
 - **Update a preset in place** (from B13b outcome 8, 2026-12-16).
   Until then, save changes under a new name. The proposed Update in
   Presets edit mode names the preset and confirms replacement of all
