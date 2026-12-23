@@ -683,8 +683,9 @@ assert.throws(
   TypeError,
 );
 
-// Native admission saturation backs off the read-only drain. Terminal cleanup
-// reports its definitive busy refusal for an explicit retry.
+// Native admission saturation backs off the read-only drain, and a terminal
+// release alike: nothing happened, so it is sent again without a report. A host
+// that stays busy (release_queue_probe.mjs) ends in an explicit retry.
 const saturationRefusals = [];
 const saturationDelayIndex = scheduledDelays.length;
 const saturationRequestIndex = requests.length;
@@ -706,12 +707,8 @@ const saturation1 = await nextRequest(saturationRequestIndex + 1);
 assert.equal(saturation1.request.payload.after_revision, null);
 finish(saturation1);
 await turns(30);
-assert.ok(scheduledDelays.slice(saturationDelayIndex).includes(50));
-assert.equal(releaseRequests.length, releaseCountBeforeSaturation + 1);
-assert.equal(saturationRefusals.length, 1);
-assert.equal(typeof saturationRefusals[0].retry, "function");
-saturationRefusals[0].retry();
-await turns(20);
+assert.equal(scheduledDelays.slice(saturationDelayIndex).filter((wait) => wait === 50).length, 2);
+assert.equal(saturationRefusals.length, 0);
 assert.equal(releaseRequests.length, releaseCountBeforeSaturation + 2);
 stopSaturation();
 

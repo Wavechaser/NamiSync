@@ -9,7 +9,7 @@ import {
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
 } from "./task_record.js";
-import { isTerminalState, taskRecoveryActions } from "./task_status.js";
+import { taskRecoveryActions } from "./task_status.js";
 import { cause, causeCodes } from "./causes.js";
 import { slot } from "./read_token.js";
 
@@ -175,6 +175,7 @@ export function createTaskCommands(commands) {
 
   function attachTaskDrain(task) {
     const sessionId = task.snapshot.sessionId;
+    let releaseLate = false;
     task.attempts.drain.stopDrain = startTaskDrain(
       task.id,
       sessionId,
@@ -186,9 +187,20 @@ export function createTaskCommands(commands) {
       },
       (_taskId, sessionId) => acceptTaskRelease(task, sessionId),
       (_taskId, sessionId) => acceptTaskRecovery(task, sessionId),
-      (_taskId, sessionId, feedback) => acceptTaskReleaseDelay(task, sessionId, feedback),
+      (_taskId, sessionId, feedback) => {
+        acceptTaskReleaseDelay(task, sessionId, feedback);
+        if (releaseLate || !["pending", "unavailable"].includes(feedback.state)) return;
+        releaseLate = true;
+        readEndedSetup(task, sessionId);
+      },
     );
     task.attempts.drain.drainUnavailable = false;
+  }
+
+  // An ended task's Setup is read once its release is answered, or late, so the
+  // bridge's pace for releases also paces these reads when many tasks end together.
+  function readEndedSetup(task, sessionId) {
+    if (current(task, sessionId)) void commands.setup.loadTaskSetup(task);
   }
 
   function acceptTaskUpdate(task, sessionId, snapshot) {
@@ -202,9 +214,6 @@ export function createTaskCommands(commands) {
       taskMutation.renew();
       commands.session.observeSessionCommands(task, before);
       renderTasks();
-      if (isTerminalState(taskSessionState(task))) {
-        void commands.setup.loadTaskSetup(task);
-      }
     } else if (paint === "rail") {
       renderTasks();
     }
@@ -509,6 +518,8 @@ export function createTaskCommands(commands) {
 
   async function sendClose(task, continuation) {
     const attempt = { sessionId: task.snapshot.sessionId, state: "sending", recovery: null };
+    // A release that settles under a Close leaves the ended task's Setup unread.
+    const setupUnread = continuation || !task.snapshot.sessionReleased;
     task.attempts.close = attempt;
     task.causes.closeMessage = null;
     task.causes.error = null;
@@ -530,6 +541,7 @@ export function createTaskCommands(commands) {
         attempt.state = "failed";
         attempt.recovery = null;
         task.causes.error = cause("close_refused");
+        if (setupUnread && task.snapshot.sessionReleased) readEndedSetup(task, attempt.sessionId);
       }
       resumeReviewReads(task);
       renderTasks();
@@ -592,6 +604,7 @@ export function createTaskCommands(commands) {
     task.attempts.drain.recoveryRetry = retry ?? (typeof error?.retry === "function" ? error.retry : null);
     task.attempts.drain.recoverySessionId = sessionId;
     task.attempts.drain.recoveryRunning = false;
+    if (error instanceof TerminalSessionReleaseError) readEndedSetup(task, sessionId);
     if (error instanceof TerminalSessionReleaseError && !error.checkable) {
       renderTasks();
       return;
@@ -650,6 +663,8 @@ export function createTaskCommands(commands) {
     taskMutation.renew();
     continuePendingClose(task);
     refreshAfterRelease(task);
+    // A Close that waited for this release is sent above, and takes the task with it.
+    if (!closeHoldsReview(task)) readEndedSetup(task, sessionId);
   }
 
   function acceptTaskReleaseDelay(task, sessionId, recovery) {

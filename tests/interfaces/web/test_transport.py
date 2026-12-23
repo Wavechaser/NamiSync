@@ -662,6 +662,10 @@ def test_required_node_start_plan_identity_and_observation_contract() -> None:
     _run_required_bridge_probe("bridge_timeout_probe.mjs")
 
 
+def test_terminal_releases_wait_their_turn_and_setup_follows_them() -> None:
+    _run_required_bridge_probe("release_queue_probe.mjs")
+
+
 @pytest.mark.parametrize(
     "payload",
     [

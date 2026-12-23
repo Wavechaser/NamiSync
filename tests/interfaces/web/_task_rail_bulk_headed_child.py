@@ -3,6 +3,9 @@
 With --commitment it runs another: an execution queued behind the same held
 scan is held by Pause all and canceled, and its edited Setup replaces the task
 (M2-B9d).
+
+With --burst twelve queued scans are canceled together, the host refuses the
+first releases as busy and holds another one (M2-B10c).
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ import time
 from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from _headed_cdp import decode_png
 from _headed_evidence import EvidencePaths
@@ -90,10 +94,10 @@ class _Queue:
             self._plan(registry)
         for index, name in enumerate(self.folders):
             folder = self.source / name
-            shell = registry.create_task_shell(f"{index + 1:x}" * 32)
+            shell = registry.create_task_shell(f"{index + 1:032x}")
             started = registry.start_setup_inventory(
                 shell.task_id, LocationCandidate.literal(str(folder)),
-                command_id=f"{index + 4:x}" * 32, wire_intent=("headed-rail-bulk", str(folder)),
+                command_id=f"{index + 101:032x}", wire_intent=("headed-rail-bulk", str(folder)),
             )
             with self.lock:
                 self.sessions.append({"task_id": started.task_id, "session_id": started.session_id})
@@ -355,6 +359,101 @@ def _drive_commitment(window: object, queue: _Queue, recorder: StepRecorder, ret
     drive_page_steps(window, _COMMITMENT_STEPS, step_script, {}, recorder, retained, screenshots)
 
 
+BURST_FOLDERS = tuple(f"scan-{index:02}" for index in range(12))
+BURST_REFUSED = 3
+_BURST_HELPERS = r"""
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const facts = () => [...document.querySelectorAll(".nami-task-rail__items .nami-task-card[data-task-label]")].map((card) => {
+  const recovery = card.parentElement.querySelector(".nami-task-rail__retry");
+  const text = (selector) => card.querySelector(selector)?.textContent ?? null;
+  return {title: text(".nami-task-card__title"), status: text(".nami-task-card__status"),
+    paths: text(".nami-task-card__paths"), recovery: recovery?.checkVisibility() ? recovery.textContent : null};
+});
+async function until(condition, label) {
+  for (let attempt = 0; attempt < 1200; attempt += 1) {
+    if (condition(facts())) return {cards: facts(), seen: [...(window.burstSeen ?? [])]};
+    await sleep(25);
+  }
+  throw new Error(`timed out waiting for ${label}: ${JSON.stringify(facts())}`);
+}
+"""
+# Each step, and what the host does just before it.
+_BURST_STEPS = (
+    ("waiting", r"""
+  // Every recovery offered and status shown from here on, however briefly.
+  window.burstSeen = new Set();
+  setInterval(() => { for (const {status, recovery} of facts()) window.burstSeen.add(status).add(recovery); }, 10);
+  return until((cards) => cards.length === 12 && cards.filter(({title}) => title === "Waiting to start").length === 11,
+    "the queued scans");
+""", None),
+    ("canceled", r"""
+  return until((cards) => cards.filter(({title}) => title === "Inventory scan canceled").length === 11
+    && cards.some(({recovery}) => recovery === "Check outcome"), "the held release to be late");
+""", None),
+    ("settled", r"""
+  return until((cards) => cards.every(({title, recovery}) => title === "Inventory scan canceled" && recovery === null),
+    "the held release to settle");
+""", None),
+)
+
+
+class _Burst:
+    """Cancels every scan at one moment, refuses the first releases and holds one."""
+
+    def __init__(self, queue: _Queue) -> None:
+        self.queue = queue
+        self.let_go = threading.Event()
+        self.refused: list[str] = []
+        self.released: list[str] = []
+
+    def bind(self, registry: object) -> None:
+        self.cancel_all = registry._lifecycle._dispatcher.cancel_all
+        self.held = self.queue.sessions[-1]["session_id"]
+        release = registry.release_terminal_session
+
+        def observed(task_id: str, session_id: str, *arguments: object) -> object:
+            with self.queue.lock:
+                self.released.append(session_id)
+            if session_id == self.held and not self.let_go.wait(60):
+                raise RuntimeError("held release timed out")
+            return release(task_id, session_id, *arguments)
+
+        registry.release_terminal_session = observed
+
+    def dispatch(self, original: object) -> object:
+        def observed(dispatcher: object, command_json: str, **custody: object) -> object:
+            request = json.loads(command_json)
+            if request["command"] == "release_terminal_session":
+                session_id = request["payload"]["session_id"]
+                with self.queue.lock:
+                    refuse = (len(self.refused) < BURST_REFUSED and session_id != self.held
+                              and session_id not in self.refused)
+                    if refuse:
+                        self.refused.append(session_id)
+                if refuse:
+                    # As a host with every handler taken refuses it: before it is read.
+                    return dispatcher._failure(None, None, "bridge_busy")
+            return original(dispatcher, command_json, **custody)
+        return observed
+
+    def before(self, step: str) -> None:
+        if step == "canceled":
+            self.cancel_all()
+            self.queue.release.set()
+        elif step == "settled":
+            self.let_go.set()
+
+    def drive(self, window: object, recorder: StepRecorder, retained: list[object], screenshots: Path) -> None:
+        names = {body: name for name, body, _capture in _BURST_STEPS}
+
+        def step_script(body: str, _paths: dict[str, object]) -> str:
+            self.before(names[body])
+            return ("(async () => {" + _BURST_HELPERS + "\ntry {" + body.replace("return until", "return await until")
+                    + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
+
+        drive_page_steps(window, _BURST_STEPS, step_script, {}, recorder, retained, screenshots)
+
+
 def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, object]) -> None:
     facts = value.get("facts") if type(value) is dict else None
     screenshot.with_name("rail-bulk-timeout.json").write_text(
@@ -364,26 +463,35 @@ def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, 
 
 
 def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> int:
-    from namisync.interfaces.web import host
+    from namisync.interfaces.web import bridge, host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
 
     commitment = arguments.commitment is not None
-    queue = _Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment else _Queue(arguments.source)
+    queue = (_Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment
+             else _Queue(arguments.source, BURST_FOLDERS if arguments.burst else _FOLDERS))
+    burst = _Burst(queue) if arguments.burst else None
     retained: list[object] = []
 
     def drive(window: object) -> None:
-        if commitment:
+        if burst is not None:
+            burst.drive(window, recorder, retained, arguments.screenshot.parent)
+        elif commitment:
             _drive_commitment(window, queue, recorder, retained, arguments.screenshot.parent)
         else:
             _drive(window, queue, recorder, retained, arguments.screenshot)
 
     def extension(_document: object, registry: object) -> dict[str, object]:
         queue.bind(registry)
+        if burst is not None:
+            burst.bind(registry)
         return {}
 
     try:
         with ExitStack() as stack:
+            if burst is not None:
+                stack.enter_context(patch.object(
+                    bridge.BridgeDispatcher, "_dispatch", burst.dispatch(bridge.BridgeDispatcher._dispatch)))
             stack.enter_context(headed_command_extension(host, extension))
             stack.enter_context(recorder.attach(host, retained, drive))
             code = host.run_desktop(
@@ -393,6 +501,12 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
             )
     finally:
         queue.release.set()
+        if burst is not None:
+            burst.let_go.set()
+    if burst is not None:
+        arguments.screenshot.with_name("burst.json").write_text(json.dumps({
+            "sessions": [session["session_id"] for session in queue.sessions], "held": burst.held,
+            "refused": burst.refused, "released": burst.released}), encoding="utf-8")
     recorder.finish(code, True)
     return code
 
@@ -406,8 +520,9 @@ def main() -> int:
     parser.add_argument("--mutex", required=True)
     parser.add_argument("--title", required=True)
     parser.add_argument("--commitment", type=Path, help="the target of the commitment journey")
+    parser.add_argument("--burst", action="store_true", help="run the journey of many scans canceled together")
     arguments = parser.parse_args()
-    recorder = (_Recorder if arguments.commitment is None else StepRecorder)(
+    recorder = (_Recorder if arguments.commitment is None and not arguments.burst else StepRecorder)(
         EvidencePaths(arguments.evidence_dir.resolve()))
     try:
         return _run(arguments, recorder)

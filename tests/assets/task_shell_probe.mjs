@@ -1404,12 +1404,12 @@ assert.equal(reviewViews.at(-1).canPlanAgain, false, "Plan again waits for task 
 globalThis.planReviewHarness.callbacks.onPlanAgain(firstReview);
 assert.equal(planAgainStarts.length, 0, "pre-readiness Plan again cannot dispatch");
 assert.match(wording(firstReview.message), /current action/);
-assert.equal(setupReads.length, 3, "Reload view reads only the Plan, not task setup");
+assert.equal(setupReads.length, 4, "the release and each selection read Setup; Reload view reads only the Plan");
 globalThis.taskHarness.deferTaskGSetup = false;
 setupReads[0].resolve(setupReads[0].result);
 await turns();
 assert.equal(reviewViews.at(-1).canPlanAgain, false, "an older Setup read stays stale");
-setupReads[2].resolve(setupReads[2].result);
+setupReads[3].resolve(setupReads[3].result);
 await until(() => reviewViews.at(-1).canPlanAgain === true);
 async function reopenUnchangedPlan() {
   const opens = planOpens.length;

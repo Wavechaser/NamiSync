@@ -1,4 +1,4 @@
-"""Installed-wheel headed journeys for the rail's Pause all and Resume all, and a commitment it holds."""
+"""Installed-wheel headed journeys for the rail's Pause all and Resume all, a commitment it holds, and many scans ending together."""
 
 from __future__ import annotations
 
@@ -145,3 +145,38 @@ def test_a_held_execution_is_canceled_and_its_edited_setup_replaces_the_task(
     with NamiSyncService(paths.ledger, paths.history) as service:
         runs = [run for run in service.list_history() if run.activity_kind == "sync"]
     assert [(run.current_state, run.disposition, run.item_count) for run in runs] == [("canceled", "unrun", 0)]
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_scans_canceled_together_all_release_although_the_host_refuses_some_as_busy(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
+) -> None:
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    evidence, data, source = (require_absolute_local_test_root(root / name) for name in ("evidence", "data", "source"))
+    for directory in (evidence, data):
+        directory.mkdir(parents=True, exist_ok=True)
+    token = uuid4().hex
+    title = f"NamiSync Burst {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
+        "--source", source, "--screenshot", evidence / "unused.png", "--burst",
+        "--mutex", rf"Local\NamiSync.Burst.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(180.0)) as (_, initial):
+        report = initial["report"]
+    host = json.loads((evidence / "burst.json").read_text(encoding="utf-8"))
+
+    # Only the held release asks for anything, and only while it is held. A
+    # refused one never does, not even briefly.
+    canceled, settled = report["canceled"]["cards"], report["settled"]
+    assert [card["recovery"] for card in canceled] == ["Check outcome"] + [None] * 11
+    assert canceled[0]["status"] == "Use Check outcome."
+    assert not any("Retry" in (text or "") or "could not" in (text or "") for text in settled["seen"])
+    # Each task's Setup was read after its release, so its card names its folder.
+    for card, folder in zip(settled["cards"], reversed(child.BURST_FOLDERS), strict=True):
+        assert folder in card["paths"], card
+
+    # The host saw each session's release once; the refused ones came again.
+    assert len(host["refused"]) == child.BURST_REFUSED
+    assert sorted(host["released"]) == sorted(host["sessions"])

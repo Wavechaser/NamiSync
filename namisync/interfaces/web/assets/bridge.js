@@ -8,6 +8,8 @@ const TASK_PATTERN = /^task-[0-9a-f]{32}$/;
 const COMMAND_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 const COMMAND_MAX_LENGTH = 64;
 const COMMAND_MAX_ATTEMPTS = 64;
+// Terminal releases open at a time; a starting value, not a bound of the host.
+const RELEASE_MAX_OPEN = 8;
 const MUTATION_FEEDBACK_MS = 5000;
 const OBSERVATION_TIMEOUT_MS = 1000;
 const OBSERVATION_DELAYS_MS = Object.freeze([100, 250]);
@@ -326,6 +328,9 @@ let bridgeReadyObserved = false;
 const taskDrains = new Map();
 const taskCloseFences = new Map();
 const commandAttempts = new Map();
+// Ended tasks whose session release has not been sent, oldest first.
+const releaseQueue = new Set();
+let releasesOpen = 0;
 
 const documentMessages = globalThis.chrome?.webview;
 if (typeof documentMessages?.addEventListener === "function") {
@@ -651,6 +656,7 @@ export function startTaskDrain(
     sessionReleased: initialState?.sessionReleased ?? false,
     releaseControl: null,
     releaseEpoch: 0,
+    releaseRefusals: 0,
     suspended: false,
     recoveryPending: false,
     stopped: false,
@@ -2594,6 +2600,7 @@ function notifyAttemptDelay(attempt, status) {
 function retireAttempt(attempt) {
   if (commandAttempts.get(attempt.requestId) === attempt) {
     commandAttempts.delete(attempt.requestId);
+    queueMicrotask(sendQueuedReleases);
   }
   clearTimeout(attempt.delayedTimer);
 }
@@ -3340,6 +3347,7 @@ function stopTask(task) {
   task.active?.control.cancel();
   task.active = null;
   cancelTaskArm(task);
+  releaseQueue.delete(task);
   task.releaseEpoch += 1;
   task.releaseControl?.cancel();
   task.releaseControl = null;
@@ -3352,7 +3360,18 @@ function beginTaskRelease(task) {
   if (task.releaseControl !== null) {
     return;
   }
-  runTaskRelease(task);
+  releaseQueue.add(task);
+  sendQueuedReleases();
+}
+
+// Many sessions can end together, more than the browser's attempts could hold.
+// Runs again when a release leaves and when any attempt retires.
+function sendQueuedReleases() {
+  for (const task of releaseQueue) {
+    if (releasesOpen >= RELEASE_MAX_OPEN || commandAttempts.size >= COMMAND_MAX_ATTEMPTS) return;
+    releaseQueue.delete(task);
+    runTaskRelease(task);
+  }
 }
 
 function runTaskRelease(task) {
@@ -3366,6 +3385,17 @@ function runTaskRelease(task) {
   }
   const epoch = task.releaseEpoch + 1;
   task.releaseEpoch = epoch;
+  // Its place among the open releases, given up once: when it settles, or when
+  // its reply is late, so a stalled one cannot hold back the rest. A late one
+  // still holds its attempt.
+  let open = true;
+  releasesOpen += 1;
+  const leave = () => {
+    if (!open) return;
+    open = false;
+    releasesOpen -= 1;
+    queueMicrotask(sendQueuedReleases);
+  };
   let control;
   try {
     control = createDispatchAttempt(
@@ -3376,6 +3406,7 @@ function runTaskRelease(task) {
       whenBridgeReady,
       true,
       (status) => {
+        if (["pending", "unavailable"].includes(status.state)) leave();
         if (!isCurrentTaskRelease(task, epoch)) return;
         try {
           task.acceptReleaseDelay?.(task.taskId, task.sessionId, status);
@@ -3383,9 +3414,11 @@ function runTaskRelease(task) {
       },
     );
   } catch (_error) {
+    leave();
     refuseTaskRelease(task, epoch, new BridgeTransportError());
     return;
   }
+  void control.promise.then(leave, leave);
   task.releaseControl = control;
   void control.promise.then(
     () => settleTaskRelease(task, epoch),
@@ -3427,6 +3460,15 @@ function refuseTaskRelease(task, epoch, error) {
     return;
   }
   task.releaseControl = null;
+  // A busy host refused it unread, so nothing happened: it waits as a refused
+  // poll does, then queues again. No other failure is repeated.
+  if (error instanceof BridgeCommandError && error.code === "bridge_busy"
+      && task.releaseRefusals < DRAIN_RECOVERY_DELAYS_MS.length) {
+    setTimeout(() => beginTaskRelease(task), DRAIN_RECOVERY_DELAYS_MS[task.releaseRefusals]);
+    task.releaseRefusals += 1;
+    return;
+  }
+  task.releaseRefusals = 0;
   if (error instanceof OutcomeUnavailableError) {
     reportTaskRefusal(task, new TerminalSessionReleaseError(null, true));
     return;

@@ -384,6 +384,23 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Settle many tasks that end together (2026-12-24)
+
+- When many tasks ended at once, dozens could stop at "Task recovery paused" or
+  "Task setup could not be read" and need Retry updates one by one. The page now
+  finishes them a few at a time and asks again by itself if NamiSync is briefly
+  busy.
+
+#### Dispatcher: Cancel all (2026-12-24)
+
+- `Dispatcher.cancel_all()` requests cancellation of every live session at one
+  moment, beside Pause all and Resume all. It shares single cancel's step, so
+  each session ends with the same state, disposition, events and audit record.
+  No queued session starts on a volume a canceled one frees, sessions admitted
+  afterwards run normally, and a session that had already ended keeps its
+  outcome. `BulkControlResult` gains `canceling`, the sessions this call asked
+  to cancel. No service, bridge or page uses it yet.
+
 #### Name Check outcome or Reload view while updates are lost (2026-12-24)
 
 - When task updates stop, the Plan and Integrity pages also name Check outcome

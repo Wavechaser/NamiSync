@@ -48,7 +48,8 @@ by list must present the terminal snapshot. On presentation failure retry
 the same frozen value. Only successful presentation permits the browser
 to acknowledge the matching task, session and terminal revision via
 `release_terminal_session`. A pending Close waits for release. A lost
-release reply uses original-command recovery.
+release reply uses original-command recovery. When many sessions end together,
+releases [wait their turn](#small-asynchronous-native-commands).
 
 Terminal release and explicit task close are distinct operations. Releasing an exact terminal session unsubscribes/closes that session after terminal delivery while retaining the reviewed task; closing explicitly retires the task. No uncertainty route disposes of a task implicitly. Implemented ownership and cleanup sequencing are in `INTERFACES.md`.
 
@@ -350,8 +351,36 @@ locally as `bridge_busy` past 64, so an honest page cannot start more than 64
 concurrent asynchronous exchanges. Sessions reserve their volumes, so only
 sessions on different volumes run at once, but canceled pending sessions end
 without a reservation; a bulk cancel could therefore end more than 64 sessions
-together. The excess releases are refused before send, and each affected task
-keeps its terminal state and offers Retry without losing anything.
+together.
+
+Terminal releases therefore wait their turn in the browser. At most eight are
+open at a time, and one starts only while fewer than 64 attempts are held; the
+next starts when a release settles or is refused, or when any attempt retires.
+A release whose reply is five seconds late or lost gives up its place among the
+eight but keeps its attempt, and recovers only through it. A queued release is
+dropped when its task is closed or its session replaced; a pending Close keeps
+it, since Close needs the release. The terminal state shows at once, and a
+waiting task offers no recovery action.
+
+A release refused as `bridge_busy` had no effect: the host refuses it before
+reading it. It joins the end of that queue again after the waits a refused poll
+uses (50, 100, 250, 500, 1000 and 2000 ms). If the host is still busy at the
+seventh request, the task offers Retry updates. Any other refusal offers it at
+once, and an unknown outcome is never repeated.
+
+An ended task's Setup is read when its release settles, is late or lost, or is
+refused for good, so the same pace covers those reads. While a refused release
+waits to be sent again, Setup waits too. When a waiting Close is sent on the
+release, Setup is read only if that Close is refused.
+
+The 144, 64 and 64 counts are enforced bounds; eight is a starting value for the
+pace, not a bound. The acceptance is that no healthy release needs Retry, no
+session is released twice and no stale release is sent. The last two hold by
+construction and in the release-queue probe. The first can fail only while the
+host stays busy for all seven requests. A full rail does fill the 144 positions
+for a moment when it ends together: an answered poll keeps its position until its
+native thread exits, while the polls that follow it already take theirs
+([measurements](PERFORMANCE.md#many-sessions-ending-together--2026-12-24)).
 
 The browser bounds retained original attempts to 64, with at most one early
 completion per asynchronous entry. Validate exact transport and command identity

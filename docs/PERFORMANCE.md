@@ -2107,6 +2107,60 @@ What these show and do not show:
   the bounds and criteria are in [M2_PLAN](M2_PLAN.md) and the component
   documents.
 
+### Many sessions ending together — 2026-12-24
+
+M2-B10c measured the page when 127 sessions end at once, on `2f28275e` with the
+paced releases of [BRIDGE](BRIDGE.md#small-asynchronous-native-commands). Every
+figure is an observation on the reference machine; none is a limit.
+
+- **Method.** A real window lists 127 one-file inventory tasks on one volume, the
+  first scan held at a gate and the rest waiting. A scratch operation in the
+  child process, not in the product, cancels all of them at once. Page reads
+  every 10 ms count the cards offering Retry updates or Check outcome, and the
+  host counts its calls. In some runs the page also sends one Resume all and one
+  task list every 50 ms, to time commands during the burst.
+- **Samples.** One window per run. Fourteen runs with eight releases open, ten of
+  the same code plus an untriggered change (below), ten with two open, and one of
+  the code before. Then twelve of the final code, on `d8e253a3` with its
+  `Dispatcher.cancel_all`; in two of them the child refused the first 60 release
+  requests as busy. Other work ran on the machine during some of the earlier runs.
+
+| Releases open | Runs | Runs with a refused release | Setup reads that failed | Last release answered after the cancel |
+| --- | --- | --- | --- | --- |
+| no pace (before) | 1 | 1 (40 tasks) | 13 | 1.4 s |
+| 8 | 24 | 3 (4, 3 and 1 tasks) | 0 | 1.5–2.1 s |
+| 2 | 10 | 0 | 0 | 2.8–3.7 s |
+| 8, busy ones sent again (final) | 10 | 0 | 0 | 1.6–1.8 s |
+| the same, 60 requests refused by the child | 2 | 2 (60 requests each) | 0 | 1.9–2.0 s |
+
+- **Why eight releases were refused.** The host, not the page, refused them, as
+  `bridge_busy`. Its 144 positions were all taken in every run, and 5–32 polls
+  per run were refused and read again by themselves. At one refusal they were
+  held by 96 running polls, 41 answered and acknowledged polls whose native
+  thread had not exited yet, and 7 others. Ten runs without a refusal do not show
+  that two open releases avoid it.
+- **Acceptance.** In all twelve final runs no task needed Retry, the host ran 127
+  releases for 127 sessions and every Setup read succeeded. The ten without
+  injected refusals had none of their own, so only the injected ones exercise
+  sending a release again.
+- **Untriggered change.** Ten of the runs with eight open would have sent a
+  release refused as busy again after 100 ms. No release was refused in them, so
+  they say nothing about that change and count as runs with eight open.
+- **Stalled releases.** With three releases held by the host, those three tasks
+  alone offered Check outcome after five seconds, and the other 124 had settled.
+  All three settled when the host answered.
+- **Folders.** In the final runs a card named its folders 0.5–0.6 s (median) and at
+  most 1.2 s after it showed its end, since its Setup read follows its release;
+  with 60 requests refused, 0.8 s and 1.5 s.
+- **Commands during the burst.** Over eight earlier runs the slowest Resume all took
+  249–378 ms and the slowest task list 187–307 ms, with a median of 7–8 ms. The
+  host refused one Resume all as busy in three of those runs. Over five final runs
+  Resume all took at most 246–303 ms with a median of 8 ms, and one Resume all and
+  one task list were refused in two of them.
+- **One task.** From the card's canceled title to an enabled button on the task's
+  page, five windows each: Retry 19–21 ms before and after; Edit setup 3–4 ms
+  before and 19–20 ms after, since its Setup read now follows the release.
+
 ### Plan string-sharing diagnostics — 2026-11-09
 
 Projection attribution corrected the 17.9 MiB bucket to existing node IDs rather
