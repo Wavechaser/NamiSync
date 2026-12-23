@@ -384,6 +384,11 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Name Check outcome or Reload view while updates are lost (2026-12-24)
+
+- When task updates stop, the Plan and Integrity pages also name Check outcome
+  or Reload view while either can be used.
+
 #### Name only controls a task card can reach (2026-12-24)
 
 - A task card no longer names a button that is only on the task's page after

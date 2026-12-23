@@ -997,7 +997,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
           : wording(record.error(task)) ?? (recovery?.message && !command ? "Waiting for the original start outcome." : digest.detail),
         // A live execution's audit warning leads here too while its review loads (liveWarnings).
-        status: record.drainUnavailable(task) ? digest.detail : unclosed ?? joinDistinctText([...digest.liveWarnings.full, kept, joinDistinctText([
+        status: record.drainUnavailable(task) ? joinDistinctText([digest.detail, ...(unclosed !== null ? [] : [
+          checkEnabled ? recoveryNotice(checked, true) : null,
+          // A read starts once the plan's session is released or while it is active.
+          reloadUsable && (record.sessionReleased(task) || record.sessionState(task) === "active") ? wording(record.error(task)) : null,
+        ])]) : unclosed ?? joinDistinctText([...digest.liveWarnings.full, kept, joinDistinctText([
           recoveryNotice(command?.recovery ?? recovery, checkEnabled) ?? wording(startAgainNotice(task)),
           controlNotice(record.executionControlAttempt(task), checkEnabled) ?? stopNotice(stopAttempt, stopCheck, checkEnabled),
           reloadPlan ? wording(record.error(task), reloadUsable ? null : "reload-busy") : null,
@@ -1236,7 +1240,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     ];
     // A live run's audit warning leads, beside the lifecycle wording, until the
     // run's terminal state; its result's warnings then take over (liveWarnings).
-    const actionMessage = record.drainUnavailable(task) ? digest.detail
+    // While updates are lost, a usable Check outcome or Reload view still works and says so.
+    const actionMessage = record.drainUnavailable(task) ? joinDistinctText([digest.detail, ...(unclosed !== null ? [] : [
+      ...[primaryRecovery, replacement?.recovery, controlAttempt?.recovery].map((value) => (
+        checkEnabled && value?.canCheck === true ? recoveryNotice(value, true) : null)),
+      reloadOutcome && !outcomeDisabled && !reviewReading && !record.closePending(task)
+        ? wording(review.reload?.message) ?? "Reload view to read the execution result." : null])])
       : unclosed !== null ? joinDistinctText([unclosed, ...runWarnings]) : joinDistinctText([
       ...digest.liveWarnings.full, kept, joinDistinctText([...controlMessages,
       linkedVerify ? linkedWarnings : runWarnings.join(" "),

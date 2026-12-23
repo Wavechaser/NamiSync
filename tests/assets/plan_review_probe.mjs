@@ -3199,6 +3199,56 @@ for (const review of [null, liveReview]) {
   assert.match(findByClass(livePanel.element, "nami-plan-review__status").textContent, /Retry updates/);
   assert.equal(findByDataset(livePanel.element, "control", "pause-resume").disabled, true);
 }
+{
+  // Reload view and Check outcome still work while updates are lost: the lost
+  // updates' sentence stands, and a usable one adds its own direction.
+  const LOST = "Task updates stopped. Select Retry updates on this task.";
+  const DELAYED = "View response delayed. Select Reload view to read its current state.";
+  const UNAVAILABLE = "Plan unavailable. Select Reload view to retry.";
+  const PENDING = "Original result is still pending. Select Check outcome to observe the original request.";
+  const reload = { source: "view", message: cause("view_delayed") };
+  const recovery = (checking) => ({ state: "unavailable", canCheck: true, checking, message: cause("outcome_pending") });
+  const lost = (fields, review = null) => withControl(taskWith(liveTask, { error: null, sessionKind: "sync-execution",
+    sessionState: "active", drainUnavailable: true, recoveryRetry: () => {}, review, ...fields }), "running");
+  const loaded = (changes, fields = {}) => lost(fields, { ...liveReview, ...changes });
+  const unread = { sessionKind: "sync-plan", executionExists: false, sessionState: "completed", sessionReleased: true };
+  const failed = { ...unread, error: cause("plan_unavailable") };
+  for (const [name, value, status, control, enabled] of [
+    ["read, neither", loaded({}), LOST],
+    ["read, Reload", loaded({ reload }), `${LOST} ${DELAYED}`, "reload", true],
+    ["read, Reload while it reads", loaded({ reload }, { reviewLoading: true }), LOST, "reload", false],
+    ["read, Check", loaded({ recovery: recovery(false) }), `${LOST} ${PENDING}`, "check", true],
+    ["read, Check while it checks", loaded({ recovery: recovery(true) }), LOST, "check", false],
+    ["read, a Pause to check", loaded({}, { executionControlAttempt: { actionName: "pause", pending: true, accepted: false,
+      sessionId: liveTask.snapshot.sessionId, recovery: recovery(false) } }), `${LOST} ${PENDING}`, "check", true],
+    ["unread, neither", lost(unread), LOST],
+    ["unread, Reload", lost(failed), `${LOST} ${UNAVAILABLE}`, "reload", true],
+    ["unread, Reload while it reads", lost({ ...failed, reviewLoading: true }), LOST, "reload", false],
+    ["unread, a Reload the unreleased session would defer", lost({ ...failed, sessionReleased: false }), LOST, "reload", true],
+    ["unread, Check", lost({ ...unread, planSelection: { actionName: "selection", recovery: recovery(false) } }),
+      `${LOST} ${PENDING}`, "check", true],
+    ["unread, Check while it checks", lost({ ...unread, planSelection: { actionName: "selection", recovery: recovery(true) } }),
+      LOST, "check", false],
+  ]) {
+    livePanel.render(value);
+    assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent, status, name);
+    assertReviewDirections(livePanel.element);
+    for (const each of ["check", "reload"]) {
+      const button = findByDataset(livePanel.element, "control", each);
+      assert.deepEqual([button.hidden, button.hidden || !button.disabled], [each !== control, each !== control || enabled], `${name}: ${each}`);
+    }
+  }
+  livePanel.render(loaded({ reload }, { close: { state: "sending", recovery: null } }));
+  assert.doesNotMatch(findByClass(livePanel.element, "nami-plan-review__status").textContent, /Reload view/,
+    "a task that is closing reads nothing");
+  // The host refuses a replaced task everything but Close, so its page directs to neither, read or not.
+  for (const value of [loaded({ reload }), loaded({ recovery: recovery(false) }), lost(failed),
+    lost({ ...unread, planSelection: { actionName: "selection", recovery: recovery(false) } })]) {
+    livePanel.render(value, { unclosedNotice: cause("replace_unclosed", { action: "Close" }) });
+    assert.deepEqual([findByClass(livePanel.element, "nami-plan-review__status").textContent,
+      findByDataset(livePanel.element, "control", "reload").hidden], [LOST, true], "a replaced task names neither control");
+  }
+}
 livePanel.render(liveTask);
 assert.doesNotMatch(findByClass(livePanel.element, "nami-plan-review__status").textContent, /paused|Pausing|Canceling/);
 livePanel.dispose();

@@ -2052,7 +2052,8 @@ error if it has one, and can be started again at once.
 Control attempts belong to exact task/session through refresh, with no duplicate
 request. Authoritative control/terminal/session state supersedes old replies;
 byte ticks do not erase refusal. Lost updates disable controls and offer one Retry
-updates even before review or during Close. Last truth stays visible—lost updates
+updates even before review or during Close. On the Plan and Integrity pages a usable
+Check outcome or Reload view still works then and adds its own direction. Last truth stays visible—lost updates
 do not prove stopped work. Retry observes same session, never restarts it; controls
 wait for validated recovery. Terminal/release retries and original Close Check
 remain distinct, with unresolved Close's fence first.

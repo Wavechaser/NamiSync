@@ -921,7 +921,13 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && (record.sessionState(value) === "canceled"
         || (record.sessionKind(value) === "inventory" && ["failed", "refused"].includes(record.sessionState(value))))
       ? joinDistinctText(["No scan was recorded.", ownSetup && againNotice === null && replacement === null ? restartAdvice(value, offers) : ""]) : "";
-    const statusText = record.drainUnavailable(value) ? digest.detail
+    // While updates are lost, a usable Check outcome or Reload view still works and says
+    // so; a read starts once the session is released, or during a Baseline or Verify.
+    const statusText = record.drainUnavailable(value) ? joinDistinctText([digest.detail, ...(unclosed !== null ? [] : [
+      checkEnabled ? recoveryNotice(recovery, true) : null,
+      reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value)
+        && (record.sessionReleased(value) || currentAuxiliary)
+        ? wording(record.inventoryError(value) ?? review?.reload?.message) : null])])
       : unclosed !== null ? joinDistinctText([unclosed, warningAdvice]) : joinDistinctText([liveAdvice, wording(view?.keptNotice), joinDistinctText([
       publicationAdvice, refreshAgain, verifyCopiedAgain, activityAdvice, unscanned, againNotice, warningAdvice, controlAdvice,
       guidance, actionNotice, stopNotice(stopAttempt, stopCheck, checkEnabled),

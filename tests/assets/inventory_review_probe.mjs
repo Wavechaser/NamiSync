@@ -1066,6 +1066,48 @@ assert.doesNotMatch(statusLine.textContent, /Refresh inventory/, "no direction n
 action("inventory-check-outcome").click();
 assert.equal(checks.at(-1), task);
 assert.equal(action("inventory-refresh").disabled, true);
+{
+  // Reload view and Check outcome still work while updates are lost: the lost
+  // updates' sentence stands, and a usable one adds its own direction.
+  const LOST = "Task updates stopped. Select Retry updates on this task.";
+  const DELAYED = "View response delayed. Select Reload view to read its current state.";
+  const UNAVAILABLE = "Inventory unavailable. Select Reload view to retry.";
+  const PENDING = "Original result is still pending. Select Check outcome to observe the original request.";
+  const reload = { source: "view", message: cause("view_delayed") };
+  const lost = (fields, changes = {}) => {
+    const value = taskWith(task, { inventoryError: null, inventoryAction: null, inventoryLoading: false,
+      sessionKind: "verify", sessionState: "active", sessionReleased: false, drainUnavailable: true, recoveryRetry: () => {},
+      inventoryReview: { ...shownReview, reload: null, ...changes }, ...fields });
+    setControl(value, "running");
+    return value;
+  };
+  const failed = { inventoryReview: null, inventoryError: cause("inventory_unavailable"), inventoryReloadAvailable: true };
+  const checking = (value) => ({ inventoryAction: { kind: "integrity-control", actionName: "pause", pending: true,
+    recovery: { state: "unavailable", canCheck: true, checking: value, message: cause("outcome_pending") } } });
+  const checkControl = action("inventory-check-outcome");
+  for (const [name, value, status, control, enabled] of [
+    ["neither", lost({}), LOST],
+    ["Reload", lost({}, { reload }), `${LOST} ${DELAYED}`, reloadControl, true],
+    ["Reload while it reads", lost({ inventoryLoading: true }, { reload }), LOST, reloadControl, false],
+    ["Reload after a failed first read", lost(failed), `${LOST} ${UNAVAILABLE}`, reloadControl, true],
+    ["a Reload the unreleased session would refuse", lost({ ...failed, sessionState: "completed" }), LOST, reloadControl, true],
+    ["Check", lost(checking(false)), `${LOST} ${PENDING}`, checkControl, true],
+    ["Check while it checks", lost(checking(true)), LOST, checkControl, false],
+  ]) {
+    pane.render(value);
+    assert.equal(statusLine.textContent, status, name);
+    for (const button of [checkControl, reloadControl]) {
+      assert.deepEqual([button.hidden, button.hidden || !button.disabled], [button !== control, button !== control || enabled], name);
+    }
+  }
+  pane.render(lost({ close: { state: "sending", recovery: null } }, { reload }));
+  assert.doesNotMatch(statusLine.textContent, /Reload view/, "a task that is closing reads nothing");
+  for (const value of [lost(failed), lost(checking(false))]) {
+    pane.render(value, { unclosedNotice: cause("replace_unclosed", { action: "Close" }) });
+    assert.deepEqual([statusLine.textContent, reloadControl.hidden], [LOST, true], "a replaced task names neither control");
+  }
+  pane.render(task);
+}
 // Before its view loads, an active session's facts show only item counts,
 // which the status line does not already state.
 const beforeLoading = taskWith(task);
