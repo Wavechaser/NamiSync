@@ -1347,7 +1347,7 @@ Checkpoints:
     the 48 until it closes. If the app shuts down just after the old plan
     is retired, the old task stays without its plan
     ([INTERFACES](INTERFACES.md)).
-- **M2-B9c Verification retry** (active, accepted 2026-12-23). A check
+- **M2-B9c Verification retry** (complete, 2026-12-23; accepted 2026-12-23). A check
   is run again with the task's own Verify, Verify copied, Baseline or
   Rebaseline: a new integrity session in the same task that replaces no
   task (user, 2026-12-23), so B9b's routing does not apply. The scope is
@@ -1370,11 +1370,27 @@ Checkpoints:
     as B9b built it after the copies finished and only the automatic
     Verify was canceled: the user verifies the copied files, or selected
     ones, on the page.
-  - **Verify** three modes by three endings and a drive lost after
-    admission, on both task kinds: the earlier scan shown as previous,
-    the selection kept, the rerun admitted. A replaced ledger is still
-    refused. A canceled automatic Verify followed by Verify copied leaves
-    the execution result unchanged.
+  - **Shipped** (`4339ebd9`). All three gaps. The service re-files the
+    earlier scan's details under the check's request, still named by its
+    own scan request, for integrity sessions only. The rows shown are the
+    ledger's current ones, as on a Sync task. The page names Verify
+    copied after an unfinished automatic Verify.
+  - **Verified.** Three modes by four endings on both task kinds: the
+    earlier scan shown as previous, the selection kept, the rerun
+    completed. A child-process restore landing at each instant around the
+    reopened view was refused for every action, with no scan and no
+    change to the restored ledger, over 144 randomly timed runs. A
+    canceled automatic Verify followed by Verify copied left the
+    execution result unchanged. In a real window on an Inventory task: a
+    Verify canceled in its scan, one whose scan failed, one refused for a
+    missing folder, and a failed Refresh, each followed by a rerun.
+  - **Not reached in a real window.** A cancel in the queue, Baseline and
+    Rebaseline endings, the automatic Verify states and a physically
+    removed drive.
+  - **Left.** A refused check shows the host's raw error
+    ([BUG-0475](BUGS.md#bug-0475)). Four conditions on Verify copied have
+    no page test; the host refuses those starts itself. "Only the selected
+    scope was rescanned." can follow a check that scanned nothing.
 - **M2-B9d Replace held and queued work** (proposed, after B9c).
   Reduced by user decision, 2026-12-23. Confirm loss on submit. Cancel a
   held or queued commitment that never started, keep its discard audit,
