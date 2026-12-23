@@ -33,6 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     out = args.output.resolve()
     try:
         for page in args.pages or PAGES:
+            warnings: list[str] = []
             if page == "history":
                 folder = None if args.no_sessions else (args.transcripts or history.transcripts_dir(ROOT))
                 data = history.collect(ROOT, transcripts=folder)

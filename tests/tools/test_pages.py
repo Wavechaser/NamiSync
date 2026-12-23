@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from tools.pages import architecture, history, plan
+from tools.pages import __main__ as cli, architecture, history, plan
 from tools.pages._common import DATA_SLOT, ROOT, PageError, render
 
 
@@ -226,6 +226,20 @@ def test_plan_reports_rows_that_break_the_status_rule(tmp_path: Path) -> None:
     assert "opens with 'in'" in warnings[2] and "docs/M2_PLAN.md:3" in warnings[2]
     # An unknown state never passes for a known one.
     assert '<div class="chip s-unclear"><button class="hit" data-row="B1"' in out.read_text(encoding="utf-8")
+
+
+def test_command_builds_every_page_and_prints_only_that_pages_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(history, "collect", lambda *a, **k: {"tasks": [], "commits": {}, "sessions": []})
+    monkeypatch.setattr(architecture, "collect", lambda *a, **k: (
+        {"nodes": [], "edges": [], "contracts": [], "traces": []}, ["from architecture"]))
+    monkeypatch.setattr(plan, "build", lambda root, out: (out, 0, ["from plan"]))
+
+    # History has no warnings of its own, first or after a page that has some.
+    assert cli.main(["history", "architecture", "history", "plan", "--no-sessions", "--output", str(tmp_path)]) == 0
+
+    assert capsys.readouterr().err.splitlines() == ["warning: from architecture", "warning: from plan"]
 
 
 def test_architecture_model_resolves_against_this_checkout() -> None:
