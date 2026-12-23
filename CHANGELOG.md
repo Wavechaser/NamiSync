@@ -384,12 +384,28 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Retry a task, or start its edited Setup, in place (2026-12-23)
+
+- Retry and starting an Edit setup draft replace a finished task: the new
+  one takes its place and name in the task list, with its folders found
+  again. Plan again still opens a separate task.
+- Retry shows when a Sync task's planning or execution was canceled,
+  failed, refused, partial or never ran, and when an Integrity task's
+  first scan recorded nothing.
+- Starting again asks first when it would discard a changed selection
+  that was not executed. A task whose run may be missing from History in
+  part stays beside the new one, which says why.
+- Advice that said to create a new task or plan again now names Retry or
+  Edit setup, wherever the task offers them.
+- Replacing a task drops the pairs still queued on it, which no page
+  could show and which still counted toward the limit of 48.
+
 #### Keep the last task slot for replacing a task (2026-12-23)
 
 - New tasks and Plan again stop at 127 open tasks; the last of the 128
   slots is kept for replacing a task, and the refusal says so.
-- The host can replace a finished task in place, through `replace_task`.
-  No page action uses it yet.
+- The host can replace a finished task in place, through `replace_task`,
+  which Retry and a started Edit setup draft use.
 - A Cancel or control sent for a task that has closed answers "This task
   has already finished."
 

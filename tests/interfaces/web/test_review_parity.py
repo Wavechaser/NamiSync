@@ -70,3 +70,17 @@ def test_both_review_pages_offer_stop_while_checking_scanning_or_planning() -> N
     ], timeout=15)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert completed.stdout == "ok\n"
+
+
+def test_retry_and_edit_setup_are_offered_and_named_together(tmp_path: Path) -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the Retry witness"
+    fixture = tmp_path / "restart.json"
+    fixture.write_text(json.dumps({"plan": _plan_views(), "inventory": inventory_probe_fixture()}),
+                       encoding="utf-8")
+    completed = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets/restart_offers_probe.mjs"),
+        str(PROJECT_ROOT / ASSET_ROOT), str(fixture),
+    ], timeout=15)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout == "ok\n"

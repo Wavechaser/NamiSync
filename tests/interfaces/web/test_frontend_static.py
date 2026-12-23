@@ -427,7 +427,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "task_record.js": ["./read_token.js"],
         "task_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./causes.js", "./read_token.js"],
         "startup_commands.js": ["./bridge.js"],
-        "setup_commands.js": ["./bridge.js", "./causes.js", "./task_record.js", "./task_commands.js"],
+        "setup_commands.js": ["./bridge.js", "./causes.js", "./task_record.js", "./task_status.js", "./task_commands.js"],
         "session_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./task_commands.js", "./causes.js"],
         "review_commands.js": ["./row_highlight.js", "./bridge.js", "./task_status.js", "./task_record.js", "./read_token.js", "./causes.js", "./task_commands.js"],
         "navigation.js": ["./read_token.js"],

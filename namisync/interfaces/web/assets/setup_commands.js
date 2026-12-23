@@ -1,14 +1,17 @@
 import {
   admitLocation, BridgeTransportError, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs,
-  readSetup, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
+  readSetup, replaceTask, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
 import {
-  closeHoldsReview, inventoryAction, planCommand, setupEditable, startRecovery, sessionState as taskSessionState,
+  closeHoldsReview, inventoryAction, planCommand, predecessor, replacement, setupEditable, startRecovery,
+  sessionReleased, sessionState as taskSessionState,
 } from "./task_record.js";
+import { restartOffers, startAgainNotice } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, FULL_RAIL_REFUSALS, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
 
 const TASK_START_REFUSED = cause("task_start_refused");
+const REPLACE_REFUSED = cause("replace_refused");
 
 // The form rows whose folder choice a start refusal names as lapsed; only
 // Create plan and Create inventory send folder choices.
@@ -35,7 +38,7 @@ export function createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
   createTaskShell, currentBlankTask, removalToken, reconcileCreation,
   currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
-  capacity, capacityRefusal, clearFullRail, freeTaskSlot,
+  capacity, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList, confirmReplacement,
 }) {
   let defaultSetup = null;
   let defaultRead = null;
@@ -57,7 +60,8 @@ export function createSetupCommands({
   // Edit setup (M2-B9a): the one unsaved draft of a started task's Setup. The
   // host's record fills it once, its folders found afresh; the edits live only
   // in its form, and the draft ends with the page that shows it, however the
-  // user leaves. The task's own form, session and review are never touched.
+  // user leaves. The task's own form, session and review are never touched. A
+  // draft sent to replace the task is an attempt of that task, not the draft's.
   let draft = null;
   const openDraft = () => draft !== null && draft.view === nav.view.token ? draft : null;
   const formOf = (task) => openDraft()?.task === task ? draft.form : task.attempts.start.form;
@@ -66,23 +70,31 @@ export function createSetupCommands({
     const form = task.attempts.start.form;
     const action = inventoryAction(task);
     return setupEditable(task) && form.attempt === null && !closeHoldsReview(task) && !listedSessionStale(task)
-      && planCommand(task) === null && !action?.pending && !action?.accepted;
+      && planCommand(task) === null && !action?.pending && !action?.accepted && replacedBy(task) === null;
   }
 
-  function draftForm(snapshot, fields) {
-    return Object.assign(createForm(
+  // The listed task that replaced this one, or null. The host replaces a task once.
+  function replacedBy(task) {
+    for (const value of tasks.values()) if (predecessor(value)?.task_id === task.id) return value;
+    return null;
+  }
+
+  function draftForm(task, snapshot, fields) {
+    const form = Object.assign(createForm(
       { source: null, target: null, root: null, plan_again: null, ...snapshot, setup_state: "frozen" },
       defaultSetup?.recents ?? { sources: [], targets: [], pairs: [] },
     ), { draft: true, artifactReady: false, canPlanAgain: false }, fields);
+    return Object.defineProperty(form, "attempt", { get: () => replacement(task) });
   }
 
   async function openSetupDraft(task, returnFocus = null) {
     if (currentTask() !== task || nav.location.page !== "task" || !canEditSetup(task)) return;
     // Shown as the task has it, and locked, until its folders are found.
     const { setup } = task.attempts.start.form;
+    task.causes.startMessage = null;
     nav.go({ page: "draft" });
     const opened = draft = { task, returnFocus, view: nav.view.token,
-      form: draftForm({ ...setup, plan_again: null }, { editable: false, actionMessage: cause("setup_draft_opening") }) };
+      form: draftForm(task, { ...setup, plan_again: null }, { editable: false, actionMessage: cause("setup_draft_opening") }) };
     renderTasks();
     void loadDefaultSetup();
     const say = (code) => {
@@ -98,7 +110,7 @@ export function createSetupCommands({
       return;
     }
     if (openDraft() !== opened) return;
-    const form = draftForm({ task_kind: result.task_kind, options: result.options }, { editable: true });
+    const form = draftForm(task, { task_kind: result.task_kind, options: result.options }, { editable: true });
     acceptLocation(form.source, result.source ?? result.root);
     if (result.target !== null) acceptLocation(form.target, result.target);
     opened.form = form;
@@ -118,6 +130,9 @@ export function createSetupCommands({
     return { form, view: setupView(task, form) };
   }
 
+  // A draft can open before the host has released its task's session, and start only after.
+  const startWaits = (task, form) => form.draft === true && !sessionReleased(task);
+
   function setupView(task, form = task.attempts.start.form) {
     const syncBatchOwner = form.editable && !form.draft && form.mode === "sync-plan";
     const originPending = syncBatchOwner && originHasPendingBatch(task.id);
@@ -125,6 +140,8 @@ export function createSetupCommands({
     return Object.freeze({
       sessionState: taskSessionState(task),
       startRecovery: startRecovery(task),
+      startNotice: replacement(task) === null ? null : startAgainNotice(task),
+      startWaits: startWaits(task, form),
       recentPairAvailability,
       batchRunning: batchRunning(),
       canCheckBatch: syncBatchOwner && batchCheck(task.id) !== null,
@@ -366,8 +383,11 @@ export function createSetupCommands({
     row.abandonAdmission?.();
   }
 
+  // Only their origin's page shows its pairs, so they go with it. One whose own
+  // task has a start outstanding still holds that task's Close.
   function removeBatchOrigin(taskId) {
-    batch.rows = batch.rows.filter(row => row.originTaskId !== taskId);
+    batch.rows = batch.rows.filter((row) => row.originTaskId !== taskId
+      || (row.taskId !== null && ["submitting", "unknown"].includes(row.state)));
   }
 
   function batchTaskBlockReason(taskId) {
@@ -928,11 +948,13 @@ export function createSetupCommands({
       || (kind !== "inventory" && originHasPendingBatch(task.id)) || batchTaskBlockReason(task.id) !== null;
   }
 
-  function beginFormAttempt(task, form, kind) {
+  // opened: the Edit setup draft a replacement's Setup comes from, or null.
+  function beginFormAttempt(task, form, kind, opened = null) {
     if (tasks.get(task.id) !== task || task.attempts.start.form !== form || form.attempt !== null) return null;
-    const attempt = { kind, sessionId: task.snapshot.sessionId, running: true, dispatched: false, recovery: null };
+    const attempt = { kind, sessionId: task.snapshot.sessionId, running: true, dispatched: false, recovery: null, opened };
     form.attempt = attempt;
     form.actionMessage = null;
+    task.causes.startMessage = null;
     renderTasks();
     return attempt;
   }
@@ -955,6 +977,23 @@ export function createSetupCommands({
     form.actionMessage = lapsedChoiceCause(lapsed, kind);
     renderTasks();
     return true;
+  }
+
+  // What a form says of its refused start; a lapsed choice is dropped, the edits stay.
+  function refuseForm(form, kind, error, requestToken) {
+    const lapsed = lapsedChoiceRows(error?.code, kind);
+    for (const rowName of lapsed) {
+      const row = form[rowName];
+      clearLocationChoice(row);
+      // Typed text is checked again; a remembered folder has to be chosen again.
+      if (row.candidate?.kind === "remembered_location") row.candidate = null;
+    }
+    if (lapsed.length > 0) form.revision += 1;
+    form.actionMessage = lapsed.length > 0
+      ? lapsedChoiceCause(lapsed, kind)
+      : FULL_RAIL_REFUSALS.has(error?.code)
+      ? capacityRefusal(error, requestToken, TASK_START_REFUSED)
+      : taskStartFailureMessage(error, "task_start_refused");
   }
 
   async function dispatchFormAttempt(task, form, attempt, submit) {
@@ -980,19 +1019,7 @@ export function createSetupCommands({
         return;
       }
       form.attempt = null;
-      const lapsed = lapsedChoiceRows(error?.code, attempt.kind);
-      for (const rowName of lapsed) {
-        const row = form[rowName];
-        clearLocationChoice(row);
-        // Typed text is checked again; a remembered folder has to be chosen again.
-        if (row.candidate?.kind === "remembered_location") row.candidate = null;
-      }
-      if (lapsed.length > 0) form.revision += 1;
-      form.actionMessage = lapsed.length > 0
-        ? lapsedChoiceCause(lapsed, attempt.kind)
-        : FULL_RAIL_REFUSALS.has(error?.code)
-        ? capacityRefusal(error, requestToken, TASK_START_REFUSED)
-        : taskStartFailureMessage(error, "task_start_refused");
+      refuseForm(form, attempt.kind, error, requestToken);
       renderTasks();
       if (!START_ADMISSION_REFUSALS.has(error?.code)) void loadTaskSetup(task);
       return;
@@ -1027,10 +1054,178 @@ export function createSetupCommands({
   function abandonFolderCheck(task) {
     const form = task.attempts.start.form;
     if (form === null || form.attempt === null || form.attempt.dispatched) return false;
+    const { opened } = form.attempt;
     form.attempt = null;
-    form.actionMessage = cause("folder_check_canceled");
+    (opened?.form ?? form).actionMessage = cause("folder_check_canceled");
     renderTasks();
     return true;
+  }
+
+  // Leaving a draft whose folders are still being checked cancels its start too.
+  function leaveSetupDraft(taskId) {
+    const task = tasks.get(taskId);
+    if (!task || !openDraft() || replacement(task)?.dispatched !== false) return;
+    task.attempts.start.form.attempt = null;
+    task.causes.startMessage = cause("folder_check_canceled");
+  }
+
+  function canRetry(task) {
+    return canEditSetup(task) && !blocked(task, task.snapshot.taskKind) && restartOffers(task).retry;
+  }
+
+  async function retryTask(task, returnFocus) {
+    if (currentTask() !== task || nav.location.page !== "task" || !canRetry(task)) return;
+    const attempt = beginFormAttempt(task, task.attempts.start.form, "replace");
+    if (attempt !== null) await sendReplacement(task, attempt, null, returnFocus);
+  }
+
+  async function checkReplacement(task) {
+    if (replacement(task) !== null) await retryFormAttempt(task.attempts.start.form, "replace");
+  }
+
+  // Send the host the start that replaces the task: its own Setup's, or that of
+  // the draft (attempt.opened) it came from. Only the task list says whether the
+  // old task closed, so an answer is followed by a read of it.
+  async function sendReplacement(task, attempt, setup, returnFocus, acceptLoss = false) {
+    const { form } = task.attempts.start;
+    const owned = () => currentFormAttempt(task, form, attempt);
+    const requestToken = capacity();
+    attempt.view = nav.view.token;
+    attempt.dispatched = true;
+    renderTasks();
+    let result;
+    try {
+      result = await replaceTask(task.id, attempt.sessionId, setup, acceptLoss, (recovery) => {
+        if (!owned()) return;
+        attempt.recovery = recovery;
+        renderTasks();
+      });
+    } catch (error) {
+      const uncertain = error instanceof StartPlanUncertainError;
+      if (!uncertain && !FULL_RAIL_REFUSALS.has(error?.code)) freeTaskSlot();
+      if (!owned()) return;
+      if (uncertain) {
+        // The host has finished the command, so the next list says what it did.
+        attempt.running = false;
+        renderTasks();
+        await refreshTaskList();
+        return;
+      }
+      refuseReplacement(task, attempt, error, requestToken);
+      if (error?.code === "task_unavailable") await refreshTaskList();
+      return;
+    }
+    if (result.disposition !== undefined) {
+      if (owned()) askReplacement(task, attempt, setup, returnFocus);
+      return;
+    }
+    // The list settles the attempt (settleReplacements). Unread, it leaves what
+    // the receipt says: a new task, which no list has shown while the attempt stands.
+    if (await reconcileCreation(cause("list_unread_replaced"))) {
+      if (owned()) form.attempt = null;
+      renderTasks();
+      return;
+    }
+    if (!owned()) return;
+    adoptTaskStart(result, task.snapshot.taskKind, undefined, { task_id: task.id, run_token: null, kept: null });
+    standAfter(task, tasks.get(result.task_id));
+    settleReplacements();
+    renderTasks();
+  }
+
+  const refreshTaskList = () => {
+    renewTaskList();
+    return refreshTasks(true).catch(() => {});
+  };
+
+  function standAfter(task, child) {
+    const ordered = [...tasks.values()].filter((value) => value !== child);
+    ordered.splice(ordered.indexOf(task) + 1, 0, child);
+    tasks.clear();
+    for (const value of ordered) tasks.set(value.id, value);
+  }
+
+  // The user is asked where they are: a page they have left asks nothing, and
+  // says instead that nothing was started.
+  function askReplacement(task, attempt, setup, returnFocus) {
+    const { form } = task.attempts.start;
+    const owned = () => currentFormAttempt(task, form, attempt);
+    const refuse = () => {
+      form.attempt = null;
+      sayReplacement(task, attempt, cause("replace_unconfirmed", { action: attempt.opened === null ? "Retry" : "Edit setup" }));
+      renderTasks();
+    };
+    if (nav.view.token !== attempt.view) {
+      refuse();
+      return;
+    }
+    attempt.confirming = true;
+    attempt.recovery = null;
+    renderTasks();
+    try {
+      attempt.dismiss = confirmReplacement({
+        destructiveOperationCount: 0,
+        returnFocus,
+        onCancel: () => {
+          if (!owned()) return;
+          form.attempt = null;
+          renderTasks();
+        },
+        onConfirm: () => {
+          if (!owned()) return;
+          attempt.confirming = false;
+          void sendReplacement(task, attempt, setup, returnFocus, true);
+        },
+      });
+    } catch (_error) {
+      refuse();
+    }
+  }
+
+  function retireReplacement(task) {
+    replacement(task)?.dismiss?.();
+  }
+
+  // A start that did not happen says so in its draft while that is open, whose
+  // own start tries again, else on the task, as value.
+  function sayReplacement(task, { opened }, value) {
+    if (opened !== null && openDraft() === opened) opened.form.actionMessage = TASK_START_REFUSED;
+    else task.causes.startMessage = value;
+  }
+
+  function refuseReplacement(task, attempt, error, requestToken) {
+    const { opened } = attempt;
+    task.attempts.start.form.attempt = null;
+    if (opened !== null && openDraft() === opened) refuseForm(opened.form, opened.form.mode, error, requestToken);
+    else {
+      const { code } = error ?? {};
+      const folders = code === "planning_refused" || lapsedChoiceRows(code, "sync-plan").length > 0;
+      task.causes.startMessage = FULL_RAIL_REFUSALS.has(code) ? capacityRefusal(error, requestToken, REPLACE_REFUSED)
+        : code === "ledger_restored" ? cause("replace_ledger_restored")
+        : START_ADMISSION_REFUSALS.has(code) ? cause(code)
+        : opened !== null ? cause("replace_draft_refused")
+        : folders ? cause("replace_folders") : REPLACE_REFUSED;
+    }
+    renderTasks();
+  }
+
+  // An accepted task list answers for a replacement whose reply is late or lost:
+  // a listed task names this one as replaced, or, once the host has finished the
+  // command, none does and nothing was started. The new task opens where the
+  // user still waits for it.
+  function settleReplacements() {
+    for (const task of [...tasks.values()]) {
+      const attempt = replacement(task);
+      if (attempt === null || !attempt.dispatched) continue;
+      const child = replacedBy(task);
+      if (child !== null) {
+        task.attempts.start.form.attempt = null;
+        if (nav.view.token === attempt.view) selectTask(child.id);
+      } else if (!attempt.running) {
+        task.attempts.start.form.attempt = null;
+        sayReplacement(task, attempt, attempt.opened === null ? REPLACE_REFUSED : cause("replace_draft_refused"));
+      }
+    }
   }
 
   async function retryFormAttempt(form, kind) {
@@ -1043,11 +1238,16 @@ export function createSetupCommands({
     return true;
   }
 
-  async function startCurrent(kind) {
+  async function startCurrent(kind, returnFocus = null) {
+    // On an open Edit setup draft this replaces the draft's task; the attempt is
+    // the task's own.
     const task = currentTask();
-    const form = task?.attempts.start.form;
+    const opened = openDraft();
+    const own = task?.attempts.start.form;
+    const form = opened?.form ?? own;
     if (!form?.editable || form.mode !== kind || blocked(task, kind)) return;
-    if (form.attempt !== null) return retryFormAttempt(form, kind);
+    if (form.attempt !== null) return retryFormAttempt(form, opened === null ? kind : "replace");
+    if (opened !== null && (startWaits(task, form) || !canEditSetup(task))) return;
     const plan = kind === "sync-plan";
     const names = plan ? ["source", "target"] : ["source"];
     if ((plan && form.options === null) || names.some((name) => !form[name].text
@@ -1056,9 +1256,11 @@ export function createSetupCommands({
     const revision = form.revision;
     const options = plan ? cloneOptions(form.options) : null;
     const targetAdmission = plan ? form.target.admissionPromise : null;
-    const attempt = beginFormAttempt(task, form, kind);
+    form.actionMessage = null;
+    const attempt = beginFormAttempt(task, own, opened === null ? kind : "replace", opened);
     if (attempt === null) return;
-    const fresh = () => freshFormAttempt(task, form, attempt, revision);
+    // Leaving a draft ends its attempt (leaveSetupDraft), so what is fresh is still open.
+    const fresh = () => freshFormAttempt(task, own, attempt, own.revision) && form.revision === revision;
     const purpose = plan ? "source" : "inventory";
     let source, target, prepared;
     try {
@@ -1072,19 +1274,25 @@ export function createSetupCommands({
         if (!fresh()) return;
         form.options = cloneOptions(prepared);
       } else if (typeof source?.choice_id !== "string") return;
+      if (opened !== null) {
+        await sendReplacement(task, attempt, plan
+          ? { source_id: source.choice_id, target_id: target.choice_id, options: cloneOptions(prepared) }
+          : { root_id: source.choice_id }, returnFocus);
+        return;
+      }
       await dispatchFormAttempt(task, form, attempt, (delayed) => plan
         ? startPlan(task.id, source.choice_id, target.choice_id, prepared, delayed)
         : startInventory(task.id, source.choice_id, delayed));
     } catch (error) {
       if (attempt.dispatched) throw error;
-      if (currentFormAttempt(task, form, attempt)) {
+      if (currentFormAttempt(task, own, attempt)) {
         // A lapsed choice said so as its check was refused.
         if (error?.code !== "slot_unavailable") form.actionMessage = TASK_START_REFUSED;
         void loadTaskSetup(task);
       }
     } finally {
-      if (!attempt.dispatched && currentFormAttempt(task, form, attempt)) {
-        form.attempt = null;
+      if (!attempt.dispatched && currentFormAttempt(task, own, attempt)) {
+        own.attempt = null;
         renderTasks();
       }
     }
@@ -1169,7 +1377,8 @@ export function createSetupCommands({
   return {
     setupView, loadDefaultSetup, loadTaskSetup, enterFolders, prepareBatchClose, removeBatchOrigin,
     batchTaskBlockReason, canStartPlanAgain, planAgainFromReview, abandonFolderCheck,
-    canEditSetup, openSetupDraft, setupDraft,
+    canEditSetup, openSetupDraft, setupDraft, leaveSetupDraft,
+    canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
     setupCallbacks: {
       onEdit: editLocation,
       onValidate: validateLocation,
@@ -1184,8 +1393,9 @@ export function createSetupCommands({
       onRemoveFilter: removeFilter,
       onMount: chooseMount,
       onPlanAgainMount: choosePlanAgainMount,
-      onStartPlan: () => { void startCurrent("sync-plan"); },
-      onStartInventory: () => { void startCurrent("inventory"); },
+      onStartPlan: (returnFocus) => { void startCurrent("sync-plan", returnFocus); },
+      onStartInventory: (returnFocus) => { void startCurrent("inventory", returnFocus); },
+      onCancelCheck: () => { abandonFolderCheck(currentTask()); },
       onAddPair: addCurrentPair,
       onRemoveBatchRow: removeBatchRow,
       onClearBatchResults: clearBatchResults,

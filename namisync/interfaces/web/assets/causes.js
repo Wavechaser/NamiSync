@@ -49,7 +49,7 @@ export const ERROR_MESSAGES = Object.freeze({
     "Database maintenance is in progress. Wait for it to end, then start this again.",
   ledger_restoring: "The ledger is being restored now. Wait for it to end, then start this again.",
   ledger_restored:
-    "The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run.",
+    "The ledger was replaced after this folder was chosen. Choose the folder again.",
   inventory_capacity: "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
   observation_conflict:
     "That desktop task is already observing different work.",
@@ -57,6 +57,18 @@ export const ERROR_MESSAGES = Object.freeze({
   bridge_unavailable:
     "NamiSync is closing or this desktop page is no longer trusted.",
   internal_error: "NamiSync could not complete the desktop action.",
+});
+
+// A wire error's surface variants. A review page has no folder fields, so a
+// replaced ledger names the Edit setup its page offers, the one on the task's
+// Sync page, or none.
+const ERROR_CONTEXTS = Object.freeze({
+  ledger_restored: {
+    review: "The ledger was replaced after this folder was chosen.",
+    "edit-setup": "The ledger was replaced after this folder was chosen. Select Edit setup and choose the folder again.",
+    "edit-setup-sync":
+      "The ledger was replaced after this folder was chosen. Select Sync, then Edit setup, and choose the folder again.",
+  },
 });
 
 // Execution preflight refusal codes, worded inside one execution_refused cause.
@@ -107,15 +119,17 @@ function bulkResult({ action, counts }) {
   return `${capitalized(parts.join("; "))}.`;
 }
 
-function executionRefused({ origin, codes }) {
+// restart: how the page this is worded on starts the task again.
+function executionRefused({ origin, codes }, restart = "restart task with Plan Again") {
   if (origin === "preflight") {
-    return `Execution preflight refused. ${codes.map((code) => PREFLIGHT_REFUSALS[code]).join(" ")} Resolve these issues, then restart task with Plan Again.`;
+    return `Execution preflight refused. ${codes.map((code) => PREFLIGHT_REFUSALS[code]).join(" ")} Resolve these issues, then ${restart}.`;
   }
-  if (origin === "commitment") return "Execution commitment is invalid. Restart task with Plan Again.";
+  const direction = `${capitalized(restart)}.`;
+  if (origin === "commitment") return `Execution commitment is invalid. ${direction}`;
   if (origin === "ledger-replaced") {
-    return "The ledger was replaced (restored or reset) after this plan was made, so the plan did not run. Restart task with Plan Again.";
+    return `The ledger was replaced (restored or reset) after this plan was made, so the plan did not run. ${direction}`;
   }
-  return "Execution did not start. Restart task with Plan Again.";
+  return `Execution did not start. ${direction}`;
 }
 
 // Each entry's text is a string or a function of the cause's params; contexts
@@ -219,7 +233,9 @@ const CAUSES = Object.freeze({
 
   // Execution of a reviewed plan.
   plan_failed_review: { text: "Plan failed review. Inspect notices and create a fresh plan." },
-  execution_refused: { text: executionRefused },
+  execution_refused: { text: (params) => executionRefused(params), contexts: {
+    retry: (params) => executionRefused(params, "select Retry"),
+  } },
   confirm_destructive: { text: "Confirm destructive changes in the dialog." },
   execution_starting: { text: "Starting execution…" },
   execution_confirmed_starting: { text: "Starting confirmed execution…" },
@@ -283,6 +299,23 @@ const CAUSES = Object.freeze({
   setup_draft_opening: { text: "Checking this task's folders…" },
   setup_draft_pending: { text: "The folder check is still pending. Wait, or go back to the task." },
   setup_draft_unavailable: { text: "This task's Setup could not be opened. Go back, then select Edit setup again." },
+  // Starting a finished task again in its place (Retry, or an Edit setup draft
+  // sent). A refusal the task states names only what its page then offers.
+  replace_confirm: { text: "Confirm replacing this task in the dialog." },
+  replace_unconfirmed: { text: ({ action }) =>
+    `Nothing was started, because it would discard this task's changed selection. Select ${action} to start again.` },
+  replace_folders: { text: "A folder of this task couldn't be found or used. Select Edit setup to check its folders." },
+  replace_ledger_restored: {
+    text: "The ledger was replaced after this task's folders were chosen. Select Edit setup and choose them again." },
+  replace_draft_refused: { text: "The edited setup could not be started. Select Edit setup to try again." },
+  replace_refused: { text: "This task could not be started again." },
+  // Why the host kept the task a listed one replaced, said by the new one.
+  replace_kept_audit: {
+    text: "History recording degraded: the previous attempt stays in the task list, because some or all of its run may be missing from History. This does not affect your files." },
+  replace_kept_close: { text: "The previous task could not be closed. Select Close on it to try again." },
+  // A start whose new task the page has, while the list that says the rest is unread.
+  list_unread_created: { text: "Task created. Could not confirm whether it is still open." },
+  list_unread_replaced: { text: "Task started again. Could not confirm whether the previous one closed." },
   // An inventory start's one folder choice expired or was evicted.
   folder_choice_unavailable: { text: "That folder selection is no longer available. Choose it again." },
   folder_pending: { text: "Folder choice is still pending. Wait, or edit this folder to choose again." },
@@ -304,7 +337,7 @@ const CAUSES = Object.freeze({
 
 function entryOf(code) {
   if (Object.prototype.hasOwnProperty.call(CAUSES, code)) return CAUSES[code];
-  if (Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, code)) return { text: ERROR_MESSAGES[code] };
+  if (Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, code)) return { text: ERROR_MESSAGES[code], contexts: ERROR_CONTEXTS[code] };
   throw new TypeError(`unknown cause code ${String(code)}`);
 }
 

@@ -450,6 +450,8 @@ for (const [patch, expected] of [
 // A long cause: a preflight refusal naming many codes.
 const longCause = cause("execution_refused", { origin: "preflight", codes: Array(30).fill("root_changed") });
 const longError = wording(longCause);
+const unrunTask = {review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
+  result:{headline:"refused", disposition:"unrun", error:longError}}}}};
 for (const [patch, expected, view = {}] of [
   [{error:longCause}, longError],
   [{inventoryError:longCause}, longError],
@@ -460,8 +462,13 @@ for (const [patch, expected, view = {}] of [
   [{close:{state:"retry"}, closeMessage:longCause}, "Use Retry close to check cleanup."],
   [{close:{state:"sending", recovery:{message:longCause, state:"fixed-unknown"}}}, longError],
   [{}, longError, {closeBlockReason:longCause}],
-  [{review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
-    result:{headline:"refused", disposition:"unrun", error:longError}}}}}, "Plan again to retry."],
+  [unrunTask, "Execution did not start."],
+  [{...unrunTask, form:{canPlanAgain:true}}, "Plan again to retry."],
+  [{...unrunTask, sessionState:"refused", sessionReleased:true, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Retry is available."],
+  // Retry waits for the host to release the session.
+  [{...unrunTask, sessionState:"refused", sessionReleased:false, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Plan again to retry."],
+  // A listed task replaced this one: only Plan again is left.
+  [{...unrunTask, sessionState:"refused", sessionReleased:true, form:{canPlanAgain:true, setup:{can_edit:true}}}, "Plan again to retry.", {replaced:true}],
   [{review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
     result:{headline:"failed", disposition:"ran", error:longError}}}}}, "Select task to review issues."],
 ]) {
@@ -469,8 +476,9 @@ for (const [patch, expected, view = {}] of [
   headlineRail.render([value], value.id, null, "task", null, new Map([[value.id, view]]));
   const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
   assert.equal(status.textContent, expected);
-  assert.equal(status.title, expected === "Plan again to retry."
-    ? "Execution did not start. Plan again is available." : longError);
+  assert.equal(status.title, {"Execution did not start.": "Execution did not start.",
+    "Plan again to retry.": "Execution did not start. Plan again is available.",
+    "Retry is available.": "Execution did not start. Retry is available."}[expected] ?? longError);
   assert.equal(wording(closeRecovery(value)?.message ?? value.causes.closeMessage ?? view.closeBlockReason
     ?? value.attempts.drain.releaseRecovery?.message ?? value.causes.error ?? value.causes.inventoryError)
     ?? value.review.review.window.execution.result.error, longError,

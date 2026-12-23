@@ -24,7 +24,7 @@ PRESET_COMMANDS = (
 def test_preset_wrappers_build_payloads_and_validate_replies_exactly() -> None:
     node = _node_executable()
     assert node is not None, "Node.js is required for the preset bridge witness"
-    work = {command: COMMAND_POLICY[command].work for command in (*PRESET_COMMANDS, "edit_setup")}
+    work = {command: COMMAND_POLICY[command].work for command in (*PRESET_COMMANDS, "edit_setup", "replace_task")}
     completed = run_node_probe([
         str(node), str(PROJECT_ROOT / "tests/assets/preset_bridge_probe.mjs"),
         str(PROJECT_ROOT / ASSET_ROOT / "bridge.js"), json.dumps(work),

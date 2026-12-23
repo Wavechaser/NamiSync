@@ -515,7 +515,7 @@ module, the neutral `render.js`, `format.js` (bytes and dates), `icons.js`,
 `task_record.js` (the task record's read accessors), and the
 shared data table (`data_table.js`). The shell connects page actions to
 `review_commands.js` for reads, publication and selection, `session_commands.js`
-for execution and integrity actions and `setup_commands.js` for Plan again and Edit setup.
+for execution and integrity actions and `setup_commands.js` for Plan again, Retry and Edit setup.
 In page source the check forbids roles, keydown
 listeners, `ResizeObserver` and classes owned by the shared parts, including
 the row and filter menus; it catches every access path, `\u`/`\x` escapes and
@@ -634,7 +634,8 @@ M2-B9a. A started task whose session has ended offers Edit setup, an `edit` icon
 button beside Plan again, or beside Refresh inventory on an Integrity task's page; a Sync
 task's Integrity page has none. It shows with or without a plan or scan, so a
 canceled or failed first run keeps it. A running, paused or held session hides
-it, and an unsettled command of the task disables it.
+it, as does a listed task that already replaced this one, and an unsettled
+command of the task disables it.
 
 It opens the Setup form in place of the review, headed Edit setup, which takes
 focus. The task's folders and options show at once, locked, under "Checking this task's folders…";
@@ -643,16 +644,107 @@ keeps the path the task started on with its ordinary status, and is not checked
 by that path: type, browse or pick again. One whose volume is mounted more than
 once has no mounts to choose from yet and says: "This volume is mounted more
 than once. Browse for the folder to choose one." The form then edits as Setup does,
-presets included, with the task type fixed. The draft cannot be started until
-M2-B9b, so it has no Create, Add pair or batch, and the note beside Back to task says: "Changes here
-are a draft and can't be started yet. Going back discards them; the task stays
-as it is." If the folders cannot be read it stays locked and says to go back and
-select Edit setup again.
+presets included, with the task type fixed and no Add pair or batch, since one
+task replaces one. Create plan, or Create inventory, starts the draft in the
+task's place ([Starting a task again](#starting-a-task-again)); the note beside
+Back to task says: "Starting replaces this task with a new one. Going back
+discards the changes here; the task stays as it is." If the folders cannot be
+read it stays locked, without a Create, and says to go back and select Edit setup again.
 
 Back to task returns to the review as any other page does: same selection,
 commitment, sort, filters, position, session and controls, with focus on Edit
 setup. Leaving by the rail does the same. Each opening starts from the task's
 own Setup; no edit is kept.
+
+#### Starting a task again
+
+M2-B9b. Three actions start a finished task's work again:
+
+| Action | Starts | The finished task |
+| --- | --- | --- |
+| Retry | its own folders and options, its folders found again | replaced |
+| Edit setup, then Create | the draft's folders and options | replaced |
+| Plan again | its own folders and options, with a mount choice where needed | stays, beside the new one |
+
+**Retry** is an ordinary button at the start of that group: before Plan again and Edit
+setup on the Sync page, and between Refresh inventory and Edit setup on an Integrity
+task's page. It shows where Edit setup does, once the host has released the
+task's session, when the last attempt did not do what was asked (`restartOffers`,
+`task_status.js`):
+
+- A Sync task: its execution when it has one, whatever Verify followed, else its
+  planning. An execution counts when it never ran, was canceled, or its headline is
+  failed, partial or refused; a run canceled after it found a mismatch is headed by
+  the mismatch and still counts. Without a result, it counts when it ended other than
+  completed. Planning counts when it was canceled, failed or refused.
+- An Inventory task: its first scan, when that was canceled, failed or refused and
+  the task has no recorded scan to show. A later Refresh, Baseline, Verify or
+  Rebaseline runs again in the same task and replaces nothing, so Retry never
+  follows one.
+
+A run that finished and found mismatches, could not verify everything, had nothing to
+do, or only recorded badly did what was asked: Retry stays away, and Edit setup, or
+Plan again on a Sync task, serves it. Texts name Retry or Edit setup only where this rule shows them.
+
+The host replaces only a task whose session it has released, a moment after the
+session ends. Until then Retry and every text naming it wait. A draft can open
+already; its Create stays disabled, and the note beside it is unchanged.
+
+**The attempt belongs to the task**, not to the page it began on: from the click
+until its answer, Close, Execute, Plan again, Edit setup and Retry wait on that task
+and nothing waits on another. Retry stays in place, `aria-disabled`, so it keeps the
+focus. The status says "Checking folders…" while a draft's folders are checked, then
+"Creating plan…" or "Starting inventory scan…". The folder check can be stopped with
+Cancel in the draft, or by leaving it; both say "Folder check canceled. Nothing was
+started.", in the draft or on the task. Once sent, no Cancel shows until the
+new task's session is known.
+
+**Confirmation.** Starting again discards the plan. If the user changed what it
+selects and has not executed it, the host asks first and the page shows Execute's
+dialog, headed Confirm replacing this task: "Starting again replaces this task and
+its plan. You changed what the plan selects, and that changed selection will be
+discarded." and "The new plan starts with its own selection." Confirm and replace
+sends a new command; Cancel changes nothing. If the user has moved to another page
+by then, no dialog opens there and the task says "Nothing was started, because it
+would discard this task's changed selection. Select Retry to start again.", or
+Select Edit setup for a draft.
+
+**Success.** The page reads the task list, which alone says whether the old task
+closed. The rail keeps the host's order, in which the new task stands where the old
+one did, and it takes the old one's label. It opens if the user is still on the page the
+start came from, or if the old task was the selected one. If the list cannot be read,
+both tasks show and the rail says "Task started again. Could not confirm whether the
+previous one closed." with Retry task list.
+
+**A kept task.** When the old task stays, both are listed and the new one has a label
+of its own. Until the old one is gone, the new task's status says why:
+
+- "History recording degraded: the previous attempt stays in the task list, because
+  some or all of its run may be missing from History. This does not affect your files."
+- "The previous task could not be closed. Select Close on it to try again."
+
+The old task then offers neither Retry nor Edit setup, since a task is replaced once;
+Plan again and Close still serve it.
+
+**No answer.** A late or lost reply offers Check outcome, on the task and in the open draft,
+which observes the original command and never sends another. A task list
+that names a task as this one's replacement answers it too. When the host has
+finished and no such task is listed, nothing was started, and the task says so.
+
+**A refusal** leaves the task's review, selection and controls as they were. In the
+open draft it reads as it does in Setup, and the edits stay. On the task it reads:
+
+| Refusal | On the task |
+| --- | --- |
+| Retry's folders cannot be found or used | "A folder of this task couldn't be found or used. Select Edit setup to check its folders." The host does not say whether the drive is connected (BUG-0474), so neither does this. |
+| The ledger was replaced | "The ledger was replaced after this task's folders were chosen. Select Edit setup and choose them again." |
+| All 128 slots are in use | the `task_capacity` text; with 127 in use a replacement may take the last |
+| Busy, maintenance or a restore | that refusal's own text |
+| A draft the user has left | "The edited setup could not be started. Select Edit setup to try again." |
+| Anything else | "This task could not be started again." |
+
+The text goes with the next attempt, a Close, an Execute, Refresh or check, an
+opened draft, or a new session.
 
 #### Presets
 
@@ -836,8 +928,8 @@ disabled without eligible work/settled results or during guards. Clear removes o
 settled receipts, never tasks/unknown outcomes; hide table only when empty.
 
 Navigation retains coordination. Genuine replacement stops only unsubmitted rows;
-admitted tasks are rediscovered. Closing origin discards queued rows/detaches pending
-folder admission, but preparation and unreconciled start outcomes block Close/new
+admitted tasks are rediscovered. An origin that closes or is replaced discards its
+queued rows, which only its own Setup shows, and detaches pending folder admission, but preparation and unreconciled start outcomes block Close/new
 form starts. Adopted tasks name their origin blocker; Check remains on the origin.
 Popovers, global trays and a dedicated Batch page remain unimplemented alternatives.
 
@@ -1792,8 +1884,9 @@ accepted execution runs if its review still shows the pre-execution summary.
 Inventory refused because another process replaced the ledger offers no Reload
 view, which would be refused again: its rows stay as the record of their scan,
 and the status line, or the item's details, says "The ledger was replaced after
-this folder was chosen. Choose the folder again, in a new task if this one has
-run."
+this folder was chosen.", followed by "Select Edit setup and choose the folder again."
+where the page offers it, by "Select Sync, then Edit setup, and choose the folder
+again." on a Sync task's Integrity page, and by nothing where Edit setup is not offered.
 While either page's view loads, an active session's facts show only
 what the status line does not state: its item counts (3 of 10 items.) and any
 inconsistent-progress note; they stay hidden otherwise. While Baseline, Verify or
@@ -1852,12 +1945,17 @@ Completed, Failed or Canceled only when the session ended that way, otherwise En
   and its state concern the start while that can be checked, otherwise the cancel
   (`checksStop`, `task_record.js`).
 
-A canceled plan reads Planning canceled, "No plan was created.", with an empty
-table and Execute and Plan again unavailable. A canceled first scan reads Inventory
-scan canceled, "No scan was recorded." Each then says to create a new task to run
-the folders again. A canceled Refresh keeps the earlier rows, read-only; the
-facts then lead with "Previous scan:" and state no completion time, and the status
-says "Select Refresh inventory again to select files or use Baseline or Verify."
+A plan session that saved no plan reads Planning canceled, Planning failed or
+Planning did not start, then its error if it has one and "No plan was created.", with an
+empty table and Execute and Plan again unavailable: "Select Retry to plan these folders
+again, or Edit setup to change them first." A plan refused for its size says "Select
+Edit setup to choose a smaller folder pair." A first scan that was canceled, failed or
+refused reads "No scan was recorded. Select Retry to scan this folder again, or Edit
+setup to change it first." Each direction shows only while its actions do, so not before
+the session is released. A
+canceled Refresh keeps the earlier rows, read-only; the facts then lead with
+"Previous scan:" and state no completion time, and the status says "Select Refresh
+inventory again to select files or use Baseline or Verify."
 
 Control attempts belong to exact task/session through refresh, with no duplicate
 request. Authoritative control/terminal/session state supersedes old replies;
@@ -2012,7 +2110,11 @@ the fence and its guidance stay. Ready unexecuted Plan stays idle, not fabricate
 
 Execute needs commitment, dependency-closed selection and fresh preflight. Unrun/
 refused displays Execution did not start, retains committed review and fixed
-actionable guidance rather than raw paths/exceptions. Reviewed-negative refusal
+actionable guidance rather than raw paths/exceptions. That guidance ends in "select
+Retry" where Retry is offered, otherwise "restart task with Plan Again", as when the
+review was refused before Execute; a full target reads "Free target space, then select
+Retry." the same way, and the card says "Retry is available." or "Plan again is
+available." Reviewed-negative refusal
 gets guidance without commitment. Only failed admission restores editable selection;
 preflight rejection after admission does not. Once admission is accepted, the page
 treats the shown selection as committed and never offers or requests Execute or a
@@ -2023,7 +2125,7 @@ have no Plan, review-preflight refusal may keep a complete negative Plan.
 
 Plan Again freshly resolves reviewed identities/current ambiguity, creates a new
 task with frozen options/default selection and no copied authorization. Changed Setup
-also creates another task; no background replan/execute-anyway/autocommit. Keep old
+goes through Edit setup, in the task's place; no background replan/execute-anyway/autocommit. Keep old
 review until new task adopted; select new only if user did not navigate elsewhere.
 Original Plan identity/details/Follow/viewport remain while auxiliary activity owns
 current status. Pane changes retire navigation reads; old replies cannot cross panes.

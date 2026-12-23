@@ -1,6 +1,6 @@
 import * as record from "./task_record.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
-import { wording } from "./causes.js";
+import { cause, wording } from "./causes.js";
 
 const SUBJECTS = Object.freeze({
   "sync-plan": "Planning", inventory: "Inventory scan", "sync-execution": "Execution",
@@ -406,19 +406,20 @@ const BASELINE_CREATED = "Files without prior checksums received new baselines, 
 // what it found reads as that run's, not the file's current condition;
 // lastOutcome adds its outcome, and earlier attributes its warnings to it.
 // kind is "baseline_created" only for a created baseline with both axes ok.
+// restart: the action the task's page offers to start it again, or null.
 // actions: false for a surface that offers no action on the run (History), so
 // no sentence points to one; such a statement also carries notes, its
 // sentences for a list: the headline's, the full warnings and the advice, each
 // once (an error or created baselines can be both the sentence and advice),
 // leaving out a sentence that only restates the title.
-export function endedRunStatement(result, kind, state, endedAt = null, { actions = true } = {}) {
+export function endedRunStatement(result, kind, state, endedAt = null, { actions = true, restart = null } = {}) {
   const subject = sessionSubject(kind);
   if (subject === null || kind === "sync-plan") return null;
   const value = result !== null && typeof result === "object" ? result : null;
   if (kind === "sync-execution" ? value === null : !isTerminalState(state)) return null;
   const warnings = resultWarnings(value);
   const [title, headlineState, sentence, code = null, outcome = title, restates = false] =
-    endedRunHeadline(value, kind, state, subject, warnings, actions);
+    endedRunHeadline(value, kind, state, subject, warnings, actions, restart);
   const tone = headlineState === "completed" && warnings.full.length > 0 ? "degraded" : headlineState;
   const advice = [kind === "verify" && value?.integrity === "baselined" ? BASELINE_CREATED : null,
     kind === "sync-execution" ? null : value?.error].filter(Boolean);
@@ -451,11 +452,12 @@ export function lastRunLabel(kind, endedAt = null) {
 // the title); restates is true when the sentence only says the title again,
 // so a surface that shows both can leave it out. A "degraded" headline is a
 // run that completed and only its axes degraded, so it reads completed.
-function endedRunHeadline(result, kind, state, subject, warnings, actions) {
+function endedRunHeadline(result, kind, state, subject, warnings, actions, restart) {
   if (kind === "sync-execution") {
     if (result.disposition === "unrun") {
       return [executionHeadline(result), "error",
-        actions ? "Execution did not start. Plan again is available." : result.error ?? "Execution did not start."];
+        actions ? `Execution did not start.${restart === null ? "" : ` ${restart} is available.`}`
+          : result.error ?? "Execution did not start."];
     }
     const labels = {
       failed: "error", partial: "error", refused: "error", mismatch: "error",
@@ -506,9 +508,74 @@ export function planReviewRefusal(task) {
   return record.sessionKind(task) === "sync-plan" && fact?.tree_kind === "plan" ? fact : null;
 }
 
-// A canceled plan session saved no plan, so there is none to read.
-export const planningCanceled = (task) => record.sessionKind(task) === "sync-plan"
-  && record.sessionState(task) === "canceled" && !record.executionExists(task);
+// How a plan session that saved no plan ended, so there is none to read; else null.
+export const planningEnded = (task) => record.sessionKind(task) === "sync-plan" && !record.executionExists(task)
+  && ["canceled", "failed", "refused"].includes(record.sessionState(task)) ? record.sessionState(task) : null;
+
+// Whether the task's last attempt did not do what was asked, so Retry starts it
+// again. An Inventory task: a scan that ended without one, while none is
+// recorded; later scans and checks run again in the task and replace nothing. A
+// Sync task: its execution, else its planning, whatever Verify followed. An
+// execution that was canceled, refused or never ran, failed or did only part
+// counts, a canceled one also when its headline is the mismatch it had found; one
+// that finished and found a mismatch, or whose recording degraded, does not.
+// Without its result, its state says, when that is known.
+function lastAttemptUnsuccessful(task) {
+  if (record.taskKind(task) === "inventory") {
+    return record.sessionKind(task) === "inventory" && ["canceled", "failed", "refused"].includes(record.sessionState(task))
+      && record.inventoryReview(task) == null && !record.inventoryLoading(task) && !record.inventoryError(task);
+  }
+  if (!record.executionExists(task)) return planningEnded(task) !== null;
+  const { sessionState, execution: { result } } = selectTaskExecution(task);
+  if (result === null) return isTerminalState(sessionState) && sessionState !== "completed";
+  return result.disposition === "unrun" || result.canceled === true || ["failed", "partial", "refused"].includes(result.headline);
+}
+
+// The ways its page offers to start the task again, for its buttons and for
+// every text that names one. The host replaces only a task whose session it has
+// released. replaced: a listed task already replaced this one, so only Plan
+// again, which starts another task, is left.
+export function restartOffers(task, replaced = false) {
+  const editSetup = !replaced && record.setupEditable(task);
+  return Object.freeze({
+    editSetup, retry: editSetup && record.sessionReleased(task) === true && lastAttemptUnsuccessful(task),
+    planAgain: record.form(task)?.canPlanAgain === true,
+  });
+}
+
+// How to go on from an attempt that left nothing to review, while it is offered.
+export function restartAdvice(task, offers) {
+  if (!offers.retry) return "";
+  return record.taskKind(task) === "inventory" ? "Select Retry to scan this folder again, or Edit setup to change it first."
+    : "Select Retry to plan these folders again, or Edit setup to change them first.";
+}
+
+// What the task says of being started again: the attempt under way, until the
+// host's own notice about its reply says more, else why the last one was refused.
+export function startAgainNotice(task) {
+  const attempt = record.replacement(task);
+  if (attempt === null) return record.startMessage(task);
+  if (attempt.confirming) return cause("replace_confirm");
+  return attempt.recovery?.message ?? cause(!attempt.dispatched ? "batch_checking"
+    : record.taskKind(task) === "inventory" ? "inventory_scan_starting" : "creating_plan");
+}
+
+// Why the task this one replaced is still listed, or null. kept is the last
+// list's word, and ends with that task.
+export function keptNotice(task, tasks) {
+  const previous = record.predecessor(task);
+  if (previous === null || previous.kept === null || !tasks.has(previous.task_id)) return null;
+  return cause(previous.kept === "audit-degraded" ? "replace_kept_audit" : "replace_kept_close");
+}
+
+// A cause as the task's page or card words it: one that directs to a control
+// names what is offered. sync: the text shows on the Sync page.
+export function taskWording(task, value, replaced = false, sync = true) {
+  const offers = restartOffers(task, replaced);
+  return wording(value, value?.code === "execution_refused" && offers.retry ? "retry"
+    : value?.code !== "ledger_restored" ? null
+      : !offers.editSetup ? "review" : record.taskKind(task) === "sync-plan" && !sync ? "edit-setup-sync" : "edit-setup");
+}
 
 function planLimitDetail(fact) {
   const notices = fact.population === "informational";
@@ -653,7 +720,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   progress.lifecycle = progressLifecycle(control.state, executionState);
   const changing = executionState === "active" && ["pausing", "paused", "canceling"].includes(control.state);
   const activeTerminalResult = currentExecution ? execution?.result ?? null : null;
-  const terminal = currentExecution ? endedRunStatement(activeTerminalResult, "sync-execution", executionState) : null;
+  const offers = restartOffers(task, view?.replaced === true);
+  const terminal = currentExecution ? endedRunStatement(activeTerminalResult, "sync-execution", executionState, null,
+    { restart: offers.retry ? "Retry" : offers.planAgain ? "Plan again" : null }) : null;
   // An ended integrity run says what its kept result says; the snapshot serves
   // the run until its release. A scan has only its snapshot.
   const kept = keptIntegrityRun(task);
@@ -696,7 +765,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (planning) [title, state] = ["Planning", "planning"];
   else if (summary !== null && !record.executionExists(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
-  else if (planningCanceled(task)) [title, state] = ["Planning canceled", "canceled"];
+  else if (planningEnded(task) !== null) [title, state] = ({ canceled: ["Planning canceled", "canceled"],
+    failed: ["Planning failed", "error"], refused: ["Planning did not start", "error"] })[planningEnded(task)];
   else if (terminal !== null) ({ title, state, kind, warnings, advice, line } = terminal);
   else if (ordinaryTerminal !== null) ({ title, state, kind, warnings, advice, line } = ordinaryTerminal);
   else if (isTerminalState(executionState)) {
@@ -735,7 +805,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (summary !== null && !record.executionExists(task)) detail = "Review the plan before execution.";
   else if (unreadPlan) detail = unselected && record.reviewLoading(task) !== true
     ? "Select the task to review the plan." : "Loading the plan…";
-  else if (planningCanceled(task)) detail = "No plan was created.";
+  else if (planningEnded(task) !== null) detail = [snapshot?.terminal_result?.error, "No plan was created."].filter(Boolean).join(" ");
   else if (terminal !== null) detail = terminal.detail;
   else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
   else if (isTerminalState(executionState)) detail = `${title}.`;

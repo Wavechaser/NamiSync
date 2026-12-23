@@ -2,7 +2,7 @@ import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { wording } from "./causes.js";
-import { bulkControlAvailability, isTerminalState, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
+import { bulkControlAvailability, isTerminalState, restartOffers, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest, taskWording } from "./task_status.js";
 
 const BULK_ACTIONS = Object.freeze({
   pause: Object.freeze({ label: "Pause all", glyph: "pause", running: "Pausing all tasks…" }),
@@ -129,7 +129,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     renderBulkControl(tasks, bulkControl);
     recovery = listRecovery;
     membership.hidden = recovery === null;
-    renderText(membership, recovery ? "Task created. Could not confirm whether it is still open." : "");
+    renderText(membership, wording(recovery?.message) ?? "");
     retryList.hidden = recovery === null;
     retryList.disabled = recovery?.checking === true;
     if (tasks.length === 0) {
@@ -203,15 +203,17 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.select.ariaCurrent = current ? "page" : "false";
       const view = views.get(record.taskId(task));
       const digest = taskStatusDigest(task, !current, view);
+      const offers = restartOffers(task, view?.replaced === true);
       const errorText = taskErrorText(task, !current);
       const recovery = taskRecoveryActions(task);
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = wording(view?.closeBlockReason);
       // Selecting a sync task reads Inventory only from its Integrity pane.
-      const inventoryErrorText = wording(record.inventoryError(task),
-        !current && record.inventoryError(task)?.code === "inventory_unavailable"
-          && (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") ? "rail-unread" : null);
+      const inventoryErrorText = !current && record.inventoryError(task)?.code === "inventory_unavailable"
+          && (record.taskKind(task) === "inventory" || record.workPane(task) === "verify")
+        ? wording(record.inventoryError(task), "rail-unread")
+        : taskWording(task, record.inventoryError(task), view?.replaced === true, false);
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.currentSnapshot(task)?.terminal_result;
       // An ended run's statement words its line when its recording or audit
@@ -224,7 +226,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const liveDetail = liveWarning === "" ? digest.detail : `${liveWarning}. ${digest.detail}`;
       const detail = recovery.message ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
           : record.executionExists(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
-            ? "Plan again to retry."
+            ? offers.retry ? "Retry is available." : offers.planAgain ? "Plan again to retry." : digest.detail
             : runWarning !== "" ? `${runWarning}${result?.error ? " Select task to review issues." : ""}`
             : result?.error ? "Select task to review issues."
               : digest.kind === "baseline_created" ? "Review baseline details." : liveDetail);

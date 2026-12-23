@@ -217,6 +217,7 @@ export function createSessionCommands({
       state: review.summary.requires_destructive_confirmation ? "confirming" : "submitting",
     };
     task.attempts.executionAttempt = attempt;
+    task.causes.startMessage = null;
     review.message = attempt.state === "confirming"
       ? cause("confirm_destructive")
       : cause("execution_starting");
@@ -420,6 +421,7 @@ export function createSessionCommands({
         : cause("integrity_starting", { mode }),
     };
     task.attempts.inventoryAction = attempt;
+    task.causes.startMessage = null;
     renderTasks();
     if (mode !== "rebaseline") {
       await submitInventoryIntegrity(task, attempt);
@@ -561,6 +563,7 @@ export function createSessionCommands({
       message: kind === "refresh" ? cause("inventory_scan_starting") : cause("visibility_updating"),
     };
     task.attempts.inventoryAction = attempt;
+    task.causes.startMessage = null;
     const { requestId, revision } = attempt;
     cancelReviewWindow(review);
     retireInventoryDetail(review);

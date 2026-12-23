@@ -724,7 +724,8 @@ stopSaturation();
   const noop = () => {};
   const app = createTaskCommands({
     tasks, nav:{location:{taskId:id}}, currentTask:() => tasks.get(id), renderTasks:noop,
-    session:{observeSessionCommands:noop, settleUnlistedExecution:noop}, setup:{loadTaskSetup:noop},
+    session:{observeSessionCommands:noop, settleUnlistedExecution:noop},
+    setup:{loadTaskSetup:noop, settleReplacements:noop, retireReplacement:noop, replacedBy:() => null},
     resetReviewSession:noop, adoptReviewSession:noop, readAdoptedReview:noop,
     observeReviewUpdate:() => "rail", resumeReviewReads:noop, refreshAfterRelease:noop,
   });

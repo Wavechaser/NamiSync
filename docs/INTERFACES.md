@@ -872,9 +872,8 @@ exception: a retiring source or another source transition is unavailable.
 
 `TaskRegistry.start_replacement` (M2-B9b, the `replace_task` command) starts a new
 task in place of a finished one, either from that task's Setup record (Retry) or
-from an edited draft, and then closes the finished one. No page action uses it
-yet. It is one more flavour of the one start path and claims its slot through
-`TaskLifecycle.begin_task_replacement`.
+from an edited draft, and then closes the finished one. It is one more flavour of
+the one start path and claims its slot through `TaskLifecycle.begin_task_replacement`.
 
 A task can be replaced when it is listed with a Setup record, its latest session
 is the one the request names, has a terminal record and is released, and nothing
@@ -1526,8 +1525,10 @@ checks the originating form revision before it installs the result.
 `session_commands.js` owns Execute, controls, Refresh and integrity
 actions. `task_commands.js` owns listing, shell creation, capacity,
 snapshot adoption, bulk controls, Close and release recovery. Close and an
-authoritative list omission share task removal. Only confirmed Close
-discards the origin's batch rows. `startup_commands.js` confirms the
+authoritative list omission share task removal, which discards the batch
+rows the task originated, since only its Setup shows them. A row whose own
+task has an unresolved start stays, to hold that task's Close.
+`startup_commands.js` confirms the
 buffered readiness challenge before the first task list.
 
 A Create or Plan again receipt identifies the child. It cannot reopen a
@@ -1595,12 +1596,23 @@ navigation. Check follows that attempt even when a read replaces the
 review. A list can show the child before the start reply names it. Reuse
 a matching child, including one already executing or verifying. Create and Plan again use the same removal tracking described above.
 
-**Edit setup draft (M2-B9a).** `setup_commands.js` holds the one unsaved draft:
+**Edit setup draft and replacement (M2-B9).** `setup_commands.js` holds the one unsaved draft:
 a form filled once from the `edit_setup` reply, bound to its task and to the
 navigation token of the page showing it. Any move away discards it, so a late reply or folder
-check finds no draft and changes nothing. The task's own form, session, review
-and attempts are never written. Every start, Add pair, Create batch and Plan again keeps reading
-the task's own form, which is frozen, so a draft starts nothing until M2-B9b.
+check finds no draft and changes nothing. The draft never writes the task's own form,
+session or review. Add pair, Create batch and Plan again keep reading
+the task's own form, which is frozen.
+
+Retry and a submitted draft share one attempt of kind `replace`, held by the task's
+form as Plan again's is, so it outlives the draft; the draft's form reads it from there.
+Each accepted task list first settles it (`settleReplacements`): a listed task that names
+this one as predecessor is its answer, and none after the host finished the command means
+that nothing started. Only then are absent tasks removed, the task Map put in the
+host's order, and a vanished selection moved to the task that replaced it. A task
+that takes a vanished one's place takes its label, unless the host had kept that one.
+If that list cannot be read, the receipt's new task is
+adopted beside the old one: while the attempt stands, no accepted list has shown it.
+The predecessor record is the last list's; the page derives nothing the host decides from it.
 
 **Late preset save (S7).** The workflow admits folders and the preset
 store decides the write. Bind the command to the originating task, draft

@@ -553,7 +553,7 @@ service shutdown retryable.
 | `maintenance_pending` | NamiSync is finishing maintenance. Try again in a moment. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
 | `ledger_restoring` | The ledger is being restored now. Wait for it to end, then start this again. |
-| `ledger_restored` | The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run. |
+| `ledger_restored` | The ledger was replaced after this folder was chosen. Choose the folder again. |
 | `observation_conflict` | That desktop task is already observing different work. |
 | `bridge_busy` | NamiSync is busy. Try this action again. |
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
@@ -1295,8 +1295,10 @@ Success creates a separate task with frozen options and default selection.
 Async responses remain identity-only; task enumeration never embeds Setup.
 
 `replace_task` (M2-B9b) starts a new task in place of a finished one and closes
-that one. No page action uses it yet. [INTERFACES](INTERFACES.md#replacing-a-task)
-owns which tasks can be replaced, what is closed or kept, and the order of effects.
+that one. [INTERFACES](INTERFACES.md#replacing-a-task) owns which tasks can be
+replaced, what is closed or kept, and the order of effects;
+[DESKTOP_UI](DESKTOP_UI.md#starting-a-task-again) owns the actions that send it and
+the page's texts for its refusals.
 `setup` null starts the task's own Setup again, its folders found afresh by volume
 identity and relative path. The other two shapes are an edited draft of a Sync or
 an Inventory task, with the slots `start_plan` and `start_inventory` take, and
@@ -1308,7 +1310,10 @@ task's start is still answered after the old task and the slots are gone.
 A plan whose selection the user changed and has not committed is lost with its
 task. Then, unless `accept_loss` is true, the answer is `confirmation-required`
 in the shape `start_execution` uses, with the selection's revision, and nothing
-has changed; the page asks and sends a new command. Refusals are the ordinary
+has changed; the page asks and sends a new command. A success is followed by a task list
+read, which alone says whether the old task closed. A delayed or lost reply is
+observed by its command id, or answered by a listed task that names the old one as
+its predecessor; the page never sends the command again. Refusals are the ordinary
 codes: `task_unavailable` for a task that cannot be replaced or a setup of the
 other kind, `planning_refused` for a folder not found or a pair not allowed,
 `task_capacity`, the slot codes, and the admission refusals of any start. Each

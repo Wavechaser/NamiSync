@@ -854,7 +854,7 @@ review = task.review.inventoryReview;
 // The ledger was replaced by another process: every action and read is refused
 // and the page keeps the rows it shows, says why and offers no Reload view.
 const ledgerReplaced = () => Promise.reject(Object.assign(new Error("replaced"), { code: "ledger_restored" }));
-const REPLACED_TEXT = "The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run.";
+const REPLACED_TEXT = "The ledger was replaced after this folder was chosen. Choose the folder again.";
 const recordedReview = review;
 const recordedWindow = review.window;
 review.detail = { row: acknowledgedRow, state: "current", response: null };

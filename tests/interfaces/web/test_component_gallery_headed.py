@@ -249,8 +249,8 @@ def _recent_ui_sample() -> dict[str, object]:
             action("Confirm cancellation" if armed else "Cancel execution", armed, False, f'stop_16_{"filled" if armed else "regular"}.svg')
             for armed in (False, True, False, False)
         ],
-        "commands_after_arm": 2, "commands": ["pause", "resume", "cancel"], "retained_panels": 6,
-        "layout": [{"panel": [0, 0, 900, 480], "status": [12, 50, 880, 70], "viewport": [12, 100, 888, 470], "horizontal_scroll": "auto", "controls": [], "rows": []} for _ in range(6)],
+        "commands_after_arm": 2, "commands": ["pause", "resume", "cancel"], "retained_panels": 11,
+        "layout": [{"panel": [0, 0, 900, 480], "status": [12, 50, 880, 70], "viewport": [12, 100, 888, 470], "horizontal_scroll": "auto", "controls": [], "rows": []} for _ in range(11)],
     }
 
 

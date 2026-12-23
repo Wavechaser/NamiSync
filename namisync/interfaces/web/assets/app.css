@@ -974,6 +974,18 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   margin: 0;
 }
 
+/* The start that runs keeps focus, so it is aria-disabled, not :disabled. */
+.nami-plan-review__actions .nami-button[aria-disabled="true"],
+.nami-plan-review__actions .nami-button[aria-disabled="true"]:hover,
+.nami-plan-review__actions .nami-button[aria-disabled="true"]:active,
+.nami-setup__actions .nami-button[aria-disabled="true"],
+.nami-setup__actions .nami-button[aria-disabled="true"]:hover,
+.nami-setup__actions .nami-button[aria-disabled="true"]:active {
+  background: var(--color-button-fill-disabled);
+  border-color: var(--color-button-edge-flat);
+  color: var(--color-neutral-foreground-disabled);
+}
+
 /* The action that runs keeps focus, so it is aria-disabled, not :disabled. */
 .nami-data :is(.nami-data__actions, .nami-data__backup) .nami-button[aria-disabled="true"],
 .nami-data :is(.nami-data__actions, .nami-data__backup) .nami-button[aria-disabled="true"]:hover,

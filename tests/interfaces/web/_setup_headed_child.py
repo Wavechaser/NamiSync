@@ -6,9 +6,10 @@ import argparse
 import base64
 import json
 import sys
+import time
 import traceback
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
 from _headed_evidence import EvidencePaths, EvidencePublisher
@@ -1182,6 +1183,48 @@ _REVISITED_SCRIPT = r"""
   await until(() => edit.checkVisibility() && !edit.disabled && reviewText() === reviewed, "the same review after Back");
   draft.review_restored = true;
   draft.focus_restored = document.activeElement === edit;
+  // Started, the draft replaces its task (M2-B9b): the same place, under the
+  // same name. The host holds the new scan until it is canceled; Retry then
+  // takes its place in turn, with the option the draft changed.
+  const rail = () => Array.from(document.querySelectorAll(".nami-task-rail__items .nami-task-card"));
+  const place = () => rail().findIndex((card) => card.dataset.taskLabel === "Task 1");
+  const review = (name) => document.querySelector(`.nami-plan-review [data-action="${name}"]`);
+  const status = () => document.querySelector(".nami-plan-review .nami-plan-review__summary").innerText;
+  const shown = () => rail()[place()]?.ariaCurrent === "page" && document.querySelector(".nami-plan-review")?.checkVisibility();
+  const before = place();
+  const offeredAfterSuccess = review("retry").checkVisibility();
+  edit.click();
+  const start = await until(() => {
+    const action = Array.from(document.querySelectorAll(".nami-setup__actions button"))
+      .find((button) => button.textContent === "Create plan" && button.checkVisibility() && !button.disabled);
+    return document.querySelector('[data-action="setup-draft-back"]').checkVisibility() ? action : null;
+  }, "the draft again, ready to start");
+  const additive = setup.querySelector(".nami-setup__additive-row input");
+  const changedTo = !additive.checked;
+  additive.click();
+  start.focus();
+  start.click();
+  const cancel = await until(() => {
+    const control = document.querySelector('.nami-plan-review [data-control="cancel"]');
+    return shown() && control?.checkVisibility() && !control.disabled && control.ariaLabel === "Cancel planning" ? control : null;
+  }, "the replacing task planning");
+  const replaced = { offered_after_success: offeredAfterSuccess, place: place() === before, task_count: rail().length };
+  cancel.click();
+  const retry = await until(() => {
+    const action = review("retry");
+    return action?.checkVisibility() && !action.disabled ? action : null;
+  }, "Retry on the canceled task");
+  replaced.canceled = status().includes("Planning canceled")
+    && status().includes("Select Retry to plan these folders again, or Edit setup to change them first.");
+  replaced.beside = review("edit-setup").checkVisibility()
+    && retry.getBoundingClientRect().top === review("plan-again").getBoundingClientRect().top;
+  retry.focus();
+  retry.click();
+  await until(() => shown() && review("edit-setup")?.checkVisibility() && !review("edit-setup").disabled
+    && !review("retry").checkVisibility() && document.querySelector(".nami-plan-review__table-card").checkVisibility(),
+  "the retried plan ready");
+  replaced.retried = place() === before && rail().length === replaced.task_count;
+  replaced.option_kept = document.querySelector(".nami-plan-review").innerText.includes(changedTo ? "Additive" : "Trash");
   const marker = document.createElement("p");
   marker.textContent = "Setup headed gate complete";
   document.body.append(marker);
@@ -1190,6 +1233,7 @@ _REVISITED_SCRIPT = r"""
     revisit_plan_review_visible: true,
     revisit_selected_task: "Task 1",
     draft,
+    replaced,
   };
 })()
 """
@@ -1616,11 +1660,14 @@ def _arguments() -> argparse.Namespace:
 
 
 class _AmbiguousRegistry:
-    def __init__(self, inner: object, candidate_path: Path, mounts: tuple[Path, Path], recorder: _Recorder) -> None:
+    def __init__(self, inner: object, candidate_path: Path, mounts: tuple[Path, Path], recorder: _Recorder,
+                 hold_scan: Event) -> None:
         self._inner = inner
         self._candidate_path = str(candidate_path)
         self._mounts = tuple(str(mount) for mount in mounts)
         self._recorder = recorder
+        self._hold_scan = hold_scan
+        self._replaced = False
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._inner, name)
@@ -1647,6 +1694,13 @@ class _AmbiguousRegistry:
             raise
         self._recorder.observe("start_setup_plan", result)
         return result
+
+    def start_replacement(self, *args: object, **kwargs: object) -> object:
+        # Only the first replacement's scan waits for the page's Cancel.
+        if not self._replaced:
+            self._replaced = True
+            self._hold_scan.set()
+        return self._inner.start_replacement(*args, **kwargs)
 
     def start_plan_again(self, *args: object, **kwargs: object) -> object:
         try:
@@ -1802,6 +1856,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     from namisync.interfaces.web import host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
+    from namisync.modules.scanner import WalkingScanner
 
     retained: list[object] = []
     original = host._configure_window_appearance
@@ -1821,6 +1876,16 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     _seed_recent_pair(paths, offline_source, offline_target, token="d")
     offline_source.rmdir()
     picker_calls = 0
+    hold_scan = Event()
+    scan = WalkingScanner.scan
+
+    def held_scan(scanner: object, root: object, ignores: object, ctx: object, *args: object, **kwargs: object) -> object:
+        if hold_scan.is_set():
+            hold_scan.clear()
+            while True:
+                ctx.checkpoint()
+                time.sleep(0.01)
+        return scan(scanner, root, ignores, ctx, *args, **kwargs)
 
     def picker() -> list[str]:
         nonlocal picker_calls
@@ -1871,6 +1936,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             ambiguous.resolve(),
             (arguments.source.resolve(), arguments.target.resolve()),
             recorder,
+            hold_scan,
         )
         result = original_commands(**{**kwargs, "picker": picker, "registry": registry})
         return result if plan_again_trace is None else traced_plan_again_commands(
@@ -1898,6 +1964,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(host, "_production_commands", commands))
+        stack.enter_context(patch.object(WalkingScanner, "scan", held_scan))
         if plan_again_trace is not None:
             stack.enter_context(headed_command_extension(host, trace_extension))
         stack.enter_context(patch.object(

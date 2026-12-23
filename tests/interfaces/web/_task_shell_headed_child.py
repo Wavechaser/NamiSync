@@ -1172,7 +1172,8 @@ window.addEventListener("error", (event) => {
     && fresh.querySelector(".nami-plan-review__status")?.textContent
       .includes("The target has insufficient free space. Free space on its drive.")
     && fresh.querySelector(".nami-plan-review__status")?.textContent
-      .includes("Resolve these issues, then restart task with Plan Again."),
+      .includes("Resolve these issues, then select Retry.")
+    && fresh.querySelector('[data-action="retry"]').checkVisibility(),
     "specific preflight refusal guidance");
   const refused = {
     committed: fresh.querySelector('[data-action="execute"]').hidden,

@@ -117,7 +117,7 @@ function choice(purpose, digit, display = `${purpose}-display`) {
 
 let scenarioId = 0;
 async function loadScenario({
-  snapshot = defaultSnapshot(), recents = EMPTY_RECENTS, initialSummary = summary(), extra = [],
+  snapshot = defaultSnapshot(), recents = EMPTY_RECENTS, initialSummary = summary(), extra = [], later = [],
 } = {}) {
   scenarioId += 1;
   const app = new ElementFake();
@@ -164,7 +164,8 @@ async function loadScenario({
       })) });
     },
     windowListeners,
-    listTasks: () => Promise.resolve({ tasks: [...extra, initialSummary] }),
+    listTasks: () => Promise.resolve({ tasks: [...extra, initialSummary, ...later] }),
+    confirmations: [],
     readSetup(taskId = null) {
       return Promise.resolve({
         task_id: taskId,
@@ -254,6 +255,7 @@ async function loadScenario({
     export const markBridgeOperational = () => {};
     export const pickFolder = (...args) => harness.pickFolder(...args);
     export const planAgain = (...args) => harness.planAgain(...args);
+    export const replaceTask = (...args) => harness.replaceTask(...args);
     export const prepareSetup = (...args) => harness.prepareSetup(...args);
     export const probeRecentPairs = () => harness.probeRecentPairs();
     export const editSetup = (...args) => harness.editSetup(...args);
@@ -322,7 +324,14 @@ async function loadScenario({
     });
   `;
   const executionConfirmationSource = `
-    export const createExecutionConfirmation = () => ({ element: new HTMLElement("div", document), show() {} });
+    const harness = globalThis.setupAppHarness;
+    export const createExecutionConfirmation = (_roots, options = {}) => ({ element: new HTMLElement("div", document),
+      show(request) {
+        const shown = { id: options.id, open: true, ...request };
+        harness.confirmations.push(shown);
+        return () => { shown.open = false; };
+      } });
+    // scenario ${scenarioId}
   `;
   const real = await assetModules(process.argv[2]);
   const bridgeSource = bridgeBaseSource + `
@@ -2451,8 +2460,7 @@ cases.set("edit-setup-sync", async () => {
   assert.equal(callbacks.onApplyPreset(syncApplication(), form), true);
   callbacks.onMode("inventory");
   assert.equal(form.mode, "sync-plan", "a draft keeps its task type");
-  // Nothing starts, queues or repeats from it.
-  callbacks.onStartPlan();
+  // Nothing of another type starts from it, queues or repeats.
   callbacks.onStartInventory();
   callbacks.onAddPair();
   callbacks.onStartBatch();
@@ -3526,6 +3534,686 @@ cases.set("stop-checking-note-batch", async () => {
   await turns();
   assert.equal(form.actionMessage, null);
 });
+// A finished task started again in its place (M2-B9b): Retry, or its Edit setup
+// draft sent. The host below lists the older observer, the task, then a newer
+// one, and answers each command only as the scenario tells it to.
+const REPLACED_BY = TASK_C;
+const newer = completedPlan(TASK_B);
+async function replaceScenario({ inventory = false, state = "canceled", released = true,
+  snapshot = inventory ? editableInventory : editablePlan } = {}) {
+  const kind = inventory ? "inventory" : "sync-plan";
+  const original = { ...(inventory ? completedInventory(TASK_A, state) : completedPlan(TASK_A)), session_state: state, session_released: released };
+  const harness = await loadScenario({ snapshot, initialSummary: original, extra: [observer], later: [newer] });
+  harness.openInventoryView = () => Promise.reject(Object.assign(new Error("no scan"), { code: "task_unavailable" }));
+  harness.editSetup = async (taskId) => inventory
+    ? { task_id: taskId, task_kind: "inventory", source: null, target: null, options: null, root: choice("inventory", "8", "R:\\started") }
+    : syncDraft(taskId);
+  harness.probe.select(TASK_A);
+  await until(() => harness.task?.id === TASK_A && harness.model?.setup.setup_state === "frozen", "the finished task is shown");
+  await turns();
+  const { task } = harness;
+  const listed = [observer, original, newer];
+  let lists = 0;
+  harness.listTasks = () => { lists += 1; return Promise.resolve({ tasks: structuredClone(listed) }); };
+  const sent = [];
+  harness.replaceTask = (...values) => {
+    const reply = { values, onDelayed: values[4], ...deferred() };
+    sent.push(reply);
+    return reply.promise;
+  };
+  const child = { ...completedPlan(REPLACED_BY), session_kind: kind, task_kind: kind, plan_request_id: inventory ? null : "c".repeat(32),
+    request_id: "c".repeat(32), session_id: "d".repeat(32), session_state: "active", session_released: false };
+  return {
+    harness, task, sent, listed, child, kind, lists: () => lists, page: harness.pages[kind],
+    receipt: { task_id: REPLACED_BY, request_id: child.request_id, session_id: child.session_id },
+    // The host's own act: the new task stands after the one it replaces, which closes unless it is kept.
+    replaceOnHost(kept = null) {
+      const index = listed.findIndex((value) => value.task_id === TASK_A);
+      listed.splice(index, kept === null ? 1 : 0);
+      listed.splice(kept === null ? index : index + 1, 0,
+        { ...child, predecessor: { task_id: TASK_A, run_token: null, kept } });
+    },
+    // The rail shows the newest first; the page keeps the host's order.
+    rail: () => harness.railTasks.map((value) => value.id).reverse(),
+    async retry(returnFocus = button()) {
+      harness.pages[kind].onRetry(task, returnFocus);
+      await turns();
+      return returnFocus;
+    },
+    async draft() {
+      harness.pages[kind].onEditSetup(task, button());
+      await until(() => harness.draft?.form.editable, "the draft's folders are found");
+      return harness.draft.form;
+    },
+    async start(returnFocus = button()) {
+      harness.callbacks[inventory ? "onStartInventory" : "onStartPlan"](returnFocus);
+      await until(() => sent.length > 0 || task.attempts.start.form.attempt === null, "the draft is sent");
+      return returnFocus;
+    },
+    view: () => harness.railViews.get(TASK_A),
+  };
+}
+const uncertainReply = (harness, reply) => {
+  reply.onDelayed(fakeRecoveryHandle({ state: "fixed-unknown", message: PLAN_FIXED_SENTINEL }));
+  reply.reject(new harness.StartPlanUncertainError());
+};
+const refusal = (code) => Object.assign(new Error("refusal-sentinel"), { code });
+
+for (const inventory of [false, true]) {
+  const name = inventory ? "inventory" : "sync";
+  cases.set(`retry-${name}`, async () => {
+    const scenario = await replaceScenario({ inventory });
+    const { harness, task, sent, receipt } = scenario;
+    const { label } = task;
+    assert.equal(scenario.view().canRetry, true);
+    await scenario.retry();
+    assert.deepEqual(sent.map(({ values }) => values.slice(0, 4)), [[TASK_A, "1".repeat(32), null, false]],
+      "Retry sends the task's own Setup, with no choices of the page");
+    await scenario.retry();
+    assert.equal(sent.length, 1, "one start at a time");
+    scenario.replaceOnHost();
+    sent[0].resolve(receipt);
+    await until(() => harness.task.id === REPLACED_BY, "the new task opens");
+    await turns();
+    assert.deepEqual(scenario.rail(), [observer.task_id, REPLACED_BY, TASK_B], "in the old task's place");
+    assert.equal(scenario.lists(), 1, "the task list is always read");
+    assert.equal(harness.task.label, label, "under its label");
+    assert.equal(harness.probe.selected, REPLACED_BY);
+    assert.equal(harness.railViews.get(REPLACED_BY).keptNotice, null);
+    assert.equal(harness.drains.at(-1).args[1], receipt.session_id, "its session is followed");
+    // Labels go on where they were.
+    harness.createTask = async () => ({ task_id: `task-${"9".repeat(32)}` });
+    harness.railCallbacks.onCreate();
+    await until(() => harness.railTasks.length === 4, "another task");
+    assert.equal(new Set(harness.railTasks.map((value) => value.label)).size, 4);
+  });
+
+  cases.set(`draft-start-${name}`, async () => {
+    const scenario = await replaceScenario({ inventory, state: "completed" });
+    const { harness, task, sent, receipt } = scenario;
+    assert.equal(scenario.view().canRetry, false, "a clean success offers no Retry");
+    await scenario.retry();
+    assert.equal(sent.length, 0);
+    const form = await scenario.draft();
+    if (!inventory) harness.callbacks.onOption("verify_after_execute", false);
+    const before = taskFacts(task);
+    await scenario.start();
+    assert.deepEqual(sent.map(({ values }) => values.slice(0, 4)), [[TASK_A, "1".repeat(32), inventory
+      ? { root_id: CHOICE("8") }
+      : { source_id: CHOICE("5"), target_id: CHOICE("6"), options: { ...DRAFT_OPTIONS, verify_after_execute: false } }, false]]);
+    assert.equal(form.attempt, task.attempts.start.form.attempt, "the attempt is the task's");
+    assert.deepEqual(taskFacts(task), before, "and nothing else of the task changes");
+    await scenario.start();
+    harness.callbacks.onEdit("source", "C:\\late");
+    assert.notEqual(form.source.text, "C:\\late", "a sent draft takes no edit");
+    assert.equal(sent.length, 1);
+    scenario.replaceOnHost();
+    sent[0].resolve(receipt);
+    await until(() => harness.draft === null && harness.task.id === REPLACED_BY, "the new task opens in the draft's place");
+    assert.deepEqual(scenario.rail(), [observer.task_id, REPLACED_BY, TASK_B]);
+  });
+
+  cases.set(`replace-confirm-${name}`, async () => {
+    for (const source of ["Retry", "Edit setup"]) {
+      const scenario = await replaceScenario({ inventory });
+      const { harness, task, sent, receipt } = scenario;
+      const form = source === "Retry" ? null : await scenario.draft();
+      const send = source === "Retry" ? scenario.retry : scenario.start;
+      const before = taskFacts(task);
+      const invoker = await send();
+      const ask = async (reply) => {
+        reply.resolve({ disposition: "confirmation-required", revision: 4, state: "reviewing", session: null, refusal: null });
+        await turns();
+      };
+      await ask(sent[0]);
+      const [asked] = harness.confirmations;
+      assert.deepEqual([harness.confirmations.length, asked.id, asked.returnFocus], [1, "replace-confirmation", invoker]);
+      assert.equal(sent.length, 1, "nothing is sent while the user is asked");
+      asked.onCancel();
+      await turns();
+      assert.deepEqual([sent.length, task.attempts.start.form.attempt, task.causes.startMessage], [1, null, null], "Cancel sends and says nothing");
+      assert.deepEqual(taskFacts(task), before);
+      assert.equal(harness.draft?.form ?? null, form);
+      asked.onConfirm();
+      assert.equal(sent.length, 1, "a canceled question cannot confirm");
+      sent.length = 0;
+      await send();
+      await ask(sent[0]);
+      harness.confirmations[1].onConfirm();
+      await turns();
+      assert.deepEqual(sent.map(({ values }) => values[3]), [false, true]);
+      assert.deepEqual(sent[1].values.slice(0, 3), sent[0].values.slice(0, 3), "the same start, now confirmed");
+      scenario.replaceOnHost();
+      sent[1].resolve(receipt);
+      await until(() => harness.task.id === REPLACED_BY, "the confirmed start replaces the task");
+      assert.equal(harness.confirmations.length, 2);
+    }
+  });
+}
+
+// A question for a page the user left is not asked; the task says so instead.
+cases.set("replace-confirm-away", async () => {
+  for (const source of ["Retry", "Edit setup"]) {
+    const scenario = await replaceScenario();
+    const { harness, task, sent } = scenario;
+    if (source === "Edit setup") await scenario.draft();
+    await (source === "Retry" ? scenario.retry : scenario.start)();
+    harness.probe.select(TASK_B);
+    sent[0].resolve({ disposition: "confirmation-required", revision: 4, state: "reviewing", session: null, refusal: null });
+    await turns();
+    assert.deepEqual([harness.confirmations.length, sent.length, harness.task.id], [0, 1, TASK_B]);
+    assert.equal(wording(task.causes.startMessage),
+      `Nothing was started, because it would discard this task's changed selection. Select ${source} to start again.`);
+    assert.equal(scenario.view().canRetry, true);
+  }
+  // A task that is gone takes its question with it.
+  const { harness, sent, retry, listed } = await replaceScenario();
+  const publish = await holdList(harness);
+  await retry();
+  sent[0].resolve({ disposition: "confirmation-required", revision: 4, state: "reviewing", session: null, refusal: null });
+  await turns();
+  const [asked] = harness.confirmations;
+  assert.equal(asked.open, true);
+  await publish([listed[2]]);
+  assert.equal(harness.probe.task(TASK_A), undefined);
+  assert.equal(asked.open, false);
+  asked.onConfirm();
+  assert.equal(sent.length, 1);
+});
+
+const REFUSED = "This task could not be started again.";
+const FOLDERS = "A folder of this task couldn't be found or used. Select Edit setup to check its folders.";
+const DRAFT_LEFT = "The edited setup could not be started. Select Edit setup to try again.";
+const FORM_REFUSED = "That task could not be started. Review the setup and try again.";
+const own = (code) => [ERROR_MESSAGES[code], ERROR_MESSAGES[code], ERROR_MESSAGES[code]];
+// What a refusal says: on the task after Retry, in the open draft, on the task once the draft was left.
+const REFUSALS = {
+  task_unavailable: [REFUSED, FORM_REFUSED, DRAFT_LEFT],
+  planning_refused: [FOLDERS, FORM_REFUSED, DRAFT_LEFT],
+  slot_unavailable: [FOLDERS, null, DRAFT_LEFT],
+  source_choice_unavailable: [FOLDERS, null, DRAFT_LEFT],
+  target_choice_unavailable: [FOLDERS, null, DRAFT_LEFT],
+  task_capacity: own("task_capacity"),
+  task_slot_reserved: own("task_slot_reserved"),
+  command_conflict: [REFUSED, FORM_REFUSED, DRAFT_LEFT],
+  admission_busy: own("admission_busy"),
+  maintenance_pending: own("maintenance_pending"),
+  database_maintenance: own("database_maintenance"),
+  ledger_restoring: own("ledger_restoring"),
+  ledger_restored: ["The ledger was replaced after this task's folders were chosen. Select Edit setup and choose them again.",
+    ERROR_MESSAGES.ledger_restored,
+    "The ledger was replaced after this task's folders were chosen. Select Edit setup and choose them again."],
+  observation_conflict: [REFUSED, FORM_REFUSED, DRAFT_LEFT],
+  internal_error: [REFUSED, FORM_REFUSED, DRAFT_LEFT],
+};
+for (const [code, [retried, drafted, left]] of Object.entries(REFUSALS)) {
+  cases.set(`replace-refusal-${code}`, async () => {
+    for (const [source, expected] of [["retry", retried], ["draft", drafted], ["left", left]]) {
+      const scenario = await replaceScenario();
+      const { harness, task, sent } = scenario;
+      const form = source === "retry" ? null : await scenario.draft();
+      if (form !== null) harness.callbacks.onOption("verify_after_execute", false);
+      const edited = form && structuredClone({ options: form.options, source: form.source.text, target: form.target.text });
+      const before = taskFacts(task);
+      const rail = scenario.rail();
+      await (source === "retry" ? scenario.retry : scenario.start)();
+      if (source === "left") harness.callbacks.onCloseDraft();
+      const known = task.attempts.start.form;
+      sent[0].reject(refusal(code));
+      await turns(40);
+      assert.equal(known.attempt, null);
+      assert.deepEqual([sent.length, scenario.rail(), harness.task.id], [1, rail, TASK_A], "nothing is sent again, and nothing moves");
+      assert.deepEqual(taskFacts(task).formValue, before.formValue);
+      assert.deepEqual([taskFacts(task).snapshot, taskFacts(task).review], [before.snapshot, before.review]);
+      assert.equal(scenario.lists(), code === "task_unavailable" ? 1 : 0);
+      if (source === "draft") {
+        assert.equal(task.causes.startMessage, null, "the draft says it, once");
+        assert.equal(harness.draft.form, form, "and stays open");
+        assert.deepEqual({ options: form.options, source: form.source.text, target: form.target.text }, edited, "with its edits");
+        assert.equal(form.editable, true);
+        if (expected !== null) assert.equal(wording(form.actionMessage), expected);
+        else assert.match(wording(form.actionMessage), /choose|again/i);
+      } else {
+        assert.equal(harness.draft, null);
+        assert.equal(wording(task.causes.startMessage), expected);
+        assert.equal(editable(harness), true, "Edit setup, which the text may name, is offered");
+        assert.equal(scenario.view().canRetry, true);
+      }
+      // The next start clears it.
+      if (source === "retry") {
+        await scenario.retry();
+        assert.deepEqual([sent.length, task.causes.startMessage], [2, null]);
+      }
+    }
+  });
+}
+
+// At 127 of 128 tasks an ordinary start is refused and a replacement is not; at
+// 128 both are. The refusal lapses once a task closes.
+cases.set("replace-full-rail", async () => {
+  const scenario = await replaceScenario({ snapshot: { ...editablePlan, plan_again: frozenPlan.plan_again } });
+  const { harness, task, sent } = scenario;
+  harness.planAgain = () => Promise.reject(refusal("task_slot_reserved"));
+  harness.callbacks.onPlanAgain();
+  await until(() => task.attempts.start.form.actionMessage, "Plan again is refused at 127");
+  assert.equal(wording(task.attempts.start.form.actionMessage), RAIL_FULL);
+  await scenario.retry();
+  assert.equal(sent.length, 1, "Retry is sent all the same: it frees the slot it takes");
+  sent[0].reject(refusal("task_capacity"));
+  await turns();
+  assert.equal(wording(task.causes.startMessage), ERROR_MESSAGES.task_capacity);
+  scenario.listed.splice(2, 1);
+  harness.closeTask = async () => ({ task_id: TASK_B, session_id: null, disposition: "closed" });
+  harness.railCallbacks.onClose(TASK_B);
+  await until(() => !harness.probe.task(TASK_B), "a close frees a slot");
+  await turns();
+  assert.notEqual(wording(task.causes.startMessage), ERROR_MESSAGES.task_capacity, "the full rail is no longer claimed");
+});
+
+// A lost reply. Check outcome asks for the original one; a list read answers too.
+for (const source of ["retry", "draft"]) {
+  const begin = async () => {
+    const scenario = await replaceScenario();
+    if (source === "draft") await scenario.draft();
+    await (source === "retry" ? scenario.retry : scenario.start)();
+    return scenario;
+  };
+  cases.set(`replace-lost-check-${source}`, async () => {
+    const scenario = await begin();
+    const { harness, task, sent, receipt } = scenario;
+    let checks = 0;
+    const recovery = fakeRecoveryHandle({ state: "unavailable", canCheck: true, message: SETUP_CHECK_SENTINEL,
+      check: async () => { checks += 1; sent[0].resolve(receipt); } });
+    sent[0].onDelayed(recovery);
+    assert.equal(task.attempts.start.form.attempt.recovery, recovery);
+    scenario.replaceOnHost();
+    if (source === "retry") scenario.page.onCheckRetry(task);
+    else harness.callbacks.onStartPlan(button());
+    await until(() => harness.task.id === REPLACED_BY, "the check finds the original start");
+    await turns();
+    assert.deepEqual([checks, sent.length], [1, 1], "asked once, never sent again");
+    assert.deepEqual(scenario.rail(), [observer.task_id, REPLACED_BY, TASK_B]);
+  });
+
+  cases.set(`replace-lost-list-${source}`, async () => {
+    // The host started it, and its answer can never be read: the next list shows it.
+    let scenario = await begin();
+    scenario.replaceOnHost();
+    uncertainReply(scenario.harness, scenario.sent[0]);
+    await until(() => scenario.harness.task.id === REPLACED_BY, "the list shows the new task");
+    assert.deepEqual([scenario.sent.length, scenario.rail()], [1, [observer.task_id, REPLACED_BY, TASK_B]]);
+    // The host did not: the list shows no such task, and the user may start again.
+    scenario = await begin();
+    uncertainReply(scenario.harness, scenario.sent[0]);
+    await until(() => scenario.task.attempts.start.form.attempt === null, "the list settles it");
+    const { task, harness } = scenario;
+    assert.equal(wording(source === "retry" ? task.causes.startMessage : harness.draft.form.actionMessage),
+      source === "retry" ? REFUSED : FORM_REFUSED);
+    assert.deepEqual([scenario.sent.length, scenario.rail()], [1, [observer.task_id, TASK_A, TASK_B]]);
+    // No list either: the outcome stays unknown, says so, and nothing may start.
+    scenario = await begin();
+    const { listTasks } = scenario.harness;
+    scenario.harness.listTasks = () => Promise.reject(new Error("list unavailable"));
+    uncertainReply(scenario.harness, scenario.sent[0]);
+    await turns(40);
+    const { attempt } = scenario.task.attempts.start.form;
+    assert.deepEqual([attempt.running, attempt.recovery.message], [false, PLAN_FIXED_SENTINEL]);
+    assert.deepEqual([scenario.view().canRetry, scenario.view().canEditSetup], [false, false]);
+    assert.notEqual(scenario.view().closeBlockReason, null, "Close waits too");
+    await scenario.retry();
+    assert.equal(scenario.sent.length, 1);
+    // A later list still answers.
+    scenario.harness.listTasks = listTasks;
+    scenario.replaceOnHost();
+    await (await holdList(scenario.harness))(scenario.listed.slice(1));
+    await until(() => scenario.harness.probe.task(REPLACED_BY), "a later list shows the new task");
+    assert.equal(scenario.harness.probe.task(TASK_A), undefined);
+  });
+}
+
+// The reply arrives, but not the list: the page shows what the reply says.
+cases.set("replace-list-unread", async () => {
+  const scenario = await replaceScenario();
+  const { harness, task, sent, receipt } = scenario;
+  const { listTasks } = harness;
+  await scenario.retry();
+  harness.listTasks = () => Promise.reject(new Error("list unavailable"));
+  scenario.replaceOnHost();
+  sent[0].resolve(receipt);
+  await until(() => harness.task.id === REPLACED_BY, "the new task opens");
+  assert.deepEqual(scenario.rail(), [observer.task_id, TASK_A, REPLACED_BY, TASK_B], "after the old one, whose close is unknown");
+  assert.equal(task.attempts.start.form.attempt, null);
+  assert.equal(scenario.view().canRetry, false, "which is not started again");
+  assert.equal(wording(harness.membership.message), "Task started again. Could not confirm whether the previous one closed.");
+  harness.listTasks = listTasks;
+  harness.membership.retry();
+  await until(() => harness.probe.task(TASK_A) === undefined, "the list says it closed");
+  await turns();
+  assert.deepEqual([scenario.rail(), harness.task.id, harness.membership], [[observer.task_id, REPLACED_BY, TASK_B], REPLACED_BY, null]);
+  assert.equal(harness.task.label, task.label);
+});
+
+// The user went elsewhere: a late reply opens nothing and marks no other task.
+for (const away of ["settings", "task", "back", "close"]) {
+  cases.set(`replace-late-${away}`, async () => {
+    for (const outcome of ["started", "refused"]) {
+      const scenario = await replaceScenario();
+      const { harness, task, sent, receipt } = scenario;
+      await scenario.draft();
+      await scenario.start();
+      if (away === "settings") harness.railCallbacks.onSettings();
+      else if (away === "task") harness.probe.select(TASK_B);
+      else harness.callbacks.onCloseDraft();
+      await turns();
+      if (away === "close") {
+        // A list no longer names it.
+        const publish = await holdList(harness);
+        scenario.listed.splice(1, 1);
+        await publish(scenario.listed.slice(1));
+        assert.equal(harness.probe.task(TASK_A), undefined);
+      }
+      const shown = [harness.settingsVisible, harness.task?.id];
+      const others = harness.railTasks.filter((value) => value !== task).map((value) => [value.id, structuredClone(value.causes)]);
+      if (outcome === "started") {
+        if (away !== "close") scenario.replaceOnHost();
+        sent[0].resolve(receipt);
+      } else sent[0].reject(refusal("maintenance_pending"));
+      await turns(40);
+      if (away === "back" && outcome === "started") {
+        assert.equal(harness.task.id, REPLACED_BY, "the task shown is gone: the one in its place is shown");
+      } else assert.deepEqual([harness.settingsVisible, harness.task?.id], shown, "the user stays where they are");
+      for (const [id, causes] of others) assert.deepEqual(structuredClone(harness.probe.task(id).causes), causes);
+      if (outcome === "refused" && away !== "close") {
+        assert.equal(wording(task.causes.startMessage), ERROR_MESSAGES.maintenance_pending);
+      }
+      assert.equal(sent.length, 1);
+    }
+  });
+}
+
+// The task's own controls wait for its start; no other task's do.
+cases.set("replace-fence", async () => {
+  const scenario = await replaceScenario({ snapshot: { ...editablePlan, plan_again: frozenPlan.plan_again } });
+  const { harness, sent } = scenario;
+  const other = structuredClone({ ...harness.railViews.get(TASK_B) });
+  assert.deepEqual([scenario.view().canPlanAgain, scenario.view().canRetry, scenario.view().canEditSetup], [true, true, true]);
+  await scenario.retry();
+  assert.deepEqual([scenario.view().canPlanAgain, scenario.view().canRetry, scenario.view().canEditSetup], [false, false, false]);
+  harness.callbacks.onPlanAgain();
+  scenario.page.onEditSetup(harness.task, button());
+  harness.railCallbacks.onClose(TASK_A);
+  await turns();
+  assert.equal(harness.draft, null);
+  assert.deepEqual(harness.calls.filter(([name]) => ["plan-again", "close"].includes(name)), []);
+  assert.notEqual(harness.probe.task(TASK_A), undefined);
+  assert.deepEqual(structuredClone({ ...harness.railViews.get(TASK_B) }), other);
+  sent[0].reject(refusal("admission_busy"));
+  await turns();
+  assert.deepEqual([scenario.view().canPlanAgain, scenario.view().canRetry, scenario.view().canEditSetup], [true, true, true]);
+});
+
+// A list read before the host has answered cannot say that nothing started.
+cases.set("replace-list-early", async () => {
+  const scenario = await replaceScenario();
+  const { harness, task, sent } = scenario;
+  await scenario.retry();
+  const { attempt } = task.attempts.start.form;
+  await (await holdList(harness))(scenario.listed.slice(1));
+  assert.equal(task.attempts.start.form.attempt, attempt);
+  assert.deepEqual([task.causes.startMessage, scenario.view().canRetry, sent.length], [null, false, 1]);
+  scenario.replaceOnHost();
+  await (await holdList(harness))(scenario.listed.slice(1));
+  assert.deepEqual([harness.probe.task(TASK_A), harness.probe.task(REPLACED_BY)?.label], [undefined, task.label], "a later one shows the new task");
+});
+
+// A list asked for before the command does not answer for it, though read after it.
+cases.set("replace-list-older", async () => {
+  const scenario = await replaceScenario();
+  const { harness, task, sent } = scenario;
+  const publish = await holdList(harness);
+  await scenario.retry();
+  const older = structuredClone(scenario.listed.slice(1));
+  // The host started it; neither the answer nor a new list has arrived.
+  scenario.replaceOnHost();
+  const { listTasks } = harness, asked = deferred();
+  harness.listTasks = () => asked.promise.then(listTasks);
+  uncertainReply(harness, sent[0]);
+  await turns();
+  await publish(older);
+  assert.deepEqual([task.causes.startMessage, harness.probe.task(TASK_A)], [null, task], "it does not say nothing was started");
+  asked.resolve();
+  await until(() => harness.task.id === REPLACED_BY, "the new list shows the new task");
+  assert.equal(sent.length, 1);
+});
+
+// The host replaces a task only once it has released its session.
+for (const inventory of [false, true]) {
+  cases.set(`replace-unreleased-${inventory ? "inventory" : "sync"}`, async () => {
+    const scenario = await replaceScenario({ inventory, released: false });
+    const { harness, task, sent, listed } = scenario;
+    assert.deepEqual([scenario.view().canRetry, scenario.view().canEditSetup], [false, true], "a draft may open already");
+    await scenario.retry();
+    const form = await scenario.draft();
+    assert.equal(harness.draft.view.startWaits, true);
+    await scenario.start();
+    assert.deepEqual([sent.length, form.attempt, task.causes.startMessage], [0, null, null]);
+    listed[1].session_released = true;
+    await (await holdList(harness))(listed.slice(1));
+    assert.equal(scenario.view().canRetry, true, "the release offers it");
+    await scenario.draft();
+    assert.equal(harness.draft.view.startWaits, false);
+    await scenario.start();
+    assert.equal(sent.length, 1);
+  });
+}
+
+// The task changed under its open draft: Create asks again whether it can be replaced.
+cases.set("draft-task-changed", async () => {
+  const scenario = await replaceScenario();
+  const { harness, sent } = scenario;
+  const form = await scenario.draft();
+  const mine = harness.probe.task(TASK_A);
+  mine.attempts.inventoryAction = { pending: true, sessionId: mine.snapshot.sessionId };
+  await scenario.start();
+  assert.deepEqual([sent.length, form.attempt, harness.draft?.form], [0, null, form]);
+  mine.attempts.inventoryAction = null;
+  await scenario.start();
+  assert.equal(sent.length, 1);
+});
+
+// Pairs queued before the form started as Integrity: no page shows them again.
+// They do not hold the task's Retry, and end with it.
+cases.set("replace-queued-pairs", async () => {
+  const harness = await loadScenario();
+  const { callbacks } = harness;
+  callbacks.onEdit("source", "C:\\queued");
+  callbacks.onEdit("target", "D:\\queued");
+  for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
+  assert.equal(harness.setup.batchFull, true);
+  callbacks.onMode("inventory");
+  callbacks.onEdit("source", "I:\\inventory");
+  harness.openInventoryView = () => Promise.reject(Object.assign(new Error("no scan"), { code: "task_unavailable" }));
+  const canceled = { ...completedInventory(TASK_A, "canceled"), request_id: "6".repeat(32), session_id: "7".repeat(32) };
+  harness.listTasks = async () => ({ tasks: [canceled] });
+  harness.snapshot = editableInventory;
+  callbacks.onStartInventory();
+  await until(() => harness.model?.setup.setup_state === "frozen" && harness.task.snapshot.sessionState === "canceled", "its scan was canceled");
+  await turns(40);
+  assert.deepEqual(harness.setup.batch, [], "the started task shows no pairs");
+  assert.equal(harness.railViews.get(TASK_A).canRetry, true);
+  const child = { ...canceled, task_id: TASK_C, request_id: "c".repeat(32), session_id: "d".repeat(32), session_state: "active",
+    session_released: false, predecessor: { task_id: TASK_A, run_token: null, kept: null } };
+  let sent = 0;
+  harness.replaceTask = async () => {
+    sent += 1;
+    harness.listTasks = async () => ({ tasks: [child] });
+    return { task_id: TASK_C, request_id: child.request_id, session_id: child.session_id };
+  };
+  harness.pages.inventory.onRetry(harness.task, button());
+  await until(() => harness.task?.id === TASK_C, "the new task opens");
+  assert.equal(sent, 1);
+  harness.listTasks = async () => ({ tasks: [child, summary(TASK_B)] });
+  harness.snapshot = defaultSnapshot();
+  harness.railCallbacks.onCreate();
+  await until(() => harness.task?.id === TASK_B && harness.model !== null, "a new task");
+  await turns();
+  callbacks.onEdit("source", "E:\\new");
+  callbacks.onEdit("target", "F:\\new");
+  callbacks.onAddPair();
+  assert.deepEqual([harness.setup.batchFull, harness.setup.batch.length], [false, 1], "the replaced task's pairs take no place");
+});
+
+// Pairs being created on another page hold Retry, as they hold every start.
+cases.set("replace-while-batch", async () => {
+  const scenario = await replaceScenario();
+  const { harness, sent, listed } = scenario;
+  const blank = "task-" + "5".repeat(32);
+  listed.push(summary(blank));
+  harness.snapshot = defaultSnapshot();
+  harness.createTask = async () => ({ task_id: blank });
+  harness.railCallbacks.onCreate();
+  await until(() => harness.task?.id === blank && harness.model?.editable, "a blank task");
+  harness.callbacks.onEdit("source", "C:\\source");
+  harness.callbacks.onEdit("target", "D:\\target");
+  harness.callbacks.onAddPair();
+  const prepare = deferred();
+  harness.prepareSetup = () => prepare.promise;
+  harness.callbacks.onStartBatch();
+  harness.snapshot = editablePlan;
+  harness.probe.select(TASK_A);
+  await turns();
+  assert.deepEqual([scenario.view().canEditSetup, scenario.view().canRetry], [true, false]);
+  await scenario.retry();
+  assert.equal(sent.length, 0);
+  prepare.reject(new Error("refused"));
+  await until(() => scenario.view().canRetry, "Retry is offered once the batch ends");
+});
+
+// A list without a batch's origin drops its queued pairs, not the one whose own
+// task has a start outstanding: that task still waits for it.
+cases.set("batch-origin-gone", async () => {
+  const harness = await loadScenario({ extra: [observer] });
+  const { callbacks } = harness;
+  const publish = await holdList(harness);
+  callbacks.onEdit("source", "C:\\source");
+  callbacks.onEdit("target", "D:\\target");
+  callbacks.onAddPair();
+  callbacks.onAddPair();
+  const reply = deferred();
+  let starts = 0;
+  harness.startPlan = () => { starts += 1; return reply.promise; };
+  callbacks.onStartBatch();
+  await until(() => starts === 1, "the first pair's start is sent");
+  harness.listTasks = async () => ({ tasks: [observer, summary(TASK_B)] });
+  await publish([summary(TASK_B)]);
+  await until(() => !harness.probe.task(TASK_A), "a list without the origin");
+  assert.notEqual(harness.railViews.get(TASK_B).closeBlockReason, null, "its Close waits for the start");
+  reply.resolve({ task_id: TASK_B, request_id: "4".repeat(32), session_id: "5".repeat(32) });
+  await until(() => harness.railViews.get(TASK_B).closeBlockReason === null, "the answer frees it");
+  await turns();
+  assert.equal(starts, 1, "the queued pair went with its origin");
+});
+
+// Why a start was refused ends with the task's next Close or session.
+for (const end of ["close", "session"]) {
+  cases.set(`replace-refusal-ends-${end}`, async () => {
+    const scenario = await replaceScenario();
+    const { harness, task, sent } = scenario;
+    await scenario.retry();
+    sent[0].reject(refusal("planning_refused"));
+    await turns();
+    assert.equal(wording(task.causes.startMessage), FOLDERS);
+    if (end === "close") {
+      harness.closeTask = () => new Promise(() => {});
+      harness.railCallbacks.onClose(TASK_A);
+      await turns();
+    } else {
+      const publish = await holdList(harness);
+      await publish([{ ...scenario.listed[1], session_id: "e".repeat(32) }, newer]);
+    }
+    assert.equal(harness.probe.task(TASK_A), task);
+    assert.equal(task.causes.startMessage, null);
+  });
+}
+
+// The old task stays while the host keeps it, and says why on the new one.
+for (const [kept, says] of [
+  ["audit-degraded", /^History recording degraded: the previous attempt stays in the task list/],
+  ["close-failed", /^The previous task could not be closed\. Select Close on it to try again\.$/],
+]) {
+  cases.set(`replace-kept-${kept}`, async () => {
+    const scenario = await replaceScenario({ snapshot: { ...editablePlan, plan_again: frozenPlan.plan_again } });
+    const { harness, task, sent, receipt } = scenario;
+    await scenario.retry();
+    scenario.replaceOnHost(kept);
+    sent[0].resolve(receipt);
+    await until(() => harness.task.id === REPLACED_BY, "the new task opens");
+    await turns();
+    assert.deepEqual(scenario.rail(), [observer.task_id, TASK_A, REPLACED_BY, TASK_B]);
+    const { label } = harness.task;
+    assert.notEqual(label, task.label, "two listed tasks have two labels");
+    assert.match(wording(harness.railViews.get(REPLACED_BY).keptNotice), says);
+    assert.equal(scenario.view().keptNotice, null);
+    // The host replaces a task once. Plan again starts another task and stays.
+    harness.probe.select(TASK_A);
+    await turns();
+    assert.deepEqual([scenario.view().replaced, scenario.view().canRetry, scenario.view().canEditSetup, scenario.view().canPlanAgain],
+      [true, false, false, true]);
+    await scenario.retry();
+    scenario.page.onEditSetup(task, button());
+    await turns();
+    assert.deepEqual([sent.length, harness.draft], [1, null]);
+    harness.probe.select(REPLACED_BY);
+    scenario.listed.splice(1, 1);
+    if (kept === "audit-degraded") {
+      harness.closeTask = async () => ({ task_id: TASK_A, session_id: null, disposition: "closed" });
+      harness.railCallbacks.onClose(TASK_A);
+    } else await (await holdList(harness))(scenario.listed.slice(1));
+    await until(() => harness.probe.task(TASK_A) === undefined, "the old task closes, or a list no longer names it");
+    await turns();
+    assert.equal(harness.railViews.get(REPLACED_BY).keptNotice, null, "the note ends with it");
+    assert.equal(harness.probe.task(REPLACED_BY).label, label, "and the new task keeps the label the user knows");
+  });
+}
+
+// Before it is sent, the draft's folder check can be canceled, and leaving cancels it.
+for (const how of ["cancel", "back", "settings", "sent"]) {
+  cases.set(`draft-check-${how}`, async () => {
+    const scenario = await replaceScenario();
+    const { harness, task, sent } = scenario;
+    const form = await scenario.draft();
+    harness.callbacks.onEdit("source", "C:\\typed");
+    const check = deferred();
+    harness.admitLocation = () => check.promise;
+    harness.callbacks.onStartPlan(button());
+    await turns();
+    assert.deepEqual([form.attempt.dispatched, sent.length], [false, 0]);
+    if (how === "sent") {
+      check.resolve(choice("source", "9", "C:\\typed"));
+      await until(() => sent.length === 1, "the draft is sent");
+      harness.callbacks.onCancelCheck();
+      assert.equal(form.attempt.dispatched, true, "nothing sent is canceled");
+      harness.callbacks.onCloseDraft();
+      assert.notEqual(task.attempts.start.form.attempt, null);
+      assert.equal(task.causes.startMessage, null);
+      return;
+    }
+    if (how === "cancel") harness.callbacks.onCancelCheck();
+    else if (how === "back") harness.callbacks.onCloseDraft();
+    else harness.railCallbacks.onSettings();
+    assert.equal(wording(how === "cancel" ? form.actionMessage : task.causes.startMessage),
+      "Folder check canceled. Nothing was started.");
+    assert.equal(form.attempt, null);
+    check.resolve(choice("source", "9", "C:\\typed"));
+    await turns(40);
+    assert.deepEqual([sent.length, harness.calls.some(([name]) => name === "prepare")], [0, false]);
+    if (how === "cancel") {
+      assert.equal(harness.draft.form, form);
+      harness.callbacks.onStartPlan(button());
+      await until(() => sent.length === 1, "the draft starts after all");
+    }
+  });
+}
 const scenario = process.argv[3];
 if (scenario === "--list") {
   console.log(JSON.stringify([...cases.keys()]));

@@ -578,14 +578,19 @@ for (const [population, axis, row_limit, byte_limit, detail] of [
   ["informational", "retained-bytes", null, "201326592", /192.00 MiB of notice data/],
   ["domain", "logical-bytes", null, "9223372036854775807", /estimated space required exceeds 9,223,372,036,854,775,807 bytes/],
 ]) {
-  panel.render(taskWith(task, { review: null, sessionKind: "sync-plan", sessionId: planGap.session_id,
+  const limited = taskWith(task, { review: null, sessionKind: "sync-plan", sessionId: planGap.session_id,
     snapshot: {...planGap, session_state: "refused", presentation: {},
       terminal_result: {review_refusal: {reason: "review_fact_limit_exceeded", tree_kind: "plan",
-        population, axis, row_limit, byte_limit}}}}));
+        population, axis, row_limit, byte_limit}}}});
+  panel.render(limited);
   assert.equal(tierStatus.textContent, "Plan limit exceeded");
   assert.match(findByClass(panel.element, "nami-plan-review__status-summary").textContent, detail);
-  assert.match(findByClass(panel.element, "nami-plan-review__status").textContent, /smaller folder pair/);
+  assert.equal(findByClass(panel.element, "nami-plan-review__status").textContent, "", "no direction while Edit setup is not offered");
+  assert.equal(findAction(panel.element, "edit-setup").hidden, true);
   assert.equal(executeButton.disabled, true);
+  panel.render(taskWith(limited, { form: { setup: { can_edit: true }, attempt: null } }));
+  assert.equal(findByClass(panel.element, "nami-plan-review__status").textContent, "Select Edit setup to choose a smaller folder pair.");
+  assert.equal(findAction(panel.element, "edit-setup").hidden, false);
 }
 panel.render(task);
 assert.equal(executeButton.disabled, false, "loaded review restores its allowed action");

@@ -42,6 +42,8 @@ export function observeSession(task, summary) {
     executionPresentation: keepExecutionLive ? previous.executionPresentation : null,
     originalExecutionFact: keepExecution ? previous.originalExecutionFact : null,
     linkedVerificationStarted: keepExecution ? previous.linkedVerificationStarted : false,
+    // The task this one replaced, as of the last list read; a start's receipt names none.
+    predecessor: summary.predecessor === undefined ? previous?.predecessor ?? null : summary.predecessor,
   });
 }
 
@@ -146,7 +148,7 @@ export function createTaskRecord(summary, label) {
       },
     },
     // The messages the task states, each null or a cause; pages word them.
-    causes: { error: null, inventoryError: null, closeMessage: null },
+    causes: { error: null, inventoryError: null, closeMessage: null, startMessage: null },
   };
   observeSession(task, summary);
   return task;
@@ -164,6 +166,7 @@ export const requestId = (task) => task?.snapshot.requestId;
 export const planRequestId = (task) => task?.snapshot.planRequestId;
 export const sessionReleased = (task) => task?.snapshot.sessionReleased;
 export const executionSessionId = (task) => task?.snapshot.executionSessionId;
+export const predecessor = (task) => task?.snapshot.predecessor ?? null;
 
 // The current session's state: the adopted summary's, until the session's own
 // live snapshot reports past an active summary (a terminal record arrives as
@@ -269,6 +272,12 @@ export const executionControlAttempt = (task) => task?.attempts.executionControl
 export const inventoryAction = (task) => task?.attempts.inventoryAction;
 export const stopAttempt = (task) => task?.attempts.stop ?? null;
 export const startRecovery = (task) => task?.attempts.start.form?.attempt?.recovery ?? null;
+// The attempt to start a finished task again in its place: Retry, or its Edit
+// setup draft sent. The task holds it, so it outlives the draft's page.
+export function replacement(task) {
+  const attempt = task?.attempts.start.form?.attempt;
+  return attempt?.kind === "replace" ? attempt : null;
+}
 // Which request a page's Check asks about, words and is enabled for when a start and its
 // session's cancel both miss their reply: the start while it can be checked, else the cancel.
 export const checksStop = (task, start) => start?.canCheck !== true && stopAttempt(task)?.recovery != null;
@@ -284,7 +293,7 @@ export const closeHoldsReview = (task) => closePending(task) || task?.attempts.c
 export function planCommand(task) {
   const { start, executionAttempt, reviewOutcome, planSelection, executionControlAttempt: control } = task.attempts;
   const again = start.form?.attempt;
-  if (again?.kind === "plan-again" && again.running) return again;
+  if (again?.kind === "replace" || (again?.kind === "plan-again" && again.running)) return again;
   return executionAttempt ?? reviewOutcome ?? planSelection
     ?? (control?.pending && !control.independent && control.sessionId === sessionId(task) ? control : null);
 }
@@ -300,7 +309,8 @@ export function bindReview(task, review) {
     pending: { get() {
       if (closeHoldsReview(task)) return "close";
       const start = task.attempts.start.form?.attempt;
-      if (start?.kind === "plan-again" && start.running) return "plan-again";
+      // Unlike Plan again, a replacement acts on this task, so its unknown outcome holds too.
+      if (start?.kind === "replace" || (start?.kind === "plan-again" && start.running)) return start.kind;
       if (plan()) {
         const execution = task.attempts.executionAttempt;
         if (execution) return execution.state === "confirming" ? "confirmation"
@@ -356,3 +366,5 @@ export const executionPresentation = (task) => task?.snapshot.executionPresentat
 export const error = (task) => task?.causes.error;
 export const inventoryError = (task) => task?.causes.inventoryError;
 export const closeMessage = (task) => task?.causes.closeMessage;
+// Why the task was not started again: its last Retry or submitted draft's refusal.
+export const startMessage = (task) => task?.causes.startMessage ?? null;

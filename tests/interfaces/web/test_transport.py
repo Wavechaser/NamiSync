@@ -162,7 +162,7 @@ ERRORS = {
     ),
     "ledger_restored": (
         "The ledger was replaced after this folder was chosen. "
-        "Choose the folder again, in a new task if this one has run."
+        "Choose the folder again."
     ),
     "inventory_capacity": "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
     "observation_conflict": (

@@ -525,10 +525,10 @@ for (const [entry, scenarios] of valid ? used : []) {
 }
 // review_commands.js names the shared reload control in its view-unavailable messages, and
 // causes.js in every other message that sends the user to it ("Select <label> to …");
-// Retry and Check outcome are other controls.
+// Retry, Check outcome, Edit setup and Close are other controls.
 const appReloadLabels = [...new Set([...((await readFile(`${assetRoot}/review_commands.js`, "utf8"))
   + (await readFile(`${assetRoot}/causes.js`, "utf8")))
-  .matchAll(/cause\("view_unavailable", \{ reload: "([^"]+)" \}\)|Select (?!Retry |Check outcome )([A-Z][a-z]*(?: [a-z]+)*) to /g)]
+  .matchAll(/cause\("view_unavailable", \{ reload: "([^"]+)" \}\)|Select (?!Retry |Check outcome |Edit setup |Close on it )([A-Z][a-z]*(?: [a-z]+)*) to /g)]
   .map((match) => match[1] ?? match[2]))].sort();
 if (JSON.stringify(appReloadLabels) !== JSON.stringify([...reloadLabels].sort())) {
   problems.push(`review command reload labels ${JSON.stringify(appReloadLabels)} differ from the pages' ${JSON.stringify([...reloadLabels].sort())}`);

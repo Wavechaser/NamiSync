@@ -1384,7 +1384,7 @@ transaction, verified once, with one backup of its source version.
     “Rerun the same sync command to review a new plan.” as its last sentence and
     exits 3; the desktop receives the refusal origin `ledger-replaced`, not
     this text, and shows “The ledger was replaced (restored or reset) after this
-    plan was made, so the plan did not run. Restart task with Plan Again.” No
+    plan was made, so the plan did not run.” with how its page starts the task again. No
     ledger row is written; History keeps the attempt as a finalized run with
     filesystem `refused` and disposition `unrun`, stamped with the current
     instance it was admitted under. A resumed execute

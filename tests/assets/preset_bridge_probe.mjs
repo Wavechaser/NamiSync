@@ -322,6 +322,55 @@ for (const task of [null, "", "task-1", editedTask.toUpperCase()]) {
   refusesArguments(() => bridge.editSetup(task), "edit needs a task id");
 }
 
+// replace_task (M2-B9b): one submission each, with the draft's choices or none;
+// the answer is another task's start, or the one question a loss was not accepted for.
+const replacedSession = "a".repeat(32);
+const replacementTask = `task-${"6".repeat(32)}`;
+const replacement = { task_id: replacementTask, request_id: "7".repeat(32), session_id: "8".repeat(32) };
+const asks = { disposition: "confirmation-required", revision: 3, state: "reviewing", session: null, refusal: null };
+const drafts = {
+  "Retry": null,
+  "a Sync draft": { source_id: slot("1"), target_id: slot("2"), options },
+  "an Inventory draft": { root_id: slot("3") },
+};
+const commandIds = new Set();
+for (const [label, setup] of Object.entries(drafts)) {
+  for (const [accepted, reply] of [[false, replacement], [false, asks], [true, replacement]]) {
+    sent = await accepts(() => bridge.replaceTask(editedTask, replacedSession, setup, accepted), [reply]);
+    const [{ command, payload: { command_id, ...payload } }] = sent;
+    assert.deepEqual([sent.length, command, payload],
+      [1, "replace_task", { task_id: editedTask, session_id: replacedSession, setup, accept_loss: accepted }], label);
+    assert.match(command_id, /^[0-9a-f]{32}$/);
+    commandIds.add(command_id);
+  }
+}
+assert.equal(commandIds.size, 9, "a confirmed start is a new command");
+for (const [label, reply, accepted = false] of [
+  ["the replaced task itself", { ...replacement, task_id: editedTask }],
+  ["a start without its session", { ...replacement, session_id: null }],
+  ["an unknown key", { ...replacement, kept: null }],
+  ["a question once the loss is accepted", asks, true],
+  ["a question with a session", { ...asks, session: replacedSession }],
+  ["a question with a refusal", { ...asks, refusal: "task_capacity" }],
+  ["a question in another state", { ...asks, state: "executing" }],
+  ["another disposition", { ...asks, disposition: "replaced" }],
+  ["a question without its revision", { ...asks, revision: null }],
+]) {
+  sent = await refuses(() => bridge.replaceTask(editedTask, replacedSession, null, accepted), [reply], `replace refuses ${label}`,
+    { name: "StartPlanUncertainError" });
+  assert.equal(sent.length, 1, `${label}: never sent again`);
+}
+await refuses(() => bridge.replaceTask(editedTask, replacedSession, null, false), [{ error: "task_capacity" }], "a refusal",
+  { code: "task_capacity" });
+for (const [task, session, setup, accepted] of [
+  [null, replacedSession, null, false], [editedTask, null, null, false], [editedTask, replacedSession, undefined, false],
+  [editedTask, replacedSession, null, null], [editedTask, replacedSession, { root_id: "slot-1" }, false],
+  [editedTask, replacedSession, { source_id: slot("1"), target_id: slot("2") }, false],
+  [editedTask, replacedSession, { source_id: slot("1"), target_id: slot("2"), options, root_id: slot("3") }, false],
+]) {
+  refusesArguments(() => bridge.replaceTask(task, session, setup, accepted), "replace needs a finished task");
+}
+
 for (const name of [7, null, "n".repeat(257), "🌊".repeat(129), "\udc00"]) {
   refusesArguments(() => bridge.applyPreset(name), "apply needs a bounded name");
 }

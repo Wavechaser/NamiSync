@@ -542,6 +542,34 @@ def test_retry_finds_the_recorded_folders_again_and_starts_a_record_of_its_own(
         assert request.options.filters.patterns == ("*.tmp",)
 
 
+_UNSUCCESSFUL = {
+    "plan-canceled": lambda desktop: _stopped(desktop, desktop.begin_plan),
+    "plan-failed": lambda desktop: _failed(desktop, desktop.begin_plan),
+    "execution-refused": lambda desktop: _refused_execution(desktop, desktop.planned()),
+    "scan-canceled": lambda desktop: _stopped(desktop, desktop.begin_scan),
+    "scan-failed": lambda desktop: _failed(desktop, desktop.begin_scan),
+}
+
+
+@pytest.mark.parametrize("name", _UNSUCCESSFUL)
+def test_retry_serves_every_attempt_the_page_offers_it_for(desktop: _Desktop, name: str) -> None:
+    """The page offers Retry beside Edit setup, which can_edit offers, and names a missing folder itself."""
+
+    old = _UNSUCCESSFUL[name](desktop)
+    assert desktop.call("read_setup", {"task_id": old.task_id})["snapshot"]["can_edit"] is True
+    if name.startswith("scan"):
+        # No scan was published, so no later read of this session finds one.
+        assert desktop.call("open_inventory_view", {"task_id": old.task_id}) == {"error": "task_unavailable"}
+    undo = _missing(desktop)
+    before = desktop.registry.list_tasks()
+    assert desktop.call("replace_task", desktop.payload(old)) == {"error": "planning_refused"}
+    assert desktop.registry.list_tasks() == before
+    undo()
+    child = desktop.replace(old)
+    assert desktop.ended(child) == "completed"
+    assert list(desktop.listed()) == [child.task_id]
+
+
 def test_a_sync_draft_starts_with_its_own_folders_and_options(desktop: _Desktop) -> None:
     old = desktop.planned()
     draft = desktop.draft(old)

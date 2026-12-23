@@ -13,7 +13,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
-import { bulkControlAvailability, taskStatusDigest } from "./task_status.js";
+import { bulkControlAvailability, keptNotice, taskStatusDigest } from "./task_status.js";
 import { createNavigation } from "./navigation.js";
 import { taskLabel } from "./task_record.js";
 import { renderText } from "./render.js";
@@ -99,7 +99,11 @@ installAppearanceReceiver(
 );
 
 const tasks = new Map();
-const nav = createNavigation((from, to) => leaveLocation(from, to));
+const nav = createNavigation((from, to) => {
+  // A draft's folder check ends with its page; what was sent is the task's.
+  if (from.page === "draft") setup.leaveSetupDraft(from.taskId);
+  leaveLocation(from, to);
+});
 // History's page and its one owner; the page builds its elements when first shown.
 // Open in Setup creates a new task through New task's own attempt, its Setup
 // given the run's folders as typed text (M2-B6 O3).
@@ -142,11 +146,12 @@ const {
 const setup = createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
   currentReviewTask, retainedReviewTask, renewReviewAction,
+  confirmReplacement: (request) => replaceConfirmation.show(request),
   ...taskCommands.setupActions,
 });
 const {
   setupView, loadDefaultSetup, loadTaskSetup, canStartPlanAgain, planAgainFromReview, setupCallbacks,
-  canEditSetup, openSetupDraft, setupDraft,
+  canEditSetup, openSetupDraft, setupDraft, canRetry, retryTask, checkReplacement, replacedBy,
 } = setup;
 
 const panel = createWorkPanel({
@@ -162,6 +167,8 @@ const panel = createWorkPanel({
   },
   onPlanAgain: (review) => { void planAgainFromReview(review); },
   onEditSetup: (task, returnFocus) => { void openSetupDraft(task, returnFocus); },
+  onRetry: (task, returnFocus) => { void retryTask(task, returnFocus); },
+  onCheckRetry: (task) => { void checkReplacement(task); },
   onStop: (task) => { void stopTask(task); },
   onCheckStop: (task) => { void checkStopOutcome(task); },
 }, settingsView, {
@@ -170,6 +177,8 @@ const panel = createWorkPanel({
   onVisibility: (review, action, nodeId) => { void runInventoryAction(review, action, nodeId); },
   onStart: (review, mode, returnFocus) => { void startInventoryIntegrityAction(review, mode, returnFocus); },
   onEditSetup: (task, returnFocus) => { void openSetupDraft(task, returnFocus); },
+  onRetry: (task, returnFocus) => { void retryTask(task, returnFocus); },
+  onCheckRetry: (task) => { void checkReplacement(task); },
   onCopiedStart: (review) => { void startInventoryIntegrityAction(review, "verify", null, "copied"); },
   onControl: (review, action) => { void controlInventoryIntegrity(review, action); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
@@ -204,6 +213,17 @@ const rebaselineConfirmation = createExecutionConfirmation([app, themeOptions], 
     + (detail === null ? "" : ` · ${detail}`),
 });
 document.body.append(rebaselineConfirmation.element);
+// Retry, or a submitted Edit setup draft, asks before it discards the changes
+// to a plan's selection that was never executed. The host decides whether to ask.
+const replaceConfirmation = createExecutionConfirmation([app, themeOptions], {
+  id: "replace-confirmation",
+  heading: "Confirm replacing this task",
+  consequence: "Starting again replaces this task and its plan. You changed what the plan selects, and that changed selection will be discarded.",
+  confirm: "Confirm and replace",
+  count: () => "The new plan starts with its own selection.",
+  least: 0,
+});
+document.body.append(replaceConfirmation.element);
 const dataConfirmations = Object.fromEntries(Object.entries(DATA_CONFIRMATIONS).map(([kind, presentation]) => {
   const confirmation = createExecutionConfirmation([app, themeOptions], presentation);
   document.body.append(confirmation.element);
@@ -238,6 +258,9 @@ function taskView(task, bulkResumeAvailable) {
     closeBlockReason: taskCloseBlockReason(task),
     canPlanAgain: canStartPlanAgain(task),
     canEditSetup: canEditSetup(task),
+    canRetry: canRetry(task),
+    replaced: replacedBy(task) !== null,
+    keptNotice: keptNotice(task, tasks),
     setup,
   });
 }

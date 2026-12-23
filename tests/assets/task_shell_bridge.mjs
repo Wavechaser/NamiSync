@@ -56,6 +56,7 @@ export const taskShellBridgeSource = `
   export const startInventory = () => Promise.reject(new BridgeTransportError());
   export const startExecution = (...args) => globalThis.taskHarness.startExecution(...args);
   export const planAgain = (...args) => globalThis.taskHarness.planAgain(...args);
+export const replaceTask = (...args) => globalThis.taskHarness.replaceTask(...args);
   export const startTaskDrain = (...args) => globalThis.taskHarness.startTaskDrain(...args);
   export const updatePlanView = (...args) => globalThis.taskHarness.updatePlanView(...args);
   export const mutatePlanHighlight = (...args) => globalThis.taskHarness.mutatePlanHighlight(...args);

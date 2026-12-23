@@ -129,6 +129,8 @@ const INVENTORY_START_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.start_inventory.response_policy];
 const PLAN_AGAIN_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.plan_again.response_policy];
+const REPLACE_TASK_TIMEOUT_MS =
+  TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.replace_task.response_policy];
 const PLAN_VIEW_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.open_plan_view.response_policy];
 const EXECUTION_START_TIMEOUT_MS =
@@ -517,6 +519,30 @@ export function planAgain(taskId, sourceMount = null, targetMount = null, onDela
     source_mount: sourceMount,
     target_mount: targetMount,
   }), "plan_again", PLAN_AGAIN_TIMEOUT_MS, onDelayed);
+}
+
+// Start a finished task again in its place: setup is null for the task's own
+// Setup (Retry), or a submitted draft's choices. The answer is the new task's
+// start, or that the task's changed selection needs acceptLoss.
+export function replaceTask(taskId, sessionId, setup, acceptLoss, onDelayed = null) {
+  if (
+    typeof taskId !== "string" || !TASK_PATTERN.test(taskId) ||
+    typeof sessionId !== "string" || !ID_PATTERN.test(sessionId) ||
+    typeof acceptLoss !== "boolean" || !isReplacementSetup(setup)
+  ) {
+    throw new TypeError("replaceTask requires a finished task and its Setup or none");
+  }
+  return dispatchAttempt("replace_task", Object.freeze({
+    command_id: mintId(),
+    task_id: taskId,
+    session_id: sessionId,
+    setup: setup === null ? null : freezeJson(setup),
+    accept_loss: acceptLoss,
+  }), (value) => validateReplacementResult(value, taskId, acceptLoss),
+  REPLACE_TASK_TIMEOUT_MS, true, onDelayed).catch((error) => {
+    if (error instanceof OutcomeUnavailableError) throw new StartPlanUncertainError();
+    throw error;
+  });
 }
 
 export async function createTask(onDelayed = null) {
@@ -2938,6 +2964,22 @@ function validateStartPlanResult(value) {
     ID_PATTERN.test(value.request_id) &&
     ID_PATTERN.test(value.session_id)
   );
+}
+
+function isReplacementSetup(value) {
+  if (value === null) return true;
+  const choice = (id) => typeof id === "string" && SLOT_PATTERN.test(id);
+  return isExactObject(value, ["root_id"]) ? choice(value.root_id)
+    : isExactObject(value, ["source_id", "target_id", "options"])
+      && choice(value.source_id) && choice(value.target_id) && isSetupOptions(value.options);
+}
+
+// The new task's start names a new task. An accepted loss is never asked about again.
+function validateReplacementResult(value, taskId, acceptLoss) {
+  if (validateStartPlanResult(value)) return value.task_id !== taskId;
+  return !acceptLoss && isExactObject(value, ["disposition", "revision", "state", "session", "refusal"])
+    && value.disposition === "confirmation-required" && isNonnegativeInteger(value.revision)
+    && value.state === "reviewing" && value.session === null && value.refusal === null;
 }
 
 function validateTaskShellResult(value) {

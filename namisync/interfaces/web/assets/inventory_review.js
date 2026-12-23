@@ -2,7 +2,8 @@ import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
 import {
   activityLabel as sessionActivity, completionText, endedOutcome, endedRunStatement, lastRunLabel, linkedVerifyOutcome, NOT_RECORDED,
-  progressFacts, recordingAxes, recordingIssues, selectTaskExecution, stopTarget, taskControls, taskStatusDigest,
+  progressFacts, recordingAxes, recordingIssues, restartAdvice, restartOffers, selectTaskExecution, startAgainNotice,
+  stopTarget, taskControls, taskStatusDigest, taskWording,
 } from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
@@ -73,6 +74,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   editSetup.classList.add("nami-button--icon");
   editSetup.append(createIcon(document, "edit", "sm"));
   editSetup.ariaLabel = editSetup.title = "Edit setup";
+  const retry = button("Retry", "retry");
   const baseline = button("Baseline", "inventory-baseline");
   const baselineMenuTrigger = button("", "inventory-baseline-menu");
   baselineMenuTrigger.classList.add("nami-button--icon");
@@ -138,7 +140,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     status: {
       actions: { pause: "inventory-pause", resume: "inventory-resume", cancel: "inventory-cancel",
         check: "inventory-check-outcome", reload: "inventory-reload" },
-      leading: [refresh, editSetup, baselineGroup, verify, copiedVerify],
+      leading: [refresh, retry, editSetup, baselineGroup, verify, copiedVerify],
       clusterClass: "nami-inventory-review__actions", filesystemStatus: true,
       onControl: (action) => {
         if (stopTarget(task) !== null) callbacks.onStop?.(task);
@@ -148,6 +150,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         if (task === null) return;
         if (mode === "reload") callbacks.onReload(task);
         else if (control.disabled) return;
+        else if (record.replacement(task) !== null) callbacks.onCheckRetry?.(task);
         else if (record.checksStop(task, inventoryStart(task)?.recovery)) callbacks.onCheckStop?.(task);
         else if (inventoryStart(task) !== null) callbacks.onCheckStart?.();
         else callbacks.onCheckOutcome(task);
@@ -174,6 +177,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }, true);
   let current = null;
   let task = null;
+  let replaced = false;
   let header = null;
   let tree = null;
   let committedWindow = null;
@@ -250,6 +254,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       if (current !== null && !blocked()) callbacks.onViewChange(current, patch);
     }, () => rows.focus({preventScroll: true}));
   }
+  retry.addEventListener("click", () => {
+    if (!retry.hidden && !retry.disabled && retry.ariaDisabled !== "true") callbacks.onRetry?.(task, retry);
+  });
   editSetup.addEventListener("click", () => {
     if (!editSetup.hidden && !editSetup.disabled) callbacks.onEditSetup?.(task, editSetup);
   });
@@ -655,7 +662,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // An item's own integrity state replaces the empty status below.
     details.setStatus(selected.state === "loading" ? "Loading current evidence…"
       : selected.state === "unavailable" ? "This item has no current ledger row. Select another item."
-      : selected.state === "error" ? wording(selected.message ?? cause("details_unavailable"))
+      : selected.state === "error" ? taskWording(task, selected.message ?? cause("details_unavailable"), replaced, false)
       : selected.row.warning !== null ? "Scan notice" : selected.row.row_id === null ? "Folder summary" : "");
     const row = selected.row;
     if (row.warning !== null) {
@@ -789,13 +796,21 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     refresh.disabled = actionBlocked;
     refresh.hidden = !available;
     // A Sync task's Setup is edited from its Plan.
-    editSetup.hidden = record.taskKind(value) !== "inventory" || !record.setupEditable(value);
+    replaced = view?.replaced === true;
+    const offers = restartOffers(value, replaced);
+    const replacement = record.replacement(value);
+    const ownSetup = record.taskKind(value) === "inventory";
+    editSetup.hidden = !ownSetup || !offers.editSetup;
     editSetup.disabled = view?.canEditSetup !== true || Boolean(review?.pending);
+    // Starting the task again keeps the focus on Retry until its answer.
+    retry.hidden = !ownSetup || !offers.retry;
+    retry.disabled = replacement === null && view?.canRetry !== true;
+    retry.ariaDisabled = replacement === null ? null : "true";
     const startAttempt = inventoryStart(value);
     const stopAttempt = record.stopAttempt(value);
     const stop = stopTarget(value);
     const stopCheck = record.checksStop(value, startAttempt?.recovery);
-    const recovery = stopCheck ? stopAttempt.recovery : startAttempt?.recovery ?? record.inventoryAction(value)?.recovery;
+    const recovery = stopCheck ? stopAttempt.recovery : (startAttempt ?? replacement)?.recovery ?? record.inventoryAction(value)?.recovery;
     renderFilesystemText(rootPath, review?.summary.root_path ?? record.form(value)?.source?.text ?? "");
     rootLine.title = review?.summary.root_path ?? record.form(value)?.source?.text ?? "";
     const ordinary = runAccount(currentIntegrity());
@@ -858,10 +873,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const errorControlUsable = record.inventoryError(value)?.code === "ledger_restored"
       || (reloadAvailable ? !record.inventoryLoading(value) && !record.closePending(value) : !actionBlocked);
     const guidance = (record.inventoryError(value) ? errorControlUsable
-      ? wording(record.inventoryError(value)) : "Inventory view unavailable." : null) ?? (stopCheck ? null : recoveryNotice(startAttempt?.recovery, checkEnabled))
-      ?? wording(review?.message) ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");
+      ? taskWording(value, record.inventoryError(value), replaced, false) : "Inventory view unavailable." : null)
+      ?? (stopCheck ? null : recoveryNotice((startAttempt ?? replacement)?.recovery, checkEnabled))
+      ?? (replacement === null ? taskWording(value, review?.message, replaced, false) : null) ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");
     const actionNotice = action?.kind === "integrity-control"
-      ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? wording(action?.message);
+      ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? taskWording(value, action?.message, replaced, false);
     // A canceled Refresh published nothing: earlier rows stay, but only another
     // Refresh makes them selectable, and the facts are not the canceled run's.
     const canceledRefresh = available && record.sessionKind(value) === "inventory"
@@ -888,8 +904,16 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // A live run's audit warning leads, beside the lifecycle wording, until the
     // run's terminal state; its result's warnings then take over (liveWarnings).
     const liveAdvice = currentAuxiliary ? digest.liveWarnings.full.join(" ") : "";
-    const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([liveAdvice, joinDistinctText([
-      publicationAdvice, refreshAgain, activityAdvice, warningAdvice, controlAdvice,
+    // A Sync task's Retry and Edit setup are on its Sync page, and so is why a start was refused.
+    const againNotice = (ownSetup || replacement !== null) && replacement?.recovery?.message == null
+      ? wording(startAgainNotice(value)) : null;
+    // A scan that ended without one left nothing to review; reading again finds none.
+    const unscanned = !available && !auxiliarySession && !record.inventoryError(value) && !record.inventoryLoading(value)
+      && (record.sessionState(value) === "canceled"
+        || (record.sessionKind(value) === "inventory" && ["failed", "refused"].includes(record.sessionState(value))))
+      ? joinDistinctText(["No scan was recorded.", ownSetup && againNotice === null && replacement === null ? restartAdvice(value, offers) : ""]) : "";
+    const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([liveAdvice, wording(view?.keptNotice), joinDistinctText([
+      publicationAdvice, refreshAgain, activityAdvice, unscanned, againNotice, warningAdvice, controlAdvice,
       guidance, actionNotice, stopNotice(stopAttempt, stopCheck, checkEnabled),
       reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
@@ -903,8 +927,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     ]) || (record.sessionState(value) === "active"
       ? lifecycleGuidance(control.state, lifecycleSubject, page)
       : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, page, true)
-        : !available && record.sessionState(value) === "canceled" ? "No scan was recorded. Create a new task to scan this folder again."
-          : "Review items or select files for integrity checks.")]);
+        : "Review items or select files for integrity checks.")]);
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({

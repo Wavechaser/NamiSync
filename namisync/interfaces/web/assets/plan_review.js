@@ -15,17 +15,21 @@ import {
   executionLabel,
   isCapacityOnlyExecution,
   isTerminalState,
-  planningCanceled,
+  planningEnded,
   planReviewRefusal,
   progressFacts,
   projectActiveOperationProgress,
   recordingAxes,
   recordingIssues,
+  restartAdvice,
+  restartOffers,
   selectTaskExecution,
   snapshotProgress,
+  startAgainNotice,
   stopTarget,
   taskControls,
   taskStatusDigest,
+  taskWording,
   terminalStatusLine,
   completionText,
   endedOutcome,
@@ -306,6 +310,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   editSetup.append(createIcon(document, "edit", "sm"));
   editSetup.ariaLabel = editSetup.title = "Edit setup";
   editSetup.dataset.action = "edit-setup";
+  const retry = button("Retry", "nami-button nami-button--secondary");
+  retry.dataset.action = "retry";
   const planDiagnostics = document.createElement("p");
   planDiagnostics.className = "nami-plan-review__plan-diagnostics";
   const planBreakdown = document.createElement("p");
@@ -317,7 +323,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     header: [paths, settings],
     status: {
       actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
-      trailing: [planAgain, editSetup, execute],
+      trailing: [retry, planAgain, editSetup, execute],
       onControl: (action) => {
         if (stopTarget(currentTask) !== null) callbacks.onStop?.(currentTask);
         else callbacks.onControl(current, action);
@@ -325,6 +331,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       onOutcome: (mode, control) => {
         if (control.disabled) return;
         if (mode === "reload" && current?.reload == null) callbacks.onReloadPlan?.(currentTask);
+        else if (mode === "check" && record.replacement(currentTask) !== null) callbacks.onCheckRetry?.(currentTask);
         else if (current !== null) callbacks.onRetryOutcome?.(current);
         else if (record.checksStop(currentTask, planStartRecovery(currentTask))) callbacks.onCheckStop?.(currentTask);
         else if (record.planCommand(currentTask)) callbacks.onCheckPlan?.(currentTask);
@@ -579,6 +586,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   });
   planAgain.addEventListener("click", () => {
     if (current !== null && !planAgain.hidden && !planAgain.disabled) callbacks.onPlanAgain(current);
+  });
+  retry.addEventListener("click", () => {
+    if (!retry.hidden && !retry.disabled && retry.ariaDisabled !== "true") callbacks.onRetry?.(currentTask, retry);
   });
   editSetup.addEventListener("click", () => {
     if (!editSetup.hidden && !editSetup.disabled) callbacks.onEditSetup?.(currentTask, editSetup);
@@ -909,8 +919,15 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     currentTask = task;
     planAgain.hidden = (record.sessionState(task) === "active" && (record.executionExists(task) || record.planReview(task) === null))
       || record.executeAttemptOpen(task);
-    editSetup.hidden = !record.setupEditable(task);
+    const offers = restartOffers(task, view?.replaced === true);
+    const replacement = record.replacement(task);
+    editSetup.hidden = !offers.editSetup;
     editSetup.disabled = view?.canEditSetup !== true || (record.planReview(task)?.pending ?? null) !== null;
+    // Starting the task again keeps the focus on Retry until its answer.
+    retry.hidden = !offers.retry;
+    retry.disabled = replacement === null && view?.canRetry !== true;
+    retry.ariaDisabled = replacement === null ? null : "true";
+    const kept = wording(view?.keptNotice);
     const linkedVerify = record.shownFunction(task) === "verify" && record.linkedRun(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
@@ -957,7 +974,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         && (stopCheck || command !== null || record.form(task)?.attempt?.running === true);
       const control = taskControls(task);
       const stop = stopTarget(task);
-      const canceled = planningCanceled(task);
       const controls = record.sessionKind(task) === "sync-execution" && record.sessionState(task) === "active";
       const pauseBlocked = command !== null || record.closeHoldsReview(task) || record.drainUnavailable(task);
       const page = controls ? { controls, control, pauseBlocked } : { bulkResume: view?.bulkResumeAvailable === true };
@@ -975,13 +991,13 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
           : wording(record.error(task)) ?? (recovery?.message && !command ? "Waiting for the original start outcome." : digest.detail),
         // A live execution's audit warning leads here too while its review loads (liveWarnings).
-        status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([...digest.liveWarnings.full, joinDistinctText([
-          recoveryNotice(command?.recovery ?? recovery, checkEnabled),
+        status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([...digest.liveWarnings.full, kept, joinDistinctText([
+          recoveryNotice(command?.recovery ?? recovery, checkEnabled) ?? wording(startAgainNotice(task)),
           controlNotice(record.executionControlAttempt(task), checkEnabled) ?? stopNotice(stopAttempt, stopCheck, checkEnabled),
           reloadPlan ? wording(record.error(task), reloadUsable ? null : "reload-busy") : null,
         ]) || (record.error(task) ? "Check the task settings and try again."
-          : refused ? "Create a new task with a smaller folder pair."
-          : canceled ? "Create a new task to plan these folders again."
+          : refused ? offers.editSetup ? "Select Edit setup to choose a smaller folder pair." : ""
+          : planningEnded(task) !== null ? restartAdvice(task, offers)
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", page)
               : "Wait for the plan before reviewing changes.")]),
         tone: record.drainUnavailable(task) ? digest.state : record.error(task) ? "attention" : digest.state,
@@ -1171,27 +1187,29 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planAgain.disabled = (review.pending !== null && !checkPlanAgain) || view?.canPlanAgain !== true;
     const controlAttempt = record.executionControlAttempt(task)?.sessionId === record.sessionId(task)
       ? record.executionControlAttempt(task) : null;
-    const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
+    const checkRetry = replacement?.recovery?.canCheck === true;
+    const checkOutcome = checkRetry || review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
     // One app.js handler (retryReviewOutcome) serves both controls, so Plan
     // offers one, named by what that handler does first: a checkable control
     // outcome, then a reload, then the review's own outcome, then an
     // independent Cancel's.
-    const controlCheckFirst = controlAttempt?.recovery?.canCheck === true
-      && (!controlAttempt.independent || review.recovery?.state === "fixed-unknown");
+    const controlCheckFirst = checkRetry || (controlAttempt?.recovery?.canCheck === true
+      && (!controlAttempt.independent || review.recovery?.state === "fixed-unknown"));
     const reloadOutcome = !controlCheckFirst && (review.reload != null || missingResult);
     // The status line names only that step: under Reload, a checkable outcome's
     // Check guidance waits, and the message that directs to Reload shows, also
     // beside a fixed outcome's warning.
     const primaryRecovery = record.admissionUnresolved(task)
       ? record.executionAttempt(task)?.recovery
-      : review.pending === "plan-again" ? record.form(task)?.attempt?.recovery : review.recovery;
+      : ["plan-again", "replace"].includes(review.pending) ? record.form(task)?.attempt?.recovery : review.recovery;
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const toggleModel = { controls: activeExecution, control, pauseBlocked: review.pending !== null || controlUnavailable };
     const page = activeExecution ? { ...toggleModel, details: true } : { bulkResume: view?.bulkResumeAvailable === true, details: true };
     const advice = lifecycleAdvice(control.state, subject, page);
     const guidance = advice
       || `${lifecycleGuidance(control.state, subject, page)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
-    const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;
+    const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true
+      || replacement?.recovery?.checking === true;
     // While the review is read again (its own retry, U10), Reload view waits and its message hides, as Inventory's.
     const reviewReading = record.reviewLoading(task) === true;
     const checkEnabled = Boolean((checkOutcome && !reloadOutcome && !outcomeDisabled)
@@ -1200,20 +1218,22 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       || review.pending === "plan-again";
     const controlMessages = [
       reviewReading ? "Refreshing the plan…" : null,
-      recoveryNotice(primaryRecovery, checkEnabled), starting && primaryRecovery?.message ? null : wording(review.message),
+      recoveryNotice(primaryRecovery, checkEnabled) ?? wording(startAgainNotice(task)),
+      (starting && primaryRecovery?.message) || replacement !== null ? null : taskWording(task, review.message, view?.replaced === true),
       reloadOutcome && !outcomeDisabled && !reviewReading ? wording(review.reload?.message) : null,
       controlNotice(controlAttempt, checkEnabled),
     ];
     // A live run's audit warning leads, beside the lifecycle wording, until the
     // run's terminal state; its result's warnings then take over (liveWarnings).
     const actionMessage = record.drainUnavailable(task) ? digest.detail : joinDistinctText([
-      ...digest.liveWarnings.full, joinDistinctText([...controlMessages,
+      ...digest.liveWarnings.full, kept, joinDistinctText([...controlMessages,
       linkedVerify ? linkedWarnings : runWarnings.join(" "),
       linkedVerify ? verifyPhase?.error : null,
       linkedVerify ? displayExecution.result?.error : null,
       executionPresentation.advisory,
       lifecycleActive ? advice : "",
-      isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""])
+      isCapacityOnlyExecution(displayExecution)
+        ? offers.retry ? "Free target space, then select Retry." : "Free target space, then restart task with Plan Again." : ""])
       || (missingResult ? reviewReading ? "Reading the execution result…" : "Reload view to read the execution result."
         : record.executionExists(task) ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
         : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance

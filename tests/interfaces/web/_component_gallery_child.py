@@ -1388,11 +1388,11 @@ def _valid_recent_ui(value: object) -> bool:
         and 0 <= value["commands_after_arm"] <= 2
         and type(value["commands"]) is list and len(value["commands"]) <= 3
         and all(text(command) for command in value["commands"])
-        and type(value["retained_panels"]) is int and 0 <= value["retained_panels"] <= 6
+        and type(value["retained_panels"]) is int and 0 <= value["retained_panels"] <= 11
     ):
         return False
     layout = value["layout"]
-    if type(layout) is not list or len(layout) != 6:
+    if type(layout) is not list or len(layout) != 11:
         return False
     for panel in layout:
         if type(panel) is not dict or set(panel) != {"panel", "status", "viewport", "horizontal_scroll", "controls", "rows"} or not text(panel["horizontal_scroll"]):

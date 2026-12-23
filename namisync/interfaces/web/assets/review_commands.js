@@ -6,7 +6,7 @@ import {
   openInventoryView, revealPlanMove, setInventorySelection, setInventoryHighlightedSelection,
   mutateInventoryHighlight, updatePlanView, updateInventoryView,
 } from "./bridge.js";
-import { planningCanceled, planReviewRefusal } from "./task_status.js";
+import { planningEnded, planReviewRefusal } from "./task_status.js";
 import {
   admissionUncertain, bindReview, closeHoldsReview, closePending, controlState as taskControlState,
   executeAttemptOpen as taskExecuteAttemptOpen,
@@ -108,7 +108,7 @@ export function createReviewCommands({
     const immediate = before.snapshot === null || controlChanged || newGap
       || before.snapshot.phase !== snapshot.phase || snapshot.session_state !== "active";
     if (newGap) invalidateInventoryReview(task);
-    if (planReviewRefusal(task) !== null || planningCanceled(task)) {
+    if (planReviewRefusal(task) !== null || planningEnded(task) !== null) {
       // An earlier read can still be waiting when the terminal fact arrives.
       cancelReviewRead(PLAN_SURFACE, task);
       if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
@@ -389,7 +389,7 @@ export function createReviewCommands({
     read: readPlanReview,
     gate(task, reason) {
       if (task.snapshot.taskKind !== "sync-plan" || task.snapshot.planRequestId === null
-          || planReviewRefusal(task) !== null || planningCanceled(task)) return "refuse";
+          || planReviewRefusal(task) !== null || planningEnded(task) !== null) return "refuse";
       return (reason === "return" && admissionUncertain(task)) || task.attempts.planSelection || (!task.review.review && task.snapshot.sessionKind === "sync-plan"
         && !task.snapshot.sessionReleased && taskSessionState(task) !== "active")
         ? "defer" : "start";
@@ -461,8 +461,10 @@ export function createReviewCommands({
         return;
       }
       // A canceled scan published nothing: an earlier scan's rows stay, and none is no failure.
+      // Nor did a failed or refused first scan: reading again never finds one.
       if (error?.code === "task_unavailable" && task.snapshot.sessionKind === "inventory"
-          && taskSessionState(task) === "canceled") {
+          && (taskSessionState(task) === "canceled" || (task.review.inventoryReview === null
+            && ["failed", "refused"].includes(taskSessionState(task))))) {
         task.causes.inventoryError = null;
         task.review.inventoryReloadAvailable = false;
         return;

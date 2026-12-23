@@ -7,7 +7,7 @@ import { createPresetsCard } from "./presets.js";
 
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
 
-const DRAFT_NOTE = "Changes here are a draft and can't be started yet. Going back discards them; the task stays as it is.";
+const DRAFT_NOTE = "Starting replaces this task with a new one. Going back discards the changes here; the task stays as it is.";
 
 function createButton(text, classes = "nami-button") {
   const button = document.createElement("button");
@@ -260,6 +260,9 @@ export function createSetupPanel(callbacks) {
   // Leaves an Edit setup draft (M2-B9a); optional, as presets are.
   const back = createButton("Back to task", "nami-button nami-setup__primary-action");
   back.dataset.action = "setup-draft-back";
+  const cancelCheck = createButton("Cancel");
+  cancelCheck.ariaLabel = cancelCheck.title = "Cancel folder check";
+  cancelCheck.dataset.action = "setup-draft-cancel-check";
   const planAgainChoices = document.createElement("div");
   const batch = document.createElement("div");
   const batchViewport = document.createElement("div");
@@ -357,7 +360,7 @@ export function createSetupPanel(callbacks) {
     advancedOptions.hidden = false;
   }
   actions.classList.add("nami-setup__actions");
-  actions.append(actionStatus, startPlan, startInventory, addPair, planAgain, back);
+  actions.append(actionStatus, startPlan, startInventory, addPair, planAgain, cancelCheck, back);
   planAgainChoices.classList.add("nami-setup__plan-again-mounts");
   batch.classList.add("nami-setup__batch");
   batchViewport.classList.add("nami-table-scroll", "nami-setup__pair-viewport", "nami-setup__batch-viewport");
@@ -440,8 +443,14 @@ export function createSetupPanel(callbacks) {
     : null;
   if (presets) actions.insertBefore(presets.saveAs, addPair);
   root.append(setupCard, ...(presets === null ? [] : [presets.element]), recentCard);
-  startPlan.addEventListener("click", () => handlers.onStartPlan());
-  startInventory.addEventListener("click", () => handlers.onStartInventory());
+  startPlan.addEventListener("click", () => { if (startPlan.ariaDisabled !== "true") handlers.onStartPlan(startPlan); });
+  startInventory.addEventListener("click", () => {
+    if (startInventory.ariaDisabled !== "true") handlers.onStartInventory(startInventory);
+  });
+  cancelCheck.addEventListener("click", () => {
+    callbacks.onCancelCheck?.();
+    (startPlan.hidden ? startInventory : startPlan).focus();
+  });
   addPair.addEventListener("click", () => handlers.onAddPair());
   startBatch.addEventListener("click", () => handlers.onStartBatch());
   clearBatch.addEventListener("click", () => handlers.onClearBatchResults());
@@ -669,8 +678,8 @@ export function createSetupPanel(callbacks) {
       return;
     }
     root.hidden = false;
-    // An Edit setup draft: the task keeps what it started with, and the draft
-    // has no start until M2-B9b, so none is shown and the note says so.
+    // An Edit setup draft: the task keeps what it started with until the draft
+    // starts in its place. The task's type stays, and pairs are for new tasks.
     const draft = model.draft === true;
     renderText(heading, draft ? "Edit setup" : "Setup");
     if (draft) {
@@ -732,7 +741,7 @@ export function createSetupPanel(callbacks) {
       reason: controlsEditable ? null : "Task type is locked while Setup is busy.",
     })));
     const actionText = wording(model.attempt?.recovery?.message
-      ?? view.startRecovery?.message ?? model.actionMessage ?? view.batchMessage) ?? "";
+      ?? view.startRecovery?.message ?? model.actionMessage ?? (draft ? view.startNotice : null) ?? view.batchMessage) ?? "";
     renderText(actionMessage, actionText);
     actionMessage.hidden = actionText.length === 0;
     renderLocation(source, model.source, recents.sources, controlsEditable, selectedMode === "inventory" ? "Root" : "Source");
@@ -766,10 +775,10 @@ export function createSetupPanel(callbacks) {
     additive.input.disabled = !controlsEditable || !hasOptions;
     optionInputs.forEach((input) => { input.disabled = !controlsEditable; });
     ads.input.disabled = true;
-    const retryKind = model.attempt?.recovery?.canCheck && model.attempt.running
-      && !model.attempt.recovery.checking
-      ? model.attempt.kind
-      : null;
+    const checkable = model.attempt?.recovery?.canCheck && model.attempt.running && !model.attempt.recovery.checking;
+    const retryKind = !checkable ? null : draft ? selectedMode : model.attempt.kind;
+    // The draft's start keeps the focus until its answer.
+    const held = draft && locked && model.attempt.running && !checkable ? "true" : null;
     const sourceNeedsMount = model.source.location?.state === "ambiguous";
     const targetNeedsMount = model.target.location?.state === "ambiguous";
     const sourceChoosing = model.source.pending && !model.source.admissionPromise;
@@ -777,15 +786,18 @@ export function createSetupPanel(callbacks) {
     renderText(startPlan, retryKind === "sync-plan" ? "Check outcome" : "Create plan");
     renderText(startInventory, retryKind === "inventory" ? "Check outcome" : "Create inventory");
     renderText(planAgain, retryKind === "plan-again" ? "Check outcome" : "Plan again");
-    startPlan.hidden = selectedMode !== "sync-plan" || !starts;
-    startPlan.disabled = retryKind === "sync-plan"
+    startPlan.hidden = selectedMode !== "sync-plan" || !editable;
+    startPlan.disabled = held !== null ? false : retryKind === "sync-plan"
       ? view.batchRunning || view.closePending
-      : !controlsEditable || sourceChoosing || targetChoosing || view.batchPending || !model.source.text || !model.target.text || sourceNeedsMount || targetNeedsMount;
-    startInventory.hidden = selectedMode !== "inventory" || !starts;
-    startInventory.disabled = retryKind === "inventory"
+      : !controlsEditable || view.startWaits || sourceChoosing || targetChoosing || view.batchPending || !model.source.text || !model.target.text || sourceNeedsMount || targetNeedsMount;
+    startInventory.hidden = selectedMode !== "inventory" || !editable;
+    startInventory.disabled = held !== null ? false : retryKind === "inventory"
       ? view.batchRunning || view.closePending
-      : !controlsEditable || sourceChoosing || view.batchPending || !model.source.text || sourceNeedsMount;
+      : !controlsEditable || view.startWaits || sourceChoosing || view.batchPending || !model.source.text || sourceNeedsMount;
     addPair.hidden = selectedMode !== "sync-plan" || !starts;
+    startPlan.ariaDisabled = startInventory.ariaDisabled = held;
+    // Only a start not yet sent can be canceled.
+    cancelCheck.hidden = held === null || model.attempt.dispatched;
     back.hidden = !draft;
     addPair.disabled = !controlsEditable || view.batchRunning || sourceChoosing || targetChoosing
       || view.batchUnknown

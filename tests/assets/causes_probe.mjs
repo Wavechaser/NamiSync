@@ -129,6 +129,24 @@ const examples = [
   ["execution_refused", {"origin": "commitment", "codes": []}, null, "Execution commitment is invalid. Restart task with Plan Again."],
   ["execution_refused", {"origin": "ledger-replaced", "codes": []}, null, "The ledger was replaced (restored or reset) after this plan was made, so the plan did not run. Restart task with Plan Again."],
   ["execution_refused", {"origin": null, "codes": []}, null, "Execution did not start. Restart task with Plan Again."],
+  // Where the page offers Retry, the same refusal names it.
+  ["execution_refused", {"origin": "preflight", "codes": ["source_drift"]}, "retry", "Execution preflight refused. A source item changed after review. Resolve these issues, then select Retry."],
+  ["execution_refused", {"origin": "commitment", "codes": []}, "retry", "Execution commitment is invalid. Select Retry."],
+  ["execution_refused", {"origin": "ledger-replaced", "codes": []}, "retry", "The ledger was replaced (restored or reset) after this plan was made, so the plan did not run. Select Retry."],
+  ["execution_refused", {"origin": null, "codes": []}, "retry", "Execution did not start. Select Retry."],
+  ["ledger_restored", {}, null, "The ledger was replaced after this folder was chosen. Choose the folder again."],
+  ["ledger_restored", {}, "review", "The ledger was replaced after this folder was chosen."],
+  ["ledger_restored", {}, "edit-setup", "The ledger was replaced after this folder was chosen. Select Edit setup and choose the folder again."],
+  ["ledger_restored", {}, "edit-setup-sync", "The ledger was replaced after this folder was chosen. Select Sync, then Edit setup, and choose the folder again."],
+  ["replace_unconfirmed", {"action": "Retry"}, null, "Nothing was started, because it would discard this task's changed selection. Select Retry to start again."],
+  ["replace_folders", {}, null, "A folder of this task couldn't be found or used. Select Edit setup to check its folders."],
+  ["replace_ledger_restored", {}, null, "The ledger was replaced after this task's folders were chosen. Select Edit setup and choose them again."],
+  ["replace_draft_refused", {}, null, "The edited setup could not be started. Select Edit setup to try again."],
+  ["replace_refused", {}, null, "This task could not be started again."],
+  ["replace_kept_audit", {}, null, "History recording degraded: the previous attempt stays in the task list, because some or all of its run may be missing from History. This does not affect your files."],
+  ["replace_kept_close", {}, null, "The previous task could not be closed. Select Close on it to try again."],
+  ["list_unread_created", {}, null, "Task created. Could not confirm whether it is still open."],
+  ["list_unread_replaced", {}, null, "Task started again. Could not confirm whether the previous one closed."],
   ["control_not_accepted", {"action": "pause", "detail": null}, null, "The pause request was not accepted."],
   ["control_not_accepted", {"action": "cancel", "detail": ""}, null, "The cancel request was not accepted."],
   ["control_not_accepted", {"action": "pause", "detail": "Wire detail text."}, null, "Wire detail text."],
@@ -168,9 +186,10 @@ for (const [code, expected] of Object.entries(ERROR_MESSAGES)) {
 
 // Every context variant the table defines has a golden row.
 const source = await readFile(process.argv[2], "utf8");
-const defined = [...source.matchAll(/(\w+): \{[^{}]*contexts: \{([^}]*)\}/g)]
-  .flatMap(([, code, block]) => [...block.matchAll(/"([a-z-]+)":/g)].map(([, context]) => `${code} ${context}`));
-const golden = examples.filter(([, , context]) => context !== null).map(([code, , context]) => `${code} ${context}`);
+const wireContexts = source.slice(source.indexOf("const ERROR_CONTEXTS"), source.indexOf("});", source.indexOf("const ERROR_CONTEXTS")));
+const defined = [...source.matchAll(/(\w+): \{[^{}]*contexts: \{([^}]*)\}/g), ...wireContexts.matchAll(/(\w+): \{([^}]*)\}/g)]
+  .flatMap(([, code, block]) => [...block.matchAll(/^\s*"?([a-z-]+)"?:/gm)].map(([, context]) => `${code} ${context}`));
+const golden = [...new Set(examples.filter(([, , context]) => context !== null).map(([code, , context]) => `${code} ${context}`))];
 assert.deepEqual(golden.sort(), defined.sort(), "every context variant has golden wording");
 
 // The task recovery family is the five texts one holder replaces together.

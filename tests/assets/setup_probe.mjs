@@ -64,7 +64,6 @@ function allByClass(root, className, values = []) {
 function createHarness(extraCallbacks = {}) {
   const events = [];
   const panel = createSetupPanel({
-    ...extraCallbacks,
     onEdit: (...value) => events.push(["edit", ...value]),
     onValidate: (...value) => events.push(["validate", ...value]),
     onPick: (...value) => events.push(["pick", ...value]),
@@ -84,6 +83,7 @@ function createHarness(extraCallbacks = {}) {
     onClearBatchResults: () => events.push(["clear-batch"]),
     onStartBatch: () => events.push(["start-batch"]),
     onPlanAgain: () => events.push(["plan-again"]),
+    ...extraCallbacks,
   });
 
   const options = {
@@ -738,19 +738,21 @@ function historyOrigin(harness) {
   assert.equal(globalThis.document.activeElement, firstSource, "focus held in the page stays");
 }
 
-// An Edit setup draft (M2-B9a): editable as Setup is, with Back in place of every start.
+// An Edit setup draft (M2-B9a, B9b): editable as Setup is; its one start replaces the task.
 function draftPanel() {
   let closed = 0;
-  const harness = createHarness({ onCloseDraft: () => { closed += 1; } });
+  const sent = [];
+  const harness = createHarness({ onCloseDraft: () => { closed += 1; }, onCancelCheck: () => { sent.push("cancel"); },
+    onStartPlan: (invoker) => { sent.push(invoker); }, onStartInventory: (invoker) => { sent.push(invoker); } });
   const { panel, model, feedback, firstSource } = harness;
   const [heading] = panel.element.children[0].children;
   const actions = Object.fromEntries(harness.actions.map((item) => [item.textContent, item]));
-  assert.deepEqual(Object.keys(actions), ["Create plan", "Create inventory", "Add pair", "Plan again", "Back to task"]);
+  assert.deepEqual(Object.keys(actions), ["Create plan", "Create inventory", "Add pair", "Plan again", "Cancel", "Back to task"]);
   const shown = () => Object.keys(actions).filter((name) => !actions[name].hidden);
   assert.deepEqual([heading.textContent, shown()], ["Setup", ["Create plan", "Add pair"]]);
   const frozen = { ...model.setup, setup_state: "frozen", task_kind: "sync-plan" };
   const draft = { ...model, setup: frozen, draft: true, editable: false };
-  const note = "Changes here are a draft and can't be started yet. Going back discards them; the task stays as it is.";
+  const note = "Starting replaces this task with a new one. Going back discards the changes here; the task stays as it is.";
   panel.render(draft);
   assert.deepEqual([heading.textContent, shown()], ["Edit setup", ["Back to task"]]);
   assert.equal(globalThis.document.activeElement, heading, "opening the draft moves focus to its heading");
@@ -760,11 +762,50 @@ function draftPanel() {
   panel.render({ ...draft, editable: true });
   assert.equal(globalThis.document.activeElement, firstSource, "a later render leaves focus");
   assert.equal(firstSource.disabled, false);
-  assert.deepEqual(shown(), ["Back to task"], "an editable draft has no start");
+  assert.deepEqual(shown(), ["Create plan", "Back to task"], "an editable draft has its one start, no Add pair");
+  // Checking folders, before anything is sent: the start keeps the focus, and Cancel is offered.
+  const start = actions["Create plan"];
+  assert.equal(start.disabled, true, "no folder yet");
+  const folder = (text) => ({ ...model.source, text, pending: false, admissionPromise: null, location: null });
+  const ready = { ...draft, editable: true, batchRunning: false, batchPending: false, closePending: false,
+    source: folder("C:\\source"), target: folder("D:\\target") };
+  // The host has not released the task yet: it would refuse, so Create waits.
+  panel.render({ ...ready, startWaits: true });
+  assert.deepEqual([start.disabled, feedback.children.at(-1).textContent], [true, note]);
+  panel.render(ready);
+  assert.equal(start.disabled, false);
+  start.focus();
+  const attempt = { kind: "replace", running: true, dispatched: false, recovery: null };
+  const running = (more, view = {}) => panel.render({ ...ready, attempt: { ...attempt, ...more }, ...view });
+  running({}, { startNotice: cause("batch_checking") });
+  assert.deepEqual([shown(), start.disabled, start.ariaDisabled], [["Create plan", "Cancel", "Back to task"], false, "true"]);
+  assert.ok(globalThis.document.activeElement === start);
+  assert.equal(feedback.children[0].textContent, wording(cause("batch_checking")));
+  assert.equal(firstSource.disabled, true, "a draft under way takes no edit");
+  start.dispatch("click");
+  assert.deepEqual(sent, []);
+  actions.Cancel.dispatch("click");
+  assert.deepEqual([sent, globalThis.document.activeElement === start], [["cancel"], true], "Cancel leaves the focus on the start");
+  sent.length = 0;
+  // Sent: nothing to cancel, and a late reply offers Check outcome.
+  running({ dispatched: true });
+  assert.deepEqual(shown(), ["Create plan", "Back to task"]);
+  running({ dispatched: true, recovery: { canCheck: true, checking: false } });
+  assert.deepEqual([start.textContent, start.disabled, start.ariaDisabled], ["Check outcome", false, null]);
+  start.dispatch("click");
+  assert.ok(sent.length === 1 && sent[0] === start);
+  running({ dispatched: true, recovery: { canCheck: true, checking: true } });
+  assert.equal(start.ariaDisabled, "true");
+  panel.render(ready);
+  assert.deepEqual([start.textContent, start.ariaDisabled, start.disabled], ["Create plan", null, false]);
   assert.equal(harness.startBatch.disabled, true);
   assert.equal(panel.modeSelector.hidden, true, "a draft keeps its task type");
-  panel.render({ ...draft, editable: true, mode: "inventory", setup: { ...frozen, task_kind: "inventory" } });
-  assert.deepEqual(shown(), ["Back to task"], "nor does a scan's");
+  const scan = { ...ready, mode: "inventory", setup: { ...frozen, task_kind: "inventory" } };
+  for (const startWaits of [true, false]) {
+    panel.render({ ...scan, startWaits });
+    assert.equal(actions["Create inventory"].disabled, startWaits);
+  }
+  assert.deepEqual(shown(), ["Create inventory", "Back to task"], "a scan's draft has its own");
   actions["Back to task"].dispatch("click");
   assert.equal(closed, 1);
   panel.render(model);

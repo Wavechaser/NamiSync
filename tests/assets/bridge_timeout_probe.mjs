@@ -814,7 +814,7 @@ for (const [code, message] of [
   ["maintenance_pending", "NamiSync is finishing maintenance. Try again in a moment."],
   ["database_maintenance", "Database maintenance is in progress. Wait for it to end, then start this again."],
   ["ledger_restoring", "The ledger is being restored now. Wait for it to end, then start this again."],
-  ["ledger_restored", "The ledger was replaced after this folder was chosen. Choose the folder again, in a new task if this one has run."],
+  ["ledger_restored", "The ledger was replaced after this folder was chosen. Choose the folder again."],
   ["admission_busy", "NamiSync is busy starting or cleaning up a session. Try again in a moment."],
 ]) {
   let captured;

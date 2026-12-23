@@ -208,11 +208,20 @@ def test_m1_6_installed_setup_flow(
     assert result["draft"] == {
         "heading": "Edit setup",
         "folders": [frozen["source"]["display"], frozen["target"]["display"]],
-        "actions": ["Save preset", "Back to task"],
+        "actions": ["Create plan", "Save preset", "Back to task"],
         "selector": False,
         "task_count": result["revisit_task_count"],
         "review_restored": True,
         "focus_restored": True,
+    }
+    assert result["replaced"] == {
+        "offered_after_success": False,
+        "place": True,
+        "task_count": result["revisit_task_count"],
+        "canceled": True,
+        "beside": True,
+        "retried": True,
+        "option_kept": True,
     }
     assert set(result["screenshots"]) == {"editable", "editable-expanded", "plan-review"}
 

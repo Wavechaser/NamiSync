@@ -121,15 +121,17 @@ export function createTaskCommands(commands) {
     if (listedSessionStale(task)) queueMicrotask(() => readListedSession(task));
   }
 
-  function adoptTask(summary) {
+  // label: the replaced task's, for a task that takes its place, or null.
+  function adoptTask(summary, label = null) {
     let task = tasks.get(summary.task_id);
     const refreshExecution = task !== undefined && summary.session_kind === "sync-execution"
       && task.snapshot.sessionId !== summary.session_id && taskAdmissionUnresolved(task);
     if (task === undefined) {
-      task = createTaskRecord(summary, `Task ${nextTaskNumber}`);
-      nextTaskNumber += 1;
+      task = createTaskRecord(summary, label ?? `Task ${nextTaskNumber}`);
+      if (label === null) nextTaskNumber += 1;
       tasks.set(task.id, task);
     } else {
+      if (label !== null) task.label = label;
       if (task.snapshot.sessionId !== summary.session_id) {
         task.attempts.drain.stopDrain?.();
         task.attempts.drain.stopDrain = null;
@@ -151,7 +153,7 @@ export function createTaskCommands(commands) {
     return task;
   }
 
-  function adoptTaskStart(result, sessionKind, taskKind = sessionKind) {
+  function adoptTaskStart(result, sessionKind, taskKind = sessionKind, predecessor = undefined) {
     taskMutation.renew();
     const observed = tasks.get(result.task_id);
     if (observed?.snapshot.sessionId === result.session_id) return observed;
@@ -165,6 +167,7 @@ export function createTaskCommands(commands) {
       session_state: "active",
       session_released: false,
       task_kind: retainedPlanRequestId === null ? taskKind : "sync-plan",
+      predecessor,
     });
   }
 
@@ -220,19 +223,32 @@ export function createTaskCommands(commands) {
     // An accepted list also overtakes any other outstanding list.
     taskMutation.renew();
     listRecovery = {};
-    const retainedIds = new Set();
+    const retainedIds = new Set(result.tasks.map((summary) => summary.task_id));
     for (const summary of result.tasks) {
-      retainedIds.add(summary.task_id);
-      void commands.session.settleUnlistedExecution(adoptTask(summary));
+      // A task that took another's place, now gone, keeps its label; one the
+      // host kept, with the task it replaced still listed, has its own.
+      const replaced = tasks.get(summary.predecessor?.task_id);
+      const kept = tasks.get(summary.task_id)?.snapshot.predecessor?.kept ?? null;
+      const label = replaced !== undefined && !retainedIds.has(replaced.id) && kept === null ? replaced.label : null;
+      void commands.session.settleUnlistedExecution(adoptTask(summary, label));
     }
+    commands.setup.settleReplacements();
     for (const [taskId, task] of tasks) {
       if (!retainedIds.has(taskId)) {
         removeTask(task);
       }
     }
-    // A dropped selection falls back to the newest task, as an automatic move.
+    // The host's order: a new task stands where the one it replaced did.
+    for (const id of retainedIds) {
+      const task = tasks.get(id);
+      tasks.delete(id);
+      tasks.set(id, task);
+    }
+    // A dropped selection moves to the task that replaced it, else falls back
+    // to the newest one, as an automatic move.
     const selected = nav.location.taskId;
-    const shown = selected !== null && tasks.has(selected) ? selected : tasks.size > 0 ? taskArray()[0].id : null;
+    const shown = selected !== null && tasks.has(selected) ? selected : tasks.size === 0 ? null
+      : (commands.setup.replacedBy({ id: selected }) ?? taskArray()[0]).id;
     if (shown !== selected) nav.go({ taskId: shown, automatic: true });
     renderTasks();
     if (shown !== null) void commands.setup.loadTaskSetup(tasks.get(shown));
@@ -247,7 +263,8 @@ export function createTaskCommands(commands) {
   // A later accepted list retires both the notice and late failures.
   let listRecovery = {};
 
-  async function reconcileCreation() {
+  // message: what is known of the start while its list stays unread.
+  async function reconcileCreation(message = cause("list_unread_created")) {
     const recovery = listRecovery;
     taskMutation.renew();
     try {
@@ -255,6 +272,7 @@ export function createTaskCommands(commands) {
       return true;
     } catch {
       recovery.retry = retryTaskList;
+      recovery.message = message;
       renderTasks();
       return false;
     }
@@ -265,7 +283,7 @@ export function createTaskCommands(commands) {
     const recovery = listRecovery;
     recovery.checking = true;
     renderTasks();
-    if (!await reconcileCreation() && listRecovery === recovery) {
+    if (!await reconcileCreation(recovery.message) && listRecovery === recovery) {
       recovery.checking = false;
       renderTasks();
     }
@@ -398,6 +416,8 @@ export function createTaskCommands(commands) {
 
   function removeTask(task) {
     commands.session.retireSessionCommands(task);
+    commands.setup.retireReplacement(task);
+    commands.setup.removeBatchOrigin(task.id);
     cancelAutomaticReview(task);
     task.attempts.drain.stopDrain?.();
     removal = {};
@@ -408,7 +428,6 @@ export function createTaskCommands(commands) {
   function removeClosedTask(task) {
     const taskId = task.id;
     taskMutation.renew();
-    commands.setup.removeBatchOrigin(taskId);
     removeTask(task);
     if (nav.location.taskId === taskId) {
       nav.go({ taskId: tasks.size === 0 ? null : taskArray()[0].id });
@@ -491,6 +510,7 @@ export function createTaskCommands(commands) {
     task.attempts.close = attempt;
     task.causes.closeMessage = null;
     task.causes.error = null;
+    task.causes.startMessage = null;
     renderTasks();
     const owns = () => current(task, attempt.sessionId) && task.attempts.close === attempt;
     let result;
@@ -540,6 +560,7 @@ export function createTaskCommands(commands) {
     if (changed) {
       task.attempts.close = null;
       task.causes.closeMessage = null;
+      task.causes.startMessage = null;
     }
     if (changed || (task.snapshot.sessionReleased && !previous.sessionReleased)) {
       // The list confirms release, but only the original reply retires native custody.
@@ -642,7 +663,7 @@ export function createTaskCommands(commands) {
     adoptTaskStart, readUncertainExecution, observeOriginalExecution,
     setupActions: {
       createTaskShell, currentBlankTask, removalToken, reconcileCreation, listedSessionStale,
-      capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot,
+      capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList: () => { taskMutation.renew(); },
     },
     get listRecovery() { return listRecovery.retry ? listRecovery : null; },
     get createAttempt() { return createAttempt; },

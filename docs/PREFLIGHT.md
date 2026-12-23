@@ -83,8 +83,8 @@ Review preflight runs after plan construction and can publish that immutable
 artifact with a negative verdict. This differs from scan/planner population or
 logical-byte admission refusal, which publishes no plan. Execution preflight
 can refuse an admitted execution without starting the executor. The accepted
-M1 desktop recovery is explicit Plan again in a new task with fresh scans and
-review, not terminal subset retry or in-place plan repair. If the user frees
+desktop recovery is explicit Retry, Edit setup or Plan again, each a new task with
+fresh scans and review, not terminal subset retry or in-place plan repair. If the user frees
 space by deleting source/target entries, those fresh scans account for the
 changed world; preflight never silently adopts those changes into an old plan.
 

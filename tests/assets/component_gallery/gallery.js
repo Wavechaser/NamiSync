@@ -4197,6 +4197,36 @@ window.addEventListener("unhandledrejection", (event) => {
       title: panel.element.querySelector(".nami-plan-review__status-title").textContent,
     };
   });
+  // Retry beside Plan again and Edit setup, the start in flight, and the two
+  // notes about a task the host kept (M2-B9b). Texts belong to the page probes.
+  const startAgainView = { canRetry: true, canEditSetup: true, canPlanAgain: true, setup: null };
+  for (const [label, attempt, view] of [
+    ["Retry offered after an unsuccessful run", null, startAgainView],
+    ["Retry in flight", { running: true, dispatched: true, recovery: null }, {}],
+    ["Retry whose outcome is unknown", { running: true, dispatched: true,
+      recovery: { canCheck: true, checking: false, message: cause("outcome_unavailable") } }, {}],
+    ["Previous attempt kept for its record", null, { ...startAgainView, keptNotice: cause("replace_kept_audit") }],
+    ["Previous task not closed", null, { ...startAgainView, keptNotice: cause("replace_kept_close") }],
+  ]) {
+    const task = recentTask();
+    task.snapshot.sessionState = "failed";
+    task.snapshot.sessionReleased = true;
+    task.snapshot.executionExists = true;
+    task.review.review.summary.selection_state = "committed";
+    task.review.review.window.execution = { ...task.review.review.window.execution, session_id: task.snapshot.sessionId,
+      result: { ...calmExecutionResult, headline: "failed", filesystem: "failed" } };
+    if (attempt !== null) task.review.review.pending = "replace";
+    const panel = recentPanel(label, task);
+    panel.render(taskWith(task, { form: { ...task.form, setup: { can_edit: true },
+      attempt: attempt && { kind: "replace", sessionId: task.snapshot.sessionId, opened: null, ...attempt } } }), view);
+    const [retry, edit, again] = ["retry", "edit-setup", "plan-again"].map((name) => panel.element.querySelector(`[data-action="${name}"]`));
+    const boxes = [retry, edit, again].map((button) => button.getBoundingClientRect());
+    if (!retry.checkVisibility() || boxes.some((box) => box.height !== boxes[0].height || box.top !== boxes[0].top)
+        || (retry.ariaDisabled === "true") !== (attempt !== null)
+        || getComputedStyle(retry).backgroundColor !== getComputedStyle(edit).backgroundColor) {
+      throw new Error(`Retry specimen: ${label}`);
+    }
+  }
   const priorRow = {
     ...planReviewTask.review.review.window.rows[0], display: `1 item moved to ${galleryMoveDisplay}`,
     expanded: false, position_in_set: 1, set_size: 3,
@@ -4414,7 +4444,7 @@ window.addEventListener("unhandledrejection", (event) => {
     panel: rectangle(panel), status: rectangle(panel.querySelector(".nami-plan-review__status")),
     viewport: rectangle(panel.querySelector(".nami-plan-review__list")),
     horizontal_scroll: getComputedStyle(panel.querySelector(".nami-plan-review__list")).overflowX,
-    controls: [...panel.querySelectorAll('[data-action="execute"], [data-action="plan-again"], [data-action="pause"], [data-action="resume"], [data-action="cancel"]')]
+    controls: [...panel.querySelectorAll('[data-action="execute"], [data-action="plan-again"], [data-action="retry"], [data-action="edit-setup"], [data-action="pause"], [data-action="resume"], [data-action="cancel"]')]
       .filter((control) => control.closest("[hidden]") === null).map(rectangle),
     rows: [...panel.querySelectorAll("[data-node-id]")].map(rectangle),
   }));

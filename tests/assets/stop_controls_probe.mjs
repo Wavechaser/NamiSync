@@ -18,10 +18,11 @@ const walk = (root) => [root, ...root.children.flatMap(walk)];
 const SESSION = "5".repeat(32);
 const OFFERED = true, WITHHELD = false;
 
-for (const [kind, create, noun, live, again] of [
-  ["sync-plan", createPlanReviewPanel, "planning", "Planning", "Create a new task to plan these folders again."],
+for (const [kind, create, noun, live, alone, again] of [
+  ["sync-plan", createPlanReviewPanel, "planning", "Planning", "",
+    "Select Retry to plan these folders again, or Edit setup to change them first."],
   ["inventory", createInventoryReviewPanel, "inventory scan", "Inventory scan",
-    "No scan was recorded. Create a new task to scan this folder again."],
+    "No scan was recorded.", "No scan was recorded. Select Retry to scan this folder again, or Edit setup to change it first."],
 ]) {
   const calls = [];
   const callbacks = new Proxy({}, { get: (_target, name) => (...args) => { calls.push([name, ...args]); } });
@@ -119,7 +120,13 @@ for (const [kind, create, noun, live, again] of [
     panel.render(session(ended("canceled"), { sessionReleased: released }));
     assert.equal(control("cancel").parentElement.hidden, true, "an ended session offers nothing to stop");
     assert.equal(text("status-title"), `${live} canceled`);
-    assert.equal(text("status"), again);
+    assert.equal(text("status"), alone, "no direction while neither control is offered");
+    panel.render(session(ended("canceled"), { sessionReleased: released,
+      form: { source: { text: "C:\\source" }, target: { text: "D:\\target" }, options: null, attempt: null, setup: { can_edit: true } } }));
+    // Retry waits for the release, and so does the direction to it.
+    assert.equal(text("status"), released ? again : alone);
+    const shown = (name) => walk(panel.element).find((node) => node.dataset.action === name).hidden === false;
+    assert.deepEqual([shown("retry"), shown("edit-setup")], [released, true]);
     assert.doesNotMatch(text("status-summary"), /ready|in progress/i);
   }
   panel.render(session(ended("completed"), { sessionReleased: true }));

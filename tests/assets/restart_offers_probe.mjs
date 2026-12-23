@@ -1,0 +1,259 @@
+// Retry and Edit setup on both review pages (M2-B9b): Retry is offered when the
+// task's last attempt was canceled, failed, refused, partial or never ran, and
+// every text that names one of the two, or Plan again, names one shown beside it.
+//
+// Run through tests/interfaces/web/test_review_parity.py, which supplies the
+// paired Plan and Inventory fixture.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { importAsset, installFakeDom } from "./fake_dom.mjs";
+import { liveSnapshot, taskFixture, taskWith, terminalSnapshot } from "./task_fixture.mjs";
+
+const [assetRoot, fixturePath] = process.argv.slice(2);
+installFakeDom();
+const modules = new Map();
+const { createPlanReviewPanel } = await importAsset(assetRoot, "plan_review.js", modules);
+const { createInventoryReviewPanel } = await importAsset(assetRoot, "inventory_review.js", modules);
+const { createTaskRail } = await importAsset(assetRoot, "rail.js", modules);
+const { cause, wording } = await importAsset(assetRoot, "causes.js", modules);
+const { bindReview, planCommand } = await importAsset(assetRoot, "task_record.js", modules);
+const { keptNotice, restartOffers, taskStatusDigest } = await importAsset(assetRoot, "task_status.js", modules);
+const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
+const walk = (root) => [root, ...root.children.flatMap(walk)];
+const SESSION = "5".repeat(32);
+const PLAN = "2".repeat(32);
+const calls = [];
+const callbacks = new Proxy({}, { get: (_target, name) => (...args) => { calls.push([name, ...args]); } });
+const pages = {
+  plan: createPlanReviewPanel(callbacks, { expanded: false }),
+  integrity: createInventoryReviewPanel(callbacks, { expanded: false }),
+};
+const rail = createTaskRail(callbacks);
+const shownText = (node) => node.hidden ? "" : [node._text, ...node.children.map(shownText)].join(" ");
+const action = (page, name) => walk(pages[page].element).find((node) => node.dataset.action === name);
+const offered = (page, name) => action(page, name)?.hidden === false;
+const status = (page) => walk(pages[page].element).find((node) => node.classList.contains("nami-plan-review__status")).textContent;
+
+const result = (more) => ({ ...terminalSnapshot("task-restart", SESSION, 3).terminal_result, ...more });
+const ended = (state, value) => ({ ...terminalSnapshot("task-restart", SESSION, 3), session_state: state, lifecycle_state: state,
+  terminal_result: value });
+const form = (canEdit = true, canPlanAgain = true) => ({ source: { text: "C:\\root" }, target: { text: "D:\\target" }, options: null,
+  attempt: null, canPlanAgain, setup: { can_edit: canEdit } });
+const view = { canRetry: true, canEditSetup: true, canPlanAgain: true };
+const sync = (state, patch = {}) => taskFixture({ taskId: "task-restart", label: "Restart", taskKind: "sync-plan", sessionKind: "sync-plan",
+  sessionId: SESSION, sessionState: state, sessionReleased: state !== "active", review: null, inventoryReview: null, error: null,
+  inventoryError: null, startMessage: null, close: null, executionExists: false, executionAttempt: null, workPane: "plan",
+  planRequestId: PLAN, form: form(), snapshot: null, ...patch });
+const executionReview = (value) => ({ summary: structuredClone(fixture.plan.default.summary), pending: null, message: null, recovery: null,
+  reload: null, planDetail: null, executionDetail: null, follow: null,
+  window: { ...structuredClone(fixture.plan.default.window),
+    rows: fixture.plan.default.window.rows.map((row) => ({ ...structuredClone(row), execution: null })),
+    execution: { execution_revision: 1, session_id: SESSION, result: value, failed_operation_count: 0, disk_capacity_failure_count: 0,
+      has_successful_copied_files: true, gap: null, trash_location: null } } });
+const executed = (state, value, patch = {}) => sync(state, { sessionKind: "sync-execution", executionExists: true, executionSessionId: SESSION,
+  review: executionReview(value), snapshot: value === null ? null : ended(state, value), ...patch });
+const inventory = (kind, state, value = null, patch = {}) => taskFixture({ taskId: "task-restart", label: "Restart", taskKind: "inventory",
+  sessionKind: kind, sessionId: SESSION, sessionState: state, sessionReleased: state !== "active", requestId: "7".repeat(32),
+  review: null, inventoryReview: null, inventoryLoading: false, inventoryError: null, startMessage: null, inventoryViewUnconfirmed: false,
+  inventoryAction: null, error: null, close: null, workPane: "verify", form: form(true, false),
+  snapshot: value === null ? null : ended(state, value), ...patch });
+const keptRun = (value) => ({ ...structuredClone(fixture.inventory.views.default), pending: null, message: null, detail: null,
+  queuedSearchQuery: null, scrollTop: 0, window: { ...structuredClone(fixture.inventory.views.default.window),
+    integrity: { session_id: SESSION, complete: true, result: value } } });
+
+const cases = [
+  // A Sync task before it executes.
+  ["plan canceled", sync("canceled"), true, "plan", "Select Retry to plan these folders again, or Edit setup to change them first."],
+  ["plan failed", sync("failed", { snapshot: ended("failed", result({ headline: "failed", error: "The scan failed." })) }), true, "plan",
+    "Select Retry to plan these folders again, or Edit setup to change them first."],
+  ["plan refused", sync("refused"), true, "plan", "Select Retry to plan these folders again, or Edit setup to change them first."],
+  ["plan ready", sync("completed"), false, "plan", null],
+  ["planning", sync("active", { snapshot: liveSnapshot(SESSION, "running") }), null, "plan", null],
+  // Its execution, whatever its session's state says of an unknown result.
+  ...[["success", "completed", false], ["all-noop", "completed", false], ["degraded", "completed", false],
+    ["mismatch", "completed", false], ["verification-incomplete", "completed", false],
+    ["partial", "failed", true], ["failed", "failed", true], ["canceled", "canceled", true]]
+    .map(([headline, state, retry]) => [`execution ${headline}`, executed(state, result({ headline, canceled: headline === "canceled" })), retry, "plan", null]),
+  // The host heads a canceled run with the mismatch it had found.
+  ["execution canceled after a mismatch", executed("canceled", result({ headline: "mismatch", canceled: true })), true, "plan", null],
+  ["execution unrun", executed("refused", result({ headline: "refused", disposition: "unrun" })), true, "plan", null],
+  ["execution unrun, whatever its headline", executed("completed", result({ headline: "degraded", disposition: "unrun" })), true, "plan", null],
+  ...[["completed", false], ["failed", true], ["canceled", true], ["refused", true]]
+    .map(([state, retry]) => [`execution ${state}, result unread`, executed(state, null), retry, "plan", null]),
+  // A later Verify is not the task's attempt to sync.
+  ["execution success, Verify failed", executed("completed", result({ headline: "success" }), { sessionKind: "verify", sessionId: "6".repeat(32),
+    sessionState: "failed", snapshot: null }), false, "plan", null],
+  ["execution failed, Verify completed", executed("failed", result({ headline: "failed" }), { sessionKind: "verify", sessionId: "6".repeat(32),
+    sessionState: "completed", snapshot: null }), true, "plan", null],
+  // Not before the host has released the session: it would refuse. No text names Retry then.
+  ["plan canceled, not released", sync("canceled", { sessionReleased: false }), false, "plan", ""],
+  ["execution failed, not released", executed("failed", result({ headline: "failed" }), { sessionReleased: false }), false, "plan", null],
+  ["scan canceled, not released", inventory("inventory", "canceled", null, { sessionReleased: false }), false, "integrity", "No scan was recorded."],
+  // An Inventory task while it has no scan. Its later scans and checks run again in the task.
+  ...["canceled", "failed", "refused"].map((state) => [`scan ${state}`, inventory("inventory", state), true, "integrity",
+    "No scan was recorded. Select Retry to scan this folder again, or Edit setup to change it first."]),
+  ...["canceled", "failed", "refused"].flatMap((state) => [
+    [`Refresh ${state}, an earlier scan shown`, inventory("inventory", state, null, { inventoryReview: keptRun(null) }), false, "integrity", null],
+    [`scan ${state}, not yet known whether one is recorded`, inventory("inventory", state, null, { inventoryLoading: true }), false, "integrity", null],
+    [`scan ${state}, the record unread`, inventory("inventory", state, null, { inventoryError: cause("inventory_unavailable", { sessionId: SESSION }) }), false, "integrity", null],
+  ]),
+  ["scan completed", inventory("inventory", "completed", null, { inventoryReview: keptRun(null) }), false, "integrity", null],
+  ["scanning", inventory("inventory", "active", null, { snapshot: liveSnapshot(SESSION, "running") }), null, "integrity", null],
+  ...["verify", "baseline"].flatMap((kind) => [
+    ...[["success", "completed", false], ["mismatch", "completed", false], ["verification-incomplete", "completed", false],
+      ["degraded", "completed", false], ["failed", "failed", false], ["partial", "completed", false], ["canceled", "canceled", false]]
+      .map(([headline, state, retry]) => [`${kind} ${headline}`, inventory(kind, state, result({ headline, canceled: headline === "canceled" }),
+        { inventoryReview: keptRun(null) }), retry, "integrity", null]),
+    // The released run's result is the review's.
+    [`${kind} failed, kept`, inventory(kind, "completed", null, { inventoryReview: keptRun(result({ headline: "failed" })) }), false, "integrity", null],
+    [`${kind} canceled, result unread`, inventory(kind, "canceled"), false, "integrity", null],
+    [`${kind} completed, result unread`, inventory(kind, "completed"), false, "integrity", null],
+  ]),
+];
+
+const NAMES = [["retry", /\bRetry\b/], ["edit-setup", /Edit setup/], ["plan-again", /Plan [Aa]gain/]];
+// No text names a control that is not on the page with it.
+function namesOnlyOffered(page, label) {
+  const text = shownText(walk(pages[page].element).find((node) => node.classList.contains("nami-plan-review__status-meta")));
+  for (const [name, words] of NAMES) {
+    if (words.test(text)) assert.ok(offered(page, name), `${label}: "${text}" names ${name}`);
+  }
+}
+for (const [label, task, retry, page, advice] of cases) {
+  const eligible = retry !== null;
+  assert.deepEqual({ ...restartOffers(task) }, { editSetup: eligible, retry: retry === true, planAgain: page === "plan" }, label);
+  pages[page].render(task, view);
+  assert.deepEqual([offered(page, "retry"), offered(page, "edit-setup")], [retry === true, eligible], label);
+  if (advice !== null) assert.equal(status(page), advice, label);
+  namesOnlyOffered(page, label);
+  // The rail names what the page it opens offers.
+  rail.render([task], task.id, null, "task", null, new Map([[task.id, view]]));
+  const card = walk(rail.element).find((node) => node.classList.contains("nami-task-card__status"));
+  if (/Retry is available/.test(card.textContent)) assert.equal(retry, true, label);
+  if (/Plan again/.test(card.textContent)) assert.equal(retry, false, label);
+  // Withheld, neither is shown, nor named: the host offers no Edit setup, or a listed task replaced this one.
+  for (const [why, value, given] of [
+    ["not offered by the host", taskWith(task, { form: form(false, page === "plan") }), { canPlanAgain: true }],
+    ["replaced", task, { replaced: true, canPlanAgain: true }],
+  ]) {
+    pages[page].render(value, given);
+    assert.deepEqual([offered(page, "retry"), offered(page, "edit-setup")], [false, false], `${label}, ${why}`);
+    assert.doesNotMatch(status(page), /Retry|Edit setup/, `${label}, ${why}`);
+    namesOnlyOffered(page, `${label}, ${why}`);
+    assert.doesNotMatch(taskStatusDigest(value, false, given).detail ?? "", /Retry is available/, `${label}, ${why}`);
+  }
+  if (retry !== true) continue;
+  // Offered but not usable now, then usable: one click sends this task and the control it came from.
+  pages[page].render(task, { ...view, canRetry: false });
+  assert.deepEqual([action(page, "retry").disabled, action(page, "retry").hidden], [true, false], label);
+  calls.length = 0;
+  action(page, "retry").dispatch("click");
+  assert.equal(calls.length, 0, label);
+  pages[page].render(task, view);
+  action(page, "retry").dispatch("click");
+  assert.ok(calls.length === 1 && calls[0][0] === "onRetry" && calls[0][1] === task && calls[0][2] === action(page, "retry"), label);
+}
+
+// Advice inside an execution's own message names the same control.
+{
+  const refused = cause("execution_refused", { origin: "commitment", codes: [] });
+  const task = executed("refused", result({ headline: "refused", disposition: "unrun" }));
+  task.review.review.message = refused;
+  pages.plan.render(task, view);
+  assert.match(status("plan"), /Execution commitment is invalid\. Select Retry\./);
+  pages.plan.render(task, { replaced: true, canPlanAgain: true });
+  assert.match(status("plan"), /Restart task with Plan Again\./);
+  const full = executed("failed", result({ headline: "failed" }));
+  Object.assign(full.review.review.window.execution, { failed_operation_count: 1, disk_capacity_failure_count: 1 });
+  pages.plan.render(full, view);
+  assert.match(status("plan"), /Free target space, then select Retry\./);
+  pages.plan.render(full, { replaced: true, canPlanAgain: true });
+  assert.match(status("plan"), /Free target space, then restart task with Plan Again\./);
+}
+
+// A replaced ledger, read on the page that offers Edit setup, on a Sync task's Integrity page, and where none is.
+{
+  const replacedLedger = cause("ledger_restored");
+  const scan = inventory("inventory", "completed", null, { inventoryError: replacedLedger });
+  pages.integrity.render(scan, view);
+  assert.match(status("integrity"), /Select Edit setup and choose the folder again\./);
+  assert.ok(offered("integrity", "edit-setup"));
+  pages.integrity.render(scan, { replaced: true });
+  assert.match(status("integrity"), /^The ledger was replaced after this folder was chosen\.$/);
+  const verified = executed("completed", result({ headline: "success" }), { inventoryError: replacedLedger, workPane: "verify" });
+  pages.integrity.render(verified, view);
+  assert.match(status("integrity"), /Select Sync, then Edit setup, and choose the folder again\./);
+  assert.equal(offered("integrity", "edit-setup"), false);
+}
+
+// The review waits for the attempt, also once its outcome cannot be read.
+for (const running of [true, false]) {
+  const task = sync("completed");
+  const review = bindReview(task, { message: null });
+  assert.equal(review.pending, null);
+  assert.equal(planCommand(task), null);
+  task.attempts.start.form = { ...form(), attempt: { kind: "replace", sessionId: SESSION, running, dispatched: true, recovery: null, opened: null } };
+  assert.equal(review.pending, "replace");
+  assert.equal(planCommand(task), task.attempts.start.form.attempt);
+}
+
+// The attempt: what it says, Retry held in place, and Check outcome for its own start.
+for (const [page, task, creating] of [
+  ["plan", sync("canceled"), "Creating plan…"],
+  ["plan", executed("failed", result({ headline: "failed" })), "Creating plan…"],
+  ["integrity", inventory("inventory", "canceled"), "Starting inventory scan…"],
+]) {
+  const attempting = (more) => {
+    const attempt = { kind: "replace", sessionId: SESSION, running: true, dispatched: true, recovery: null, opened: null, ...more };
+    const value = taskWith(task, { form: { ...form(true, page === "plan"), attempt } });
+    if (value.review.review) value.review.review = { ...value.review.review, pending: "replace" };
+    pages[page].render(value, {});
+    return value;
+  };
+  attempting({});
+  assert.ok(status(page).includes(creating), status(page));
+  assert.deepEqual([action(page, "retry").disabled, action(page, "retry").ariaDisabled, action(page, "edit-setup").disabled], [false, "true", true],
+    "Retry keeps the focus while it waits");
+  assert.doesNotMatch(status(page), /Select Retry|Edit setup/);
+  calls.length = 0;
+  action(page, "retry").dispatch("click");
+  assert.equal(calls.length, 0);
+  attempting({ confirming: true });
+  assert.match(status(page), /Confirm replacing this task in the dialog\./);
+  const lost = attempting({ recovery: { state: "unavailable", canCheck: true, checking: false, message: cause("outcome_unavailable") } });
+  const check = walk(pages[page].element).find((node) => node.dataset.control === "check");
+  assert.deepEqual([check.hidden, check.disabled], [false, false]);
+  assert.ok(status(page).includes(wording(cause("outcome_unavailable"))));
+  calls.length = 0;
+  check.dispatch("click");
+  assert.ok(calls.length === 1 && calls[0][0] === "onCheckRetry" && calls[0][1] === lost, JSON.stringify(calls.map(([name]) => name)));
+  attempting({ recovery: { state: "unavailable", canCheck: true, checking: true, message: cause("outcome_unavailable") } });
+  assert.equal(check.disabled, true);
+  attempting({ running: false, recovery: { state: "fixed-unknown", canCheck: false, checking: false, message: cause("outcome_unconfirmed") } });
+  assert.ok(status(page).includes(wording(cause("outcome_unconfirmed"))));
+  assert.doesNotMatch(status(page), /cancel/i, "no Cancel was sent");
+  // Refused: the task says why, with the controls it names back.
+  for (const code of ["replace_folders", "replace_ledger_restored", "replace_draft_refused", "replace_refused"]) {
+    pages[page].render(taskWith(task, { startMessage: cause(code) }), view);
+    assert.ok(status(page).includes(wording(cause(code))), code);
+    assert.deepEqual([action(page, "retry").disabled, action(page, "retry").ariaDisabled, action(page, "edit-setup").disabled], [false, null, false]);
+    namesOnlyOffered(page, code);
+  }
+}
+// A Sync task's Integrity page has neither control, so it does not repeat the refusal.
+pages.integrity.render(executed("failed", result({ headline: "failed" }), { startMessage: cause("replace_folders"), workPane: "verify" }), view);
+assert.doesNotMatch(status("integrity"), /Edit setup/);
+
+// Why the host kept the task this one replaced, while a list still names it.
+for (const [kept, says] of [["audit-degraded", cause("replace_kept_audit")], ["close-failed", cause("replace_kept_close")], [null, null]]) {
+  const old = sync("failed", { taskId: "task-old" });
+  for (const [page, value] of [["plan", sync("active")], ["plan", executed("active", null)], ["integrity", inventory("inventory", "active")]]) {
+    const child = taskWith(value, { predecessor: { task_id: "task-old", run_token: null, kept } });
+    const note = keptNotice(child, new Map([[old.id, old], [child.id, child]]));
+    assert.equal(wording(note), wording(says));
+    pages[page].render(child, { keptNotice: note });
+    if (says !== null) assert.ok(status(page).includes(wording(says)), status(page));
+    assert.equal(keptNotice(child, new Map([[child.id, child]])), null, "the note ends with the old task");
+  }
+}
+console.log("ok");
