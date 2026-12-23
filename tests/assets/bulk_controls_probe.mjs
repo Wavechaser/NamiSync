@@ -113,7 +113,7 @@ if (process.argv[3] === "rail") {
   globalThis.probe = taskProbe();
   globalThis.taskHarness = {
     listTasks: () => Promise.resolve({tasks: [{task_id: "task-"+"1".repeat(32), session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null}]}),
-    readSetup: () => Promise.resolve({snapshot: {setup_state:"default", task_kind:null,source:null,target:null,root:null,options:{filters:[],deletion_policy:"trash",trash_on_update:false,preservation:{preserve_ads:false,preserve_created:true,preserve_acl:false},propagate_source_casing:false,verify_after_execute:false},plan_again:null},recents:{sources:[],targets:[],pairs:[]}}),
+    readSetup: () => Promise.resolve({snapshot: {setup_state:"default", task_kind:null,source:null,target:null,root:null,options:{filters:[],deletion_policy:"trash",trash_on_update:false,preservation:{preserve_ads:false,preserve_created:true,preserve_acl:false},propagate_source_casing:false,verify_after_execute:false},plan_again:null,can_edit:false},recents:{sources:[],targets:[],pairs:[]}}),
     controlAllTasks(action, onDelayed) {
       calls.push(["control-all",action]);
       return new Promise((resolve,reject) => bulkControls.push({resolve,reject}));

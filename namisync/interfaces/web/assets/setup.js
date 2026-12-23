@@ -7,6 +7,8 @@ import { createPresetsCard } from "./presets.js";
 
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
 
+const DRAFT_NOTE = "Changes here are a draft and can't be started yet. Going back discards them; the task stays as it is.";
+
 function createButton(text, classes = "nami-button") {
   const button = document.createElement("button");
   button.type = "button";
@@ -191,9 +193,13 @@ function createLocationRow(purpose, handlers) {
   return { field, label, input, clear, picker, status, mounts, renderRecents, setOpen };
 }
 
-function locationStatus(location) {
+function locationStatus(location, mountsOffered) {
   if (location == null) return "";
   if (location.state === "resolved") return "";
+  // A saved folder comes with no choice of mount; browsing for it brings one.
+  if (location.state === "ambiguous" && !mountsOffered) {
+    return "This volume is mounted more than once. Browse for the folder to choose one.";
+  }
   return location.detail ?? "Check folder access or choose another folder.";
 }
 
@@ -251,6 +257,9 @@ export function createSetupPanel(callbacks) {
   const addPair = createButton("Add pair", "nami-button nami-setup__pair-action nami-setup__add-pair");
   const startBatch = createButton("Create batch", "nami-button nami-button--primary nami-setup__pair-action");
   const planAgain = createButton("Plan again", "nami-button nami-setup__primary-action");
+  // Leaves an Edit setup draft (M2-B9a); optional, as presets are.
+  const back = createButton("Back to task", "nami-button nami-setup__primary-action");
+  back.dataset.action = "setup-draft-back";
   const planAgainChoices = document.createElement("div");
   const batch = document.createElement("div");
   const batchViewport = document.createElement("div");
@@ -270,6 +279,7 @@ export function createSetupPanel(callbacks) {
   let renderedModel = null;
   const originsShown = new WeakSet();
   let moreExpanded = false;
+  let draftShown = false;
 
   root.classList.add("nami-work-panel__setup", "nami-setup");
   setupCard.classList.add("nami-card", "nami-setup__card");
@@ -347,7 +357,7 @@ export function createSetupPanel(callbacks) {
     advancedOptions.hidden = false;
   }
   actions.classList.add("nami-setup__actions");
-  actions.append(actionStatus, startPlan, startInventory, addPair, planAgain);
+  actions.append(actionStatus, startPlan, startInventory, addPair, planAgain, back);
   planAgainChoices.classList.add("nami-setup__plan-again-mounts");
   batch.classList.add("nami-setup__batch");
   batchViewport.classList.add("nami-table-scroll", "nami-setup__pair-viewport", "nami-setup__batch-viewport");
@@ -436,12 +446,14 @@ export function createSetupPanel(callbacks) {
   startBatch.addEventListener("click", () => handlers.onStartBatch());
   clearBatch.addEventListener("click", () => handlers.onClearBatchResults());
   planAgain.addEventListener("click", () => handlers.onPlanAgain());
+  back.addEventListener("click", () => callbacks.onCloseDraft?.());
   refreshRecents.addEventListener("click", () => handlers.onRefreshRecents());
 
   function renderLocation(row, value, recents, editable, text) {
     if (document.activeElement !== row.input && row.input.value !== value.text) row.input.value = value.text;
     row.input.dataset.state = value.location?.state ?? "unresolved";
-    const status = locationStatus(value.location);
+    const candidates = value.location?.state === "ambiguous" && (typeof value.continuationId === "string" || value.candidate !== null) ? value.location.candidates : [];
+    const status = locationStatus(value.location, candidates.length > 0);
     const message = status && value.candidate?.kind === "remembered_location"
       && value.location.state !== "ambiguous" && value.location.detail
       ? `${status} Reconnect the drive or choose another folder.` : status;
@@ -450,7 +462,6 @@ export function createSetupPanel(callbacks) {
     row.renderRecents(recents, editable);
     renderText(row.label, text);
     row.mounts.replaceChildren();
-    const candidates = value.location?.state === "ambiguous" && (typeof value.continuationId === "string" || value.candidate !== null) ? value.location.candidates : [];
     candidates.forEach((candidate, index) => {
       const button = createButton("", "nami-button nami-setup__mount");
       button.dataset.mountIndex = String(index);
@@ -658,7 +669,14 @@ export function createSetupPanel(callbacks) {
       return;
     }
     root.hidden = false;
-    if (setup.setup_state === "frozen" && setup.task_kind === "sync-plan") {
+    // An Edit setup draft: the task keeps what it started with, and the draft
+    // has no start until M2-B9b, so none is shown and the note says so.
+    const draft = model.draft === true;
+    renderText(heading, draft ? "Edit setup" : "Setup");
+    if (draft) {
+      renderText(guidance, DRAFT_NOTE);
+      guidance.hidden = false;
+    } else if (setup.setup_state === "frozen" && setup.task_kind === "sync-plan") {
       const message = model.artifactReady
         ? "Plan is ready. Plan again resolves the reviewed identities freshly."
         : view.sessionState === "active"
@@ -689,7 +707,11 @@ export function createSetupPanel(callbacks) {
       const active = document.activeElement;
       if (active == null || active === document.body) heading.focus();
     }
+    // Opening took the review and its focus away.
+    if (draft && !draftShown) heading.focus();
+    draftShown = draft;
     const editable = model.editable;
+    const starts = editable && !draft;
     const locked = model.attempt !== null;
     const controlsEditable = editable && !locked && !view.batchRunning
       && !view.closePending;
@@ -704,7 +726,7 @@ export function createSetupPanel(callbacks) {
     }
     renderedModel = model;
     locationContext = nextLocationContext;
-    mode.element.hidden = !editable;
+    mode.element.hidden = !starts;
     mode.render([["sync-plan", "Sync"], ["inventory", "Integrity"]].map(([id, label]) => ({
       id, label, current: id === selectedMode, available: controlsEditable,
       reason: controlsEditable ? null : "Task type is locked while Setup is busy.",
@@ -755,21 +777,22 @@ export function createSetupPanel(callbacks) {
     renderText(startPlan, retryKind === "sync-plan" ? "Check outcome" : "Create plan");
     renderText(startInventory, retryKind === "inventory" ? "Check outcome" : "Create inventory");
     renderText(planAgain, retryKind === "plan-again" ? "Check outcome" : "Plan again");
-    startPlan.hidden = selectedMode !== "sync-plan" || !editable;
+    startPlan.hidden = selectedMode !== "sync-plan" || !starts;
     startPlan.disabled = retryKind === "sync-plan"
       ? view.batchRunning || view.closePending
       : !controlsEditable || sourceChoosing || targetChoosing || view.batchPending || !model.source.text || !model.target.text || sourceNeedsMount || targetNeedsMount;
-    startInventory.hidden = selectedMode !== "inventory" || !editable;
+    startInventory.hidden = selectedMode !== "inventory" || !starts;
     startInventory.disabled = retryKind === "inventory"
       ? view.batchRunning || view.closePending
       : !controlsEditable || sourceChoosing || view.batchPending || !model.source.text || sourceNeedsMount;
-    addPair.hidden = selectedMode !== "sync-plan" || !editable;
+    addPair.hidden = selectedMode !== "sync-plan" || !starts;
+    back.hidden = !draft;
     addPair.disabled = !controlsEditable || view.batchRunning || sourceChoosing || targetChoosing
       || view.batchUnknown
       || (!model.source.text && !model.target.text)
       || view.batchFull;
     renderText(startBatch, view.canCheckBatch ? "Check outcome" : "Create batch");
-    startBatch.disabled = !editable || selectedMode !== "sync-plan" || view.closePending || locked
+    startBatch.disabled = !starts || selectedMode !== "sync-plan" || view.closePending || locked
       || (!view.canCheckBatch && (view.batchRunning || view.batchUnknown
         || view.batch.every((row) => row.state !== "queued")));
     planAgain.hidden = !model.canPlanAgain;
@@ -791,6 +814,7 @@ export function createSetupPanel(callbacks) {
     element: root, modeSelector: mode.element, render,
     suspend() {
       mode.element.hidden = true;
+      draftShown = false;
       presets?.suspend();
     },
   });

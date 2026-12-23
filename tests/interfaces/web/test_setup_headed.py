@@ -205,6 +205,15 @@ def test_m1_6_installed_setup_flow(
     assert result["revisit_task_count"] == result["task_count_before_revisit"]
     assert result["revisit_plan_review_visible"] is True
     assert result["revisit_selected_task"] == "Task 1"
+    assert result["draft"] == {
+        "heading": "Edit setup",
+        "folders": [frozen["source"]["display"], frozen["target"]["display"]],
+        "actions": ["Save preset", "Back to task"],
+        "selector": False,
+        "task_count": result["revisit_task_count"],
+        "review_restored": True,
+        "focus_restored": True,
+    }
     assert set(result["screenshots"]) == {"editable", "editable-expanded", "plan-review"}
 
 

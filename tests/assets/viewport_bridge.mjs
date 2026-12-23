@@ -36,6 +36,7 @@ const names = [
   "controlExecution",
   "createTask",
   "echoReadiness",
+  "editSetup",
   "getExecutionDetail",
   "getInventoryDetail",
   "getInventoryItemAnchor",

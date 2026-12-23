@@ -327,7 +327,7 @@ testWindow.queueResults("read_setup_defaults", setupOptions, setupOptions);
 testWindow.failCommand("read_setup_defaults", 1);
 assert.deepEqual(await bridge.readSetupDefaults(), setupOptions);
 assert.equal(testWindow.requests.length, defaultsRequestCount + 3, "current read retries once");
-const setupLocation = { display: "C:\\Selected", location_id: null };
+const setupLocation = { display: "C:\\Selected" };
 const defaultSetup = {
   setup_state: "default",
   task_kind: null,
@@ -336,6 +336,7 @@ const defaultSetup = {
   root: null,
   options: setupOptions,
   plan_again: null,
+  can_edit: false,
 };
 const taskId = `task-${"4".repeat(32)}`;
 const otherTaskId = `task-${"5".repeat(32)}`;
@@ -456,7 +457,7 @@ const frozenPlanSetup = {
   setup_state: "frozen",
   task_kind: "sync-plan",
   source: setupLocation,
-  target: { display: "D:\\Selected", location_id: "2" },
+  target: { display: "D:\\Selected" },
   root: null,
   options: setupOptions,
   plan_again: {
@@ -465,6 +466,7 @@ const frozenPlanSetup = {
     target_state: "resolved",
     target_candidates: [],
   },
+  can_edit: true,
 };
 const validTaskSetupRead = {
   task_id: taskId,
@@ -546,7 +548,12 @@ const inconsistentSetups = [
     root: setupLocation,
     options: setupOptions,
     plan_again: null,
+    can_edit: true,
   },
+  { ...defaultSetup, can_edit: true },
+  { ...frozenPlanSetup, can_edit: undefined },
+  // A started task's folders cross as text only: no ledger id (M2-B9a).
+  { ...frozenPlanSetup, target: { display: "D:\\Selected", location_id: "2" } },
 ];
 for (const snapshot of inconsistentSetups) {
   const invalid = { task_id: taskId, snapshot, recents: null };

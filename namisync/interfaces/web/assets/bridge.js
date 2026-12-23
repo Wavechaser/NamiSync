@@ -21,6 +21,7 @@ const COMMAND_POLICY_JSON = `{
   "create_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "list_tasks": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "read_setup": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
+  "edit_setup": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_setup_defaults": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "commit_setup_defaults": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "probe_recent_pairs": {"response_policy": "local-5-seconds", "retry": "none", "phase": "open"},
@@ -1357,6 +1358,16 @@ export async function readSetup(taskId = null) {
   return dispatchAttempt("read_setup", payload, validateResult, SETUP_READ_TIMEOUT_MS);
 }
 
+// A started task's Setup with its folders found and admitted afresh (M2-B9a).
+// Not replayed, as applyPreset is not: it looks through the mounts and admits
+// folders natively, with no deadline.
+export function editSetup(taskId, onDelayed = null) {
+  if (typeof taskId !== "string" || !TASK_PATTERN.test(taskId)) throw new TypeError("editSetup requires a task id");
+  return dispatchAttempt("edit_setup", Object.freeze({ task_id: taskId }),
+    (value) => validateSetupDraft(value) && value.task_id === taskId,
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.edit_setup.response_policy], false, onDelayed);
+}
+
 export async function prepareSetup(options) {
   if (!isSetupOptions(options)) {
     throw new TypeError("prepareSetup requires complete Setup options");
@@ -1557,6 +1568,10 @@ function validatePresetAvailability(value) {
 }
 
 // A fresh admission per location: a slot only when resolved, never a continuation.
+function isSavedChoice(value, purpose) {
+  return validateLocationChoice(value) && value.purpose === purpose && value.continuation_id === null;
+}
+
 function validatePresetApplication(value) {
   if (!isExactObject(value, ["disposition", "reason", "preset", "source", "target", "root", "options"])) {
     return false;
@@ -1568,14 +1583,24 @@ function validatePresetApplication(value) {
   }
   if (value.disposition !== "applied" || value.reason !== null
       || !validatePresetSummary(value.preset)) return false;
-  const choice = (item, purpose) => validateLocationChoice(item)
-    && item.purpose === purpose && item.continuation_id === null;
   if (value.preset.kind === "sync") {
+    return isSavedChoice(value.source, "source") && isSavedChoice(value.target, "target")
+      && value.root === null && isSetupOptions(value.options);
+  }
+  return value.source === null && value.target === null && isSavedChoice(value.root, "inventory")
+    && value.options === null;
+}
+
+// Every folder has text to show, found or not: the path the task started on stands in.
+function validateSetupDraft(value) {
+  if (!isExactObject(value, ["task_id", "task_kind", "source", "target", "root", "options"])) return false;
+  const choice = (item, purpose) => isSavedChoice(item, purpose) && item.display !== null;
+  if (value.task_kind === "sync-plan") {
     return choice(value.source, "source") && choice(value.target, "target")
       && value.root === null && isSetupOptions(value.options);
   }
-  return value.source === null && value.target === null && choice(value.root, "inventory")
-    && value.options === null;
+  return value.task_kind === "inventory" && value.source === null && value.target === null
+    && choice(value.root, "inventory") && value.options === null;
 }
 
 // A change names the preset only as saved or renamed, and a recovery's
@@ -2843,7 +2868,8 @@ function validateRecentLocation(value) {
 }
 
 function validateSetupSnapshot(value) {
-  if (!isExactObject(value, ["setup_state", "task_kind", "source", "target", "root", "options", "plan_again"])) return false;
+  if (!isExactObject(value, ["setup_state", "task_kind", "source", "target", "root", "options", "plan_again", "can_edit"])) return false;
+  if (typeof value.can_edit !== "boolean") return false;
   if (!["default", "frozen"].includes(value.setup_state)
       || (value.task_kind !== null && !TASK_KINDS.includes(value.task_kind))) return false;
   if (![value.source, value.target, value.root].every(validateSetupLocation)) return false;
@@ -2852,7 +2878,7 @@ function validateSetupSnapshot(value) {
   if (value.setup_state === "default") {
     return value.task_kind === null
       && value.source === null && value.target === null && value.root === null
-      && value.options !== null && value.plan_again === null;
+      && value.options !== null && value.plan_again === null && !value.can_edit;
   }
   if (value.task_kind === "sync-plan") {
     return value.source !== null && value.target !== null && value.root === null
@@ -2866,9 +2892,7 @@ function validateSetupSnapshot(value) {
 }
 
 function validateSetupLocation(value) {
-  return value === null || (isExactObject(value, ["display", "location_id"])
-    && isValidUnicode(value.display)
-    && (value.location_id === null || isLocationId(value.location_id)));
+  return value === null || (isExactObject(value, ["display"]) && isValidUnicode(value.display));
 }
 
 function validatePlanAgainReadiness(value) {

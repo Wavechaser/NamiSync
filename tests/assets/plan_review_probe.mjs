@@ -238,7 +238,7 @@ const createPlanReviewPanel = (...args) => {
 
 const calls = [];
 const callbacks = Object.fromEntries([
-  "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain", "onCheckPlan",
+  "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain", "onEditSetup", "onCheckPlan",
   "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onNavigationInterrupt",
 ].map((name) => [name, (...args) => calls.push([name, ...args])]));
 
@@ -704,6 +704,36 @@ assert.equal(planAgainButton.children.length, 1);
 assert.equal(planAgainButton.textContent, "");
 assert.equal(planAgainButton.ariaLabel, "Plan again");
 assert.equal(planAgainButton.title, "Plan again");
+{
+  // Edit setup shows only where the host offers a draft, with or without a
+  // plan, and the page's own withholding only disables it (M2-B9a).
+  const edit = findAction(panel.element, "edit-setup");
+  assert.deepEqual([edit.hidden, edit.ariaLabel, edit.title, edit.textContent], [true, "Edit setup", "Edit setup", ""]);
+  task.attempts.start.form = { attempt: null, setup: { can_edit: true } };
+  panel.render(task);
+  assert.deepEqual([edit.hidden, edit.disabled], [false, true]);
+  edit.dispatch("click");
+  panel.render(task, { canEditSetup: true });
+  assert.deepEqual([edit.hidden, edit.disabled], [false, false]);
+  const sent = calls.length;
+  edit.dispatch("click");
+  assert.deepEqual(calls.slice(sent - 1).filter(([name]) => name === "onEditSetup"), [["onEditSetup", task, edit]]);
+  review.pending = "view";
+  panel.render(task, { canEditSetup: true });
+  assert.equal(edit.disabled, true);
+  review.pending = null;
+  task.snapshot.sessionState = "active";
+  panel.render(task, { canEditSetup: true });
+  assert.equal(edit.hidden, true, "a started session ends the offer before the next Setup read");
+  task.snapshot.sessionState = "completed";
+  const withoutPlan = createPlanReviewPanel(callbacks);
+  withoutPlan.render(taskWith(task, { review: null, sessionState: "canceled" }), { canEditSetup: true });
+  const offered = findAction(withoutPlan.element, "edit-setup");
+  assert.deepEqual([offered.hidden, offered.disabled], [false, false], "planning stopped before a plan keeps it");
+  task.attempts.start.form = null;
+  panel.render(task);
+  assert.equal(edit.hidden, true);
+}
 const executionRecovery = { state: "fixed-unknown", canCheck: false, checking: false,
   message: cause("outcome_invalid_result"), check: () => Promise.resolve(null) };
 const recoveryPanel = createPlanReviewPanel(callbacks);

@@ -431,7 +431,7 @@ values and linked-verification choice. Preparation and artifact publication
 validate these against the observed plan roots and volume identities; a
 pre-scan remembered match alone cannot authorize a mismatched artifact.
 Existing direct callers may omit bindings, but those legacy artifacts cannot
-be used for Plan again. Fresh Plan again resolves the retained identities,
+be used for Plan again. The task's own Setup record, not the artifact, supplies those identities and options (M2-B9a). Fresh Plan again resolves the retained identities,
 accepts only explicit current ambiguity choices, and keeps the old canonical
 options without rereading settings. Equal successful command replay returns
 before accessing the old artifact or current native mounts.

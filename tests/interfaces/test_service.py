@@ -50,6 +50,7 @@ from namisync.interfaces.service import (
     LocationResolutionView,
     NamiSyncService,
     PreservationSettingsView,
+    SetupOptionsView,
     ResultClassificationView,
     SemanticSettingsView,
     SessionEventView,
@@ -3632,6 +3633,16 @@ def _task_capacity_service(
         dispatcher=Dispatcher(),
     )
     service._lifecycle = lifecycle or TaskLifecycle()
+    # The reviewed task's own record, as its first start left it.
+    service._lifecycle.task_setup = lambda task_id: (service_module._TaskSetup(
+        "sync-plan",
+        tuple(map(service_module._admitted_folder, (
+            reviewed.request.source_binding, reviewed.request.target_binding,
+        ))),
+        SetupOptionsView(
+            (), "trash", True, PreservationSettingsView(False, True, False), False, False,
+        ),
+    ), _REVIEWED_REQUEST)
     return service, counts
 
 

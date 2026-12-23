@@ -29,6 +29,8 @@ from namisync.interfaces.task_port import (
     TaskShellView,
     TaskStartView,
     TaskStartOutcome,
+    TaskSetupDraftView,
+    TaskSetupLocationView,
     TaskSetupSnapshotView,
     TaskSummaryView,
     TaskTerminalDelivery,
@@ -286,7 +288,9 @@ class _TaskState:
     request_id: str | None = None
     plan_request_id: str | None = None
     session_kind: str | None = None
-    setup: TaskSetupSnapshotView | None = None
+    # The folders the first session started on, as Setup shows them. The
+    # service keeps what they are and the options (read_task_setup).
+    setup_folders: tuple[TaskSetupLocationView, ...] = ()
     start_response_ids: set[str] = field(default_factory=set)
     prior_session_id: str | None = None
     prior_delivery: _TaskDeliverySnapshot | None = None
@@ -919,19 +923,10 @@ class TaskRegistry:
         return self._lifecycle.desktop_guidance()
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView:
-        if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
-            raise TaskUnavailableError("task is unavailable")
-        with self._condition:
-            if self._closing:
-                raise TaskUnavailableError("task registry is closing")
-            task = self._tasks.get(task_id)
-        if task is None:
-            raise TaskUnavailableError("task is unavailable")
+        task = self._setup_task(task_id)
         with task.condition:
-            snapshot = task.setup
-            request_id = task.plan_request_id if task.task_kind == "sync-plan" else task.request_id
-            kind = task.task_kind
-        if snapshot is None:
+            folders = task.setup_folders
+        if not folders:
             return TaskSetupSnapshotView(
                 "default",
                 None,
@@ -940,12 +935,53 @@ class TaskRegistry:
                 None,
                 self._lifecycle.read_setup_options(),
             )
-        if kind == "sync-plan" and request_id is not None:
-            try:
-                return self._lifecycle.read_plan_setup(request_id)
-            except KeyError:
-                pass
-        return snapshot
+        setup = self._lifecycle.read_task_setup(task_id)
+        source, target, root = (
+            (*folders, None) if setup.task_kind == "sync-plan" else (None, None, *folders)
+        )
+        # Read last, so the answer is about the task as it is now.
+        with task.condition:
+            can_edit = self._setup_editable_locked(task)
+        return TaskSetupSnapshotView(
+            "frozen", setup.task_kind, source, target, root,
+            setup.options, setup.plan_again, can_edit,
+        )
+
+    def edit_task_setup(
+        self, task_id: str,
+    ) -> tuple[TaskSetupDraftView, tuple[TaskSetupLocationView, ...]]:
+        """A started task's Setup with its folders admitted afresh, and the
+        folders as it started on them. The task is only read."""
+
+        task = self._setup_task(task_id)
+        with task.condition:
+            if not self._setup_editable_locked(task):
+                raise TaskUnavailableError("task Setup cannot be edited now")
+            folders = task.setup_folders
+        return self._lifecycle.admit_task_setup(task_id), folders
+
+    def _setup_task(self, task_id: str) -> _TaskState:
+        if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
+            raise TaskUnavailableError("task is unavailable")
+        with self._condition:
+            if self._closing:
+                raise TaskUnavailableError("task registry is closing")
+            task = self._tasks.get(task_id)
+        if task is None:
+            raise TaskUnavailableError("task is unavailable")
+        return task
+
+    @staticmethod
+    def _setup_editable_locked(task: _TaskState) -> bool:
+        """Whether Edit setup opens: a started task whose latest session ended.
+
+        A running, paused or waiting session has not ended, and a retiring
+        task is going. The terminal event counts, as it can reach the page
+        before the record does.
+        """
+
+        ended = task.terminal_event is not None or task.terminal_record is not None
+        return bool(task.setup_folders) and ended and not task.retiring
 
     def start_setup_plan(
         self,
@@ -2492,8 +2528,8 @@ class TaskRegistry:
         def publish(candidate: object) -> TaskStartView:
             if type(candidate) is TaskStartOutcome:
                 assert provisional is not None
-                provisional.setup = candidate.snapshot
-                provisional.task_kind = candidate.snapshot.task_kind
+                provisional.setup_folders = candidate.folders
+                provisional.task_kind = candidate.task_kind
                 provisional.request_id = candidate.start.request_id
                 candidate = candidate.start
             return self._validate_and_publish_start(
@@ -2534,11 +2570,11 @@ class TaskRegistry:
                 raise TaskUnavailableError("task is unavailable")
             task._presentation(result.session_id)
             task.session_id = result.session_id
-            task.task_kind = candidate.snapshot.task_kind
+            task.task_kind = candidate.task_kind
             task.request_id = result.request_id
             task.plan_request_id = result.request_id if task.task_kind == "sync-plan" else None
             task.session_kind = "sync-plan" if task.task_kind == "sync-plan" else "inventory"
-            task.setup = candidate.snapshot
+            task.setup_folders = candidate.folders
             task.start_response_ids.add(command_id)
             task.transition = False
             task.condition.notify_all()

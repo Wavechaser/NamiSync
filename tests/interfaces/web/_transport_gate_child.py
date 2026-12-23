@@ -1091,27 +1091,19 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             )
             from namisync.interfaces.task_port import (
                 TaskSetupLocationView,
-                TaskSetupSnapshotView,
                 TaskStartOutcome,
                 TaskStartView,
             )
 
             return TaskStartOutcome(
                 TaskStartView(task_id, request_id, session_id),
-                TaskSetupSnapshotView(
-                    "frozen",
-                    "sync-plan",
-                    TaskSetupLocationView(source.path, None),
-                    TaskSetupLocationView(target.path, None),
-                    None,
-                    options,
-                ),
+                "sync-plan",
+                (TaskSetupLocationView(source.path), TaskSetupLocationView(target.path)),
             )
         if deletion_policy == "additive":
             delivery_factory(task_id)
             from namisync.interfaces.task_port import (
                 TaskSetupLocationView,
-                TaskSetupSnapshotView,
                 TaskStartOutcome,
                 TaskStartView,
             )
@@ -1119,14 +1111,8 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             recorder.set("controlled_plan_session", "b" * 32)
             return TaskStartOutcome(
                 TaskStartView(task_id, "a" * 32, "b" * 32),
-                TaskSetupSnapshotView(
-                    "frozen",
-                    "sync-plan",
-                    TaskSetupLocationView(source.path, None),
-                    TaskSetupLocationView(target.path, None),
-                    None,
-                    options,
-                ),
+                "sync-plan",
+                (TaskSetupLocationView(source.path), TaskSetupLocationView(target.path)),
             )
         return original_start_task_setup_plan(
             service,

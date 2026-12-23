@@ -515,7 +515,7 @@ module, the neutral `render.js`, `format.js` (bytes and dates), `icons.js`,
 `task_record.js` (the task record's read accessors), and the
 shared data table (`data_table.js`). The shell connects page actions to
 `review_commands.js` for reads, publication and selection, `session_commands.js`
-for execution and integrity actions and `setup_commands.js` for Plan again.
+for execution and integrity actions and `setup_commands.js` for Plan again and Edit setup.
 In page source the check forbids roles, keydown
 listeners, `ResizeObserver` and classes owned by the shared parts, including
 the row and filter menus; it catches every access path, `\u`/`\x` escapes and
@@ -627,6 +627,32 @@ Checking folders and awaits the current check, without duplication or stale choi
 Editing abandons it; refusal starts nothing. Picker/mount waits keep their guards.
 Ambiguity requires an explicit current mount, expiring purpose-bound reference and
 fresh checks—not first-match or cached authorization.
+
+#### Edit setup
+
+M2-B9a. A started task whose session has ended offers Edit setup, an `edit` icon
+button beside Plan again, or beside Refresh inventory on an Integrity task's page; a Sync
+task's Integrity page has none. It shows with or without a plan or scan, so a
+canceled or failed first run keeps it. A running, paused or held session hides
+it, and an unsettled command of the task disables it.
+
+It opens the Setup form in place of the review, headed Edit setup, which takes
+focus. The task's folders and options show at once, locked, under "Checking this task's folders…";
+then each folder shows where its volume is now. One that is not found
+keeps the path the task started on with its ordinary status, and is not checked
+by that path: type, browse or pick again. One whose volume is mounted more than
+once has no mounts to choose from yet and says: "This volume is mounted more
+than once. Browse for the folder to choose one." The form then edits as Setup does,
+presets included, with the task type fixed. The draft cannot be started until
+M2-B9b, so it has no Create, Add pair or batch, and the note beside Back to task says: "Changes here
+are a draft and can't be started yet. Going back discards them; the task stays
+as it is." If the folders cannot be read it stays locked and says to go back and
+select Edit setup again.
+
+Back to task returns to the review as any other page does: same selection,
+commitment, sort, filters, position, session and controls, with focus on Edit
+setup. Leaving by the rail does the same. Each opening starts from the task's
+own Setup; no edit is kept.
 
 #### Presets
 
@@ -1285,7 +1311,7 @@ Plan runs, while it runs, and after it stops until linked Verify or original
 release. The selector is one element whichever review page shows, so focus on
 it survives the page swap.
 
-`navigation.js` alone holds the location: the page shown (a task's, Settings,
+`navigation.js` alone holds the location: the page shown (a task's, its Edit setup draft, Settings,
 History, Locations or Database), the selected task, which the other pages keep, and History's
 selected run (its run token, or none for the run list), which the other pages
 keep. Every move, including the fallback when the selected task is dropped,

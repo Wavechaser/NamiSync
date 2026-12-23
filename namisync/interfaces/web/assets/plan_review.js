@@ -302,6 +302,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   planAgain.ariaLabel = "Plan again";
   planAgain.title = "Plan again";
   planAgain.dataset.action = "plan-again";
+  const editSetup = button("", "nami-button nami-button--secondary nami-button--icon");
+  editSetup.append(createIcon(document, "edit", "sm"));
+  editSetup.ariaLabel = editSetup.title = "Edit setup";
+  editSetup.dataset.action = "edit-setup";
   const planDiagnostics = document.createElement("p");
   planDiagnostics.className = "nami-plan-review__plan-diagnostics";
   const planBreakdown = document.createElement("p");
@@ -313,7 +317,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     header: [paths, settings],
     status: {
       actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
-      trailing: [planAgain, execute],
+      trailing: [planAgain, editSetup, execute],
       onControl: (action) => {
         if (stopTarget(currentTask) !== null) callbacks.onStop?.(currentTask);
         else callbacks.onControl(current, action);
@@ -575,6 +579,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   });
   planAgain.addEventListener("click", () => {
     if (current !== null && !planAgain.hidden && !planAgain.disabled) callbacks.onPlanAgain(current);
+  });
+  editSetup.addEventListener("click", () => {
+    if (!editSetup.hidden && !editSetup.disabled) callbacks.onEditSetup?.(currentTask, editSetup);
   });
   function updateDiagnostics() {
     surface.syncDetails(current !== null);
@@ -902,6 +909,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     currentTask = task;
     planAgain.hidden = (record.sessionState(task) === "active" && (record.executionExists(task) || record.planReview(task) === null))
       || record.executeAttemptOpen(task);
+    editSetup.hidden = !record.setupEditable(task);
+    editSetup.disabled = view?.canEditSetup !== true || (record.planReview(task)?.pending ?? null) !== null;
     const linkedVerify = record.shownFunction(task) === "verify" && record.linkedRun(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";

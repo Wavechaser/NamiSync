@@ -1153,6 +1153,35 @@ _REVISITED_SCRIPT = r"""
       && review instanceof HTMLElement && review.checkVisibility()
       && table instanceof HTMLElement && table.checkVisibility();
   }, "revisited completed Plan review");
+  // Edit setup opens a draft of the task's Setup, its folders found again, and
+  // Back returns to the same review (M2-B9a).
+  const reviewText = () => document.querySelector(".nami-plan-review").innerText;
+  const edit = await until(() => {
+    const action = document.querySelector('.nami-plan-review [data-action="edit-setup"]');
+    return action?.checkVisibility() && !action.disabled ? action : null;
+  }, "Edit setup on the completed Plan");
+  const reviewed = reviewText();
+  edit.click();
+  const setup = document.querySelector(".nami-setup");
+  const back = await until(() => {
+    const action = document.querySelector('[data-action="setup-draft-back"]');
+    const fields = Array.from(setup.querySelectorAll(".nami-setup__path"));
+    return setup.checkVisibility() && action?.checkVisibility() && fields.length === 2
+      && fields.every((field) => !field.disabled && field.dataset.state === "resolved") ? action : null;
+  }, "Edit setup draft with its folders found");
+  const draft = {
+    heading: setup.querySelector("h2").textContent,
+    folders: Array.from(setup.querySelectorAll(".nami-setup__path"), (field) => field.value),
+    actions: Array.from(document.querySelectorAll(".nami-setup__actions button"))
+      .filter((button) => button.checkVisibility()).map((button) => button.textContent),
+    selector: document.querySelector("#title-selector").checkVisibility(),
+    task_count: document.querySelectorAll(".nami-task-rail__row").length,
+  };
+  setup.querySelector(".nami-setup__additive-row input").click();
+  back.click();
+  await until(() => edit.checkVisibility() && !edit.disabled && reviewText() === reviewed, "the same review after Back");
+  draft.review_restored = true;
+  draft.focus_restored = document.activeElement === edit;
   const marker = document.createElement("p");
   marker.textContent = "Setup headed gate complete";
   document.body.append(marker);
@@ -1160,6 +1189,7 @@ _REVISITED_SCRIPT = r"""
     revisit_task_count: cards.length,
     revisit_plan_review_visible: true,
     revisit_selected_task: "Task 1",
+    draft,
   };
 })()
 """

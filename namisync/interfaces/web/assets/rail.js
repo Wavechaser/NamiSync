@@ -10,7 +10,7 @@ const BULK_ACTIONS = Object.freeze({
 });
 
 // The pages a render can name; any other value is a caller's mistake.
-const PAGES = Object.freeze(["task", "settings", "history", "locations", "database"]);
+const PAGES = Object.freeze(["task", "draft", "settings", "history", "locations", "database"]);
 
 export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll }) {
   if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll]
@@ -112,8 +112,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       : wording(bulkControl?.message) ?? "");
   }
 
-  // page: the page shown ("task", "settings", "history", "locations" or "database"); a task is current
-  // only on the task page. views: each task's render view from app.js, by task id.
+  // page: the page shown ("task", "draft", "settings", "history", "locations" or "database"); a task is
+  // current only on the task page and on its own Setup draft. views: each task's render view from app.js, by task id.
   function render(tasks, selectedTaskId, createAttempt, page = "task", bulkControl = null, views = new Map(), listRecovery = null) {
     if (!PAGES.includes(page)) throw new TypeError(`unknown page ${page}`);
     const checkCreate = createAttempt?.recovery?.canCheck === true;
@@ -199,7 +199,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         entry = { row, select, title, status, source, target, progress, retry, close };
         entries.set(record.taskId(task), entry);
       }
-      const current = page === "task" && record.taskId(task) === selectedTaskId;
+      const current = (page === "task" || page === "draft") && record.taskId(task) === selectedTaskId;
       entry.select.ariaCurrent = current ? "page" : "false";
       const view = views.get(record.taskId(task));
       const digest = taskStatusDigest(task, !current, view);

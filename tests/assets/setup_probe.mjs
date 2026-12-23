@@ -738,7 +738,59 @@ function historyOrigin(harness) {
   assert.equal(globalThis.document.activeElement, firstSource, "focus held in the page stays");
 }
 
+// An Edit setup draft (M2-B9a): editable as Setup is, with Back in place of every start.
+function draftPanel() {
+  let closed = 0;
+  const harness = createHarness({ onCloseDraft: () => { closed += 1; } });
+  const { panel, model, feedback, firstSource } = harness;
+  const [heading] = panel.element.children[0].children;
+  const actions = Object.fromEntries(harness.actions.map((item) => [item.textContent, item]));
+  assert.deepEqual(Object.keys(actions), ["Create plan", "Create inventory", "Add pair", "Plan again", "Back to task"]);
+  const shown = () => Object.keys(actions).filter((name) => !actions[name].hidden);
+  assert.deepEqual([heading.textContent, shown()], ["Setup", ["Create plan", "Add pair"]]);
+  const frozen = { ...model.setup, setup_state: "frozen", task_kind: "sync-plan" };
+  const draft = { ...model, setup: frozen, draft: true, editable: false };
+  const note = "Changes here are a draft and can't be started yet. Going back discards them; the task stays as it is.";
+  panel.render(draft);
+  assert.deepEqual([heading.textContent, shown()], ["Edit setup", ["Back to task"]]);
+  assert.equal(globalThis.document.activeElement, heading, "opening the draft moves focus to its heading");
+  assert.equal(firstSource.disabled, true);
+  assert.equal(feedback.children.at(-1).textContent, note);
+  firstSource.focus();
+  panel.render({ ...draft, editable: true });
+  assert.equal(globalThis.document.activeElement, firstSource, "a later render leaves focus");
+  assert.equal(firstSource.disabled, false);
+  assert.deepEqual(shown(), ["Back to task"], "an editable draft has no start");
+  assert.equal(harness.startBatch.disabled, true);
+  assert.equal(panel.modeSelector.hidden, true, "a draft keeps its task type");
+  panel.render({ ...draft, editable: true, mode: "inventory", setup: { ...frozen, task_kind: "inventory" } });
+  assert.deepEqual(shown(), ["Back to task"], "nor does a scan's");
+  actions["Back to task"].dispatch("click");
+  assert.equal(closed, 1);
+  panel.render(model);
+  assert.deepEqual([heading.textContent, shown()], ["Setup", ["Create plan", "Add pair"]]);
+  assert.equal(feedback.children.at(-1).hidden, true, "the draft's note goes with it");
+}
+
+// A saved folder on a volume mounted twice (M2-B9a, presets) comes with no choice of mount.
+function ambiguousFolder({ panel, model, locationFeedback }) {
+  const location = { purpose: "source", state: "ambiguous", choice_id: null, continuation_id: null, display: "E:\\Photos",
+    location_id: null, candidates: ["E:\\", "F:\\"], detail: "choose one mounted clone before submission" };
+  const shown = (source) => {
+    panel.render({ ...model, source: { text: "E:\\Photos", candidate: null, continuationId: null, mountIndex: null, location, ...source } });
+    return [locationFeedback[0].textContent, allByClass(panel.element, "nami-setup__mount").map((item) => item.textContent)];
+  };
+  assert.deepEqual(shown({}),
+    ["Source: This volume is mounted more than once. Browse for the folder to choose one.", []]);
+  // Browsed or typed, the folder has its choice of mounts and asks for it.
+  const offered = ["Source: choose one mounted clone before submission", ["E:\\", "F:\\"]];
+  assert.deepEqual(shown({ continuationId: `slot-${"1".repeat(32)}` }), offered);
+  assert.deepEqual(shown({ candidate: { kind: "literal_path", path: "E:\\Photos", selected_mount: null } }), offered);
+}
+
 const cases = {
+  "draft": draftPanel,
+  "ambiguous-folder": ambiguousFolder,
   "feedback-and-mount": feedbackAndMount,
   "recent-pairs": (harness) => { recentPairs(harness); recentAvailability(harness); recentPairKeys(harness); },
   "recent-navigation": recentNavigation,

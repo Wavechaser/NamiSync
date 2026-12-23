@@ -84,6 +84,7 @@ function defaultSnapshot() {
     root: null,
     options: structuredClone(DEFAULT_OPTIONS),
     plan_again: null,
+    can_edit: false,
   };
 }
 
@@ -255,6 +256,7 @@ async function loadScenario({
     export const planAgain = (...args) => harness.planAgain(...args);
     export const prepareSetup = (...args) => harness.prepareSetup(...args);
     export const probeRecentPairs = () => harness.probeRecentPairs();
+    export const editSetup = (...args) => harness.editSetup(...args);
     export const readSetup = (...args) => harness.readSetup(...args);
     export const startInventory = (...args) => harness.startInventory(...args);
     export const startPlan = (...args) => harness.startPlan(...args);
@@ -275,7 +277,8 @@ async function loadScenario({
       return {
         setupSelector: Object.assign(new HTMLElement("div", document), { hidden: true }),
         element: new HTMLElement("div", document),
-        render(task, view) { harness.task = task; harness.model = task?.attempts.start.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; harness.historyVisible = false; },
+        render(task, view) { harness.task = task; harness.draft = null; harness.model = task?.attempts.start.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; harness.historyVisible = false; },
+        renderDraft(task, form, view) { harness.task = task; harness.draft = { form, view }; harness.model = null; },
         renderSettings() { harness.settingsVisible = true; },
         renderHistory() { harness.historyVisible = true; },
       };
@@ -1354,7 +1357,7 @@ cases.set("stale-edit-reply", async () => {
 cases.set("frozen-inventory", async () => {
   const inventorySnapshot = {
     setup_state: "frozen", task_kind: "inventory", source: null, target: null,
-    root: { display: "R:\\library", location_id: "31" }, options: null, plan_again: null,
+    root: { display: "R:\\library" }, options: null, plan_again: null, can_edit: false,
   };
   const harness = await loadScenario({ snapshot: inventorySnapshot });
   assert.equal(harness.model.mode, "inventory");
@@ -1365,9 +1368,9 @@ cases.set("frozen-inventory", async () => {
 
 cases.set("frozen-plan", async () => {
   const planSnapshot = {
-    setup_state: "frozen", task_kind: "sync-plan",
-    source: { display: "C:\\source", location_id: "41" },
-    target: { display: "D:\\target", location_id: "42" }, root: null,
+    setup_state: "frozen", task_kind: "sync-plan", can_edit: false,
+    source: { display: "C:\\source" },
+    target: { display: "D:\\target" }, root: null,
     options: structuredClone(DEFAULT_OPTIONS),
     plan_again: { source_state: "resolved", source_candidates: [], target_state: "resolved", target_candidates: [] },
   };
@@ -1391,9 +1394,9 @@ cases.set("frozen-plan", async () => {
 for (const sessionState of ["active", "failed"]) {
   cases.set(`frozen-plan-session-${sessionState}`, async () => {
   const planSnapshot = {
-    setup_state: "frozen", task_kind: "sync-plan",
-    source: { display: "C:\\source", location_id: "51" },
-    target: { display: "D:\\target", location_id: "52" }, root: null,
+    setup_state: "frozen", task_kind: "sync-plan", can_edit: false,
+    source: { display: "C:\\source" },
+    target: { display: "D:\\target" }, root: null,
     options: structuredClone(DEFAULT_OPTIONS), plan_again: null,
   };
   const harness = await loadScenario({
@@ -1832,9 +1835,9 @@ for (const kind of ["inventory", "sync-plan"]) {
 
 cases.set("plan-again", async () => {
   const snapshot = {
-    setup_state: "frozen", task_kind: "sync-plan",
-    source: { display: "C:\\source", location_id: "41" },
-    target: { display: "D:\\target", location_id: "42" }, root: null,
+    setup_state: "frozen", task_kind: "sync-plan", can_edit: false,
+    source: { display: "C:\\source" },
+    target: { display: "D:\\target" }, root: null,
     options: structuredClone(DEFAULT_OPTIONS),
     plan_again: { source_state: "resolved", source_candidates: [], target_state: "resolved", target_candidates: [] },
   };
@@ -1988,9 +1991,9 @@ cases.set("delayed-plan-again-closed", async () => {
 for (const destination of ["settings", "task"]) {
   cases.set(`delayed-plan-again-${destination}`, async () => {
   const snapshot = {
-    setup_state: "frozen", task_kind: "sync-plan",
-    source: { display: "C:\\source", location_id: "41" },
-    target: { display: "D:\\target", location_id: "42" }, root: null,
+    setup_state: "frozen", task_kind: "sync-plan", can_edit: false,
+    source: { display: "C:\\source" },
+    target: { display: "D:\\target" }, root: null,
     options: structuredClone(DEFAULT_OPTIONS),
     plan_again: { source_state: "resolved", source_candidates: [], target_state: "resolved", target_candidates: [] },
   };
@@ -2365,6 +2368,294 @@ for (const starter of ["plan-again", "batch"]) {
   });
 }
 
+// Edit setup (M2-B9a): a draft of the host's record, its folders found afresh.
+const DRAFT_OPTIONS = Object.freeze({
+  filters: ["cache\\*", "*.tmp"],
+  deletion_policy: "additive",
+  trash_on_update: true,
+  preservation: { preserve_ads: false, preserve_created: false, preserve_acl: true },
+  propagate_source_casing: true,
+  verify_after_execute: true,
+});
+const editablePlan = { ...defaultSnapshot(), setup_state: "frozen", task_kind: "sync-plan", can_edit: true,
+  source: { display: "S:\\started" }, target: { display: "T:\\started" } };
+const editableInventory = { ...editablePlan, task_kind: "inventory", source: null, target: null, options: null,
+  root: { display: "R:\\started" } };
+const completedInventory = (taskId, state = "completed") => ({ ...completedPlan(taskId), plan_request_id: null,
+  session_kind: "inventory", task_kind: "inventory", session_state: state });
+const unresolved = (purpose, state, display, detail) => ({ ...choice(purpose, "1", display), state, choice_id: null,
+  location_id: null, detail });
+const syncDraft = (task_id = TASK_A) => ({ task_id, task_kind: "sync-plan",
+  source: choice("source", "5", "X:\\started"), target: choice("target", "6", "Y:\\started"),
+  root: null, options: structuredClone(DRAFT_OPTIONS) });
+const button = () => ({ focused: 0, focus() { this.focused += 1; } });
+const editable = (harness) => harness.railViews.get(harness.task.id).canEditSetup;
+async function draftScenario({ inventory = false, snapshot = inventory ? editableInventory : editablePlan,
+  initialSummary = inventory ? completedInventory(TASK_A) : completedPlan(TASK_A) } = {}) {
+  const harness = await loadScenario({ snapshot, initialSummary, extra: [observer] });
+  const kind = inventory ? "inventory" : "sync-plan";
+  const opened = [];
+  harness.editSetup = (taskId, onDelayed) => {
+    const reply = { taskId, onDelayed, ...deferred() };
+    opened.push(reply);
+    return reply.promise;
+  };
+  const open = (returnFocus) => harness.pages[kind].onEditSetup(harness.task, returnFocus);
+  await until(() => harness.model?.setup.setup_state === "frozen", "the started task's Setup is read");
+  return { harness, opened, open };
+}
+// Everything the draft must leave alone, by identity and by value.
+function taskFacts(task) {
+  const { form } = task.attempts.start;
+  return { form, formValue: structuredClone({ options: form.options, source: form.source.text, target: form.target.text,
+    editable: form.editable, revision: form.revision, message: form.actionMessage }),
+    snapshot: { ...task.snapshot }, review: { ...task.review }, commands: { ...task.commands } };
+}
+
+cases.set("edit-setup-sync", async () => {
+  const { harness, opened, open } = await draftScenario();
+  const { task, callbacks } = harness;
+  assert.equal(editable(harness), true);
+  const before = taskFacts(task);
+  const invoker = button();
+  open(invoker);
+  assert.deepEqual(opened.map(({ taskId }) => taskId), [TASK_A]);
+  // Shown at once as the task has it, and locked until its folders are found.
+  let { form, view } = harness.draft;
+  assert.deepEqual([form.draft, form.editable, form.mode, form.source.text, form.target.text],
+    [true, false, "sync-plan", "S:\\started", "T:\\started"]);
+  assert.equal(form.actionMessage.code, "setup_draft_opening");
+  assert.equal(view.closePending, false);
+  callbacks.onEdit("source", "C:\\early");
+  assert.equal(harness.draft.form.source.text, "S:\\started", "a locked draft takes no edit");
+  open();
+  assert.equal(opened.length, 1, "an open draft is not opened again");
+  opened[0].onDelayed({});
+  assert.equal(harness.draft.form.actionMessage.code, "setup_draft_pending");
+  opened[0].resolve(syncDraft());
+  await until(() => harness.draft.form.editable, "the draft's folders are found");
+  ({ form } = harness.draft);
+  // Every value is the host's answer, not the page's copy of the started Setup.
+  assert.deepEqual(form.options, DRAFT_OPTIONS);
+  assert.deepEqual([form.source.text, form.target.text], ["X:\\started", "Y:\\started"]);
+  assert.deepEqual([form.source.location, form.target.location], [syncDraft().source, syncDraft().target]);
+  assert.deepEqual([form.actionMessage, form.canPlanAgain, form.draft], [null, false, true]);
+  // Its edits stay in the draft, with the Setup form's own folder checks.
+  callbacks.onOption("verify_after_execute", false);
+  callbacks.onAddFilter("*.bak");
+  callbacks.onEdit("target", "D:\\typed");
+  callbacks.onValidate("target");
+  await until(() => form.target.location?.choice_id === CHOICE("2"), "a typed draft folder is checked");
+  callbacks.onPick("source");
+  await until(() => form.source.location?.choice_id === CHOICE("3"), "a picked draft folder is installed");
+  assert.equal(callbacks.onApplyPreset(syncApplication(), task.attempts.start.form), false, "not into the task's own form");
+  assert.equal(callbacks.onApplyPreset(syncApplication(), form), true);
+  callbacks.onMode("inventory");
+  assert.equal(form.mode, "sync-plan", "a draft keeps its task type");
+  // Nothing starts, queues or repeats from it.
+  callbacks.onStartPlan();
+  callbacks.onStartInventory();
+  callbacks.onAddPair();
+  callbacks.onStartBatch();
+  callbacks.onPlanAgain();
+  await turns();
+  assert.deepEqual(harness.calls.filter(([name]) => !["admit", "pick"].includes(name)), []);
+  assert.deepEqual(taskFacts(task), before, "the task, its form, session and review are untouched");
+  callbacks.onCloseDraft();
+  assert.equal(harness.draft, null);
+  assert.equal(harness.task, task);
+  assert.equal(invoker.focused, 1, "Back returns focus to Edit setup");
+  callbacks.onCloseDraft();
+  callbacks.onOption("verify_after_execute", false);
+  await until(() => harness.model !== before.form, "the task's Setup is read again, as on any return");
+  const after = taskFacts(task);
+  assert.deepEqual(after.formValue, before.formValue);
+  assert.deepEqual([after.snapshot, after.commands], [before.snapshot, before.commands]);
+  // Reopened, it is the host's record again; no edit was kept.
+  open();
+  opened[1].resolve(syncDraft());
+  await until(() => harness.draft.form.editable, "the second draft");
+  assert.deepEqual(harness.draft.form.options, DRAFT_OPTIONS);
+  assert.equal(harness.draft.form.target.text, "Y:\\started");
+  // Nor did any Add pair reach the page's one batch: a new Setup's is not full.
+  for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
+  harness.railCallbacks.onCreate();
+  harness.snapshot = defaultSnapshot();
+  await until(() => harness.task.id === TASK_B && harness.model !== null, "a new Setup");
+  assert.equal(harness.setup.batchFull, false);
+});
+
+cases.set("edit-setup-inventory", async () => {
+  // A canceled scan with no recorded result keeps its folder.
+  const { harness, opened, open } = await draftScenario({ inventory: true,
+    initialSummary: completedInventory(TASK_A, "canceled") });
+  open();
+  assert.deepEqual([harness.draft.form.mode, harness.draft.form.source.text], ["inventory", "R:\\started"]);
+  const root = unresolved("inventory", "offline", "R:\\started", "volume offline");
+  opened[0].resolve({ task_id: TASK_A, task_kind: "inventory", source: null, target: null, root, options: null });
+  await until(() => harness.draft.form.editable, "the draft");
+  const { form } = harness.draft;
+  assert.deepEqual([form.mode, form.options, form.source.text, form.source.location], ["inventory", null, "R:\\started", root]);
+  // An unfound folder is not looked up by its old path, which may now be another volume's.
+  harness.callbacks.onValidate("source");
+  await turns();
+  assert.equal(harness.calls.some(([name]) => name === "admit"), false);
+  assert.equal(form.source.location, root);
+  harness.callbacks.onEdit("source", "R:\\typed");
+  harness.callbacks.onValidate("source");
+  await until(() => form.source.location?.state === "resolved", "a typed root is checked");
+  assert.deepEqual(harness.calls.at(-1).slice(0, 2), ["admit", "inventory"]);
+});
+
+cases.set("edit-setup-no-ledger-id", async () => {
+  // An answer that names one, as any folder choice may: the draft neither reads nor sends it.
+  const { harness, opened, open } = await draftScenario();
+  let reads = 0;
+  const reply = syncDraft();
+  for (const folder of [reply.source, reply.target]) {
+    Object.defineProperty(folder, "location_id", { enumerable: true, get() { reads += 1; return "7"; } });
+  }
+  open();
+  opened[0].resolve(reply);
+  await until(() => harness.draft.form.editable, "the draft");
+  const { form } = harness.draft;
+  for (const side of ["source", "target"]) {
+    assert.equal(form[side].candidate, null, "nothing to look the folder up by");
+    harness.callbacks.onValidate(side);
+  }
+  await turns();
+  harness.callbacks.onEdit("source", "S:\\typed");
+  harness.callbacks.onValidate("source");
+  await until(() => form.source.location?.display !== undefined && form.source.location !== reply.source, "a typed folder is checked");
+  assert.equal(reads, 0);
+  const admits = harness.calls.filter(([name]) => name === "admit");
+  assert.deepEqual(admits.map((call) => call.slice(1, 3)),
+    [["source", { kind: "literal_path", path: "S:\\typed", selected_mount: null }]]);
+});
+
+for (const away of ["back", "settings", "task", "reopened", "close"]) {
+  cases.set(`edit-setup-late-${away}`, async () => {
+    const { harness, opened, open } = await draftScenario();
+    const { task } = harness;
+    open();
+    const left = harness.draft.form;
+    const locked = structuredClone(left.actionMessage);
+    if (away === "settings") harness.railCallbacks.onSettings();
+    else if (away === "task") harness.railCallbacks.onSelect(observer.task_id);
+    else if (away === "close") {
+      harness.closeTask = async () => {
+        harness.listTasks = async () => ({ tasks: [observer] });
+        return { task_id: TASK_A, session_id: null, disposition: "closed" };
+      };
+      harness.railCallbacks.onClose(TASK_A);
+      await until(() => harness.task?.id === observer.task_id, "closing the task leaves its draft");
+    } else harness.callbacks.onCloseDraft();
+    await turns();
+    if (away === "reopened") {
+      open();
+      assert.equal(opened.length, 2);
+      await turns();
+    }
+    const shown = harness.draft?.form ?? null;
+    const form = task.attempts.start.form;
+    const value = taskFacts(task).formValue;
+    const renders = harness.createStates.length;
+    opened[0].onDelayed({});
+    opened[0].resolve(syncDraft());
+    await turns();
+    assert.equal(harness.createStates.length, renders, "a late draft reply renders nothing");
+    assert.equal(harness.draft?.form ?? null, shown);
+    assert.deepEqual([left.editable, left.actionMessage], [false, locked]);
+    assert.equal(task.attempts.start.form, form);
+    assert.deepEqual(taskFacts(task).formValue, value);
+    if (away === "settings") {
+      harness.railCallbacks.onSelect(TASK_A);
+      assert.equal(harness.draft, null, "leaving the draft discarded it: the card shows the task");
+      assert.equal(harness.task, task);
+    }
+    if (away === "reopened") {
+      assert.equal(shown.actionMessage.code, "setup_draft_opening");
+      opened[1].resolve({ ...syncDraft(), source: choice("source", "7", "Z:\\started") });
+      await until(() => harness.draft.form.editable, "the second draft takes its own reply");
+      assert.equal(harness.draft.form.source.text, "Z:\\started");
+    }
+  });
+}
+
+// A folder check still running when the draft goes belongs to nobody.
+cases.set("edit-setup-late-check", async () => {
+  const { harness, opened, open } = await draftScenario();
+  open();
+  opened[0].resolve(syncDraft());
+  await until(() => harness.draft.form.editable, "the draft");
+  const { form } = harness.draft;
+  const check = deferred();
+  harness.admitLocation = () => check.promise;
+  harness.callbacks.onEdit("source", "C:\\typed");
+  harness.callbacks.onValidate("source");
+  harness.callbacks.onCloseDraft();
+  await turns();
+  const kept = harness.task.attempts.start.form;
+  check.resolve(choice("source", "9", "C:\\typed"));
+  await turns();
+  assert.equal(form.source.location, null);
+  assert.equal(harness.task.attempts.start.form, kept);
+  assert.equal(kept.source.text, "S:\\started");
+});
+
+cases.set("edit-setup-unavailable", async () => {
+  const { harness, opened, open } = await draftScenario();
+  open();
+  opened[0].reject(new Error("the task is gone"));
+  await until(() => harness.draft.form.actionMessage.code === "setup_draft_unavailable", "the failure is said");
+  assert.equal(harness.draft.form.editable, false);
+  harness.callbacks.onCloseDraft();
+  assert.equal(harness.task.id, TASK_A);
+  assert.equal(harness.task.causes.error, null, "a failed draft marks nothing on the task");
+  open();
+  assert.equal(opened.length, 2, "and can be opened again");
+});
+
+// The host offers it; the page only withholds.
+cases.set("edit-setup-offered", async () => {
+  for (const [label, scenario] of Object.entries({
+    "the host does not offer it": { snapshot: { ...editablePlan, can_edit: false } },
+    "a session is active": { initialSummary: { ...completedPlan(TASK_A), session_state: "active", session_released: false } },
+  })) {
+    const { harness, opened, open } = await draftScenario(scenario);
+    assert.equal(editable(harness), false, label);
+    open();
+    assert.deepEqual([opened.length, harness.draft], [0, null], label);
+  }
+  const { harness, opened, open } = await draftScenario({ snapshot: { ...editablePlan, plan_again: frozenPlan.plan_again } });
+  const { task } = harness;
+  const pending = deferred();
+  harness.planAgain = () => pending.promise;
+  harness.callbacks.onPlanAgain();
+  assert.equal(editable(harness), false, "the task's own start is unsettled");
+  open();
+  assert.deepEqual([opened.length, harness.draft], [0, null]);
+  pending.reject(Object.assign(new Error("refused"), { code: "task_capacity" }));
+  await until(() => editable(harness), "a settled start offers it again");
+  // A start whose outcome can never be read is not settled either.
+  const { planAgain } = harness;
+  harness.planAgain = (...values) => {
+    values.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: PLAN_FIXED_SENTINEL }));
+    return Promise.reject(new harness.StartPlanUncertainError());
+  };
+  harness.callbacks.onPlanAgain();
+  await until(() => task.attempts.start.form.attempt?.running === false, "the start's outcome is unknown");
+  assert.equal(editable(harness), false);
+  task.attempts.start.form.attempt = null;
+  harness.planAgain = planAgain;
+  const closing = deferred();
+  harness.closeTask = () => closing.promise;
+  harness.railCallbacks.onClose(TASK_A);
+  assert.equal(editable(harness), false, "the task is closing");
+  open();
+  assert.deepEqual([opened.length, harness.draft, harness.task], [0, null, task]);
+});
+
 // Presets (M2-B13b): setup_commands.js installs a validated application's server-minted
 // choices as admitted ones, replacing a Sync preset's options too, or refuses
 // it (false) and changes nothing.
@@ -2466,9 +2757,9 @@ cases.set("apply-preset-inventory-start", async () => {
 
 cases.set("apply-preset-frozen", async () => {
   const harness = await loadScenario({ snapshot: {
-    setup_state: "frozen", task_kind: "sync-plan",
-    source: { display: "C:\\source", location_id: "41" },
-    target: { display: "D:\\target", location_id: "42" }, root: null,
+    setup_state: "frozen", task_kind: "sync-plan", can_edit: false,
+    source: { display: "C:\\source" },
+    target: { display: "D:\\target" }, root: null,
     options: structuredClone(DEFAULT_OPTIONS), plan_again: null,
   } });
   assertRefused(harness, syncApplication(), "a frozen Setup");

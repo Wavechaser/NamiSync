@@ -4782,7 +4782,7 @@ def test_disc_b2_delivery_shutdown_wakes_reader_before_observer_release() -> Non
     from namisync.interfaces.web.drain import TaskRegistry
     from namisync.workflows import LocationCandidate
     from namisync.workflows.views import SessionEventView
-    from tests.interfaces.web._drain_fixtures import SETUP_OPTIONS, _setup_snapshot
+    from tests.interfaces.web._drain_fixtures import SETUP_OPTIONS, _setup_folders
 
     task_id = "task-" + "a" * 32
     request_id = "b" * 32
@@ -4821,7 +4821,7 @@ def test_disc_b2_delivery_shutdown_wakes_reader_before_observer_release() -> Non
             self.sink = delivery_factory(shell_task_id)
             return TaskStartOutcome(
                 TaskStartView(shell_task_id, request_id, session_id),
-                _setup_snapshot(source.path, target.path, options),
+                "sync-plan", _setup_folders(source.path, target.path),
             )
 
         def finish_maintenance(self, waiting):

@@ -228,8 +228,8 @@ def test_read_setup_routes_default_and_task_snapshots_without_start_effects(
     reads: list[object] = []
     frozen = TaskSetupSnapshotView(
         "frozen", "sync-plan",
-        TaskSetupLocationView(r"C:\source", "7"),
-        TaskSetupLocationView(r"D:\target", "8"), None, SETUP_OPTIONS,
+        TaskSetupLocationView(r"C:\source"),
+        TaskSetupLocationView(r"D:\target"), None, SETUP_OPTIONS, can_edit=True,
     )
 
     def defaults():
@@ -255,10 +255,11 @@ def test_read_setup_routes_default_and_task_snapshots_without_start_effects(
         "snapshot": {
             "setup_state": "default" if task_id is None else "frozen",
             "task_kind": None if task_id is None else "sync-plan",
-            "source": None if task_id is None else {"display": r"C:\source", "location_id": "7"},
-            "target": None if task_id is None else {"display": r"D:\target", "location_id": "8"},
+            "source": None if task_id is None else {"display": r"C:\source"},
+            "target": None if task_id is None else {"display": r"D:\target"},
             "root": None,
             "options": _setup_options_payload(), "plan_again": None,
+            "can_edit": task_id is not None,
         },
         "recents": {"sources": [], "targets": [], "pairs": []} if task_id is None else None,
     }

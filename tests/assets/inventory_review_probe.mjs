@@ -152,7 +152,7 @@ const createInventoryReviewPanel = (...args) => {
 };
 const fixture = JSON.parse(await readFile(process.argv[3], "utf8"));
 const viewChanges = [], details = [], pages = [], reloads = [], refreshes = [], visibility = [], checks = [];
-const selections = [], starts = [], controls = [], localClicks = [];
+const edits = [], selections = [], starts = [], controls = [], localClicks = [];
 let pendingPage;
 const pane = createInventoryReviewPanel({
   onViewChange: (...args) => viewChanges.push(args),
@@ -161,6 +161,7 @@ const pane = createInventoryReviewPanel({
   onWindow: (...args) => { pages.push(args); return new Promise((resolve) => { pendingPage = resolve; }); },
   onReload: (task) => reloads.push(task),
   onRefresh: (...args) => refreshes.push(args),
+  onEditSetup: (...args) => edits.push(args),
   onVisibility: (...args) => visibility.push(args),
   onSelect: (...args) => selections.push(args),
   onStart: (...args) => starts.push(args),
@@ -232,6 +233,38 @@ task.snapshot.snapshot = null;
 pane.render(task);
 action("inventory-refresh").click();
 assert.deepEqual(refreshes.at(-1), [review, null, action("inventory-refresh")]);
+{
+  // Edit setup, as on the Plan page, but only for an Integrity task: a Sync
+  // task's Setup is edited from its Plan (M2-B9a).
+  const edit = action("edit-setup");
+  assert.deepEqual([edit.hidden, edit.ariaLabel, edit.title], [true, "Edit setup", "Edit setup"]);
+  task.attempts.start.form = { attempt: null, setup: { can_edit: true } };
+  pane.render(task);
+  assert.deepEqual([edit.hidden, edit.disabled], [false, true]);
+  pane.render(task, { canEditSetup: true });
+  edit.click();
+  assert.deepEqual(edits, [[task, edit]]);
+  review.pending = "view";
+  pane.render(task, { canEditSetup: true });
+  assert.equal(edit.disabled, true);
+  review.pending = null;
+  const withoutScan = createInventoryReviewPanel({});
+  task.review.inventoryReview = null;
+  task.snapshot.sessionState = "canceled";
+  withoutScan.render(task, { canEditSetup: true });
+  const offered = walk(withoutScan.element).find((value) => value.dataset.action === "edit-setup");
+  assert.deepEqual([offered.hidden, offered.disabled], [false, false], "a scan stopped before a result keeps it");
+  task.review.inventoryReview = review;
+  task.snapshot.sessionState = "active";
+  pane.render(task, { canEditSetup: true });
+  assert.equal(edit.hidden, true);
+  Object.assign(task.snapshot, { sessionState: "completed", taskKind: "sync-plan" });
+  pane.render(task, { canEditSetup: true });
+  assert.equal(edit.hidden, true);
+  task.snapshot.taskKind = "inventory";
+  task.attempts.start.form = null;
+  pane.render(task);
+}
 assert.equal(rowElements().length, fixture.views.default.window.rows.length);
 assert.deepEqual(walk(pane.element).filter((value) => value.dataset.nodeId !== undefined), rowElements(),
   "data-node-id uniquely identifies Inventory rows");

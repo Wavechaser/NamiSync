@@ -384,6 +384,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Open a task's Setup as a draft (2026-12-23)
+
+- A task whose work has ended offers Edit setup: its folders and options
+  open as a draft, with the folders found again by volume, so a changed
+  drive letter is followed and another volume at the old letter is not.
+  The draft cannot be started yet; Back to task discards it.
+- A task keeps its folders from its first start, also when a scan or
+  planning was canceled before any plan.
+
 #### Cancel a folder check, a scan or planning (2026-12-23)
 
 - A task offers Cancel during its folder check, its scans and planning

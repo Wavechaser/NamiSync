@@ -110,9 +110,16 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     show(page);
   }
 
+  // A started task's Edit setup draft, in place of its review; both reviews are
+  // left as for any other page.
+  function renderDraft(task, form, view) {
+    renderPage(`Edit setup — ${record.taskLabel(task)}`, setup.element);
+    setup.render(form, view);
+  }
+
   render(null);
   return Object.freeze({
-    element: panel, setupSelector: setup.modeSelector, render,
+    element: panel, setupSelector: setup.modeSelector, render, renderDraft,
     renderSettings: () => renderPage("Settings", settings),
     renderHistory: (page) => renderPage("History", page),
     renderData: (page, label) => renderPage(label, page),

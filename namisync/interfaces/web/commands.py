@@ -31,6 +31,8 @@ from namisync.interfaces.task_port import (
     TaskShellView,
     TaskStartView,
     TaskSummaryView,
+    TaskSetupDraftView,
+    TaskSetupLocationView,
     TaskSetupSnapshotView,
 )
 from namisync.interfaces.web.readiness import (
@@ -392,6 +394,10 @@ class TaskAuthority(Protocol):
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView: ...
 
+    def edit_task_setup(
+        self, task_id: str,
+    ) -> tuple[TaskSetupDraftView, tuple[TaskSetupLocationView, ...]]: ...
+
     def start_setup_plan(self, *args, **kwargs) -> TaskStartView: ...
 
     def start_setup_inventory(self, *args, **kwargs) -> TaskStartView: ...
@@ -569,6 +575,11 @@ class _StartPlanPayload:
 @dataclass(frozen=True, slots=True)
 class _ReadSetupPayload:
     task_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _EditSetupPayload:
+    task_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1167,6 +1178,54 @@ def production_command_specs(
             raise TypeError("recover_presets received an unvalidated payload")
         return _preset_change_to_wire(registry.recover_presets())
 
+    def saved_choice(
+        purpose: str, admission: PresetLocationAdmission | None, shown: str | None = None,
+    ):
+        """A saved folder's fresh admission; ``shown`` names one not found."""
+
+        if admission is None:
+            return None
+        if type(admission) is not PresetLocationAdmission:
+            raise RuntimeError("saved folder admission is invalid")
+        admission.__post_init__()
+        fresh = admission.result
+        if fresh is not None:
+            # The fresh admission, whose state the view guarantees is the
+            # admission's own: only a resolved one, which names the saved
+            # volume, becomes a folder slot, and never a continuation.
+            wire = _admit_location_choice(
+                purpose, fresh.candidate, registry, slots, admitted=fresh,
+            )
+            return wire if wire["display"] is not None else {**wire, "display": shown}
+        return {
+            "purpose": purpose,
+            "state": admission.state.value,
+            "choice_id": None,
+            "continuation_id": None,
+            "display": shown,
+            "location_id": None,
+            "candidates": list(admission.candidates),
+            "detail": admission.detail,
+        }
+
+    def edit_setup(payload: object) -> object:
+        if type(payload) is not _EditSetupPayload:
+            raise TypeError("edit_setup received an unvalidated payload")
+        draft, folders = registry.edit_task_setup(payload.task_id)
+        if type(draft) is not TaskSetupDraftView:
+            raise RuntimeError("task authority returned invalid Setup draft")
+        draft.__post_init__()
+        shown = [folder.display for folder in folders]
+        plan = draft.task_kind == "sync-plan"
+        return {
+            "task_id": payload.task_id,
+            "task_kind": draft.task_kind,
+            "source": saved_choice("source", draft.source, shown[0]),
+            "target": saved_choice("target", draft.target, shown[-1]),
+            "root": saved_choice("inventory", draft.root, shown[0]),
+            "options": _setup_options_to_wire(draft.options) if plan else None,
+        }
+
     def apply_preset(payload: object) -> object:
         if type(payload) is not _PresetNamePayload:
             raise TypeError("apply_preset received an unvalidated payload")
@@ -1174,41 +1233,15 @@ def production_command_specs(
         if type(result) is not PresetApplicationView:
             raise RuntimeError("presets service returned invalid data")
         result.__post_init__()
-
-        def choice(purpose: str, admission: PresetLocationAdmission | None):
-            if admission is None:
-                return None
-            if type(admission) is not PresetLocationAdmission:
-                raise RuntimeError("presets service returned invalid data")
-            admission.__post_init__()
-            fresh = admission.result
-            if fresh is not None:
-                # The fresh admission, whose state the view guarantees is the
-                # admission's own: only a resolved one, which names the saved
-                # volume, becomes a folder slot, and never a continuation.
-                return _admit_location_choice(
-                    purpose, fresh.candidate, registry, slots, admitted=fresh,
-                )
-            return {
-                "purpose": purpose,
-                "state": admission.state.value,
-                "choice_id": None,
-                "continuation_id": None,
-                "display": None,
-                "location_id": None,
-                "candidates": list(admission.candidates),
-                "detail": admission.detail,
-            }
-
         return {
             "disposition": result.disposition,
             "reason": result.reason,
             "preset": (
                 None if result.preset is None else _preset_summary_to_wire(result.preset)
             ),
-            "source": choice("source", result.source),
-            "target": choice("target", result.target),
-            "root": choice("inventory", result.root),
+            "source": saved_choice("source", result.source),
+            "target": saved_choice("target", result.target),
+            "root": saved_choice("inventory", result.root),
             "options": (
                 None if result.options is None else _setup_options_to_wire(result.options)
             ),
@@ -2198,6 +2231,15 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
                 retry=CommandRetry.SAME_PAYLOAD_ONCE,
             ),
+            "edit_setup": CommandSpec(
+                validate_payload=_validate_edit_setup,
+                handler=edit_setup,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
             "read_setup_defaults": CommandSpec(
                 validate_payload=_validate_empty_payload,
                 handler=read_setup_defaults,
@@ -2921,6 +2963,15 @@ def _validate_read_setup(value: object) -> _ReadSetupPayload:
     ):
         raise CommandPayloadError("read_setup payload is invalid")
     return _ReadSetupPayload(task_id)
+
+
+def _validate_edit_setup(value: object) -> _EditSetupPayload:
+    if type(value) is not dict or set(value) != {"task_id"}:
+        raise CommandPayloadError("edit_setup payload is invalid")
+    task_id = value["task_id"]
+    if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
+        raise CommandPayloadError("edit_setup payload is invalid")
+    return _EditSetupPayload(task_id)
 
 
 def _validate_probe_recent_pairs(value: object) -> None:
@@ -4462,10 +4513,7 @@ def _setup_snapshot_to_wire(value: TaskSetupSnapshotView) -> dict[str, object]:
     value.__post_init__()
 
     def location(item):
-        return None if item is None else {
-            "display": item.display,
-            "location_id": item.location_id,
-        }
+        return None if item is None else {"display": item.display}
 
     readiness = value.plan_again
     return {
@@ -4483,6 +4531,7 @@ def _setup_snapshot_to_wire(value: TaskSetupSnapshotView) -> dict[str, object]:
             "target_state": readiness.target_state,
             "target_candidates": list(readiness.target_candidates),
         },
+        "can_edit": value.can_edit,
     }
 
 

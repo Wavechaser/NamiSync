@@ -44,7 +44,7 @@ from namisync.workflows.database_maintenance import (
     DatabasePairRestore,
     RestoreReview,
 )
-from namisync.workflows.inventory import LocationCandidate
+from namisync.workflows.inventory import LocationCandidate, PresetLocationAdmission
 from namisync.workflows.presets import (
     PresetApplicationView,
     PresetChangeView,
@@ -155,21 +155,14 @@ class TaskStartView:
 
 @dataclass(frozen=True, slots=True)
 class TaskSetupLocationView:
+    """A started task's folder as its start named it: shown, never resolved."""
+
     display: str
-    location_id: str | None
 
     def __post_init__(self) -> None:
         if type(self.display) is not str or not self.display:
             raise TypeError("Setup location display must be text")
         self.display.encode("utf-8")
-        if self.location_id is not None and (
-            type(self.location_id) is not str
-            or not self.location_id.isascii()
-            or not self.location_id.isdecimal()
-            or str(int(self.location_id)) != self.location_id
-            or not 1 <= int(self.location_id) <= (1 << 63) - 1
-        ):
-            raise ValueError("Setup location id must be canonical decimal text")
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,8 +192,12 @@ class TaskSetupSnapshotView:
     root: TaskSetupLocationView | None
     options: SetupOptionsView | None
     plan_again: PlanAgainReadinessView | None = None
+    # Whether the host would open an Edit setup draft of this task now.
+    can_edit: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.can_edit) is not bool:
+            raise TypeError("Setup snapshot edit availability is invalid")
         if self.setup_state not in {"default", "frozen"}:
             raise ValueError("Setup snapshot state is invalid")
         if self.task_kind is not None and self.task_kind not in _TASK_KINDS:
@@ -219,6 +216,7 @@ class TaskSetupSnapshotView:
             or any(value is not None for value in (self.source, self.target, self.root))
             or self.options is None
             or self.plan_again is not None
+            or self.can_edit
         ):
             raise ValueError("default Setup snapshot is inconsistent")
         if self.setup_state == "frozen" and self.task_kind == "sync-plan" and (
@@ -240,14 +238,61 @@ class TaskSetupSnapshotView:
 
 @dataclass(frozen=True, slots=True)
 class TaskStartOutcome:
+    """A task's first session, and the folders it started on for display.
+
+    ``folders`` is source then target for a plan, the root for an inventory.
+    The admitted identities and options stay with the service.
+    """
+
     start: TaskStartView
-    snapshot: TaskSetupSnapshotView
+    task_kind: str
+    folders: tuple[TaskSetupLocationView, ...]
 
     def __post_init__(self) -> None:
         if type(self.start) is not TaskStartView:
             raise TypeError("task start outcome has invalid identity")
-        if type(self.snapshot) is not TaskSetupSnapshotView:
-            raise TypeError("task start outcome has invalid Setup snapshot")
+        if self.task_kind not in _TASK_KINDS:
+            raise ValueError("task start outcome kind is invalid")
+        if (
+            type(self.folders) is not tuple
+            or len(self.folders) != (2 if self.task_kind == PLAN_KIND else 1)
+            or any(type(item) is not TaskSetupLocationView for item in self.folders)
+        ):
+            raise TypeError("task start outcome has invalid folders")
+
+
+@dataclass(frozen=True, slots=True)
+class TaskSetupView:
+    """What the service keeps of a started task's Setup, beside its folders."""
+
+    task_kind: str
+    options: SetupOptionsView | None
+    plan_again: PlanAgainReadinessView | None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskSetupDraftView:
+    """A started task's Setup, its folders found and admitted afresh."""
+
+    task_kind: str
+    source: PresetLocationAdmission | None
+    target: PresetLocationAdmission | None
+    root: PresetLocationAdmission | None
+    options: SetupOptionsView | None
+
+    def __post_init__(self) -> None:
+        plan = self.task_kind == PLAN_KIND
+        if self.task_kind not in _TASK_KINDS or any(
+            (value is not None) != wanted
+            for value, wanted in (
+                (self.source, plan), (self.target, plan),
+                (self.root, not plan), (self.options, plan),
+            )
+        ):
+            raise ValueError("task Setup draft is inconsistent")
+        for value in (self.source, self.target, self.root):
+            if value is not None and type(value) is not PresetLocationAdmission:
+                raise TypeError("task Setup draft location is invalid")
 
 
 @dataclass(frozen=True, slots=True)
@@ -583,7 +628,9 @@ class TaskLifecyclePort(Protocol):
         command_id: str,
     ) -> TaskStartView | None: ...
 
-    def read_plan_setup(self, request_id: str) -> TaskSetupSnapshotView: ...
+    def read_task_setup(self, task_id: str) -> TaskSetupView: ...
+
+    def admit_task_setup(self, task_id: str) -> TaskSetupDraftView: ...
 
     def get_plan_projection(
         self, request_id: str

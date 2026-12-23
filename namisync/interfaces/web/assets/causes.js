@@ -278,6 +278,9 @@ const CAUSES = Object.freeze({
   creating_plan: { text: "Creating plan…" },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },
   folder_check_canceled: { text: "Folder check canceled. Nothing was started." },
+  setup_draft_opening: { text: "Checking this task's folders…" },
+  setup_draft_pending: { text: "The folder check is still pending. Wait, or go back to the task." },
+  setup_draft_unavailable: { text: "This task's Setup could not be opened. Go back, then select Edit setup again." },
   // An inventory start's one folder choice expired or was evicted.
   folder_choice_unavailable: { text: "That folder selection is no longer available. Choose it again." },
   folder_pending: { text: "Folder choice is still pending. Wait, or edit this folder to choose again." },

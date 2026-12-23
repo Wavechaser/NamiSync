@@ -261,6 +261,9 @@ export function controlState(task) {
 // What the page has asked of the host: the Setup form being composed, the
 // execution, its controls, the Integrity action, close and the update drain.
 export const form = (task) => task?.attempts.start.form;
+// Whether the host opens an Edit setup draft of this task, as of the last Setup
+// read; a session started since then ends that.
+export const setupEditable = (task) => form(task)?.setup?.can_edit === true && sessionState(task) !== "active";
 export const executionAttempt = (task) => task?.attempts.executionAttempt;
 export const executionControlAttempt = (task) => task?.attempts.executionControlAttempt;
 export const inventoryAction = (task) => task?.attempts.inventoryAction;

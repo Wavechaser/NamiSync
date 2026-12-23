@@ -4474,6 +4474,21 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Preset availability
 
+<a id="bug-0474"></a>
+
+- MODERATE - OPEN (2026-12-23). Folder-mounted volume lookup omission. A volume
+  mounted only in a folder, with no drive letter, reads as offline ("recorded
+  volume is not mounted") to a preset and in the Edit setup draft while it is
+  connected. Cause: `admit_preset_location` looks
+  a saved volume up by identity with no mount hint, and
+  `NativeMountedVolumeResolver` tries only its hints and the drive letters.
+  Reproduced with that resolver over a simulated volume, not a real folder mount.
+  With the mount as a hint it finds the volume. Siblings, traced: Plan again
+  passes its plan's reviewed mount, a remembered location its recorded one and a
+  browsed or typed folder its own; a task canceled before any plan has none. Nothing is started or changed by
+  it. Presets had it before M2-B9a, whose draft reuses their lookup and cannot be
+  started: M2-B9b must decide this before a draft can be submitted.
+
 <a id="bug-0448"></a>
 
 - MINOR - FIXED (2026-12-21). Preset volume label omission.

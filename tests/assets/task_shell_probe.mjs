@@ -78,6 +78,7 @@ const integrityControls = [];
 const bulkControls = [];
 const planAgainStarts = [];
 const setupReads = [];
+const setupDrafts = [];
 const executionDetails = [];
 const planDetails = [];
 const reviewRenders = [];
@@ -206,12 +207,11 @@ globalThis.taskHarness = {
       task_id: taskId,
       snapshot: plan ? {
         setup_state: "frozen", task_kind: "sync-plan",
-        source: { location_id: "source-location", display: "C:\\source" },
-        target: { location_id: "target-location", display: "D:\\target" },
-        root: null, options, plan_again: { available: true },
+        source: { display: "C:\\source" }, target: { display: "D:\\target" },
+        root: null, options, plan_again: { available: true }, can_edit: true,
       } : {
         setup_state: "default", task_kind: null, source: null, target: null, root: null,
-        options, plan_again: null,
+        options, plan_again: null, can_edit: false,
       },
       recents: taskId === null ? { sources: [], targets: [], pairs: [] } : null,
     };
@@ -223,6 +223,7 @@ globalThis.taskHarness = {
     return Promise.resolve(result);
   },
   deferTaskGSetup: false,
+  editSetup(taskId) { calls.push(["edit-setup", taskId]); return deferred(setupDrafts); },
 };
 globalThis.planReviewHarness = { callbacks: null, reviewRenders, reviewViews, disposeCount: 0 };
 globalThis.inventoryReviewHarness = { callbacks: null, reviewRenders: [], disposeCount: 0 };
@@ -1392,8 +1393,59 @@ async function reopenUnchangedPlan() {
   assert.equal(planWindows.length, windows, "matching revisions reuse the confirmed window");
   assertSameNode(firstReview.summary, latest);
 }
+// Edit setup and Back (M2-B9a): the review with its selection, commitment, view
+// and place, the session with its controls, and the drain are as they were. The
+// desktop hears only the draft's own read, then what any return reads.
+async function draftAndBack(task, review, label, rereads = 0) {
+  const { options } = task.attempts.start.form;
+  const facts = () => {
+    const { attempts: { start: { form: _form, setupRead: _read, ...starts }, ...attempts }, snapshot, causes, commands } = task;
+    const { action: _a, windowRequest: _w, highlightRun: _h, planDetail: _p, executionDetail: _e, summary, ...rest }
+      = task.review.review;
+    return { starts, attempts: { ...attempts }, snapshot: { ...snapshot }, causes: { ...causes }, commands: { ...commands },
+      // A cleared read or timer is null; one never used is absent.
+      review: rereads === 0 ? task.review.review : null, rest: JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(rest).filter(([, value]) => value != null)))),
+      summary: structuredClone(summary), pane: task.review.workPane,
+      committed: selectionCommitted(task), control: controlState(task), execution: taskExecutionExists(task) };
+  };
+  await until(() => renderedView(task).canEditSetup === true, `${label}: offered`);
+  const before = facts();
+  const heard = calls.length;
+  const drain = drains.get(task.id);
+  globalThis.planReviewHarness.callbacks.onEditSetup(task, null);
+  assert.equal(probe.page, "draft", label);
+  assert.equal(taskButton(task.label).ariaCurrent, "page", `${label}: the draft's task stays current in the rail`);
+  assert.equal(globalThis.taskHarness.selector.element.hidden, true, `${label}: a draft has no Sync or Integrity choice`);
+  assert.ok(byText("Plan review test surface") === undefined, `${label}: the review is out of view`);
+  setupDrafts.at(-1).resolve({ task_id: task.id, task_kind: "sync-plan", root: null,
+    ...Object.fromEntries(["source", "target"].map((purpose) => [purpose, { purpose, state: "resolved",
+      choice_id: `slot-${"1".repeat(32)}`, continuation_id: null, display: `X:\\${purpose}`, location_id: "1",
+      candidates: [], detail: null }])), options });
+  await turns();
+  probe.pages.setup.onOption("verify_after_execute", true);
+  probe.pages.setup.onEdit("source", "C:\\edited");
+  assert.deepEqual(calls.slice(heard), [["edit-setup", task.id]], `${label}: nothing else is sent`);
+  assert.deepEqual(facts(), before, `${label}: with the draft open`);
+  const opens = planOpens.length;
+  const windows = planWindows.length;
+  probe.pages.setup.onCloseDraft();
+  assert.equal(probe.page, "task");
+  assert.equal(planOpens.length, opens + 1, `${label}: Back checks the latest summary, as reselection does`);
+  planOpens.at(-1).resolve(review.summary);
+  await turns();
+  // An execution's window is read again on every return; a plan's is reused.
+  assert.equal(planWindows.length, windows + rereads, `${label}: the windows a return reads`);
+  if (rereads > 0) planWindows.at(-1).resolve(review.window);
+  await turns();
+  assert.deepEqual(calls.slice(heard + 1).filter(([name]) => !["open-plan", "plan-window", "plan-detail", "execution-detail"].includes(name)), [],
+    `${label}: Back changes nothing on the desktop`);
+  assert.deepEqual(facts(), before, `${label}: after Back`);
+  assert.equal(drains.get(task.id), drain, `${label}: the task keeps its drain`);
+  assert.ok(byText("Plan review test surface"));
+}
 await reopenUnchangedPlan();
 assert.equal(firstReview.summary.preflight_ready, false);
+await draftAndBack(probe.task(TASK_G), firstReview, "a Plan in review");
 assert.equal(firstReview.window.rows[0].row_kind, "notice");
 
 const originalWindow = firstReview.window;
@@ -1779,6 +1831,12 @@ executionDrain.acceptRefusal(new Error("drain interrupted"), () => true);
 assert.match(taskStatusDigest(reviewRenders.at(-1)).detail, /Task updates stopped/);
 executionDrain.acceptRecovered(TASK_G, executionSession);
 assert.equal(preRefreshReview.message, null, "recovery stores no lifecycle copy");
+// A paused run offers no draft, though the last Setup read still allowed one.
+assert.equal(probe.task(TASK_G).attempts.start.form.setup.can_edit, true);
+assert.equal(renderedView(probe.task(TASK_G)).canEditSetup, false);
+globalThis.planReviewHarness.callbacks.onEditSetup(probe.task(TASK_G), null);
+assert.equal(probe.page, "task");
+assert.equal(setupDrafts.length, 1);
 
 // Execution admission does not replace the old review object until reload
 // succeeds, but it commits that review's selection: the stale UI offers no
@@ -2737,6 +2795,8 @@ await until(() => againChecks === 1);
 assert.equal(planAgainStarts.length, 1);
 planAgainStarts[0].reject(new Error("simulated Plan-again refusal"));
 await until(() => postTerminalReview.pending === null);
+await draftAndBack(liveTask, postTerminalReview, "a finished run and its committed selection", 1);
+postTerminalReview = liveTask.review.review;
 const retainedExecution = {
   task_id: TASK_G, task_kind: "sync-plan", session_kind: "sync-execution", session_id: executionSession,
   session_state: "refused", session_released: true, execution_session_id: executionSession,

@@ -161,6 +161,9 @@ class _TaskEffect:
     retiring: bool = False
     inventory_start_command_ids: set[str] = field(default_factory=set)
     execution_session_id: str | None = None
+    # The service's record of the folders and options the task's first session
+    # was admitted with; opaque here, and gone with the task.
+    setup: object | None = None
 
 
 @dataclass(slots=True)
@@ -932,6 +935,8 @@ class TaskLifecycle:
         token: AdmissionToken,
         session_id: str,
         request_id: str,
+        *,
+        setup: object | None = None,
     ) -> tuple[AssociationToken, StartReceipt]:
         self._require_opaque_id(session_id, "session id")
         self._require_opaque_id(request_id, "request id")
@@ -1016,6 +1021,8 @@ class TaskLifecycle:
                 self._start_receipts[admission.command_id] = receipt
             if task is not None:
                 task.admission_identity = None
+                if setup is not None:
+                    task.setup = setup
                 if admission.kind in _AUXILIARY_TASK_EFFECT_KINDS:
                     assert admission.command_id is not None
                     task.inventory_start_command_ids.add(admission.command_id)
@@ -1027,6 +1034,17 @@ class TaskLifecycle:
             self._admissions.pop(admission.identity, None)
             self._condition.notify_all()
             return self._association_token(admission), receipt
+
+    def task_setup(self, task_id: str) -> tuple[object, str | None]:
+        """A started task's Setup record, and its current plan's request."""
+
+        with self._condition:
+            task = self._tasks.get(task_id)
+            if task is None or task.setup is None:
+                raise LifecycleAssociationError("task Setup is unavailable")
+            return task.setup, (
+                None if task.plan_token is None else task.plan_token.request_id
+            )
 
     def begin_admission_rollback(
         self,

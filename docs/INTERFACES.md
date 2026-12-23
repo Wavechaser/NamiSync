@@ -251,7 +251,7 @@ An exact
 retry recovers the retained command or application receipt; changing any snapshot
 field under the same command id is an intent conflict. In the desktop flow, changed Setup
 or explicit Plan again creates a new task, while the old plan slot stays
-immutable. Plan again asks the backend to resolve the retained plan's reviewed
+immutable. Plan again asks the backend to resolve the task's admitted
 volume identities into freshly admitted roots; it never submits the old display path
 or copies selection state. Only a failed admission restores `reviewing` today;
 a preflight refusal after successful admission leaves selection committed. M1
@@ -797,6 +797,22 @@ included, maps through the service's one start-error table to a port error, so
 none reaches the bridge raw; BRIDGE [Fixed errors](BRIDGE.md#fixed-errors) owns
 the codes. Close joins the existing owner transition. Inventory records
 its own kind and retires its exact detail without inventing a plan or mapping.
+Each started task has one Setup record on the lifecycle owner (M2-B9a): its kind, its
+options, and per folder the admitted volume identity and relative path. It holds
+no ledger id, drive letter or absolute path, is published with the first session
+and stays whether that session completes, fails or is canceled before any plan
+or scan. It is process memory: nothing is written to disk, and it ends with the
+task. Plan again, its readiness and Edit setup all read this record; the plan
+artifact adds only the mounts it was reviewed at, as a place to look for the
+volume. `task_port.admit_task_setup` finds the folders again by identity
+through the presets' admission, never by an earlier letter. Without a mount to
+look at, a volume mounted only in a folder reads as offline there, as it does
+for a preset ([BUG-0474](BUGS.md#bug-0474)). The web registry keeps the started display paths for wording only, and decides
+whether Edit setup is offered (`can_edit`): a started Setup, no session running, paused or
+held, and no close in progress. That lets a draft open; it is not eligibility to
+replace the task, and it can stay true briefly while an execution start is in
+transition, until the new session is attached.
+
 Task enumeration stays lightweight; `read_setup` returns one default/frozen
 snapshot, keeping roots and options out of aggregate lists and small async
 responses. The browser's serial pair coordinator uses ordinary independent
@@ -1419,7 +1435,8 @@ wires commands and routes task selection. `review_commands.js` coordinates
 reads, selection, Follow and publication for both review pages.
 `setup_commands.js`
 owns task and default reads, recent-pair probes, folder admission, form
-edits, preset installation, Plan and Inventory starts and Plan again.
+edits, preset installation, Plan and Inventory starts, Plan again and the Edit
+setup draft.
 The same batch rows govern child submission, Start and Close. Close can
 abandon a pending folder check. Once child creation starts, the origin
 stays held through submission and any unresolved child outcome.
@@ -1497,6 +1514,13 @@ their separate fences.
 navigation. Check follows that attempt even when a read replaces the
 review. A list can show the child before the start reply names it. Reuse
 a matching child, including one already executing or verifying. Create and Plan again use the same removal tracking described above.
+
+**Edit setup draft (M2-B9a).** `setup_commands.js` holds the one unsaved draft:
+a form filled once from the `edit_setup` reply, bound to its task and to the
+navigation token of the page showing it. Any move away discards it, so a late reply or folder
+check finds no draft and changes nothing. The task's own form, session, review
+and attempts are never written. Every start, Add pair, Create batch and Plan again keeps reading
+the task's own form, which is frozen, so a draft starts nothing until M2-B9b.
 
 **Late preset save (S7).** The workflow admits folders and the preset
 store decides the write. Bind the command to the originating task, draft

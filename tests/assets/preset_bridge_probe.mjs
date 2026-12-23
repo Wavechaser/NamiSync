@@ -289,6 +289,39 @@ for (const [label, reply] of Object.entries(invalidApplications)) {
   sent = await refuses(() => bridge.applyPreset("Mirror"), [reply], `apply refuses ${label}`);
   assert.equal(sent.length, 1, `${label}: apply is not retried`);
 }
+
+// edit_setup (M2-B9a): the same fresh choices for a started task's own folders,
+// each with text to show whether or not it was found; never replayed.
+const editedTask = `task-${"4".repeat(32)}`;
+const unfound = { ...changed, display: "T:\\started" };
+const editedSync = { task_id: editedTask, task_kind: "sync-plan",
+  source: resolved("source", "1"), target: unfound, root: null, options };
+const editedInventory = { task_id: editedTask, task_kind: "inventory",
+  source: null, target: null, root: { ...ambiguous, display: "R:\\started" }, options: null };
+sent = await accepts(() => bridge.editSetup(editedTask), [editedSync]);
+assert.deepEqual(sent.map((request) => [request.command, request.payload]), [["edit_setup", { task_id: editedTask }]]);
+await accepts(() => bridge.editSetup(editedTask), [editedInventory]);
+for (const [label, reply] of Object.entries({
+  "another task": { ...editedSync, task_id: `task-${"5".repeat(32)}` },
+  "a continuation": { ...editedInventory, root: { ...editedInventory.root, continuation_id: slot("2") } },
+  "a resolved choice without a slot": { ...editedSync, source: { ...resolved("source", "1"), choice_id: null } },
+  "a slot on an unresolved choice": { ...editedSync, target: { ...unfound, choice_id: slot("3") } },
+  "an unfound folder without text": { ...editedSync, target: changed },
+  "a choice for another purpose": { ...editedSync, source: resolved("target", "1") },
+  "a sync draft without options": { ...editedSync, options: null },
+  "a sync draft with a root": { ...editedSync, root: resolved("inventory", "5") },
+  "an inventory draft with options": { ...editedInventory, options },
+  "an inventory draft with a source": { ...editedInventory, source: resolved("source", "1") },
+  "an unknown kind": { ...editedSync, task_kind: "verify" },
+  "an unknown key": { ...editedSync, recents: null },
+})) {
+  sent = await refuses(() => bridge.editSetup(editedTask), [reply], `edit refuses ${label}`);
+  assert.equal(sent.length, 1, `${label}: the folders are not admitted again`);
+}
+for (const task of [null, "", "task-1", editedTask.toUpperCase()]) {
+  refusesArguments(() => bridge.editSetup(task), "edit needs a task id");
+}
+
 for (const name of [7, null, "n".repeat(257), "🌊".repeat(129), "\udc00"]) {
   refusesArguments(() => bridge.applyPreset(name), "apply needs a bounded name");
 }

@@ -27,6 +27,8 @@ def _run(probe: str, scenario: str, *, timeout: float) -> None:
 
 
 SETUP_FORM_SCENARIOS = (
+    "draft",
+    "ambiguous-folder",
     "feedback-and-mount",
     "recent-pairs",
     "recent-navigation",
@@ -138,6 +140,17 @@ SETUP_APP_SCENARIOS = (
     "rail-full-two-facts",
     "rail-full-success-plan-again",
     "rail-full-success-batch",
+    "edit-setup-sync",
+    "edit-setup-inventory",
+    "edit-setup-no-ledger-id",
+    "edit-setup-late-back",
+    "edit-setup-late-settings",
+    "edit-setup-late-task",
+    "edit-setup-late-reopened",
+    "edit-setup-late-close",
+    "edit-setup-late-check",
+    "edit-setup-unavailable",
+    "edit-setup-offered",
     "apply-preset-sync-start",
     "apply-preset-inventory-start",
     "apply-preset-frozen",

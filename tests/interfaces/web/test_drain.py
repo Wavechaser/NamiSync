@@ -84,7 +84,7 @@ from tests.interfaces.web._drain_fixtures import (
     _release_terminal,
     _record,
     _registry,
-    _setup_snapshot,
+    _setup_folders,
     _shell_command_id,
     _start,
     _start_wire_intent,
@@ -208,7 +208,7 @@ def _plan_again_outcome(
 
     return TaskStartOutcome(
         TaskStartView(task_id, REQUEST, session_id),
-        _setup_snapshot("source", "target", SETUP_OPTIONS),
+        PLAN_KIND, _setup_folders("source", "target"),
     )
 
 

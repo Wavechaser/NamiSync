@@ -26,7 +26,7 @@ from namisync.interfaces.task_port import (
     TaskCloseView,
     TaskSessionReleaseView,
     TaskSetupLocationView,
-    TaskSetupSnapshotView,
+    TaskSetupView,
     TaskShellView,
     TaskStartOutcome,
     TaskStartView,
@@ -178,6 +178,7 @@ class _Service:
     ) -> None:
         self.sink = None
         self.start_calls = []
+        self.setups: dict[str, TaskSetupView] = {}
         self.committed_plans = set()
         self.reobserve_calls = []
         self.lifecycle_calls = []
@@ -251,10 +252,14 @@ class _Service:
             command_id=command_id,
             observation_sink=sink,
         )
+        self.setups[task_id] = TaskSetupView(PLAN_KIND, options, None)
         return TaskStartOutcome(
             TaskStartView(task_id, candidate.request_id, candidate.session_id),
-            _setup_snapshot(source.path, target.path, options),
+            PLAN_KIND, _setup_folders(source.path, target.path),
         )
+
+    def read_task_setup(self, task_id):
+        return self.setups[task_id]
 
     def start_plan(self, source, target, **kwargs):
         self.start_calls.append(
@@ -395,19 +400,8 @@ def _registry(service=None, *, clock=monotonic, snapshot_wait=0.2):
     return _make_registry(service, clock=clock, snapshot_wait=snapshot_wait), service
 
 
-def _setup_snapshot(
-    source: str,
-    target: str,
-    options: SetupOptionsView,
-) -> TaskSetupSnapshotView:
-    return TaskSetupSnapshotView(
-        "frozen",
-        "sync-plan",
-        TaskSetupLocationView(source, None),
-        TaskSetupLocationView(target, None),
-        None,
-        options,
-    )
+def _setup_folders(source: str, target: str) -> tuple[TaskSetupLocationView, ...]:
+    return TaskSetupLocationView(source), TaskSetupLocationView(target)
 
 
 def _shell_command_id(command_id: str) -> str:

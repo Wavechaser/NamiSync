@@ -1,9 +1,11 @@
 import {
-  admitLocation, BridgeTransportError, pickFolder, planAgain, prepareSetup, probeRecentPairs,
+  admitLocation, BridgeTransportError, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs,
   readSetup, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
-import { closeHoldsReview, startRecovery, sessionState as taskSessionState } from "./task_record.js";
+import {
+  closeHoldsReview, inventoryAction, planCommand, setupEditable, startRecovery, sessionState as taskSessionState,
+} from "./task_record.js";
 import { checkableOutcome, fixedOutcome, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
 
 const TASK_START_REFUSED = cause("task_start_refused");
@@ -52,8 +54,72 @@ export function createSetupCommands({
       ? row.recovery : null;
   }
 
-  function setupView(task) {
-    const syncBatchOwner = task.attempts.start.form.editable && task.attempts.start.form.mode === "sync-plan";
+  // Edit setup (M2-B9a): the one unsaved draft of a started task's Setup. The
+  // host's record fills it once, its folders found afresh; the edits live only
+  // in its form, and the draft ends with the page that shows it, however the
+  // user leaves. The task's own form, session and review are never touched.
+  let draft = null;
+  const openDraft = () => draft !== null && draft.view === nav.view.token ? draft : null;
+  const formOf = (task) => openDraft()?.task === task ? draft.form : task.attempts.start.form;
+
+  function canEditSetup(task) {
+    const form = task.attempts.start.form;
+    const action = inventoryAction(task);
+    return setupEditable(task) && form.attempt === null && !closeHoldsReview(task) && !listedSessionStale(task)
+      && planCommand(task) === null && !action?.pending && !action?.accepted;
+  }
+
+  function draftForm(snapshot, fields) {
+    return Object.assign(createForm(
+      { source: null, target: null, root: null, plan_again: null, ...snapshot, setup_state: "frozen" },
+      defaultSetup?.recents ?? { sources: [], targets: [], pairs: [] },
+    ), { draft: true, artifactReady: false, canPlanAgain: false }, fields);
+  }
+
+  async function openSetupDraft(task, returnFocus = null) {
+    if (currentTask() !== task || nav.location.page !== "task" || !canEditSetup(task)) return;
+    // Shown as the task has it, and locked, until its folders are found.
+    const { setup } = task.attempts.start.form;
+    nav.go({ page: "draft" });
+    const opened = draft = { task, returnFocus, view: nav.view.token,
+      form: draftForm({ ...setup, plan_again: null }, { editable: false, actionMessage: cause("setup_draft_opening") }) };
+    renderTasks();
+    void loadDefaultSetup();
+    const say = (code) => {
+      if (openDraft() !== opened) return;
+      opened.form.actionMessage = cause(code);
+      renderTasks();
+    };
+    let result;
+    try {
+      result = await editSetup(task.id, () => say("setup_draft_pending"));
+    } catch (_error) {
+      say("setup_draft_unavailable");
+      return;
+    }
+    if (openDraft() !== opened) return;
+    const form = draftForm({ task_kind: result.task_kind, options: result.options }, { editable: true });
+    acceptLocation(form.source, result.source ?? result.root);
+    if (result.target !== null) acceptLocation(form.target, result.target);
+    opened.form = form;
+    renderTasks();
+  }
+
+  // Back: the task returns as it does from any other page.
+  function closeSetupDraft() {
+    const closed = openDraft();
+    if (closed === null) return;
+    selectTask(closed.task.id);
+    closed.returnFocus?.focus();
+  }
+
+  function setupDraft() {
+    const { task, form } = openDraft();
+    return { form, view: setupView(task, form) };
+  }
+
+  function setupView(task, form = task.attempts.start.form) {
+    const syncBatchOwner = form.editable && !form.draft && form.mode === "sync-plan";
     const originPending = syncBatchOwner && originHasPendingBatch(task.id);
     const batchBlockReason = batchTaskBlockReason(task.id);
     return Object.freeze({
@@ -207,6 +273,8 @@ export function createSetupCommands({
           task.attempts.start.form.setup = { ...task.attempts.start.form.setup, recents: defaultSetup.recents };
         }
       }
+      const editing = openDraft()?.form;
+      if (editing) editing.setup = { ...editing.setup, recents: defaultSetup.recents };
       const pairs = result.recents.pairs;
       if (pairs.some(pair => !previous.some(old => samePair(pair, old)))) refreshRecentPairs();
       else {
@@ -272,7 +340,8 @@ export function createSetupCommands({
   }
 
   function currentForm() {
-    return currentTask()?.attempts.start.form ?? null;
+    const task = currentTask();
+    return task === null ? null : formOf(task);
   }
 
   function formIsEditable(form) {
@@ -325,7 +394,7 @@ export function createSetupCommands({
 
   function addCurrentPair() {
     const task = currentTask();
-    const form = currentForm();
+    const form = task?.attempts.start.form ?? null;
     if (
       task === null || closeHoldsReview(task)
       || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan" ||
@@ -448,7 +517,7 @@ export function createSetupCommands({
 
   async function startPairBatch() {
     const task = currentTask();
-    const form = currentForm();
+    const form = task?.attempts.start.form ?? null;
     if (batchRunning()) {
       if (task !== null) await batchCheck(task.id)?.check();
       return;
@@ -508,7 +577,7 @@ export function createSetupCommands({
 
   function editMode(mode) {
     const form = currentForm();
-    if (!formIsEditable(form) || !["sync-plan", "inventory"].includes(mode) || form.mode === mode) return;
+    if (!formIsEditable(form) || form.draft || !["sync-plan", "inventory"].includes(mode) || form.mode === mode) return;
     form.mode = mode;
     form.revision += 1;
     form.source.revision += 1;
@@ -583,7 +652,7 @@ export function createSetupCommands({
     const admission = ++row.admissionRevision;
     row.pending = true;
     row.admissionPromise = null;
-    return () => tasks.get(task.id) === task && task.attempts.start.form === form
+    return () => tasks.get(task.id) === task && formOf(task) === form
       && row.revision === revision && row.admissionRevision === admission;
   }
 
@@ -628,7 +697,7 @@ export function createSetupCommands({
 
   async function validateLocation(purpose) {
     const task = currentTask();
-    const form = task?.attempts.start.form;
+    const form = currentForm();
     if (task === null || !formIsEditable(form)) return;
     // admitRow reports the check failure. Only Create needs its rejection.
     await admitRow(task, form, purpose, locationPurpose(form, purpose))?.catch(() => {});
@@ -636,7 +705,7 @@ export function createSetupCommands({
 
   async function pickLocation(purpose) {
     const task = currentTask();
-    const form = task?.attempts.start.form;
+    const form = currentForm();
     if (task === null || !formIsEditable(form) || pickerPending) return;
     pickerPending = true;
     const row = form[purpose];
@@ -697,10 +766,12 @@ export function createSetupCommands({
     return validateLocation(purpose);
   }
 
+  const setupPageShown = () => nav.location.page === "task" || openDraft() !== null;
+
   async function chooseRecentPair(pair, origin) {
     const task = currentTask();
-    const form = task?.attempts.start.form;
-    if (nav.location.page !== "task" || task === null || form !== origin
+    const form = currentForm();
+    if (!setupPageShown() || task === null || form !== origin
       || !formIsEditable(form) || form.mode !== "sync-plan" || batchRunning()
       || closeHoldsReview(task) || fixedOutcome(startRecovery(task))) return;
     const current = form.setup.recents.pairs.find(item => samePair(item, pair));
@@ -723,10 +794,10 @@ export function createSetupCommands({
   // another task type.
   function applyPreset(application, origin) {
     const task = currentTask();
-    const form = task?.attempts.start.form;
+    const form = currentForm();
     const mode = application.preset.kind === "sync" ? "sync-plan" : "inventory";
     if (
-      nav.location.page !== "task" || task === null || form !== origin
+      !setupPageShown() || task === null || form !== origin
       || !formIsEditable(form) || form.mode !== mode || batchRunning()
       || closeHoldsReview(task) || fixedOutcome(startRecovery(task))
       || (mode === "sync-plan" && form.options === null)
@@ -777,7 +848,7 @@ export function createSetupCommands({
 
   async function chooseMount(rowName, mountIndex) {
     const task = currentTask();
-    const form = task?.attempts.start.form;
+    const form = currentForm();
     if (task === null || !formIsEditable(form)) return;
     const row = form[rowName];
     const purpose = locationPurpose(form, rowName);
@@ -1098,6 +1169,7 @@ export function createSetupCommands({
   return {
     setupView, loadDefaultSetup, loadTaskSetup, enterFolders, prepareBatchClose, removeBatchOrigin,
     batchTaskBlockReason, canStartPlanAgain, planAgainFromReview, abandonFolderCheck,
+    canEditSetup, openSetupDraft, setupDraft,
     setupCallbacks: {
       onEdit: editLocation,
       onValidate: validateLocation,
@@ -1119,6 +1191,7 @@ export function createSetupCommands({
       onClearBatchResults: clearBatchResults,
       onStartBatch: () => { void startPairBatch(); },
       onPlanAgain: () => { void startPlanAgain(); },
+      onCloseDraft: closeSetupDraft,
     },
   };
 }

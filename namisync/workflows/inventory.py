@@ -1438,7 +1438,7 @@ def admit_preset_location(
         return PresetLocationAdmission(
             LocationCandidateState.CHANGED,
             candidates=result.candidates,
-            detail="the volume at the preset's location changed",
+            detail="the volume at the saved location changed",
         )
     return PresetLocationAdmission(
         LocationCandidateState.RESOLVED, result, result.candidates,

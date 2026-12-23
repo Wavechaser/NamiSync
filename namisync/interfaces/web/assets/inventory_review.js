@@ -69,6 +69,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   refresh.classList.add("nami-button--icon");
   refresh.append(createIcon(document, "arrow-clockwise", "sm"));
   refresh.ariaLabel = refresh.title = "Refresh inventory";
+  const editSetup = button("", "edit-setup");
+  editSetup.classList.add("nami-button--icon");
+  editSetup.append(createIcon(document, "edit", "sm"));
+  editSetup.ariaLabel = editSetup.title = "Edit setup";
   const baseline = button("Baseline", "inventory-baseline");
   const baselineMenuTrigger = button("", "inventory-baseline-menu");
   baselineMenuTrigger.classList.add("nami-button--icon");
@@ -134,7 +138,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     status: {
       actions: { pause: "inventory-pause", resume: "inventory-resume", cancel: "inventory-cancel",
         check: "inventory-check-outcome", reload: "inventory-reload" },
-      leading: [refresh, baselineGroup, verify, copiedVerify],
+      leading: [refresh, editSetup, baselineGroup, verify, copiedVerify],
       clusterClass: "nami-inventory-review__actions", filesystemStatus: true,
       onControl: (action) => {
         if (stopTarget(task) !== null) callbacks.onStop?.(task);
@@ -246,6 +250,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       if (current !== null && !blocked()) callbacks.onViewChange(current, patch);
     }, () => rows.focus({preventScroll: true}));
   }
+  editSetup.addEventListener("click", () => {
+    if (!editSetup.hidden && !editSetup.disabled) callbacks.onEditSetup?.(task, editSetup);
+  });
   refresh.addEventListener("click", () => {
     if (task !== null && current !== null && !blocked()) callbacks.onRefresh(current, null, refresh);
   });
@@ -781,6 +788,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const actionBlocked = !available || blocked() || !record.sessionReleased(value) || record.sessionState(value) === "active";
     refresh.disabled = actionBlocked;
     refresh.hidden = !available;
+    // A Sync task's Setup is edited from its Plan.
+    editSetup.hidden = record.taskKind(value) !== "inventory" || !record.setupEditable(value);
+    editSetup.disabled = view?.canEditSetup !== true || Boolean(review?.pending);
     const startAttempt = inventoryStart(value);
     const stopAttempt = record.stopAttempt(value);
     const stop = stopTarget(value);

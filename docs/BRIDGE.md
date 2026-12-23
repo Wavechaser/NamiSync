@@ -619,6 +619,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `readiness_echo` | `{challenge:HexId}` | `{acknowledged:boolean}` | BOOTSTRAP with exact post-open replay; 5 s; one identical-payload retry after false/uncertainty |
 | `pick_folder` | `{purpose:"source"\|"target"\|"inventory"}` | `null` or `LocationChoice` | interactive; no deadline or automatic retry |
 | `read_setup` | `{task_id:null\|TaskId}` | `{task_id:null\|TaskId,snapshot:SetupSnapshot,recents:null\|RecentLocations}` | 5 s; one identical-payload retry |
+| `edit_setup` | `{task_id:TaskId}` | `{task_id:TaskId,task_kind:"sync-plan"\|"inventory",source:null\|LocationChoice,target:null\|LocationChoice,root:null\|LocationChoice,options:null\|SetupOptions}` | 5 s feedback; no deadline or automatic retry |
 | `read_setup_defaults` | `{}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `commit_setup_defaults` | `{patch:SetupDefaultsPatch}` | canonical `SetupOptions` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `probe_recent_pairs` | `{}` | `{ledger_instance:HexId,pairs:[{mapping_id:LocationId,source_id:LocationId,target_id:LocationId,source_state:LocationState,target_state:LocationState}]}` | async-small; 5 s; no automatic retry |
@@ -1152,7 +1153,7 @@ distinct. No effect queue or durable receipt is added.
 
 ### Slot lifetime
 
-Resolved typed, picker, remembered and applied-preset candidates create
+Resolved typed, picker, remembered, applied-preset and Edit setup candidates create
 startable slots. An ambiguous picker may instead create a non-startable
 continuation. Both share one slot table. The table accepts typed
 `LocationCandidate` values only. A slot holds the candidate, purpose, inert
@@ -1244,9 +1245,13 @@ fit the existing 8 MiB direct-response bound before insertion or eviction. The s
 an oversized follow-up request.
 
 `SetupSnapshot` has exactly `setup_state` (default or frozen), `task_kind`,
-`source`, `target`, `root`, `options`, and `plan_again`. A root is null or
-`{display,location_id}`; task kind is null, sync-plan or inventory, and options
+`source`, `target`, `root`, `options`, `plan_again` and `can_edit`. A root is null or
+`{display}`, text only: a started task's folders carry no ledger id. Task kind is null, sync-plan or inventory, and options
 are null or `SetupOptions`. Inventory has only a root and no sync options.
+`can_edit` is the desktop's own answer to whether `edit_setup` opens this task's
+Setup, false for a default; the page may only withhold it further. It means only
+that a draft may open, not that the task may be replaced, and it can stay true
+briefly while an execution start is in transition.
 `plan_again` is null or fresh read-only source/target states and candidate
 mounts (`source_state`, `source_candidates`, `target_state`,
 `target_candidates`). It is separate from the frozen inputs and grants no
@@ -1262,10 +1267,21 @@ with at most five entries. Each recent location has exactly `location_id`,
 `mapping_id`, `source`, `target`, `last_used_at`. Timestamps use UTC encoding;
 no persisted drive hint crosses the bridge as a current mount.
 
+`edit_setup` (M2-B9a) reads a started task's Setup for a draft. It changes nothing: it takes no
+custody, admits no session and leaves the task, its sessions and its review
+alone. The host keeps each folder as volume identity and relative path from the
+task's start and finds it again as `apply_preset` does, with the same slots,
+states and lack of continuations; `display` names the path the task started on
+for a folder not found, so every choice has text. It applies while the task has a started Setup, its
+latest session has ended and it is not closing; otherwise it is refused as
+`task_unavailable`. Like `apply_preset` it is not replayed and has no deadline, since it
+looks through the mounts and admits folders natively. It is a separate command because
+`read_setup` is a plain read that repeats an identical payload once.
+
 Plan/inventory start atomically attaches the first session to the exact blank
 task. Refusal leaves that shell available; it does not create a replacement.
 Equal replay precedes volatile choice or native access. Plan again requires the
-old artifact's reviewed bindings and freshly resolves both identities. Optional
+old artifact, and freshly resolves the task's own admitted folder identities under its started options. Optional
 mounts must match their current candidates; they cannot replace roots, options,
 selection or authorization. A changed mount choice uses a new command id.
 Success creates a separate task with frozen options and default selection.

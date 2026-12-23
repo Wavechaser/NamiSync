@@ -2114,9 +2114,20 @@ class LocalWorkflowRuntime:
     def _admit_preset_location(
         self, location: PresetLocation, *, admit: bool = True,
     ) -> PresetLocationAdmission:
+        return self.admit_saved_location(
+            location.volume_id, location.relative_path, admit=admit,
+        )
+
+    def admit_saved_location(
+        self, volume_id: VolumeId, relative_path: str, *, admit: bool = True,
+    ) -> PresetLocationAdmission:
+        """Find and admit afresh a folder kept only as its volume and path:
+        a preset's, or a started task's."""
+
+        self._require_open()
         return admit_preset_location(
-            location.volume_id,
-            location.relative_path,
+            volume_id,
+            relative_path,
             ledger_path=self.ledger_path,
             backend=self._scanner_backend,
             resolver=self._mounted_volume_resolver,

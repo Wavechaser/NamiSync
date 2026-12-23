@@ -1109,8 +1109,8 @@ def test_execution_admission_survives_lost_publication_reply(monkeypatch, task_r
     )
     publish = service._lifecycle.publish_start
 
-    def interrupted(*args):
-        publish(*args)
+    def interrupted(*args, **kwargs):
+        publish(*args, **kwargs)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(service._lifecycle, "publish_start", interrupted)
@@ -1720,6 +1720,19 @@ def test_setup_plan_failure_after_claim_restores_the_shell_for_retry(
     assert len(dispatcher.submissions) == 1
 
 
+_TASK_SETUP = service_module._TaskSetup(
+    "sync-plan",
+    (
+        service_module._AdmittedFolder(VolumeId("source", "NTFS"), "src"),
+        service_module._AdmittedFolder(VolumeId("target", "NTFS"), "dst"),
+    ),
+    SetupOptionsView(
+        ("*.tmp",), "additive", False,
+        PreservationSettingsView(False, False, True), True, True,
+    ),
+)
+
+
 @pytest.mark.parametrize(
     ("states", "expected_states"),
     [
@@ -1729,24 +1742,22 @@ def test_setup_plan_failure_after_claim_restores_the_shell_for_retry(
         (None, None),
     ],
 )
-def test_read_plan_setup_preserves_frozen_values_and_fresh_binding_readiness(
+def test_task_setup_reads_its_own_record_and_the_plan_only_for_where_to_look(
     states: tuple[VolumeResolutionState, VolumeResolutionState] | None,
     expected_states: tuple[str, str] | None,
 ) -> None:
-    source_binding = LocationBinding(VolumeId("source", "NTFS"), "src", "C:\\", ("C:\\",), False, 7)
-    target_binding = LocationBinding(VolumeId("target", "NTFS"), "dst", "D:\\", ("D:\\",), False, 8)
-    options = SyncOptions(
-        deletion_policy=DeletionPolicy.ADDITIVE,
-        preservation=PreservationPolicy(False, False, True),
-        filters=FilterSet(("*.tmp",)), trash_on_update=False,
-        propagate_source_casing=True,
-    )
+    # The plan names other folders and options, and ledger ids: a second copy,
+    # which a reader that consulted it would show.
     request = PlanRequest(
-        REQUEST_ID, r"C:\src", r"D:\dst", options,
-        source_binding if states is not None else None,
-        target_binding if states is not None else None,
-        True,
+        REQUEST_ID, r"C:\other-src", r"D:\other-dst", SyncOptions(),
+        LocationBinding(VolumeId("other-source", "NTFS"), "other-src", "C:\\", ("C:\\",), False, 7),
+        LocationBinding(VolumeId("other-target", "NTFS"), "other-dst", "D:\\", ("D:\\",), False, 8),
+        False,
     )
+    expected = [
+        LocationBinding(VolumeId("source", "NTFS"), "src", "C:\\", ("C:\\",), False),
+        LocationBinding(VolumeId("target", "NTFS"), "dst", "D:\\", ("D:\\",), False),
+    ]
     resolved: list[LocationBinding] = []
 
     class Runtime(_PlanRuntime):
@@ -1755,12 +1766,12 @@ def test_read_plan_setup_preserves_frozen_values_and_fresh_binding_readiness(
 
         def get_plan(self, request_id):
             assert request_id == REQUEST_ID
+            if states is None:
+                raise KeyError(request_id)  # canceled or failed before its plan
             return self.artifact
 
         def resolve_reviewed_location(self, binding):
-            assert states is not None
             index = len(resolved)
-            assert binding is (source_binding, target_binding)[index]
             resolved.append(binding)
             return VolumeResolution(
                 states[index], binding,
@@ -1772,17 +1783,11 @@ def test_read_plan_setup_preserves_frozen_values_and_fresh_binding_readiness(
     runtime = Runtime(SimpleNamespace(request=request))
     dispatcher = _Dispatcher()
     service = _service(runtime, dispatcher)
-    snapshot = service.read_plan_setup(REQUEST_ID)
+    service._lifecycle.task_setup = lambda task_id: (_TASK_SETUP, REQUEST_ID)
+    snapshot = service.read_task_setup("task-" + "a" * 32)
 
-    assert snapshot.setup_state == "frozen"
     assert snapshot.task_kind == "sync-plan"
-    assert (snapshot.source.display, snapshot.target.display) == (r"C:\src", r"D:\dst")
-    assert (snapshot.source.location_id, snapshot.target.location_id) == (("7", "8") if states is not None else (None, None))
-    assert snapshot.root is None
-    assert snapshot.options == SetupOptionsView(
-        ("*.tmp",), "additive", False,
-        PreservationSettingsView(False, False, True), True, True,
-    )
+    assert snapshot.options == _TASK_SETUP.options
     if expected_states is None:
         assert snapshot.plan_again is None
         assert resolved == []
@@ -1792,7 +1797,7 @@ def test_read_plan_setup_preserves_frozen_values_and_fresh_binding_readiness(
         assert (readiness.source_state, readiness.target_state) == expected_states
         assert readiness.source_candidates == ("C:\\", "E:\\")
         assert readiness.target_candidates == ("D:\\",)
-        assert resolved == [source_binding, target_binding]
+        assert resolved == expected
     assert dispatcher.submissions == []
 
 
@@ -1812,9 +1817,12 @@ def test_m1_6_plan_again_preserves_frozen_setup_and_resets_selection() -> None:
         trash_on_update=False,
         propagate_source_casing=True,
     )
+    # Of the reviewed plan only its mounts are used: these folders and options
+    # differ from the task's record, which the new plan must follow.
     old_request = PlanRequest(
-        REQUEST_ID, "C:\\src", "D:\\dst", old_options,
-        source_binding, target_binding, True,
+        REQUEST_ID, "C:\\other", "D:\\other", SyncOptions(),
+        replace(source_binding, volume_id=VolumeId("other", "NTFS")),
+        replace(target_binding, volume_relative_path="other"), False,
     )
 
     class Runtime(_PlanRuntime):
@@ -1871,20 +1879,10 @@ def test_m1_6_plan_again_preserves_frozen_setup_and_resets_selection() -> None:
     dispatcher = _Dispatcher()
     service = _service(runtime, dispatcher)
     service._observer = Observer()
+    service._lifecycle.task_setup = lambda task_id: (_TASK_SETUP, REQUEST_ID)
     changed_defaults = service.read_setup_options()
     assert changed_defaults.deletion_policy == "trash"
-    assert changed_defaults != SetupOptionsView(
-        old_options.filters.patterns,
-        old_options.deletion_policy.value,
-        old_options.trash_on_update,
-        PreservationSettingsView(
-            False,
-            old_options.preservation.preserve_created,
-            old_options.preservation.preserve_acl,
-        ),
-        old_options.propagate_source_casing,
-        old_request.verify_after_execute,
-    )
+    assert changed_defaults != _TASK_SETUP.options
     service.mutate_selection(
         REQUEST_ID,
         0,
@@ -1910,6 +1908,12 @@ def test_m1_6_plan_again_preserves_frozen_setup_and_resets_selection() -> None:
     assert request.request_id == started.start.request_id != REQUEST_ID
     assert request.options == old_options
     assert request.verify_after_execute
+    for binding, reviewed in (
+        (request.source_binding, source_binding), (request.target_binding, target_binding),
+    ):
+        assert binding.volume_id == reviewed.volume_id
+        assert binding.volume_relative_path == reviewed.volume_relative_path
+        assert binding.location_id is None  # no ledger id is remembered (M2-B22)
     assert runtime.default_reads == 1
     assert service.preview_selection(REQUEST_ID) == old_selection
     fresh = service.preview_selection(request.request_id)

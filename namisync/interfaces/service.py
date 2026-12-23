@@ -80,6 +80,7 @@ from namisync.workflows import (
     RetainedInventoryIntegrity,
     SyncOptions,
     RememberedLocationGone,
+    VolumeId,
     VolumeResolutionRequired,
     VolumeResolutionState,
     default_database_paths,
@@ -184,8 +185,9 @@ from namisync.interfaces.task_port import (
     TaskShellDeliveryFactory,
     TaskShellView,
     TaskStartView,
+    TaskSetupDraftView,
     TaskSetupLocationView,
-    TaskSetupSnapshotView,
+    TaskSetupView,
     TaskStartOutcome,
     TaskTerminalDelivery,
     TaskCapacityError,
@@ -251,6 +253,31 @@ class _TaskSubmission:
     sink: SessionSink
     publish: Callable[[StartReceipt, SessionId], object]
     detail_owner: tuple[str, str] | None = None
+    # A first session's Setup record, kept with the task once it is published.
+    setup: _TaskSetup | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _AdmittedFolder:
+    """One admitted folder as its volume knows it: no mount and no ledger id."""
+
+    volume_id: VolumeId
+    relative_path: str
+
+
+@dataclass(frozen=True, slots=True)
+class _TaskSetup:
+    """The one record of the folders and options a task was started with.
+
+    The task lifecycle holds it from the first session's admission until the
+    task goes, whatever that session came to. Edit setup, Plan again and its
+    readiness all read it, and each resolves the folders afresh: the record is
+    evidence of what was admitted, never authority to use it.
+    """
+
+    task_kind: str
+    folders: tuple[_AdmittedFolder, ...]
+    options: SetupOptionsView | None
 
 
 class _DeclinedTaskStart(Exception):
@@ -1223,6 +1250,7 @@ class NamiSyncService:
                     task_id=started.task_id,
                     execution=execution,
                     ledger_epoch=ledger_epoch,
+                    setup=built.setup,
                 )
                 return built.publish(receipt, session_id)
             except BaseException as error:
@@ -1295,18 +1323,17 @@ class NamiSyncService:
                 start = TaskStartView(
                     claimed_task_id, receipt.request_id, str(session_id)
                 )
-                snapshot = TaskSetupSnapshotView(
-                    "frozen",
-                    "sync-plan",
-                    _setup_location(source_result),
-                    _setup_location(target_result),
-                    None,
-                    canonical,
-                )
-                return TaskStartOutcome(start, snapshot)
+                return TaskStartOutcome(start, PLAN_KIND, (
+                    TaskSetupLocationView(source_result.root_path),
+                    TaskSetupLocationView(target_result.root_path),
+                ))
 
             return _TaskSubmission(
-                PLAN_KIND, request, request.request_id, sink, publish
+                PLAN_KIND, request, request.request_id, sink, publish,
+                setup=_TaskSetup(PLAN_KIND, (
+                    _admitted_folder(source_result.binding),
+                    _admitted_folder(target_result.binding),
+                ), canonical),
             )
 
         return self._start_task_session(
@@ -1369,19 +1396,14 @@ class NamiSyncService:
                 start = TaskStartView(
                     claimed_task_id, receipt.request_id, str(session_id)
                 )
-                snapshot = TaskSetupSnapshotView(
-                    "frozen",
-                    "inventory",
-                    None,
-                    None,
-                    _setup_location(admitted),
-                    None,
+                return TaskStartOutcome(
+                    start, INVENTORY_KIND, (TaskSetupLocationView(admitted.root_path),)
                 )
-                return TaskStartOutcome(start, snapshot)
 
             return _TaskSubmission(
                 INVENTORY_KIND, request, request_id, sink, publish,
                 ("inventory", request_id),
+                _TaskSetup(INVENTORY_KIND, (_admitted_folder(admitted.binding),), None),
             )
 
         return self._start_task_session(
@@ -1598,43 +1620,75 @@ class NamiSyncService:
             finally:
                 self._lifecycle.end_observation(claim)
 
-    def read_plan_setup(self, request_id: str) -> TaskSetupSnapshotView:
-        artifact = self._runtime.get_plan(request_id)
-        request = artifact.request
-        source_binding = request.source_binding
-        target_binding = request.target_binding
-        readiness = None
-        if (
-            type(source_binding) is LocationBinding
-            and type(target_binding) is LocationBinding
-        ):
-            source = self._runtime.resolve_reviewed_location(source_binding)
-            target = self._runtime.resolve_reviewed_location(target_binding)
-            readiness = PlanAgainReadinessView(
-                _plan_again_state(source.state),
-                tuple(source.candidates),
-                _plan_again_state(target.state),
-                tuple(target.candidates),
+    def _task_setup(self, task_id: str) -> tuple[_TaskSetup, str | None]:
+        """The task's Setup record and its current plan's request."""
+
+        try:
+            return self._lifecycle.task_setup(task_id)
+        except LifecycleAssociationError as error:
+            raise TaskUnavailableError("task Setup is unavailable") from error
+
+    def _repeated_bindings(
+        self, setup: _TaskSetup, request_id: str,
+    ) -> tuple[LocationBinding, LocationBinding]:
+        """The recorded folders of a reviewed plan, ready to resolve afresh.
+
+        Only a task whose plan is still held can plan again, so that plan is
+        required here. Of it, only the mount each side was reviewed at is
+        used, and only as one more place to look: a volume mounted in a folder
+        has no drive letter to be found by. Which volume and folder it must
+        be is the record's.
+        """
+
+        request = self._runtime.get_plan(request_id).request
+        return tuple(
+            LocationBinding(
+                folder.volume_id, folder.relative_path,
+                reviewed.selected_mount, (reviewed.selected_mount,), False,
             )
-        return TaskSetupSnapshotView(
-            "frozen",
-            "sync-plan",
-            TaskSetupLocationView(
-                request.source_path,
-                None
-                if source_binding is None or source_binding.location_id is None
-                else str(source_binding.location_id),
-            ),
-            TaskSetupLocationView(
-                request.target_path,
-                None
-                if target_binding is None or target_binding.location_id is None
-                else str(target_binding.location_id),
-            ),
-            None,
-            _setup_options_from_request(request.options, request.verify_after_execute),
-            readiness,
+            for folder, reviewed in zip(
+                setup.folders, (request.source_binding, request.target_binding),
+                strict=True,
+            )
         )
+
+    def read_task_setup(self, task_id: str) -> TaskSetupView:
+        """A started task's kind and options, and whether it can plan again."""
+
+        setup, request_id = self._task_setup(task_id)
+        readiness = None
+        if setup.task_kind == PLAN_KIND and request_id is not None:
+            try:
+                bindings = self._repeated_bindings(setup, request_id)
+            except KeyError:
+                pass  # No plan was produced, or it is gone.
+            else:
+                source, target = map(self._runtime.resolve_reviewed_location, bindings)
+                readiness = PlanAgainReadinessView(
+                    _plan_again_state(source.state),
+                    tuple(source.candidates),
+                    _plan_again_state(target.state),
+                    tuple(target.candidates),
+                )
+        return TaskSetupView(setup.task_kind, setup.options, readiness)
+
+    def admit_task_setup(self, task_id: str) -> TaskSetupDraftView:
+        """Find and admit a started task's folders afresh, for an Edit setup draft.
+
+        As applying a preset does: by volume identity alone, so a re-lettered
+        volume is found where it is now, and an offline or replaced one is
+        not. Nothing of the task changes.
+        """
+
+        setup, _request_id = self._task_setup(task_id)
+        admitted = tuple(
+            self._runtime.admit_saved_location(folder.volume_id, folder.relative_path)
+            for folder in setup.folders
+        )
+        source, target, root = (
+            (*admitted, None) if setup.task_kind == PLAN_KIND else (None, None, *admitted)
+        )
+        return TaskSetupDraftView(setup.task_kind, source, target, root, setup.options)
 
     def start_task_plan_again(
         self,
@@ -1653,21 +1707,14 @@ class NamiSyncService:
             raise TypeError("task delivery factory must be callable")
 
         def prepare():
-            artifact = self._runtime.get_plan(request_id)
-            old = artifact.request
-            if (
-                type(old.source_binding) is not LocationBinding
-                or type(old.target_binding) is not LocationBinding
-            ):
-                raise SyncPathInputError(
-                    "reviewed location identity is unavailable"
-                )
+            setup, _plan_request_id = self._task_setup(old_task_id)
+            source_binding, target_binding = self._repeated_bindings(setup, request_id)
             source = self._runtime.resolve_reviewed_location(
-                old.source_binding,
+                source_binding,
                 selected_mount=source_mount,
             )
             target = self._runtime.resolve_reviewed_location(
-                old.target_binding,
+                target_binding,
                 selected_mount=target_mount,
             )
             refused = next(
@@ -1684,19 +1731,19 @@ class NamiSyncService:
                 )
             assert source.root_path is not None
             assert target.root_path is not None
-            return old, source, target
+            return setup, source, target
 
         def build(claimed_task_id, attach, prepared):
-            old, source, target = prepared
+            setup, source, target = prepared
             sink = attach()
             request = self._runtime.create_plan_request(
                 uuid4().hex,
                 source.root_path,
                 target.root_path,
-                options=old.options,
+                options=_setup_sync_options(setup.options),
                 source_binding=source.binding,
                 target_binding=target.binding,
-                verify_after_execute=old.verify_after_execute,
+                verify_after_execute=setup.options.verify_after_execute,
             )
 
             def publish(receipt, session_id):
@@ -1705,31 +1752,14 @@ class NamiSyncService:
                     receipt.request_id,
                     str(session_id),
                 )
-                snapshot = TaskSetupSnapshotView(
-                    "frozen",
-                    "sync-plan",
-                    TaskSetupLocationView(
-                        source.root_path,
-                        None
-                        if source.binding.location_id is None
-                        else str(source.binding.location_id),
-                    ),
-                    TaskSetupLocationView(
-                        target.root_path,
-                        None
-                        if target.binding.location_id is None
-                        else str(target.binding.location_id),
-                    ),
-                    None,
-                    _setup_options_from_request(
-                        old.options,
-                        old.verify_after_execute,
-                    ),
-                )
-                return TaskStartOutcome(start, snapshot)
+                return TaskStartOutcome(start, PLAN_KIND, (
+                    TaskSetupLocationView(source.root_path),
+                    TaskSetupLocationView(target.root_path),
+                ))
 
             return _TaskSubmission(
-                PLAN_KIND, request, request.request_id, sink, publish
+                PLAN_KIND, request, request.request_id, sink, publish,
+                setup=setup,
             )
 
         return self._start_task_session(
@@ -3364,6 +3394,7 @@ class NamiSyncService:
         task_id: str | None = None,
         execution: _ExecutionAdmission | None = None,
         ledger_epoch: int | None = None,
+        setup: _TaskSetup | None = None,
     ) -> tuple[SessionId, StartReceipt]:
         self._require_open()
         try:
@@ -3440,6 +3471,7 @@ class NamiSyncService:
                 admission,
                 str(session_id),
                 request_id,
+                setup=setup,
             )
         except LifecycleReceiptConflictError as error:
             raise CommandIdConflictError(str(error)) from None
@@ -4259,26 +4291,6 @@ def _setup_sync_options(value: SetupOptionsView) -> SyncOptions:
     )
 
 
-def _setup_options_from_request(
-    value: SyncOptions,
-    verify_after_execute: bool,
-) -> SetupOptionsView:
-    if type(value) is not SyncOptions:
-        raise TypeError("plan Setup options must be exact SyncOptions")
-    return SetupOptionsView(
-        value.filters.patterns,
-        value.deletion_policy.value,
-        value.trash_on_update,
-        PreservationSettingsView(
-            False,
-            value.preservation.preserve_created,
-            value.preservation.preserve_acl,
-        ),
-        value.propagate_source_casing,
-        verify_after_execute,
-    )
-
-
 def _plan_again_state(value: VolumeResolutionState) -> str:
     return {
         VolumeResolutionState.RESOLVED: "resolved",
@@ -4289,18 +4301,8 @@ def _plan_again_state(value: VolumeResolutionState) -> str:
     }[value]
 
 
-def _setup_location(value: LocationCandidateResult) -> TaskSetupLocationView:
-    if (
-        value.state is not LocationCandidateState.RESOLVED
-        or value.root_path is None
-        or value.binding is None
-    ):
-        raise ValueError("Setup location requires a resolved candidate")
-    location_id = value.binding.location_id
-    return TaskSetupLocationView(
-        value.root_path,
-        None if location_id is None else str(location_id),
-    )
+def _admitted_folder(binding: LocationBinding) -> _AdmittedFolder:
+    return _AdmittedFolder(binding.volume_id, binding.volume_relative_path)
 
 
 __all__ = [

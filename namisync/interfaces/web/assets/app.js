@@ -145,6 +145,7 @@ const setup = createSetupCommands({
 });
 const {
   setupView, loadDefaultSetup, loadTaskSetup, canStartPlanAgain, planAgainFromReview, setupCallbacks,
+  canEditSetup, openSetupDraft, setupDraft,
 } = setup;
 
 const panel = createWorkPanel({
@@ -159,6 +160,7 @@ const panel = createWorkPanel({
     void controlReviewedExecution(review, action);
   },
   onPlanAgain: (review) => { void planAgainFromReview(review); },
+  onEditSetup: (task, returnFocus) => { void openSetupDraft(task, returnFocus); },
   onStop: (task) => { void stopTask(task); },
   onCheckStop: (task) => { void checkStopOutcome(task); },
 }, settingsView, {
@@ -166,6 +168,7 @@ const panel = createWorkPanel({
   onRefresh: (review, nodeId) => { void runInventoryAction(review, "refresh", nodeId); },
   onVisibility: (review, action, nodeId) => { void runInventoryAction(review, action, nodeId); },
   onStart: (review, mode, returnFocus) => { void startInventoryIntegrityAction(review, mode, returnFocus); },
+  onEditSetup: (task, returnFocus) => { void openSetupDraft(task, returnFocus); },
   onCopiedStart: (review) => { void startInventoryIntegrityAction(review, "verify", null, "copied"); },
   onControl: (review, action) => { void controlInventoryIntegrity(review, action); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
@@ -233,6 +236,7 @@ function taskView(task, bulkResumeAvailable) {
     canCancelAfterFixedReviewOutcome: canCancelAfterFixedReviewOutcome(task),
     closeBlockReason: taskCloseBlockReason(task),
     canPlanAgain: canStartPlanAgain(task),
+    canEditSetup: canEditSetup(task),
     setup,
   });
 }
@@ -259,6 +263,10 @@ function renderTasks() {
   else if (nav.location.page === "history") panel.renderHistory(historyPage.element);
   else if (nav.location.page === "locations" || nav.location.page === "database") {
     panel.renderData(dataPage.element, nav.location.page === "locations" ? "Locations" : "Database");
+  }
+  else if (nav.location.page === "draft") {
+    const { form, view } = setupDraft();
+    panel.renderDraft(currentTask(), form, view);
   }
   else {
     task = nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
