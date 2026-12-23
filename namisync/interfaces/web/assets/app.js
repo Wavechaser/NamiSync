@@ -159,6 +159,7 @@ const setup = createSetupCommands({
 const {
   setupView, loadDefaultSetup, loadTaskSetup, canStartPlanAgain, planAgainFromReview, setupCallbacks,
   canEditSetup, openSetupDraft, setupDraft, canRetry, retryTask, checkReplacement, replacedBy, batchTaskState,
+  batchControl, batchPausedMessage,
 } = setup;
 
 const panel = createWorkPanel({
@@ -270,6 +271,7 @@ function taskView(task) {
     closeBlockReason,
     // "unknown", "submitting", "queued" or null: what the task's batch pairs still have open.
     batchState: batchTaskState(task.id),
+    batchPaused: batchPausedMessage(task.id),
     canPlanAgain: canStartPlanAgain(task),
     canEditSetup: canEditSetup(task),
     canRetry: canRetry(task),
@@ -295,6 +297,7 @@ function renderTasks() {
     bulkControl,
     views,
     taskCommands.listRecovery,
+    batchControl(),
   );
   let task = null;
   if (nav.location.page === "settings") panel.renderSettings();

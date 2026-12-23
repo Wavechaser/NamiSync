@@ -36,7 +36,7 @@ function lapsedChoiceCause(rowNames, kind) {
 
 export function createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
-  createTaskShell, currentBlankTask, removalToken, reconcileCreation,
+  createTaskShell, currentBlankTask, removalToken, reconcileCreation, bulkControlRunning,
   currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
   capacity, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList, confirmReplacement,
 }) {
@@ -45,11 +45,75 @@ export function createSetupCommands({
   let recentPairAvailability = Object.create(null);
   let recentPairProbeRunning = false;
   let recentPairProbePending = false;
-  const batch = { rows: [], running: null };
+  // halted: the run Pause all stopped, kept until Resume all restarts it. The page
+  // has one batch at a time, running or halted.
+  const batch = { rows: [], running: null, halted: null };
   const batchRunning = () => batch.running !== null;
 
   const batchFull = () => batch.rows.length >= 48;
   const batchUnknown = id => batch.rows.some(row => row.originTaskId === id && row.state === "unknown");
+
+  // A pair whose task is not being created yet.
+  const unsentRow = (row) => row?.state === "queued"
+    || (row?.state === "submitting" && row.stage?.startsWith("admitting-") === true);
+
+  const hasUnsent = (run) => run.rows.some((row) => batch.rows.includes(row) && unsentRow(row));
+
+  // The halted run while it still has pairs to create, else null. An origin whose
+  // Close is unknown for good can never go on, so its run holds no other batch.
+  function haltedBatch() {
+    const run = batch.halted;
+    return run !== null && hasUnsent(run)
+      && tasks.get(run.originTaskId)?.attempts.close?.state !== "uncertain" ? run : null;
+  }
+
+  // Stop the running batch before its next pair; answers whether this call did. It
+  // is false for a batch already halted too, so false does not mean there is none.
+  // An immediate fact of this page: only resumeBatch ends it, never a reply.
+  function haltBatch() {
+    if (!batchControl().pause) return false;
+    batch.halted = batch.running;
+    return true;
+  }
+
+  // Continue the halted batch from its own task; answers whether it does. A run
+  // still finishing the pair it had started goes on to the next one.
+  function resumeBatch() {
+    const run = haltedBatch();
+    if (run === null || !canRunBatch(tasks.get(run.originTaskId))) return false;
+    batch.halted = null;
+    // The choices its pairs were added with can have lapsed meanwhile: check again
+    // every folder that can be. A picked or preset folder has only its choice.
+    for (const row of batch.rows) {
+      if (row.originTaskId !== run.originTaskId || row.state !== "queued") continue;
+      for (const side of [row.source, row.target]) {
+        if (side.candidate !== null) side.location = null;
+      }
+    }
+    if (!batchRunning()) void startPairBatch(tasks.get(run.originTaskId));
+    return true;
+  }
+
+  // What Pause all and Resume all can do to the batch now, and whether it is halted.
+  function batchControl() {
+    const run = haltedBatch();
+    return Object.freeze({
+      pause: batchRunning() && batch.halted !== batch.running && hasUnsent(batch.running),
+      resume: run !== null && canRunBatch(tasks.get(run.originTaskId)),
+      halted: run !== null,
+    });
+  }
+
+  // What a task's page says of the halted batch, or null: its own task always,
+  // another only while its own pairs wait for it. Resume all is named while usable.
+  function batchPausedMessage(id) {
+    const run = haltedBatch();
+    if (run === null) return null;
+    const resume = batchControl().resume && !bulkControlRunning();
+    if (run.originTaskId === id) return cause("batch_paused", { resume });
+    return batch.rows.some((row) => row.originTaskId === id && row.state === "queued")
+      ? cause("batch_paused_elsewhere", { origin: tasks.get(run.originTaskId)?.label ?? null, resume }) : null;
+  }
 
   function batchCheck(id) {
     const row = batch.running?.originTaskId === id ? batch.running.row : null;
@@ -150,9 +214,11 @@ export function createSetupCommands({
         : [],
       batchFull: syncBatchOwner && batchFull(),
       batchUnknown: syncBatchOwner && batchUnknown(task.id),
+      batchHalted: syncBatchOwner && haltedBatch() !== null,
+      modeLocked: haltedBatch()?.originTaskId === task.id,
       originPending,
       batchPending: originPending || batchBlockReason !== null,
-      batchMessage: syncBatchOwner ? batchTaskStartMessage(task.id)
+      batchMessage: syncBatchOwner ? batchTaskStartMessage(task.id) ?? batchPausedMessage(task.id)
         : batchBlockReason === null ? null
           : batchTaskStartMessage(task.id)
             ?? cause("batch_return_to_sync"),
@@ -453,8 +519,7 @@ export function createSetupCommands({
   }
 
   function removeBatchRow(row) {
-    if ((row?.state !== "queued"
-        && !(row?.state === "submitting" && row.stage?.startsWith("admitting-")))) return;
+    if (!unsentRow(row)) return;
     const index = batch.rows.indexOf(row);
     if (index < 0 || row.originTaskId !== nav.location.taskId) return;
     batch.rows.splice(index, 1);
@@ -479,19 +544,25 @@ export function createSetupCommands({
 
   async function startBatchRow(row, context) {
     let requestToken = null;
+    const unsent = { source: snapshotLocationRow(row.source), target: snapshotLocationRow(row.target) };
+    // Stopped before its task was requested: queued as it was, so its folders are
+    // checked again. The choices just admitted can lapse while it waits.
+    const requeue = () => {
+      Object.assign(row, unsent, { state: "queued", stage: null, message: cause("batch_ready") });
+    };
     try {
       const options = await prepareSetup(cloneOptions(row.options));
-      if (!context.contains(row) || row.state !== "queued" || !context.canSubmit()) return;
+      if (!context.contains(row) || row.state !== "queued" || !context.canSubmit() || context.halted()) return;
       row.options = cloneOptions(options);
       row.state = "submitting";
+      row.stage = "admitting-source";
       row.message = cause("batch_checking");
       renderTasks();
-      row.stage = "admitting-source";
       const source = await admitBatchRow(row.source, "source", row);
-      if (!context.contains(row) || !context.canSubmit()) return;
+      if (!context.contains(row) || !context.canSubmit() || context.halted()) return requeue();
       row.stage = "admitting-target";
       const target = await admitBatchRow(row.target, "target", row);
-      if (!context.contains(row) || !context.canSubmit()) return;
+      if (!context.contains(row) || !context.canSubmit() || context.halted()) return requeue();
       if (typeof source?.choice_id !== "string" || typeof target?.choice_id !== "string") {
         throw new BridgeTransportError();
       }
@@ -544,28 +615,38 @@ export function createSetupCommands({
     }
   }
 
-  async function startPairBatch() {
-    const task = currentTask();
+  function canRunBatch(task) {
     const form = task?.attempts.start.form ?? null;
+    return form !== null && !closeHoldsReview(task) && !fixedOutcome(startRecovery(task))
+      && formIsEditable(form) && form.mode === "sync-plan";
+  }
+
+  // Create batch, on the current task: also Check for the pair being created.
+  async function createPairBatch() {
+    const task = currentTask();
     if (batchRunning()) {
       if (task !== null) await batchCheck(task.id)?.check();
       return;
     }
-    if (
-      task === null || closeHoldsReview(task)
-      || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan"
-    ) return;
-    if (batchUnknown(task.id)) return;
+    if (task === null || haltedBatch() !== null || batchUnknown(task.id)) return;
+    await startPairBatch(task);
+  }
+
+  // task: the batch's origin, which need not be the current task.
+  async function startPairBatch(task) {
+    if (!canRunBatch(task)) return;
+    const { form } = task.attempts.start;
     const rows = batch.rows.filter((row) => row.originTaskId === task.id
       && row.state === "queued");
     if (rows.length === 0 || rows.some(row => row.options === null)) return;
-    const owner = { originTaskId: task.id, cancelled: false };
+    const owner = { originTaskId: task.id, rows, cancelled: false };
     const context = {
       snapshot: form.setup,
       recents: defaultSetup?.recents ?? form.setup.recents,
       contains: (row) => batch.rows.includes(row),
       canSubmit: () => !owner.cancelled
         && tasks.get(task.id) === task && !closeHoldsReview(task) && !fixedOutcome(startRecovery(task)),
+      halted: () => batch.halted === owner,
     };
     batch.running = owner;
     // The note says nothing was started, which ends here.
@@ -573,7 +654,7 @@ export function createSetupCommands({
     renderTasks();
     try {
       for (const row of rows) {
-        if (owner.cancelled) break;
+        if (owner.cancelled || context.halted()) break;
         if (!batch.rows.includes(row)) continue;
         if (row.state !== "queued") continue;
         owner.row = row;
@@ -606,7 +687,8 @@ export function createSetupCommands({
 
   function editMode(mode) {
     const form = currentForm();
-    if (!formIsEditable(form) || form.draft || !["sync-plan", "inventory"].includes(mode) || form.mode === mode) return;
+    if (!formIsEditable(form) || form.draft || !["sync-plan", "inventory"].includes(mode) || form.mode === mode
+      || haltedBatch()?.originTaskId === currentTask().id) return;
     form.mode = mode;
     form.revision += 1;
     form.source.revision += 1;
@@ -890,9 +972,10 @@ export function createSetupCommands({
     const continuationId = row.continuationId;
     const candidate = row.candidate;
     if (typeof continuationId !== "string" && candidate === null) return;
+    const mount = row.location.candidates[mountIndex];
     const selection = typeof continuationId === "string"
       ? { continuation_id: continuationId, mount_index: mountIndex }
-      : { ...candidate, selected_mount: row.location.candidates[mountIndex] };
+      : { ...candidate, selected_mount: mount };
     row.revision += 1;
     const formRevision = ++form.revision;
     const current = beginAdmission(task, form, row);
@@ -907,6 +990,8 @@ export function createSetupCommands({
       if (current() && form.revision === formRevision
           && row.continuationId === continuationId && row.mountIndex === mountIndex) {
         acceptLocation(row, result);
+        // Checked again, the folder is found there without asking.
+        if (candidate !== null && result.state === "resolved") row.candidate = { ...candidate, selected_mount: mount };
       }
     } catch (error) {
       if (current() && !lapseChoice(form, rowName, error)) {
@@ -1386,6 +1471,7 @@ export function createSetupCommands({
   return {
     setupView, loadDefaultSetup, loadTaskSetup, enterFolders, prepareBatchClose, removeBatchOrigin,
     batchTaskBlockReason, batchTaskState, canStartPlanAgain, planAgainFromReview, abandonFolderCheck,
+    haltBatch, resumeBatch, batchControl, batchPausedMessage,
     canEditSetup, openSetupDraft, setupDraft, leaveSetupDraft,
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
     setupCallbacks: {
@@ -1408,7 +1494,7 @@ export function createSetupCommands({
       onAddPair: addCurrentPair,
       onRemoveBatchRow: removeBatchRow,
       onClearBatchResults: clearBatchResults,
-      onStartBatch: () => { void startPairBatch(); },
+      onStartBatch: () => { void createPairBatch(); },
       onPlanAgain: () => { void startPlanAgain(); },
       onCloseDraft: closeSetupDraft,
     },

@@ -299,9 +299,11 @@ export function stopTarget(task) {
 // Pause all pauses running sessions and holds waiting ones; Resume all
 // releases paused ones. Each button is offered while some rail task shows a
 // session it would act on; the dispatcher decides at the moment of the call.
-export function bulkControlAvailability(tasks) {
-  let pause = false;
-  let resume = false;
+// batch: what they can do to the page's pair batch, which no session shows
+// (setup_commands.js batchControl), or null.
+export function bulkControlAvailability(tasks, batch = null) {
+  let pause = batch?.pause === true;
+  let resume = batch?.resume === true;
   for (const task of tasks) {
     const snapshot = record.activeSnapshot(task);
     if (snapshot === null) continue;
@@ -686,7 +688,7 @@ export function taskErrorText(task, unselected = false) {
 }
 
 // unselected: the rail shows this task while another task or Settings is current.
-// view: the task's render view from app.js (bulkResumeAvailable).
+// view: the task's render view from app.js (bulkResumeAvailable, batchPaused).
 export function taskStatusDigest(task, unselected = false, view = null) {
   const summary = record.planReview(task)?.summary ?? null;
   const refusal = planReviewRefusal(task);
@@ -839,6 +841,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (summary === null) detail = "Choose a source and target.";
   else if (record.executionExists(task) && currentExecution) detail = progressDetail("Execution in progress.");
   else detail = "Choose a source and target.";
+  // The batch on this task's own Setup, or one its pairs wait for.
+  if (state === "new" && view?.batchPaused != null) detail = wording(view.batchPaused);
   if (record.drainUnavailable(task)) {
     const recovery = taskRecoveryActions(task);
     title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";

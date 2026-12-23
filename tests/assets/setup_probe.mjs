@@ -470,6 +470,21 @@ function batchControls(harness) {
   assert.equal(byClass(panel.element, "nami-setup__clear-batch").disabled, true,
     "unknown rows cannot be cleared as terminal results");
   model.batchUnknown = false;
+  // A batch Pause all stopped: Create batch and the task type wait for Resume all, nothing else does.
+  model.batch = [queuedBatchRow];
+  model.batchHalted = model.modeLocked = true;
+  panel.render(model);
+  assert.equal(startBatch.disabled, true, "a halted batch is not started again by Create batch");
+  assert.equal(addPair.disabled, false);
+  assert.equal(harness.firstSource.disabled, false);
+  const typeOptions = allByClass(panel.modeSelector, "nami-selector-bar__item");
+  assert.deepEqual(typeOptions.map((item) => item.ariaDisabled), ["true", "true"]);
+  assert.deepEqual(allByClass(panel.modeSelector, "nami-selector-bar__tip").map((item) => item.textContent),
+    Array(2).fill("Task type is locked while its batch is paused."));
+  model.batchHalted = model.modeLocked = false;
+  panel.render(model);
+  assert.equal(startBatch.disabled, false);
+  assert.deepEqual(typeOptions.map((item) => item.ariaDisabled), [null, null]);
   model.canCheckBatch = true;
   model.batchRunning = true;
   model.batch = [{ ...queuedBatchRow, state: "submitting",

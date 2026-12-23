@@ -79,6 +79,21 @@ if (process.argv[3] === "rail") {
   renderBulk([live({ lifecycle_state: "running", can_pause: true })]);
   assert.ok(!cardTexts().includes("Waiting to start"), "a recovered start does not read as waiting");
   assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true]);
+  // The page's own batch enables them with no session at all, or beside others.
+  const batchBulk = (tasks, batch, views) => bulkRail.render(tasks, null, null, "task", null, views, null, batch);
+  const blank = taskFixture({ taskId: "task-Bulk", label: "Bulk", sessionId: null, sessionKind: null, sessionState: null,
+    executionExists: false, error: null, snapshot: null });
+  batchBulk([blank], { pause: true, resume: false });
+  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true], "a running batch can be paused");
+  batchBulk([blank], { pause: false, resume: true },
+    new Map([["task-Bulk", { batchState: "queued", batchPaused: cause("batch_paused", { resume: true }) }]]));
+  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, false], "a halted batch can be resumed");
+  assert.deepEqual([cardTexts().includes("New task"), cardTexts().includes("Batch paused. Use Resume all to continue it.")], [true, true],
+    "its task's card says so");
+  batchBulk([live({ lifecycle_state: "running", can_pause: true })], { pause: false, resume: true });
+  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, false]);
+  batchBulk([blank], { pause: false, resume: false });
+  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true]);
   const both = [live({ lifecycle_state: "paused" }, "Paused"), live({ lifecycle_state: "running",
     can_pause: true }, "Running")];
   renderBulk(both);
@@ -180,8 +195,8 @@ if (process.argv[3] === "rail") {
   await turns();
   bulkControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
   await turns();
-  assert.equal(appNotice.textContent,
-    "Pause all could not be confirmed. Check the task statuses, then use Pause all again if needed.");
+  assert.equal(appNotice.textContent, "Pause all could not be confirmed. Check the task statuses.",
+    "no session could be paused, so Pause all is not named");
   press(appResumeAll);
   await turns();
   bulkControls.at(-1).reject(new Error("bridge_busy"));
@@ -204,6 +219,17 @@ if (process.argv[3] === "rail") {
   bulkControls.at(-1).reject(new Error("bridge_busy"));
   await turns();
   assert.deepEqual(released(), [true, false]);
+  // The notice names the button only while it can be used.
+  press(appResumeAll);
+  await turns();
+  bulkControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
+  await turns();
+  assert.equal(appNotice.textContent,
+    "Resume all could not be confirmed. Check the task statuses, then use Resume all again if needed.");
+  observeDrain(paused, "1".repeat(32), { ...liveSnapshot("1".repeat(32), "running"), task_id: paused.id });
+  probe.select(paused.id);
+  assert.equal(appResumeAll.disabled, true);
+  assert.equal(appNotice.textContent, "Resume all could not be confirmed. Check the task statuses.");
 }
 }
 console.log("ok");

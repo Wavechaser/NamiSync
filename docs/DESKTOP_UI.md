@@ -950,6 +950,41 @@ Check, never replacement/replay. A fixed unknown blocks new batches from
 that origin but leaves Check available for a later submission in the running
 batch. Created tasks are not rolled back.
 
+Pause all also halts the running batch, at the click and before its command is
+sent (`haltBatch` in `setup_commands.js`, for any control that must stop it).
+The batch checks the halt before each pair, after preparing its settings and after
+each folder check; a pair stopped there is queued again as it was. A pair whose task
+is being created finishes; if its scan reaches the host after the host's pause, it
+waits or runs like any later session. The halt is a fact of the page, not of the
+reply: the batch stays paused if Pause all is refused, late or unconfirmed. Only
+Resume all continues it, also at its click and whatever the host answers, from its
+origin whichever task is current. Nothing resumes it by itself, and a click is never
+remembered: while either request is in flight, neither can be used.
+
+The host forgets a checked folder after half an hour, so Resume all checks again
+every folder that was typed or taken from Recent, on its chosen mount if it had one.
+A folder from the picker or a preset has only that choice. If it lapsed, its pair
+is refused with "That source folder selection is no longer available. Choose it
+again." (or target, or both), the later pairs go on, and the pair's blank task stays
+with its folders filled in: the user chooses that folder again there, or adds the
+pair again.
+
+The page has one batch at a time, running or halted. While one is halted, Create
+batch is disabled on every task, and its origin keeps its task type; other tasks can
+still start one plan or an Inventory scan. As ever, a task with queued pairs cannot
+start its own form, and Add pair and Close wait for a pair with an unknown outcome.
+A pair added to the halted origin joins its batch. An unknown pair does not hold the
+others back. The halt also ends when its pairs are gone, removed or closed with
+their origin, and when the outcome of the origin's Close is unknown: that task can
+never go on, so its pairs stay queued there and other batches run.
+
+The origin's Setup says "Batch paused. Use Resume all to continue it." unless the form
+has a message of its own. Its card says the same unless it shows an error or why Close
+waits, as while a pair is being created or its outcome is unknown. A task whose own
+queued pairs wait for the batch says "The batch in Task 1 is paused. Use Resume all to
+continue it before creating this one." Both name Resume all only while it is usable.
+The pairs keep reading Ready.
+
 Add pair precedes single Create, which remains visible but disabled for queued/
 unresolved batch work. Conditional table sits near actions; right-aligned Create
 batch is 8 px below it. Create batch/Clear results stay visible while table exists,
@@ -1362,7 +1397,8 @@ selection change, which touches only the review, and Pause, Resume or Cancel of 
 live session, whose task stays Active. No card shows the start of a batch pair, so
 the group reads it from the task's render view (`batchState`): the origin and the
 child are Active while it is made and need attention when its outcome is unknown.
-Pairs not sent yet leave their origin Not started and its Close open.
+Pairs not sent yet leave their origin Not started and its Close open, those of a
+halted batch included.
 
 The filter hides cards and removes none: Pause all and Resume all still reach every
 task. The current task always shows. A card that leaves the chosen groups hides at
@@ -1377,13 +1413,21 @@ icon-only 32 px buttons (Regular Pause, Filled Play) named and titled by action.
 Each is enabled from the live snapshots' lifecycle and server capabilities, never
 from labels: Pause all when some session has `can_pause` or is waiting to start
 (`lifecycle_state` `pending`, not yet run or released after a pause), Resume all
-when some session has `can_resume`. A running scan or plan that cannot pause, or
-a session already pausing, enables nothing. One bulk request runs at a time: the
+when some session has `can_resume`. The page's own pair batch, which no session
+shows, enables Pause all while it has a pair not being created yet and Resume all
+while it is halted
+([Recent pairs and batches](#recent-pairs-and-batches)). A running scan or
+plan that cannot pause, or a session already pausing, enables nothing.
+One bulk request runs at a time: the
 invoked button stays focusable but `aria-disabled` and ignores clicks, the other is
 disabled, and a delayed reply turns the invoked button into Check outcome. A
 `role="status"` notice under the header shows the request, then its counts with
 zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running.), Nothing to
-pause/resume, or a next step on failure; it stays until the next bulk request.
+pause/resume, or a next step on failure; it stays until the next bulk request. A
+batch the click halted or continued is named with them ("Held 1; batch paused.",
+"Batch resumed.") and apart from a failure, which concerns only the other tasks.
+"Batch paused" leaves the notice when the halt ends, and after a failure the notice
+says to use the button again only while it is enabled.
 The notice counts accepted pause requests as Paused while those tasks still read
 Pausing (a known wording gap). The rail title and detail project pausing,
 paused and canceling from the observed lifecycle. While a sync execution or an

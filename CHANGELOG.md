@@ -384,6 +384,20 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Pause all stops a running batch (2026-12-24)
+
+- Pause all now also stops the pair batch at the click. The pair being created
+  finishes and the rest stay Ready. Resume all continues them in order, whichever
+  task is open. Both buttons also work when only a batch is running or paused.
+- The batch stays paused if Pause all is refused or unconfirmed, and nothing
+  resumes it by itself. Its task says so and names Resume all. No other batch can
+  start until it is resumed, or its pairs are removed or closed.
+- Resume all checks typed and Recent folders again. A folder from the picker or
+  a preset can lapse in a pause of more than half an hour and then has to be
+  chosen again. A folder checked again keeps the mount chosen for it.
+- After a failed Pause all or Resume all, the notice names the button only while
+  it can be used.
+
 #### Settle many tasks that end together (2026-12-24)
 
 - When many tasks ended at once, dozens could stop at "Task recovery paused" or

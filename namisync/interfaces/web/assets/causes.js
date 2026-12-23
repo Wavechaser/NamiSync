@@ -110,18 +110,27 @@ function capitalized(text) {
   return `${text[0].toUpperCase()}${text.slice(1)}`;
 }
 
-function bulkResult({ action, counts }) {
-  if (action === "resume") return counts.resumed > 0 ? `Resumed ${counts.resumed}.` : "Nothing to resume.";
+// batch: whether the page's pair batch stopped or went on at the same click.
+function bulkResult({ action, counts, batch }) {
+  if (action === "resume") {
+    if (batch) return counts.resumed > 0 ? `Resumed ${counts.resumed}; batch resumed.` : "Batch resumed.";
+    return counts.resumed > 0 ? `Resumed ${counts.resumed}.` : "Nothing to resume.";
+  }
   const parts = [
     [counts.paused > 0 ? `paused ${counts.paused}` : null,
       counts.held > 0 ? `held ${counts.held}` : null].filter(Boolean).join(", "),
     counts.already_pausing > 0 ? `${counts.already_pausing} already pausing` : "",
     counts.still_running > 0
       ? `${counts.still_running} cannot pause and keep${counts.still_running === 1 ? "s" : ""} running` : "",
+    batch ? "batch paused" : "",
   ].filter(Boolean);
   if (parts.length === 0) return "Nothing to pause.";
   return `${capitalized(parts.join("; "))}.`;
 }
+
+const batchControlled = (action) => `Batch ${action === "pause" ? "paused" : "resumed"}.`;
+// usable: whether the button named can be used now.
+const checkStatuses = (name, usable) => `Check the task statuses${usable ? `, then use ${name} again if needed` : ""}.`;
 
 // restart: how the page this is worded on starts the task again.
 function executionRefused({ origin, codes }, restart = "restart task with Plan Again") {
@@ -263,9 +272,12 @@ const CAUSES = Object.freeze({
   // Asking again is safe: a stop that did arrive is already being followed.
   stop_unconfirmed: { text: "Cancel could not be confirmed. Follow live status, or cancel again." },
   bulk_result: { text: bulkResult },
-  bulk_unconfirmed: { text: ({ name }) =>
-    `${name} could not be confirmed. Check the task statuses, then use ${name} again if needed.` },
-  bulk_not_run: { text: ({ name }) => `${name} did not run. Try again in a moment.` },
+  bulk_unconfirmed: { text: ({ name, action, batch, usable }) =>
+    `${batch ? `${batchControlled(action)} ${name} could not be confirmed for other tasks` : `${name} could not be confirmed`}.`
+    + ` ${checkStatuses(name, usable)}` },
+  bulk_not_run: { text: ({ name, action, batch, usable }) => batch
+    ? `${batchControlled(action)} ${name} did not run for other tasks. ${checkStatuses(name, usable)}`
+    : `${name} did not run. Try again in a moment.` },
 
   // Integrity and inventory actions.
   integrity_confirm_rebaseline: { text: "Confirm Rebaseline in the dialog." },
@@ -337,6 +349,10 @@ const CAUSES = Object.freeze({
   folder_unconfirmed: { text: "Folder choice could not be confirmed. Choose it again." },
   mount_pending: { text: "Mount choice is still pending. Wait, or choose another mount." },
   mount_unconfirmed: { text: "Folder choice could not be confirmed. Choose a mount again." },
+  // Pause all stopped the batch between pairs: resume is whether Resume all is usable now.
+  batch_paused: { text: ({ resume }) => `Batch paused.${resume ? " Use Resume all to continue it." : ""}` },
+  batch_paused_elsewhere: { text: ({ origin, resume }) => `The batch in ${origin ?? "another task"} is paused.`
+    + (resume ? " Use Resume all to continue it before creating this one." : "") },
   batch_ready: { text: "Ready to create." },
   batch_checking: { text: "Checking folders…" },
   batch_child_changed: { text: "Could not confirm an unchanged blank task. Plan not submitted." },

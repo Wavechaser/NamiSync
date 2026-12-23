@@ -737,8 +737,9 @@ export function createSetupPanel(callbacks) {
     locationContext = nextLocationContext;
     mode.element.hidden = !starts;
     mode.render([["sync-plan", "Sync"], ["inventory", "Integrity"]].map(([id, label]) => ({
-      id, label, current: id === selectedMode, available: controlsEditable,
-      reason: controlsEditable ? null : "Task type is locked while Setup is busy.",
+      id, label, current: id === selectedMode, available: controlsEditable && !view.modeLocked,
+      reason: !controlsEditable ? "Task type is locked while Setup is busy."
+        : view.modeLocked ? "Task type is locked while its batch is paused." : null,
     })));
     const actionText = wording(model.attempt?.recovery?.message
       ?? view.startRecovery?.message ?? model.actionMessage ?? (draft ? view.startNotice : null) ?? view.batchMessage) ?? "";
@@ -805,7 +806,7 @@ export function createSetupPanel(callbacks) {
       || view.batchFull;
     renderText(startBatch, view.canCheckBatch ? "Check outcome" : "Create batch");
     startBatch.disabled = !starts || selectedMode !== "sync-plan" || view.closePending || locked
-      || (!view.canCheckBatch && (view.batchRunning || view.batchUnknown
+      || (!view.canCheckBatch && (view.batchRunning || view.batchHalted || view.batchUnknown
         || view.batch.every((row) => row.state !== "queued")));
     planAgain.hidden = !model.canPlanAgain;
     const unresolved = setup.plan_again !== null && [

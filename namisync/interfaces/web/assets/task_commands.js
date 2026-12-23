@@ -9,7 +9,7 @@ import {
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
 } from "./task_record.js";
-import { taskRecoveryActions } from "./task_status.js";
+import { bulkControlAvailability, taskRecoveryActions } from "./task_status.js";
 import { cause, causeCodes } from "./causes.js";
 import { slot } from "./read_token.js";
 
@@ -388,8 +388,20 @@ export function createTaskCommands(commands) {
     }
   }
 
+  // Worded at each render, for the notice outlives its request: it says the batch is
+  // paused only while it is, and names a button only while that can be used.
+  function bulkMessage({ action, name, batch, result }) {
+    if (result === null) return null;
+    const control = commands.setup.batchControl();
+    const ended = batch && action === "pause" && !control.halted;
+    if (ended && result.code === "bulk_result" && Object.values(result.counts).every((count) => count === 0)) return null;
+    return cause(result.code, { action, name, counts: result.counts ?? null, batch: batch && !ended,
+      usable: bulkControlAvailability(tasks.values(), control)[action] });
+  }
+
   // One bulk request at a time: the rail disables both buttons while it is in
-  // flight, except to check a delayed outcome of the same request.
+  // flight, except to check a delayed outcome of the same request. The page's own
+  // pair batch stops or goes on at the click, whatever the request's outcome.
   async function controlAllRailTasks(action) {
     if (bulkControl?.running) {
       if (bulkControl.action === action && checkableOutcome(bulkControl.recovery)
@@ -397,7 +409,10 @@ export function createTaskCommands(commands) {
       return;
     }
     const name = action === "pause" ? "Pause all" : "Resume all";
-    const attempt = { action, running: true, recovery: null, message: null };
+    const batch = action === "pause" ? commands.setup.haltBatch()
+      : action === "resume" && commands.setup.resumeBatch();
+    const attempt = { action, name, batch, running: true, recovery: null, result: null,
+      get message() { return bulkMessage(attempt); } };
     bulkControl = attempt;
     renderTasks();
     try {
@@ -406,13 +421,11 @@ export function createTaskCommands(commands) {
         attempt.recovery = recovery;
         renderTasks();
       });
-      attempt.message = cause("bulk_result", { action, counts });
+      attempt.result = { code: "bulk_result", counts };
     } catch (error) {
       // Bulk control is safe to repeat: a second request acts only on sessions
       // that still need it, so an unconfirmed outcome guides a retry, not a reopen.
-      attempt.message = error instanceof OutcomeUnavailableError
-        ? cause("bulk_unconfirmed", { name })
-        : cause("bulk_not_run", { name });
+      attempt.result = { code: error instanceof OutcomeUnavailableError ? "bulk_unconfirmed" : "bulk_not_run" };
     } finally {
       attempt.running = false;
       attempt.recovery = null;
@@ -680,6 +693,7 @@ export function createTaskCommands(commands) {
     adoptTaskStart, readUncertainExecution, observeOriginalExecution,
     setupActions: {
       createTaskShell, currentBlankTask, removalToken, reconcileCreation, listedSessionStale,
+      bulkControlRunning: () => bulkControl?.running === true,
       capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList: () => { taskMutation.renew(); },
     },
     get listRecovery() { return listRecovery.retry ? listRecovery : null; },

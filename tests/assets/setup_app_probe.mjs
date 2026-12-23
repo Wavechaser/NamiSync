@@ -295,8 +295,9 @@ async function loadScenario({
       harness.railCallbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
-        render(tasks, _selected, creating, _settingsVisible, _bulkControl, views, membership) {
+        render(tasks, _selected, creating, _settingsVisible, _bulkControl, views, membership, batchControl) {
           harness.membership = membership;
+          Object.assign(harness, { batchControl, bulk: _bulkControl });
           globalThis.causeHolderCheck([tasks, creating, _bulkControl, views]);
           harness.probe.render(...arguments);
           harness.railViews = views;
@@ -336,7 +337,7 @@ async function loadScenario({
   `;
   const real = await assetModules(process.argv[2]);
   const bridgeSource = bridgeBaseSource + `
-    export const controlAllTasks = () => { throw new Error("unused controlAllTasks"); };
+    export const controlAllTasks = (...args) => harness.controlAllTasks(...args);
     export const controlIntegrity = () => { throw new Error("unused controlIntegrity"); };
     export const controlExecution = () => { throw new Error("unused controlExecution"); };
     export const cancelTaskSession = (...args) => harness.cancelTaskSession(...args);
@@ -4184,6 +4185,579 @@ cases.set("batch-task-groups", async () => {
   await turns();
   assert.deepEqual(groups(TASK_A, TASK_B),
     [["attention", "unknown", "close_batch_pair"], ["attention", "unknown", "close_batch_pair"]]);
+});
+
+// M2-B10c: Pause all stops the page's own batch between pairs, and Resume all
+// goes on with it. The page states only what it did itself, whatever the host says.
+const PAUSED = "Batch paused. Use Resume all to continue it.";
+const NO_COUNTS = Object.freeze({ paused: 0, held: 0, already_pausing: 0, still_running: 0, resumed: 0, canceling: 0 });
+async function haltScenario(pairs = 3) {
+  const harness = await loadScenario();
+  const { callbacks, railCallbacks } = harness;
+  const { bulkControlAvailability, taskGroup, taskStatusDigest } = await import(pathToFileURL(join(process.argv[2], "task_status.js")).href);
+  const listed = [summary()];
+  harness.listTasks = async () => ({ tasks: [...listed] });
+  // Each create, folder check and preparation can be held; children are numbered as the host creates them.
+  const holds = new Map();
+  const held = (name) => holds.get(name)?.promise ?? Promise.resolve();
+  const created = [], started = [], admitted = [], prepared = [];
+  harness.prepareSetup = async (options) => { prepared.push(options); await held("prepare"); return structuredClone(options); };
+  harness.admitLocation = async (purpose, candidate) => {
+    admitted.push(candidate.path);
+    await held(purpose);
+    return choice(purpose, purpose === "target" ? "2" : "1", candidate.path);
+  };
+  harness.createTask = async () => {
+    const id = `task-${String(created.length + 1).padStart(32, "0")}`;
+    created.push(id);
+    await held("create");
+    listed.push(summary(id));
+    return { task_id: id };
+  };
+  harness.startPlan = async (id) => {
+    const child = listed.find((value) => value.task_id === id);
+    const session = String(started.length + 1).padStart(32, "a");
+    started.push(id);
+    Object.assign(child, { session_id: session, session_state: "active", session_kind: "sync-plan", task_kind: "sync-plan",
+      request_id: session, plan_request_id: session });
+    return { task_id: id, request_id: session, session_id: session };
+  };
+  const requests = [];
+  harness.controlAllTasks = (action) => {
+    const reply = deferred();
+    requests.push({ action, reply, halted: action === "pause" ? harness.batchControl.resume : null });
+    return reply.promise;
+  };
+  const add = (count, name = "pair") => {
+    for (let index = 1; index <= count; index += 1) {
+      callbacks.onEdit("source", `C:\\${name}-${index}`);
+      callbacks.onEdit("target", `D:\\${name}-${index}`);
+      callbacks.onAddPair();
+    }
+  };
+  const secondTask = async () => {
+    const { createTask } = harness;
+    harness.createTask = async () => {
+      harness.createTask = createTask;
+      listed.push(summary(TASK_B));
+      return { task_id: TASK_B };
+    };
+    railCallbacks.onCreate();
+    await until(() => harness.task?.id === TASK_B && harness.model?.editable, "a second task");
+  };
+  add(pairs);
+  const origin = harness.model;
+  const rows = [...harness.setup.batch];
+  const view = (id = TASK_A) => harness.railViews.get(id);
+  return {
+    harness, callbacks, railCallbacks, created, started, admitted, prepared, requests, add, secondTask, origin, rows, view, listed,
+    hold: (name) => { holds.set(name, deferred()); return () => { holds.get(name).resolve(); holds.delete(name); }; },
+    states: () => rows.map((row) => row.state),
+    offers: () => ({ ...bulkControlAvailability(harness.railTasks, harness.batchControl) }),
+    group: (id = TASK_A) => taskGroup(harness.probe.task(id), view(id)),
+    card: (id = TASK_A) => taskStatusDigest(harness.probe.task(id), true, view(id)).detail,
+    notice: () => wording(harness.bulk?.message ?? null),
+    // Long enough for a batch nothing stops to create every pair.
+    settle: async () => { for (let index = 0; index < 20; index += 1) await new Promise((resolve) => setTimeout(resolve, 0)); },
+    pause: async (reply = NO_COUNTS) => { railCallbacks.onPauseAll(); requests.at(-1).reply.resolve(reply); await turns(40); },
+    resume: async (reply = NO_COUNTS) => { railCallbacks.onResumeAll(); requests.at(-1).reply.resolve(reply); await turns(40); },
+  };
+}
+
+cases.set("batch-halt-before-first", async () => {
+  const s = await haltScenario();
+  assert.deepEqual(s.offers(), { pause: false, resume: false }, "queued pairs alone offer neither");
+  const release = s.hold("prepare");
+  s.callbacks.onStartBatch();
+  assert.deepEqual(s.offers(), { pause: true, resume: false }, "Pause all is offered while only a batch runs");
+  s.railCallbacks.onPauseAll();
+  assert.equal(s.requests[0].halted, true, "the batch is halted before the command is sent");
+  assert.equal(wording(s.harness.setup.batchMessage), "Batch paused.", "no Resume all while Pause all is in flight");
+  assert.equal(s.card(), "Batch paused.");
+  s.requests[0].reply.resolve(NO_COUNTS);
+  release();
+  await s.settle();
+  assert.deepEqual([s.created.length, s.admitted.length], [0, 0], "a pair still being prepared goes no further");
+  assert.deepEqual(s.states(), ["queued", "queued", "queued"]);
+  assert.deepEqual([s.view().batchState, s.group(), s.view().closeBlockReason], ["queued", "not-started", null],
+    "a halted batch is not submitting, and its task can close");
+  assert.deepEqual([s.notice(), wording(s.harness.setup.batchMessage), s.card()], ["Batch paused.", PAUSED, PAUSED]);
+  assert.deepEqual(s.offers(), { pause: false, resume: true });
+  // Create batch and the task type wait for Resume all; the form does not.
+  assert.deepEqual([s.harness.setup.batchRunning, s.harness.setup.batchHalted, s.harness.setup.modeLocked], [false, true, true]);
+  s.callbacks.onStartBatch();
+  s.callbacks.onMode("inventory");
+  s.callbacks.onStartPlan();
+  await s.settle();
+  assert.deepEqual([s.admitted.length, s.origin.mode], [0, "sync-plan"]);
+  // A pair added meanwhile joins the batch.
+  s.add(1, "later");
+  await s.resume();
+  await until(() => s.started.length === 4, "every pair is created");
+  assert.equal(s.notice(), "Batch resumed.");
+  assert.deepEqual(s.admitted.filter((path) => path.startsWith("C:")), ["C:\\pair-1", "C:\\pair-2", "C:\\pair-3", "C:\\later-1"]);
+  await until(() => !s.harness.setup.batchRunning, "the batch ends");
+  assert.deepEqual([s.harness.setup.batchMessage, s.harness.setup.modeLocked], [null, false]);
+  assert.deepEqual(s.offers(), { pause: false, resume: false });
+});
+
+for (const purpose of ["source", "target"]) {
+  cases.set(`batch-halt-${purpose}-check`, async () => {
+    const s = await haltScenario(2);
+    const release = s.hold(purpose);
+    s.callbacks.onStartBatch();
+    await until(() => s.admitted.at(-1) === `${purpose === "source" ? "C" : "D"}:\\pair-1`, "the folder is being checked");
+    assert.equal(s.rows[0].state, "submitting");
+    await s.pause();
+    assert.deepEqual([s.view().batchState, s.notice()], ["submitting", "Batch paused."]);
+    release();
+    await s.settle();
+    assert.deepEqual([s.created.length, s.states()], [0, ["queued", "queued"]], "it is queued again, not left submitting");
+    const [row] = s.rows;
+    assert.deepEqual([row.stage, wording(row.message), row.source.location, row.source.text, row.source.candidate.path],
+      [null, "Ready to create.", null, "C:\\pair-1", "C:\\pair-1"], "as it was before it was checked");
+    assert.equal(s.view().closeBlockReason, null);
+    const checks = s.admitted.length;
+    await s.resume();
+    await until(() => s.started.length === 2, "both pairs are created");
+    assert.deepEqual(s.admitted.slice(checks), ["C:\\pair-1", "D:\\pair-1", "C:\\pair-2", "D:\\pair-2"], "its folders are checked again");
+    assert.deepEqual(s.states(), ["created", "created"]);
+  });
+}
+
+// The pair whose task is being created finishes; Resume all from another task's
+// page goes on with the origin's next pair.
+cases.set("batch-halt-creating", async () => {
+  const s = await haltScenario();
+  const release = s.hold("create");
+  s.callbacks.onStartBatch();
+  await until(() => s.created.length === 1, "the first task is being created");
+  await s.pause({ ...NO_COUNTS, held: 1 });
+  assert.equal(s.notice(), "Held 1; batch paused.");
+  assert.deepEqual([s.view().batchState, s.group()], ["submitting", "active"], "the pair in flight is still being created");
+  release();
+  await s.settle();
+  assert.deepEqual(s.states(), ["created", "queued", "queued"]);
+  assert.deepEqual([s.prepared.length, s.created.length, s.started.length], [1, 1, 1], "no other pair was even prepared");
+  assert.deepEqual([s.view().batchState, s.group(), s.card()], ["queued", "not-started", PAUSED]);
+  s.railCallbacks.onSelect(s.created[0]);
+  await turns();
+  assert.equal(s.harness.task.id, s.created[0]);
+  assert.equal(s.harness.setup.batchMessage, null, "a task no pair of which waits says nothing of it");
+  await s.resume({ ...NO_COUNTS, resumed: 1 });
+  assert.equal(s.notice(), "Resumed 1; batch resumed.");
+  await until(() => s.started.length === 3, "the origin's other pairs are created");
+  assert.equal(s.harness.task.id, s.created[0], "Resume all moves no one");
+  assert.deepEqual(s.states(), ["created", "created", "created"]);
+  assert.deepEqual(s.admitted.filter((path) => path.startsWith("C:")), ["C:\\pair-1", "C:\\pair-2", "C:\\pair-3"], "in order, once each");
+  assert.deepEqual(s.started, s.created);
+});
+
+// Resume all while the pair in flight finishes: the same run goes on.
+cases.set("batch-halt-resumed-in-flight", async () => {
+  const s = await haltScenario();
+  const release = s.hold("create");
+  s.callbacks.onStartBatch();
+  await until(() => s.created.length === 1, "the first task is being created");
+  await s.pause();
+  assert.deepEqual(s.offers(), { pause: false, resume: true });
+  await s.resume();
+  assert.deepEqual(s.offers(), { pause: true, resume: false });
+  await s.settle();
+  assert.equal(s.created.length, 1, "no second run beside it");
+  release();
+  await until(() => s.started.length === 3, "every pair is created");
+  await s.settle();
+  assert.deepEqual([s.created.length, s.states()], [3, ["created", "created", "created"]]);
+});
+
+// The last pair's task is being created: nothing is left to pause.
+cases.set("batch-halt-last-pair", async () => {
+  const s = await haltScenario(1);
+  const release = s.hold("create");
+  s.callbacks.onStartBatch();
+  await until(() => s.created.length === 1, "the only task is being created");
+  await s.pause();
+  assert.deepEqual([s.notice(), s.harness.setup.batchMessage, s.offers()],
+    ["Nothing to pause.", null, { pause: false, resume: false }], "Pause all is not offered for it");
+  release();
+  await until(() => !s.harness.setup.batchRunning, "the batch ends");
+  assert.deepEqual([s.states(), s.view().batchState], [["created"], null]);
+  // That run is over: the next one starts as usual.
+  s.add(1, "next");
+  s.callbacks.onStartBatch();
+  await until(() => s.started.length === 2, "a later batch runs");
+});
+
+// The host's answer changes nothing here: the batch stays paused until Resume
+// all, and goes on at its click even if the host refuses that.
+for (const [outcome, paused, resumed] of [
+  ["refused", "Batch paused. Pause all did not run for other tasks. Check the task statuses.",
+    "Batch resumed. Resume all did not run for other tasks. Check the task statuses."],
+  ["unconfirmed", "Batch paused. Pause all could not be confirmed for other tasks. Check the task statuses.",
+    "Batch resumed. Resume all could not be confirmed for other tasks. Check the task statuses."],
+]) {
+  cases.set(`batch-halt-${outcome}`, async () => {
+    const s = await haltScenario();
+    const error = () => outcome === "refused" ? new Error("bridge_busy") : new s.harness.OutcomeUnavailableError();
+    const release = s.hold("create");
+    s.callbacks.onStartBatch();
+    await until(() => s.created.length === 1, "the first task is being created");
+    s.railCallbacks.onPauseAll();
+    release();
+    await s.settle();
+    assert.deepEqual([s.states(), s.card()], [["created", "queued", "queued"], "Batch paused."], "stopped before the host answers");
+    assert.deepEqual(s.requests.length, 1);
+    s.railCallbacks.onResumeAll();
+    await s.settle();
+    assert.deepEqual([s.requests.length, s.created.length], [1, 1], "Resume all waits for that answer and is not remembered");
+    s.requests[0].reply.reject(error());
+    await s.settle();
+    assert.deepEqual([s.notice(), s.states(), s.created.length], [paused, ["created", "queued", "queued"], 1]);
+    assert.deepEqual([s.card(), s.offers()], [PAUSED, { pause: false, resume: true }]);
+    s.railCallbacks.onResumeAll();
+    await until(() => s.started.length === 3, "the batch goes on at the click");
+    s.requests[1].reply.reject(error());
+    await turns();
+    assert.equal(s.notice(), resumed);
+    await s.settle();
+    assert.deepEqual([s.states(), s.created.length], [["created", "created", "created"], 3]);
+  });
+}
+
+// One batch at a time: another task's pairs wait for the halted one, whose
+// closed origin takes its pairs along and frees them.
+cases.set("batch-halt-second-origin", async () => {
+  const s = await haltScenario(2);
+  const { harness, callbacks } = s;
+  const release = s.hold("source");
+  callbacks.onStartBatch();
+  await until(() => s.admitted.length === 1, "a folder is being checked");
+  await s.pause();
+  release();
+  await s.settle();
+  await s.secondTask();
+  assert.deepEqual([harness.setup.batchMessage, harness.setup.modeLocked, harness.setup.batchPending], [null, false, false],
+    "a task without pairs is unaffected");
+  s.add(1, "other");
+  assert.equal(wording(harness.setup.batchMessage),
+    "The batch in Task 1 is paused. Use Resume all to continue it before creating this one.");
+  assert.equal(s.card(TASK_B), wording(harness.setup.batchMessage));
+  const [other] = harness.setup.batch;
+  callbacks.onStartBatch();
+  await s.settle();
+  assert.deepEqual([other.state, s.created.length, s.admitted.length], ["queued", 0, 1], "one batch at a time");
+  await s.pause();
+  assert.equal(s.notice(), "Nothing to pause.");
+  // A Close still in flight holds the batch; refused, it leaves it paused.
+  const closing = deferred();
+  harness.closeTask = () => closing.promise;
+  s.railCallbacks.onClose(TASK_A);
+  await turns();
+  assert.deepEqual([s.offers().resume, wording(harness.setup.batchMessage)], [false, "The batch in Task 1 is paused."]);
+  await s.resume();
+  await s.settle();
+  assert.deepEqual([s.notice(), s.admitted.length], ["Nothing to resume.", 1]);
+  closing.reject(new Error("refused"));
+  await turns();
+  assert.deepEqual([s.offers().resume, s.card(TASK_A)], [true, "Close was refused. Retry close."],
+    "a card with an error keeps its own words");
+  harness.closeTask = async () => { s.listed.splice(s.listed.findIndex((value) => value.task_id === TASK_A), 1); return { disposition: "closed" }; };
+  s.railCallbacks.onClose(TASK_A);
+  await until(() => !harness.probe.task(TASK_A), "the origin closes");
+  assert.deepEqual([s.offers().resume, harness.setup.batchMessage, harness.setup.batchHalted], [false, null, false]);
+  callbacks.onStartBatch();
+  await until(() => other.state === "created", "the other batch runs");
+  await until(() => !harness.setup.batchRunning, "it ends");
+  assert.equal(s.notice(), "Nothing to resume.");
+  assert.ok(!s.admitted.slice(1).some((path) => path.includes("pair-")), "the closed origin's pairs are never sent");
+});
+
+// A list without the origin, while its pair's folder is still being checked.
+cases.set("batch-halt-origin-gone", async () => {
+  const s = await haltScenario(2);
+  const release = s.hold("source");
+  s.callbacks.onStartBatch();
+  await until(() => s.admitted.length === 1, "a folder is being checked");
+  s.harness.railCallbacks.onCreate();
+  await until(() => s.harness.task?.id === s.created[0], "another task");
+  await s.pause();
+  s.listed.splice(0, 1);
+  release();
+  await until(() => !s.harness.probe.task(TASK_A) && !s.harness.setup.batchRunning, "the list drops the origin");
+  assert.deepEqual([s.offers().resume, s.harness.setup.batchHalted], [false, false]);
+  await s.resume();
+  await s.settle();
+  assert.deepEqual([s.notice(), s.created.length, s.started.length], ["Nothing to resume.", 1, 0]);
+});
+
+// Removing every pair the halted run had left ends it; a pair added later is a new batch.
+cases.set("batch-halt-pairs-removed", async () => {
+  const s = await haltScenario(2);
+  const release = s.hold("prepare");
+  s.callbacks.onStartBatch();
+  await s.pause();
+  release();
+  await s.settle();
+  assert.equal(s.notice(), "Batch paused.");
+  for (const row of s.rows) s.callbacks.onRemoveBatchRow(row);
+  assert.deepEqual([s.offers(), s.harness.setup.batchMessage, s.harness.setup.batchHalted],
+    [{ pause: false, resume: false }, null, false]);
+  assert.equal(s.notice(), null, "nothing is paused any more");
+  s.add(1, "new");
+  assert.equal(s.harness.setup.batchHalted, false);
+  s.callbacks.onStartBatch();
+  await until(() => s.started.length === 1, "it runs at Create batch");
+});
+
+// An outcome unknown for good blocks a new batch, not the rest of the halted one.
+cases.set("batch-halt-unknown", async () => {
+  const s = await haltScenario(2);
+  const { startPlan } = s.harness;
+  const reply = deferred();
+  let calls = 0;
+  s.harness.startPlan = (...values) => {
+    calls += 1;
+    if (calls > 1) return startPlan(...values);
+    values.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: PLAN_FIXED_SENTINEL }));
+    return reply.promise;
+  };
+  s.callbacks.onStartBatch();
+  await until(() => calls === 1, "the first start is sent");
+  await s.pause();
+  reply.reject(new s.harness.StartPlanUncertainError());
+  await s.settle();
+  assert.deepEqual([s.states(), s.view().batchState, s.group()], [["unknown", "queued"], "unknown", "attention"]);
+  assert.equal(wording(s.harness.setup.batchMessage), PAUSED);
+  s.callbacks.onStartBatch();
+  await s.settle();
+  assert.equal(calls, 1);
+  await s.resume();
+  await until(() => s.rows[1].state === "created", "the pair left is created");
+  assert.deepEqual([s.rows[0].state, calls], ["unknown", 2], "the unknown start is not sent again");
+});
+
+// Leaving a folder field checks it, so a pair is usually added with the choice that
+// gave. The host forgets a choice after a while: Resume all checks the folders again.
+cases.set("batch-halt-checked-folders", async () => {
+  const s = await haltScenario(0);
+  const { harness, callbacks } = s;
+  let made = 0, forgotten = 0;
+  const { startPlan } = harness;
+  harness.admitLocation = async (purpose, candidate) => {
+    if (candidate.path === "C:\\mounted" && candidate.selected_mount === null) {
+      s.admitted.push("which mount");
+      return { purpose, state: "ambiguous", detail: null, display: candidate.path, candidates: ["C:\\", "E:\\"],
+        choice_id: null, continuation_id: null };
+    }
+    s.admitted.push(candidate.path);
+    made += 1;
+    return { ...choice(purpose, "1", candidate.path), choice_id: `slot-${made}` };
+  };
+  harness.pickFolder = async (purpose) => {
+    made += 1;
+    return { ...choice(purpose, "1", "C:\\picked"), choice_id: `slot-${made}` };
+  };
+  harness.startPlan = (id, source, target, ...rest) => {
+    for (const [side, slotId] of [["source", source], ["target", target]]) {
+      if (Number(slotId.slice(5)) <= forgotten) throw Object.assign(new Error("lapsed"), { code: `${side}_choice_unavailable` });
+    }
+    return startPlan(id, source, target, ...rest);
+  };
+  for (const name of ["one", "two", "picked", "mounted"]) {
+    if (name === "picked") await callbacks.onPick("source");
+    else {
+      callbacks.onEdit("source", `C:\\${name}`);
+      await callbacks.onValidate("source");
+      if (name === "mounted") await callbacks.onMount("source", 1);
+    }
+    callbacks.onEdit("target", `D:\\${name}`);
+    await callbacks.onValidate("target");
+    callbacks.onAddPair();
+  }
+  const rows = [...harness.setup.batch];
+  assert.ok(rows.every((row) => row.source.location.choice_id && row.target.location.choice_id), "added with their choices");
+  const release = s.hold("prepare");
+  callbacks.onStartBatch();
+  await s.pause();
+  release();
+  await s.settle();
+  forgotten = made;
+  s.admitted.length = 0;
+  await s.resume();
+  await until(() => !harness.setup.batchRunning, "the batch ends");
+  assert.deepEqual(s.admitted, ["C:\\one", "D:\\one", "C:\\two", "D:\\two", "D:\\picked", "C:\\mounted", "D:\\mounted"],
+    "each folder is checked again");
+  // A picked folder has only the picker's choice; a chosen mount is not asked for again.
+  assert.deepEqual(rows.map((row) => [row.state, wording(row.message)]), [["created", "Plan task created."], ["created", "Plan task created."],
+    ["refused", "That source folder selection is no longer available. Choose it again."], ["created", "Plan task created."]]);
+});
+
+// A mount without the folder is not kept: checked again, the folder offers every mount.
+cases.set("mount-without-folder", async () => {
+  const { harness, callbacks, origin } = await haltScenario(0);
+  const asked = [];
+  harness.admitLocation = async (purpose, candidate) => {
+    asked.push(candidate.selected_mount);
+    const reply = { purpose, detail: null, display: candidate.path, candidates: [], choice_id: null, continuation_id: null };
+    return candidate.selected_mount === null ? { ...reply, state: "ambiguous", candidates: ["C:\\", "E:\\"] }
+      : candidate.selected_mount === "E:\\" ? { ...reply, state: "missing" } : choice(purpose, "1", candidate.path);
+  };
+  callbacks.onEdit("source", "C:\\folder");
+  await callbacks.onValidate("source");
+  await callbacks.onMount("source", 1);
+  assert.equal(origin.source.location.state, "missing");
+  await callbacks.onValidate("source");
+  assert.deepEqual([origin.source.location.state, asked], ["ambiguous", [null, "E:\\", null]]);
+  await callbacks.onMount("source", 0);
+  assert.equal(origin.source.location.state, "resolved");
+  await callbacks.onValidate("source");
+  assert.deepEqual([origin.source.location.state, asked.at(-1)], ["resolved", "C:\\"], "one that has it is kept");
+});
+
+// Resume all checks again only the folders of the batch it continues.
+cases.set("batch-halt-other-choices", async () => {
+  const s = await haltScenario(1);
+  const release = s.hold("prepare");
+  s.callbacks.onStartBatch();
+  await s.pause();
+  release();
+  await s.settle();
+  await s.secondTask();
+  for (const [side, path] of [["source", "C:\\other"], ["target", "D:\\other"]]) {
+    s.callbacks.onEdit(side, path);
+    await s.callbacks.onValidate(side);
+  }
+  s.callbacks.onAddPair();
+  const [other] = s.harness.setup.batch;
+  const choices = () => [other.source.location?.choice_id, other.target.location?.choice_id];
+  const before = choices();
+  assert.ok(before.every((id) => typeof id === "string"));
+  await s.resume();
+  await until(() => s.rows[0].state === "created", "the halted batch goes on");
+  assert.deepEqual([other.state, choices()], ["queued", before]);
+});
+
+// The last pair's folders are being checked: the batch can still stop before it.
+cases.set("batch-halt-last-check", async () => {
+  const s = await haltScenario(1);
+  const reply = deferred();
+  const { admitLocation } = s.harness;
+  s.harness.admitLocation = () => reply.promise;
+  s.callbacks.onStartBatch();
+  await until(() => s.rows[0].state === "submitting", "its folder is being checked");
+  assert.deepEqual(s.offers(), { pause: true, resume: false });
+  await s.pause();
+  assert.deepEqual([s.notice(), s.offers(), s.harness.setup.batchHalted], ["Batch paused.", { pause: false, resume: true }, true]);
+  // The folder is refused after all: nothing is left paused, and nothing says so.
+  s.harness.admitLocation = admitLocation;
+  reply.reject(new Error("refused"));
+  await s.settle();
+  assert.deepEqual([s.states(), s.notice(), s.offers().resume], [["refused"], null, false]);
+});
+
+// The pair being created while the batch is halted still has its Check.
+cases.set("batch-halt-check-outcome", async () => {
+  const s = await haltScenario(2);
+  const { startPlan } = s.harness;
+  const reply = deferred();
+  let checks = 0, sent = null;
+  s.harness.startPlan = (...values) => {
+    s.harness.startPlan = startPlan;
+    sent = values;
+    values.at(-1)(fakeRecoveryHandle({ state: "unavailable", canCheck: true, message: SETUP_CHECK_SENTINEL,
+      check: async () => { checks += 1; } }));
+    return reply.promise;
+  };
+  s.callbacks.onStartBatch();
+  await until(() => sent !== null, "the first start is sent");
+  await s.pause();
+  assert.deepEqual([s.harness.setup.batchHalted, s.harness.setup.canCheckBatch], [true, true]);
+  s.callbacks.onStartBatch();
+  await s.settle();
+  assert.deepEqual([checks, s.created.length], [1, 1], "it asks about that pair and starts no other");
+  reply.resolve(await startPlan(...sent));
+  await s.settle();
+  assert.deepEqual(s.states(), ["created", "queued"]);
+});
+
+// Closing the origin while a pair's folder is checked stops that pair, paused or not.
+cases.set("batch-close-while-checking", async () => {
+  const s = await haltScenario(2);
+  const release = s.hold("source");
+  s.callbacks.onStartBatch();
+  await until(() => s.admitted.length === 1, "a folder is being checked");
+  s.harness.closeTask = async () => { throw new Error("refused"); };
+  s.railCallbacks.onClose(TASK_A);
+  release();
+  await s.settle();
+  assert.deepEqual([s.states(), s.rows[0].stage, s.created.length], [["queued", "queued"], null, 0], "neither is left submitting");
+  assert.deepEqual([s.harness.setup.batch, s.harness.setup.batchRunning], [[s.rows[1]], false]);
+});
+
+// Nobody can continue the batch of a task whose Close is unknown for good, so it
+// holds no other task's batch, and says nothing of Resume all.
+cases.set("batch-halt-close-unknown", async () => {
+  const s = await haltScenario(2);
+  const { harness, callbacks } = s;
+  const release = s.hold("prepare");
+  callbacks.onStartBatch();
+  await s.pause();
+  release();
+  await s.settle();
+  await s.secondTask();
+  s.add(1, "other");
+  const [other] = harness.setup.batch;
+  harness.closeTask = async (_id, _session, onDelayed) => {
+    onDelayed(fakeRecoveryHandle({ state: "fixed-unknown", message: CLOSE_FIXED_SENTINEL }));
+    throw new harness.TaskCloseUncertainError();
+  };
+  assert.equal(harness.setup.batchHalted, true);
+  s.railCallbacks.onClose(TASK_A);
+  await s.settle();
+  assert.deepEqual([harness.setup.batchHalted, harness.setup.batchMessage, s.offers(), s.notice()],
+    [false, null, { pause: false, resume: false }, null]);
+  assert.doesNotMatch(s.card(TASK_A), /Resume all/);
+  callbacks.onStartBatch();
+  await until(() => other.state === "created", "the other batch runs");
+  await until(() => !harness.setup.batchRunning, "it ends");
+  assert.deepEqual([s.states(), s.created.length], [["queued", "queued"], 1], "the origin's pairs were not sent");
+  assert.equal(s.harness.setup.batchMessage, null);
+});
+
+// A task with only settled pairs waits for no batch.
+cases.set("batch-halt-settled-elsewhere", async () => {
+  const s = await haltScenario(1);
+  s.callbacks.onStartBatch();
+  await until(() => s.rows[0].state === "created", "the first batch runs");
+  await until(() => !s.harness.setup.batchRunning, "it ends");
+  await s.secondTask();
+  s.add(2, "other");
+  const release = s.hold("prepare");
+  s.callbacks.onStartBatch();
+  await s.pause();
+  release();
+  await s.settle();
+  assert.equal(wording(s.harness.setup.batchMessage), PAUSED);
+  s.railCallbacks.onSelect(TASK_A);
+  await turns();
+  assert.deepEqual([s.harness.task.id, s.harness.setup.batchHalted, s.harness.setup.batchMessage], [TASK_A, true, null]);
+});
+
+cases.set("batch-halt-cap", async () => {
+  const s = await haltScenario(48);
+  const release = s.hold("create");
+  s.callbacks.onStartBatch();
+  await until(() => s.created.length === 1, "the first task is being created");
+  await s.pause();
+  release();
+  await s.settle();
+  assert.deepEqual([s.harness.setup.batch.length, s.harness.setup.batchFull], [48, true]);
+  s.add(1, "over");
+  assert.equal(s.harness.setup.batch.length, 48, "a halted batch keeps the 48-pair limit");
+  await s.resume();
+  await until(() => s.started.length === 48, "all 48 are created");
+  assert.deepEqual([s.created.length, new Set(s.states()).size, s.states()[0]], [48, 1, "created"]);
 });
 
 // Why a start was refused ends with the task's next Close or session.

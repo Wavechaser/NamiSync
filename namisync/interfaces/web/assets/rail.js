@@ -121,8 +121,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     if (!rail.matches(":active")) applyFilter(event.relatedTarget ?? document.activeElement);
   });
 
-  function renderBulkControl(tasks, bulkControl) {
-    const available = bulkControlAvailability(tasks);
+  function renderBulkControl(tasks, bulkControl, batch) {
+    const available = bulkControlAvailability(tasks, batch);
     const running = bulkControl?.running === true;
     const focused = document.activeElement ?? null;
     for (const [action, button] of bulkButtons) {
@@ -146,7 +146,9 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
 
   // page: the page shown ("task", "draft", "settings", "history", "locations" or "database"); a task is
   // current only on the task page and on its own Setup draft. views: each task's render view from app.js, by task id.
-  function render(tasks, selectedTaskId, createAttempt, page = "task", bulkControl = null, views = new Map(), listRecovery = null) {
+  // batch: what the bulk controls can do to the page's pair batch, or null.
+  function render(tasks, selectedTaskId, createAttempt, page = "task", bulkControl = null, views = new Map(), listRecovery = null,
+    batch = null) {
     if (!PAGES.includes(page)) throw new TypeError(`unknown page ${page}`);
     const checkCreate = createAttempt?.recovery?.canCheck === true;
     create.disabled = createAttempt?.recovery?.state === "fixed-unknown"
@@ -158,7 +160,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     emptySlot.title = create.title;
     history.ariaCurrent = page === "history" || page === "locations" || page === "database" ? "page" : "false";
     settings.ariaCurrent = page === "settings" ? "page" : "false";
-    renderBulkControl(tasks, bulkControl);
+    renderBulkControl(tasks, bulkControl, batch);
     recovery = listRecovery;
     membership.hidden = recovery === null;
     renderText(membership, wording(recovery?.message) ?? "");
