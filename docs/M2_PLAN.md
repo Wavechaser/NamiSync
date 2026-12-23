@@ -1425,7 +1425,7 @@ Checkpoints:
     file copied before the pause is not verified by the new run's
     automatic Verify. The raw refusal text is
     [BUG-0476](BUGS.md#bug-0476).
-- **M2-B10 Rail actions** (active; B10b, B10c, then B10d). Split into B10a to B10d on
+- **M2-B10 Rail actions** (proposed; B10b to B10d after B9d). Split into B10a to B10d on
   2026-12-23. Also depends on A5 and B8. Review each part separately, then
   exercise the actions together on a full rail with B9 replacements.
 - **M2-B10a Stop checking, scanning and planning** (complete, 2026-12-23; accepted 2026-12-23).
