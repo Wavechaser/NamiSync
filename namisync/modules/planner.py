@@ -48,6 +48,7 @@ from namisync.core.planning import (
     PreservationPolicy,
     SyncOptions,
     calculate_required_bytes,
+    cancelable,
     deterministic_operation_id,
     plan_fingerprint,
     policy_fingerprint,
@@ -62,6 +63,7 @@ from namisync.core.review import (
     _PlanReviewLimitSignal,
 )
 from namisync.core.scalars import ScalarDomainError
+from namisync.core.session import Checkpoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +315,7 @@ def _validate_plan_mapping_source(
 def _snapshot_assignment(
     value: object,
     admission: PlanReviewProducerAdmission,
+    checkpoint: Checkpoint | None = None,
 ) -> Assignment:
     if type(value) is not Assignment:
         raise TypeError("destination policy must return an exact Assignment")
@@ -332,7 +335,7 @@ def _snapshot_assignment(
                 item.group_id,
                 item.conflict,
             )
-            for item in value.items
+            for item in cancelable(value.items, checkpoint)
         ),
     )
     return snapshot
@@ -388,6 +391,7 @@ def _cleanup_indexes(
     filters: FilterSet,
     removed_file_keys: set[str],
     removal_by_path: Mapping[str, PlanOperation],
+    checkpoint: Checkpoint | None = None,
 ) -> tuple[set[str], dict[str | None, list[DirRecord]], dict[str, list[str]]]:
     """Index directory cleanup's blockers, children and descendant removals.
 
@@ -406,25 +410,25 @@ def _cleanup_indexes(
                 return
             blocked_keys.add(ancestor)
 
-    for record in target.unsupported:
+    for record in cancelable(target.unsupported, checkpoint):
         block_ancestors(record.rel_path_key)
-    for record in target.files:
+    for record in cancelable(target.files, checkpoint):
         if record.rel_path_key not in removed_file_keys or filters.excludes(
             record.rel_path
         ):
             block_ancestors(record.rel_path_key)
-    for record in target.directories:
+    for record in cancelable(target.directories, checkpoint):
         if record.rel_path and filters.excludes(record.rel_path):
             block_ancestors(record.rel_path_key)
 
     children_by_parent: dict[str | None, list[DirRecord]] = {}
-    for child in target_dirs:
+    for child in cancelable(target_dirs, checkpoint):
         children_by_parent.setdefault(
             relative_path_parent(child.rel_path), []
         ).append(child)
 
     removal_ids_by_ancestor: dict[str, list[str]] = {}
-    for path, operation in removal_by_path.items():
+    for path, operation in cancelable(removal_by_path.items(), checkpoint):
         for ancestor in relative_key_ancestors(normalize_relative_path(path)):
             removal_ids_by_ancestor.setdefault(ancestor, []).append(
                 operation.op_id
@@ -461,6 +465,7 @@ def _normalization_pairs(
     assignment: Assignment,
     target_files: Sequence[FileRecord],
     target_files_by_key: dict[str, list[object]],
+    checkpoint: Checkpoint | None = None,
 ) -> dict[tuple[str, str], FileRecord]:
     directly_matched_target_keys = {
         item.target_rel_path_key
@@ -468,7 +473,7 @@ def _normalization_pairs(
         if target_files_by_key.get(item.target_rel_path_key)
     }
     desired_groups: dict[tuple[str, str], list[DestinationAssignment]] = {}
-    for item in assignment.items:
+    for item in cancelable(assignment.items, checkpoint):
         if target_files_by_key.get(item.target_rel_path_key):
             continue
         desired_groups.setdefault(
@@ -476,7 +481,7 @@ def _normalization_pairs(
         ).append(item)
 
     target_groups: dict[tuple[str, str], list[FileRecord]] = {}
-    for record in target_files:
+    for record in cancelable(target_files, checkpoint):
         if record.rel_path_key in directly_matched_target_keys:
             continue
         target_groups.setdefault(
@@ -534,10 +539,11 @@ def _blocked_operation(
 def _validate_assignment(
     assignment: Assignment,
     source_files: Sequence[FileRecord],
+    checkpoint: Checkpoint | None = None,
 ) -> dict[tuple[str, str], DestinationAssignment]:
     source_identities = {(record.rel_path_key, record.rel_path) for record in source_files}
     items: dict[tuple[str, str], DestinationAssignment] = {}
-    for item in assignment.items:
+    for item in cancelable(assignment.items, checkpoint):
         validate_relative_path(item.target_rel_path)
         source_identity = (item.source_rel_path_key, item.source_rel_path)
         if source_identity not in source_identities:
@@ -617,6 +623,7 @@ def _plan(
     options: SyncOptions,
     *,
     review_admission: PlanReviewProducerAdmission | None = None,
+    checkpoint: Checkpoint | None = None,
 ) -> Plan:
     """Transform immutable observations and policy into immutable intent."""
 
@@ -633,11 +640,11 @@ def _plan(
 
     source_files_all = sorted(source.files, key=lambda item: (item.rel_path_key, item.rel_path))
     target_files_all = sorted(target.files, key=lambda item: (item.rel_path_key, item.rel_path))
-    source_files = tuple(record for record in source_files_all if not options.filters.excludes(record.rel_path))
-    target_files = tuple(record for record in target_files_all if not options.filters.excludes(record.rel_path))
+    source_files = tuple(record for record in cancelable(source_files_all, checkpoint) if not options.filters.excludes(record.rel_path))
+    target_files = tuple(record for record in cancelable(target_files_all, checkpoint) if not options.filters.excludes(record.rel_path))
     source_dirs = tuple(
         record
-        for record in sorted(source.directories, key=lambda item: (relative_path_depth(item.rel_path) if item.rel_path else 0, item.rel_path_key, item.rel_path))
+        for record in cancelable(sorted(source.directories, key=lambda item: (relative_path_depth(item.rel_path) if item.rel_path else 0, item.rel_path_key, item.rel_path)), checkpoint)
         if record.rel_path and not options.filters.excludes(record.rel_path)
     )
     target_dirs = tuple(
@@ -665,6 +672,7 @@ def _plan(
         assignment = _snapshot_assignment(
             raw_assignment,
             admission,
+            checkpoint,
         )
         del (
             assign_destinations,
@@ -676,7 +684,7 @@ def _plan(
             or assignment.policy_version != policy_identity.version
         ):
             raise ValueError("destination assignment policy identity changed")
-    _validate_assignment(assignment, source_files)
+    _validate_assignment(assignment, source_files, checkpoint)
     source_files_by_key = _group_by_key(source_files)
     # First occurrence wins, so a repeated exact spelling resolves as before.
     source_files_by_identity: dict[tuple[str, str], FileRecord] = {}
@@ -688,7 +696,7 @@ def _plan(
     target_dirs_by_key = _group_by_key(target_dirs)
     source_dirs_by_key = _group_by_key(source_dirs)
     normalization_pairs = _normalization_pairs(
-        assignment, target_files, target_files_by_key
+        assignment, target_files, target_files_by_key, checkpoint
     )
 
     assigned_target_groups: dict[str, list[DestinationAssignment]] = {}
@@ -700,12 +708,12 @@ def _plan(
     # chain. The set stays ancestor-closed, so each walk stops at the first
     # ancestor already required.
     required_directory_paths: set[str] = set()
-    for record in source_dirs:
+    for record in cancelable(source_dirs, checkpoint):
         required_path: str | None = record.rel_path
         while required_path is not None and required_path not in required_directory_paths:
             required_directory_paths.add(required_path)
             required_path = relative_path_parent(required_path)
-    for item in assignment.items:
+    for item in cancelable(assignment.items, checkpoint):
         parent = relative_path_parent(item.target_rel_path)
         while parent is not None:
             required_directory_paths.add(parent)
@@ -718,7 +726,7 @@ def _plan(
     )
     mkdir_operations: list[PlanOperation] = _OperationList(operation_admission)
     created_directories: dict[str, PlanOperation] = {}
-    for directory_path in sorted(required_directory_paths, key=lambda value: (relative_path_depth(value), normalize_relative_path(value), value)):
+    for directory_path in cancelable(sorted(required_directory_paths, key=lambda value: (relative_path_depth(value), normalize_relative_path(value), value)), checkpoint):
         directory_key = normalize_relative_path(directory_path)
         existing_dirs = target_dirs_by_key.get(directory_key, [])
         existing_files = target_files_by_key.get(directory_key, [])
@@ -773,7 +781,7 @@ def _plan(
             index.setdefault(pair.source_identity, []).append(pair)
         return index
 
-    for item in sorted(assignment.items, key=lambda value: (value.target_rel_path_key, value.target_rel_path, value.source_rel_path)):
+    for item in cancelable(sorted(assignment.items, key=lambda value: (value.target_rel_path_key, value.target_rel_path, value.source_rel_path)), checkpoint):
         source_values = source_files_by_key[item.source_rel_path_key]
         # Each row of a case-collision group plans from its own record;
         # _validate_assignment guarantees the exact spelling is present.
@@ -956,7 +964,7 @@ def _plan(
 
     removal_operations: list[PlanOperation] = _OperationList(operation_admission)
     removed_file_keys = set(moved_from_keys)
-    for target_record in target_files:
+    for target_record in cancelable(target_files, checkpoint):
         if target_record.rel_path_key in claimed_target_keys or target_record.rel_path_key in moved_from_keys:
             continue
         if options.deletion_policy is DeletionPolicy.ADDITIVE:
@@ -977,12 +985,12 @@ def _plan(
 
     blocked_operations: list[PlanOperation] = _OperationList(operation_admission)
     visible_unsupported: dict[tuple[str, str], object] = {}
-    for record in (*source.unsupported, *target.unsupported):
+    for record in cancelable((*source.unsupported, *target.unsupported), checkpoint):
         if options.filters.excludes(record.rel_path):
             continue
         visible_key = (record.rel_path_key, record.rel_path)
         visible_unsupported[visible_key] = record
-    for record in sorted(visible_unsupported.values(), key=lambda item: (item.rel_path_key, item.rel_path)):  # type: ignore[attr-defined]
+    for record in cancelable(sorted(visible_unsupported.values(), key=lambda item: (item.rel_path_key, item.rel_path)), checkpoint):  # type: ignore[attr-defined]
         blocked_operations.append(
             _blocked_operation(
                 kind=OperationKind.NOOP,
@@ -1002,7 +1010,7 @@ def _plan(
     cleanup_by_path: dict[str, PlanOperation] = {}
     desired_directory_keys = {normalize_relative_path(path) for path in required_directory_paths}
     removal_by_path: dict[str, PlanOperation] = {}
-    for operation in (*content_operations, *removal_operations):
+    for operation in cancelable((*content_operations, *removal_operations), checkpoint):
         if operation.kind in {OperationKind.TRASH, OperationKind.DELETE}:
             removal_by_path[operation.target_rel_path] = operation
         elif operation.kind in {OperationKind.MOVE, OperationKind.MOVE_UPDATE} and operation.prior_target_rel_path:
@@ -1011,7 +1019,7 @@ def _plan(
         tuple[set[str], dict[str | None, list[DirRecord]], dict[str, list[str]]]
         | None
     ) = None
-    for directory in sorted(target_dirs, key=lambda item: (-relative_path_depth(item.rel_path), item.rel_path_key, item.rel_path)):
+    for directory in cancelable(sorted(target_dirs, key=lambda item: (-relative_path_depth(item.rel_path), item.rel_path_key, item.rel_path)), checkpoint):
         if (
             options.deletion_policy is DeletionPolicy.ADDITIVE
             or directory.rel_path_key in desired_directory_keys
@@ -1025,6 +1033,7 @@ def _plan(
                 options.filters,
                 removed_file_keys,
                 removal_by_path,
+                checkpoint,
             )
         blocked_keys, children_by_parent, removal_ids_by_ancestor = cleanup_indexes
         if directory.rel_path_key in blocked_keys:
@@ -1123,7 +1132,7 @@ def _plan(
         required_bytes=required_bytes,
         fingerprint=PlanFingerprint("0" * 64),
     )
-    result = replace(placeholder, fingerprint=plan_fingerprint(placeholder))
+    result = replace(placeholder, fingerprint=plan_fingerprint(placeholder, checkpoint))
     return result
 
 
@@ -1134,8 +1143,13 @@ def plan(
     options: SyncOptions,
     *,
     review_admission: PlanReviewProducerAdmission | None = None,
+    checkpoint: Checkpoint | None = None,
 ) -> Plan:
-    """Plan after retiring owned traceback links from rejected inputs."""
+    """Plan after retiring owned traceback links from rejected inputs.
+
+    ``checkpoint`` lets a caller cancel: it runs inside the per-row loops, and
+    what it raises leaves no plan.
+    """
 
     try:
         return _plan(
@@ -1144,6 +1158,7 @@ def plan(
             correspondence,
             options,
             review_admission=review_admission,
+            checkpoint=checkpoint,
         )
     except BaseException as error:
         cause = BaseException.__cause__.__get__(error, BaseException)
@@ -1165,6 +1180,7 @@ def plan(
             BaseException.__cause__.__set__(error, cause)
             BaseException.__context__.__set__(error, context)
         del source, target, correspondence, options, review_admission
+        del checkpoint
         del cause, context, preserve_scalar_cause
         raise
 
@@ -1208,6 +1224,7 @@ def _adopt_plan_candidate(
     options: SyncOptions,
     *,
     review_admission: PlanReviewProducerAdmission | None = None,
+    checkpoint: Checkpoint | None = None,
 ) -> Plan:
     """Validate and adopt one exact immutable planner result."""
 
@@ -1251,10 +1268,10 @@ def _adopt_plan_candidate(
     assignment = validate_assignment(value.assignment)
     filtered_source_files = tuple(
         record
-        for record in source.files
+        for record in cancelable(source.files, checkpoint)
         if not retained_options.filters.excludes(record.rel_path)
     )
-    _validate_assignment(assignment, filtered_source_files)
+    _validate_assignment(assignment, filtered_source_files, checkpoint)
     if (
         assignment.policy_name != retained_options.destination_policy.name
         or assignment.policy_version
@@ -1264,7 +1281,7 @@ def _adopt_plan_candidate(
             "plan assignment policy does not match requested policy"
         )
 
-    for operation in value.operations:
+    for operation in cancelable(value.operations, checkpoint):
         _validate_plan_operation(operation)
 
     if type(value.source_root) is not Root:
@@ -1345,7 +1362,7 @@ def _adopt_plan_candidate(
             "plan policy fingerprint does not match requested options"
         )
 
-    if value.fingerprint != plan_fingerprint(value):
+    if value.fingerprint != plan_fingerprint(value, checkpoint):
         raise ValueError("plan fingerprint does not match canonical plan")
     return value
 
@@ -1357,6 +1374,7 @@ def adopt_plan_candidate(
     options: SyncOptions,
     *,
     review_admission: PlanReviewProducerAdmission | None = None,
+    checkpoint: Checkpoint | None = None,
 ) -> Plan:
     """Adopt a candidate after retiring rejected input traceback links."""
 
@@ -1367,10 +1385,11 @@ def adopt_plan_candidate(
             target,
             options,
             review_admission=review_admission,
+            checkpoint=checkpoint,
         )
     except BaseException as error:
         retire_exception_graph(error)
-        del value, source, target, options, review_admission
+        del value, source, target, options, review_admission, checkpoint
         raise
 
 

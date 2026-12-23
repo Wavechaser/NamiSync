@@ -1929,6 +1929,46 @@ subjects, including 8.6 s of temp enumeration). These exclude execution's
 adoption and the executor. [EV-0053](../evidence/EV-0053/README.md) holds
 the drivers, the raw samples and the summary.
 
+### Cancel to custody release — 2026-12-23
+
+M2-B10a repeats M2-A2's method
+([EV-0040](../evidence/EV-0040/README.md), `stop-latency/`) on the working tree
+that added the planner's cancellation checks, on CPython 3.15.2 on the reference
+machine. It is diagnostic: it sets no bound.
+
+- **Method.** The unchanged A2 harness starts a session through the service,
+  cancels it after a chosen delay and times, from the cancel call, when another
+  thread acquires the volume's named mutex. Delays spread over 5–80% of the phase.
+- **Fixture.** Its seeded trees on F: (NTFS, NVMe): 100k source and 30k target
+  files of 0–512 bytes, metadata cached. A2 ran the same tree sizes on CPython
+  3.13.17 on a loaded machine.
+- **Samples.** 30 per case after one warm-up each; nearest-rank p95. Custody was
+  held before every cancel and every session ended canceled.
+
+Milliseconds from cancel to custody release, p50 / p95 / max:
+
+| Stopped during | A2 | B10a |
+| --- | --- | --- |
+| Inventory scan | 3.6 / 8.4 / 12.6 | 4.8 / 22.4 / 25.1 |
+| Plan source scan | 3.8 / 7.6 / 7.7 | 6.5 / 19.4 / 21.4 |
+| Plan target scan | 11.1 / 12.8 / 23.3 | 13.8 / 30.1 / 34.3 |
+| Planning (1.4–22.5 s after the scans) | never canceled | 61 / 1,351 / 1,762 |
+
+The scan code did not change; its slower tail is unexplained variation between the
+two runs. Twelve more stops at 24–31 s, near the end of planning, gave ten
+canceled sessions (at most 1,942 ms) and two that had already completed. The long
+waits fall in the uninterrupted steps [PLANNER](PLANNER.md#cancellation) names,
+which grow with the plan. A separate trace of whole disjoint and no-op plans found
+their longest stretch without a check in the fingerprint: at most 2.0 s at 100k
+source files, and 0.5 s at 30k. Those are the shapes measured, not a maximum: plans
+with many removals or renames can wait longer in the workflow's preflight judgment.
+
+The checks cost nothing measurable. Medians of `plan()` / adoption in seconds,
+before → after with one identical fingerprint per case: disjoint 30k 5.02/2.44 →
+5.22/2.51 and 100k 15.95/7.57 → 15.46/7.46; no-op 30k 5.12/1.99 → 5.40/2.08;
+rename 10k 0.83/0.36 → 0.86/0.36, over 4–6 fresh processes each. The changes run
+from −3% to +5.5% in both directions, within the variation between runs.
+
 ### Task capacity — 2026-12-02
 
 M2-A9 profiled large task counts at `60076534` (eager review loading) and

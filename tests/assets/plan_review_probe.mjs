@@ -2101,7 +2101,7 @@ executionPanel.render(taskWith(executionTask, { review: liveTerminalReview,
   sessionId: executionSummary.session_id,
   snapshot: terminalPageSnapshot(terminalResult, { progress_inconsistent: true }) }));
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__status-summary").textContent,
-  "Execution needs review · Completed 2026-09-23 01:01 · 1m 5s elapsed · Some progress updates were inconsistent.",
+  "Execution needs review · Failed 2026-09-23 01:01 · 1m 5s elapsed · Some progress updates were inconsistent.",
   "terminal snapshot updates the card before retained-window capture");
 assert.ok(findText(executionPanel.element, "Some progress updates were inconsistent."));
 executionPanel.render(taskWith(executionTask, { review: liveTerminalReview,
@@ -2805,9 +2805,10 @@ for (const [phaseStatus, integrity, title] of [
   ["incomplete", "incomplete", "Verification incomplete"], ["failed", "incomplete", "Verification failed"],
   ["canceled", "incomplete", "Verification canceled"],
 ]) {
-  liveTask.snapshot.snapshot = {session_id:liveTask.snapshot.sessionId, session_state:"completed", phase:null,
+  const canceled = phaseStatus === "canceled";
+  liveTask.snapshot.snapshot = {session_id:liveTask.snapshot.sessionId, session_state:canceled ? "canceled" : "completed", phase:null,
     presentation:{value:0, determinate:false, indeterminate:false},
-    terminal_result:{...terminalResult, integrity, error:"verification-error-sentinel",
+    terminal_result:{...terminalResult, filesystem:"completed", canceled, integrity, error:"verification-error-sentinel",
       phases:[{phase:"execute", status:"completed", items_done:42, items_total:42, error:null},
         {phase:"verify", status:phaseStatus, items_done:1, items_total:3, error:null}]}};
   livePanel.render(liveTask);
@@ -2822,10 +2823,11 @@ for (const [phaseStatus, integrity, title] of [
   liveTask.snapshot.snapshot = {...liveTask.snapshot.snapshot,
     started_at:"2026-09-22T02:00:00Z", ended_at:"2026-09-22T02:01:05Z"};
   livePanel.render(liveTask);
+  // It never says a run completed beside a verification that did not.
+  const ended = ({completed:"Completed", canceled:"Canceled", incomplete:"Incomplete · Ended", failed:"Failed · Ended"})[phaseStatus];
   assert.match(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
-    new RegExp(`^1 of 3 verification items · ${phaseStatus === "completed" ? ""
-      : `${phaseStatus[0].toUpperCase()}${phaseStatus.slice(1)} · `}Completed \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · 1m 5s elapsed$`),
-    "linked Verify's terminal facts end with the run's completion and elapsed time");
+    new RegExp(`^1 of 3 verification items · ${ended} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · 1m 5s elapsed$`),
+    "linked Verify's terminal facts end with the run's end and elapsed time");
 }
 liveTask.snapshot.snapshot = {session_id:liveTask.snapshot.sessionId, session_state:"completed", phase:null,
   presentation:{value:0, determinate:false, indeterminate:false},
@@ -2964,7 +2966,7 @@ assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").
   "Execution phase finished. Final counts follow verification.");
 const beforeFinalSnapshot = liveTask.snapshot.snapshot;
 liveTask.snapshot.snapshot = {...beforeFinalSnapshot, session_state:"completed", phase:null,
-  terminal_result:{...terminalResult, phases:[{phase:"execute", status:"completed", items_done:2, items_total:2,
+  terminal_result:{...terminalResult, filesystem:"completed", phases:[{phase:"execute", status:"completed", items_done:2, items_total:2,
     bytes_done:"80", bytes_total:"80", error:null}]}};
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution completed");
@@ -2976,6 +2978,15 @@ livePanel.render(liveTask);
 assert.match(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
   /^2 of 2 execution items · Completed \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 1m 5s elapsed$/,
   "the settled Execute view ends with the run's completion and elapsed time, without repeating Completed");
+{
+  // A run canceled while verifying: its Execute phase completed, the run did not.
+  const settled = liveTask.snapshot.snapshot;
+  liveTask.snapshot.snapshot = {...settled, session_state:"canceled", terminal_result:{...settled.terminal_result, canceled:true}};
+  livePanel.render(liveTask);
+  assert.match(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
+    /^2 of 2 execution items · Completed · Ended \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 1m 5s elapsed$/);
+  liveTask.snapshot.snapshot = settled;
+}
 {
   // M2-B7 O5 (F2): the settled Execute view states the ended run's warnings
   // (endedRunStatement) and does not read completed while it has any.
@@ -3086,8 +3097,8 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   assert.ok(status.includes("Execution is paused.") && !/Resume/.test(status),
     `a refused Resume is not named: ${status}`);
 }
-// Before a review loads the session still owns its controls. Planning
-// uses the rail and a running execution has its own card controls.
+// Before a review loads the session still owns its controls. Planning offers
+// Cancel alone; its Pause and Resume stay in the rail.
 const countedSnapshot = { presentation: { value: 0.3, determinate: true, indeterminate: false, items_done: 3,
   items_total: 10, throughput_bytes_per_second: null, eta_seconds: null } };
 for (const [kind, lifecycle, advisory, snapshot, counts] of [
@@ -3109,7 +3120,8 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   assert.deepEqual([facts.hidden, facts.textContent], counts ? [false, counts] : [true, ""],
     `${kind} ${lifecycle} facts${counts ? "" : " repeat nothing from the status line"}`);
   const toggle = findByDataset(livePanel.element, "control", "pause-resume");
-  assert.equal(toggle.parentElement.hidden, kind !== "sync-execution");
+  const cancel = findAction(livePanel.element, "cancel");
+  assert.deepEqual([toggle.parentElement.hidden, toggle.hidden, cancel.disabled], [false, kind !== "sync-execution", false]);
   if (kind === "sync-execution" && lifecycle === "paused") {
     toggle.dispatch("click");
     assert.deepEqual(calls.at(-1), ["onControl", null, "resume"]);

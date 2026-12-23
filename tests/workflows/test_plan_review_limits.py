@@ -47,7 +47,7 @@ from namisync.core.review import (
     ReviewTreeKind,
     _PlanReviewLimitSignal,
 )
-from namisync.core.session import Disposition, RunContext, SessionState
+from namisync.core.session import Checkpoint, Disposition, RunContext, SessionState
 from namisync.core.scalars import MAX_SIGNED_64
 from namisync.modules.planner import plan
 from namisync.modules.preflight import observe, preflight
@@ -347,6 +347,7 @@ def test_each_raw_population_refuses_first_excess_before_save(
         options: SyncOptions,
         *,
         review_admission: PlanReviewProducerAdmission | None = None,
+        checkpoint: Checkpoint | None = None,
     ) -> Plan:
         calls.append("plan-adoption")
         return original_plan_adoption(
@@ -355,6 +356,7 @@ def test_each_raw_population_refuses_first_excess_before_save(
             target,
             options,
             review_admission=review_admission,
+            checkpoint=checkpoint,
         )
 
     monkeypatch.setattr(
@@ -437,6 +439,7 @@ def test_each_raw_population_refuses_first_excess_before_save(
         options: SyncOptions,
         *,
         review_admission: PlanReviewProducerAdmission | None = None,
+        checkpoint: Checkpoint | None = None,
     ) -> Plan:
         calls.append("planner")
         value = plan(
@@ -452,7 +455,7 @@ def test_each_raw_population_refuses_first_excess_before_save(
         if population == "plan-operations":
             assert len(value.operations) == 2
             calls.append("planner-return")
-        del review_admission
+        del review_admission, checkpoint
         return value
 
     def observer(
@@ -985,7 +988,9 @@ def test_workflow_producers_receive_only_counter_free_admission_capability(
         options: SyncOptions,
         *,
         review_admission: PlanReviewProducerAdmission | None = None,
+        checkpoint: Checkpoint | None = None,
     ) -> Plan:
+        del checkpoint
         capture(review_admission)
         return plan(source, target, mapping, options)
 
@@ -1056,6 +1061,7 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
         options: SyncOptions,
         *,
         review_admission: PlanReviewProducerAdmission | None = None,
+        checkpoint: Checkpoint | None = None,
     ) -> Plan:
         plan_adoption_calls.append(value)
         return original_plan_adoption(
@@ -1064,6 +1070,7 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
             target,
             options,
             review_admission=review_admission,
+            checkpoint=checkpoint,
         )
 
     monkeypatch.setattr(
@@ -1109,8 +1116,9 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
         options: SyncOptions,
         *,
         review_admission: PlanReviewProducerAdmission | None = None,
+        checkpoint: Checkpoint | None = None,
     ) -> Plan:
-        del review_admission
+        del review_admission, checkpoint
         assert source is raw["source"]
         assert target is raw["target"]
         assert mapping is not raw["mapping"]

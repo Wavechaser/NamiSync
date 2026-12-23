@@ -211,7 +211,9 @@ service/interface concerns rather than tree-builder policy.
 ### Review publication
 
 `run_plan` saves one admitted `PlanArtifact` through `SyncDependencies.save_plan`
-after scan, planning and review-preflight admission. The inventory workflow
+after scan, planning and review-preflight admission. That save publishes the plan:
+a plan session canceled before it saves nothing, and one canceled during or after
+it completes. The inventory workflow
 retains `InventoryDetails` after scan and recording. The local runtime owns
 these retained values; the service's `get_plan_projection` and
 `get_task_inventory_projection` compose the workflow-owned projection builders
@@ -289,6 +291,15 @@ an exact identity relation to the already admitted deeply read-only world, so
 replacement cannot become capacity refusal. Scanner, planner, and selection
 behavior is unchanged; observer and preflight receive the immutable review
 projection instead of mutable continuation.
+
+A plan session cannot pause but stops at its `RunContext` checkpoint: inside both
+scans; after the last scan, before planning; inside the planner's and adoption's
+row loops ([PLANNER](PLANNER.md#cancellation)); before review observation; before
+the preflight judgment; and last, immediately before `save_plan`. Nothing checks
+after that point. A canceled plan session ends `CANCELED`, retains no artifact and
+releases its volumes at settlement like any other terminal. Plan sessions write no
+History run, canceled or not; a canceled inventory scan records its run as
+canceled.
 
 These planning-source row and shallow-reference counters are admission facts,
 not heap estimates or complete-runtime memory claims. Construction, presentation,

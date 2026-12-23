@@ -470,6 +470,8 @@ export function createSetupCommands({
         && tasks.get(task.id) === task && !closeHoldsReview(task) && !fixedOutcome(startRecovery(task)),
     };
     batch.running = owner;
+    // The note says nothing was started, which ends here.
+    if (form.actionMessage?.code === "folder_check_canceled") form.actionMessage = null;
     renderTasks();
     try {
       for (const row of rows) {
@@ -950,6 +952,16 @@ export function createSetupCommands({
     }
   }
 
+  // Stop before the start is sent: the attempt ends here, so nothing sends it.
+  function abandonFolderCheck(task) {
+    const form = task.attempts.start.form;
+    if (form === null || form.attempt === null || form.attempt.dispatched) return false;
+    form.attempt = null;
+    form.actionMessage = cause("folder_check_canceled");
+    renderTasks();
+    return true;
+  }
+
   async function retryFormAttempt(form, kind) {
     const attempt = form.attempt;
     if (
@@ -1085,7 +1097,7 @@ export function createSetupCommands({
 
   return {
     setupView, loadDefaultSetup, loadTaskSetup, enterFolders, prepareBatchClose, removeBatchOrigin,
-    batchTaskBlockReason, canStartPlanAgain, planAgainFromReview,
+    batchTaskBlockReason, canStartPlanAgain, planAgainFromReview, abandonFolderCheck,
     setupCallbacks: {
       onEdit: editLocation,
       onValidate: validateLocation,

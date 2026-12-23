@@ -99,6 +99,7 @@ export function createTaskRecord(summary, label) {
       planSelection: null,
       reviewOutcome: null,
       inventoryAction: null,
+      stop: null,
       close: null,
       drain: {
         stopDrain: null,
@@ -263,7 +264,11 @@ export const form = (task) => task?.attempts.start.form;
 export const executionAttempt = (task) => task?.attempts.executionAttempt;
 export const executionControlAttempt = (task) => task?.attempts.executionControlAttempt;
 export const inventoryAction = (task) => task?.attempts.inventoryAction;
+export const stopAttempt = (task) => task?.attempts.stop ?? null;
 export const startRecovery = (task) => task?.attempts.start.form?.attempt?.recovery ?? null;
+// Which request a page's Check asks about, words and is enabled for when a start and its
+// session's cancel both miss their reply: the start while it can be checked, else the cancel.
+export const checksStop = (task, start) => start?.canCheck !== true && stopAttempt(task)?.recovery != null;
 export const closePending = (task) => ["sending", "waiting", "retry"].includes(task?.attempts.close?.state);
 export const closeRecovery = (task) => task?.attempts.close?.recovery ?? null;
 export const closeAwaitingTerminal = (task) => task?.attempts.close?.state === "waiting";

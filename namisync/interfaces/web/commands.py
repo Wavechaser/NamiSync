@@ -444,6 +444,7 @@ class TaskAuthority(Protocol):
 
     def control_execution(self, *args, **kwargs) -> object: ...
     def control_integrity(self, *args, **kwargs) -> object: ...
+    def cancel_task_session(self, task_id: str, session_id: str) -> object | None: ...
     def control_all_tasks(self, action: str) -> object: ...
     def start_inventory_integrity(self, *args, **kwargs) -> object: ...
 
@@ -766,6 +767,12 @@ class _ControlExecutionPayload:
     task_id: str
     session_id: str
     action: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CancelTaskSessionPayload:
+    task_id: str
+    session_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -2028,6 +2035,18 @@ def production_command_specs(
             raise RuntimeError("task registry returned invalid control data")
         return result
 
+    def cancel_task_session(payload: object) -> object:
+        if type(payload) is not _CancelTaskSessionPayload:
+            raise TypeError("cancel_task_session received an unvalidated payload")
+        result = registry.cancel_task_session(payload.task_id, payload.session_id)
+        if result is None:
+            return ControlView(
+                "not-found", payload.session_id, None, None, "session does not exist", False,
+            )
+        if type(result) is not ControlView or result.session_id != payload.session_id:
+            raise RuntimeError("task registry returned invalid control data")
+        return result
+
     def control_all_tasks(payload: object) -> object:
         if type(payload) is not _ControlAllTasksPayload:
             raise TypeError("control_all_tasks received an unvalidated payload")
@@ -2754,6 +2773,15 @@ def production_command_specs(
             "control_execution": CommandSpec(
                 validate_payload=_validate_control_execution,
                 handler=control_execution,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
+                retry=CommandRetry.NONE,
+            ),
+            "cancel_task_session": CommandSpec(
+                validate_payload=_validate_cancel_task_session,
+                handler=cancel_task_session,
                 access=CommandAccess.MUTATING,
                 command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN,
@@ -4067,6 +4095,16 @@ def _validate_control_execution(value: object) -> _ControlExecutionPayload:
     ):
         raise CommandPayloadError("control_execution payload is invalid")
     return _ControlExecutionPayload(task_id, session_id, action)
+
+
+def _validate_cancel_task_session(value: object) -> _CancelTaskSessionPayload:
+    if (
+        type(value) is not dict or set(value) != {"task_id", "session_id"}
+        or type(value["task_id"]) is not str or not _TASK_ID.fullmatch(value["task_id"])
+        or type(value["session_id"]) is not str or not _OPAQUE_ID.fullmatch(value["session_id"])
+    ):
+        raise CommandPayloadError("cancel_task_session payload is invalid")
+    return _CancelTaskSessionPayload(**value)
 
 
 def _validate_control_all_tasks(value: object) -> _ControlAllTasksPayload:

@@ -965,7 +965,9 @@ Terminal-session release closes observer and Dispatcher custody while
 retaining the task and its actual terminal headline; only explicit task close
 retires the card and remaining
 task/plan ownership. Busy close is an exact task/session cancellation request,
-then a close after presentation and release. A failed close leaves the task
+then a close after presentation and release. Canceling a scan or planning from its
+page is that same request without the close, so the task keeps its Setup and
+bindings. A failed close leaves the task
 unavailable to new Plan actions once retirement is sealed; exact Close retry and
 the existing concurrent release/Close receipt convergence remain available.
 Refresh reserves this inventory command capacity before claiming or scanning;

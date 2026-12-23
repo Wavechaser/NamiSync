@@ -96,11 +96,15 @@ const lostTask = taskFixture({sessionId:digestSession, drainUnavailable:true, re
 for (const [patch, retryVisible, expected] of [
   [{}, true, /Select Retry updates/],
   [{recoveryRunning:true}, true, /Retrying task updates/],
-  [{close:{state:"sending"}}, false, /Canceling and closing/],
+  [{sessionState:"active", close:{state:"sending"}}, false, /^Canceling and closing…$/],
+  // Nothing is canceled for a session that already ended.
+  ...["completed", "failed", "canceled", "refused"].map((sessionState) =>
+    [{sessionState, close:{state:"sending"}}, false, /^Closing…$/]),
   [{close:{state:"sending", recovery:{canCheck:true}}}, false, /Use Close to check outcome/],
   [{close:{state:"sending", recovery:{canCheck:true, checking:true}}}, false, /Checking Close outcome/],
   [{close:{state:"uncertain", recovery:{state:"fixed-unknown", message:cause("outcome_invalid_result")}}}, false, /failed validation/],
-  [{close:{state:"waiting"}}, true, /Canceling and closing/],
+  [{sessionState:"active", close:{state:"waiting"}}, true, /^Canceling and closing…$/],
+  [{sessionState:"completed", close:{state:"waiting"}}, true, /^Closing…$/],
   [{close:{state:"retry"}}, true, /Retry close/],
   [{releaseRecovery:{canCheck:true, message:cause("outcome_pending")}}, true, /Use Check outcome/],
   [{releaseRecovery:{canCheck:true, checking:true, message:cause("outcome_pending")}}, true, /Checking outcome/],
@@ -280,7 +284,8 @@ for (const kind of ["sync-plan", "inventory"]) {
       form:{attempt:{kind, running:true, dispatched:true}},
       snapshot:{...activeSnapshot, lifecycle_state:state, session_state:state, session_progress:null}});
     const digest = taskStatusDigest(task);
-    assert.doesNotMatch(digest.title, /Planning|Scanning/, `${kind} ${state}: delayed view is not running work`);
+    if (state === "canceled") assert.match(digest.title, /^(Planning|Inventory scan) canceled$/, `${kind} ${state}`);
+    assert.doesNotMatch(digest.title, /Planning$|Scanning/, `${kind} ${state}: delayed view is not running work`);
     assert.doesNotMatch(digest.detail, /in progress/, `${kind} ${state}`);
     assert.equal(digest.progress.indeterminate, false);
   }
@@ -318,17 +323,32 @@ assert.equal(terminalStatusLine(summary(result({ recording: "degraded" }), {
   started_at: null, ended_at: completedAt,
 })), "Recording degraded · Completed 2026-09-22 02:01",
 "unrun/null-start completion omits elapsed");
-assert.equal(terminalStatusLine(summary(result({ headline: "failed" }), {
+assert.equal(terminalStatusLine(summary(result({ headline: "failed", filesystem: "failed" }), {
   started_at: completedAt, ended_at: startedAt,
-})), "Execution failed · Completed 2026-09-22 02:00",
+})), "Execution failed · Failed 2026-09-22 02:00",
 "negative elapsed is unavailable");
 assert.equal(terminalStatusLine(summary(result({ headline: "failed" }), {
   started_at: null, ended_at: null,
 })), "Execution failed", "missing timestamps do not fabricate completion");
 assert.equal(terminalStatusLine(summary(null, {
   started_at: startedAt, ended_at: completedAt,
-}), "failed"), "Execution failed · Completed 2026-09-22 02:01 · 1m 5s elapsed",
+}), "failed"), "Execution failed · Failed 2026-09-22 02:01 · 1m 5s elapsed",
 "terminal state and matching record time remain truthful without an execution result");
+// The time is worded by how the run ended; only a completed one reads Completed.
+for (const [facts, state, line] of [
+  [{ headline: "canceled", filesystem: "canceled", canceled: true }, "canceled", "Execution canceled · Canceled"],
+  [{ headline: "canceled", filesystem: "completed", canceled: true }, "canceled", "Execution canceled · Canceled"],
+  [{ headline: "partial", filesystem: "failed" }, "failed", "Execution needs review · Failed"],
+  [{ headline: "mismatch", integrity: "mismatch" }, "completed", "Execution needs review · Completed"],
+  [{ headline: "refused", filesystem: "refused", disposition: "unrun" }, "refused", "Execution did not start · Ended"],
+]) {
+  assert.equal(terminalStatusLine(summary(result(facts), { started_at: startedAt, ended_at: completedAt }), state),
+    `${line} 2026-09-22 02:01 · 1m 5s elapsed`);
+}
+for (const [state, line] of [["canceled", "Execution canceled · Canceled"], ["refused", "Execution did not start · Ended"]]) {
+  assert.equal(terminalStatusLine(summary(null, { started_at: startedAt, ended_at: completedAt }), state),
+    `${line} 2026-09-22 02:01 · 1m 5s elapsed`, "without a result the state words it");
+}
 assert.equal(terminalStatusLine(summary(null), null), null,
 "a live result-free session does not acquire a terminal outcome");
 assert.equal(terminalStatusLine(summary(result(), {

@@ -1,14 +1,14 @@
 import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
 import {
-  activityLabel as sessionActivity, completionText, endedRunStatement, lastRunLabel, linkedVerifyOutcome, NOT_RECORDED,
-  progressFacts, recordingAxes, recordingIssues, selectTaskExecution, taskControls, taskStatusDigest,
+  activityLabel as sessionActivity, completionText, endedOutcome, endedRunStatement, lastRunLabel, linkedVerifyOutcome, NOT_RECORDED,
+  progressFacts, recordingAxes, recordingIssues, selectTaskExecution, stopTarget, taskControls, taskStatusDigest,
 } from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
 import { createAvailabilityGlyph, createIntegrityCell } from "./integrity.js";
 import {
-  cellText, controlNotice, recoveryNotice, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  cellText, controlNotice, recoveryNotice, stopNotice, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
@@ -56,6 +56,8 @@ function rollupText(rollup, includeFileCount = true) {
   return `${rollup.domain_count} items · ${includeFileCount ? `${rollup.file_count} files · ` : ""}${bytes(rollup.size)}`
     + (rollup.size_overflow ? " (size overflow)" : rollup.size_partial ? " (partial size)" : "");
 }
+
+const inventoryStart = (task) => record.form(task)?.attempt?.kind === "inventory" ? record.form(task).attempt : null;
 
 export function createInventoryReviewPanel(callbacks, detailsState = { expanded: false }) {
   const paths = element("div", "nami-plan-review__paths");
@@ -134,12 +136,16 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         check: "inventory-check-outcome", reload: "inventory-reload" },
       leading: [refresh, baselineGroup, verify, copiedVerify],
       clusterClass: "nami-inventory-review__actions", filesystemStatus: true,
-      onControl: (action) => callbacks.onControl?.(current, action),
+      onControl: (action) => {
+        if (stopTarget(task) !== null) callbacks.onStop?.(task);
+        else callbacks.onControl?.(current, action);
+      },
       onOutcome: (mode, control) => {
         if (task === null) return;
         if (mode === "reload") callbacks.onReload(task);
         else if (control.disabled) return;
-        else if (record.form(task)?.attempt?.kind === "inventory") callbacks.onCheckStart?.();
+        else if (record.checksStop(task, inventoryStart(task)?.recovery)) callbacks.onCheckStop?.(task);
+        else if (inventoryStart(task) !== null) callbacks.onCheckStart?.();
         else callbacks.onCheckOutcome(task);
       },
     },
@@ -775,8 +781,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const actionBlocked = !available || blocked() || !record.sessionReleased(value) || record.sessionState(value) === "active";
     refresh.disabled = actionBlocked;
     refresh.hidden = !available;
-    const startAttempt = record.form(value)?.attempt?.kind === "inventory" ? record.form(value).attempt : null;
-    const recovery = startAttempt?.recovery ?? record.inventoryAction(value)?.recovery;
+    const startAttempt = inventoryStart(value);
+    const stopAttempt = record.stopAttempt(value);
+    const stop = stopTarget(value);
+    const stopCheck = record.checksStop(value, startAttempt?.recovery);
+    const recovery = stopCheck ? stopAttempt.recovery : startAttempt?.recovery ?? record.inventoryAction(value)?.recovery;
     renderFilesystemText(rootPath, review?.summary.root_path ?? record.form(value)?.source?.text ?? "");
     rootLine.title = review?.summary.root_path ?? record.form(value)?.source?.text ?? "";
     const ordinary = runAccount(currentIntegrity());
@@ -790,7 +799,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const activity = activityLabel ?? "Inventory scan";
     const digest = taskStatusDigest(value, false, view);
     const auxiliarySession = ["baseline", "verify", "rebaseline"].includes(record.sessionKind(value));
-    // Only baseline and Verify activity has page controls; a scan's live controls are the rail's.
+    // Baseline and Verify activity has every page control; a scan has only Cancel (stop).
     const currentAuxiliary = record.sessionState(value) === "active" && auxiliarySession;
     const control = taskControls(value);
     const ordinaryScan = !record.inventoryError(value) && record.sessionKind(value) === "inventory"
@@ -803,10 +812,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const endedRecord = record.sessionState(value) === "active" ? null
       : record.sessionKind(value) === "sync-execution" ? selectTaskExecution(value).execution
         : record.currentSnapshot(value);
-    const linkedVerifyTitle = ledgerOnly ? linkedVerifyOutcome(endedRecord?.result)?.title ?? null : null;
+    const linkedVerify = ledgerOnly ? linkedVerifyOutcome(endedRecord?.result) : null;
     // A session that never started has no completion to state.
-    const completion = endedRecord?.started_at == null ? null : completionText(endedRecord.started_at, endedRecord.ended_at);
-    const statusTitle = record.drainUnavailable(value) ? digest.title : ledgerOnly ? linkedVerifyTitle ?? "Current ledger"
+    const completion = endedRecord?.started_at == null ? null : completionText(endedRecord.started_at, endedRecord.ended_at,
+      endedOutcome(endedRecord.result ?? endedRecord.terminal_result, record.sessionState(value), linkedVerify?.phase));
+    const statusTitle = record.drainUnavailable(value) ? digest.title : ledgerOnly ? linkedVerify?.title ?? "Current ledger"
       : currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(record.sessionKind(value)))
       : auxiliarySession || ordinaryScan ? digest.title
       : startAttempt !== null || record.sessionState(value) === "active" ? digest.title
@@ -831,18 +841,24 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       ? `${review.summary.observed_count} observed · ${review.summary.missing_count} missing · ${review.summary.warning_count} notices from this scan.${scanScope.kind === "location" ? "" : " Other inventory items were not rescanned."}` : "";
     const action = record.inventoryAction(value);
     const checkEnabled = recovery?.canCheck === true && recovery.checking !== true
-      && (startAttempt === null || startAttempt.running === true);
+      && (stopCheck || startAttempt === null || startAttempt.running === true);
     // A load error directs to Reload view when it offers one, otherwise to Refresh
     // inventory; it prints only while that control is usable. A replaced ledger
     // directs to no control here.
     const errorControlUsable = record.inventoryError(value)?.code === "ledger_restored"
       || (reloadAvailable ? !record.inventoryLoading(value) && !record.closePending(value) : !actionBlocked);
     const guidance = (record.inventoryError(value) ? errorControlUsable
-      ? wording(record.inventoryError(value)) : "Inventory view unavailable." : null) ?? recoveryNotice(startAttempt?.recovery, checkEnabled)
+      ? wording(record.inventoryError(value)) : "Inventory view unavailable." : null) ?? (stopCheck ? null : recoveryNotice(startAttempt?.recovery, checkEnabled))
       ?? wording(review?.message) ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");
     const actionNotice = action?.kind === "integrity-control"
       ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? wording(action?.message);
-    const publicationAdvice = !available ? "" : !hasScan ? actionBlocked ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
+    // A canceled Refresh published nothing: earlier rows stay, but only another
+    // Refresh makes them selectable, and the facts are not the canceled run's.
+    const canceledRefresh = available && record.sessionKind(value) === "inventory"
+      && record.sessionState(value) === "canceled" && review.summary.request_id !== record.requestId(value);
+    const refreshAgain = canceledRefresh && !actionBlocked && !record.inventoryError(value)
+      ? "Select Refresh inventory again to select files or use Baseline or Verify." : "";
+    const publicationAdvice = !available ? "" : !hasScan ? actionBlocked || refreshAgain ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
       : [review.summary.scan_request_id === record.requestId(value) ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
         scanScope.kind === "location" ? "" : "Only the selected scope was rescanned."].filter(Boolean).join(" ");
@@ -863,8 +879,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // run's terminal state; its result's warnings then take over (liveWarnings).
     const liveAdvice = currentAuxiliary ? digest.liveWarnings.full.join(" ") : "";
     const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([liveAdvice, joinDistinctText([
-      publicationAdvice, activityAdvice, warningAdvice, controlAdvice,
-      guidance, actionNotice,
+      publicationAdvice, refreshAgain, activityAdvice, warningAdvice, controlAdvice,
+      guidance, actionNotice, stopNotice(stopAttempt, stopCheck, checkEnabled),
       reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
       available && syncTask && copiedScopeEmpty && record.sessionReleased(value)
@@ -877,14 +893,16 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     ]) || (record.sessionState(value) === "active"
       ? lifecycleGuidance(control.state, lifecycleSubject, page)
       : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, page, true)
-        : "Review items or select files for integrity checks.")]);
+        : !available && record.sessionState(value) === "canceled" ? "No scan was recorded. Create a new task to scan this folder again."
+          : "Review items or select files for integrity checks.")]);
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
       owner: record.controlOwner(value), sessionKind: record.sessionKind(value),
-      subject: sessionSubject(record.sessionKind(value)), ...toggleModel, cancelBlocked: controlBlocked,
+      subject: stop?.subject ?? sessionSubject(record.sessionKind(value)), ...toggleModel, cancelBlocked: controlBlocked,
+      ...(stop === null ? null : { controls: true, control: { ...control, canStop: stop.canStop }, cancelBlocked: false }),
       check: recovery?.canCheck === true
-        ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,
+        ? { disabled: !checkEnabled } : null,
       reload: reloadAvailable ? { disabled: Boolean(record.inventoryLoading(value) || record.closePending(value)) } : null,
       title: statusTitle, facts: available ? [
           // The status line is a live region; ticking progress stays here in the facts.
@@ -892,8 +910,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           // A paused run's title already names it, and the run is not doing it.
           currentAuxiliary && !record.drainUnavailable(value) && progressFacts(digest.progress) !== null
             ? progressFacts(digest.progress, control.state === "paused" ? null : sessionActivity(record.sessionKind(value))) : null,
-          completion,
-          rollupText(review.summary.rollup),
+          canceledRefresh ? null : completion,
+          `${canceledRefresh && hasScan ? "Previous scan: " : ""}${rollupText(review.summary.rollup)}`,
         ].filter(Boolean).join(" · ")
         : record.sessionState(value) === "active" && !record.inventoryError(value) ? loadingFacts(value, digest.progress) : null,
       factsTitle: available && !review.summary.filters.includes("acknowledged")

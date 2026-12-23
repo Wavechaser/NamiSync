@@ -1,5 +1,5 @@
 import { assetModules } from "./asset_modules.mjs";
-import { FakeElement } from "./fake_dom.mjs";
+import { FakeElement, importAsset, installFakeDom } from "./fake_dom.mjs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
@@ -199,6 +199,15 @@ async function loadScenario({
       harness.calls.push(["start-inventory", ...values]);
       return Promise.resolve({ task_id: values[0], request_id: "6".repeat(32), session_id: "7".repeat(32) });
     },
+    openPlanView() { throw new Error("unused openPlanView"); },
+    openInventoryView: () => Promise.reject(new Error("unused inventory read")),
+    getInventoryWindow: () => Promise.reject(new Error("unused inventory read")),
+    getPlanWindow: () => Promise.reject(new Error("unused plan read")),
+    cancelTaskSession(taskId, sessionId) {
+      harness.calls.push(["stop", taskId, sessionId]);
+      return Promise.resolve({ code: "accepted", session_id: sessionId, before: "running", after: "canceling",
+        detail: "cancellation requested", accepted: true });
+    },
     planAgain(...values) {
       harness.calls.push(["plan-again", ...values]);
       return Promise.resolve({ task_id: TASK_B, request_id: "8".repeat(32), session_id: "9".repeat(32) });
@@ -231,13 +240,13 @@ async function loadScenario({
     export const getExecutionDetail = () => Promise.reject(new Error("unused"));
     export const mutateInventoryHighlight = () => Promise.reject(new Error("unused inventory highlight"));
     export const setInventoryHighlightedSelection = () => Promise.reject(new Error("unused inventory selection"));
-    export const openInventoryView = () => Promise.reject(new Error("unused inventory read"));
+    export const openInventoryView = (...args) => harness.openInventoryView(...args);
     export const updateInventoryView = () => Promise.reject(new Error("unused inventory read"));
-    export const getInventoryWindow = () => Promise.reject(new Error("unused inventory read"));
+    export const getInventoryWindow = (...args) => harness.getInventoryWindow(...args);
     export const getInventoryDetail = () => Promise.reject(new Error("unused inventory read"));
     export const getInventoryItemAnchor = () => Promise.reject(new Error("unused inventory read"));
     export const getPlanOperationAnchor = () => Promise.reject(new Error("unused plan read"));
-    export const getPlanWindow = () => Promise.reject(new Error("unused plan read"));
+    export const getPlanWindow = (...args) => harness.getPlanWindow(...args);
     export const refreshInventory = () => Promise.reject(new Error("unused inventory action"));
     export const acknowledgeInventory = () => Promise.reject(new Error("unused inventory action"));
     export const restoreInventory = () => Promise.reject(new Error("unused inventory action"));
@@ -259,9 +268,10 @@ async function loadScenario({
   `;
   const panelSource = `
     const harness = globalThis.setupAppHarness;
-    export function createWorkPanel(callbacks) {
+    export function createWorkPanel(callbacks, planCallbacks, _settings, inventoryCallbacks) {
       harness.probe.panels(callbacks);
       harness.callbacks = callbacks;
+      harness.pages = { "sync-plan": planCallbacks, inventory: inventoryCallbacks };
       return {
         setupSelector: Object.assign(new HTMLElement("div", document), { hidden: true }),
         element: new HTMLElement("div", document),
@@ -316,6 +326,7 @@ async function loadScenario({
     export const controlAllTasks = () => { throw new Error("unused controlAllTasks"); };
     export const controlIntegrity = () => { throw new Error("unused controlIntegrity"); };
     export const controlExecution = () => { throw new Error("unused controlExecution"); };
+    export const cancelTaskSession = (...args) => harness.cancelTaskSession(...args);
     export const getPlanAnchor = () => { throw new Error("unused getPlanAnchor"); };
     export const getPlanDetail = () => { throw new Error("unused getPlanDetail"); };
     export const revealPlanMove = () => { throw new Error("unused revealPlanMove"); };
@@ -323,7 +334,7 @@ async function loadScenario({
     export const mutatePlanScope = () => { throw new Error("unused mutatePlanScope"); };
     export const mutatePlanHighlight = () => { throw new Error("unused mutatePlanHighlight"); };
     export const mutatePlanHighlightedSelection = () => { throw new Error("unused mutatePlanHighlightedSelection"); };
-    export const openPlanView = () => { throw new Error("unused openPlanView"); };
+    export const openPlanView = (...args) => harness.openPlanView(...args);
     export const updatePlanView = () => { throw new Error("unused updatePlanView"); };
     export const startExecution = () => { throw new Error("unused startExecution"); };
     export const startInventoryIntegrity = () => { throw new Error("unused startInventoryIntegrity"); };
@@ -2807,6 +2818,424 @@ cases.set("history-open-in-setup-refused", async () => {
   assert.equal(harness.calls.filter((call) => call[0] === "admit").length, 0);
 });
 
+// Stop (M2-B10a). While folders are checked no start was sent, so none is. A start
+// already sent offers no Cancel until its session is known.
+const { liveSnapshot, terminalSnapshot } = await import("./task_fixture.mjs");
+const { stopAttempt } = await import(pathToFileURL(join(process.argv[2], "task_record.js")).href);
+const { controlNotice } = await import(pathToFileURL(join(process.argv[2], "review_status.js")).href);
+const { stopTarget, taskStatusDigest } = await import(pathToFileURL(join(process.argv[2], "task_status.js")).href);
+const STARTED = {
+  "sync-plan": { command: "startPlan", call: "start-plan", request_id: "4".repeat(32), session_id: "5".repeat(32), subject: "Planning" },
+  inventory: { command: "startInventory", call: "start-inventory", request_id: "6".repeat(32), session_id: "7".repeat(32), subject: "Inventory scan" },
+};
+const called = (harness, name) => harness.calls.filter(([call]) => call === name);
+const deliver = (harness, snapshot) => harness.drains.at(-1).args[2](snapshot);
+
+// What the real review page of a kind says about the harness's task, and the Check and
+// Cancel it offers. The page keeps its own fake document apart from the app's.
+const PAGE_GLOBALS = ["document", "window", "Element", "HTMLElement", "HTMLInputElement", "getComputedStyle",
+  "setTimeout", "clearTimeout"];
+const PAGES = { "sync-plan": ["plan_review.js", "createPlanReviewPanel"], inventory: ["inventory_review.js", "createInventoryReviewPanel"] };
+async function reviewPage(kind) {
+  const keep = () => Object.fromEntries(PAGE_GLOBALS.map((name) => [name, globalThis[name]]));
+  const own = keep();
+  installFakeDom();
+  const [asset, factory] = PAGES[kind];
+  const panel = (await importAsset(process.argv[2], asset))[factory](new Proxy({}, { get: () => () => {} }), { expanded: false });
+  const page = keep();
+  Object.assign(globalThis, own);
+  const walk = (root) => [root, ...root.children.flatMap(walk)];
+  return ({ task, railViews }) => {
+    const app = keep();
+    Object.assign(globalThis, page);
+    try {
+      panel.render(task, railViews.get(task.id));
+      const text = (part) => walk(panel.element).find((node) => node.classList.contains(`nami-plan-review__${part}`)).textContent;
+      const offered = (name) => {
+        const node = walk(panel.element).find((value) => value.dataset.control === name);
+        return node.hidden || node.parentElement.hidden || node.disabled ? null : node.ariaLabel || node.textContent;
+      };
+      return { title: text("status-title"), status: text("status"), check: offered("check"), cancel: offered("cancel") };
+    } finally { Object.assign(globalThis, app); }
+  };
+}
+
+// How a sent start can fail to name its session, and what the page then says of the start alone.
+const UNCONFIRMED = "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state.";
+const START_OUTCOMES = {
+  delayed: { state: "pending", canCheck: true, code: "outcome_delayed",
+    status: "Response delayed. Waiting for the original outcome; Check outcome is available." },
+  lost: { state: "unavailable", canCheck: true, code: "outcome_unavailable",
+    status: "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state." },
+  unknown: { state: "fixed-unknown", canCheck: false, code: "outcome_unconfirmed", status: UNCONFIRMED },
+};
+async function sentStart(harness, kind) {
+  const { command, call } = STARTED[kind];
+  const reply = deferred();
+  const recovery = fakeRecoveryHandle({ state: "submitting", canCheck: false, message: null, check: async () => {} });
+  let present;
+  harness[command] = (...values) => {
+    harness.calls.push([call, ...values]);
+    present = () => values.at(-1)(recovery);
+    present();
+    return reply.promise;
+  };
+  submitSetup(harness, kind);
+  await until(() => called(harness, call).length === 1, "the start was sent");
+  return {
+    reply,
+    async settle(outcome) {
+      const { state, canCheck, code } = START_OUTCOMES[outcome];
+      Object.assign(recovery, { state, canCheck, message: cause(code) });
+      present();
+      if (outcome === "unknown") reply.reject(new harness.StartPlanUncertainError());
+      await turns();
+    },
+    recovery,
+  };
+}for (const [kind, started] of Object.entries(STARTED)) {
+  const listed = { ...summary(), request_id: started.request_id, session_id: started.session_id, session_state: "active",
+    task_kind: kind, session_kind: kind, plan_request_id: kind === "sync-plan" ? started.request_id : null };
+  const reply = { task_id: TASK_A, request_id: started.request_id, session_id: started.session_id };
+
+  // Every step the page waits for before it sends the start.
+  for (const step of kind === "sync-plan" ? ["source", "target", "options"] : ["inventory"]) {
+    cases.set(`stop-checking-${kind}-${step}`, async () => {
+      const harness = await loadScenario();
+      const check = deferred();
+      const { admitLocation, prepareSetup } = harness;
+      let held = 0;
+      const hold = (value) => { held += 1; return check.promise.then(() => value); };
+      harness.admitLocation = async (purpose, candidate) => purpose === step
+        ? hold(choice(purpose, "1")) : admitLocation(purpose, candidate);
+      harness.prepareSetup = async (options) => step === "options" ? hold(options) : prepareSetup(options);
+      submitSetup(harness, kind);
+      const { task, model: form } = harness;
+      await until(() => held === 1, "the check waits");
+      assert.deepEqual(stopTarget(task), { subject: "Folder check", canStop: true });
+      harness.pages[kind].onStop(task);
+      assert.deepEqual([form.attempt, wording(form.actionMessage)], [null, "Folder check canceled. Nothing was started."]);
+      assert.equal(stopTarget(task), null);
+      assert.equal(taskStatusDigest(task).title, "New task", "nothing is left running or canceled");
+      check.resolve();
+      await turns(40);
+      assert.deepEqual([called(harness, started.call), called(harness, "stop"), harness.drains], [[], [], []],
+        "the abandoned check never starts a session");
+      assert.deepEqual([harness.model, form.editable, form.mode], [form, true, kind]);
+      assert.ok(form.source.text.length > 0, "the folder stays chosen");
+      // The same Setup starts again, and the note ends with the state it named.
+      Object.assign(harness, { admitLocation, prepareSetup });
+      harness.listTasks = async () => ({ tasks: [listed] });
+      harness.callbacks[kind === "inventory" ? "onStartInventory" : "onStartPlan"]();
+      assert.equal(form.actionMessage, null);
+      await until(() => task.snapshot.sessionId === started.session_id, "the second start");
+      assert.equal(called(harness, started.call).length, 1);
+      assert.deepEqual(called(harness, "stop"), [], "the abandoned check's stop never reaches a later session");
+    });
+  }
+
+  // Until a session is known the page says and offers only what concerns the start, however
+  // its reply ends, and reads nothing more. A press that comes too late does nothing.
+  const working = kind === "sync-plan" ? "Planning" : "Scanning";
+  const resting = kind === "sync-plan" ? "Wait for the plan before reviewing changes." : "Review items or select files for integrity checks.";
+  for (const [outcome, { canCheck, status }] of Object.entries(START_OUTCOMES)) {
+    cases.set(`start-${outcome}-${kind}`, async () => {
+      const page = await reviewPage(kind);
+      const harness = await loadScenario();
+      const { onStop } = harness.pages[kind];
+      let lists = 0;
+      harness.listTasks = async () => { lists += 1; return { tasks: [listed] }; };
+      const start = await sentStart(harness, kind);
+      onStop(harness.task);
+      await turns();
+      assert.deepEqual(page(harness), { title: working, status: resting, check: null, cancel: null });
+      await start.settle(outcome);
+      onStop(harness.task);
+      await turns();
+      assert.deepEqual(page(harness), { title: outcome === "unknown" ? "Outcome unknown" : working, status,
+        check: canCheck ? "Check outcome" : null, cancel: null });
+      assert.deepEqual([called(harness, "stop"), lists, called(harness, started.call).length], [[], 0, 1],
+        "nothing is canceled, read or started for it");
+    });
+  }
+
+  for (const [code, message] of [["admission_busy", "admission_busy"], ["bridge_busy", "task_start_refused"]]) {
+    cases.set(`start-refused-${kind}-${code}`, async () => {
+      const harness = await loadScenario();
+      const original = harness[started.command];
+      const { onStop } = harness.pages[kind];
+      const start = await sentStart(harness, kind);
+      onStop(harness.task);
+      start.reply.reject(Object.assign(new Error("refused"), { code }));
+      await turns();
+      const { task, model: form } = harness;
+      assert.deepEqual([form.attempt, form.editable, wording(form.actionMessage)], [null, true, wording(cause(message))]);
+      harness[started.command] = original;
+      harness.listTasks = async () => ({ tasks: [listed] });
+      harness.callbacks[kind === "inventory" ? "onStartInventory" : "onStartPlan"]();
+      await until(() => task.snapshot.sessionId === started.session_id, "the next start");
+      assert.deepEqual(called(harness, "stop"), [], "the earlier press never reaches it");
+    });
+  }
+
+  // A start whose reply was lost is recovered by the checked reply, or by a task list.
+  for (const [via, outcome] of [["reply", "lost"], ["list", "lost"], ["list", "unknown"]]) {
+    const recover = async (harness, row) => {
+      const start = await sentStart(harness, kind);
+      harness.pages[kind].onStop(harness.task);
+      await start.settle(outcome);
+      if (via === "list") return (await holdList(harness))([row]);
+      harness.listTasks = async () => ({ tasks: [observer, row] });
+      start.recovery.check = async () => {
+        Object.assign(start.recovery, { state: "settled", canCheck: false, message: null });
+        start.reply.resolve(reply);
+      };
+      harness.callbacks[kind === "inventory" ? "onStartInventory" : "onStartPlan"]();
+      await turns(40);
+    };
+
+    cases.set(`start-recovered-active-${kind}-${via}-${outcome}`, async () => {
+      const page = await reviewPage(kind);
+      const harness = await loadScenario({ extra: [observer] });
+      const { onStop } = harness.pages[kind];
+      await recover(harness, listed);
+      const { task } = harness;
+      const cancel = `Cancel ${started.subject.toLowerCase()}`;
+      assert.equal(task.snapshot.sessionId, started.session_id);
+      assert.deepEqual([page(harness).title, page(harness).cancel], [working, cancel], "offered before any live status");
+      deliver(harness, liveSnapshot(started.session_id, "running"));
+      assert.equal(page(harness).cancel, cancel, "and with it");
+      assert.doesNotMatch(page(harness).status, /Cancel/, "nothing was canceled yet");
+      assert.deepEqual(called(harness, "stop"), [], "the press before the session was known sent nothing");
+      const cancels = [["stop", TASK_A, started.session_id]];
+      onStop(task);
+      assert.deepEqual(called(harness, "stop"), cancels, "the press reaches the session, not the start still unanswered");
+      onStop(task);
+      await turns();
+      assert.deepEqual(called(harness, "stop"), cancels, "one session, one cancel");
+      assert.match(page(harness).status, /Cancel requested…/);
+      assert.equal(page(harness).cancel, null);
+      // The work finished first: the page says so, and nothing of the cancel stays.
+      deliver(harness, terminalSnapshot(TASK_A, started.session_id, 2));
+      const finished = page(harness);
+      assert.equal(finished.title, kind === "sync-plan" ? "Plan ready" : "Inventory scan completed");
+      assert.doesNotMatch(`${finished.title} ${finished.status}`, /cancel/i);
+    });
+
+    cases.set(`start-recovered-finished-${kind}-${via}-${outcome}`, async () => {
+      const harness = await loadScenario({ extra: [observer] });
+      const execution = { session_id: null, execution_revision: 0, result: null };
+      const view = { view_revision: 1, highlight_revision: 0 };
+      const opened = [];
+      harness.openPlanView = harness.openInventoryView = async (id) => {
+        if (id === TASK_A) opened.push(id);
+        return { ...view, disposition: "opened", request_id: started.request_id, selection_revision: 0,
+          selection_state: "reviewing", execution, visible_row_count: 0, filters: [] };
+      };
+      harness.getPlanWindow = harness.getInventoryWindow = async (_task, view_revision, offset) =>
+        ({ ...view, disposition: "current", view_revision, offset, total: 0, rows: [], execution });
+      await recover(harness, { ...listed, session_state: "completed", session_released: true });
+      const { task } = harness;
+      const review = () => kind === "sync-plan" ? task.review.review : task.review.inventoryReview;
+      await until(() => review() !== null, "the recorded result opens");
+      assert.deepEqual([review().summary.request_id, opened.length > 0], [started.request_id, true]);
+      assert.deepEqual([task.causes.error, task.causes.inventoryError], [null, null]);
+      const digest = taskStatusDigest(task);
+      assert.deepEqual([digest.title, digest.state],
+        kind === "sync-plan" ? ["Plan ready", "plan"] : ["Inventory scan completed", "completed"]);
+      assert.doesNotMatch(`${digest.title} ${digest.detail}`, /cancel/i);
+      assert.deepEqual([stopTarget(task), called(harness, "stop")], [null, []]);
+    });
+  }
+  cases.set(`stop-session-${kind}`, async () => {
+    const harness = await loadScenario({ initialSummary: listed });
+    const { task } = harness;
+    const { onStop } = harness.pages[kind];
+    assert.deepEqual(stopTarget(task), { subject: started.subject, canStop: true }, "a named session can stop at once");
+    deliver(harness, liveSnapshot(started.session_id, "running"));
+    assert.deepEqual(stopTarget(task), { subject: started.subject, canStop: true });
+
+    // A delayed reply offers Check, which settles the original request.
+    harness.cancelTaskSession = (_task, session_id, onDelayed) => delayedOriginal(onDelayed, async () => ({
+      code: "illegal-state", session_id, before: "completed", after: "completed", detail: "", accepted: false }));
+    onStop(task);
+    await until(() => task.attempts.stop?.recovery?.canCheck === true, "the stop's outcome can be checked");
+    assert.equal(stopTarget(task).canStop, false, "no second request while the first is unresolved");
+    harness.pages[kind].onCheckStop(task);
+    await until(() => task.attempts.stop === null, "the checked stop came too late");
+
+    // A lost reply is asked again; the message ends with the next request.
+    harness.cancelTaskSession = () => Promise.reject(new harness.OutcomeUnavailableError());
+    onStop(task);
+    await until(() => task.attempts.stop?.pending === false, "the outcome is unknown");
+    assert.equal(wording(task.attempts.stop.refusal), "Cancel could not be confirmed. Follow live status, or cancel again.");
+    // A full bridge refuses before anything is sent, so no render says Cancel was requested.
+    harness.cancelTaskSession = () => { throw Object.assign(new Error("busy"), { code: "bridge_busy" }); };
+    const said = [];
+    Object.defineProperty(harness, "railTasks", { set() { said.push(controlNotice(stopAttempt(task))); } });
+    onStop(task);
+    await until(() => task.attempts.stop?.pending === false, "the request was refused");
+    assert.deepEqual([...new Set(said)], ["Cancel refused. Follow live status."]);
+
+    // A reply that is not accepted asks nothing of the user.
+    harness.cancelTaskSession = async (_task, session_id) => ({ code: "not-found", session_id, before: null, after: null,
+      detail: "session does not exist", accepted: false });
+    onStop(task);
+    await turns();
+    assert.equal(task.attempts.stop, null);
+
+    // The live lifecycle can say canceling before the reply does: the reply then adds nothing.
+    const accepted = { code: "accepted", session_id: started.session_id, before: "running", after: "canceling", detail: "", accepted: true };
+    const slow = deferred();
+    harness.cancelTaskSession = () => slow.promise;
+    onStop(task);
+    assert.equal(said.at(-1), "Cancel requested…", "a sent request shows at once");
+    deliver(harness, liveSnapshot(started.session_id, "canceling", { revision: 2, lifecycle_changes: 1 }));
+    slow.resolve(accepted);
+    await turns();
+    assert.equal(task.attempts.stop, null);
+
+    // Nor does a reply lost after the lifecycle answered it.
+    deliver(harness, liveSnapshot(started.session_id, "running", { revision: 3 }));
+    const lost = deferred();
+    harness.cancelTaskSession = () => lost.promise;
+    onStop(task);
+    deliver(harness, liveSnapshot(started.session_id, "canceling", { revision: 4, lifecycle_changes: 1 }));
+    lost.reject(new harness.OutcomeUnavailableError());
+    await turns();
+    assert.equal(task.attempts.stop, null, "the live lifecycle already confirmed the cancel");
+
+    deliver(harness, liveSnapshot(started.session_id, "running", { revision: 5 }));
+    harness.cancelTaskSession = async (...values) => { harness.calls.push(["stop", ...values]); return accepted; };
+    onStop(task);
+    await turns();
+    assert.deepEqual([task.attempts.stop.accepted, stopTarget(task).canStop], [true, false]);
+    deliver(harness, liveSnapshot(started.session_id, "canceling", { revision: 6, lifecycle_changes: 1 }));
+    assert.equal(task.attempts.stop, null, "the live lifecycle replaces the request");
+    assert.equal(stopTarget(task).canStop, false);
+    const ended = terminalSnapshot(TASK_A, started.session_id, 7);
+    deliver(harness, { ...ended, session_state: "canceled", lifecycle_state: "canceled",
+      terminal_result: { ...ended.terminal_result, headline: "canceled", canceled: true } });
+    assert.equal(stopTarget(task), null);
+    const digest = taskStatusDigest(task);
+    assert.deepEqual([digest.title, digest.state], [`${started.subject} canceled`, "canceled"]);
+    assert.equal(harness.model.source.text !== undefined, true, "the task keeps its Setup form");
+    const stops = called(harness, "stop").length;
+    onStop(task);
+    await turns();
+    assert.equal(called(harness, "stop").length, stops, "an ended session has no Stop");
+    assert.equal(task.causes.error, null);
+  });
+
+  // A stop belongs to the session it was sent to, never to the task's next one.
+  // After a start whose outcome is lost for good, a cancel's own missing reply keeps its Check.
+  cases.set(`stop-check-${kind}`, async () => {
+    const page = await reviewPage(kind);
+    const harness = await loadScenario({ extra: [observer] });
+    const start = await sentStart(harness, kind);
+    await start.settle("unknown");
+    await (await holdList(harness))([listed]);
+    deliver(harness, liveSnapshot(started.session_id, "running"));
+    let checks = 0;
+    const recovery = fakeRecoveryHandle({ state: "unavailable", canCheck: true, message: cause("outcome_unavailable"),
+      check: async () => { checks += 1; } });
+    const answer = deferred();
+    harness.cancelTaskSession = (_task, _session, present) => { present(recovery); return answer.promise; };
+    harness.pages[kind].onStop(harness.task);
+    await turns();
+    assert.deepEqual(page(harness), { title: working, status: START_OUTCOMES.lost.status, check: "Check outcome", cancel: null });
+    harness.pages[kind].onCheckStop(harness.task);
+    await turns();
+    assert.equal(checks, 1, "Check asks about the cancel");
+    // Its answer returns the page to the start's own notice.
+    answer.reject(new harness.OutcomeUnavailableError());
+    await turns();
+    const { check, cancel, status } = page(harness);
+    assert.deepEqual([check, cancel], [null, `Cancel ${started.subject.toLowerCase()}`]);
+    assert.ok(status.includes(UNCONFIRMED) && status.includes("Cancel could not be confirmed."), status);
+  });
+
+  cases.set(`stop-next-session-${kind}`, async () => {
+    const harness = await loadScenario({ initialSummary: listed, extra: [observer] });
+    const { task } = harness;
+    deliver(harness, liveSnapshot(started.session_id, "running"));
+    const replies = [];
+    harness.cancelTaskSession = (_task, session_id) => {
+      const answer = deferred();
+      replies.push([session_id, answer]);
+      return answer.promise;
+    };
+    harness.pages[kind].onStop(task);
+    const next = "9".repeat(32);
+    await (await holdList(harness))([{ ...listed, session_id: next }]);
+    assert.equal(task.snapshot.sessionId, next, "the task moved to its next session");
+    assert.deepEqual([replies.length, task.attempts.stop], [1, null], "the next session is not canceled");
+    // Nor does the first stop's late reply settle one the next session is asked.
+    harness.pages[kind].onStop(task);
+    replies[0][1].resolve({ accepted: false });
+    await turns();
+    assert.deepEqual([replies.map(([id]) => id), task.attempts.stop?.pending], [[started.session_id, next], true]);
+  });
+
+  cases.set(`stop-canceled-view-${kind}`, async () => {
+    const harness = await loadScenario({ initialSummary: listed });
+    const { task } = harness;
+    const refused = () => Object.assign(new Error("unavailable"), { code: "task_unavailable" });
+    const opened = [], early = deferred();
+    harness.openPlanView = harness.openInventoryView = (...values) => { opened.push(values); return early.promise; };
+    harness.probe.select(TASK_A);
+    await turns();
+    assert.equal(opened.length, kind === "sync-plan" ? 1 : 0, "selecting a planning task asks for its plan");
+    const ended = terminalSnapshot(TASK_A, started.session_id, 2);
+    harness.listTasks = async () => ({ tasks: [{ ...listed, session_state: "canceled", session_released: true }] });
+    deliver(harness, { ...ended, session_state: "canceled", lifecycle_state: "canceled",
+      terminal_result: { ...ended.terminal_result, headline: "canceled", canceled: true } });
+    early.reject(refused());
+    await turns();
+    harness.drains.at(-1).args[5](TASK_A, started.session_id);
+    await turns();
+    // A canceled plan is never asked for again. A canceled scan asks, since an earlier scan may be
+    // recorded; none is no failure.
+    assert.deepEqual([task.snapshot.sessionReleased, opened.length, task.causes.error, task.causes.inventoryError],
+      [true, 1, null, null]);
+    assert.equal(taskStatusDigest(task).title, `${started.subject} canceled`);
+  });
+
+  cases.set(`stop-late-${kind}`, async () => {
+    const harness = await loadScenario({ initialSummary: listed });
+    const { task } = harness;
+    deliver(harness, liveSnapshot(started.session_id, "running"));
+    const stop = deferred();
+    harness.cancelTaskSession = () => stop.promise;
+    harness.pages[kind].onStop(task);
+    deliver(harness, terminalSnapshot(TASK_A, started.session_id, 2));
+    assert.equal(task.attempts.stop, null, "the finished session ends its stop");
+    stop.resolve({ code: "accepted", session_id: started.session_id, before: "running", after: "canceling", detail: "", accepted: true });
+    await turns();
+    assert.equal(task.attempts.stop, null, "a late reply brings nothing back");
+    assert.notEqual(taskStatusDigest(task).state, "canceled");
+  });
+}
+
+// The note says nothing was started, so it ends as the task's queued pairs start.
+cases.set("stop-checking-note-batch", async () => {
+  const harness = await loadScenario();
+  const { admitLocation } = harness;
+  const setup = harness.probe.pages.setup;
+  harness.admitLocation = () => new Promise(() => {});
+  submitSetup(harness, "sync-plan");
+  const { model: form } = harness;
+  harness.pages["sync-plan"].onStop(harness.task);
+  setup.onAddPair();
+  assert.equal(wording(form.actionMessage), "Folder check canceled. Nothing was started.", "queueing a pair starts nothing");
+  harness.admitLocation = admitLocation;
+  harness.listTasks = async () => ({ tasks: [summary(), summary(TASK_B)] });
+  setup.onStartBatch();
+  assert.equal(form.actionMessage, null);
+  await until(() => called(harness, "start-plan").length === 1, "a pair started");
+  await turns();
+  assert.equal(form.actionMessage, null);
+});
 const scenario = process.argv[3];
 if (scenario === "--list") {
   console.log(JSON.stringify([...cases.keys()]));

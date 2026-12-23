@@ -550,6 +550,12 @@ class _Service:
             "accepted", session_id, "running", "paused", "", True
         )
 
+    def cancel_task_session(self, task_id, session_id):
+        self.calls.append(("cancel-task-session", task_id, session_id))
+        return service_module.ControlView(
+            "accepted", session_id, "running", "canceling", "", True
+        )
+
     def control_all_tasks(self, action):
         self.calls.append(("control-all-tasks", action))
         if action == "pause":
@@ -1149,6 +1155,31 @@ def test_m1_7_control_execution_refuses_malformed_registry_result(result) -> Non
     assert registry.calls == [
         ("control-execution", TASK_ID, SESSION_ID, "pause")
     ]
+
+
+def test_cancel_task_session_command_is_bounded_and_answers_a_late_stop(monkeypatch) -> None:
+    commands, _slots, service = _commands()
+    spec = commands["cancel_task_session"]
+    payload = {"task_id": TASK_ID, "session_id": SESSION_ID}
+    accepted = dispatch_result(_invoke(spec, payload))["result"]
+    assert (accepted["session_id"], accepted["after"], accepted["accepted"]) == (SESSION_ID, "canceling", True)
+    assert service.calls == [("cancel-task-session", TASK_ID, SESSION_ID)]
+
+    for bad in ({}, {"task_id": TASK_ID}, {**payload, "action": "cancel"}, {**payload, "task_id": SESSION_ID},
+                {**payload, "session_id": SESSION_ID + "0"}, {**payload, "session_id": None}, [payload]):
+        with pytest.raises(CommandPayloadError):
+            _invoke(spec, bad)
+    assert len(service.calls) == 1
+
+    monkeypatch.setattr(service, "cancel_task_session", lambda *_args: None)
+    assert dispatch_result(_invoke(spec, payload))["result"] == {
+        "code": "not-found", "session_id": SESSION_ID, "before": None, "after": None,
+        "detail": "session does not exist", "accepted": False,
+    }
+    for result in (object(), service_module.ControlView("accepted", "9" * 32, "running", "canceling", "", True)):
+        monkeypatch.setattr(service, "cancel_task_session", lambda *_args, _result=result: _result)
+        with pytest.raises(RuntimeError, match="invalid control data"):
+            _invoke(spec, payload)
 
 
 def test_bulk_control_command_is_bounded_and_returns_exact_counts() -> None:

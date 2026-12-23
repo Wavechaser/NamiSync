@@ -26,6 +26,7 @@ export const taskShellBridgeSource = `
   export const closeTask = (...args) => globalThis.taskHarness.closeTask(...args);
   export const listTasks = () => globalThis.taskHarness.listTasks();
   export const controlAllTasks = (...args) => globalThis.taskHarness.controlAllTasks(...args);
+  export const cancelTaskSession = (...args) => globalThis.taskHarness.cancelTaskSession(...args);
   export const controlExecution = (...args) => globalThis.taskHarness.controlExecution(...args);
   export const getPlanAnchor = (...args) => globalThis.taskHarness.getPlanAnchor(...args);
   export const revealPlanMove = (...args) => globalThis.taskHarness.revealPlanMove(...args);

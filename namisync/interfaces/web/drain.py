@@ -2290,6 +2290,32 @@ class TaskRegistry:
             raise ValueError("execution control action is invalid")
         return result
 
+    def cancel_task_session(self, task_id: str, session_id: str) -> object | None:
+        """Stop a scan or planning session; its task and Setup stay.
+
+        None means the session is gone, released or left with its task: a stop
+        that late finds the work finished and changes nothing.
+        """
+
+        self._require_task_identity(task_id, session_id)
+        with self._condition:
+            task = self._tasks.get(task_id)
+        if task is None:
+            return None
+        with task.condition:
+            if task.session_id != session_id or task.session_released:
+                return None
+            if task.session_kind not in {"sync-plan", "inventory"}:
+                raise TaskUnavailableError("task is unavailable")
+        try:
+            return self._lifecycle.cancel_task_session(task_id, session_id)
+        except TaskUnavailableError:
+            # Only a finished session is released or closed under this call.
+            with task.condition:
+                if task.session_id == session_id and task.terminal_record is None:
+                    raise
+            return None
+
     def control_all_tasks(self, action: str) -> object:
         """Pause all or Resume all; blocking, so only a command worker calls it."""
 

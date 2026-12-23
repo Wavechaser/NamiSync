@@ -1741,6 +1741,7 @@ Pause/Resume, Cancel, Refresh and Baseline dropdown use square 32 px targets.
 Plan and Inventory take the status card and its controls from `review_status.js`,
 offered only for the session the page controls (execution on Plan; Baseline,
 Verify and Rebaseline on Inventory) and never once its lifecycle is terminal.
+A folder check, scan or planning gets Cancel alone, on either page (below).
 One toggle is icon-only neutral Regular Pause, or accented Filled Play Resume while
 the snapshot has `can_resume`. Its accessible action/tooltip names the activity
 (Pause verification); waiting/pausing disables
@@ -1755,8 +1756,7 @@ first ran (`session_progress` `"none"`) reads held; interrupted keeps the paused
 wording. A terminal lifecycle on a still-active session reads finishing with
 no controls. Once the record lands, a page can point to Details when the
 review offers it. While either review is absent, its card still offers
-the current session's controls and Check for an outstanding command.
-Planning and scanning use rail controls. A failed first read of the selected task's Plan reads Plan unavailable
+the current session's controls and Check for an outstanding command. A failed first read of the selected task's Plan reads Plan unavailable
 with Reload view, which reads it again: "Plan unavailable. Select Reload view to
 retry." prints only while Reload view is usable. A failed reload of a read review
 keeps that review shown and offers Reload view the same way, also while an
@@ -1791,11 +1791,45 @@ Cancel is neutral Regular Stop. For every session kind that supports pause
 Stop for a monotonic five-second deadline and the second submits, since a pause
 would keep the work a cancel discards. The kind decides, not the momentary
 `can_pause`, which is false while waiting, pausing or paused. Kinds that cannot
-pause (plans, scans) stop on one click; neither page offers their Cancel today.
+pause (plans, scans) and a folder check stop on one click and show no
+Pause/Resume; the rail's Pause all and Resume all still hold and release one that
+is waiting to start.
 Arming does nothing to the session, and renders do not extend it. Expiry,
 leave/retire, lifecycle change, unavailable control or submission disarms; the
 expiry timer changes only that button. Switching away from the review or
 changing its Sync/Integrity subject disarms even when the page stays mounted.
+
+The status card offers Cancel folder check, Cancel planning or Cancel inventory
+scan while that work can be stopped (`stopTarget`, `task_status.js`); the task stays
+open and keeps its Setup.
+
+**Cancel feedback states only what has happened.** "Cancel requested…" needs a cancel
+sent to a known session. A canceled title needs that session's own terminal outcome:
+work that finished first shows how it finished. "Nothing was started." needs a start
+that was never sent. "Canceling and closing…" needs a session still active; closing a
+task whose session ended says "Closing…". An ended session's time line begins
+Completed, Failed or Canceled only when the session ended that way, otherwise Ended.
+
+- **Checking folders.** Cancel ends the check, so its start is never sent. Setup
+  returns editable with its folders and "Folder check canceled. Nothing was started."
+  The note goes when a start begins, including the task's queued pairs, or when a
+  folder is typed, browsed or applied or the mode changes.
+- **A start already sent, its session not yet known.** No Cancel is offered and none
+  is kept for later. A delayed or lost reply keeps its own Check and guidance.
+- **A session.** Offered as soon as the start's reply or a task list names it active,
+  then while its snapshot has `can_stop`. The page says nothing about a request that
+  came too late. An unconfirmed one reads "Cancel could not be confirmed. Follow live
+  status, or cancel again."; repeating it is safe.
+- **A start and its session's cancel, both unanswered.** Check outcome, its wording
+  and its state concern the start while that can be checked, otherwise the cancel
+  (`checksStop`, `task_record.js`).
+
+A canceled plan reads Planning canceled, "No plan was created.", with an empty
+table and Execute and Plan again unavailable. A canceled first scan reads Inventory
+scan canceled, "No scan was recorded." Each then says to create a new task to run
+the folders again. A canceled Refresh keeps the earlier rows, read-only; the
+facts then lead with "Previous scan:" and state no completion time, and the status
+says "Select Refresh inventory again to select files or use Baseline or Verify."
 
 Control attempts belong to exact task/session through refresh, with no duplicate
 request. Authoritative control/terminal/session state supersedes old replies;
@@ -1921,9 +1955,11 @@ No ordinary operation ID, sticky shaded title, per-row Details/Close or reserved
 empty diagnostics strip. Fold keeps view/selection/highlight/scroll and essential
 issue/Gap/degradation guidance. Terminal time is matching-session local completion
 plus nonnegative full-precision elapsed; invalid/null timing is omitted, overlapping
-errors never summed. Every ended view states it (`completionText` in
+errors never summed. Every ended view states it, worded by how the session ended
+(`completionText`, `endedOutcome` in
 `task_status.js`): the execution's terminal line, Plan's settled Execute and linked
-Verify facts, and the Integrity status facts of an ended session that started. A
+Verify facts, and the Integrity status facts of an ended session that started. A view
+of one phase that ended another way reads that phase's status, then Ended. A
 sync execution's linked verification titles the Integrity pane with its outcome
 (`linkedVerifyOutcome`), as on Plan's linked Verify view. UI dates use local `yyyy-MM-DD HH:mm` consistently for rows,
 hover, completion and detail, without changing machine/diagnostic values.
@@ -1942,8 +1978,9 @@ full result or transient operation hashes; BRIDGE/DEFENSE own exact hard walls.
 Creating Plan/Inventory immediately shows review shell: Checking folders then
 Planning/Scanning, indeterminate bar, blank table until complete publication.
 Filters/actions stay unavailable. Submitted path is context, not admission evidence;
-refusal returns Setup. Delayed start retains Check; fixed unknown stops animation
-while retaining fence. Ready unexecuted Plan stays idle, not fabricated readiness.
+refusal, or canceling the folder check, returns Setup. Delayed start retains Check; fixed unknown stops animation
+while retaining fence. A session a task list names later supplies the title in place of Outcome unknown;
+the fence and its guidance stay. Ready unexecuted Plan stays idle, not fabricated readiness.
 
 Execute needs commitment, dependency-closed selection and fresh preflight. Unrun/
 refused displays Execution did not start, retains committed review and fixed

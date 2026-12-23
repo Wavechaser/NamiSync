@@ -4,7 +4,7 @@ import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js
 import { decoratePlanRow, updatePlanRowExecution } from "./plan.js";
 import { createIcon } from "./icons.js";
 import {
-  cellText, createReviewSurface, controlNotice, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
+  cellText, createReviewSurface, controlNotice, recoveryNotice, stopNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
   NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
 import { formatByteCount, formatLocalDateTime } from "./format.js";
@@ -15,6 +15,7 @@ import {
   executionLabel,
   isCapacityOnlyExecution,
   isTerminalState,
+  planningCanceled,
   planReviewRefusal,
   progressFacts,
   projectActiveOperationProgress,
@@ -22,15 +23,18 @@ import {
   recordingIssues,
   selectTaskExecution,
   snapshotProgress,
+  stopTarget,
   taskControls,
   taskStatusDigest,
   terminalStatusLine,
   completionText,
+  endedOutcome,
   linkedVerifyOutcome,
   progressLifecycle,
 } from "./task_status.js";
 import { wording } from "./causes.js";
 
+const planStartRecovery = (task) => record.planCommandRecovery(task) ?? record.startRecovery(task);
 const FILTERS = Object.freeze([
   "copy", "mkdir", "move", "rename", "update", "move_update", "trash", "delete",
   "error", "unsupported", "blocked", "noop", "notice", "recall",
@@ -310,11 +314,15 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     status: {
       actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
       trailing: [planAgain, execute],
-      onControl: (action) => callbacks.onControl(current, action),
+      onControl: (action) => {
+        if (stopTarget(currentTask) !== null) callbacks.onStop?.(currentTask);
+        else callbacks.onControl(current, action);
+      },
       onOutcome: (mode, control) => {
         if (control.disabled) return;
         if (mode === "reload" && current?.reload == null) callbacks.onReloadPlan?.(currentTask);
         else if (current !== null) callbacks.onRetryOutcome?.(current);
+        else if (record.checksStop(currentTask, planStartRecovery(currentTask))) callbacks.onCheckStop?.(currentTask);
         else if (record.planCommand(currentTask)) callbacks.onCheckPlan?.(currentTask);
         else callbacks.onCheckStart?.();
       },
@@ -931,10 +939,16 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       updateSetting(deletionSetting, deletionIcon, deletionLabel, "delete", "", "muted");
       const digest = taskStatusDigest(task, false, view);
       const command = record.planCommand(task);
-      const recovery = record.planCommandRecovery(task) ?? record.startRecovery(task);
-      const check = recovery?.canCheck === true;
-      const checkEnabled = check && !recovery.checking && (command !== null || record.form(task)?.attempt?.running === true);
+      const stopAttempt = record.stopAttempt(task);
+      const stopCheck = record.checksStop(task, planStartRecovery(task));
+      const recovery = stopCheck ? null : planStartRecovery(task);
+      const checked = stopCheck ? stopAttempt.recovery : recovery;
+      const check = checked?.canCheck === true;
+      const checkEnabled = check && !checked.checking
+        && (stopCheck || command !== null || record.form(task)?.attempt?.running === true);
       const control = taskControls(task);
+      const stop = stopTarget(task);
+      const canceled = planningCanceled(task);
       const controls = record.sessionKind(task) === "sync-execution" && record.sessionState(task) === "active";
       const pauseBlocked = command !== null || record.closeHoldsReview(task) || record.drainUnavailable(task);
       const page = controls ? { controls, control, pauseBlocked } : { bulkResume: view?.bulkResumeAvailable === true };
@@ -943,8 +957,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       const reloadPlan = record.error(task)?.code === "plan_unavailable";
       const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && record.closePending(task) !== true;
       reviewStatus.render({
-        owner: record.controlOwner(task), sessionKind: record.sessionKind(task), controls, control,
-        pauseBlocked, cancelBlocked: pauseBlocked && !view?.canCancelAfterFixedReviewOutcome,
+        owner: record.controlOwner(task), sessionKind: record.sessionKind(task), subject: stop?.subject,
+        controls: controls || stop !== null, control: stop === null ? control : { ...control, canStop: stop.canStop },
+        pauseBlocked, cancelBlocked: stop === null && pauseBlocked && !view?.canCancelAfterFixedReviewOutcome,
         check: check ? { disabled: !checkEnabled } : null,
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
         title: record.drainUnavailable(task) ? digest.title : record.error(task) ? "Plan unavailable" : digest.title,
@@ -952,10 +967,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           : wording(record.error(task)) ?? (recovery?.message && !command ? "Waiting for the original start outcome." : digest.detail),
         // A live execution's audit warning leads here too while its review loads (liveWarnings).
         status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([...digest.liveWarnings.full, joinDistinctText([
-          recoveryNotice(command?.recovery ?? recovery, checkEnabled), controlNotice(record.executionControlAttempt(task), checkEnabled),
+          recoveryNotice(command?.recovery ?? recovery, checkEnabled),
+          controlNotice(record.executionControlAttempt(task), checkEnabled) ?? stopNotice(stopAttempt, stopCheck, checkEnabled),
           reloadPlan ? wording(record.error(task), reloadUsable ? null : "reload-busy") : null,
         ]) || (record.error(task) ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
+          : canceled ? "Create a new task to plan these folders again."
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", page)
               : "Wait for the plan before reviewing changes.")]),
         tone: record.drainUnavailable(task) ? digest.state : record.error(task) ? "attention" : digest.state,
@@ -1047,13 +1064,16 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const verifyTitle = linkedOutcome?.title ?? "Verification incomplete";
     // The run's time line closes the settled phase views, as it does the
     // execution's own terminal line.
-    const runCompletion = completionText(displayExecution.started_at, displayExecution.ended_at);
-    // A phase's counters, then its status unless the time line already says Completed.
-    const phaseFacts = (phase, noun, completion) => [
-      `${phase.items_done}${phase.items_total == null ? "" : ` of ${phase.items_total}`} ${noun} items`,
-      completion !== null && phase.status === "completed" ? null : executionLabel(phase.status),
-      completion,
-    ].filter(Boolean).join(" · ");
+    // A phase's counters, then its status unless the time line already says it.
+    const phaseFacts = (phase, noun, ended) => {
+      const outcome = endedOutcome(displayExecution.result, executionState, phase);
+      const completion = ended ? completionText(displayExecution.started_at, displayExecution.ended_at, outcome) : null;
+      return [
+        `${phase.items_done}${phase.items_total == null ? "" : ` of ${phase.items_total}`} ${noun} items`,
+        completion !== null && outcome !== null ? null : executionLabel(phase.status),
+        completion,
+      ].filter(Boolean).join(" · ");
+    };
     const displaySnapshot = settledExecute ? null : snapshot;
     const executionPresentation = renderExecution(displayExecution, terminalState,
       record.executionExists(task) ? snapshot : null);
@@ -1082,9 +1102,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         : displaySnapshot.phase === "verify" ? "Verifying" : "Executing")
       : null;
     const statusFacts = settledExecute ? executePhase == null ? "Execution phase finished. Final counts follow verification."
-      : phaseFacts(executePhase, "execution", terminalState ? runCompletion : null)
+      : phaseFacts(executePhase, "execution", terminalState)
       : terminalState && linkedVerify ? verifyPhase == null ? "Verification results are unavailable."
-        : phaseFacts(verifyPhase, "verification", runCompletion)
+        : phaseFacts(verifyPhase, "verification", true)
       : terminalState ? terminalStatusLine(displayExecution, executionState)
       : executionPresentation.title === null ? planFacts
         : executionFacts ?? (lifecycleActive ? planFacts : digest.detail);

@@ -16,6 +16,7 @@ import { wording } from "./causes.js";
 //   can_resume, otherwise Pause; it is usable only while can_pause or
 //   can_resume holds, and Cancel only while can_stop holds. The dispatcher
 //   still decides every request.
+// - A kind that cannot pause shows Cancel alone.
 // - Cancel arms first (a second click within five seconds confirms) for
 //   sessions of a kind that supports pause, because canceling discards a run
 //   the user could have paused instead. The kind decides, not the momentary
@@ -63,6 +64,11 @@ export function controlNotice(attempt, check = true) {
   }
   if (attempt.pending || (attempt.accepted && !attempt.superseded)) return controlRequest(attempt.actionName);
   return wording(attempt.refusal);
+}
+
+// A cancel's missing reply is worded only while Check asks about it (checksStop).
+export function stopNotice(attempt, checked, enabled) {
+  return controlNotice(checked || attempt === null ? attempt : { ...attempt, recovery: null }, enabled);
 }
 
 export function recoveryNotice(recovery, enabled) {
@@ -233,6 +239,7 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
     noun = nextNoun;
     controls.hidden = !shown;
     paintToggle(control.canResume);
+    toggle.hidden = !arms;
     toggle.disabled = usableToggle(model) === null;
     cancel.disabled = !shown || model.cancelBlocked === true || !control.canStop;
     if (!arms || controls.hidden || cancel.disabled || (armedState !== null && armedState !== state)

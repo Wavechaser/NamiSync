@@ -17,7 +17,8 @@ or executes/repairs anything.
 ```python
 plan(source: ScanResult, target: ScanResult,
      correspondence: MappingSnapshot, options: SyncOptions, *,
-     review_admission: PlanReviewProducerAdmission | None = None) -> Plan
+     review_admission: PlanReviewProducerAdmission | None = None,
+     checkpoint: Checkpoint | None = None) -> Plan
 ```
 
 The optional exact producer admission is counter-free and exposes only
@@ -31,6 +32,18 @@ accepts only the active run's signal. Direct calls without a producer admission
 still raise the private signal, but it is deliberately unadmitted to any
 workflow. The separate retained-plan helper accepts only exact
 `PlanReviewAdmission`.
+
+### Cancellation
+
+`checkpoint` is core's cooperative checkpoint, passed by the workflow to `plan()`
+and `adopt_plan_candidate()`; it raises to stop and otherwise changes nothing about
+the plan. The loops that work on each scan row, operation or assignment take their
+rows through core's `cancelable()`, which checks every `CANCELLATION_STRIDE` (256)
+rows. Sorting, plain indexing, the destination policy and the fingerprint's JSON
+encoding are not interrupted. Neither is the workflow's preflight judgment of the
+finished plan, which can be the longest wait for plans with many removals or
+renames ([measurement](PERFORMANCE.md#cancel-to-custody-release--2026-12-23)). A new
+loop that works on each row of a plan-sized population needs the same wrapper.
 
 ## Implemented M0 Surface
 

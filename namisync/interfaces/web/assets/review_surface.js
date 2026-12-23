@@ -1,5 +1,5 @@
 import {
-  controlNotice, createReviewStatus, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  controlNotice, createReviewStatus, recoveryNotice, stopNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_status.js";
 import { createReviewToolbar } from "./review_toolbar.js";
@@ -9,7 +9,7 @@ import { element, renderText } from "./render.js";
 
 // The wording helpers pages use beside the surface's parts.
 export {
-  cellText, controlNotice, detailText, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  cellText, controlNotice, detailText, recoveryNotice, stopNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 };
 

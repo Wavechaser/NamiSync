@@ -60,3 +60,13 @@ def test_review_chrome_differences_match_the_recorded_allowlist(tmp_path: Path) 
     assert completed.stderr == ""
     assert completed.stdout.startswith("ok "), completed.stdout
     print(completed.stdout.strip())  # drift and allowed counts, by owner
+
+
+def test_both_review_pages_offer_stop_while_checking_scanning_or_planning() -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the Stop witness"
+    completed = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets/stop_controls_probe.mjs"), str(PROJECT_ROOT / ASSET_ROOT),
+    ], timeout=15)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout == "ok\n"

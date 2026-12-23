@@ -260,6 +260,27 @@ export function taskControls(task) {
   });
 }
 
+// The folder check, scan or planning whose Cancel the page offers, named as its
+// subject, or null. A folder check can always be abandoned. Once its start is sent,
+// nothing is offered until a session is known. An active session can stop from the
+// moment it is named; its own snapshot, once here, says when it no longer can.
+export function stopTarget(task) {
+  const kinds = ["sync-plan", "inventory"];
+  let subject, able;
+  if (record.sessionId(task) == null) {
+    const attempt = record.form(task)?.attempt;
+    if (attempt?.running !== true || attempt.dispatched || !kinds.includes(attempt.kind)) return null;
+    [subject, able] = ["Folder check", true];
+  } else {
+    const kind = record.sessionKind(task);
+    if (!kinds.includes(kind) || record.sessionState(task) !== "active") return null;
+    [subject, able] = [sessionSubject(kind), record.currentSnapshot(task) === null
+      ? !record.drainUnavailable(task) : taskControls(task).canStop];
+  }
+  const stop = record.stopAttempt(task);
+  return Object.freeze({ subject, canStop: able && !stop?.pending && !stop?.accepted && !record.closeHoldsReview(task) });
+}
+
 // Pause all pauses running sessions and holds waiting ones; Resume all
 // releases paused ones. Each button is offered while some rail task shows a
 // session it would act on; the dispatcher decides at the moment of the call.
@@ -290,7 +311,7 @@ export function taskRecoveryActions(task) {
     ? checkClose ? record.closeRecovery(task).checking ? "Checking Close outcome…" : "Use Close to check outcome."
       : record.closeManualReady(task) ? "Use Retry close to check cleanup."
         : wording(record.closeRecovery(task)?.message ?? record.closeMessage(task))
-          ?? (record.sessionId(task) === null ? "Closing…" : "Canceling and closing…")
+          ?? (record.sessionState(task) === "active" ? "Canceling and closing…" : "Closing…")
     : closeUnavailable ? wording(record.closeRecovery(task).message)
     : record.releaseRecovery(task)?.message ? checkRelease
       ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Use Check outcome." : wording(record.releaseRecovery(task).message)
@@ -485,6 +506,10 @@ export function planReviewRefusal(task) {
   return record.sessionKind(task) === "sync-plan" && fact?.tree_kind === "plan" ? fact : null;
 }
 
+// A canceled plan session saved no plan, so there is none to read.
+export const planningCanceled = (task) => record.sessionKind(task) === "sync-plan"
+  && record.sessionState(task) === "canceled" && !record.executionExists(task);
+
 function planLimitDetail(fact) {
   const notices = fact.population === "informational";
   if (fact.axis === "rows") {
@@ -517,13 +542,21 @@ export function terminalStatusLine(execution, sessionState = null) {
           : result.recording === "degraded" ? "Recording degraded"
             : result.headline === "success" || result.headline === "all-noop" ? "Execution OK"
               : "Execution needs review";
-  return [outcome, completionText(execution.started_at, execution.ended_at)].filter(Boolean).join(" · ");
+  return [outcome, completionText(execution.started_at, execution.ended_at,
+    endedOutcome(result, sessionState))].filter(Boolean).join(" · ");
+}
+
+// How an ended session ended: its result says, or its state while no result is
+// known. A view of one phase gets null when that phase ended another way.
+export function endedOutcome(result, sessionState, phase = null) {
+  const outcome = result?.canceled ? "canceled" : result?.filesystem ?? sessionState;
+  return phase === null || phase.status === outcome ? outcome : null;
 }
 
 // An ended session's time line, "Completed yyyy-MM-DD HH:mm · 1m 5s elapsed",
 // from its record's start and end; null without an end, and no elapsed time
-// without a valid start.
-export function completionText(startedAt, endedAt) {
+// without a valid start. The first word is its outcome (endedOutcome), or Ended.
+export function completionText(startedAt, endedAt, outcome) {
   const ended = Date.parse(endedAt);
   const completionTime = formatLocalDateTime(ended);
   if (completionTime === null) return null;
@@ -534,7 +567,8 @@ export function completionText(startedAt, endedAt) {
     : [elapsed >= 3600 ? `${Math.floor(elapsed / 3600)}h` : null,
       elapsed >= 60 ? `${Math.floor(elapsed % 3600 / 60)}m` : null,
       `${elapsed % 60}s`].filter(Boolean).join(" ") + " elapsed";
-  return [`Completed ${completionTime}`, duration].filter(Boolean).join(" · ");
+  const word = ({ completed: "Completed", failed: "Failed", canceled: "Canceled" })[outcome] ?? "Ended";
+  return [`${word} ${completionTime}`, duration].filter(Boolean).join(" · ");
 }
 
 // A sync execution's linked verification as a title: its verify phase's
@@ -651,7 +685,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
   else if (checkingFolders) [title, state] = ["Checking folders", "planning"];
-  else if (attempt !== null && !attempt.running) [title, state] = ["Outcome unknown", "error"];
+  // A start whose reply is lost for good is unknown only until its session is known.
+  else if (attempt !== null && !attempt.running && record.sessionId(task) == null) [title, state] = ["Outcome unknown", "error"];
   else if (finalizing) [title, state] = [lifecycleTitle(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task"), "waiting"];
   else if (held) [title, state] = ["Paused, not started", "paused"];
   else if (waiting) [title, state] = ["Waiting to start", "waiting"];
@@ -661,6 +696,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (planning) [title, state] = ["Planning", "planning"];
   else if (summary !== null && !record.executionExists(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
+  else if (planningCanceled(task)) [title, state] = ["Planning canceled", "canceled"];
   else if (terminal !== null) ({ title, state, kind, warnings, advice, line } = terminal);
   else if (ordinaryTerminal !== null) ({ title, state, kind, warnings, advice, line } = ordinaryTerminal);
   else if (isTerminalState(executionState)) {
@@ -699,6 +735,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (summary !== null && !record.executionExists(task)) detail = "Review the plan before execution.";
   else if (unreadPlan) detail = unselected && record.reviewLoading(task) !== true
     ? "Select the task to review the plan." : "Loading the plan…";
+  else if (planningCanceled(task)) detail = "No plan was created.";
   else if (terminal !== null) detail = terminal.detail;
   else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
   else if (isTerminalState(executionState)) detail = `${title}.`;

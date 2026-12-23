@@ -8,7 +8,7 @@ import json
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PureWindowsPath
-from typing import Mapping, NewType, Protocol, Sequence
+from typing import Callable, Iterable, Iterator, Mapping, NewType, Protocol, Sequence, TypeVar
 
 from .models import (
     CapabilityProfile,
@@ -59,6 +59,26 @@ ASSIGNMENT_ITEM_LIMIT = MAX_PLAN_REVIEW_ROWS
 # A one-way plan can name only its source and target volumes.
 PLAN_REQUIRED_VOLUME_LIMIT = 2
 ASSIGNMENT_TEXT_UTF8_LIMIT = MAX_PLAN_DOMAIN_RETAINED_BYTES
+# Rows a planning loop visits between two cancellation checks.
+CANCELLATION_STRIDE = 256
+_Row = TypeVar("_Row")
+
+
+def cancelable(
+    rows: Iterable[_Row], checkpoint: Callable[[], None] | None
+) -> Iterable[_Row]:
+    """Visit rows unchanged, calling the caller's checkpoint every stride."""
+
+    return rows if checkpoint is None else _checked_rows(rows, checkpoint)
+
+
+def _checked_rows(
+    rows: Iterable[_Row], checkpoint: Callable[[], None]
+) -> Iterator[_Row]:
+    for index, row in enumerate(rows):
+        if index % CANCELLATION_STRIDE == 0:
+            checkpoint()
+        yield row
 
 
 class DeletionPolicy(StrEnum):
@@ -623,7 +643,9 @@ def operation_projection(value: PlanOperation) -> dict[str, object]:
     }
 
 
-def plan_projection(value: Plan) -> dict[str, object]:
+def plan_projection(
+    value: Plan, checkpoint: Callable[[], None] | None = None
+) -> dict[str, object]:
     if type(value) is not Plan:
         raise TypeError("plan projection requires Plan")
     if (
@@ -648,7 +670,7 @@ def plan_projection(value: Plan) -> dict[str, object]:
         "target_profile": capability_profile_projection(value.target_profile),
         "source_complete": value.source_complete,
         "target_complete": value.target_complete,
-        "operations": [operation_projection(operation) for operation in value.operations],
+        "operations": [operation_projection(operation) for operation in cancelable(value.operations, checkpoint)],
         "assignment": assignment_projection(value.assignment),
         "preservation": preservation_policy_projection(value.preservation),
         "filter_snapshot": filter_set_projection(value.filter_snapshot),
@@ -763,9 +785,13 @@ def policy_fingerprint(options: SyncOptions) -> str:
     return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 
 
-def plan_fingerprint(plan: Plan) -> PlanFingerprint:
-    payload = plan_projection(plan)
+def plan_fingerprint(
+    plan: Plan, checkpoint: Callable[[], None] | None = None
+) -> PlanFingerprint:
+    payload = plan_projection(plan, checkpoint)
     del payload["fingerprint"]
+    if checkpoint is not None:
+        checkpoint()
     return PlanFingerprint(hashlib.sha256(canonical_json_bytes(payload)).hexdigest())
 
 

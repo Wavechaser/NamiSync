@@ -259,8 +259,8 @@ def test_plan_adoption_failure_keeps_identity_after_frame_retirement(
     failure = ValueError("fingerprint callback failed")
     references: list[ref[_PrivatePlanFrameValue]] = []
 
-    def fail_fingerprint(value: object) -> str:
-        del value
+    def fail_fingerprint(value: object, checkpoint: object) -> str:
+        del value, checkpoint
         _raise_with_private_plan_frame(failure, references)
 
     monkeypatch.setattr(planner_module, "plan_fingerprint", fail_fingerprint)

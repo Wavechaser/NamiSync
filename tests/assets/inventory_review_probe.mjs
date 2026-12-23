@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { blank, viewportBridgeSource, viewportSetup, viewportShell } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
-import { liveSnapshot, taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
+import { liveSnapshot, taskAssign, taskFixture, taskWith, terminalSnapshot } from "./task_fixture.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 
 process.env.TZ = "UTC";
@@ -363,7 +363,8 @@ assert.deepEqual([controlGroup.hidden, toggle.dataset.action], [false, "inventor
 assert.match(statusLine.textContent, /Verification was paused before it started\. Resume when ready\./);
 task.snapshot.sessionKind = "inventory";
 pane.render(task);
-assert.equal(controlGroup.hidden, true, "a held scan has no page Resume");
+assert.deepEqual([controlGroup.hidden, toggle.hidden, cancelControl.disabled, cancelControl.ariaLabel],
+  [false, true, false, "Cancel inventory scan"], "a held scan offers Cancel and no page Resume");
 assert.match(statusLine.textContent, /Inventory scan was paused before it started\./,
   "a held scan points to the rail's Resume all");
 task.snapshot.sessionKind = "verify";
@@ -422,7 +423,7 @@ assert.equal(cancelControl.disabled, true, "Cancel follows can_stop");
 // Every wire lifecycle through the shared status card, worded for the session's
 // kind. Interrupted keeps the paused wording; a terminal lifecycle on a
 // still-active session (its record not yet landed) reads in progress with no
-// controls. A scan has no page controls, so its paused guidance names Resume all.
+// controls. A scan's one page control is Cancel, so its paused guidance names Resume all.
 // A complete scan leaves the guidance as the whole status line.
 review.summary = {...originalSummary, scan_complete: true};
 for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
@@ -437,8 +438,8 @@ for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
     ["verify", state, "Verification finishing", "Verification has stopped. Waiting for its final record.", false, "inventory-pause"]),
   ["baseline", "running", "Baseline in progress", "Baseline is in progress.", true, "inventory-pause"],
   ["rebaseline", "paused", "Rebaseline paused", "Rebaseline is paused. Resume when ready.", true, "inventory-resume"],
-  ["inventory", "pending", null, "Inventory scan is waiting to start. It starts automatically.", false, "inventory-pause"],
-  ["inventory", "paused", null, "Inventory scan is paused.", false, "inventory-resume"],
+  ["inventory", "pending", null, "Inventory scan is waiting to start. It starts automatically.", true, "inventory-pause"],
+  ["inventory", "paused", null, "Inventory scan is paused.", true, "inventory-resume"],
 ]) {
   task.snapshot.sessionKind = kind;
   setControl(task, lifecycle === "interrupted" ? "paused" : lifecycle);
@@ -451,6 +452,7 @@ for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
   if (headline !== null) assert.equal(title, headline, `${kind} ${lifecycle}`);
   assert.ok(statusLine.textContent.includes(advisory), `${kind} ${lifecycle}: ${statusLine.textContent}`);
   assert.equal(controlGroup.hidden, !shown, `${kind} ${lifecycle} controls`);
+  assert.equal(toggle.hidden, kind === "inventory", `${kind} ${lifecycle} page Pause or Resume`);
   assert.equal(toggle.dataset.action, toggleAction, `${kind} ${lifecycle} toggle`);
 }
 // The current attempt supplies its action without execution-specific reply copies.
@@ -583,6 +585,30 @@ for (const [scope, expected] of [
   assert.doesNotMatch(text(pane.element), /Current activity:/);
   task.snapshot.requestId = fixture.views.default.summary.request_id;
   task.snapshot.sessionState = "completed";
+}
+// After a canceled Refresh the earlier scan stays, locked until the next Refresh: the status says so,
+// and the facts are that scan's, never the canceled run's times.
+{
+  const { requestId, sessionState, sessionReleased, snapshot, sessionKind } = task.snapshot;
+  review.summary = fixture.views.default.summary;
+  Object.assign(task.snapshot, { requestId: "f".repeat(32), sessionKind: "inventory", sessionState: "canceled",
+    sessionReleased: true, snapshot: { ...terminalSnapshot(task.id, task.snapshot.sessionId, 9), session_state: "canceled",
+      lifecycle_state: "canceled" } });
+  pane.render(task);
+  const refreshAgain = /Showing the previous published scan\..*Select Refresh inventory again to select files or use Baseline or Verify\./;
+  assert.match(statusLine.textContent, refreshAgain);
+  assert.match(statusSummary.textContent, /^Previous scan: \d+ items/);
+  assert.doesNotMatch(statusSummary.textContent, /Completed|elapsed/);
+  assert.deepEqual([action("inventory-refresh").disabled, action("inventory-verify").disabled], [false, true]);
+  task.snapshot.sessionReleased = false;
+  pane.render(task);
+  assert.doesNotMatch(statusLine.textContent, /Refresh inventory/, "no direction names a disabled Refresh");
+  // The canceled run's own rows, or a run that was not canceled, keep the ordinary facts.
+  Object.assign(task.snapshot, { sessionReleased: true, sessionState: "completed" });
+  pane.render(task);
+  assert.doesNotMatch(statusLine.textContent, /Refresh inventory again/);
+  assert.match(statusSummary.textContent, /elapsed/);
+  Object.assign(task.snapshot, { requestId, sessionState, sessionReleased, snapshot, sessionKind });
 }
 review.summary = {...fixture.views.default.summary, scan_request_id: null,
   scan_scope: null, scan_complete: null, observed_count: null, missing_count: null};
@@ -2324,8 +2350,12 @@ assert.match(presentationPane.element.querySelector('.nami-plan-review__status')
   ]) {
     const label = facts.headline;
     presentationPane.render(taskWith(presentationTask, {sessionState, inventoryError:null, snapshot:{...presentationTask.snapshot.snapshot,
-      session_state:sessionState, terminal_result:endedResult(facts)}}));
+      session_state:sessionState, terminal_result:endedResult(facts),
+      started_at:"2026-09-22T02:00:00Z", ended_at:"2026-09-22T02:01:05Z"}}));
     assert.equal(titleOf(), title, label);
+    // The time line is worded by how the session ended.
+    assert.match(presentationPane.element.querySelector(".nami-plan-review__status-summary").textContent,
+      new RegExp(`^${sessionState[0].toUpperCase()}${sessionState.slice(1)} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · 1m 5s elapsed · `), label);
     assert.equal(card.dataset.status, tone, label);
     for (const warning of warnings) assert.ok(statusOf().includes(warning), `${label}: card states ${warning}`);
     if (!warnings.length) assert.doesNotMatch(statusOf(), /degraded/i, label);
@@ -2828,9 +2858,17 @@ assert.equal(walk(presentationPane.element).find(value => value.classList.contai
     assert.match(statusPart("nami-plan-review__status-summary"), /^Completed \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 1m 5s elapsed · /,
       "the ended execution's time line leads the facts");
   }
+  for (const [facts, ended] of [[{canceled:true, status:"canceled"}, "Canceled"], [{canceled:false, status:"failed"}, "Ended"]]) {
+    const { execution } = presentationTask.snapshot.originalExecutionFact;
+    presentationTask.snapshot.originalExecutionFact = {...retainedCopiedFact, execution:{...execution, result:{...execution.result,
+      filesystem:"completed", canceled:facts.canceled, phases:[execution.result.phases[0], {...execution.result.phases[1], status:facts.status}]}}};
+    presentationPane.render(presentationTask);
+    assert.equal(statusPart("nami-plan-review__status-title"), `Verification ${facts.status}`);
+    assert.match(statusPart("nami-plan-review__status-summary"), new RegExp(`^${ended} \\d{4}-`), "never Completed beside it");
+  }
   presentationTask.snapshot.originalExecutionFact.execution.started_at = null;
   presentationPane.render(presentationTask);
-  assert.doesNotMatch(statusPart("nami-plan-review__status-summary"), /Completed/, "a run that never started states no completion");
+  assert.doesNotMatch(statusPart("nami-plan-review__status-summary"), /Completed|Failed|Ended|elapsed/, "a run that never started states no completion");
   presentationTask.snapshot.originalExecutionFact = retainedCopiedFact;
 }
 presentationReview.summary = copiedSummary;

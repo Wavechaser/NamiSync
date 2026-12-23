@@ -232,6 +232,8 @@ const CAUSES = Object.freeze({
   // Control requests: the wire's detail when it gave one.
   control_not_accepted: { text: ({ action, detail }) => detail || `The ${action} request was not accepted.` },
   control_refused: { text: ({ action }) => `${capitalized(action)} refused. Follow live status.` },
+  // Asking again is safe: a stop that did arrive is already being followed.
+  stop_unconfirmed: { text: "Cancel could not be confirmed. Follow live status, or cancel again." },
   bulk_result: { text: bulkResult },
   bulk_unconfirmed: { text: ({ name }) =>
     `${name} could not be confirmed. Check the task statuses, then use ${name} again if needed.` },
@@ -275,6 +277,7 @@ const CAUSES = Object.freeze({
   plan_again_wait: { text: "Wait for the current action, then try Plan again." },
   creating_plan: { text: "Creating plan…" },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },
+  folder_check_canceled: { text: "Folder check canceled. Nothing was started." },
   // An inventory start's one folder choice expired or was evicted.
   folder_choice_unavailable: { text: "That folder selection is no longer available. Choose it again." },
   folder_pending: { text: "Folder choice is still pending. Wait, or edit this folder to choose again." },

@@ -101,6 +101,7 @@ from namisync.core.scalars import (
 )
 from namisync.core.session import (
     Canceled,
+    Checkpoint,
     Disposition,
     FailureDetail,
     OperationResult,
@@ -252,6 +253,7 @@ class Planner(Protocol):
         options: SyncOptions,
         *,
         review_admission: PlanReviewProducerAdmission | None = None,
+        checkpoint: Checkpoint | None = None,
     ) -> Plan: ...
 
 
@@ -468,6 +470,9 @@ def _run_plan(
             ) or scan.volume_id != binding.volume_id:
                 raise ValueError("plan scan changed reviewed location identity")
 
+        # The last scan has returned: from here until the save a stop is seen
+        # between phases and inside the planner's own loops.
+        ctx.checkpoint()
         ctx.emit(PhaseChanged("plan"))
         # A plan prepared while no ledger existed carries no instance and
         # reads none: execution checks no instance for it, so a ledger that
@@ -492,6 +497,7 @@ def _run_plan(
             correspondence,
             live_options,
             review_admission=producer_admission,
+            checkpoint=ctx.checkpoint,
         )
         plan = adopt_plan_candidate(
             raw_plan,
@@ -499,6 +505,7 @@ def _run_plan(
             target_scan,
             retained_options,
             review_admission=producer_admission,
+            checkpoint=ctx.checkpoint,
         )
         del (
             raw_plan,
@@ -512,6 +519,7 @@ def _run_plan(
         del decision
         review = ExecutionReview(plan, selection, run_id, {})
 
+        ctx.checkpoint()
         ctx.emit(PhaseChanged("review-preflight"))
         raw_world = deps.observer(
             review,
@@ -528,6 +536,7 @@ def _run_plan(
         del raw_world
         admit_retained_plan_observed_world(world, retained_admission)
 
+        ctx.checkpoint()
         raw_verdict = deps.preflight(
             review,
             world,
@@ -595,6 +604,9 @@ def _run_plan(
         retained_admission,
         producer_admission,
     )
+    # The last point a stop can win. Saving publishes the reviewed plan, so
+    # nothing after it checks: a later stop finds the plan finished.
+    ctx.checkpoint()
     deps.save_plan(artifact)
     return OperationResult(status=SessionState.COMPLETED)
 

@@ -1450,10 +1450,15 @@ window.addEventListener("unhandledrejection", (event) => {
   semanticColorProbe.remove();
   galleryMeasurementStep = "plan_review_session_states";
   planReviewPanel.render(taskWith(planReviewTask, { review: null, sessionState: "active" }));
-  for (const action of ["execute", "plan-again", "pause", "cancel"]) {
+  for (const action of ["execute", "plan-again", "pause"]) {
     if (!planReviewPanel.element.querySelector(`[data-action="${action}"]`)?.disabled) {
       throw new Error(`loading Plan advertises unavailable ${action}`);
     }
+  }
+  // A named planning session can be canceled before its first live status.
+  const cancelPlanning = planReviewPanel.element.querySelector('[data-action="cancel"]');
+  if (cancelPlanning.disabled || cancelPlanning.ariaLabel !== "Cancel planning") {
+    throw new Error("loading Plan must offer Cancel planning");
   }
   if (!planReviewPanel.element.querySelector(".nami-plan-review__progress")
       .classList.contains("nami-progress--indeterminate")) {
@@ -1557,7 +1562,7 @@ window.addEventListener("unhandledrejection", (event) => {
   const longTrashLocation = `D:\\${"segment\\".repeat(4095)}file`;
   if (longTrashLocation.length !== 32767) throw new Error("trash-location fixture bound drifted");
   const calmExecutionResult = {
-    headline: "success", filesystem: "succeeded", integrity: "not-run",
+    headline: "success", filesystem: "completed", integrity: "not-run",
     recording: "ok", audit: "ok", disposition: "ran", canceled: false,
     phases: [], bytes_done: "0", bytes_total: "0", error: null,
     recording_degraded_items: 0, recording_issues: [],
@@ -2029,7 +2034,7 @@ window.addEventListener("unhandledrejection", (event) => {
       detail_matches_focused_row: detailMatchesFocusedRow,
       title_action_aligned: titleActionAligned,
       status_details_same_row: statusDetailsSameRow,
-      completion_local: statusSummary.textContent.includes(`Completed ${expectedLocalTime("2026-09-23T08:00:04+00:00")} · 4s elapsed`),
+      completion_local: statusSummary.textContent.includes(`${populated ? "Failed" : "Completed"} ${expectedLocalTime("2026-09-23T08:00:04+00:00")} · 4s elapsed`),
       details_rectangles: [header, summary, table, diagnostics, globalDiagnostics, detailRegion].map(rectangle),
       central_widths: expanded ? [oppositeWidths, activeWidths] : [activeWidths, oppositeWidths],
       card_scroll_positions: cardScrollPositions,

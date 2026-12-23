@@ -154,6 +154,8 @@ COMMAND_POLICY = MappingProxyType({
         "mutation-observed", "none", "open"),
     "control_execution": CommandPolicy("mutating", "forbidden", "forbidden", "direct",
         "mutation-observed", "none", "open"),
+    "cancel_task_session": CommandPolicy("mutating", "forbidden", "forbidden", "direct",
+        "mutation-observed", "none", "open"),
     "control_all_tasks": CommandPolicy("mutating", "forbidden", "forbidden", "async-small",
         "mutation-observed", "none", "open"),
     "read_task_snapshot": CommandPolicy("read-only", "forbidden", "forbidden", "direct",

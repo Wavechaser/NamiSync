@@ -159,6 +159,8 @@ const panel = createWorkPanel({
     void controlReviewedExecution(review, action);
   },
   onPlanAgain: (review) => { void planAgainFromReview(review); },
+  onStop: (task) => { void stopTask(task); },
+  onCheckStop: (task) => { void checkStopOutcome(task); },
 }, settingsView, {
   ...inventoryCallbacks,
   onRefresh: (review, nodeId) => { void runInventoryAction(review, "refresh", nodeId); },
@@ -167,6 +169,8 @@ const panel = createWorkPanel({
   onCopiedStart: (review) => { void startInventoryIntegrityAction(review, "verify", null, "copied"); },
   onControl: (review, action) => { void controlInventoryIntegrity(review, action); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
+  onStop: (task) => { void stopTask(task); },
+  onCheckStop: (task) => { void checkStopOutcome(task); },
 });
 // The task function selector, shown in the title strip while a task review
 // page is (renderTasks).
@@ -308,11 +312,13 @@ const session = createSessionCommands({
   executionRefusalMessage, renewReviewAction, retainReviewOutcome, cancelReviewWindow, retireInventoryDetail,
   invalidateInventoryReview, taskShown: task => currentTask() === task && taskPageShown(),
   readInventory, readPlan, readUncertainExecution, flushInventorySearch,
+  abandonFolderCheck: setup.abandonFolderCheck,
 });
 
 const {
   executeReviewedPlan, controlReviewedExecution, retryIndependentCancelOutcome, canCancelAfterFixedReviewOutcome,
   startInventoryIntegrityAction, controlInventoryIntegrity, checkInventoryOutcome, runInventoryAction, observeSessionCommands,
+  stopTask, checkStopOutcome,
 } = session;
 
 function selectTask(taskId) {

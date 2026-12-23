@@ -478,6 +478,20 @@ await turns();
 assert.equal(recovered, 1);
 stopSuspended();
 
+// Stop needs no live drain: the host answers one that comes too late.
+for (const [late, receipt] of [[false, {code:"accepted", before:"running", after:"canceling", detail:"cancellation requested", accepted:true}],
+  [true, {code:"not-found", before:null, after:null, detail:"session does not exist", accepted:false}]]) {
+  const stop = bridge.cancelTaskSession(task("8"), session("8"));
+  await turns();
+  const sent = requests.at(-1);
+  assert.deepEqual([sent.request.command, sent.request.payload],
+    ["cancel_task_session", {task_id:task("8"), session_id:session("8")}]);
+  sent.resolve({schema_version:1, request_id:sent.request.request_id, ok:true, result:{session_id:session("8"), ...receipt}});
+  assert.equal((await stop).accepted, !late);
+}
+assert.throws(() => bridge.cancelTaskSession(task("8"), "8"), TypeError);
+assert.throws(() => bridge.cancelTaskSession("8", session("8")), TypeError);
+
 // Close retires a pending read. Neither rendering nor release can escape.
 const retired = [];
 const beforeClose = releaseRequests.length;

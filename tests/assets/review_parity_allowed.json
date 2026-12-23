@@ -36,11 +36,29 @@
     "reason": "Same title differing only by the activity's domain word."
   },
   {
+    "part": "control.pause",
+    "field": "label",
+    "scenario": ["loading"],
+    "plan": "Pause planning",
+    "inventory": "Pause inventory scan",
+    "kind": "allowed",
+    "reason": "Same control label differing only by the activity's domain word; neither page shows it."
+  },
+  {
+    "part": "control.cancel",
+    "field": "label",
+    "scenario": ["loading"],
+    "plan": "Cancel planning",
+    "inventory": "Cancel inventory scan",
+    "kind": "allowed",
+    "reason": "Same control label differing only by the activity's domain word."
+  },
+  {
     "part": "control-cluster",
     "field": "children",
     "scenario": ["loading"],
-    "plan": "page:button:Execute",
-    "inventory": "",
+    "plan": "control.cancel, page:button:Execute",
+    "inventory": "control.cancel",
     "kind": "allowed",
     "reason": "Pages supply their own actions beside the shared controls, which keep one order."
   },

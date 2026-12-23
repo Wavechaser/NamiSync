@@ -1,7 +1,7 @@
 // Session commands own their submissions until an original reply or a
 // matching observation settles them. Navigation only changes the visible review.
 import {
-  acknowledgeInventory, controlExecution, controlIntegrity, OutcomeUnavailableError,
+  acknowledgeInventory, cancelTaskSession, controlExecution, controlIntegrity, OutcomeUnavailableError,
   refreshInventory, restoreInventory, startExecution, startInventoryIntegrity, StartPlanUncertainError,
 } from "./bridge.js";
 import {
@@ -10,7 +10,7 @@ import {
   executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists,
   executionControlsCurrent, originalExecution, planCommand, planScopeReady, selectionCommitted, sessionState as taskSessionState, startRecovery,
 } from "./task_record.js";
-import { taskControls } from "./task_status.js";
+import { stopTarget, taskControls } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, taskStartFailureMessage } from "./task_commands.js";
 import { cause } from "./causes.js";
 
@@ -33,7 +33,7 @@ export function createSessionCommands({
   executionConfirmation, rebaselineConfirmation, adoptTaskStart, refreshTasks,
   followEligible, executionRefusalMessage, renewReviewAction, retainReviewOutcome,
   cancelReviewWindow, retireInventoryDetail, invalidateInventoryReview,
-  readInventory, readPlan, readUncertainExecution, flushInventorySearch,
+  readInventory, readPlan, readUncertainExecution, flushInventorySearch, abandonFolderCheck,
 }) {
   function ownedAttemptRecovery(attempt, stillOwned, present = null) {
     return (recovery) => {
@@ -88,11 +88,69 @@ export function createSessionCommands({
     task.attempts.executionAttempt = null;
     task.attempts.inventoryAction = null;
     task.attempts.executionControlAttempt = null;
+    task.attempts.stop = null;
+  }
+
+  // Stop a folder check, scan or planning; the task and its Setup stay. A folder
+  // check ends here, so its start is never sent; a known session is asked to cancel.
+  async function stopTask(task) {
+    if (!ownsTask(task) || stopTarget(task)?.canStop !== true || abandonFolderCheck(task)) return;
+    const { sessionId } = task.snapshot;
+    const attempt = { actionName: "cancel", pending: true, accepted: false, superseded: false,
+      refusal: null, recovery: null };
+    const stillOwned = () => ownsTask(task) && task.attempts.stop === attempt;
+    task.attempts.stop = attempt;
+    try {
+      const request = cancelTaskSession(task.id, sessionId, ownedAttemptRecovery(attempt, stillOwned));
+      // The page says Cancel was requested only once it has been.
+      renderTasks();
+      const result = await request;
+      if (!stillOwned()) return;
+      attempt.pending = false;
+      attempt.recovery = null;
+      attempt.accepted = result.accepted;
+      // Not accepted means the session ended or is already canceling, which its live status says.
+      if (!result.accepted || attempt.superseded) task.attempts.stop = null;
+    } catch (error) {
+      if (!stillOwned()) return;
+      attempt.pending = false;
+      attempt.recovery = null;
+      // The live status already says what a superseded request did.
+      if (attempt.superseded) task.attempts.stop = null;
+      else attempt.refusal = error instanceof OutcomeUnavailableError ? cause("stop_unconfirmed")
+        : cause("control_refused", { action: "cancel" });
+    }
+    renderTasks();
+  }
+
+  async function checkStopOutcome(task) {
+    const attempt = task.attempts.stop;
+    if (!ownsTask(task) || !checkableOutcome(attempt?.recovery) || attempt.recovery.checking) return;
+    try {
+      await attempt.recovery.check();
+    } catch (_error) {
+      // The live recovery handle retains the original outcome.
+    } finally {
+      if (ownsTask(task) && task.attempts.stop === attempt) renderTasks();
+    }
+  }
+
+  function observeStop(task, changed, ended, controlState) {
+    const { stop } = task.attempts;
+    if (stop === null) return;
+    // A stop belongs to the session it was sent to, never to the task's next one.
+    if (changed || ended) task.attempts.stop = null;
+    else if (controlState !== null && !["pending", "held", "running"].includes(controlState)) {
+      // The live lifecycle now says what the request did.
+      if (stop.pending) stop.superseded = true;
+      else task.attempts.stop = null;
+    }
   }
 
   function observeSessionCommands(task, before, controlState = null) {
     const changed = before.sessionId !== task.snapshot.sessionId;
     const ended = taskSessionState(task) !== "active";
+    observeStop(task, changed, ended, controlState);
     const { executionAttempt, executionControlAttempt: control, inventoryAction } = task.attempts;
     if (executionAttempt && task.snapshot.executionSessionId !== null
         && executionAttempt.requestId === task.snapshot.planRequestId) {
@@ -558,6 +616,6 @@ export function createSessionCommands({
     executeReviewedPlan, controlReviewedExecution, retryIndependentCancelOutcome,
     canCancelAfterFixedReviewOutcome, settleExecutionAdmission, settleUnlistedExecution,
     startInventoryIntegrityAction, controlInventoryIntegrity, checkInventoryOutcome, runInventoryAction,
-    observeSessionCommands, retireSessionCommands,
+    observeSessionCommands, retireSessionCommands, stopTask, checkStopOutcome,
   };
 }

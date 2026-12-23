@@ -86,6 +86,7 @@ const COMMAND_POLICY_JSON = `{
   "mutate_plan_highlighted_selection": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "start_execution": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "control_execution": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "cancel_task_session": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "control_all_tasks": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "read_task_snapshot": {"response_policy": "drain-30-seconds", "retry": "none", "phase": "open"},
   "release_terminal_session": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -1283,6 +1284,21 @@ export function controlExecution(taskId, sessionId, action, onDelayed = null) {
   return dispatchAttempt(
     "control_execution",
     Object.freeze({ task_id: taskId, session_id: sessionId, action }),
+    (value) => validateControlReceipt(value, sessionId),
+    PLAN_VIEW_TIMEOUT_MS, false, onDelayed,
+  );
+}
+
+// The host decides whether the session can still stop: one that ended or was
+// released answers a receipt that is not accepted.
+export function cancelTaskSession(taskId, sessionId, onDelayed = null) {
+  requireTaskId(taskId, "cancelTaskSession");
+  if (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)) {
+    throw new TypeError("cancelTaskSession requires a session id");
+  }
+  return dispatchAttempt(
+    "cancel_task_session",
+    Object.freeze({ task_id: taskId, session_id: sessionId }),
     (value) => validateControlReceipt(value, sessionId),
     PLAN_VIEW_TIMEOUT_MS, false, onDelayed,
   );

@@ -29,6 +29,7 @@ const names = [
   "acknowledgeInventory",
   "admitLocation",
   "BridgeTransportError",
+  "cancelTaskSession",
   "closeTask",
   "controlAllTasks",
   "controlIntegrity",

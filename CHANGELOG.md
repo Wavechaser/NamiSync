@@ -384,6 +384,16 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Cancel a folder check, a scan or planning (2026-12-23)
+
+- A task offers Cancel during its folder check, its scans and planning
+  without closing it. Planning now stops within about two seconds, saves
+  and shows no plan, and frees its volumes; a plan already saved stands.
+- Cancel is offered once the task's session is known, and the page says
+  a cancel was requested only after sending one.
+- A canceled or failed run's time line reads Canceled or Failed, not
+  Completed, and closing a finished task no longer says it is canceling.
+
 #### Add a note to a History run (2026-12-23)
 
 - A run's detail in History takes one short note: add, edit or remove it

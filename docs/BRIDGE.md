@@ -386,7 +386,7 @@ Original-result retention applies to `create_task`, `start_plan`,
 `acknowledge_inventory`, `restore_inventory`,
 `plan_again`, `start_execution`, `mutate_plan_selection`,
 `mutate_plan_scope`, `mutate_plan_highlighted_selection`, `control_execution`,
-`control_all_tasks`, `release_terminal_session` and `close_task`. Existing domain receipts do not
+`cancel_task_session`, `control_all_tasks`, `release_terminal_session` and `close_task`. Existing domain receipts do not
 provide a complete replacement: they can expire with retirement, replay a current
 projection or omit a no-effect disposition. No identical resend is introduced.
 
@@ -681,6 +681,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `mutate_plan_highlighted_selection` | `{task_id:TaskId,command_id:HexId,expected_view_revision:SafeInt,expected_highlight_revision:SafeInt,expected_selection_revision:SafeInt,selected:boolean}` | `PlanViewSummary` | observed original result; 5 s feedback; no mutation replay |
 | `start_execution` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,destructive_acknowledged:boolean}` | task/session start or `{disposition:"in-flight"\|"frozen"\|"conflict"\|"confirmation-required",revision:SafeInt,state:"reviewing"\|"committing"\|"committed",session:null\|{request_id:HexId,session_id:HexId}}` | observed original result; 5 s feedback; no mutation replay |
 | `control_execution` | `{task_id:TaskId,session_id:HexId,action:"pause"\|"resume"\|"cancel"}` | `{code:string,session_id:HexId,before:null\|string,after:null\|string,detail:string,accepted:boolean}` | observed original result; 5 s feedback; no mutation replay |
+| `cancel_task_session` | `{task_id:TaskId,session_id:HexId}` | as `control_execution`; a session that is no longer the task's own answers `code:"not-found"`, `accepted:false` | observed original result; 5 s feedback; no mutation replay |
 | `control_all_tasks` | `{action:"pause"\|"resume"}` | `{paused:SafeInt,held:SafeInt,already_pausing:SafeInt,still_running:SafeInt,resumed:SafeInt}`; Pause all reports `resumed:0`, Resume all only `resumed` | async-small; observed original result; 5 s feedback; no mutation replay |
 | `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v7 | 30 s client / 25 s server, repeatable read |
 | `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -825,6 +826,16 @@ precedes current-publication checks. Fresh admission requires nonempty complete
 server scope and shares the 48-entry inventory command capacity. Changed
 original intent conflicts. `control_integrity` is an observed direct mutation
 with exact task/session/action (pause, resume or cancel).
+
+`cancel_task_session` stops the task's current scan or planning session without
+closing the task: it is the cancel that Close requests, without the close. An
+accepted reply says only that the stop was requested; the session's snapshot says
+how it ended, so a save already under way still completes. A stop that comes too
+late is an ordinary `accepted:false` reply, never an error: `illegal-state` with
+the session's state while it is retained, `not-found` once it was released or
+replaced or its task closed. Asking again is therefore safe. Execution and
+integrity sessions keep their own control commands and answer `task_unavailable`
+here.
 
 The required `execution_session_id` is null on blank, standalone Inventory
 and planning tasks. On an executing Sync task it equals the current session
