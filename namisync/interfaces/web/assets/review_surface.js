@@ -24,7 +24,8 @@ const classes = (...names) => names.filter(Boolean).join(" ");
 // - headerClass, header: an extra header card class and the header content;
 // - status: review_status.js options except meta, which holds Previous run and
 //   the Details toggle;
-// - onPreviousRun(runToken): opens that run in History;
+// - onPreviousRun(runToken): opens that run in History; focusPreviousRun() gives
+//   the link the focus on return;
 // - detailsAction: the Details toggle's data-action;
 // - toolbar: review_toolbar.js options;
 // - contentClass, tableClass: the content wrapper's class and an extra table card class;
@@ -53,7 +54,10 @@ export function createReviewSurface({
     previousToken = runToken;
     previousRun.hidden = runToken === null;
   }
+  // Enter still held from Back to task, which focuses the link, does not press it.
+  previousRun.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.repeat) event.preventDefault(); });
   previousRun.addEventListener("click", () => onPreviousRun(previousToken));
+  const focusPreviousRun = () => previousRun.focus();
 
   const detailsToggle = element("button", "nami-button nami-button--clear nami-plan-review__details-toggle");
   detailsToggle.type = "button";
@@ -147,6 +151,6 @@ export function createReviewSurface({
 
   return Object.freeze({
     element: root, status: reviewStatus, toolbar: reviewToolbar, details: reviewDetails,
-    detailsToggle, rowMenu, createMenu, syncPreviousRun, syncDetails, showDetails, detailsHasFocus, restoreDetailsFocus, suspend, dispose,
+    detailsToggle, rowMenu, createMenu, syncPreviousRun, focusPreviousRun, syncDetails, showDetails, detailsHasFocus, restoreDetailsFocus, suspend, dispose,
   });
 }

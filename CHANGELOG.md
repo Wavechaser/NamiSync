@@ -384,6 +384,11 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Return to the task from its previous run (2026-12-23)
+
+- A run opened with a task's Previous run offers Back to task. Opened any
+  other way, or once that task has closed, it offers Back to runs as before.
+
 #### Open the previous run from the task that replaced it (2026-12-23)
 
 - A task started by Retry or an edited Setup shows Previous run on its page

@@ -131,7 +131,7 @@ if (process.argv[3] === "rail") {
     "appearance.js": 'export const installAppearanceReceiver = () => ({});',
     "theme.js": 'export const installCombobox = () => ({}); export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({invalidate(){},refresh(){return Promise.resolve();},open(){}});',
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
-    "history.js": 'export const createHistoryPage = () => ({element: new HTMLElement("section"), enter(){}});',
+    "history.js": 'export const createHistoryPage = () => ({element: new HTMLElement("section"), enter(){}, tasksChanged(){}});',
     "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = () => ({element: new HTMLElement("section"), enter(){}});',
     "data_commands.js": 'export const createDataCommands = () => ({});',
     "about.js": 'export const installAboutNotices = () => ({element: new HTMLElement("dialog")});',

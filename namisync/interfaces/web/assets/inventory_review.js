@@ -1112,5 +1112,5 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     baselineMenu.reconcile();
   }
 
-  return Object.freeze({ element: pane, render, suspend: surface.suspend, dispose, userGesture: () => tree?.userGesture() });
+  return Object.freeze({ element: pane, render, suspend: surface.suspend, dispose, focusPreviousRun: surface.focusPreviousRun, userGesture: () => tree?.userGesture() });
 }

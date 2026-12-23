@@ -283,6 +283,7 @@ async function loadScenario({
         renderDraft(task, form, view) { harness.task = task; harness.draft = { form, view }; harness.model = null; },
         renderSettings() { harness.settingsVisible = true; },
         renderHistory() { harness.historyVisible = true; },
+        focusPreviousRun() { (harness.previousRunFocus ??= []).push([harness.historyVisible, harness.task.id]); },
       };
     }
     // scenario ${scenarioId}
@@ -359,7 +360,7 @@ async function loadScenario({
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
-    "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){ globalThis.setupAppHarness.historyEntries = (globalThis.setupAppHarness.historyEntries ?? 0) + 1; },enterRun(){ globalThis.setupAppHarness.historyRunEntries = (globalThis.setupAppHarness.historyRunEntries ?? 0) + 1; }}; };',
+    "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){ globalThis.setupAppHarness.historyEntries = (globalThis.setupAppHarness.historyEntries ?? 0) + 1; },enterRun(origin){ globalThis.setupAppHarness.historyOrigins = [...globalThis.setupAppHarness.historyOrigins ?? [], origin]; },tasksChanged(){ globalThis.setupAppHarness.historyTasks = globalThis.setupAppHarness.historyOrigins?.map((taskId) => globalThis.setupAppHarness.history.taskOpen(taskId)); }}; };',
     // History's owner as app.js composes it: the probe acts as History's Open in Setup.
     "history_commands.js": 'export function createHistoryCommands(deps) { globalThis.setupAppHarness.history = deps; return {enter(){}}; }',
     "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = (createCommands) => { createCommands(() => {}, () => {}); return {element:new HTMLElement("section",document),enter(){}}; };',
@@ -3654,7 +3655,9 @@ for (const inventory of [false, true]) {
   });
 
   // Previous run on the new task's page: History opens on that run with no command,
-  // and the task's card returns to the task.
+  // told which task to return to. Back to task goes there as the task's card does
+  // and gives the link on the page then shown the focus. History hears of each rendered task
+  // list, so it knows when that task has gone.
   cases.set(`previous-run-${name}`, async () => {
     const scenario = await replaceScenario({ inventory });
     const { harness, sent, receipt } = scenario;
@@ -3668,12 +3671,25 @@ for (const inventory of [false, true]) {
     const asked = harness.calls.length;
     scenario.page.onPreviousRun(harness.task.snapshot.predecessor.run_token);
     assert.deepEqual({ ...nav.location }, { page: "history", taskId: REPLACED_BY, run: "9".repeat(32) });
-    assert.deepEqual([harness.historyVisible, harness.historyRunEntries, harness.historyEntries], [true, 1, entered]);
+    assert.deepEqual([harness.historyVisible, harness.historyEntries], [true, entered]);
+    assert.deepEqual(harness.historyOrigins, [REPLACED_BY]);
     assert.equal(harness.probe.selected, REPLACED_BY);
     await turns();
     assert.equal(harness.calls.length, asked, "opening it sends no command");
-    harness.probe.select(REPLACED_BY);
-    assert.deepEqual([nav.location.page, harness.historyVisible, harness.task.id], ["task", false, REPLACED_BY]);
+    harness.probe.select(TASK_B);
+    harness.railCallbacks.onHistory();
+    assert.equal(harness.previousRunFocus, undefined);
+    harness.history.showTask(REPLACED_BY);
+    assert.deepEqual([nav.location.page, harness.previousRunFocus], ["task", [[false, REPLACED_BY]]]);
+    assert.equal(harness.drains.at(-1).args[1], receipt.session_id, "as the card shows it");
+    // The task closes while History shows its run.
+    const deliverList = await holdList(harness);
+    scenario.page.onPreviousRun("9".repeat(32));
+    scenario.listed.splice(1, 1);
+    await deliverList(scenario.listed);
+    await until(() => harness.probe.task(REPLACED_BY) === undefined, "the task has gone");
+    await turns();
+    assert.deepEqual([nav.location.page, harness.historyTasks], ["history", [false, false]], "History stays, and was told");
   });
 
   cases.set(`replace-confirm-${name}`, async () => {

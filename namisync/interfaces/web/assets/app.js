@@ -109,6 +109,13 @@ const nav = createNavigation((from, to) => {
 // given the run's folders as typed text (M2-B6 O3).
 const historyPage = createHistoryPage((render) => createHistoryCommands({
   nav, render, openInSetup: (entry, report) => taskCommands.createBlankTask(entry, report),
+  taskOpen: (taskId) => tasks.has(taskId),
+  // Back to task: the task's page as its rail card opens it, on Previous run.
+  // That page can be the task's other one than the run was opened from.
+  showTask(taskId) {
+    selectTask(taskId);
+    panel.focusPreviousRun();
+  },
 }));
 const {
   leaveLocation, switchTaskPane, taskFunctionOptions,
@@ -286,7 +293,10 @@ function renderTasks() {
   );
   let task = null;
   if (nav.location.page === "settings") panel.renderSettings();
-  else if (nav.location.page === "history") panel.renderHistory(historyPage.element);
+  else if (nav.location.page === "history") {
+    panel.renderHistory(historyPage.element);
+    historyPage.tasksChanged();
+  }
   else if (nav.location.page === "locations" || nav.location.page === "database") {
     panel.renderData(dataPage.element, nav.location.page === "locations" ? "Locations" : "Database");
   }
@@ -337,7 +347,7 @@ function showHistory() {
 function showPreviousRun(run) {
   nav.go({ page: "history", run });
   renderTasks();
-  historyPage.enterRun();
+  historyPage.enterRun(nav.location.taskId);
 }
 
 function showData(page) {

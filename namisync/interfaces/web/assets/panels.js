@@ -124,6 +124,8 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     renderHistory: (page) => renderPage("History", page),
     renderData: (page, label) => renderPage(label, page),
     userGesture: () => (content === review.element ? review : inventory).userGesture?.(),
+    // The review page now shown takes the focus on its Previous run link.
+    focusPreviousRun: () => (content === review.element ? review : inventory).focusPreviousRun(),
     // Whether a task review page, Plan or Integrity, is shown.
     get reviewShown() { return content === review.element || content === inventory.element; },
   });

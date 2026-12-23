@@ -38,7 +38,7 @@ const UNREADABLE = Object.freeze({
   unavailable: "History's files could not be read. Check access to the NamiSync data folder, then select Refresh.",
 });
 const READ_FAILED = "History could not be read. Select Refresh to try again.";
-const UNKNOWN_RUN = "History does not hold this run now. Go back to the run list, or select Refresh.";
+const unknownRun = (back) => `History does not hold this run now. Go back to ${back}, or select Refresh.`;
 
 // What the note editor says of its last save, by its state (history_commands.js).
 const NOTE_STATUS = Object.freeze({
@@ -246,6 +246,8 @@ export function createHistoryPage(createCommands) {
       paging.release();
       commands.back();
     });
+    // Enter held since the control that opened the run does not press Back.
+    backButton.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.repeat) event.preventDefault(); });
     const summary = element("section", "nami-card nami-history__summary");
     const summaryHeading = element("h3", "nami-history__summary-heading");
     const summaryTimes = element("p", "nami-history__times");
@@ -423,7 +425,7 @@ export function createHistoryPage(createCommands) {
   function readerMessage(state, reason, empty) {
     if (state === "unreadable") return UNREADABLE[reason] ?? READ_FAILED;
     if (state === "failed") return READ_FAILED;
-    if (state === "unknown-run") return UNKNOWN_RUN;
+    if (state === "unknown-run") return unknownRun(model.backToTask ? "the task" : "the run list");
     if (state === "run-changed") return "History changed while reading this run. Select Refresh to read it again.";
     if (state === "cursor-invalid") return "History can no longer find this place in the run list. Select Newest.";
     return empty;
@@ -602,6 +604,8 @@ export function createHistoryPage(createCommands) {
     updateText(v.status, shown.delayed ? "Still reading History…" : "");
     v.status.hidden = !shown.delayed;
     if (inDetail) {
+      // One button, so a label that changes under it keeps the focus.
+      updateText(v.backButton.children[1], shown.backToTask ? "Back to task" : "Back to runs");
       v.runRows.setRows([]);
       paintSummary(shown.detail);
       paintNote(shown.detail.note);
@@ -634,11 +638,13 @@ export function createHistoryPage(createCommands) {
       }
       return view.root;
     },
-    enter: commands.enter,
-    // Entered on a run from another page's link, whose focus left with that
-    // page: Back takes it at once, as when a run is opened from the list.
-    enterRun() {
-      commands.enter();
+    enter: () => commands.enter(),
+    tasksChanged: commands.tasksChanged,
+    // Entered on a run from a task's Previous run, whose focus left with that
+    // page: Back, which returns there, takes it at once, as when a run is
+    // opened from the list.
+    enterRun(origin) {
+      commands.enter(origin);
       view.backButton.focus();
     },
   });

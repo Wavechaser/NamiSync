@@ -154,12 +154,14 @@ def test_history_layout_and_open_in_setup_create_one_task_with_the_run_folders(
     assert report["pruned"]["empty"] == "Items pruned."
     assert report["pruned"]["counts"].startswith("1 item")
     # Previous run (M2-B9b): the synced task, replaced through Edit setup, leaves
-    # its run in History; the new task's link opens it with Enter, Back to runs
-    # takes the focus, and the rail returns.
+    # its run in History. The new task's link opens it with Enter, Back to task
+    # takes the focus and with Enter returns it to the link; from the rail or the
+    # run list the same run goes back to the runs.
     assert report["replaced"] == {
         "before": False, "label": "Previous run", "name": "Previous run in History", "focused": True, "tab": 0,
         "in_view": True, "unclipped": True, "beside_details": True, "old_gone": True, "predecessor": True,
         "run_known": True, "kept": None,
     }
-    assert report["previous_run"] == {
-        "focus_on_back": True, "times": opened["started"], "folders": report["detail_default"]["folders"], "task_shown": False, "returned": True}
+    assert report["previous_run_back"] == {
+        "focus_on_back": True, "times": opened["started"], "folders": report["detail_default"]["folders"], "task_shown": False,
+        "returned": True, "rail": [opened["started"], True, None], "listed": True}

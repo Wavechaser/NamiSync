@@ -289,6 +289,16 @@ for (const [kept, says] of [["audit-degraded", cause("replace_kept_audit")], ["c
       calls.length = 0;
       link.dispatch("click");
       assert.deepEqual(calls, [["onPreviousRun", predecessor.run_token]]);
+      document.activeElement = null;
+      pages[page].focusPreviousRun();
+      // Compared by identity: a printed difference of two nodes is unbounded.
+      assert.ok(document.activeElement === link, "the page's own link takes the focus on return");
+    }
+    // Enter still held from Back to task does not press it; a new press does.
+    for (const repeat of [true, false]) {
+      let prevented = false;
+      link.dispatch("keydown", { key: "Enter", repeat, preventDefault() { prevented = true; } });
+      assert.equal(prevented, repeat, "Enter held from Back to task does not press Previous run");
     }
   }
   // Another task shown on the same page brings its own run.

@@ -135,6 +135,9 @@ function historyApp() {
   let model = null;
   // Each Open in Setup the page asks for: its entry, its report and its answer.
   const setups = [];
+  // The task list, and each task Back to task returned to.
+  const open = new Set(["task-new", "task-other"]);
+  const returns = [];
   const page = createHistoryPage((render) => createHistoryCommands({
     nav, render: (value) => { model = value; render(value); },
     openInSetup(entry, report) {
@@ -142,10 +145,15 @@ function historyApp() {
       setups.push({ entry, report, ...answer });
       return answer.promise;
     },
+    taskOpen: (taskId) => open.has(taskId),
+    showTask(taskId) {
+      returns.push(taskId);
+      nav.go({ page: "task", taskId });
+    },
   }));
   const root = { value: null };
   const view = {
-    nav, moves, setups,
+    nav, moves, setups, tasks: open, returns, tasksChanged: () => page.tasksChanged(),
     get model() { return model; },
     async enter() {
       nav.go({ page: "history" });
@@ -154,10 +162,10 @@ function historyApp() {
       await flush();
       return root.value;
     },
-    async enterRun(run) {
+    async enterRun(run, origin = "task-new") {
       nav.go({ page: "history", run });
       root.value = page.element;
-      page.enterRun();
+      page.enterRun(origin);
     },
     get root() { return root.value; },
     list: () => byClass(root.value, "nami-history__list"),
@@ -905,9 +913,9 @@ const cases = {
   },
 
   // Previous run on a task's page (M2-B9b) enters History on one run: it is read
-  // and no list, also over a run left open. A run History does not hold says so,
-  // and Back to runs then reads the list; the task stays the selected one. Back
-  // to runs takes the focus the link's page left, before any reply, and keeps it.
+  // and no list, also over a run left open. Back to task takes the focus the
+  // link's page left, before any reply, keeps it and returns to that task. A run
+  // History does not hold says so and names the way back that is offered.
   async fromTask() {
     calls.length = 0;
     const view = await openedRun(summary());
@@ -915,22 +923,108 @@ const cases = {
     const focused = () => globalThis.document.activeElement;
     globalThis.document.createElement("button").focus();
     view.enterRun(token(9));
-    assertSameNode(focused(), view.button("Back to runs"), "focus goes to Back while the run is read");
+    assertSameNode(focused(), view.button("Back to task"), "focus goes to Back while the run is read");
+    assert.equal(view.button("Back to runs"), undefined, "one button");
     await flush();
     assert.deepEqual(sent(), [["run", token(9)], ["items", token(9), 0, null, null]]);
     assert.equal(view.rows(view.detail()).length, 0, "the run left open is gone");
     await answer("run", { state: "unknown-run", reason: null, run: null });
     await answer("items", { state: "unknown-run", reason: null, page: null });
     assert.equal(view.summaryMessage().textContent,
-      "History does not hold this run now. Go back to the run list, or select Refresh.");
+      "History does not hold this run now. Go back to the task, or select Refresh.");
     assert.equal(view.itemMessage().hidden, true);
     assert.equal(view.outcome().hidden, true);
-    assertSameNode(focused(), view.button("Back to runs"), "the replies move no focus");
-    view.button("Back to runs").click();
-    assert.deepEqual(sent(), [["list", null, null]], "the list was never read on this entry");
+    assertSameNode(focused(), view.button("Back to task"), "the replies move no focus");
+    view.button("Back to task").click();
+    await flush();
+    assert.deepEqual(view.returns, ["task-new"]);
+    assert.deepEqual(sent(), [], "no run list is read");
+    assert.equal(view.nav.location.page, "task");
+  },
+
+  // Back returns to the task for that one visit only.
+  async originEnds() {
+    calls.length = 0;
+    const view = historyApp();
+    const back = () => byClass(view.root, "nami-history__back");
+    const read = async (through = 3) => {
+      await answer("run", found(summary()));
+      await answer("items", items(token(1), 0, through));
+    };
+    const enterRun = async (through) => {
+      view.nav.go({ page: "task", taskId: "task-new" });
+      await view.enterRun(token(1));
+      assert.equal(back().textContent, "Back to task");
+      await read(through);
+    };
+    const toRuns = async (why, listShown = false) => {
+      assert.equal(back().textContent, "Back to runs", why);
+      back().click();
+      assert.deepEqual(view.returns, [], why);
+      assert.deepEqual([view.nav.location.page, view.nav.location.run], ["history", null], why);
+      if (!listShown) await answer("list", listed([summary()]));
+    };
+
+    // Refresh and the run's item pages keep it.
+    await enterRun(40);
+    view.button("Next").click();
+    await answer("items", items(token(1), 32, 40));
+    assert.equal(back().textContent, "Back to task");
+    view.button("Refresh").click();
+    assert.equal(back().textContent, "Back to task");
+    await answer("run", found(summary()));
+    await answer("items", items(token(1), 0, 40));
+    await answer("items", items(token(1), 32, 40));
+    assert.equal(back().textContent, "Back to task");
+
+    // The task leaves the list: another task's going says nothing, its own turns
+    // the button under the focus, and what the page says of a missing run.
+    view.button("Refresh").click();
+    await answer("run", { state: "unknown-run", reason: null, run: null });
+    await answer("items", { state: "unknown-run", reason: null, page: null });
+    const button = back();
+    button.focus();
+    view.tasks.delete("task-other");
+    view.tasksChanged();
+    assert.equal(button.textContent, "Back to task");
+    view.tasks.delete("task-new");
+    view.tasksChanged();
+    assertSameNode(back(), button);
+    assertSameNode(globalThis.document.activeElement, button, "the new label keeps the focus");
+    assert.equal(view.summaryMessage().textContent,
+      "History does not hold this run now. Go back to the run list, or select Refresh.");
+    view.tasks.add("task-new");
+    view.tasksChanged();
+    await toRuns("a task that went does not come back");
+
+    // From the run list the same run goes back to the list.
+    await view.open();
+    await read();
+    await toRuns("opened from the run list", true);
+
+    // Gone before any render said so: the click goes to the runs, not the task.
+    await enterRun();
+    view.tasks.delete("task-new");
+    assert.equal(back().textContent, "Back to task");
+    back().click();
+    assert.deepEqual([view.returns, view.nav.location.page, view.nav.location.run], [[], "history", null]);
     await answer("list", listed([summary()]));
-    assert.equal(view.rows(view.list()).length, 1);
-    assert.deepEqual({ ...view.nav.location }, { page: "history", taskId: "task-new", run: null });
+    view.tasks.add("task-new");
+
+    // Left by the rail and entered by it again, on the run left open.
+    await enterRun();
+    view.nav.go({ page: "task", taskId: "task-other" });
+    await view.enter();
+    await read();
+    await toRuns("entered from the rail");
+
+    // Enter still held since the link does not press Back.
+    await enterRun();
+    for (const [event, stopped] of [[{ key: "Enter", repeat: true }, 1], [{ key: "Enter", repeat: false }, 0]]) {
+      let prevented = 0;
+      back().dispatch("keydown", { ...event, preventDefault() { prevented += 1; } });
+      assert.equal(prevented, stopped);
+    }
   },
 
   // Open in Setup (M2-B6 O3): offered in run detail for a sync run with both

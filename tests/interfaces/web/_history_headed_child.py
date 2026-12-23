@@ -6,7 +6,8 @@ pair through Setup, Create plan and Execute, opens History, measures its layout
 at the window's default and minimum sizes, opens the sync run and presses Open
 in Setup with a trusted double click, then returns to History. Last it starts
 the synced task's edited Setup, which replaces that task, and opens the sync run
-again through the new task's Previous run (M2-B9b). The page reads tasks and
+again through the new task's Previous run (M2-B9b), returns with Back to task and
+opens the run from the rail and the list. The page reads tasks and
 Setup through the bridge; the parent judges what the child reports.
 """
 
@@ -17,7 +18,7 @@ import json
 from _page_journey import run_page_steps
 
 
-SCREENSHOTS = ("list-minimum", "detail-minimum", "setup-opened", "note-editing", "note-saved", "previous-run")
+SCREENSHOTS = ("list-minimum", "detail-minimum", "setup-opened", "note-editing", "note-saved", "previous-run", "back-to-runs")
 NOTE = "Folders from the Sync run started {started}. Settings are the current defaults, not that run's."
 # The host's minimum logical window size (host.py).
 MINIMUM = (1024, 640)
@@ -356,15 +357,24 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
 """, None),
     ("previous_run", r"""
   await until(inDetail, "the replaced task's run");
-  const opened = {focus_on_back: document.activeElement === button("Back to runs"), times: text(detail().querySelector(".nami-history__times")), task_shown: action("previous-run") !== null,
+  const opened = {focus_on_back: document.activeElement === button("Back to task") && button("Back to runs") === null, times: text(detail().querySelector(".nami-history__times")), task_shown: action("previous-run") !== null,
     folders: [...detail().querySelectorAll(".nami-history__folder")].map((item) => item.textContent)};
-  // History's Back goes to its run list; the task's card goes back to the task.
-  button("Back to runs").click();
-  await until(() => shown(list()) && syncRow() !== null, "the run list from the linked run");
-  card().click();
-  await until(() => !shown(page()) && action("previous-run"), "the task again");
-  return {...opened, returned: card().ariaCurrent === "page"};
+  journey.linked = opened;
+  return {key: "Enter"};
 """, None),
+    # Back to task returns to the link; entered from the rail, the same run goes back to the runs.
+    ("previous_run_back", r"""
+  await until(() => !shown(page()) && action("previous-run"), "the task again");
+  const returned = card().ariaCurrent === "page" && document.activeElement === action("previous-run");
+  document.querySelector(".nami-task-rail__history").click();
+  await until(inDetail, "the same run from the rail");
+  const rail = [text(detail().querySelector(".nami-history__times")), button("Back to runs") !== null, button("Back to task")];
+  button("Back to runs").click();
+  await until(() => shown(list()) && syncRow() !== null, "the run list");
+  syncRow().querySelector(".nami-history__open").click();
+  await until(inDetail, "the run from the list");
+  return {...journey.linked, returned, rail, listed: button("Back to runs") !== null && button("Back to task") === null};
+""", "back-to-runs"),
 )
 
 

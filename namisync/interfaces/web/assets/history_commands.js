@@ -38,13 +38,15 @@ export const NEWER_PAGES = 64;
 // another. Run detail shows the committed prefix under the watermark its first
 // page captured, stops where a page reports no more, and Refresh starts a new
 // traversal without one. render(model) receives a frozen model of what to show.
-// It also owns the note editor (M2-B11, below).
+// It also owns the note editor (M2-B11, below) and, for a run entered from a
+// task's Previous run, that task as the place Back returns to (origin, below).
 // openInSetup(entry, report) creates a new task whose Setup takes a sync run's
 // recorded folders as typed text (app.js), reports its delays and refusals and
-// answers when it ends.
-export function createHistoryCommands({ nav, render, openInSetup }) {
-  if (typeof render !== "function" || typeof nav?.go !== "function" || typeof openInSetup !== "function") {
-    throw new TypeError("History commands need navigation, a render callback and Open in Setup");
+// answers when it ends. taskOpen(taskId) says whether a task is in the task
+// list and showTask(taskId) returns to that task's page.
+export function createHistoryCommands({ nav, render, openInSetup, taskOpen, showTask }) {
+  if (typeof nav?.go !== "function" || [render, openInSetup, taskOpen, showTask].some((value) => typeof value !== "function")) {
+    throw new TypeError("History commands need navigation, a render callback, Open in Setup and the open tasks");
   }
   const reads = slot("history-read");
   let filter = Object.freeze([]);
@@ -65,6 +67,14 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
   // another run's note replaces it, but not while a save runs, so the save's
   // result always has its editor.
   let editor = null;
+  // The id of the task whose Previous run entered History, for that visit to
+  // that run: any other entry ends it, as does the task leaving the list.
+  // Refresh and the run's item pages keep it.
+  let origin = null;
+  function currentOrigin() {
+    if (origin !== null && !taskOpen(origin)) origin = null;
+    return origin;
+  }
 
   // wanted: the item page the user last asked for, which Refresh returns to.
   function emptyDetail(token, wanted = 0) {
@@ -87,6 +97,7 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
       filter,
       range,
       run,
+      backToTask: currentOrigin() !== null,
       delayed: run === null ? list.delayed : shown.summaryDelayed || shown.itemDelayed,
       list: Object.freeze({
         state: list.state, reason: list.reason,
@@ -260,8 +271,9 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
   }
 
   // Entering the page from another one: the first run page under the kept
-  // filter, or the selected run read afresh.
-  function enter() {
+  // filter, or the selected run read afresh. from is a task's Previous run.
+  function enter(from = null) {
+    origin = from;
     Object.assign(list, { after: null, newer: [], page: null, state: "idle", reason: null, delayed: false });
     if (nav.location.run === null) void readList();
     else readRun();
@@ -316,13 +328,23 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     readRun();
   }
 
+  // Entered from a task still in the list, Back returns to it instead.
   function back() {
     if (nav.location.page !== "history" || nav.location.run === null) return;
+    if (currentOrigin() !== null) {
+      showTask(origin);
+      return;
+    }
     nav.go({ page: "history", run: null });
     reads.renew();
     detail = emptyDetail(null);
     if (list.state === "listed") publish();
     else void readList();
+  }
+
+  // The task list was rendered: Back is worded anew once its task has gone.
+  function tasksChanged() {
+    if (origin !== null && currentOrigin() === null) publish();
   }
 
   // Open in Setup for the shown sync run: one attempt at a time, whose reports
@@ -425,7 +447,7 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
 
   publish();
   return Object.freeze({
-    enter, refresh, setFilter, setRange, older, newer, newest, openRun, back, itemPage, openInSetup: openRunInSetup,
+    enter, refresh, setFilter, setRange, older, newer, newest, openRun, back, tasksChanged, itemPage, openInSetup: openRunInSetup,
     editNote, typeNote, cancelNote, saveNote,
   });
 }

@@ -724,7 +724,7 @@ that run in [History](#navigation) and sends no command. A task that never ran p
 on the link it was given, so the link can name an older attempt's run; without a run
 there is no link. It also shows beside a kept task's note, although some or all of that
 run may be missing: History looks for the run when it opens, and says when it does not
-hold it. Back to runs goes to History's run list; the task's card returns to the task.
+hold it. [Back to task](#history-page) there returns to this page, on Previous run.
 
 **A kept task.** When the old task stays, both are listed and the new one has a label
 of its own. Until the old one is gone, the new task's status says why:
@@ -1539,13 +1539,25 @@ for a later page, that page under the new watermark, or the last page when it
 no longer exists. Back to runs shows the run page it left, or reads its place
 when that page was not listed.
 
+Entered from a task's Previous run, the same button reads **Back to task** and opens
+that task's page as its rail card does. That holds for the one visit: Refresh and the
+run's item pages keep it, and entering History any other way, also on the run left
+open, reads Back to runs. A database restore or prune that finishes in between also
+ends it, as does the task leaving the task list: the button is reworded under the
+focus it may hold, and a press before the page shows that goes to the runs too.
+Either way the run stays History's selected one until Back to runs. A run History
+does not hold reads "History does not hold this run now. Go back to the run list, or
+select Refresh.", or "Go back to the task" beside Back to task. Enter still held from
+opening the run does not press the button, nor does Enter held from Back to task
+press Previous run.
+
 While a page reads, the paging button that started it keeps focus and is
 `aria-disabled`, ignoring activation, as the rail's bulk controls do; the other
 paging buttons wait disabled. A paint that hides or disables the focused
-control hands focus on: opening a run to Back to runs, also from a task's Previous
+control hands focus on: opening a run to the Back button, also from a task's Previous
 run, whose page leaves with the focus (at once, while the run is still being read;
-its replies move no focus); Back to runs to the
-opened run's row when the shown page has it, else its first row, else the
+its replies move no focus); Back to task to Previous run on the page the task
+then shows; Back to runs to the opened run's row when the shown page has it, else its first row, else the
 Activity filter; a paging button that becomes unavailable to the nearest
 available one in its group, else Refresh.
 

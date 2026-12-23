@@ -746,8 +746,13 @@ const planReviewSource = `
     };
     const element = new HTMLElement("div", "Plan review test surface");
     globalThis.planReviewHarness.element = element;
+    const link = new HTMLElement("button", "Previous run");
+    link.focus = () => { globalThis.taskHarness.focused = link; };
+    element.append(link);
+    globalThis.planReviewHarness.previousRun = link;
     return {
       element,
+      focusPreviousRun: () => link.focus(),
       userGesture: () => globalThis.planReviewHarness.traveling === true,
       render(task, view) {
         globalThis.planReviewHarness.reviewRenders.push(task);
@@ -764,8 +769,13 @@ const inventoryReviewSource = `
       globalThis.inventoryReviewHarness.callbacks = callbacks;
       const element = new HTMLElement("div");
       globalThis.inventoryReviewHarness.element = element;
+      const link = new HTMLElement("button", "Previous run");
+      link.focus = () => { globalThis.taskHarness.focused = link; };
+      element.append(link);
+      globalThis.inventoryReviewHarness.previousRun = link;
       return {
         element,
+        focusPreviousRun: () => link.focus(),
         render(task) {
           globalThis.inventoryReviewHarness.reviewRenders.push(task);
         },
@@ -837,11 +847,14 @@ const appModules = await assetModules(assetRoot, {
   "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   // History's page, counting its entries; its owner has its own probe.
-  "history.js": `export function createHistoryPage() {
-    const page = { element: new HTMLElement("section", "History page"), entries: 0, enter() { page.entries += 1; } };
+  "history.js": `export function createHistoryPage(createCommands) {
+    createCommands(() => {});
+    const page = { element: new HTMLElement("section", "History page"), entries: 0, enter() { page.entries += 1; },
+      enterRun(taskId) { page.origin = taskId; }, tasksChanged() {} };
     globalThis.taskHarness.historyPage = page;
     return page;
   }`,
+  "history_commands.js": "export const createHistoryCommands = (needs) => { globalThis.taskHarness.history = needs; };",
   // Data's page, counting its entries, as History's; its owner has its own probe.
   "data.js": `export const DATA_CONFIRMATIONS = {};
   export function createDataPage() {
@@ -3981,6 +3994,31 @@ for (const order of ["reply-first", "lifecycle-first", "round-trip", "fixed-canc
   assert.equal(renderedView(task).canCancelAfterFixedReviewOutcome, false, `${order}: accepted Cancel still fences another`);
   assert.equal(controlNotice(task.attempts.executionControlAttempt), null,
     `${order}: independent Cancel's notice leaves once its lifecycle moved`);
+  await closeControlOrderTask(task);
+}
+
+// Previous run opened from the Sync page of a linked run, which is released while
+// History shows: Back to task opens the Integrity page, whose own link takes the
+// focus; the link the run was opened with is no longer shown.
+{
+  const { planReviewHarness: plan, inventoryReviewHarness: integrity, taskHarness: harness } = globalThis;
+  const linkShown = ({ element, previousRun }) => walk(app).includes(previousRun) && element.hidden !== true;
+  const task = await openActiveUnknownOutcomeTask("6");
+  const execution = { task_id: task.id, session_id: task.snapshot.sessionId, session_kind: "sync-execution",
+    session_state: "active", session_released: false, task_kind: "sync-plan",
+    plan_request_id: task.snapshot.planRequestId, request_id: task.snapshot.planRequestId };
+  task.review.workPane = "verify";
+  await showListed(execution);
+  assert.deepEqual([linkShown(plan), linkShown(integrity)], [true, false], "a linked run shows on the Sync page");
+  plan.previousRun.focus();
+  plan.callbacks.onPreviousRun("9".repeat(32));
+  assert.deepEqual([probe.page, harness.historyPage.origin], ["history", task.id]);
+  await showListed({ ...execution, session_state: "completed", session_released: true });
+  assert.equal(probe.page, "history");
+  harness.history.showTask(task.id);
+  assert.deepEqual([probe.page, probe.selected], ["task", task.id]);
+  assert.deepEqual([linkShown(plan), linkShown(integrity)], [false, true], "released, it shows on the Integrity page");
+  assert.ok(harness.focused === integrity.previousRun, "the link on the page now shown takes the focus");
   await closeControlOrderTask(task);
 }
 
