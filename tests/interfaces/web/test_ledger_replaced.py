@@ -646,6 +646,42 @@ def test_an_inventory_read_in_flight_across_a_restore_is_refused(
         assert window.rows(task, view) == shown
 
 
+@pytest.mark.parametrize("lands", ("earlier", "before", "after"))
+def test_a_check_that_recorded_no_scan_never_republishes_the_replaced_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scanned: list[str], lands: str,
+) -> None:
+    """Such a check leaves the earlier scan published, which names the ledger it was read from."""
+
+    window, backup = _reused_ids(tmp_path, _hold_files)
+    with window.service:
+        task, view = window.viewed()
+        shown = window.rows(task, view)["rows"]
+
+        def fail(*_args):
+            raise OSError("injected")
+
+        with monkeypatch.context() as failing:
+            failing.setattr(inventory_workflow, "_register_and_scan", fail)
+            result = window.finish(task, window.activity(task, view, "verify", uuid4().hex))
+        assert result["filesystem"] == "failed", result
+        if lands == "earlier":
+            window.restore_elsewhere(backup)
+        else:
+            _around(monkeypatch, "list_inventory", lands, lambda: window.restore_elsewhere(backup))
+        for _ in range(2):
+            assert window.call("open_inventory_view", task_id=task) == {"error": "ledger_restored"}
+        restored = window.records(), window.visibility()
+        assert window.rows(task, view)["rows"] == shown
+        scanned.clear()
+        # The page sends the task's current request, whichever publication it shows.
+        current = {**view, "request_id": window.registry._tasks[task].request_id}
+        for kind in ("refresh", "baseline", "verify", "rebaseline"):
+            assert "error" in window.activity(task, current, kind, uuid4().hex), kind
+        for action in ("acknowledge", "restore"):
+            assert "error" in window.change_visibility(task, current, action, uuid4().hex), action
+        assert scanned == []
+        assert (window.records(), window.visibility()) == restored
+
 class _Unrecording:
     """Every ledger write of the run fails, so its results are not recorded."""
 

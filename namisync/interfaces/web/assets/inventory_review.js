@@ -880,12 +880,18 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       ?? (replacement === null ? taskWording(value, review?.message, replaced, false) : null) ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");
     const actionNotice = action?.kind === "integrity-control"
       ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? taskWording(value, action?.message, replaced, false);
-    // A canceled Refresh published nothing: earlier rows stay, but only another
-    // Refresh makes them selectable, and the facts are not the canceled run's.
-    const canceledRefresh = available && record.sessionKind(value) === "inventory"
-      && record.sessionState(value) === "canceled" && review.summary.request_id !== record.requestId(value);
-    const refreshAgain = canceledRefresh && !actionBlocked && !record.inventoryError(value)
+    // A canceled or failed Refresh published nothing: earlier rows stay, but only
+    // another Refresh makes them selectable, and the facts are not that run's.
+    const unpublishedRefresh = available && record.sessionKind(value) === "inventory"
+      && ["canceled", "failed"].includes(record.sessionState(value)) && review.summary.request_id !== record.requestId(value);
+    const refreshAgain = unpublishedRefresh && !actionBlocked && !record.inventoryError(value)
       ? "Select Refresh inventory again to select files or use Baseline or Verify." : "";
+    const currentPublication = available && review.summary.request_id === record.requestId(value) && !record.inventoryViewUnconfirmed(value);
+    const copiedOffered = available && syncTask && !currentAuxiliary && copiedExecution != null;
+    const copiedReady = !copiedScopeEmpty && record.sessionReleased(value) && currentPublication && !blocked();
+    // An automatic Verify that did not finish can be run again; what one that finished found stays.
+    const verifyCopiedAgain = copiedOffered && copiedReady && ["canceled", "incomplete"].includes(linkedVerify?.outcome)
+      ? "Select Verify copied to check the copied files." : "";
     const publicationAdvice = !available ? "" : !hasScan ? actionBlocked || refreshAgain ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
       : [review.summary.scan_request_id === record.requestId(value) ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
@@ -915,7 +921,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         || (record.sessionKind(value) === "inventory" && ["failed", "refused"].includes(record.sessionState(value))))
       ? joinDistinctText(["No scan was recorded.", ownSetup && againNotice === null && replacement === null ? restartAdvice(value, offers) : ""]) : "";
     const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([liveAdvice, wording(view?.keptNotice), joinDistinctText([
-      publicationAdvice, refreshAgain, activityAdvice, unscanned, againNotice, warningAdvice, controlAdvice,
+      publicationAdvice, refreshAgain, verifyCopiedAgain, activityAdvice, unscanned, againNotice, warningAdvice, controlAdvice,
       guidance, actionNotice, stopNotice(stopAttempt, stopCheck, checkEnabled),
       reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
@@ -945,8 +951,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           // A paused run's title already names it, and the run is not doing it.
           currentAuxiliary && !record.drainUnavailable(value) && progressFacts(digest.progress) !== null
             ? progressFacts(digest.progress, control.state === "paused" ? null : sessionActivity(record.sessionKind(value))) : null,
-          canceledRefresh ? null : completion,
-          `${canceledRefresh && hasScan ? "Previous scan: " : ""}${rollupText(review.summary.rollup)}`,
+          unpublishedRefresh ? null : completion,
+          `${unpublishedRefresh && hasScan ? "Previous scan: " : ""}${rollupText(review.summary.rollup)}`,
         ].filter(Boolean).join(" · ")
         : record.sessionState(value) === "active" && !record.inventoryError(value) ? loadingFacts(value, digest.progress) : null,
       factsTitle: available && !review.summary.filters.includes("acknowledged")
@@ -985,7 +991,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     globalRunIssues.hidden = runIssues === "";
     const selected = review.detail?.row ?? null;
     const domain = selected !== null && selected.warning === null;
-    const currentPublication = review.summary.request_id === record.requestId(value) && !record.inventoryViewUnconfirmed(value);
     const currentOrdinary = currentAuxiliary;
     const canStart = record.sessionReleased(value) && currentPublication
       && review.summary.selected_file_count > 0 && !blocked();
@@ -995,8 +1000,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     verify.disabled = !record.sessionReleased(value) || !currentPublication
       || review.summary.selected_file_count === 0 || Boolean(blocked());
     renderText(verify, syncTask ? "Verify selected" : "Verify");
-    copiedVerify.hidden = !syncTask || currentAuxiliary || copiedExecution == null;
-    copiedVerify.disabled = copiedScopeEmpty || !record.sessionReleased(value) || !currentPublication || Boolean(blocked());
+    copiedVerify.hidden = !copiedOffered;
+    copiedVerify.disabled = !copiedReady;
     const missingCount = selected?.is_container ? selected.rollup.missing
       : selected?.presence === "missing" && !selected.acknowledged ? 1 : 0;
     const acknowledgedCount = selected?.is_container ? selected.rollup.acknowledged

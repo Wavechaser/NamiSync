@@ -1,6 +1,8 @@
 // Retry and Edit setup on both review pages (M2-B9b): Retry is offered when the
 // task's last attempt was canceled, failed, refused, partial or never ran, and
 // every text that names one of the two, or Plan again, names one shown beside it.
+// The Integrity page's own ways on (Reload view, Refresh inventory, the checks)
+// are named only while they can be used.
 //
 // The new task then links to the run it followed, on both pages.
 //
@@ -63,6 +65,29 @@ const keptRun = (value) => ({ ...structuredClone(fixture.inventory.views.default
   queuedSearchQuery: null, scrollTop: 0, window: { ...structuredClone(fixture.inventory.views.default.window),
     integrity: { session_id: SESSION, complete: true, result: value } } });
 
+// A run that recorded no scan: the page shows the earlier one, which the host republishes for a check only.
+const CURRENT = fixture.inventory.views.default.summary.request_id;
+const earlierScan = (more = {}, value = null) => {
+  const review = keptRun(value);
+  if (value === null) review.window.integrity = null;
+  review.summary = { ...review.summary, scan_request_id: "1".repeat(32), scan_complete: true, selected_file_count: 2,
+    hidden_selected_file_count: 0, ...more };
+  return review;
+};
+// A Sync task's Integrity page after its execution and that run's automatic Verify.
+const linked = (state, phase, more, patch = {}, copies = true) => {
+  const value = result({ ...more, phases: ["execute", "verify"].map((name) => ({ phase: name, error: null, items_done: 2,
+    items_total: 2, status: name === "execute" ? "completed" : phase })) });
+  const task = executed(state, value, { workPane: "verify", requestId: CURRENT,
+    inventoryReview: earlierScan({ scan_request_id: null, selected_file_count: 0 }), ...patch });
+  if (copies !== null) task.snapshot.originalExecutionFact = { planRequestId: PLAN,
+    execution: { ...task.review.review.window.execution, has_successful_copied_files: copies } };
+  return task;
+};
+const canceledVerify = { headline: "canceled", canceled: true, integrity: "incomplete" };
+const VERIFY_COPIED = "Current ledger; use Refresh to scan this location. Select Verify copied to check the copied files.";
+const LEDGER_ONLY = "Current ledger; use Refresh to scan this location.";
+
 const cases = [
   // A Sync task before it executes.
   ["plan canceled", sync("canceled"), true, "plan", "Select Retry to plan these folders again, or Edit setup to change them first."],
@@ -111,22 +136,61 @@ const cases = [
     [`${kind} canceled, result unread`, inventory(kind, "canceled"), false, "integrity", null],
     [`${kind} completed, result unread`, inventory(kind, "completed"), false, "integrity", null],
   ]),
+  ...["canceled", "failed"].map((state) => [`Refresh ${state}, the earlier scan read-only`,
+    inventory("inventory", state, null, { inventoryReview: earlierScan() }), false, "integrity",
+    "Showing the previous published scan. Select Refresh inventory again to select files or use Baseline or Verify."]),
+  ["Refresh refused, the earlier scan read-only", inventory("inventory", "refused", null,
+    { inventoryReview: earlierScan(), inventoryError: cause("inventory_refused_scan") }), false, "integrity", null],
+  // A check that recorded no scan can run again at once from the earlier one.
+  ...["verify", "baseline", "rebaseline"].flatMap((kind) => [
+    ["canceled", { headline: "canceled", canceled: true, disposition: "unrun" }, ""],
+    ["canceled", { headline: "canceled", canceled: true }, ""],
+    ["failed", { headline: "failed", error: "The scan failed." }, " The scan failed."],
+    ["refused", { headline: "refused", disposition: "unrun", error: "The folder is gone." }, " The folder is gone."],
+  ].map(([state, more, says]) => [`${kind} ${state} without a scan`,
+    inventory(kind, state, result(more), { requestId: CURRENT, inventoryReview: earlierScan({}, result(more)) }), false, "integrity",
+    `Showing the previous published scan.${says}`, ["inventory-verify", "inventory-baseline", "inventory-refresh"]])),
+  // An automatic Verify that did not finish names its rerun; one that finished, whatever it found, does not.
+  ["automatic Verify canceled", linked("canceled", "canceled", canceledVerify), true, "integrity", VERIFY_COPIED],
+  ["automatic Verify incomplete", linked("completed", "incomplete", { headline: "verification-incomplete", integrity: "incomplete" }),
+    false, "integrity", VERIFY_COPIED],
+  ["automatic Verify mismatch", linked("completed", "completed", { headline: "mismatch", integrity: "mismatch" }), false, "integrity", LEDGER_ONLY],
+  ["automatic Verify completed", linked("completed", "completed", { headline: "success", integrity: "verified" }), false, "integrity", LEDGER_ONLY],
+  ["automatic Verify canceled, its rows not current", linked("canceled", "canceled", canceledVerify, { requestId: "7".repeat(32) }),
+    true, "integrity", LEDGER_ONLY],
+  ["automatic Verify canceled, not released", linked("canceled", "canceled", canceledVerify, { sessionReleased: false }), false, "integrity", null],
+  ["automatic Verify canceled, its copies not read yet", linked("canceled", "canceled", canceledVerify, {}, null), true, "integrity", LEDGER_ONLY],
+  ["automatic Verify canceled, nothing copied", linked("canceled", "canceled", canceledVerify, {}, false), true, "integrity", null],
 ];
 
 const NAMES = [["retry", /\bRetry\b/], ["edit-setup", /Edit setup/], ["plan-again", /Plan [Aa]gain/]];
+const PAGE_NAMES = [["inventory-reload", /Reload view/], ["inventory-refresh", /Refresh inventory|use Refresh/],
+  ["verify-copied-files", /Verify copied/], ["inventory-verify", /Select Verify(?! copied)/], ["inventory-baseline", /Select Baseline/]];
+const usable = (name) => {
+  for (let node = action("integrity", name); node; node = node.parentElement) if (node.hidden) return false;
+  return action("integrity", name)?.disabled === false;
+};
 // No text names a control that is not on the page with it.
 function namesOnlyOffered(page, label) {
   const text = shownText(walk(pages[page].element).find((node) => node.classList.contains("nami-plan-review__status-meta")));
   for (const [name, words] of NAMES) {
     if (words.test(text)) assert.ok(offered(page, name), `${label}: "${text}" names ${name}`);
   }
+  if (page === "integrity") for (const [name, words] of PAGE_NAMES) {
+    if (words.test(text)) assert.ok(usable(name), `${label}: "${text}" names ${name}`);
+  }
 }
-for (const [label, task, retry, page, advice] of cases) {
+for (const [label, task, retry, page, advice, ready = []] of cases) {
   const eligible = retry !== null;
-  assert.deepEqual({ ...restartOffers(task) }, { editSetup: eligible, retry: retry === true, planAgain: page === "plan" }, label);
+  // Only the Plan page starts a Sync task again.
+  const own = page === "plan" || task.snapshot.taskKind === "inventory";
+  assert.deepEqual({ ...restartOffers(task) }, { editSetup: eligible, retry: retry === true,
+    planAgain: task.snapshot.taskKind !== "inventory" }, label);
   pages[page].render(task, view);
-  assert.deepEqual([offered(page, "retry"), offered(page, "edit-setup")], [retry === true, eligible], label);
+  assert.deepEqual([offered(page, "retry"), offered(page, "edit-setup")], [own && retry === true, own && eligible], label);
   if (advice !== null) assert.equal(status(page), advice, label);
+  for (const name of ready) assert.ok(usable(name), `${label}: ${name}`);
+  if (ready.length > 0) assert.equal(usable("inventory-reload"), false, label);
   namesOnlyOffered(page, label);
   // The rail names what the page it opens offers.
   rail.render([task], task.id, null, "task", null, new Map([[task.id, view]]));
@@ -135,7 +199,7 @@ for (const [label, task, retry, page, advice] of cases) {
   if (/Plan again/.test(card.textContent)) assert.equal(retry, false, label);
   // Withheld, neither is shown, nor named: the host offers no Edit setup, or a listed task replaced this one.
   for (const [why, value, given] of [
-    ["not offered by the host", taskWith(task, { form: form(false, page === "plan") }), { canPlanAgain: true }],
+    ["not offered by the host", taskWith(task, { form: form(false, task.snapshot.taskKind !== "inventory") }), { canPlanAgain: true }],
     ["replaced", task, { replaced: true, canPlanAgain: true }],
   ]) {
     pages[page].render(value, given);
@@ -144,7 +208,7 @@ for (const [label, task, retry, page, advice] of cases) {
     namesOnlyOffered(page, `${label}, ${why}`);
     assert.doesNotMatch(taskStatusDigest(value, false, given).detail ?? "", /Retry is available/, `${label}, ${why}`);
   }
-  if (retry !== true) continue;
+  if (retry !== true || !own) continue;
   // Offered but not usable now, then usable: one click sends this task and the control it came from.
   pages[page].render(task, { ...view, canRetry: false });
   assert.deepEqual([action(page, "retry").disabled, action(page, "retry").hidden], [true, false], label);

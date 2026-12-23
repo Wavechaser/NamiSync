@@ -1977,9 +1977,12 @@ Edit setup to choose a smaller folder pair." A first scan that was canceled, fai
 refused reads "No scan was recorded. Select Retry to scan this folder again, or Edit
 setup to change it first." Each direction shows only while its actions do, so not before
 the session is released. A
-canceled Refresh keeps the earlier rows, read-only; the facts then lead with
+canceled or failed Refresh keeps the earlier rows, read-only; the facts then lead with
 "Previous scan:" and state no completion time, and the status says "Select Refresh
-inventory again to select files or use Baseline or Verify."
+inventory again to select files or use Baseline or Verify." Neither offers Reload view.
+A Baseline, Verify or Rebaseline that ended before its scan was recorded keeps the
+earlier scan and its selection, reads "Showing the previous published scan.", then its
+error if it has one, and can be started again at once.
 
 Control attempts belong to exact task/session through refresh, with no duplicate
 request. Authoritative control/terminal/session state supersedes old replies;
@@ -1994,8 +1997,8 @@ remain distinct, with unresolved Close's fence first.
 Busy Close says Closing, requests cooperative cancellation and retains the task
 until settlement/release. Incomplete Close stays actionable, never domain retry or
 force-close. Close/publication fault retires rail/panel/tree generations before
-clearing cached values. Task Close never purges trash. Terminal retry/Verify remaining
-and explicit session cleanup remain M2; ordinary owned-temp/read/operation retries
+clearing cached values. Task Close never purges trash. Explicit session cleanup
+remains M2; ordinary owned-temp/read/operation retries
 and pause/transport/shutdown recovery keep their separate policies.
 
 Mutation delay is availability feedback, not timeout cancellation. After five seconds
@@ -2161,7 +2164,10 @@ Verify copied starts ordinary scan/Verify on server-derived successful-copy scop
 can repeat with a new command after partial or linked work, and never changes
 checkboxes or original results. Empty scope starts nothing. Confirmed zero successes
 keeps button visible/disabled with selected-Verify guidance; unavailable summary is
-not an empty scope or a new readiness authority.
+not an empty scope or a new readiness authority. After an automatic Verify that was
+canceled or ended incomplete, the status says "Select Verify copied to check the
+copied files." while that button is enabled; one that finished, also with a
+mismatch, names no rerun.
 
 Verify selected uses complete nonempty server selection, never automatic. Ordinary
 Baseline/Rebaseline also use selected files; no separate linked/copied-scope baseline

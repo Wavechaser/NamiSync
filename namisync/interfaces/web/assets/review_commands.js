@@ -460,13 +460,14 @@ export function createReviewCommands({
         task.causes.inventoryError = cause("ledger_restored");
         return;
       }
-      // A canceled scan published nothing: an earlier scan's rows stay, and none is no failure.
-      // Nor did a failed or refused first scan: reading again never finds one.
+      // A canceled or failed scan published nothing: an earlier scan's rows stay, and none is no failure.
+      // Nor did a refused first scan. Reading again never finds one, so no Reload view stays either.
       if (error?.code === "task_unavailable" && task.snapshot.sessionKind === "inventory"
-          && (taskSessionState(task) === "canceled" || (task.review.inventoryReview === null
-            && ["failed", "refused"].includes(taskSessionState(task))))) {
+          && (["canceled", "failed"].includes(taskSessionState(task))
+            || (task.review.inventoryReview === null && taskSessionState(task) === "refused"))) {
         task.causes.inventoryError = null;
         task.review.inventoryReloadAvailable = false;
+        if (task.review.inventoryReview !== null) task.review.inventoryReview.reload = null;
         return;
       }
       const refusedScan = error?.code === "task_unavailable"

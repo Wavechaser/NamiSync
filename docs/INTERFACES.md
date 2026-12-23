@@ -113,12 +113,15 @@ the producing scan's exact paths and recursive subtree roots. The read summary
 reduces this to a bounded scope descriptor; it never derives scan coverage from
 the whole ledger projection or the user's current row choice. A legitimate
 initial refusal can have no details; that typed unavailability does not prevent
-custody release. A later refused scan with no location retains the last
-location-bearing metadata for fresh Refresh admission, while its current terminal
-record retains the refusal. The metadata's original request identity prevents
-publication as a falsely current snapshot. Close retires the task metadata. Opening the read view lazily
-reads one complete ledger snapshot and builds its immutable projection, so
-projection construction failure cannot delay or undo terminal release. Repeated
+custody release. A later scan that recorded nothing (refused, canceled or failed)
+retains the last location-bearing metadata for fresh Refresh admission, while its
+current terminal record retains the outcome. That metadata's original request
+identity prevents publication as a falsely current snapshot. A check that recorded
+no scan leaves the earlier one published instead, so it can run again at once: the
+view belongs to the check's request, its `scan_request_id` still names the earlier
+scan, and a replaced ledger still refuses it. Close retires the task metadata.
+Opening the read view lazily reads one complete ledger snapshot and builds its
+immutable projection, so projection construction failure cannot delay or undo terminal release. Repeated
 and concurrent opens reuse one published view. Windows perform no ledger read;
 current detail queries one location-scoped row id and refuses a removed or
 renamed subject. Task/session/request/generation and view revision fence adoption.

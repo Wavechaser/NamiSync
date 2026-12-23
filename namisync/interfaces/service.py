@@ -3065,7 +3065,8 @@ class NamiSyncService:
     def _capture_task_inventory_details(self, work, task_id: str | None) -> None:
         if task_id is None or work.detail_owner is None:
             return
-        if self._lifecycle.settlement_binding(work).kind not in {"task-inventory", "task-integrity"}:
+        kind = self._lifecycle.settlement_binding(work).kind
+        if kind not in {"task-inventory", "task-integrity"}:
             return
         request_id = work.detail_owner[1]
         with self._lock:
@@ -3080,7 +3081,11 @@ class NamiSyncService:
             if ((details is None or details.location_id is None) and previous is not None
                     and previous[1] is not None and previous[1].location_id is not None):
                 # Retain the last location/mount hint for fresh retry.
-                # Its original request id prevents publishing a refusal as current.
+                # The original request id prevents publishing a refused scan as
+                # current. A check that recorded no scan leaves the earlier one
+                # published, so that it can run again: the details still name it.
+                if kind == "task-integrity":
+                    self._task_inventory_details[task_id] = (request_id, previous[1])
                 return
             self._task_inventory_details[task_id] = (request_id, details)
 

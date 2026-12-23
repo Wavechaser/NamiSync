@@ -15,9 +15,11 @@ from namisync.interfaces.task_port import (
     TaskStartView,
     TaskUnavailableError,
 )
-from namisync.workflows import PlanSortColumn, SortDirection
+from namisync.modules.scanner import WalkingScanner
+from namisync.workflows import LocationCandidate, PlanSortColumn, SortDirection
 from namisync.workflows.views import SessionEventView
 from tests.interfaces.web._drain_fixtures import (
+    SETUP_OPTIONS,
     _wait_terminal_snapshot,
     _release_terminal,
     _event,
@@ -1970,3 +1972,267 @@ def test_inventory_ordinary_failed_admission_preserves_publication_and_exact_ori
     assert len(calls) == 1
     with pytest.raises(TaskIntentConflictError):
         attempt(intent=("changed",))
+
+
+class _Checks:
+    """One task over a real ledger whose current view can start checks; ``a.txt`` alone has a baseline."""
+
+    def __init__(self, folder, monkeypatch, kind, *, verify_after_execute=False):
+        self.kind, self.source, self.root = kind, folder / "source", folder / "checked"
+        self.other = folder / "other"
+        for made in (self.source, self.root, self.other):
+            made.mkdir()
+        (self.source / "a.txt").write_bytes(b"first")
+        (self.root / "b.txt").write_bytes(b"second")
+        self.options = replace(
+            SETUP_OPTIONS, deletion_policy="additive", verify_after_execute=verify_after_execute)
+        self.ids = (f"{index:032x}" for index in range(1, 1000))
+        # What the next scans do before they scan; the runtime takes its scanner here.
+        self.before_scan = lambda: None
+        scan = WalkingScanner.scan
+
+        def scanned(*args, **kwargs):
+            self.before_scan()
+            return scan(*args, **kwargs)
+
+        monkeypatch.setattr(WalkingScanner, "scan", scanned)
+        self.service = NamiSyncService(folder / "ledger.db", folder / "history.db")
+        self.service.initialize_database_contracts()
+        self.registry = _make_registry(self.service, snapshot_wait=0.1)
+
+    def end(self, start):
+        """The session's terminal snapshot, once the page released it."""
+
+        _wait_terminal(self.service._dispatcher, start.session_id, timeout=20)
+        snapshot = _wait_terminal_snapshot(self.registry, start.task_id, start.session_id)
+        _release_terminal(self.registry, start.task_id, start.session_id)
+        return snapshot
+
+    def scan(self, root):
+        shell = self.registry.create_task_shell(next(self.ids))
+        return self.registry.start_setup_inventory(
+            shell.task_id, LocationCandidate.literal(str(root)),
+            command_id=next(self.ids), wire_intent=("inventory", str(root)))
+
+    def plan(self):
+        plan = _start(self.registry, next(self.ids), source=str(self.source), target=str(self.root),
+                      options=self.options)
+        assert self.end(plan)["session_state"] == "completed"
+        return plan
+
+    def execute(self, plan):
+        return self.registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0, destructive_acknowledged=False,
+            command_id=next(self.ids), wire_intent=("execute",))
+
+    def ready(self):
+        """The task after its latest completed scan."""
+
+        if self.kind == "inventory":
+            (self.root / "a.txt").write_bytes(b"first")
+            first = self.scan(self.root)
+            assert self.end(first)["session_state"] == "completed"
+            self.select(first, "a.txt")
+            latest = self.check(first, "baseline")
+        else:
+            first = self.execute(self.plan())
+            assert self.end(first)["session_state"] == "completed"
+            latest = self.refresh(first)
+        assert self.end(latest)["session_state"] == "completed"
+        return latest
+
+    def refresh(self, start):
+        view = self.registry.open_inventory_view(start.task_id)
+        return self.registry.refresh_inventory(
+            start.task_id, view["request_id"], expected_revision=view["view_revision"], node_id=None,
+            command_id=next(self.ids), wire_intent=("refresh",))
+
+    def check(self, start, mode, scope="selected"):
+        view = self.registry.open_inventory_view(start.task_id)
+        return self.registry.start_inventory_integrity(
+            start.task_id, view["request_id"], expected_revision=view["view_revision"], mode=mode, scope=scope,
+            accept_current_evidence=mode == "rebaseline", command_id=next(self.ids), wire_intent=(mode, scope))
+
+    def select(self, start, name):
+        """Select this file alone."""
+
+        view = self.registry.open_inventory_view(start.task_id)
+        nodes = self.registry._inventory_views[start.task_id].projection.nodes
+        for node, selected in ((None, False), (next(n.node_id for n in nodes if n.rel_path == name), True)):
+            view = self.registry.set_inventory_selection(
+                start.task_id, view["request_id"], expected_revision=view["view_revision"],
+                node_id=node, selected=selected)
+        assert view["selected_file_count"] == 1
+
+    def window(self, task_id, view):
+        return self.registry.get_inventory_window(
+            task_id, expected_revision=view["view_revision"], offset=0, limit=256)
+
+    def results(self, start):
+        """What the page's own check found, once it completed."""
+
+        found = self.window(start.task_id, self.registry.open_inventory_view(start.task_id))["integrity"]
+        assert found["session_id"] == start.session_id and found["complete"]
+        return [item["result"] for item in found["items"]]
+
+
+@pytest.fixture
+def checks(tmp_path, monkeypatch):
+    opened = []
+
+    def build(kind, **options):
+        opened.append(_Checks(tmp_path, monkeypatch, kind, **options))
+        return opened[-1]
+
+    yield build
+    for value in opened:
+        value.registry.begin_close()
+        value.service.close()
+
+
+def _held(entered, release):
+    def hold():
+        entered.set()
+        assert release.wait(20)
+    return hold
+
+
+def _without_a_scan(checks, begin, ending):
+    """Start a check that ends in this way before its scan is recorded."""
+
+    entered, release, blocker = Event(), Event(), None
+    away = checks.root.with_name("away")
+    hold = _held(entered, release)
+
+    def fail():
+        raise OSError("injected")
+
+    try:
+        checks.before_scan = fail if ending == "scan failed" else hold
+        if ending in ("canceled in the queue", "drive lost"):
+            # Another scan holds the drive, so the check waits.
+            blocker = checks.scan(checks.other)
+            assert entered.wait(20)
+            checks.before_scan = lambda: None
+        start = begin()
+        if ending == "canceled in the scan":
+            assert entered.wait(20)
+        if ending.startswith("canceled"):
+            assert checks.registry.control_integrity(start.task_id, start.session_id, "cancel").accepted
+        if ending == "drive lost":
+            checks.root.rename(away)
+        release.set()
+        snapshot = checks.end(start)
+        if blocker is not None:
+            checks.end(blocker)
+    finally:
+        release.set()
+        checks.before_scan = lambda: None
+        if away.exists():
+            away.rename(checks.root)
+    return start, snapshot
+
+
+@pytest.mark.parametrize("kind", ["inventory", "sync"])
+@pytest.mark.parametrize("ending,state", [
+    ("canceled in the queue", "canceled"), ("canceled in the scan", "canceled"),
+    ("scan failed", "failed"), ("drive lost", "refused"),
+])
+@pytest.mark.parametrize("mode,name,found", [
+    ("verify", "a.txt", "verified"), ("baseline", "b.txt", "baselined"), ("rebaseline", "a.txt", "baselined"),
+])
+def test_a_check_that_recorded_no_scan_runs_again_from_the_earlier_scan(
+    checks, kind, ending, state, mode, name, found,
+):
+    checks = checks(kind)
+    latest = checks.ready()
+    checks.select(latest, name)
+    earlier = checks.registry.open_inventory_view(latest.task_id)
+    rows = checks.window(latest.task_id, earlier)["rows"]
+    assert earlier["scan_request_id"] == latest.request_id
+
+    ended, snapshot = _without_a_scan(checks, lambda: checks.check(latest, mode), ending)
+    assert snapshot["session_state"] == state
+    for _ in range(2):
+        view = checks.registry.open_inventory_view(latest.task_id)
+        # Current for the task, and still named as the earlier scan.
+        assert view["request_id"] == ended.request_id
+        assert view["scan_request_id"] == latest.request_id
+        assert view["selected_file_count"] == 1
+        window = checks.window(latest.task_id, view)
+        assert window["rows"] == rows
+        assert window["integrity"]["items"] == []
+
+    again = checks.check(ended, mode)
+    assert checks.end(again)["session_state"] == "completed"
+    assert checks.results(again) == [found]
+    assert checks.registry.open_inventory_view(latest.task_id)["scan_request_id"] == again.request_id
+
+
+@pytest.mark.parametrize("state", ["canceled", "failed"])
+def test_an_unfinished_refresh_keeps_the_earlier_rows_until_another_refresh(checks, state):
+    checks = checks("inventory")
+    latest = checks.ready()
+    earlier = checks.registry.open_inventory_view(latest.task_id)
+    shown = checks.window(latest.task_id, earlier)
+    entered, release = Event(), Event()
+
+    def fail():
+        raise OSError("injected")
+
+    checks.before_scan = fail if state == "failed" else _held(entered, release)
+    try:
+        refresh = checks.refresh(latest)
+        if state == "canceled":
+            assert entered.wait(20)
+            assert checks.registry.cancel_task_session(refresh.task_id, refresh.session_id).accepted
+    finally:
+        release.set()
+    assert checks.end(refresh)["session_state"] == state
+    checks.before_scan = lambda: None
+
+    for _ in range(2):
+        with pytest.raises(TaskUnavailableError):
+            checks.registry.open_inventory_view(latest.task_id)
+    assert checks.window(latest.task_id, earlier) == shown
+    with pytest.raises(TaskUnavailableError):
+        checks.registry.start_inventory_integrity(
+            latest.task_id, refresh.request_id, expected_revision=earlier["view_revision"], mode="verify",
+            accept_current_evidence=False, command_id=next(checks.ids), wire_intent=("verify",))
+    again = checks.registry.refresh_inventory(
+        latest.task_id, refresh.request_id, expected_revision=earlier["view_revision"], node_id=None,
+        command_id=next(checks.ids), wire_intent=("refresh-again",))
+    assert checks.end(again)["session_state"] == "completed"
+    assert checks.registry.open_inventory_view(latest.task_id)["scan_request_id"] == again.request_id
+
+
+def test_a_canceled_automatic_verify_is_finished_by_verify_copied(checks):
+    checks = checks("sync", verify_after_execute=True)
+    (checks.source / "c.txt").write_bytes(b"third")
+    runtime, entered, release = checks.service._runtime, Event(), Event()
+    plan, real = checks.plan(), runtime._deps
+    hold = _held(entered, release)
+
+    def held(*args, **kwargs):
+        hold()
+        return real.verifier(*args, **kwargs)
+
+    runtime._deps = replace(real, verifier=held)
+    try:
+        execution = checks.execute(plan)
+        assert entered.wait(20)
+        assert checks.registry.control_execution(execution.task_id, execution.session_id, "cancel").accepted
+    finally:
+        release.set()
+    ended = checks.end(execution)
+    runtime._deps = real
+    assert [(phase["phase"], phase["status"]) for phase in ended["terminal_result"]["phases"]] == [
+        ("execute", "completed"), ("verify", "canceled")]
+    task = checks.registry._tasks[execution.task_id]
+    original, record = checks.registry._execution_summary_locked(task), task.execution_terminal_record
+
+    copied = checks.check(execution, "verify", "copied")
+    assert checks.end(copied)["session_state"] == "completed"
+    assert checks.results(copied) == ["verified", "verified"]
+    assert checks.registry._execution_summary_locked(task) == original
+    assert task.execution_terminal_record == record

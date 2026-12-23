@@ -619,14 +619,14 @@ for (const [scope, expected] of [
   task.snapshot.requestId = fixture.views.default.summary.request_id;
   task.snapshot.sessionState = "completed";
 }
-// After a canceled Refresh the earlier scan stays, locked until the next Refresh: the status says so,
-// and the facts are that scan's, never the canceled run's times.
-{
+// After a canceled or failed Refresh the earlier scan stays, locked until the next Refresh: the status
+// says so, and the facts are that scan's, never the ended run's times.
+for (const ended of ["canceled", "failed"]) {
   const { requestId, sessionState, sessionReleased, snapshot, sessionKind } = task.snapshot;
   review.summary = fixture.views.default.summary;
-  Object.assign(task.snapshot, { requestId: "f".repeat(32), sessionKind: "inventory", sessionState: "canceled",
-    sessionReleased: true, snapshot: { ...terminalSnapshot(task.id, task.snapshot.sessionId, 9), session_state: "canceled",
-      lifecycle_state: "canceled" } });
+  Object.assign(task.snapshot, { requestId: "f".repeat(32), sessionKind: "inventory", sessionState: ended,
+    sessionReleased: true, snapshot: { ...terminalSnapshot(task.id, task.snapshot.sessionId, 9), session_state: ended,
+      lifecycle_state: ended } });
   pane.render(task);
   const refreshAgain = /Showing the previous published scan\..*Select Refresh inventory again to select files or use Baseline or Verify\./;
   assert.match(statusLine.textContent, refreshAgain);
@@ -636,7 +636,7 @@ for (const [scope, expected] of [
   task.snapshot.sessionReleased = false;
   pane.render(task);
   assert.doesNotMatch(statusLine.textContent, /Refresh inventory/, "no direction names a disabled Refresh");
-  // The canceled run's own rows, or a run that was not canceled, keep the ordinary facts.
+  // A completed run keeps the ordinary facts.
   Object.assign(task.snapshot, { sessionReleased: true, sessionState: "completed" });
   pane.render(task);
   assert.doesNotMatch(statusLine.textContent, /Refresh inventory again/);

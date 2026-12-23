@@ -201,7 +201,7 @@ taskSnapshot = { task_id: taskId, session_id: sessionId, session_state: "active"
   plan_request_id: null, session_kind: "inventory" };
 // Each unrelated Plan again completion prompts the shell to list tasks without
 // moving the selected page. Hold them before starting the foreground races.
-const backgroundPlans = Array.from({ length: 54 }, (_, index) => {
+const backgroundPlans = Array.from({ length: 56 }, (_, index) => {
   const id = (1000 + index).toString(16).padStart(32, "0");
   return { task_id:"task-" + id, session_id:id, request_id:id, plan_request_id:id,
     task_kind:"sync-plan", session_kind:"sync-plan", session_state:"completed",
@@ -1035,6 +1035,22 @@ await transportFailedOpen;
 assert.equal(task.causes.inventoryError, null);
 assert.match(wording(task.review.inventoryReview.reload?.message), /Reload/, "transport failure alone retains view retry guidance");
 assert.equal(task.review.inventoryReloadAvailable, false);
+// A canceled or failed Refresh published nothing either: reading again finds the same, so no Reload view
+// is offered, also when an earlier read that lost its reply had offered one.
+const offeredReload = task.review.inventoryReview.reload;
+for (const [state, session] of [["canceled", "a"], ["failed", "b"]]) {
+  await listTask({ task_id: taskId, session_id: session.repeat(32), session_state: state,
+    session_released: true, task_kind: "inventory", request_id: `${session}d`.repeat(16),
+    plan_request_id: null, session_kind: "inventory" });
+  task.review.inventoryReview.reload = offeredReload;
+  delayedOpen = defer();
+  const unpublishedOpen = app.readInventory(task, "invalidated");
+  delayedOpen.resolve(Promise.reject(Object.assign(new Error("details unavailable"), { code: "task_unavailable" })));
+  await unpublishedOpen;
+  assert.equal(task.review.inventoryReview, retainedBeforeRefusal, `${state}: the earlier rows stay`);
+  assert.equal(task.causes.inventoryError, null, state);
+  assert.deepEqual([task.review.inventoryReview.reload, task.review.inventoryReloadAvailable], [null, false], state);
+}
 delayedOpen = null;
 
 review = task.review.inventoryReview;

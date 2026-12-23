@@ -529,8 +529,8 @@ Standalone desktop Baseline, Verify and Rebaseline actions consume these
 contracts with complete server-owned selection and exact current-session
 controls. Same-task manual post-copy navigation opens Inventory and runs
 ordinary Verify over workflow-admitted copied paths. It does not rewrite
-original execution or automatic verification results. Terminal Verify-remaining
-and subset retry remain deferred.
+original execution or automatic verification results. A repeated check covers its
+whole scope afresh; there is no Verify-remaining action.
 
 The shared SQLite ledger already implements the injected conditional
 `record_integrity` command, including atomic evidence/reappearance updates and

@@ -384,6 +384,16 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Check again after an interrupted check or Refresh (2026-12-23)
+
+- A Baseline, Verify or Rebaseline that ended before its scan was recorded
+  can be started again at once on an Integrity task. Before, the page
+  offered only a Reload view that never worked.
+- A failed Refresh keeps the earlier rows and names Refresh inventory, as a
+  canceled one does.
+- After an automatic Verify that was canceled or ended incomplete, the
+  Integrity page names Verify copied.
+
 #### Return to the task from its previous run (2026-12-23)
 
 - A run opened with a task's Previous run offers Back to task. Opened any
