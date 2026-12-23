@@ -1254,8 +1254,14 @@ transaction, verified once, with one backup of its source version.
   that instance too: a read by the view's location or row ids compares it after
   reading, and Acknowledge and Restore compare it for each row under the
   `LedgerRecorder` claim that writes it. A sync task's view looks its target up
-  by path and reads rows and instance in one snapshot. A location id given on
-  the command line names no instance, and is read and used inside one command.
+  by path and reads rows and instance in one snapshot. On the command line,
+  `verify --run` and `missing acknowledge` or `restore` read the instance before
+  the ids they look up, so a restore in between leaves a pair that is refused.
+  Verify compares it at its folder lookup and under its run's claim; a
+  missing-row change after each page of ids and under each row's claim
+  ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)). A `--location-id` means the
+  ledger open when the command reads it, and an inventory or integrity run
+  started with one names no instance ([BUG-0463](BUGS.md#bug-0463)).
 - **Restore lineage** (M2-A4, user decisions 2026-11-20 and 2026-11-25). Ledger
   v5 holds `ledger_lineage`, added to the unreleased schema in place with no
   new version or migration step. A `backup-cut` row `(X, T)` says that History

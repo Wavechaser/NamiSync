@@ -11,7 +11,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
-from dataclasses import fields, is_dataclass
+from dataclasses import asdict, fields, is_dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path, PurePath
@@ -55,6 +55,7 @@ from namisync.interfaces.service import (
     prune_removals,
     PurgeRefused,
     RememberedLocationGone,
+    RememberedLocationReplaced,
     RunScopeRefusal,
     SelectionRequest,
     SelectionRequestError,
@@ -98,6 +99,11 @@ _LAYOUT_CONTROL = re.compile(
 # the command line the same review comes from running the command again.
 _DESKTOP_PLAN_AGAIN = "Plan again to review it against the current ledger."
 _SYNC_PLAN_AGAIN = "Rerun the same sync command to review a new plan."
+# As above for an integrity run, which names a ledger here only for verify --run.
+_DESKTOP_CHOOSE_AGAIN = "Choose the folder again."
+_RUN_AGAIN = "Run this command again."
+# How a result names that failure; it is also the run's recording-open issue.
+_INTEGRITY_LEDGER_CHANGED = "IntegrityLedgerChanged: "
 _RESOLVE_THEN_PLAN_AGAIN = "Resolve the listed refusals, then plan again."
 # Refusals that execution preflight alone judges, by comparing the entries the
 # plan reviewed with the live ones. Only a new scan can settle them; any other
@@ -1753,6 +1759,17 @@ def _run_location_workflow(
             if run_token is not None:
                 return _run_verify_could_not_start(error, stderr)
             return _unknown_location(location_id, stderr)
+        except RememberedLocationReplaced:
+            # Only --run names a ledger; a typed --location-id is the user's.
+            print(
+                "Verify refused: The ledger was replaced (restored or reset) while run "
+                f"{_safe(run_token)} was looked up, so the location it wrote may be "
+                "another folder there.",
+                file=stderr,
+            )
+            print(f"Nothing was verified. {_RUN_AGAIN}", file=stderr)
+            _reason("admission-refused", "ledger-replaced")
+            return EXIT_REFUSED
         except (OSError, ValueError) as error:
             if (code := _typed_end(error, stderr, nothing="Nothing was started.")) is not None:
                 return code
@@ -1788,13 +1805,13 @@ def _run_location_workflow(
         try:
             try:
                 observed_items: list[object] = []
-                record = _wait_for_result(
+                record = _run_again_wording(_wait_for_result(
                     service,
                     session.session_id,
                     stdout,
                     stderr,
                     observed_items=observed_items,
-                )
+                ))
                 details = None
                 try:
                     details = service.get_inventory_details(session.request_id)
@@ -3151,6 +3168,7 @@ def _change_missing_visibility(
         if refusal is not None:
             return refusal
         try:
+            ledger_instance = service.read_ledger_instance()
             scope = service.missing_row_scope(
                 location_id, paths, whole_location=namespace.all,
             )
@@ -3208,18 +3226,47 @@ def _change_missing_visibility(
             _reason("nothing-to-do")
             return EXIT_SUCCESS
         # Rows are changed page by page, so a failure can follow earlier changes.
+        # A restore still running stops it before the ledger can be seen replaced.
         unknown = (
-            "Some rows may have changed before it stopped. Run namisync missing "
-            f"list --location-id {location_id} (with --acknowledged for "
-            "acknowledged rows) to see them, then run this command again."
+            "Some rows may have changed before it stopped. If the ledger was restored "
+            f"meanwhile, location {location_id} may be another folder now; check namisync "
+            f"locations first. Then run namisync missing list --location-id {location_id} "
+            "(with --acknowledged for acknowledged rows) to see them, and run this command "
+            "again."
         )
         if selected is not None:
             unknown = f"{unknown}\n{selected(stderr)}"
         try:
             counts = service.change_missing_visibility(
                 action, location_id, paths, whole_location=namespace.all,
-                changed_at=datetime.now(timezone.utc),
+                changed_at=datetime.now(timezone.utc), ledger_instance=ledger_instance,
             )
+        except RememberedLocationReplaced as error:
+            counts = error.changed
+            _record("visibility", {"action": action, "location_id": location_id, **asdict(counts)})
+            print(
+                f"{verb.capitalize()} stopped: The ledger was replaced (restored or reset) "
+                f"while this command ran, so location {location_id} may be another folder now.",
+                file=stderr,
+            )
+            print(
+                f"{done} {counts.applied:,} missing row(s) before that, in the ledger that "
+                f"was replaced; nothing was {done.lower()} in the ledger there is now."
+                if counts.applied else nothing,
+                file=stderr,
+            )
+            print(
+                "Run namisync locations to find the folder's id, then run this command "
+                "again with it.",
+                file=stderr,
+            )
+            if selected is not None:
+                print(selected(stderr), file=stderr)
+            if not counts.applied:
+                _reason("admission-refused", "ledger-replaced")
+                return EXIT_REFUSED
+            _reason("could-not-finish", "ledger-replaced")
+            return EXIT_FAILED
         except KeyboardInterrupt:
             # No session runs here, so History is not where the answer is.
             print(f"Interrupted before missing {verb} finished.", file=stderr)
@@ -4380,6 +4427,25 @@ def _render_inventory(
     _render_result_warnings(result, errors)
 
 
+def _run_again_wording(record: SessionRecordView) -> SessionRecordView:
+    """The settled record with a replaced ledger's next step as the command line's."""
+
+    result = record.result
+    if result is None or not (result.error or "").startswith(_INTEGRITY_LEDGER_CHANGED):
+        return record
+
+    def worded(text: str | None) -> str | None:
+        return text and text.replace(_DESKTOP_CHOOSE_AGAIN, _RUN_AGAIN)
+
+    return replace(record, result=replace(
+        result,
+        error=worded(result.error),
+        recording_issues=tuple(
+            replace(issue, detail=worded(issue.detail)) for issue in result.recording_issues
+        ),
+    ))
+
+
 def _render_integrity(
     command: str,
     record: SessionRecordView,
@@ -4951,7 +5017,12 @@ def _render_result_warnings(result, errors: TextIO) -> None:
             "reasons before trusting the location.",
             file=errors,
         )
-    if result.recording == "degraded":
+    # A replaced ledger opens; the error printed above says what to do about it.
+    replaced = not result.recording_degraded_items and result.recording_issues and all(
+        (issue.detail or "").startswith(_INTEGRITY_LEDGER_CHANGED)
+        for issue in result.recording_issues
+    )
+    if result.recording == "degraded" and not replaced:
         print(
             "Ledger recording is degraded; fix the ledger path or access and "
             "rerun this command or activity to re-establish durable evidence.",

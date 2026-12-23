@@ -263,9 +263,10 @@ TABLE: dict[str, Entry] = {
     "namisync.workflows.inventory.RememberedLocationGone": Site(
         ("_run_location_workflow",), "an unknown location, worded as every command's",
     ),
-    "namisync.workflows.inventory.RememberedLocationReplaced": Unreachable(
-        "raised only for a choice that names the ledger it came from; the CLI's "
-        "location ids are typed and name none"
+    "namisync.workflows.inventory.RememberedLocationReplaced": Site(
+        ("_run_location_workflow", "_change_missing_visibility"),
+        "a ledger replaced between a command's steps: verify --run names the run, "
+        "a missing-row change says how many rows it had changed",
     ),
     "namisync.workflows.inventory.VolumeResolutionRequired": Unreachable(
         "the service turns it into LocationResolutionError at a location start; "

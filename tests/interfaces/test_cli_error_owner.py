@@ -110,6 +110,8 @@ READS = frozenset({
     # M2-B12e's ledger and settings readers.
     "read_setup_options", "read_settings", "remembered_locations", "list_inventory_page",
     "missing_row_scope", "list_history_page",
+    # M2-B22's instance read, before a missing-row change's scope.
+    "read_ledger_instance",
     # M2-B3a's location listing and per-location counts.
     "list_locations", "read_location_counts",
     # M2-B3a's forget and purge reviews: one read snapshot of the ledger and History's claim.
@@ -402,7 +404,9 @@ def test_the_table_counts() -> None:
     # M2-B3c adds PruneRefused at the prune-history command, and the row of
     # DatabaseMissingError.
     # M2-B11 adds an Unreachable: HistoryNoteInvalid, since no command saves a note.
-    assert kinds == {"Row": 26, "Site": 15, "Unreachable": 30}
+    # M2-B22 makes RememberedLocationReplaced a Site: verify --run and the
+    # missing-row changes name the ledger they read their ids from.
+    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 29}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

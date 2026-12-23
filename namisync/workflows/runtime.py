@@ -401,6 +401,16 @@ def is_history_activity_filter(value: object) -> bool:
     )
 
 
+def _visibility_counts(counts: Counter[str]) -> MissingVisibilityCounts:
+    return MissingVisibilityCounts(
+        rows=sum(counts.values()),
+        applied=counts["applied"],
+        noop=counts["noop"],
+        stale=counts["stale"],
+        conflict=counts["conflict"],
+    )
+
+
 def _missing_scope_keys(
     paths: tuple[str, ...], whole_location: bool,
 ) -> tuple[str | None, ...]:
@@ -2536,6 +2546,15 @@ class LocalWorkflowRuntime:
             claim.release()
             raise
 
+    def read_ledger_instance(self) -> str:
+        """The open ledger's instance, for ids the caller reads after it.
+
+        Read it first: a restore between the two leaves ids of the new ledger
+        with the old instance, which refuses them. The other order would pass.
+        """
+
+        return self._ledger_instance_id()
+
     def require_ledger_instance(self, expected: str) -> None:
         """Refuse what ids read from the ledger ``expected`` found, once another replaced it.
 
@@ -3031,6 +3050,7 @@ class LocalWorkflowRuntime:
         whole_location: bool = False,
         command_id: str,
         changed_at: datetime,
+        ledger_instance: str | None = None,
     ) -> MissingVisibilityCounts:
         """Acknowledge or restore the missing rows at or under ``paths`` (or all of them).
 
@@ -3040,6 +3060,10 @@ class LocalWorkflowRuntime:
         can leave earlier rows changed. Each row's command id derives from
         ``command_id``, which must be new for each call: a row already in the
         target state is left without a receipt, so a rerun writes nothing.
+
+        ``ledger_instance`` is the ledger the caller checked the scope in, else
+        the one open now. Once another replaces it nothing more is changed:
+        ``RememberedLocationReplaced`` says what was, in its ``changed``.
         """
 
         self._require_open()
@@ -3049,38 +3073,39 @@ class LocalWorkflowRuntime:
         if type(command_id) is not str or not command_id:
             raise ValueError("command_id must be nonempty")
         self._ensure_database_contracts()
+        expected = self.read_ledger_instance() if ledger_instance is None else ledger_instance
         counts: Counter[str] = Counter()
-        for key in keys:
-            after: str | None = None
-            while True:
-                with self._ledger_read() as repository:
-                    rows, has_more = repository.get_missing_row_page(
-                        location_id, path_key=key, after_key=after,
-                        limit=_MISSING_VISIBILITY_PAGE_ROWS,
-                    )
-                for row_id, _key in rows:
-                    disposition = change_inventory_visibility(
-                        _visibility_row_command_id(command_id, row_id),
-                        location_id,
-                        row_id,
-                        visibility,
-                        ledger_path=self.ledger_path,
-                        clock=self.clock,
-                        changed_at=changed_at,
-                        database=self._database(),
-                        replayable=False,
-                    )
-                    counts[disposition.value] += 1
-                if not has_more:
-                    break
-                after = rows[-1][1]
-        return MissingVisibilityCounts(
-            rows=sum(counts.values()),
-            applied=counts["applied"],
-            noop=counts["noop"],
-            stale=counts["stale"],
-            conflict=counts["conflict"],
-        )
+        try:
+            for key in keys:
+                after: str | None = None
+                while True:
+                    with self._ledger_read() as repository:
+                        rows, has_more = repository.get_missing_row_page(
+                            location_id, path_key=key, after_key=after,
+                            limit=_MISSING_VISIBILITY_PAGE_ROWS,
+                        )
+                    # A replaced ledger's empty page is not the end of the scope.
+                    self.require_ledger_instance(expected)
+                    for row_id, _key in rows:
+                        disposition = change_inventory_visibility(
+                            _visibility_row_command_id(command_id, row_id),
+                            location_id,
+                            row_id,
+                            visibility,
+                            ledger_path=self.ledger_path,
+                            clock=self.clock,
+                            changed_at=changed_at,
+                            database=self._database(),
+                            replayable=False,
+                            ledger_instance=expected,
+                        )
+                        counts[disposition.value] += 1
+                    if not has_more:
+                        break
+                    after = rows[-1][1]
+        except RememberedLocationReplaced:
+            raise RememberedLocationReplaced(expected, _visibility_counts(counts)) from None
+        return _visibility_counts(counts)
 
     def acknowledge_inventory(
         self,
@@ -3254,7 +3279,9 @@ class LocalWorkflowRuntime:
             problem.text, problem.remedy,
         )
 
-    def resolve_run_scope(self, run_token: str) -> RunScope:
+    def resolve_run_scope(
+        self, run_token: str, *, ledger_instance_sink: Callable[[str], None] | None = None,
+    ) -> RunScope:
         """The files one sync run copied, as History records them, or why not.
 
         Reads History and the ledger and writes neither. History defines the
@@ -3264,6 +3291,9 @@ class LocalWorkflowRuntime:
         A run History holds only part of is never narrowed to that part: it
         is refused with what History holds and, when the ledger recorded the
         whole run, how many copies it made. A scope is never truncated.
+
+        ``ledger_instance_sink`` gets the instance of the ledger its location
+        id belongs to, whenever that ledger was read.
         """
 
         if type(run_token) is not str:
@@ -3282,7 +3312,11 @@ class LocalWorkflowRuntime:
         healthy = _history_holds(summary) == "whole"
         # Unlike History listings, an unreadable ledger is an error here.
         with self._ledger_read() as ledger:
-            current = _ledger_membership(summary, ledger.ledger_lineage()) == "current"
+            lineage = ledger.ledger_lineage()
+            if ledger_instance_sink is not None:
+                # Read before the id below, as read_ledger_instance says.
+                ledger_instance_sink(lineage.instance_id)
+            current = _ledger_membership(summary, lineage) == "current"
             # The ledger's ids are looked up only for a run of this ledger.
             recorded = ledger.read_run_record(run_token) if current else None
         if not current:

@@ -2531,7 +2531,10 @@ class NamiSyncService:
         selected_mount: str | None = None,
         selected_ids: tuple[str, ...] | None = None,
         command_id: str | None = None,
+        ledger_instance: str | None = None,
     ) -> LocationSession:
+        """``ledger_instance`` is the ledger the caller read ``location_id`` from, if it did."""
+
         return self._start_integrity(
             VERIFY_KIND,
             root_path=root_path,
@@ -2540,6 +2543,7 @@ class NamiSyncService:
             selected_mount=selected_mount,
             selected_ids=selected_ids,
             command_id=command_id,
+            ledger_instance=ledger_instance,
         )
 
     def start_rebaseline(
@@ -3007,6 +3011,12 @@ class NamiSyncService:
             missing=missing, acknowledged=acknowledged,
         )
 
+    def read_ledger_instance(self) -> str:
+        """The open ledger's instance; read it before the ids it is to vouch for."""
+
+        self._require_open()
+        return self._runtime.read_ledger_instance()
+
     def missing_row_scope(
         self,
         location_id: int,
@@ -3029,18 +3039,21 @@ class NamiSyncService:
         *,
         whole_location: bool = False,
         changed_at: datetime,
+        ledger_instance: str | None = None,
     ) -> MissingVisibilityCounts:
         """Acknowledge or restore missing rows at or under ``paths``, in pages.
 
         Unlike ``acknowledge_inventory``, it names rows by path, reads no
         whole location and takes no caller command id: each call is a new
         change under a fresh id. A failure can leave earlier rows changed.
+        ``ledger_instance`` is the ledger the caller checked the scope in; one
+        that replaces it ends the change with ``RememberedLocationReplaced``.
         """
 
         self._require_open()
         return self._runtime.change_missing_visibility(
             action, location_id, paths, whole_location=whole_location,
-            command_id=uuid4().hex, changed_at=changed_at,
+            command_id=uuid4().hex, changed_at=changed_at, ledger_instance=ledger_instance,
         )
 
     def list_stale_inventory(
@@ -3143,11 +3156,15 @@ class NamiSyncService:
 
         The workflow's run scope decides the files and the ledger location;
         verification binds that location by id, never by History's path text.
-        A refused scope, or a run that copied nothing, starts no session.
+        A refused scope, or a run that copied nothing, starts no session. A
+        ledger replaced meanwhile refuses with ``RememberedLocationReplaced``.
         """
 
         self._require_open()
-        scope = self._runtime.resolve_run_scope(run_token)
+        read_from: list[str] = []
+        scope = self._runtime.resolve_run_scope(
+            run_token, ledger_instance_sink=read_from.append,
+        )
         if scope.refusal is not None or not scope.copied_paths:
             return RunVerifyStart(scope, None)
         session = self.start_verify(
@@ -3155,6 +3172,7 @@ class NamiSyncService:
             selected_paths=scope.copied_paths,
             selected_mount=selected_mount,
             command_id=command_id,
+            ledger_instance=read_from[0],
         )
         return RunVerifyStart(scope, session)
 
@@ -3267,6 +3285,7 @@ class NamiSyncService:
         selected_ids: tuple[str, ...] | None,
         command_id: str | None,
         accept_current_evidence: bool = False,
+        ledger_instance: str | None = None,
     ) -> LocationSession:
         signature = (
             root_path,
@@ -3294,6 +3313,7 @@ class NamiSyncService:
                 selected_paths=selected_paths,
                 selected_mount=selected_mount,
                 accept_current_evidence=accept_current_evidence,
+                ledger_instance=ledger_instance,
             )
             result = self._start_location(
                 kind,

@@ -578,7 +578,7 @@ def test_a_run_that_cannot_be_read_could_not_start(
     databases = _databases(tmp_path)
     run = _sync(source, target, databases)
 
-    def unreadable(_runtime, _run_token):
+    def unreadable(_runtime, _run_token, **_kwargs):
         raise error("ledger unreadable")
 
     monkeypatch.setattr(runtime_module.LocalWorkflowRuntime, "resolve_run_scope", unreadable)

@@ -187,6 +187,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0473"></a>
+
+- MINOR - OPEN (2026-12-23). Fixed-wait session synchronization. Under machine
+  load, tests in `test_ledger_replaced.py`, `test_inventory_tasks.py` and
+  `test_execution_tasks.py` fail with "session did not reach terminal truth".
+  Cause: `_wait_terminal` in `tests/interfaces/web/_drain_fixtures.py` gives a
+  real session a fixed 5 seconds, which a loaded machine can exceed. No product
+  defect was found. Four runs each at `3d95b263` and with the M2-B22 command
+  line fixes gave 102 and 111 of these timeouts and no other failure; at `-n 4`
+  both `ledger_replaced` files passed. Same mechanism as [BUG-0011](#bug-0011).
+
 <a id="bug-0424"></a>
 
 - MINOR - FIXED (2026-12-17). Headed directory snapshot drift. Two
@@ -4552,17 +4563,89 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Location ids across a restore
 
+<a id="bug-0472"></a>
+
+- MINOR - FIXED (2026-12-23). Replaced-ledger recording misdirection. When a
+  restore by another process landed after `namisync verify --run` was admitted,
+  the run checked nothing and exited `4`, but the command also said to "fix the
+  ledger path or access", where nothing was wrong, and `--json` kept the
+  desktop's "Choose the folder again." in `result`. Cause: the
+  [BUG-0466](#bug-0466) fix made this failure reachable, and
+  `_render_result_warnings` gave every degraded recording one direction. The
+  command line now recognizes the failure by the type name in the result, omits
+  that direction and words the result's next step as its own. Event lines and
+  History keep the recorded text. The `--location-id` and path routes name no
+  ledger, so they do not reach it.
+
+<a id="bug-0469"></a>
+
+- MINOR - OPEN (2026-12-23). Missing-row listing hint option omission. On a pair
+  given with `--database`, `missing acknowledge` or `restore` with a `--path`
+  that names no row prints `namisync missing list --location-id N lists its
+  missing rows` without the line saying to add the same database options. Run as
+  printed, it reads the default pair: reproduced as an unknown location, and
+  inferred, another folder's rows if that pair has the id. Cause: this refusal in
+  `_change_missing_visibility` does not print the `selected` line its other ends
+  do. Display only: nothing is changed. Older than M2-B22, whose checkpoint
+  review found it.
+
+<a id="bug-0468"></a>
+
+- MINOR - OPEN (2026-12-23). Forget task reference instance loss. After
+  `namisync restore` in another process, the Data page can refuse to forget or
+  purge a folder because "1 open task uses it", naming a task on another folder
+  that had the id in the replaced ledger. Cause:
+  `LocalWorkflowRuntime.ledger_references`, which the service's
+  `_task_references` calls, matches retained Inventory views and integrity
+  results by location id alone (`names`), not by the instance each holds; the
+  service matches the task details it keeps the same way.
+  It fails safe and nothing is deleted, but the refusal is wrong about the task.
+  Closing the named task lets Forget proceed. Reproduced for Forget; Purge uses
+  the same check (read from the code). Older than M2-B22, whose checkpoint
+  review found it. Sibling of [BUG-0462](#bug-0462).
+
+<a id="bug-0467"></a>
+
+- MINOR - OPEN (2026-12-23). Inventory listing instance loss. If another process
+  restores the ledger after `namisync inventory ROOT` finished its scan and
+  before it lists the rows, the command prints another folder's rows and
+  mappings under the scanned root and exits `0`. Cause: `_render_inventory` lists by
+  the scan's location id and ignores the ledger instance the scan's details
+  carry. Display only: the scan was recorded in the replaced ledger, and nothing
+  is written after it. Reproduced for the rows with a restore placed between the
+  two steps; the mappings were read from the code. Older than M2-B22, whose
+  checkpoint review found it.
+
+<a id="bug-0466"></a>
+
+- MODERATE - FIXED (2026-12-23). Run-scoped verify instance loss. If another
+  process restored the ledger while `namisync verify --run RUN` started, it
+  could verify a different folder, exit `0` and record that success in History
+  while a corrupted copy in the run's own target went unreported. Cause:
+  `start_run_verify` resolved the run to a location id and started verify with
+  the id alone, so the last lookup took any ledger. The scope now gives the
+  ledger instance read before that id to the verify request, whose lookup and
+  claim refuse a replaced ledger ([BUG-0460](#bug-0460)). Real
+  cross-process restores cover both gaps. It was the only start from a run: the
+  desktop's verify of copied files takes its view's instance, and baseline and
+  rebaseline have no `--run`.
+
 <a id="bug-0464"></a>
 
-- MODERATE - OPEN (2026-12-23). Missing-row command instance loss.
-  `namisync missing acknowledge` or `restore` can change the acknowledged state
-  of other files' missing rows and count them applied, if another process
-  restores the ledger while it runs. Cause: `change_missing_visibility` reads a
-  page of row ids and then changes each by id, and compares the ledger instance
-  at neither step. Reproduced with a restore placed between the read and the
-  first change. The window is one command, no file is touched, and the opposite
-  command undoes it. The workflow's row change already takes an expected
-  instance. Sibling of [BUG-0461](#bug-0461), found while fixing it.
+- MODERATE - FIXED (2026-12-23). Missing-row command instance loss.
+  `namisync missing acknowledge` or `restore` could change the acknowledged
+  state of other files' missing rows and count them applied, if another process
+  restored the ledger while it ran. If the restored ledger had no such location,
+  it reported success with the later pages of rows unchanged. Cause:
+  `change_missing_visibility` read pages of row ids and changed each by id
+  without comparing the ledger instance. The command now reads the instance
+  before it checks its scope, and compares it after each page and under each
+  row's claim; one cut short says how many rows it had changed, in the replaced
+  ledger. Real cross-process restores cover each step. Sibling of
+  [BUG-0461](#bug-0461). Left as they are, and recorded nowhere before: a
+  `--location-id` copied from an earlier listing acts on whichever folder has
+  that id now, and `missing acknowledge` prints only `location N`, never the
+  folder.
 
 <a id="bug-0463"></a>
 
@@ -4609,6 +4692,32 @@ entries to fit a batch; use explicit record offsets/limits.
   (`ledger-is-backup`). Found at M2-B12's checkpoint review.
 
 ### Database admission presentation
+
+<a id="bug-0471"></a>
+
+- MINOR - OPEN (2026-12-23). History claim holder misclassification. While
+  another program holds `history.db.claim` open without sharing it, saving a
+  run's note is refused with "Make history.db.claim writable before the next
+  run: clear its read-only attribute, or correct its permissions." Doing so
+  changes nothing; the save works once that program closes the file. Cause:
+  the claim is opened with `os.open`, whose `PermissionError` carries no Windows
+  error code, so the sharing violation is not recognized and the direction to
+  close the program is not chosen. Other work that records in History words the
+  same failure the same way (inferred). The refusal itself is right; only its
+  direction misleads. Older than M2-B11, whose checkpoint review found it.
+
+<a id="bug-0470"></a>
+
+- MINOR - OPEN (2026-12-23). Check constraint violation omission. `namisync check`
+  reports a History as `ok` when a row in it violates a table's CHECK, while
+  `namisync backup` refuses that file as failing its integrity check and tells the
+  user to run `namisync check` to see which database is affected. This misleads
+  about durable state, but only tampering reached it: the reproducer turned the
+  constraints off and removed the triggers to write the row. Cause: SQLite's
+  `integrity_check` reports a violated CHECK on a writable connection and `ok` on
+  the read-only (`mode=ro`) one that `check` uses. Nothing is changed, and no
+  backup is made of the file. The ledger takes the same path (inferred). Older
+  than M2-B11, whose checkpoint review found it.
 
 <a id="bug-0457"></a>
 

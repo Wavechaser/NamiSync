@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Callable, Iterator, Mapping, Protocol
+from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Protocol
 
 from namisync.workflows.recall import RecallSummary, scan_recall_summary
 
@@ -128,6 +128,9 @@ from namisync.modules.scanner import (
     VolumeSnapshot,
     validate_volume_snapshot,
 )
+
+if TYPE_CHECKING:
+    from namisync.workflows.models import MissingVisibilityCounts
 
 _MAX_PERSISTED_MOUNT_HINTS = 1
 # A production binding is formed from the logical-drive enumeration plus at
@@ -578,14 +581,19 @@ class RememberedLocationReplaced(LookupError):
 
     A ledger restored since may give that id to another folder, so nothing is
     looked up by it. ``ledger_instance`` is the one the candidate carries.
+    ``changed`` counts the missing rows a visibility change had settled in that
+    ledger when it was replaced; None from every other raiser.
     """
 
-    def __init__(self, ledger_instance: str) -> None:
+    def __init__(
+        self, ledger_instance: str, changed: MissingVisibilityCounts | None = None,
+    ) -> None:
         super().__init__(
             "The ledger was replaced (restored or reset) after this folder was "
             "chosen, so nothing was scanned. Choose the folder again."
         )
         self.ledger_instance = ledger_instance
+        self.changed = changed
 
 
 class RememberedLocationGone(ValueError):

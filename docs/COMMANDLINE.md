@@ -552,6 +552,16 @@ once verify has started, its own failures are reported as any verify's are.
 If pruning or a restore changes the run while it is being read, nothing is verified.
 Run the same command again.
 
+A restore by another process can give the location's id to another folder, so
+verify starts only in the ledger the run was found in. If another replaced it
+since, the command exits `3` (`admission-refused`, `ledger-replaced`), starts
+no session and prints `Verify refused: The ledger was replaced (restored or
+reset) while run RUN was looked up, so the location it wrote may be another
+folder there.` and `Nothing was verified. Run this command again.` If the
+restore lands after the session was admitted, the run fails before it checks
+anything: exit `4`, with `The ledger was replaced (restored or reset) after this
+folder was chosen, so this verify run checked nothing. Run this command again.`
+
 ### Maintenance Commands
 
 ```text
@@ -1005,7 +1015,18 @@ service, renders and maps exits; the owners are the desktop's.
   once. As with every `--location-id` command, the pair migrates first and a
   missing database is refused, not created. A failure or interrupt part way
   exits `4` and says to list the rows, since some may have changed; History
-  does not record visibility changes. A `--location-id` above the ledger's
+  does not record visibility changes. If another process restores the ledger
+  meanwhile, no row of the restored ledger is changed, since the id may name
+  another folder there. The command prints `Acknowledge stopped: The ledger was
+  replaced (restored or reset) while this command ran, so location ID may be
+  another folder now.` (or `Restore stopped:`). It exits `4` with how many rows
+  it had changed `in the ledger that was replaced`, or `3` with `Nothing was
+  acknowledged.` when that is none, and says to find the folder's id with
+  `namisync locations` before running it again. A restore still in progress
+  ends the command as `Could not finish: Database maintenance is in progress`
+  instead, exit `4`; it adds that location ID may be another folder once the
+  ledger is restored, and to check `namisync locations` before running it again.
+  A `--location-id` above the ledger's
   id bound (2^53 - 1) is a usage error (`2`) for every command.
 - `history` shows a location subject the current ledger no longer holds
   because a forget removed it as `location=N  (forgotten, was PATH)`, PATH
@@ -1114,7 +1135,8 @@ does not have, a refused id file, path or pattern, and conflicting selection
 or option flags exit `2`; a selection naming an id the plan leaves out, or
 leaving nothing selected, exits `3` ([Selection and per-run
 options](#selection-and-per-run-options)). `verify --run` exits `3` when
-the run's copies cannot be defined or exceed one verify, `0` when the run copied
+the run's copies cannot be defined or exceed one verify, or the ledger was
+replaced before verify started, `0` when the run copied
 nothing, `2` when empty or combined with another scope, and `4` when History or
 the ledger cannot be read ([Run-scoped verify](#run-scoped-verify)), apart from
 the typed errors below.
@@ -1175,7 +1197,9 @@ from an activity that ran but transferred zero bytes.
 
 Exit status derives from typed result, not log text or byte count.
 Ledger degradation tells the user to fix ledger path/access and rerun the
-activity; an inventory-only rescan is not presented as evidence repair.
+activity; an inventory-only rescan is not presented as evidence repair. The
+exception is a run stopped because the ledger was replaced: nothing is wrong
+with the path, so only that failure and its next step are printed.
 
 Terminal session cleanup is best-effort and never rewrites an already-settled
 workflow result or its exit classification. A timeout says that terminal
@@ -1225,7 +1249,7 @@ diagnostic text from the system can hold one.
 | `command` | the subcommand, or `null` when a usage error came before one was known |
 | `exit_code` | the process exit code |
 | `reason` | `null` when the command reached its end and its exit is its last session's typed result or success; otherwise why it ended where it did (a usage, input or configuration error, a refusal, a no-op, a check that needs attention, an unexpected end). Where a session's typed result also supplied that exit, as for `planning-did-not-complete`, `result` holds it |
-| `reason_detail` | the typed code behind `reason` when there is one (the pair's refusal reason, the run-scope refusal, the commit difference, the location state, which input was refused, `population-limit` for the 150,000-row limit), else `null`. For `history-admission-refused`, `ledger-admission-refused`, `ledger-unreadable` and `unexpected-error` it is the type name of the error that refused the database or ended the command: a diagnostic, not a code that stays stable within schema version 1 |
+| `reason_detail` | the typed code behind `reason` when there is one (the pair's refusal reason, the run-scope refusal, the commit difference, the location state, which input was refused, `population-limit` for the 150,000-row limit, `ledger-replaced` for a ledger replaced while the command ran), else `null`. For `history-admission-refused`, `ledger-admission-refused`, `ledger-unreadable` and `unexpected-error` it is the type name of the error that refused the database or ended the command: a diagnostic, not a code that stays stable within schema version 1 |
 | `messages` | the lines the command prints without `--json`, in order, each `{"stream": "stdout" or "stderr", "text"}`, except per-operation, per-item, per-row and per-run listings, which the data fields carry |
 
 `reason` is one of `invalid-request`, `usage`, `help`, `configuration`,
@@ -1254,7 +1278,10 @@ commands](#ledger-commands) add these `reason_detail` values:
 `merged-filters` also ends a `sync` whose saved filters with `--exclude`
 exceed the filter limits. A `missing acknowledge` or `restore` that stops
 part way ends `could-not-finish` with the error's type name as a
-diagnostic `reason_detail`, or `interrupted` after an interrupt.
+diagnostic `reason_detail`, or `interrupted` after an interrupt. If the
+ledger was replaced, it ends `could-not-finish` with `ledger-replaced`, or
+`admission-refused` with it when no row had changed, and `visibility` counts
+the rows settled before that.
 
 Whatever ends a command, `--json` writes exactly one result object, unless
 stdout or stderr itself can no longer be written (a closed pipe), when Python
@@ -1276,7 +1303,10 @@ The other fields are the views the human output renders, field by field: enums
 by value, paths and times as text, and byte counts as the decimal strings the
 views carry. `result` is the session's `OperationResultView` (headline and
 every axis, phases, bytes, error and recording issues) whenever the exit code
-comes from a session, a failed planning session included. By command:
+comes from a session, a failed planning session included. When the ledger was
+replaced under a `verify --run`, its `error` and recording issue say to run the
+command again, as `messages` do; the event lines and the run in History keep
+the recorded text, whose next step is the desktop's. By command:
 
 - `sync`: `databases` (what was migrated or created, when the pair was
   updated), `selection_refused` (`unknown` ids, and `excluded` ones with each

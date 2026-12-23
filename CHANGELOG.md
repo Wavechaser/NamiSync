@@ -404,6 +404,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   and refuses to read more or to acknowledge or restore missing items,
   which could change another file's record (BUG-0461). Earlier integrity
   results never appear on the restored ledger's rows.
+- `namisync verify --run` refuses instead of verifying whichever folder
+  holds the run's location id after a restore (BUG-0466), and
+  `namisync missing acknowledge` and `restore` stop instead of changing
+  another folder's rows (BUG-0464).
 
 #### Plan the remaining Segment B work (2026-12-23)
 
