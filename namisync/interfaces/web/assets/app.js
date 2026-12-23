@@ -13,7 +13,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
-import { bulkControlAvailability, keptNotice, taskStatusDigest } from "./task_status.js";
+import { bulkControlAvailability, keptNotice, taskStatusDigest, unclosedNotice } from "./task_status.js";
 import { createNavigation } from "./navigation.js";
 import { taskLabel } from "./task_record.js";
 import { renderText } from "./render.js";
@@ -261,15 +261,18 @@ document.body.append(aboutNotices.element);
 // app state for each render and never stored on the task.
 function taskView(task, bulkResumeAvailable) {
   const setup = task.attempts.start.form === null ? null : setupView(task);
+  const successor = replacedBy(task);
+  const closeBlockReason = taskCloseBlockReason(task);
   return Object.freeze({
     bulkResumeAvailable,
     canCancelAfterFixedReviewOutcome: canCancelAfterFixedReviewOutcome(task),
-    closeBlockReason: taskCloseBlockReason(task),
+    closeBlockReason,
     canPlanAgain: canStartPlanAgain(task),
     canEditSetup: canEditSetup(task),
     canRetry: canRetry(task),
-    replaced: replacedBy(task) !== null,
+    replaced: successor !== null,
     keptNotice: keptNotice(task, tasks),
+    unclosedNotice: unclosedNotice(task, successor, closeBlockReason),
     setup,
   });
 }

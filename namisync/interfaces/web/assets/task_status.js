@@ -583,6 +583,14 @@ export function keptNotice(task, tasks) {
   return cause(previous.kept === "audit-degraded" ? "replace_kept_audit" : "replace_kept_close");
 }
 
+// What a task says when the listed one that replaced it (successor, or null) could
+// not close it, or null. The host then refuses it everything but Close, so this
+// stands in place of every other direction. blockReason: why Close has to wait.
+export function unclosedNotice(task, successor, blockReason) {
+  if (record.predecessor(successor)?.kept !== "close-failed") return null;
+  return blockReason ?? cause("replace_unclosed", { action: record.closeFailed(task) ? "Retry close" : "Close" });
+}
+
 // A cause as the task's page or card words it: one that directs to a control
 // names what is offered. sync: the text shows on the Sync page.
 export function taskWording(task, value, replaced = false, sync = true) {

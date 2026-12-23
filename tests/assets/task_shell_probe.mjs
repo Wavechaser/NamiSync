@@ -2828,7 +2828,7 @@ const retainedExecution = {
   // task_unavailable keeps the generic texts at every task count.
   const { BridgeCommandError } = await import(bridgeUrl);
   const full = "The last of 128 task slots is kept for replacing a task. Close a finished task, then try again.";
-  const every = "All 128 task slots are in use, including the one kept for replacing a task. Close a finished task, then try again.";
+  const every = "All 128 task slots are in use, including the one kept for replacing a task. Close two finished tasks, then try again.";
   const generic = "A task could not be created. Close an unused task or wait, then try again.";
   const refuseCreate = async (code, message) => {
     const base = creates.length;

@@ -792,7 +792,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // execution; an unknown copied truth there leaves admission to the server.
     const copiedExecution = record.originalExecution(value);
     const copiedScopeEmpty = copiedExecution?.has_successful_copied_files === false;
-    const reloadAvailable = record.inventoryError(value) ? record.inventoryReloadAvailable(value) === true : review?.reload != null;
+    const unclosed = wording(view?.unclosedNotice);
+    const reloadAvailable = unclosed === null && (record.inventoryError(value) ? record.inventoryReloadAvailable(value) === true : review?.reload != null);
     const actionBlocked = !available || blocked() || !record.sessionReleased(value) || record.sessionState(value) === "active";
     refresh.disabled = actionBlocked;
     refresh.hidden = !available;
@@ -920,7 +921,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && (record.sessionState(value) === "canceled"
         || (record.sessionKind(value) === "inventory" && ["failed", "refused"].includes(record.sessionState(value))))
       ? joinDistinctText(["No scan was recorded.", ownSetup && againNotice === null && replacement === null ? restartAdvice(value, offers) : ""]) : "";
-    const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([liveAdvice, wording(view?.keptNotice), joinDistinctText([
+    const statusText = record.drainUnavailable(value) ? digest.detail
+      : unclosed !== null ? joinDistinctText([unclosed, warningAdvice]) : joinDistinctText([liveAdvice, wording(view?.keptNotice), joinDistinctText([
       publicationAdvice, refreshAgain, verifyCopiedAgain, activityAdvice, unscanned, againNotice, warningAdvice, controlAdvice,
       guidance, actionNotice, stopNotice(stopAttempt, stopCheck, checkEnabled),
       reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,

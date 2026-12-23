@@ -51,11 +51,13 @@ export function createTaskCommands(commands) {
   let fullRail = null;
   let capacityToken = {};
 
-  function capacityRefusal(error, requestToken, fallback) {
+  // replacing: the refused start would have replaced its task, not added one.
+  function capacityRefusal(error, requestToken, fallback, replacing = false) {
     if (!FULL_RAIL_REFUSALS.has(error?.code) || capacityToken !== requestToken) return fallback;
     fullRail ??= {};
     const fact = fullRail;
-    return cause(`${error.code}_held`, { isHeld: () => fullRail === fact, fallback });
+    return cause(`${error.code}_held`, { isHeld: () => fullRail === fact, fallback,
+      context: error.code === "task_capacity" && !replacing ? "start" : null });
   }
 
   function clearFullRail() {

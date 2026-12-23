@@ -931,6 +931,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     retry.ariaDisabled = replacement === null ? null : "true";
     surface.syncPreviousRun(record.predecessor(task)?.run_token ?? null);
     const kept = wording(view?.keptNotice);
+    const unclosed = wording(view?.unclosedNotice);
     const linkedVerify = record.shownFunction(task) === "verify" && record.linkedRun(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
@@ -991,12 +992,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         controls: controls || stop !== null, control: stop === null ? control : { ...control, canStop: stop.canStop },
         pauseBlocked, cancelBlocked,
         check: check ? { disabled: !checkEnabled } : null,
-        reload: reloadPlan ? { disabled: !reloadUsable } : null,
+        reload: reloadPlan && unclosed === null ? { disabled: !reloadUsable } : null,
         title: record.drainUnavailable(task) ? digest.title : record.error(task) ? "Plan unavailable" : digest.title,
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
           : wording(record.error(task)) ?? (recovery?.message && !command ? "Waiting for the original start outcome." : digest.detail),
         // A live execution's audit warning leads here too while its review loads (liveWarnings).
-        status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([...digest.liveWarnings.full, kept, joinDistinctText([
+        status: record.drainUnavailable(task) ? digest.detail : unclosed ?? joinDistinctText([...digest.liveWarnings.full, kept, joinDistinctText([
           recoveryNotice(command?.recovery ?? recovery, checkEnabled) ?? wording(startAgainNotice(task)),
           controlNotice(record.executionControlAttempt(task), checkEnabled) ?? stopNotice(stopAttempt, stopCheck, checkEnabled),
           reloadPlan ? wording(record.error(task), reloadUsable ? null : "reload-busy") : null,
@@ -1201,7 +1202,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // independent Cancel's.
     const controlCheckFirst = checkRetry || (controlAttempt?.recovery?.canCheck === true
       && (!controlAttempt.independent || review.recovery?.state === "fixed-unknown"));
-    const reloadOutcome = !controlCheckFirst && (review.reload != null || missingResult);
+    const reloadOutcome = !controlCheckFirst && unclosed === null && (review.reload != null || missingResult);
     // The status line names only that step: under Reload, a checkable outcome's
     // Check guidance waits, and the message that directs to Reload shows, also
     // beside a fixed outcome's warning.
@@ -1223,16 +1224,20 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       || checkExecution || (checkPlanAgain && !planAgain.disabled));
     const starting = record.admissionUnresolved(task)
       || review.pending === "plan-again";
+    // A refused start that directs to Edit setup takes the place of the refused run's advice to Retry.
+    const refusedRunSettled = review.message?.code === "execution_refused"
+      && ["replace_folders", "replace_ledger_restored", "replace_draft_refused"].includes(record.startMessage(task)?.code);
     const controlMessages = [
       reviewReading ? "Refreshing the plan…" : null,
       recoveryNotice(primaryRecovery, checkEnabled) ?? wording(startAgainNotice(task)),
-      (starting && primaryRecovery?.message) || replacement !== null ? null : taskWording(task, review.message, view?.replaced === true),
+      (starting && primaryRecovery?.message) || replacement !== null || refusedRunSettled ? null : taskWording(task, review.message, view?.replaced === true),
       reloadOutcome && !outcomeDisabled && !reviewReading ? wording(review.reload?.message) : null,
       controlNotice(controlAttempt, checkEnabled),
     ];
     // A live run's audit warning leads, beside the lifecycle wording, until the
     // run's terminal state; its result's warnings then take over (liveWarnings).
-    const actionMessage = record.drainUnavailable(task) ? digest.detail : joinDistinctText([
+    const actionMessage = record.drainUnavailable(task) ? digest.detail
+      : unclosed !== null ? joinDistinctText([unclosed, ...runWarnings]) : joinDistinctText([
       ...digest.liveWarnings.full, kept, joinDistinctText([...controlMessages,
       linkedVerify ? linkedWarnings : runWarnings.join(" "),
       linkedVerify ? verifyPhase?.error : null,

@@ -384,6 +384,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Name the action that works after a refused or partial replacement (2026-12-24)
+
+- A replaced task that could not be closed says so and names Close. Before,
+  it offered a Reload view that never worked.
+- With all 128 task slots in use, New task and Plan again say to close two
+  finished tasks. Replacing a task still needs one closed.
+- When Retry cannot find a task's folder, the page names Edit setup without
+  also repeating the refused run's advice to select Retry.
+
 #### Say how to change the setup of a waiting or paused execution (2026-12-24)
 
 - A queued, held or paused execution says to select Cancel execution first

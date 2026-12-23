@@ -61,13 +61,17 @@ export const ERROR_MESSAGES = Object.freeze({
 
 // A wire error's surface variants. A review page has no folder fields, so a
 // replaced ledger names the Edit setup its page offers, the one on the task's
-// Sync page, or none.
+// Sync page, or none. An ordinary start needs a slot beside the reserved one, so
+// a full rail has to lose two tasks for it, and one for a replacement.
 const ERROR_CONTEXTS = Object.freeze({
   ledger_restored: {
     review: "The ledger was replaced after this folder was chosen.",
     "edit-setup": "The ledger was replaced after this folder was chosen. Select Edit setup and choose the folder again.",
     "edit-setup-sync":
       "The ledger was replaced after this folder was chosen. Select Sync, then Edit setup, and choose the folder again.",
+  },
+  task_capacity: {
+    start: `All ${TASK_CAPACITY} task slots are in use, including the one kept for replacing a task. Close two finished tasks, then try again.`,
   },
 });
 
@@ -284,7 +288,8 @@ const CAUSES = Object.freeze({
   task_create_refused: { text: "A task could not be created. Close an unused task or wait, then try again." },
   // A place that reported a refusal for want of a task slot: isHeld reads the
   // page's full-rail fact when the text is worded: the named cause while it
-  // holds, the place's lasting fallback cause once it lapses.
+  // holds, the place's lasting fallback cause once it lapses. context: the named
+  // cause's variant for the refused action.
   task_capacity_held: { lapses: "task_capacity" },
   task_slot_reserved_held: { lapses: "task_slot_reserved" },
   // History's Open in Setup (M2-B6 O3): another New task's creation is still
@@ -313,6 +318,8 @@ const CAUSES = Object.freeze({
   replace_kept_audit: {
     text: "History recording degraded: the previous attempt stays in the task list, because some or all of its run may be missing from History. This does not affect your files." },
   replace_kept_close: { text: "The previous task could not be closed. Select Close on it to try again." },
+  // The same, said by that task: the host accepts only its Close.
+  replace_unclosed: { text: ({ action }) => `This task was replaced but could not be closed. Select ${action} to try again.` },
   // A start whose new task the page has, while the list that says the rest is unread.
   list_unread_created: { text: "Task created. Could not confirm whether it is still open." },
   list_unread_replaced: { text: "Task started again. Could not confirm whether the previous one closed." },
@@ -382,7 +389,8 @@ export function causeCodes(family = null) {
 export function wording(value, context = null) {
   if (value == null) return null;
   const entry = entryOf(value?.code);
-  if (entry.lapses) return wording(value.params.isHeld() ? cause(entry.lapses) : value.params.fallback, context);
+  if (entry.lapses) return value.params.isHeld() ? wording(cause(entry.lapses), value.params.context ?? context)
+    : wording(value.params.fallback, context);
   const text = context === null ? entry.text : entry.contexts?.[context];
   if (text === undefined) throw new TypeError(`unknown context ${String(context)} for ${value.code}`);
   return typeof text === "function" ? text(value.params) : text;

@@ -940,6 +940,12 @@ The new task alone keeps the predecessor record (task, session, run token and
 reason) in process memory. A list read reports the reason only while the old task
 is still listed.
 
+One limit: the retained reply to `replace_task` lives only as long as the task it
+started. If the old task was kept for its audit and the new one has since closed, an
+exact replay of that command finds neither a reply nor a listed replacement, and
+starts another one. The page never resends the command, and `plan_again` has the
+same property.
+
 The application lifecycle repeats the same ordering for direct callers. A task
 close claim excludes a later follow-up; a prior follow-up reservation makes
 close wait without holding the lifecycle condition, then revalidate the exact

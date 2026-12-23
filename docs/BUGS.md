@@ -1363,6 +1363,19 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review read and action flows
 
+<a id="bug-0477"></a>
+
+- MINOR - OPEN (2026-12-24). Missing-plan refusal misclassification. Requesting
+  execution of a Sync task whose planning was canceled or failed answers
+  `internal_error` instead of `task_unavailable`; nothing starts. Cause:
+  `TaskRegistry.start_execution` opens a missing plan view first, and
+  `_plan_review_ready` accepts any released plan session, also one that saved
+  no plan, so `runtime.get_plan` raises `KeyError`, which the `start_execution`
+  handler does not map. `open_plan_view` answers such a task the same way. The
+  page enables Execute only on a reviewed plan, so it is believed unreachable
+  there. Found by a bridge fuzz at the M2-B9 checkpoint review and reproduced
+  through the bridge; present at `a9af14ae`.
+
 <a id="bug-0476"></a>
 
 - MINOR - OPEN (2026-12-24). Raw refusal text after a refused resume. A paused
@@ -1603,6 +1616,19 @@ entries to fit a batch; use explicit record offsets/limits.
   both gestures across a second read, reopening and the exact save patch.
 
 ### Setup folder admission
+
+<a id="bug-0478"></a>
+
+- MINOR - OPEN (2026-12-24). Filter limit refusal misclassification. `start_plan`
+  and `replace_task` answer `internal_error` for filters over the limits (1,024
+  UTF-8 bytes a pattern, 64 patterns, 16,384 bytes in all); nothing starts.
+  `prepare_setup` refuses the same options as `planning_refused`. Cause: ingress
+  checks only that filters are strings, and the limit is applied when
+  `_admit_plan_setup` prepares the options, whose `ValueError` the two handlers
+  do not map: they catch only `SyncPathInputError`. The page prepares options
+  before either command, so it is believed unreachable there. Found at the
+  M2-B9 checkpoint review with a 20,000-character pattern and reproduced
+  through the bridge from 1,025; `start_plan` had it at `a9af14ae`.
 
 <a id="bug-0428"></a>
 

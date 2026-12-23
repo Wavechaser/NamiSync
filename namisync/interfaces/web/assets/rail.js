@@ -224,7 +224,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       // tooltip below states it in full (liveWarnings).
       const liveWarning = digest.liveWarnings.short.join(" · ");
       const liveDetail = liveWarning === "" ? digest.detail : `${liveWarning}. ${digest.detail}`;
-      const detail = recovery.message ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
+      const unclosed = wording(view?.unclosedNotice);
+      const detail = recovery.message ?? unclosed ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
           : record.executionExists(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
             ? offers.retry ? "Retry is available." : offers.planAgain ? "Plan again to retry." : digest.detail
             : runWarning !== "" ? `${runWarning}${result?.error ? " Select task to review issues." : ""}`
@@ -236,7 +237,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       renderText(entry.status, closeStatus);
       entry.status.title = record.closePending(task)
         ? wording(record.closeRecovery(task)?.message ?? record.closeMessage(task)) ?? closeStatus
-        : closeReason ?? wording(record.releaseRecovery(task)?.message) ?? errorText ?? inventoryErrorText
+        : closeReason ?? wording(record.releaseRecovery(task)?.message) ?? unclosed ?? errorText ?? inventoryErrorText
           ?? (liveWarning === "" ? digest.detail : [...digest.liveWarnings.full, digest.detail].join(" "));
       renderFilesystemText(entry.source, digest.sourcePath);
       renderFilesystemText(entry.target, digest.targetPath);

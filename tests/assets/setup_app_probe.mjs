@@ -1781,7 +1781,9 @@ for (const [kind, code] of [
   await until(() => form.actionMessage, "admission refusal");
   assert.equal(task.attempts.start.form, form, "maintenance refusal retains the editable/frozen setup");
   assert.equal(form.attempt, null);
-  assert.equal(wording(form.actionMessage), ERROR_MESSAGES[code]);
+  // Plan again adds a task, so a full rail has to lose two.
+  assert.equal(wording(form.actionMessage), code === "task_capacity"
+    ? ERROR_MESSAGES[code].replace("a finished task,", "two finished tasks,") : ERROR_MESSAGES[code]);
   assert.equal(reloads, 0, "a refused admission cannot erase its feedback through setup reload");
   });
 }
@@ -4193,6 +4195,23 @@ for (const [kept, says] of [
     assert.notEqual(label, task.label, "two listed tasks have two labels");
     assert.match(wording(harness.railViews.get(REPLACED_BY).keptNotice), says);
     assert.equal(scenario.view().keptNotice, null);
+    // Only the task the host could not close says so itself, naming the Close it has.
+    assert.equal(harness.railViews.get(REPLACED_BY).unclosedNotice, null);
+    assert.deepEqual([wording(scenario.view().unclosedNotice), scenario.view().closeBlockReason], [kept === "close-failed"
+      ? "This task was replaced but could not be closed. Select Close to try again." : null, null]);
+    if (kept === "close-failed") {
+      const { closeTask } = harness, reply = deferred();
+      harness.closeTask = () => reply.promise;
+      harness.railCallbacks.onClose(TASK_A);
+      await turns();
+      assert.notEqual(scenario.view().closeBlockReason, null);
+      assert.equal(scenario.view().unclosedNotice, scenario.view().closeBlockReason, "no text directs to a Close that waits");
+      reply.reject(new Error("refused"));
+      await until(() => scenario.view().closeBlockReason === null, "the Close is refused");
+      assert.equal(wording(scenario.view().unclosedNotice),
+        "This task was replaced but could not be closed. Select Retry close to try again.");
+      harness.closeTask = closeTask;
+    }
     // The host replaces a task once. Plan again starts another task and stays.
     harness.probe.select(TASK_A);
     await turns();

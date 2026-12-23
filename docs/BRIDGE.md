@@ -562,7 +562,8 @@ service shutdown retryable.
 Explicit admission and payload refusals are definitive. Of the
 `TASK_EFFECT_CAPACITY` task slots the last is kept for a replacement:
 `task_slot_reserved` refuses a create or Plan again when 127 are in use, and
-`task_capacity` refuses those and `replace_task` when all 128 are. `internal_error` after
+`task_capacity` refuses those and `replace_task` when all 128 are. For a create or
+Plan again the page words that one "Close two finished tasks". `internal_error` after
 admitted work may instead mean uncertain result delivery; the task-command
 wrappers retain their existing uncertainty recovery. Retry policy belongs to
 immutable command rows and the wrapper, never handler data. No private detail

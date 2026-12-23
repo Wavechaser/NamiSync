@@ -403,6 +403,63 @@ for (const [kept, says] of [["audit-degraded", cause("replace_kept_audit")], ["c
   }
 }
 
+// The task the host could not close says so, on either page and on its card. It
+// names the card's Close and nothing else, and no Reload view shows.
+for (const [page, value] of [
+  ["plan", executed("completed", result({ headline: "success" }))],
+  ["plan", executed("completed", result({ headline: "success", recording: "degraded" }))],
+  ["plan", executed("completed", null, { sessionKind: "verify" })],
+  ["plan", sync("completed", { error: cause("plan_unavailable") })],
+  ["plan", sync("canceled")],
+  ["integrity", inventory("inventory", "completed", null, { inventoryReview: earlierScan() })],
+  ["integrity", inventory("inventory", "completed", null,
+    { inventoryError: cause("inventory_unavailable", { sessionId: SESSION }), inventoryReloadAvailable: true })],
+  ["integrity", inventory("inventory", "canceled")],
+  ["integrity", linked("canceled", "canceled", canceledVerify)],
+]) {
+  const review = page === "plan" ? value.review.review : value.review.inventoryReview;
+  if (review !== null) review.reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
+  const reload = walk(pages[page].element).find((node) => node.dataset.control === "reload");
+  const reads = review !== null || value.causes.error !== null || value.causes.inventoryError !== null;
+  pages[page].render(value, { replaced: true });
+  assert.equal(reload.hidden, !reads, "a task the host kept reads again as before");
+  for (const act of ["Close", "Retry close"]) {
+    const says = `This task was replaced but could not be closed. Select ${act} to try again.`;
+    const given = { replaced: true, closeBlockReason: null, unclosedNotice: cause("replace_unclosed", { action: act }) };
+    const old = act === "Close" ? value : taskWith(value,
+      { close: { state: "failed", recovery: null }, error: cause("close_refused") });
+    pages[page].render(old, given);
+    assert.equal(reload.hidden, true);
+    const degraded = value.review.review?.window.execution.result?.recording === "degraded";
+    assert.equal(status(page), degraded && page === "plan"
+      ? `${says} Item recording degraded: some item results may not be saved. This does not affect your files.` : says);
+    rail.render([old], old.id, null, "task", null, new Map([[old.id, given]]));
+    const close = walk(rail.element).find((node) => node.classList.contains("nami-task-rail__close"));
+    assert.deepEqual([close.ariaLabel, close.disabled], [`${act} for Restart`.replace("Close for", "Close"), false]);
+    const card = walk(rail.element).find((node) => node.classList.contains("nami-task-card__status"));
+    assert.deepEqual([card.textContent, card.title], [act === "Close" ? says : "Close was refused. Retry close.", says]);
+  }
+}
+
+// Retry refused for a folder: Edit setup is the one direction, not also the refused run's Retry.
+{
+  const task = executed("refused", result({ headline: "refused", disposition: "unrun" }));
+  task.review.review.message = cause("execution_refused", { origin: "preflight", codes: ["root_unavailable"] });
+  const older = /Execution preflight refused\..* Resolve these issues, then select Retry\./;
+  pages.plan.render(task, view);
+  assert.match(status("plan"), older);
+  for (const code of ["replace_folders", "replace_ledger_restored", "replace_draft_refused"]) {
+    pages.plan.render(taskWith(task, { startMessage: cause(code) }), view);
+    assert.equal(status("plan"), wording(cause(code)));
+  }
+  // One without a direction of its own leaves the run's, and so does any other message.
+  pages.plan.render(taskWith(task, { startMessage: cause("replace_refused") }), view);
+  assert.match(status("plan"), older);
+  task.review.review.message = cause("selection_committed");
+  pages.plan.render(taskWith(task, { startMessage: cause("replace_folders") }), view);
+  assert.ok(status("plan").includes(wording(cause("selection_committed"))));
+}
+
 // Previous run: shown on the task's page exactly while the last list names a run,
 // whatever became of the old task, and opens that run without a command.
 {

@@ -992,7 +992,7 @@ export function createSetupCommands({
     form.actionMessage = lapsed.length > 0
       ? lapsedChoiceCause(lapsed, kind)
       : FULL_RAIL_REFUSALS.has(error?.code)
-      ? capacityRefusal(error, requestToken, TASK_START_REFUSED)
+      ? capacityRefusal(error, requestToken, TASK_START_REFUSED, form.draft === true)
       : taskStartFailureMessage(error, "task_start_refused");
   }
 
@@ -1200,7 +1200,7 @@ export function createSetupCommands({
     else {
       const { code } = error ?? {};
       const folders = code === "planning_refused" || lapsedChoiceRows(code, "sync-plan").length > 0;
-      task.causes.startMessage = FULL_RAIL_REFUSALS.has(code) ? capacityRefusal(error, requestToken, REPLACE_REFUSED)
+      task.causes.startMessage = FULL_RAIL_REFUSALS.has(code) ? capacityRefusal(error, requestToken, REPLACE_REFUSED, true)
         : code === "ledger_restored" ? cause("replace_ledger_restored")
         : START_ADMISSION_REFUSALS.has(code) ? cause(code)
         : opened !== null ? cause("replace_draft_refused")

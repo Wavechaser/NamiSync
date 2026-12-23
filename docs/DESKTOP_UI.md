@@ -742,8 +742,15 @@ of its own. Until the old one is gone, the new task's status says why:
   some or all of its run may be missing from History. This does not affect your files."
 - "The previous task could not be closed. Select Close on it to try again."
 
-The old task then offers neither Retry nor Edit setup, since a task is replaced once;
-Plan again and Close still serve it.
+While its replacement is listed, the old task offers neither Retry nor Edit setup.
+
+- Kept for its History, it still has Plan again and Close, and once its replacement is
+  closed or itself replaced it can be started again like any other.
+- When it could not be closed, only Close works on it. Its Sync and Integrity pages and
+  its card say so in place of every other direction, and no Reload view shows: "This task
+  was replaced but could not be closed. Select Close to try again.", or Select Retry
+  close after a Close was refused, when the card says "Close was refused. Retry close."
+  While Close has to wait, they give its reason instead.
 
 **No answer.** A late or lost reply offers Check outcome, on the task and in the open draft,
 which observes the original command and never sends another. A task list
@@ -757,10 +764,13 @@ open draft it reads as it does in Setup, and the edits stay. On the task it read
 | --- | --- |
 | Retry's folders cannot be found or used | "A folder of this task couldn't be found or used. Select Edit setup to check its folders." The host does not say whether the drive is connected (BUG-0474), so neither does this. |
 | The ledger was replaced | "The ledger was replaced after this task's folders were chosen. Select Edit setup and choose them again." |
-| All 128 slots are in use | the `task_capacity` text; with 127 in use a replacement may take the last |
+| All 128 slots are in use | the `task_capacity` text, since closing one task is enough; with 127 in use a replacement may take the last |
 | Busy, maintenance or a restore | that refusal's own text |
 | A draft the user has left | "The edited setup could not be started. Select Edit setup to try again." |
 | Anything else | "This task could not be started again." |
+
+A text above that names Edit setup replaces the refused execution's own advice to
+select Retry while it shows.
 
 The text goes with the next attempt, a Close, an Execute, Refresh or check, an
 opened draft, or a new session.
@@ -1283,7 +1293,9 @@ refused create or Plan again that needed a new slot shows the text of its fixed
 refusal: with 127 in use `task_slot_reserved`, "The last of 128 task slots is kept
 for replacing a task. Close a finished task, then try again."; with all 128 in use
 `task_capacity`, "All 128 task slots are in use, including the one kept for
-replacing a task. Close a finished task, then try again." Other refusals keep
+replacing a task. Close two finished tasks, then try again.", because the slot freed
+first is the one kept for a replacement; a refused replacement says "Close a finished
+task" there. Other refusals keep
 their existing text. The text lasts only while the rail is full, as far as the page can
 observe: a completed close, a task dropped by refresh, a definite failure of a
 create or Plan again for another reason, or a successful create or Plan again

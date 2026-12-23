@@ -64,6 +64,10 @@ const examples = [
   ["outcome_delayed", {}, null, "Response delayed. Waiting for the original outcome; Check outcome is available."],
   ["outcome_pending", {}, null, "Original result is still pending. Select Check outcome to observe the original request."],
   ["task_capacity_held", { isHeld: () => true, fallback: cause("task_create_refused") }, null, "All 128 task slots are in use, including the one kept for replacing a task. Close a finished task, then try again."],
+  // An ordinary start needs a slot beside the reserved one.
+  ["task_capacity", {}, "start", "All 128 task slots are in use, including the one kept for replacing a task. Close two finished tasks, then try again."],
+  ["task_capacity_held", { isHeld: () => true, fallback: cause("task_create_refused"), context: "start" }, null, "All 128 task slots are in use, including the one kept for replacing a task. Close two finished tasks, then try again."],
+  ["task_capacity_held", { isHeld: () => false, fallback: cause("task_create_refused"), context: "start" }, null, "A task could not be created. Close an unused task or wait, then try again."],
   ["task_slot_reserved_held", { isHeld: () => true, fallback: cause("task_create_refused") }, null, "The last of 128 task slots is kept for replacing a task. Close a finished task, then try again."],
   ["task_slot_reserved_held", { isHeld: () => false, fallback: cause("task_create_refused") }, null, "A task could not be created. Close an unused task or wait, then try again."],
   ["task_capacity_held", { isHeld: () => false, fallback: cause("task_create_refused") }, null, "A task could not be created. Close an unused task or wait, then try again."],
@@ -145,6 +149,7 @@ const examples = [
   ["replace_refused", {}, null, "This task could not be started again."],
   ["replace_kept_audit", {}, null, "History recording degraded: the previous attempt stays in the task list, because some or all of its run may be missing from History. This does not affect your files."],
   ["replace_kept_close", {}, null, "The previous task could not be closed. Select Close on it to try again."],
+  ["replace_unclosed", {"action": "Close"}, null, "This task was replaced but could not be closed. Select Close to try again."],
   ["list_unread_created", {}, null, "Task created. Could not confirm whether it is still open."],
   ["list_unread_replaced", {}, null, "Task started again. Could not confirm whether the previous one closed."],
   ["control_not_accepted", {"action": "pause", "detail": null}, null, "The pause request was not accepted."],
