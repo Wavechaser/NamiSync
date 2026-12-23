@@ -918,6 +918,40 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Session control
 
+<a id="bug-0480"></a>
+
+- MODERATE - OPEN (2026-12-24). History finalization starvation. When many
+  sessions end together, the ones that wait about five seconds for the History
+  writer end with `audit=DEGRADED`, and their History rows stay incomplete: no
+  end, outcome or disposition is written. The degraded audit is reported
+  truthfully and no file is affected. Cause: all sessions share one
+  `HistoryStore` writer, and `SerializedWriter.transact` charges the wait for
+  its own in-process lock to the 5 s retry bound meant for a busy database. With
+  a delay injected into each History transaction, canceling 124 sessions
+  degraded none at 0, 15 and 30 ms and 41 at 60 ms; a loop of single cancels
+  degraded 42 there. The limit is inferred to be about 40 ms per commit,
+  plausible on a busy hard disk; without a delay the same held burst settled
+  in under 0.3 s on this machine. It predates `cancel_all`, which makes it
+  easier to reach. Not fixed; awaiting a user decision. Candidates: apply the
+  bound only to contention with other processes, or commit several finalizations
+  in one transaction, then recheck the 12 s close budget.
+
+<a id="bug-0479"></a>
+
+- SEVERE - OPEN (2026-12-24). Shutdown scheduler exit race. When the only live
+  sessions are idle paused or held ones, `shutdown` can leave one `CANCELING` for
+  good and return incomplete, then and on every later call. Cause: it closes
+  admission and wakes the scheduler before it cancels anything, and `_schedule`
+  exits once nothing is queued and no worker is left, ignoring unsettled
+  records, so nothing remains to settle the cancel. Reproduced at `2f28275e`: a
+  1 ms pause before the first cancel failed 20 of 20 runs; without one, 0 of
+  5,000 did. Read from source, not driven in the desktop: closing waits its full
+  budget, the window stays open with the Retry prompt, Retry cannot succeed, the
+  process must be ended from outside, and the paused run's History row stays
+  incomplete. Custody was released and nothing reported false success. Not
+  fixed. Suggested correction: the scheduler exits only when no unsettled
+  session record remains.
+
 <a id="bug-0322"></a>
 
 - MODERATE - FIXED (2026-11-27). Resume cancel-reset race. A Stop accepted
