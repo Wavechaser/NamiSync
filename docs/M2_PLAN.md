@@ -1354,7 +1354,7 @@ Checkpoints:
 - **M2-B10 Rail actions** (proposed; B10b to B10d after B9b). Split into B10a to B10d on
   2026-12-23. Also depends on A5 and B8. Review each part separately, then
   exercise the actions together on a full rail with B9 replacements.
-- **M2-B10a Stop checking, scanning and planning** (proposed, beside B9a).
+- **M2-B10a Stop checking, scanning and planning** (active, accepted 2026-12-23; beside B9a).
   Offer individual Stop through planning. Add cooperative cancellation
   checks in planner loops (user decision, 2026-11-24) and between the
   scans and saving the plan, with none after the save. Add the bridge
