@@ -1405,27 +1405,36 @@ Checkpoints:
   both actions with a filter, the current task, a reviewed plan, an unknown
   outcome and a concurrent replacement. Recheck eligibility at Close and
   retain A13a's slot accounting through registry detachment.
-- **M2-B11 Task annotations** (active, accepted 2026-12-23; after B6). Add, edit and remove
-  one trimmed plain-text note per run in History detail. Use a dedicated
-  History table keyed by the immutable run token through A3's migration
-  path. Leave the ledger's generic annotations table in place.
-  - **Verify** migration of released and current History, the 256-character
-    limit, removal, both pruning stages, History backup and the effects of
-    restoring or resetting either database. A stale editor cannot write
-    to a different run or silently overwrite a newer edit. Exercise
-    concurrent edits and restore with a reused numeric id.
-  - **Design** (recheck against `a9af14ae`, 2026-12-23). History v11 adds
-    `history_notes` through a registered step from v10, after a saved v10
-    fixture. No row means no note. A save sends the note the editor
-    loaded; it is refused when the stored note differs or the run token is
-    gone, so no revision is stored. Notes are one line, 256 code points
-    after trimming, outside every History hash. A write takes History's
-    shared claim for one transaction.
+- **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
+  one trimmed plain-text note per run in History detail, in a dedicated
+  History table keyed by the immutable run token. The ledger's generic
+  annotations table is left in place.
+  - **Shipped** (`bc4ae4fe`, `7dfd274e`, `0d4ced54`, `8dc500ec`). A saved
+    v10 fixture; History v11 with `history_notes` through a step from v10;
+    a compare-and-set save on the note the editor loaded, with no stored
+    revision; the `save_history_note` command and the run-detail editor.
+    Notes are one line, 256 code points after trimming, without control
+    characters, outside every History hash and the prune token. A write
+    holds History's shared claim for one transaction.
   - **Decisions** (user, 2026-12-23). The note is shown and edited in run
-    detail only; the run list can follow later. `history --run` prints it
+    detail only; the run list can follow later. `history RUN` prints it
     and the command line does not edit it. Restoring an older History
     drops later notes without another confirmation, which is documented:
     a note is expendable, and must never attach to another run.
+  - **Accepted** (orchestrator, 2026-12-23; the user may reverse it). A
+    draft, including one whose save failed while another run was open, is
+    replaced without notice by editing another run's note.
+  - **Verified.** Outcome reviews of the store and the editor, and a
+    black-box checkpoint review at `8dc500ec` through the command line,
+    two adapters and a real window: no note reached another run, no
+    overwrite was silent and no saved reply was lost, across upgrade from
+    v8, v9 and v10, both pruning stages, backup, restore with a reused
+    numeric id and reset. Not reached: a full disk, an input method, and
+    a restore started from the window's own Database page.
+  - **Found, older than this row, to be filed in BUGS.** `namisync check`
+    reports a History with a violated table check as ok while `backup`
+    refuses it. A claim file held by another program is described as a
+    permission problem.
   - **Non-goals.** A generic annotation framework, live task editor, note
     search and lineage UI.
 - **M2-B12 CLI parity** (complete, 2026-12-15; accepted 2026-12-14; split into B12a to B12e by user
