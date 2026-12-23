@@ -359,7 +359,7 @@ async function loadScenario({
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
-    "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){ globalThis.setupAppHarness.historyEntries = (globalThis.setupAppHarness.historyEntries ?? 0) + 1; }}; };',
+    "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){ globalThis.setupAppHarness.historyEntries = (globalThis.setupAppHarness.historyEntries ?? 0) + 1; },enterRun(){ globalThis.setupAppHarness.historyRunEntries = (globalThis.setupAppHarness.historyRunEntries ?? 0) + 1; }}; };',
     // History's owner as app.js composes it: the probe acts as History's Open in Setup.
     "history_commands.js": 'export function createHistoryCommands(deps) { globalThis.setupAppHarness.history = deps; return {enter(){}}; }',
     "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = (createCommands) => { createCommands(() => {}, () => {}); return {element:new HTMLElement("section",document),enter(){}}; };',
@@ -3567,11 +3567,11 @@ async function replaceScenario({ inventory = false, state = "canceled", released
     harness, task, sent, listed, child, kind, lists: () => lists, page: harness.pages[kind],
     receipt: { task_id: REPLACED_BY, request_id: child.request_id, session_id: child.session_id },
     // The host's own act: the new task stands after the one it replaces, which closes unless it is kept.
-    replaceOnHost(kept = null) {
+    replaceOnHost(kept = null, run = null) {
       const index = listed.findIndex((value) => value.task_id === TASK_A);
       listed.splice(index, kept === null ? 1 : 0);
       listed.splice(kept === null ? index : index + 1, 0,
-        { ...child, predecessor: { task_id: TASK_A, run_token: null, kept } });
+        { ...child, predecessor: { task_id: TASK_A, run_token: run, kept } });
     },
     // The rail shows the newest first; the page keeps the host's order.
     rail: () => harness.railTasks.map((value) => value.id).reverse(),
@@ -3651,6 +3651,29 @@ for (const inventory of [false, true]) {
     sent[0].resolve(receipt);
     await until(() => harness.draft === null && harness.task.id === REPLACED_BY, "the new task opens in the draft's place");
     assert.deepEqual(scenario.rail(), [observer.task_id, REPLACED_BY, TASK_B]);
+  });
+
+  // Previous run on the new task's page: History opens on that run with no command,
+  // and the task's card returns to the task.
+  cases.set(`previous-run-${name}`, async () => {
+    const scenario = await replaceScenario({ inventory });
+    const { harness, sent, receipt } = scenario;
+    const { nav } = harness.history;
+    await scenario.retry();
+    scenario.replaceOnHost(null, "9".repeat(32));
+    sent[0].resolve(receipt);
+    await until(() => harness.task.id === REPLACED_BY, "the new task opens");
+    await turns();
+    const entered = harness.historyEntries;
+    const asked = harness.calls.length;
+    scenario.page.onPreviousRun(harness.task.snapshot.predecessor.run_token);
+    assert.deepEqual({ ...nav.location }, { page: "history", taskId: REPLACED_BY, run: "9".repeat(32) });
+    assert.deepEqual([harness.historyVisible, harness.historyRunEntries, harness.historyEntries], [true, 1, entered]);
+    assert.equal(harness.probe.selected, REPLACED_BY);
+    await turns();
+    assert.equal(harness.calls.length, asked, "opening it sends no command");
+    harness.probe.select(REPLACED_BY);
+    assert.deepEqual([nav.location.page, harness.historyVisible, harness.task.id], ["task", false, REPLACED_BY]);
   });
 
   cases.set(`replace-confirm-${name}`, async () => {

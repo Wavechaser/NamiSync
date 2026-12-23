@@ -17,12 +17,14 @@ const classes = (...names) => names.filter(Boolean).join(" ");
 
 // The review surface shared by the Plan and Inventory reviews. It composes the
 // page header card with the page's header content, the status card with the
-// Details toggle, the table card (the toolbar, the page's table region, then
+// Previous run link and the Details toggle, the table card (the toolbar, the page's table region, then
 // Go to current), Details, and the menus, in that order, and disposes every part. Pages supply content,
 // strings and callbacks; each difference between the pages is an option:
 // - pageClass, label: the page root's class and accessible name;
 // - headerClass, header: an extra header card class and the header content;
-// - status: review_status.js options except meta, which holds the Details toggle;
+// - status: review_status.js options except meta, which holds Previous run and
+//   the Details toggle;
+// - onPreviousRun(runToken): opens that run in History;
 // - detailsAction: the Details toggle's data-action;
 // - toolbar: review_toolbar.js options;
 // - contentClass, tableClass: the content wrapper's class and an extra table card class;
@@ -31,7 +33,7 @@ const classes = (...names) => names.filter(Boolean).join(" ");
 //   appended to the Task details and Item details regions.
 // detailsState is the app session's Details disclosure, shared by both pages.
 export function createReviewSurface({
-  pageClass, label = null, headerClass = "", header = [], status, detailsAction,
+  pageClass, label = null, headerClass = "", header = [], status, onPreviousRun, detailsAction,
   toolbar: toolbarOptions, contentClass, tableClass = "", table = [], details: detailsOptions = {},
 }, detailsState) {
   const root = element("section", pageClass);
@@ -39,12 +41,26 @@ export function createReviewSurface({
   const headerCard = element("div", classes("nami-card nami-plan-review__plan", headerClass));
   headerCard.append(...header);
 
+  // The run of the task this one replaced (M2-B9b), while the last list names one.
+  const previousRun = element("button", "nami-button nami-hyperlink-button nami-plan-review__previous-run");
+  previousRun.type = "button";
+  renderText(previousRun, "Previous run");
+  previousRun.ariaLabel = previousRun.title = "Previous run in History";
+  previousRun.dataset.action = "previous-run";
+  previousRun.hidden = true;
+  let previousToken = null;
+  function syncPreviousRun(runToken) {
+    previousToken = runToken;
+    previousRun.hidden = runToken === null;
+  }
+  previousRun.addEventListener("click", () => onPreviousRun(previousToken));
+
   const detailsToggle = element("button", "nami-button nami-button--clear nami-plan-review__details-toggle");
   detailsToggle.type = "button";
   renderText(detailsToggle, "Details");
   detailsToggle.ariaExpanded = "false";
   detailsToggle.dataset.action = detailsAction;
-  const reviewStatus = createReviewStatus({ ...status, meta: [detailsToggle] });
+  const reviewStatus = createReviewStatus({ ...status, meta: [previousRun, detailsToggle] });
 
   const reviewToolbar = createReviewToolbar(toolbarOptions);
   const tableCard = element("div", classes("nami-card nami-plan-review__table-card", tableClass));
@@ -131,6 +147,6 @@ export function createReviewSurface({
 
   return Object.freeze({
     element: root, status: reviewStatus, toolbar: reviewToolbar, details: reviewDetails,
-    detailsToggle, rowMenu, createMenu, syncDetails, showDetails, detailsHasFocus, restoreDetailsFocus, suspend, dispose,
+    detailsToggle, rowMenu, createMenu, syncPreviousRun, syncDetails, showDetails, detailsHasFocus, restoreDetailsFocus, suspend, dispose,
   });
 }

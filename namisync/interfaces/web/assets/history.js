@@ -635,5 +635,11 @@ export function createHistoryPage(createCommands) {
       return view.root;
     },
     enter: commands.enter,
+    // Entered on a run from another page's link, whose focus left with that
+    // page: Back takes it at once, as when a run is opened from the list.
+    enterRun() {
+      commands.enter();
+      view.backButton.focus();
+    },
   });
 }

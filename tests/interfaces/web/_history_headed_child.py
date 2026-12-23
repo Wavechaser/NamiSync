@@ -4,8 +4,10 @@ The production host runs on the parent's data folder, which already holds
 inventory runs the parent recorded through the CLI. The page syncs a folder
 pair through Setup, Create plan and Execute, opens History, measures its layout
 at the window's default and minimum sizes, opens the sync run and presses Open
-in Setup with a trusted double click, then returns to History. The page reads
-tasks and Setup through the bridge; the parent judges what the child reports.
+in Setup with a trusted double click, then returns to History. Last it starts
+the synced task's edited Setup, which replaces that task, and opens the sync run
+again through the new task's Previous run (M2-B9b). The page reads tasks and
+Setup through the bridge; the parent judges what the child reports.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ import json
 from _page_journey import run_page_steps
 
 
-SCREENSHOTS = ("list-minimum", "detail-minimum", "setup-opened", "note-editing", "note-saved")
+SCREENSHOTS = ("list-minimum", "detail-minimum", "setup-opened", "note-editing", "note-saved", "previous-run")
 NOTE = "Folders from the Sync run started {started}. Settings are the current defaults, not that run's."
 # The host's minimum logical window size (host.py).
 MINIMUM = (1024, 640)
@@ -80,6 +82,11 @@ const syncRow = () => runRows().find((row) => row.children[1]?.textContent === "
 const itemRows = () => [...(detail()?.querySelectorAll(ROW) ?? [])].filter(shown);
 const inDetail = () => shown(detail()) && text(detail().querySelector(".nami-history__summary-heading")) === "Sync run"
   && itemRows().length > 0 && text(detail().querySelector(".nami-history__position")) !== "";
+const card = () => document.querySelector('.nami-task-rail__items .nami-task-card[data-task-label="Task 1"]');
+const action = (name) => {
+  const value = document.querySelector(`.nami-plan-review [data-action="${name}"]`);
+  return shown(value) && !value.disabled ? value : null;
+};
 const point = (element) => {
   const rect = element.getBoundingClientRect();
   return {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2};
@@ -315,6 +322,48 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(() => empty() === "Items pruned.", "the pruned run");
   return {holds: text(detail().querySelector(".nami-history__holds")), empty: empty(),
     counts: text(detail().querySelector(".nami-history__counts"))};
+""", None),
+    # The synced task is replaced through Edit setup; the new task links to its run.
+    ("replaced", r"""
+  card().click();
+  const edit = await until(() => action("edit-setup"), "Edit setup on the synced task");
+  const {listTasks} = await bridge();
+  const old = (await listTasks()).tasks.find((task) => task.session_kind === "sync-execution");
+  const before = action("previous-run") !== null;
+  edit.click();
+  const create = await until(() => [...document.querySelectorAll(".nami-setup__actions button")].find((value) => shown(value)
+    && value.textContent === "Create plan" && !value.disabled && form().source.state === "resolved"
+    && form().target.state === "resolved") ?? null, "the draft ready to start");
+  create.click();
+  const link = await until(() => action("edit-setup") && action("previous-run"), "the new task's plan and Previous run");
+  await sleep(200);
+  const tasks = (await listTasks()).tasks;
+  const task = tasks.find((value) => value.predecessor !== null);
+  const toggle = document.querySelector(".nami-plan-review .nami-plan-review__details-toggle");
+  const [box, other] = [link, toggle].map((value) => value.getBoundingClientRect());
+  link.focus();
+  return {
+    before, label: link.textContent, name: link.ariaLabel, focused: document.activeElement === link, tab: link.tabIndex,
+    in_view: inView(link), unclipped: link.scrollWidth <= link.clientWidth,
+    beside_details: box.top === other.top && box.height === other.height && box.right <= other.left,
+    old_gone: !tasks.some((value) => value.task_id === old.task_id), predecessor: task.predecessor.task_id === old.task_id,
+    run_known: typeof task.predecessor.run_token === "string", kept: task.predecessor.kept,
+  };
+""", "previous-run"),
+    ("previous_run_open", r"""
+  if (document.activeElement !== action("previous-run")) throw new Error("Previous run lost the focus");
+  return {key: "Enter"};
+""", None),
+    ("previous_run", r"""
+  await until(inDetail, "the replaced task's run");
+  const opened = {focus_on_back: document.activeElement === button("Back to runs"), times: text(detail().querySelector(".nami-history__times")), task_shown: action("previous-run") !== null,
+    folders: [...detail().querySelectorAll(".nami-history__folder")].map((item) => item.textContent)};
+  // History's Back goes to its run list; the task's card goes back to the task.
+  button("Back to runs").click();
+  await until(() => shown(list()) && syncRow() !== null, "the run list from the linked run");
+  card().click();
+  await until(() => !shown(page()) && action("previous-run"), "the task again");
+  return {...opened, returned: card().ariaCurrent === "page"};
 """, None),
 )
 

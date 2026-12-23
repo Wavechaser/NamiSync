@@ -98,7 +98,7 @@ REVIEW_SURFACE_PARTS = (
 )
 DESIGN_SYSTEM_CLASSES = frozenset({
     "nami-button", "nami-button--clear", "nami-button--icon", "nami-button--primary", "nami-button--secondary",
-    "nami-card", "nami-input", "nami-segmented", "nami-segmented__item", "nami-shell__guidance",
+    "nami-card", "nami-hyperlink-button", "nami-input", "nami-segmented", "nami-segmented__item", "nami-shell__guidance",
     "nami-progress", "nami-progress__bar", "nami-progress--indeterminate", "nami-menu", "nami-menu__item",
 })
 CLASS_TOKEN = re.compile(r"nami-[a-z0-9]+(?:(?:__|--|-)[a-z0-9]+)*")

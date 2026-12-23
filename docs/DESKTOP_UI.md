@@ -502,7 +502,7 @@ still available.
 
 Plan and Inventory build their review chrome through one surface
 (`review_surface.js`): the page header card, the
-status card with its Details toggle, the toolbar card around the page's table
+status card with Previous run and its Details toggle, the toolbar card around the page's table
 slot, and the Details pane, in that order. Header content, status actions,
 filters, search wording, the table slot and Details content are explicit
 options; the surface owns Details visibility and focus return, opens one menu
@@ -715,6 +715,16 @@ one did, and it takes the old one's label. It opens if the user is still on the 
 start came from, or if the old task was the selected one. If the list cannot be read,
 both tasks show and the rail says "Task started again. Could not confirm whether the
 previous one closed." with Retry task list.
+
+**Previous run.** While the task list names a run for the task this one replaced, the
+new task's page shows Previous run beside Details, in the hyperlink button style of
+Settings' About: on the Sync page and the Integrity page, whatever the task is doing, and
+nowhere else. Its accessible name and tooltip are "Previous run in History". It opens
+that run in [History](#navigation) and sends no command. A task that never ran passes
+on the link it was given, so the link can name an older attempt's run; without a run
+there is no link. It also shows beside a kept task's note, although some or all of that
+run may be missing: History looks for the run when it opens, and says when it does not
+hold it. Back to runs goes to History's run list; the task's card returns to the task.
 
 **A kept task.** When the old task stays, both are listed and the new one has a label
 of its own. Until the old one is gone, the new task's status says why:
@@ -1420,7 +1430,7 @@ leaves History in place, does not strand them. A static check
 Task pages, Settings and History move among each other from the rail: a task
 card opens its task, and the Settings button does nothing while its own page
 shows, nor the entrance while History does. From Locations or Database the entrance opens
-History.
+History. [Previous run](#starting-a-task-again) on a task's page opens History on that run.
 
 After a pane change, Settings visit or task switch, reopen only the visible
 review. Retain unsent searches and the user's place when still meaningful.
@@ -1532,7 +1542,9 @@ when that page was not listed.
 While a page reads, the paging button that started it keeps focus and is
 `aria-disabled`, ignoring activation, as the rail's bulk controls do; the other
 paging buttons wait disabled. A paint that hides or disables the focused
-control hands focus on: opening a run to Back to runs; Back to runs to the
+control hands focus on: opening a run to Back to runs, also from a task's Previous
+run, whose page leaves with the focus (at once, while the run is still being read;
+its replies move no focus); Back to runs to the
 opened run's row when the shown page has it, else its first row, else the
 Activity filter; a paging button that becomes unavailable to the nearest
 available one in its group, else Refresh.

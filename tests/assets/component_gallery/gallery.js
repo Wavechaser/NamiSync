@@ -4198,14 +4198,15 @@ window.addEventListener("unhandledrejection", (event) => {
     };
   });
   // Retry beside Plan again and Edit setup, the start in flight, and the two
-  // notes about a task the host kept (M2-B9b). Texts belong to the page probes.
+  // notes about a task the host kept, the last beside Previous run (M2-B9b).
+  // Texts belong to the page probes.
   const startAgainView = { canRetry: true, canEditSetup: true, canPlanAgain: true, setup: null };
-  for (const [label, attempt, view] of [
+  for (const [label, attempt, view, runToken = null] of [
     ["Retry offered after an unsuccessful run", null, startAgainView],
     ["Retry in flight", { running: true, dispatched: true, recovery: null }, {}],
     ["Retry whose outcome is unknown", { running: true, dispatched: true,
       recovery: { canCheck: true, checking: false, message: cause("outcome_unavailable") } }, {}],
-    ["Previous attempt kept for its record", null, { ...startAgainView, keptNotice: cause("replace_kept_audit") }],
+    ["Previous attempt kept for its record", null, { ...startAgainView, keptNotice: cause("replace_kept_audit") }, "9".repeat(32)],
     ["Previous task not closed", null, { ...startAgainView, keptNotice: cause("replace_kept_close") }],
   ]) {
     const task = recentTask();
@@ -4217,7 +4218,8 @@ window.addEventListener("unhandledrejection", (event) => {
       result: { ...calmExecutionResult, headline: "failed", filesystem: "failed" } };
     if (attempt !== null) task.review.review.pending = "replace";
     const panel = recentPanel(label, task);
-    panel.render(taskWith(task, { form: { ...task.form, setup: { can_edit: true },
+    panel.render(taskWith(task, { predecessor: runToken && { task_id: "gallery-replaced", run_token: runToken, kept: "audit-degraded" },
+      form: { ...task.form, setup: { can_edit: true },
       attempt: attempt && { kind: "replace", sessionId: task.snapshot.sessionId, opened: null, ...attempt } } }), view);
     const [retry, edit, again] = ["retry", "edit-setup", "plan-again"].map((name) => panel.element.querySelector(`[data-action="${name}"]`));
     const boxes = [retry, edit, again].map((button) => button.getBoundingClientRect());
@@ -4225,6 +4227,14 @@ window.addEventListener("unhandledrejection", (event) => {
         || (retry.ariaDisabled === "true") !== (attempt !== null)
         || getComputedStyle(retry).backgroundColor !== getComputedStyle(edit).backgroundColor) {
       throw new Error(`Retry specimen: ${label}`);
+    }
+    const [note, link, details] = ["status", "previous-run", "details-toggle"].map((name) =>
+      panel.element.querySelector(`.nami-plan-review__${name}`));
+    const [noteBox, linkBox, detailsBox] = [note, link, details].map((node) => node.getBoundingClientRect());
+    if (link.checkVisibility() !== (runToken !== null) || (runToken !== null
+        && (noteBox.right > linkBox.left || linkBox.right > detailsBox.left || linkBox.top !== detailsBox.top
+          || linkBox.height !== detailsBox.height || link.scrollWidth > link.clientWidth))) {
+      throw new Error(`Previous run specimen: ${label}`);
     }
   }
   const priorRow = {

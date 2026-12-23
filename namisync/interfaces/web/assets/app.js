@@ -169,6 +169,7 @@ const panel = createWorkPanel({
   onEditSetup: (task, returnFocus) => { void openSetupDraft(task, returnFocus); },
   onRetry: (task, returnFocus) => { void retryTask(task, returnFocus); },
   onCheckRetry: (task) => { void checkReplacement(task); },
+  onPreviousRun: showPreviousRun,
   onStop: (task) => { void stopTask(task); },
   onCheckStop: (task) => { void checkStopOutcome(task); },
 }, settingsView, {
@@ -179,6 +180,7 @@ const panel = createWorkPanel({
   onEditSetup: (task, returnFocus) => { void openSetupDraft(task, returnFocus); },
   onRetry: (task, returnFocus) => { void retryTask(task, returnFocus); },
   onCheckRetry: (task) => { void checkReplacement(task); },
+  onPreviousRun: showPreviousRun,
   onCopiedStart: (review) => { void startInventoryIntegrityAction(review, "verify", null, "copied"); },
   onControl: (review, action) => { void controlInventoryIntegrity(review, action); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
@@ -329,6 +331,13 @@ function showHistory() {
   nav.go({ page: "history" });
   renderTasks();
   historyPage.enter();
+}
+
+// Previous run on a task's page (M2-B9b): History opened on that run.
+function showPreviousRun(run) {
+  nav.go({ page: "history", run });
+  renderTasks();
+  historyPage.enterRun();
 }
 
 function showData(page) {

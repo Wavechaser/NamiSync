@@ -156,6 +156,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         else callbacks.onCheckOutcome(task);
       },
     },
+    onPreviousRun: (runToken) => callbacks.onPreviousRun?.(runToken),
     detailsAction: "inventory-details",
     toolbar: {
       filters: FACETS, action: "inventory", subject: "item", searchLabel: "Search inventory",
@@ -806,6 +807,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     retry.hidden = !ownSetup || !offers.retry;
     retry.disabled = replacement === null && view?.canRetry !== true;
     retry.ariaDisabled = replacement === null ? null : "true";
+    surface.syncPreviousRun(record.predecessor(value)?.run_token ?? null);
     const startAttempt = inventoryStart(value);
     const stopAttempt = record.stopAttempt(value);
     const stop = stopTarget(value);

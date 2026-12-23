@@ -154,6 +154,11 @@ function historyApp() {
       await flush();
       return root.value;
     },
+    async enterRun(run) {
+      nav.go({ page: "history", run });
+      root.value = page.element;
+      page.enterRun();
+    },
     get root() { return root.value; },
     list: () => byClass(root.value, "nami-history__list"),
     detail: () => byClass(root.value, "nami-history__detail"),
@@ -897,6 +902,35 @@ const cases = {
     assertSameNode(focused(), view.filterTrigger(), "with no rows yet, Back focuses the filter");
     await answer("list", listed([summary({ run_token: token(7) })]));
     assertSameNode(focused(), view.filterTrigger(), "a later reply does not move focus");
+  },
+
+  // Previous run on a task's page (M2-B9b) enters History on one run: it is read
+  // and no list, also over a run left open. A run History does not hold says so,
+  // and Back to runs then reads the list; the task stays the selected one. Back
+  // to runs takes the focus the link's page left, before any reply, and keeps it.
+  async fromTask() {
+    calls.length = 0;
+    const view = await openedRun(summary());
+    view.nav.go({ page: "task", taskId: "task-new" });
+    const focused = () => globalThis.document.activeElement;
+    globalThis.document.createElement("button").focus();
+    view.enterRun(token(9));
+    assertSameNode(focused(), view.button("Back to runs"), "focus goes to Back while the run is read");
+    await flush();
+    assert.deepEqual(sent(), [["run", token(9)], ["items", token(9), 0, null, null]]);
+    assert.equal(view.rows(view.detail()).length, 0, "the run left open is gone");
+    await answer("run", { state: "unknown-run", reason: null, run: null });
+    await answer("items", { state: "unknown-run", reason: null, page: null });
+    assert.equal(view.summaryMessage().textContent,
+      "History does not hold this run now. Go back to the run list, or select Refresh.");
+    assert.equal(view.itemMessage().hidden, true);
+    assert.equal(view.outcome().hidden, true);
+    assertSameNode(focused(), view.button("Back to runs"), "the replies move no focus");
+    view.button("Back to runs").click();
+    assert.deepEqual(sent(), [["list", null, null]], "the list was never read on this entry");
+    await answer("list", listed([summary()]));
+    assert.equal(view.rows(view.list()).length, 1);
+    assert.deepEqual({ ...view.nav.location }, { page: "history", taskId: "task-new", run: null });
   },
 
   // Open in Setup (M2-B6 O3): offered in run detail for a sync run with both

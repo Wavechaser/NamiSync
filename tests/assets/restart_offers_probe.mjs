@@ -2,6 +2,8 @@
 // task's last attempt was canceled, failed, refused, partial or never ran, and
 // every text that names one of the two, or Plan again, names one shown beside it.
 //
+// The new task then links to the run it followed, on both pages.
+//
 // Run through tests/interfaces/web/test_review_parity.py, which supplies the
 // paired Plan and Inventory fixture.
 import assert from "node:assert/strict";
@@ -255,5 +257,52 @@ for (const [kept, says] of [["audit-degraded", cause("replace_kept_audit")], ["c
     if (says !== null) assert.ok(status(page).includes(wording(says)), status(page));
     assert.equal(keptNotice(child, new Map([[child.id, child]])), null, "the note ends with the old task");
   }
+}
+
+// Previous run: shown on the task's page exactly while the last list names a run,
+// whatever became of the old task, and opens that run without a command.
+{
+  // Each shown row names its own run: the click opens the one last rendered.
+  const [RUN, AUDIT, CLOSE, OTHER] = ["9", "8", "7", "6"].map((digit) => digit.repeat(32));
+  const tasks = [["plan", sync("active")], ["plan", sync("canceled")], ["plan", executed("active", null)],
+    ["plan", executed("failed", result({ headline: "failed" }))],
+    // A Sync task's Integrity page is the same task's.
+    ["integrity", executed("completed", result({ headline: "success" }), { workPane: "verify" })],
+    ["integrity", inventory("inventory", "active")], ["integrity", inventory("inventory", "canceled")],
+    ["integrity", inventory("verify", "completed", null, { inventoryReview: keptRun(null) })]];
+  for (const [page, value] of tasks) {
+    const link = action(page, "previous-run");
+    for (const [names, predecessor] of [
+      [false, null],
+      [false, { task_id: "task-old", run_token: null, kept: null }],
+      [false, { task_id: "task-old", run_token: null, kept: "close-failed" }],
+      [true, { task_id: "task-old", run_token: RUN, kept: null }],
+      [true, { task_id: "task-old", run_token: AUDIT, kept: "audit-degraded" }],
+      [true, { task_id: "task-old", run_token: CLOSE, kept: "close-failed" }],
+      [false, null],
+    ]) {
+      pages[page].render(taskWith(value, { predecessor }), view);
+      assert.equal(offered(page, "previous-run"), names, JSON.stringify([page, predecessor]));
+      if (!names) continue;
+      assert.deepEqual([link.tagName, link.type, link.disabled === true, link.textContent, link.ariaLabel, link.title],
+        ["BUTTON", "button", false, "Previous run", "Previous run in History", "Previous run in History"]);
+      calls.length = 0;
+      link.dispatch("click");
+      assert.deepEqual(calls, [["onPreviousRun", predecessor.run_token]]);
+    }
+  }
+  // Another task shown on the same page brings its own run.
+  for (const [page, value] of [["plan", sync("canceled")], ["integrity", inventory("inventory", "canceled")]]) {
+    for (const [taskId, run] of [["task-first", RUN], ["task-second", OTHER]]) {
+      pages[page].render(taskWith(value, { taskId, predecessor: { task_id: "task-old", run_token: run, kept: null } }), view);
+      calls.length = 0;
+      action(page, "previous-run").dispatch("click");
+      assert.deepEqual(calls, [["onPreviousRun", run]], taskId);
+    }
+  }
+  // The rail offers no link.
+  const listed = taskWith(sync("canceled"), { predecessor: { task_id: "task-old", run_token: RUN, kept: null } });
+  rail.render([listed], listed.id, null, "task", null, new Map([[listed.id, view]]));
+  assert.doesNotMatch(shownText(rail.element), /Previous run/);
 }
 console.log("ok");

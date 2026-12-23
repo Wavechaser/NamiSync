@@ -338,6 +338,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         else callbacks.onCheckStart?.();
       },
     },
+    onPreviousRun: (runToken) => callbacks.onPreviousRun?.(runToken),
     detailsAction: "toggle-execution-details",
     toolbar: {
       filters: FILTERS.map((key) => [key, displayLabel(key)]), action: "plan", subject: "operation",
@@ -927,6 +928,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     retry.hidden = !offers.retry;
     retry.disabled = replacement === null && view?.canRetry !== true;
     retry.ariaDisabled = replacement === null ? null : "true";
+    surface.syncPreviousRun(record.predecessor(task)?.run_token ?? null);
     const kept = wording(view?.keptNotice);
     const linkedVerify = record.shownFunction(task) === "verify" && record.linkedRun(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();

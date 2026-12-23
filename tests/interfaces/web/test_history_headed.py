@@ -1,4 +1,4 @@
-"""Installed-wheel headed journey for the History page and Open in Setup (M2-B6 O3)."""
+"""Installed-wheel headed journey for the History page, Open in Setup (M2-B6 O3) and Previous run (M2-B9b)."""
 
 from __future__ import annotations
 
@@ -153,3 +153,13 @@ def test_history_layout_and_open_in_setup_create_one_task_with_the_run_folders(
     assert "All recorded details pruned (1 item)" in report["pruned"]["holds"]
     assert report["pruned"]["empty"] == "Items pruned."
     assert report["pruned"]["counts"].startswith("1 item")
+    # Previous run (M2-B9b): the synced task, replaced through Edit setup, leaves
+    # its run in History; the new task's link opens it with Enter, Back to runs
+    # takes the focus, and the rail returns.
+    assert report["replaced"] == {
+        "before": False, "label": "Previous run", "name": "Previous run in History", "focused": True, "tab": 0,
+        "in_view": True, "unclipped": True, "beside_details": True, "old_gone": True, "predecessor": True,
+        "run_known": True, "kept": None,
+    }
+    assert report["previous_run"] == {
+        "focus_on_back": True, "times": opened["started"], "folders": report["detail_default"]["folders"], "task_shown": False, "returned": True}
