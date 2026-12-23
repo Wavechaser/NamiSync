@@ -28,6 +28,8 @@ export function assertReviewDirections(root, bulkResume = false) {
     [/Select Check outcome/, node => node.dataset?.control === "check" || (node.tagName === "BUTTON" && text(node) === "Check outcome")],
     [/Select Reload view/, node => node.dataset?.control === "reload"],
     [/Resume when ready/, node => node.dataset?.control === "pause-resume" && /resume$/.test(node.dataset?.action)],
+    [/select Cancel execution/, node => node.dataset?.control === "cancel"
+      && ["Cancel execution", "Confirm cancellation"].includes(node.ariaLabel)],
     [/use Refresh/i, node => node.dataset?.action === "inventory-refresh"],
     [/use Verify selected/i, node => node.dataset?.action === "inventory-verify"],
     [/results in Details/, node => node.className?.split(/\s+/).includes("nami-plan-review__details-toggle")],

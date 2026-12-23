@@ -52,6 +52,21 @@ export function usableToggle(model) {
   return model.control.canResume ? "resume" : model.control.canPause ? "pause" : null;
 }
 
+// Whether the card's Cancel is usable: the rule that enables it. model as above,
+// with cancelBlocked.
+export function usableCancel(model) {
+  return model.controls === true && !TERMINAL_STATES.has(model.control.state) && model.cancelBlocked !== true
+    && model.control.canStop === true;
+}
+
+// How to change the setup of an execution that waits or is paused, while its Cancel is usable
+// and has not been accepted already (attempt: the task's control request).
+export function changeSetupAdvice(model, attempt) {
+  const canceled = attempt?.actionName === "cancel" && attempt.accepted && !attempt.superseded;
+  return ["pending", "held", "paused"].includes(model.control.state) && usableCancel(model) && !canceled
+    ? "To change its setup, select Cancel execution first." : "";
+}
+
 // page carries the usable page toggle or the rail's current bulkResume, plus
 // Details availability. settled means the session's final record has landed.
 export function lifecycleGuidance(state, subject, page, settled = false) {

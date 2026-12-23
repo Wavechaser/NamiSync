@@ -9,13 +9,16 @@ from contextlib import contextmanager
 from dataclasses import fields, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import Event, Thread
+from threading import Barrier, Event, Lock, Thread
+from time import monotonic, sleep
 from types import SimpleNamespace
 
 import pytest
 
 from namisync.core.evidence import RecordingStatus
+from namisync.core.events import ItemOutcome
 from namisync.core.preflight import Refusal, RefusalCode, Verdict
+from namisync.core.session import RunContext
 from namisync.db.claims import hold_maintenance_claims
 from namisync.dispatcher import SessionCleanupPending
 from namisync.interfaces.service import NamiSyncService
@@ -1022,6 +1025,207 @@ def test_a_failed_close_keeps_both_tasks_and_leaves_the_old_one_its_close(
     assert desktop.occupied() == 1
 
 
+# A commitment that has not run: its Cancel comes first, then the replacement (M2-B9d).
+
+
+@contextmanager
+def _folders_busy(desktop: _Desktop):
+    """Another task scans the source folder, so an execution waits its turn."""
+
+    desktop.before_scan = gate = _Gate()
+    try:
+        scan = desktop.begin_scan()
+        assert gate.entered.wait(WAIT_SECONDS)
+        desktop.before_scan = lambda: None
+        yield scan
+    finally:
+        desktop.before_scan = lambda: None
+        gate.go.set()
+
+
+def _state(desktop: _Desktop, start) -> str:
+    return desktop.service._dispatcher.get(start.session_id).state.value
+
+
+def _control(desktop: _Desktop, start, action: str) -> dict[str, object]:
+    return desktop.call("control_execution", {
+        "task_id": start.task_id, "session_id": start.session_id, "action": action})
+
+
+def _unrun(desktop: _Desktop, plan, wait: str):
+    """An execution canceled while it waited in the queue, or while Pause all held it."""
+
+    run = desktop.begin_execution(plan)
+    assert _state(desktop, run) == "pending"
+    if wait == "held":
+        assert desktop.call("control_all_tasks", {"action": "pause"})["held"] == 1
+        assert _state(desktop, run) == "paused"
+    assert _control(desktop, run, "cancel")["accepted"] is True
+    # It ends at once: the other task still has the folder.
+    _wait_terminal_snapshot(desktop.registry, run.task_id, run.session_id)
+    return run
+
+
+def _sync_history(desktop: _Desktop) -> list[object]:
+    return [run for run in desktop.service.list_history() if run.activity_kind == "sync"]
+
+
+@pytest.mark.parametrize("how", ("retry", "draft"))
+@pytest.mark.parametrize("wait", ("queued", "held"))
+def test_a_commitment_canceled_before_it_ran_is_replaced(desktop: _Desktop, wait: str, how: str) -> None:
+    plan = desktop.planned()
+    with _folders_busy(desktop) as scan:
+        run = _unrun(desktop, plan, wait)
+        # Not before the host has released it.
+        assert desktop.replace(run) == {"error": "task_unavailable"}
+        assert desktop.ended(run) == "canceled"
+        rows = _sync_history(desktop)
+        assert [(row.session_id, row.completion_status, row.current_state, row.disposition, row.canceled,
+                 row.item_count, row.audit_status, row.started_at) for row in rows] == [
+            (run.session_id, "finalized", "canceled", "unrun", True, 0, "ok", None)]
+        chosen = {}
+        if how == "draft":
+            draft = desktop.draft(run)
+            draft["options"] = {**draft["options"], "filters": ["*.log"]}
+            chosen = {"setup": draft}
+        child = desktop.replace(run, **chosen)
+        listed = desktop.listed()
+        assert set(listed) == {scan.task_id, child.task_id}
+        # It never ran, so there is no Previous run to link to.
+        assert listed[child.task_id].predecessor == TaskPredecessorView(run.task_id, None, None)
+    assert desktop.ended(child) == "completed"
+    request = desktop.runtime.get_plan(child.request_id).request
+    assert request.options.filters.patterns == (("*.log",) if how == "draft" else ("*.tmp",))
+    assert _sync_history(desktop) == rows
+    assert list(desktop.target.iterdir()) == []
+    desktop.ended(scan)
+
+
+@pytest.mark.parametrize("wait", ("queued", "held"))
+def test_a_refused_retry_leaves_a_canceled_commitment_readable_and_spent(desktop: _Desktop, wait: str) -> None:
+    plan = desktop.planned()
+    with _folders_busy(desktop) as scan:
+        run = _unrun(desktop, plan, wait)
+        assert desktop.ended(run) == "canceled"
+        before = desktop.facts(run)
+        undo = _missing(desktop)
+        try:
+            assert desktop.replace(run) == {"error": "planning_refused"}
+        finally:
+            undo()
+        assert desktop.facts(run) == before
+        view = desktop.call("open_plan_view", {"task_id": run.task_id})
+        assert (view["selection_state"], view["selected_operation_count"]) == ("committed", 2)
+        rows = desktop.call("get_plan_window", {
+            "task_id": run.task_id, "expected_revision": view["view_revision"], "offset": 0, "limit": 256})["rows"]
+        assert {"a.txt", "b.txt"} <= {row["display"] for row in rows}
+        # Spent: neither its selection nor its execution can be used again.
+        assert desktop.call("mutate_plan_scope", {
+            "task_id": run.task_id, "command_id": next(desktop.ids), "expected_view_revision": view["view_revision"],
+            "expected_selection_revision": view["selection_revision"], "selected": False})["disposition"] == "frozen"
+        assert desktop.call("start_execution", {
+            "task_id": run.task_id, "request_id": plan.request_id, "command_id": next(desktop.ids),
+            "expected_revision": view["selection_revision"], "destructive_acknowledged": False,
+        }) == {"error": "task_unavailable"}
+        assert desktop.facts(run)[-1] == before[-1]
+        child = desktop.replace(run)
+        assert set(desktop.listed()) == {scan.task_id, child.task_id}
+    assert (desktop.ended(child), desktop.ended(scan)) == ("completed", "completed")
+    assert list(desktop.target.iterdir()) == []
+
+
+@pytest.mark.parametrize("rival", ("resume", "resume-all"))
+def test_no_replacement_starts_before_a_raced_cancel_has_settled(desktop: _Desktop, rival: str) -> None:
+    lock, running, faults, accepted = Lock(), [], [], []
+    replacing, released = Event(), Event()
+    real, submit = desktop.runtime._deps, desktop.service._dispatcher.submit
+
+    def executing(*args, **kwargs):
+        with lock:
+            running.append(1)
+            if len(running) > 1:
+                faults.append("two executions at once")
+        try:
+            return real.executor(*args, **kwargs)
+        finally:
+            with lock:
+                running.pop()
+
+    def scanning() -> None:
+        with lock:
+            if running:
+                faults.append("the replacement ran beside the old execution")
+
+    def submitted(kind, *args, **kwargs):
+        if replacing.is_set():
+            accepted.append(kind)
+            if not released.is_set():
+                faults.append("a replacement was accepted before the old session was released")
+        return submit(kind, *args, **kwargs)
+
+    # Which of the two is sent first, and by how much.
+    leads = (0.0, 0.002, 0.01, -0.002, -0.01, 0.005)
+    desktop.service._dispatcher.submit = submitted
+    for lead in leads:
+        for path in desktop.target.iterdir():
+            if path.is_file():
+                path.unlink()
+        plan = desktop.planned()
+        with _folders_busy(desktop) as scan:
+            run = desktop.begin_execution(plan)
+            assert desktop.call("control_all_tasks", {"action": "pause"})["held"] == 1
+        desktop.ended(scan)
+        assert desktop.close(scan) == "closed"
+        desktop.before_scan = scanning
+        desktop.runtime._deps = replace(real, executor=executing)
+        start = Barrier(3)
+
+        def cancel() -> object:
+            start.wait(WAIT_SECONDS)
+            sleep(max(lead, 0.0))
+            return _control(desktop, run, "cancel")
+
+        def resume() -> object:
+            start.wait(WAIT_SECONDS)
+            sleep(max(-lead, 0.0))
+            return (_control(desktop, run, "resume") if rival == "resume"
+                    else desktop.call("control_all_tasks", {"action": "resume"}))
+
+        def replacement() -> object:
+            start.wait(WAIT_SECONDS)
+            deadline = monotonic() + WAIT_SECONDS
+            while monotonic() < deadline:
+                result = desktop.replace(run)
+                if type(result) is SimpleNamespace:
+                    return result
+                assert result == {"error": "task_unavailable"}
+                sleep(0.001)
+            raise AssertionError("no replacement was accepted")
+
+        released.clear()
+        accepted.clear()
+        replacing.set()
+        joins = [_later(call)[1] for call in (cancel, resume, replacement)]
+        state = _wait_terminal_snapshot(desktop.registry, run.task_id, run.session_id)["session_state"]
+        assert state in {"canceled", "completed"}
+        released.set()
+        _release_terminal(desktop.registry, run.task_id, run.session_id)
+        child = [join() for join in joins][-1]
+        replacing.clear()
+        assert desktop.ended(child) == "completed"
+        desktop.runtime._deps, desktop.before_scan = real, lambda: None
+        assert faults == []
+        # Seen by the check above, once.
+        assert len(accepted) == 1
+        assert set(desktop.listed()) == {child.task_id}
+        row = _sync_history(desktop)[0]
+        assert (row.session_id, row.completion_status, row.current_state) == (run.session_id, "finalized", state)
+        if row.disposition == "unrun":
+            assert not any(path.is_file() for path in desktop.target.iterdir())
+        assert desktop.close(child) == "closed"
+    assert len(_sync_history(desktop)) == len(leads)
+
+
 # What cannot be replaced.
 
 
@@ -1061,6 +1265,72 @@ def test_a_session_that_has_not_ended_is_not_replaced(desktop: _Desktop) -> None
         assert desktop.replace(running) == {"error": "task_unavailable"}
     assert (desktop.ended(running), desktop.ended(queued)) == ("completed", "completed")
     assert set(desktop.listed()) == {ready.task_id, running.task_id}
+
+
+def _paused_run(desktop: _Desktop, plan):
+    """An execution paused by the user after its first file."""
+
+    real, gate, settled = desktop.runtime._deps, _Gate(), []
+
+    def executor(selection, context, *args):
+        def emit(body) -> None:
+            if type(body) is ItemOutcome:
+                settled.append(body)
+            context.emit(body)
+
+        def checkpoint() -> None:
+            if settled and not gate.entered.is_set():
+                gate()
+            context.checkpoint()
+
+        return real.executor(selection, RunContext(emit, checkpoint), *args)
+
+    desktop.runtime._deps = replace(real, executor=executor)
+    try:
+        run = desktop.begin_execution(plan)
+        assert gate.entered.wait(WAIT_SECONDS)
+        assert _control(desktop, run, "pause")["accepted"] is True
+    finally:
+        gate.go.set()
+        desktop.runtime._deps = real
+    _until(lambda: _state(desktop, run) == "paused")
+    return run
+
+
+def _until(condition: Callable[[], bool]) -> None:
+    deadline = monotonic() + WAIT_SECONDS
+    while not condition():
+        assert monotonic() < deadline
+        sleep(0.005)
+
+
+def test_a_paused_run_is_neither_edited_nor_replaced(desktop: _Desktop) -> None:
+    plan = desktop.planned()
+    draft = desktop.draft(plan)
+    run = _paused_run(desktop, plan)
+    assert [path.name for path in desktop.target.iterdir() if path.is_file()] == ["a.txt"]
+    refused = {"error": "task_unavailable"}
+
+    def refuses_everything() -> None:
+        listed = desktop.registry.list_tasks()
+        assert desktop.call("read_setup", {"task_id": run.task_id})["snapshot"]["can_edit"] is False
+        assert desktop.call("edit_setup", {"task_id": run.task_id}) == refused
+        with _no_folder_is_looked_at(desktop):
+            for changes in ({}, {"setup": draft}, {"accept_loss": True}, {"setup": draft, "accept_loss": True}):
+                assert desktop.replace(run, **changes) == refused, changes
+        assert desktop.registry.list_tasks() == listed
+
+    refuses_everything()
+    assert _state(desktop, run) == "paused"
+    with _folders_busy(desktop) as scan:
+        # Resumed while another task has the folder, it waits in the queue again.
+        assert _control(desktop, run, "resume")["accepted"] is True
+        assert _state(desktop, run) == "pending"
+        refuses_everything()
+        assert _state(desktop, run) == "pending"
+    # The refusals cost the run nothing.
+    assert (desktop.ended(run), desktop.ended(scan)) == ("completed", "completed")
+    assert sorted(path.name for path in desktop.target.iterdir() if path.is_file()) == ["a.txt", "b.txt"]
 
 
 def test_an_unknown_blank_or_stale_task_is_not_replaced(desktop: _Desktop) -> None:

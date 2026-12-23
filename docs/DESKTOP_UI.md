@@ -690,6 +690,15 @@ The host replaces only a task whose session it has released, a moment after the
 session ends. Until then Retry and every text naming it wait. A draft can open
 already; its Create stays disabled, and the note beside it is unchanged.
 
+An execution that is queued, held or paused has to be canceled before its setup
+can change, and its status says so (M2-B9d,
+[Live execution controls](#live-execution-controls)). One that ended before it
+started ran no items, so where no refusal cause says more its status reads
+"Select Retry to plan these folders again, or Edit setup to change them first."
+instead of pointing to Details, and nothing until Retry is offered. If its result
+has an error, as when it failed before it started, "Review item results in
+Details." comes first, and stays alone until then: only Details gives the reason.
+
 **The attempt belongs to the task**, not to the page it began on: from the click
 until its answer, Close, Execute, Plan again, Edit setup and Retry wait on that task
 and nothing waits on another. Retry stays in place, `aria-disabled`, so it keeps the
@@ -1922,7 +1931,11 @@ held session offers Resume and reads paused before it started; a held scan, whic
 has no page Resume, points to Resume all while the rail offers it. The guidance names the page's Resume
 only while the card's toggle offers it enabled (`usableToggle`, the rule that
 disables it); while a pending or accepted control, a lost outcome, or a missing
-`can_resume` refuses it, the paused wording names no control. In the brief
+`can_resume` refuses it, the paused wording names no control. On the Sync page,
+a queued, held or paused execution, also one queued to resume, adds "To change
+its setup, select Cancel execution first." only while Cancel is enabled
+(`usableCancel`, the rule that disables it), and not beside "Cancel requested…"
+once that Cancel is accepted. The rail and the Integrity page do not say it. In the brief
 window before an accepted Stop settles, the page may still offer Resume; the
 dispatcher refuses it. The review words requests and refusals from their
 control attempt and reads recovery guidance from the live recovery handle.

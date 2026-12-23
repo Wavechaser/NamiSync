@@ -1,17 +1,23 @@
-"""Installed-wheel child for the rail's Pause all and Resume all journey."""
+"""Installed-wheel child for the rail's Pause all and Resume all journey.
+
+With --commitment it runs another: an execution queued behind the same held
+scan is held by Pause all and canceled, and its edited Setup replaces the task
+(M2-B9d).
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import threading
+import time
 from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 
 from _headed_cdp import decode_png
 from _headed_evidence import EvidencePaths
-from _page_journey import PageCdp, PageRecorder
+from _page_journey import PageCdp, PageRecorder, StepRecorder, drive_page_steps
 from _startup_test_support import headed_command_extension
 
 
@@ -26,10 +32,15 @@ _POLLS = 1600
 
 
 class _Queue:
-    """Three same-volume scans: the first runs behind a gate, two queue behind it."""
+    """Same-volume scans: the first runs behind a gate, the others queue behind it.
 
-    def __init__(self, source: Path) -> None:
+    With a target, the first folder is planned to it before any scan starts.
+    """
+
+    def __init__(self, source: Path, folders: tuple[str, ...] = _FOLDERS, target: Path | None = None) -> None:
         self.source = source
+        self.folders = folders
+        self.target = target
         self.lock = threading.Lock()
         self.entered = threading.Event()
         self.release = threading.Event()
@@ -72,10 +83,13 @@ class _Queue:
             return result
 
         registry.control_all_tasks = observed_control_all
-        for index, name in enumerate(_FOLDERS):
+        for name in self.folders:
+            (self.source / name).mkdir()
+            (self.source / name / "item.txt").write_bytes(_BYTES)
+        if self.target is not None:
+            self._plan(registry)
+        for index, name in enumerate(self.folders):
             folder = self.source / name
-            folder.mkdir()
-            (folder / "item.txt").write_bytes(_BYTES)
             shell = registry.create_task_shell(f"{index + 1:x}" * 32)
             started = registry.start_setup_inventory(
                 shell.task_id, LocationCandidate.literal(str(folder)),
@@ -86,6 +100,23 @@ class _Queue:
             if index == 0 and not self.entered.wait(10):
                 self.release.set()
                 raise RuntimeError("first rail bulk scan did not enter")
+
+    def _plan(self, registry: object) -> None:
+        from namisync.workflows import LocationCandidate
+        from namisync.workflows.views import PreservationSettingsView, SetupOptionsView
+
+        shell = registry.create_task_shell("a" * 32)
+        started = registry.start_setup_plan(
+            shell.task_id, LocationCandidate.literal(str(self.source / self.folders[0])),
+            LocationCandidate.literal(str(self.target)),
+            SetupOptionsView((), "trash", True, PreservationSettingsView(False, True, False), False, False),
+            command_id="b" * 32, wire_intent=("headed-commitment", str(self.target)),
+        )
+        deadline = time.monotonic() + 30
+        while registry._lifecycle._dispatcher.get(started.session_id).result is None:
+            if time.monotonic() > deadline:
+                raise RuntimeError("the plan to commit did not settle")
+            time.sleep(0.02)
 
     def snapshot(self) -> dict[str, object]:
         with self.lock:
@@ -200,6 +231,83 @@ def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[ob
                  checked("queued", queued), "queued")
 
 
+_COMMITMENT_HELPERS = r"""
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const shown = (element) => element instanceof Element && element.checkVisibility();
+const usable = (element) => shown(element) && !element.disabled && element.ariaDisabled !== "true";
+const cards = () => [...document.querySelectorAll(".nami-task-rail__items .nami-task-card[data-task-label]")];
+const card = () => cards().find((value) => value.dataset.taskLabel === "Task 1");
+const review = () => [...document.querySelectorAll(".nami-plan-review")].find(shown) ?? null;
+const part = (selector) => review()?.querySelector(selector) ?? null;
+const action = (name) => part(`[data-action="${name}"]`);
+const control = (name) => part(`[data-control="${name}"]`);
+const text = (selector) => part(selector)?.textContent ?? "";
+const title = () => text(".nami-plan-review__status-title");
+const facts = () => ({title: title(), status: text(".nami-plan-review__status"),
+  cancel: usable(control("cancel")) ? control("cancel").ariaLabel : null,
+  toggle: usable(control("pause-resume")) ? control("pause-resume").ariaLabel : null,
+  retry: usable(action("retry")), edit_setup: usable(action("edit-setup")),
+  place: cards().indexOf(card()), task_count: cards().length, selected: card()?.ariaCurrent === "page"});
+async function until(condition, label) {
+  for (let attempt = 0; attempt < 1200; attempt += 1) {
+    const value = condition();
+    if (value) return value;
+    await sleep(25);
+  }
+  throw new Error(`timed out waiting for ${label}: ${JSON.stringify(facts())}`);
+}
+"""
+
+COMMITMENT_SCREENSHOTS = ("commitment-held", "commitment-canceled")
+_COMMITMENT_STEPS = (
+    ("queued", r"""
+  (await until(card, "the planned task")).click();
+  (await until(() => usable(action("execute")) && action("execute"), "Execute")).click();
+  await until(() => title() === "Execution waiting to start", "the queued execution");
+  return facts();
+""", None),
+    ("held", r"""
+  document.querySelector(".nami-task-rail__bulk").click();
+  await until(() => title() === "Execution paused, not started", "the held execution");
+  return facts();
+""", COMMITMENT_SCREENSHOTS[0]),
+    ("canceled", r"""
+  control("cancel").click();
+  const armed = facts();
+  control("cancel").click();
+  await until(() => usable(action("retry")), "Retry");
+  return {...facts(), armed};
+""", COMMITMENT_SCREENSHOTS[1]),
+    ("replaced", r"""
+  action("edit-setup").click();
+  const start = await until(() => [...document.querySelectorAll(".nami-setup__actions button")]
+    .find((button) => button.textContent === "Create plan" && usable(button)), "the draft, ready to start");
+  const additive = document.querySelector(".nami-setup__additive-row input");
+  const before = additive.checked;
+  additive.click();
+  start.click();
+  await until(() => review() !== null && title() === "Waiting to start", "the new task");
+  return {...facts(), additive: [before, additive.checked]};
+""", None),
+    # The host lets the held scan go before this one (step_script).
+    ("planned", r"""
+  await until(() => title() === "Plan ready" && usable(action("execute")), "the new plan");
+  return {...facts(), additive: review().innerText.includes("Additive")};
+""", None),
+)
+
+
+def _drive_commitment(window: object, queue: _Queue, recorder: StepRecorder, retained: list[object],
+                      screenshots: Path) -> None:
+    def step_script(body: str, _paths: dict[str, object]) -> str:
+        if body == _COMMITMENT_STEPS[-1][1]:
+            queue.release.set()
+        return ("(async () => {" + _COMMITMENT_HELPERS + "\ntry {" + body
+                + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
+
+    drive_page_steps(window, _COMMITMENT_STEPS, step_script, {}, recorder, retained, screenshots)
+
+
 def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, object]) -> None:
     facts = value.get("facts") if type(value) is dict else None
     screenshot.with_name("rail-bulk-timeout.json").write_text(
@@ -208,13 +316,20 @@ def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, 
     )
 
 
-def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
+def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> int:
     from namisync.interfaces.web import host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
 
-    queue = _Queue(arguments.source)
+    commitment = arguments.commitment is not None
+    queue = _Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment else _Queue(arguments.source)
     retained: list[object] = []
+
+    def drive(window: object) -> None:
+        if commitment:
+            _drive_commitment(window, queue, recorder, retained, arguments.screenshot.parent)
+        else:
+            _drive(window, queue, recorder, retained, arguments.screenshot)
 
     def extension(_document: object, registry: object) -> dict[str, object]:
         queue.bind(registry)
@@ -223,9 +338,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     try:
         with ExitStack() as stack:
             stack.enter_context(headed_command_extension(host, extension))
-            stack.enter_context(recorder.attach(
-                host, retained, lambda window: _drive(window, queue, recorder, retained, arguments.screenshot),
-            ))
+            stack.enter_context(recorder.attach(host, retained, drive))
             code = host.run_desktop(
                 AppPaths.from_root(arguments.data_dir),
                 DesktopInstanceIdentity(arguments.mutex, arguments.title),
@@ -245,8 +358,10 @@ def main() -> int:
     parser.add_argument("--screenshot", required=True, type=Path)
     parser.add_argument("--mutex", required=True)
     parser.add_argument("--title", required=True)
+    parser.add_argument("--commitment", type=Path, help="the target of the commitment journey")
     arguments = parser.parse_args()
-    recorder = _Recorder(EvidencePaths(arguments.evidence_dir.resolve()))
+    recorder = (_Recorder if arguments.commitment is None else StepRecorder)(
+        EvidencePaths(arguments.evidence_dir.resolve()))
     try:
         return _run(arguments, recorder)
     except BaseException as error:

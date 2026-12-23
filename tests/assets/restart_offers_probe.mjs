@@ -1,6 +1,7 @@
 // Retry and Edit setup on both review pages (M2-B9b): Retry is offered when the
 // task's last attempt was canceled, failed, refused, partial or never ran, and
 // every text that names one of the two, or Plan again, names one shown beside it.
+// An execution that waits or is paused names the Cancel that comes first.
 // The Integrity page's own ways on (Reload view, Refresh inventory, the checks)
 // are named only while they can be used.
 //
@@ -87,6 +88,10 @@ const linked = (state, phase, more, patch = {}, copies = true) => {
 const canceledVerify = { headline: "canceled", canceled: true, integrity: "incomplete" };
 const VERIFY_COPIED = "Current ledger; use Refresh to scan this location. Select Verify copied to check the copied files.";
 const LEDGER_ONLY = "Current ledger; use Refresh to scan this location.";
+const PLAN_AGAIN = "Select Retry to plan these folders again, or Edit setup to change them first.";
+const DETAILS = "Review item results in Details.";
+const NEVER_RAN = { headline: "canceled", filesystem: "canceled", canceled: true, disposition: "unrun" };
+const FAILED_EARLY = { headline: "failed", filesystem: "failed", disposition: "unrun", error: "OSError: The device is not ready." };
 
 const cases = [
   // A Sync task before it executes.
@@ -103,10 +108,18 @@ const cases = [
     .map(([headline, state, retry]) => [`execution ${headline}`, executed(state, result({ headline, canceled: headline === "canceled" })), retry, "plan", null]),
   // The host heads a canceled run with the mismatch it had found.
   ["execution canceled after a mismatch", executed("canceled", result({ headline: "mismatch", canceled: true })), true, "plan", null],
-  ["execution unrun", executed("refused", result({ headline: "refused", disposition: "unrun" })), true, "plan", null],
-  ["execution unrun, whatever its headline", executed("completed", result({ headline: "degraded", disposition: "unrun" })), true, "plan", null],
+  ["execution unrun", executed("refused", result({ headline: "refused", disposition: "unrun" })), true, "plan", PLAN_AGAIN],
+  // Canceled while it waited or was held: it has no item results to review.
+  ["execution canceled before it started", executed("canceled", result(NEVER_RAN)), true, "plan", PLAN_AGAIN],
+  ["execution canceled before it started, not released", executed("canceled", result(NEVER_RAN), { sessionReleased: false }), false, "plan", ""],
+  ["execution canceled after it started", executed("canceled", result({ ...NEVER_RAN, disposition: "ran" })), true, "plan",
+    DETAILS],
+  // It failed before it started: only Details says why.
+  ["execution failed before it started", executed("failed", result(FAILED_EARLY)), true, "plan", `${DETAILS} ${PLAN_AGAIN}`],
+  ["execution failed before it started, not released", executed("failed", result(FAILED_EARLY), { sessionReleased: false }), false, "plan", DETAILS],
+  ["execution unrun, whatever its headline", executed("completed", result({ headline: "degraded", disposition: "unrun" })), true, "plan", PLAN_AGAIN],
   ...[["completed", false], ["failed", true], ["canceled", true], ["refused", true]]
-    .map(([state, retry]) => [`execution ${state}, result unread`, executed(state, null), retry, "plan", null]),
+    .map(([state, retry]) => [`execution ${state}, result unread`, executed(state, null), retry, "plan", state === "refused" ? PLAN_AGAIN : null]),
   // A later Verify is not the task's attempt to sync.
   ["execution success, Verify failed", executed("completed", result({ headline: "success" }), { sessionKind: "verify", sessionId: "6".repeat(32),
     sessionState: "failed", snapshot: null }), false, "plan", null],
@@ -163,12 +176,12 @@ const cases = [
   ["automatic Verify canceled, nothing copied", linked("canceled", "canceled", canceledVerify, {}, false), true, "integrity", null],
 ];
 
-const NAMES = [["retry", /\bRetry\b/], ["edit-setup", /Edit setup/], ["plan-again", /Plan [Aa]gain/]];
+const NAMES = [["retry", /\bRetry\b(?! updates)/], ["edit-setup", /Edit setup/], ["plan-again", /Plan [Aa]gain/]];
 const PAGE_NAMES = [["inventory-reload", /Reload view/], ["inventory-refresh", /Refresh inventory|use Refresh/],
   ["verify-copied-files", /Verify copied/], ["inventory-verify", /Select Verify(?! copied)/], ["inventory-baseline", /Select Baseline/]];
-const usable = (name) => {
-  for (let node = action("integrity", name); node; node = node.parentElement) if (node.hidden) return false;
-  return action("integrity", name)?.disabled === false;
+const usable = (name, page = "integrity") => {
+  for (let node = action(page, name); node; node = node.parentElement) if (node.hidden) return false;
+  return action(page, name)?.disabled === false;
 };
 // No text names a control that is not on the page with it.
 function namesOnlyOffered(page, label) {
@@ -176,6 +189,8 @@ function namesOnlyOffered(page, label) {
   for (const [name, words] of NAMES) {
     if (words.test(text)) assert.ok(offered(page, name), `${label}: "${text}" names ${name}`);
   }
+  if (/Cancel execution/.test(text)) assert.ok(usable("cancel", page) && action(page, "cancel").ariaLabel === "Cancel execution",
+    `${label}: "${text}" names Cancel execution`);
   if (page === "integrity") for (const [name, words] of PAGE_NAMES) {
     if (words.test(text)) assert.ok(usable(name), `${label}: "${text}" names ${name}`);
   }
@@ -205,6 +220,7 @@ for (const [label, task, retry, page, advice, ready = []] of cases) {
     pages[page].render(value, given);
     assert.deepEqual([offered(page, "retry"), offered(page, "edit-setup")], [false, false], `${label}, ${why}`);
     assert.doesNotMatch(status(page), /Retry|Edit setup/, `${label}, ${why}`);
+    if (advice?.endsWith(PLAN_AGAIN)) assert.equal(status(page), advice.slice(0, -PLAN_AGAIN.length).trim(), `${label}, ${why}`);
     namesOnlyOffered(page, `${label}, ${why}`);
     assert.doesNotMatch(taskStatusDigest(value, false, given).detail ?? "", /Retry is available/, `${label}, ${why}`);
   }
@@ -218,6 +234,70 @@ for (const [label, task, retry, page, advice, ready = []] of cases) {
   pages[page].render(task, view);
   action(page, "retry").dispatch("click");
   assert.ok(calls.length === 1 && calls[0][0] === "onRetry" && calls[0][1] === task && calls[0][2] === action(page, "retry"), label);
+}
+
+// An execution that waits or is paused says how its setup is changed, while its
+// Cancel is usable: also while its review loads, and never beside a blocked one.
+{
+  const CHANGE = "To change its setup, select Cancel execution first.";
+  const lost = { state: "unavailable", canCheck: true, checking: false, message: cause("outcome_unavailable") };
+  const run = (state, fields, patch = {}) => {
+    const task = executed("active", null, { snapshot: liveSnapshot(SESSION, state, fields), form: form(false), ...patch });
+    // The app's own review, whose pending action the task's attempts hold.
+    if (task.review.review !== null) {
+      const { pending: _pending, recovery: _recovery, ...review } = task.review.review;
+      task.review.review = bindReview(task, review);
+    }
+    return task;
+  };
+  for (const [label, state, fields, says] of [
+    ["queued", "pending", {}, "Execution is waiting to start. It starts automatically."],
+    ["held", "held", {}, "Execution was paused before it started. Resume when ready."],
+    ["paused", "paused", {}, "Execution is paused. Resume when ready."],
+    ["queued to resume", "pending", { session_progress: "continuation" }, "Execution is waiting to start. It starts automatically."],
+  ]) {
+    for (const loaded of [true, false]) {
+      const why = `${label}${loaded ? "" : ", its review loading"}`;
+      const review = loaded ? {} : { review: null };
+      const shown = (value, given = view) => {
+        pages.plan.render(value, given);
+        namesOnlyOffered("plan", why);
+        assert.deepEqual([offered("plan", "retry"), offered("plan", "edit-setup")], [false, false], why);
+        return status("plan");
+      };
+      assert.equal(shown(run(state, fields, review)), `${says} ${CHANGE}`, why);
+      const control = (more) => ({ sessionId: SESSION, actionName: "cancel", pending: true, accepted: false, superseded: false,
+        independent: false, refusal: null, recovery: null, ...more });
+      for (const [blocked, value] of [
+        ["Cancel sent", run(state, fields, { ...review, executionControlAttempt: control() })],
+        ["Resume's reply lost", run(state, fields, { ...review, executionControlAttempt: control({ actionName: "resume", recovery: lost }) })],
+        ["closing", run(state, fields, { ...review, close: { state: "waiting", recovery: null } })],
+        ["it can no longer stop", run(state, { ...fields, can_stop: false }, review)],
+        ["updates lost", run(state, fields, { ...review, drainUnavailable: true, recoveryRetry: () => {} })],
+      ]) {
+        const text = shown(value);
+        assert.equal(usable("cancel", "plan"), false, `${why}, ${blocked}`);
+        assert.doesNotMatch(text, /Cancel execution/, `${why}, ${blocked}`);
+      }
+      // Accepted, it needs no telling until the session moves on without ending.
+      // While the review loads, the request's own message stands alone.
+      assert.equal(shown(run(state, fields, { ...review, executionControlAttempt: control({ pending: false, accepted: true }) })),
+        loaded ? `Cancel requested… ${says}` : "Cancel requested…", `${why}, Cancel accepted`);
+      assert.ok(usable("cancel", "plan"), `${why}, Cancel accepted`);
+      for (const more of loaded ? [{ superseded: true }, { actionName: "resume" }] : [{ superseded: true }]) {
+        assert.ok(shown(run(state, fields, { ...review, executionControlAttempt: control({ pending: false, accepted: true, ...more }) }))
+          .endsWith(CHANGE), `${why}, ${JSON.stringify(more)}`);
+      }
+      // The Integrity view of the same run cancels its verification.
+      const linkedView = run(state, fields, { ...review, workPane: "verify" });
+      assert.doesNotMatch(shown(linkedView), /Cancel execution|change its setup/, `${why}, Integrity`);
+      assert.notEqual(action("plan", "cancel").ariaLabel, "Cancel execution", `${why}, Integrity`);
+    }
+  }
+  for (const state of ["running", "pausing", "canceling"]) {
+    pages.plan.render(run(state, {}), view);
+    assert.doesNotMatch(status("plan"), /Cancel execution/, state);
+  }
 }
 
 // Advice inside an execution's own message names the same control.

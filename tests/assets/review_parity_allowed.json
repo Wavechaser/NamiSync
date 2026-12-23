@@ -318,10 +318,10 @@
     "part": "status-line",
     "field": "text",
     "scenario": ["pending"],
-    "plan": "Execution is waiting to start. It starts automatically.",
+    "plan": "Execution is waiting to start. It starts automatically. To change its setup, select Cancel execution first.",
     "inventory": "Verification is waiting to start. It starts automatically.",
     "kind": "allowed",
-    "reason": "Same lifecycle guidance differing only by the activity's domain word."
+    "reason": "Same lifecycle guidance with the activity's domain word; only an execution also says how to change its setup."
   },
   {
     "part": "status-title",
@@ -372,10 +372,10 @@
     "part": "status-line",
     "field": "text",
     "scenario": ["paused"],
-    "plan": "Execution is paused. Resume when ready.",
+    "plan": "Execution is paused. Resume when ready. To change its setup, select Cancel execution first.",
     "inventory": "Verification is paused. Resume when ready.",
     "kind": "allowed",
-    "reason": "Same lifecycle guidance differing only by the activity's domain word."
+    "reason": "Same lifecycle guidance with the activity's domain word; only an execution also says how to change its setup."
   },
   {
     "part": "control-cluster",

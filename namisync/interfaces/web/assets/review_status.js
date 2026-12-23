@@ -1,5 +1,5 @@
 import * as record from "./task_record.js";
-import { isTerminalState, itemCountsText, usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
+import { isTerminalState, itemCountsText, usableCancel, usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
 export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
@@ -241,7 +241,7 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
     paintToggle(control.canResume);
     toggle.hidden = !arms;
     toggle.disabled = usableToggle(model) === null;
-    cancel.disabled = !shown || model.cancelBlocked === true || !control.canStop;
+    cancel.disabled = !usableCancel(model);
     if (!arms || controls.hidden || cancel.disabled || (armedState !== null && armedState !== state)
         || (deadline !== null && performance.now() >= deadline)) disarm();
     else paintCancel();

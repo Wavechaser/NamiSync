@@ -441,12 +441,12 @@ alone:
 | User hold: held by Pause all before it started, or paused | `PAUSED` | The user's Resume or Resume all; cancel ends the session |
 | Waiting for resources or scheduling keys this process holds | `PENDING`, queued | Their release; cancel |
 | Waiting for custody another NamiSync process holds | `PENDING`, attempt launched, inside acquisition | That process's release or exit; cancel |
-| Waiting on a predecessor | Not built; M2-B9 adds it as a hold | The predecessor's settlement; no user action, Resume all or relaunch |
+| Waiting on a predecessor | Not built; deferred beyond M2 (M2_PLAN, "Replacing a paused run") | The predecessor's settlement; no user action, Resume all or relaunch |
 
 - A user hold keeps no reservation, custody or queue position. No automatic
   path ends it: not launch, a wakeup or a release of resources. Resume and
-  Resume all release user holds only; M2-B9 narrows the one release predicate
-  when it adds the hold reason.
+  Resume all release user holds only. The one release predicate needs narrowing
+  only if a predecessor wait is built, and no M2 row builds one.
 - A database maintenance claim is not a wait: admission refuses, and nothing is
   queued.
 - A cross-process custody wait is explicit on both sides. The dispatcher

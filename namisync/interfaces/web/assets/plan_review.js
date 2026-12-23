@@ -10,6 +10,7 @@ import {
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 import {
+  changeSetupAdvice,
   endedRunStatement,
   executionHeadline,
   executionLabel,
@@ -978,15 +979,17 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       const stop = stopTarget(task);
       const controls = record.sessionKind(task) === "sync-execution" && record.sessionState(task) === "active";
       const pauseBlocked = command !== null || record.closeHoldsReview(task) || record.drainUnavailable(task);
-      const page = controls ? { controls, control, pauseBlocked } : { bulkResume: view?.bulkResumeAvailable === true };
+      const cancelBlocked = stop === null && pauseBlocked && !view?.canCancelAfterFixedReviewOutcome;
+      const page = controls ? { controls, control, pauseBlocked, cancelBlocked } : { bulkResume: view?.bulkResumeAvailable === true };
       const lifecycle = record.error(task) == null && !refused && !recovery?.message && record.sessionState(task) === "active";
       // A failed first read offers Reload view; its direction prints only while Reload is usable.
       const reloadPlan = record.error(task)?.code === "plan_unavailable";
       const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && record.closePending(task) !== true;
       reviewStatus.render({
-        owner: record.controlOwner(task), sessionKind: record.sessionKind(task), subject: stop?.subject,
+        owner: record.controlOwner(task), sessionKind: record.sessionKind(task),
+        subject: stop?.subject ?? (linkedVerify ? undefined : sessionSubject(record.sessionKind(task))),
         controls: controls || stop !== null, control: stop === null ? control : { ...control, canStop: stop.canStop },
-        pauseBlocked, cancelBlocked: stop === null && pauseBlocked && !view?.canCancelAfterFixedReviewOutcome,
+        pauseBlocked, cancelBlocked,
         check: check ? { disabled: !checkEnabled } : null,
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
         title: record.drainUnavailable(task) ? digest.title : record.error(task) ? "Plan unavailable" : digest.title,
@@ -1000,7 +1003,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         ]) || (record.error(task) ? "Check the task settings and try again."
           : refused ? offers.editSetup ? "Select Edit setup to choose a smaller folder pair." : ""
           : planningEnded(task) !== null ? restartAdvice(task, offers)
-            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", page)
+            : lifecycle ? joinDistinctText([lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", page),
+              controls && !linkedVerify ? changeSetupAdvice(page) : ""])
               : "Wait for the plan before reviewing changes.")]),
         tone: record.drainUnavailable(task) ? digest.state : record.error(task) ? "attention" : digest.state,
         progress: digest.progress,
@@ -1204,10 +1208,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const primaryRecovery = record.admissionUnresolved(task)
       ? record.executionAttempt(task)?.recovery
       : ["plan-again", "replace"].includes(review.pending) ? record.form(task)?.attempt?.recovery : review.recovery;
-    // The card's toggle model; the lifecycle wording names Resume only while it is usable.
-    const toggleModel = { controls: activeExecution, control, pauseBlocked: review.pending !== null || controlUnavailable };
-    const page = activeExecution ? { ...toggleModel, details: true } : { bulkResume: view?.bulkResumeAvailable === true, details: true };
-    const advice = lifecycleAdvice(control.state, subject, page);
+    // The card's control model; the lifecycle wording names Resume and Cancel only while they are usable.
+    const controlModel = { controls: activeExecution, control, pauseBlocked: review.pending !== null || controlUnavailable,
+      cancelBlocked: (review.pending !== null && !view?.canCancelAfterFixedReviewOutcome) || controlUnavailable };
+    const page = activeExecution ? { ...controlModel, details: true } : { bulkResume: view?.bulkResumeAvailable === true, details: true };
+    const advice = joinDistinctText([lifecycleAdvice(control.state, subject, page), linkedVerify ? "" : changeSetupAdvice(controlModel, controlAttempt)]);
     const guidance = advice
       || `${lifecycleGuidance(control.state, subject, page)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
     const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true
@@ -1237,7 +1242,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       isCapacityOnlyExecution(displayExecution)
         ? offers.retry ? "Free target space, then select Retry." : "Free target space, then restart task with Plan Again." : ""])
       || (missingResult ? reviewReading ? "Reading the execution result…" : "Reload view to read the execution result."
-        : record.executionExists(task) ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
+        // An execution that never ran is reviewed in Details only for its error.
+        : record.executionExists(task) ? terminalState ? executionState === "refused" || displayExecution.result?.disposition === "unrun"
+          ? joinDistinctText([displayExecution.result?.error ? lifecycleGuidance(control.state, subject, page, true) : "", restartAdvice(task, offers)])
+          : lifecycleGuidance(control.state, subject, page, true)
         : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance
           : review.summary.selection_state === "committed" ? "This selection was committed outside this task."
           : "Review the selected changes before executing.")]);
@@ -1246,8 +1254,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // dispatcher still decides each request.
     reviewStatus.render({
       owner: record.controlOwner(task), sessionKind: record.sessionKind(task), subject,
-      ...toggleModel,
-      cancelBlocked: (review.pending !== null && !view?.canCancelAfterFixedReviewOutcome) || controlUnavailable,
+      ...controlModel,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,
       reload: reloadOutcome ? { disabled: outcomeDisabled || reviewReading } : null,
       title: statusTitle, facts: factsText, status: actionMessage, tone: record.drainUnavailable(task) ? digest.state : tone, progress: progressBar,

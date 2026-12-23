@@ -167,6 +167,24 @@ assert.equal(toggle.disabled, false);
 assert.equal(lifecycleGuidance("paused", "Baseline", { controls: true, control: control("paused") }),
   "Baseline is paused. Resume when ready.", "a usable Resume is named");
 
+// The direction to Cancel an execution whose setup is to change shows while it
+// waits or is paused, and only where the card enables its Cancel.
+{
+  const { changeSetupAdvice } = await importAsset(assetRoot, "task_status.js");
+  for (const state of ["pending", "held", "paused", "running", "pausing", "canceling", "completed", "failed", "canceled", "refused"]) {
+    for (const [label, given] of [["usable", {}], ["blocked", { cancelBlocked: true }], ["hidden", { controls: false }],
+      ["not stoppable", { control: control(state, { canStop: false }) }]]) {
+      const model = { controls: true, control: control(state), ...given };
+      render("sync-execution", state, model);
+      const usable = !cancel.disabled && !cancel.parentElement.hidden;
+      const live = !["canceling", "completed", "failed", "canceled", "refused"].includes(state);
+      assert.equal(usable, label === "usable" && live, `${state}, ${label}: Cancel`);
+      assert.equal(changeSetupAdvice(model), usable && ["pending", "held", "paused"].includes(state)
+        ? "To change its setup, select Cancel execution first." : "", `${state}, ${label}`);
+    }
+  }
+}
+
 // Requests, refusals and recovery are projections of the current attempt.
 assert.equal(controlNotice({ actionName: "cancel", accepted: true }), "Cancel requested…");
 assert.equal(controlNotice({ actionName: "pause", pending: true }), "Pause requested…");

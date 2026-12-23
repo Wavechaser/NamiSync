@@ -384,6 +384,14 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Say how to change the setup of a waiting or paused execution (2026-12-24)
+
+- A queued, held or paused execution says to select Cancel execution first
+  to change its setup, while that control can be used. Retry and Edit setup
+  then replace the task as before.
+- An execution that ended before it started, so ran no items, names Retry and
+  Edit setup. It still points to Details when an error is recorded there.
+
 #### Check again after an interrupted check or Refresh (2026-12-23)
 
 - A Baseline, Verify or Rebaseline that ended before its scan was recorded

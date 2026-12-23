@@ -1,7 +1,8 @@
-"""Installed-wheel headed journey for the rail's Pause all and Resume all."""
+"""Installed-wheel headed journeys for the rail's Pause all and Resume all, and a commitment it holds."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -73,3 +74,56 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         ]
         assert report["queue"]["scanner_calls"] == 3
         assert len(report["queue"]["sessions"]) == 3
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_a_held_execution_is_canceled_and_its_edited_setup_replaces_the_task(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
+) -> None:
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    evidence, data, source, target = (
+        require_absolute_local_test_root(root / name) for name in ("evidence", "data", "source", "target"))
+    for directory in (evidence, data, target):
+        directory.mkdir(parents=True, exist_ok=True)
+    token = uuid4().hex
+    title = f"NamiSync Commitment {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
+        "--source", source, "--screenshot", evidence / "unused.png", "--commitment", target,
+        "--mutex", rf"Local\NamiSync.Commitment.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(180.0)) as (_, initial):
+        report = initial["report"]
+    (evidence / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+    for name in child.COMMITMENT_SCREENSHOTS:
+        assert (evidence / f"{name}.png").is_file(), name
+
+    change = "To change its setup, select Cancel execution first."
+    queued, held, canceled = report["queued"], report["held"], report["canceled"]
+    assert queued["status"] == f"Execution is waiting to start. It starts automatically. {change}"
+    assert (queued["cancel"], queued["toggle"]) == ("Cancel execution", None)
+    assert held["status"] == f"Execution was paused before it started. Resume when ready. {change}"
+    assert (held["cancel"], held["toggle"]) == ("Cancel execution", "Resume execution")
+    for waiting in (queued, held):
+        assert not waiting["retry"] and not waiting["edit_setup"]
+    # The first click only arms.
+    assert (canceled["armed"]["title"], canceled["armed"]["cancel"]) == (held["title"], "Confirm cancellation")
+    assert canceled["title"] == "Execution did not start"
+    assert canceled["status"] == "Select Retry to plan these folders again, or Edit setup to change them first."
+    assert canceled["edit_setup"] is True and canceled["cancel"] is None
+
+    # The edited Setup's task stands where the old one did, and plans with the change.
+    replaced, planned = report["replaced"], report["planned"]
+    assert replaced["additive"] == [False, True] and planned["additive"] is True
+    for after in (replaced, planned):
+        assert (after["place"], after["task_count"], after["selected"]) == (queued["place"], queued["task_count"], True)
+    assert list(target.iterdir()) == []
+
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.paths import AppPaths
+
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        runs = [run for run in service.list_history() if run.activity_kind == "sync"]
+    assert [(run.current_state, run.disposition, run.item_count) for run in runs] == [("canceled", "unrun", 0)]

@@ -1361,7 +1361,8 @@ assertSameNode(findAction(panel.element, "resume"), pauseToggle, "a held run off
 assert.equal(pauseToggle.disabled, false);
 assert.equal(findByClass(panel.element, "nami-plan-review__status-title").textContent,
   "Execution paused, not started", "a held run is distinct from a paused run with progress");
-assert.ok(footerMessage.textContent.includes("Execution was paused before it started. Resume when ready."));
+assert.ok(footerMessage.textContent.includes(
+  "Execution was paused before it started. Resume when ready. To change its setup, select Cancel execution first."));
 withControl(task, "running");
 task.snapshot.snapshot.can_pause = false;
 panel.render(task);
@@ -3056,12 +3057,12 @@ assert.deepEqual(calls.at(-1), ["onControl", liveReview, "pause"],
 // Interrupted keeps the paused wording; a terminal lifecycle on a still-active
 // session (its record not yet landed) reads in progress with no controls.
 for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
-  ["pending", "Execution waiting to start", "Execution is waiting to start. It starts automatically.", true, "pause", false],
+  ["pending", "Execution waiting to start", "Execution is waiting to start. It starts automatically. To change its setup, select Cancel execution first.", true, "pause", false],
   ["running", "Execution in progress", "Execution is in progress.", true, "pause", true],
   ["pausing", "Pausing execution", "Pausing at the next safe checkpoint.", true, "pause", true],
-  ["paused", "Execution paused", "Execution is paused. Resume when ready.", true, "resume", false],
-  ["held", "Execution paused, not started", "Execution was paused before it started. Resume when ready.", true, "resume", false],
-  ["interrupted", "Execution paused", "Execution is paused. Resume when ready.", true, "resume", false],
+  ["paused", "Execution paused", "Execution is paused. Resume when ready. To change its setup, select Cancel execution first.", true, "resume", false],
+  ["held", "Execution paused, not started", "Execution was paused before it started. Resume when ready. To change its setup, select Cancel execution first.", true, "resume", false],
+  ["interrupted", "Execution paused", "Execution is paused. Resume when ready. To change its setup, select Cancel execution first.", true, "resume", false],
   ["canceling", "Canceling execution", "Canceling at the next safe checkpoint.", true, "pause", true],
   ...["completed", "failed", "canceled", "refused"].map((state) =>
     [state, "Execution finishing", "Execution has stopped. Waiting for its final record.", false, "pause", false]),
@@ -3078,6 +3079,8 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
     assert.ok(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes(advisory),
       `${lifecycle}: ${findByClass(livePanel.element, "nami-plan-review__status").textContent}`);
   }
+  assert.equal(/Cancel execution/.test(findByClass(livePanel.element, "nami-plan-review__status").textContent),
+    ["pending", "paused", "held", "interrupted"].includes(lifecycle), `${lifecycle} names Cancel`);
   const toggle = findByDataset(livePanel.element, "control", "pause-resume");
   assert.equal(toggle.parentElement.hidden, !shown, `${lifecycle} controls`);
   assert.equal(toggle.dataset.action, toggleAction, `${lifecycle} toggle`);
@@ -3129,8 +3132,8 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   const toggle = findByDataset(livePanel.element, "control", "pause-resume");
   assert.deepEqual([toggle.dataset.action, toggle.disabled], ["resume", true]);
   assert.equal(findByDataset(livePanel.element, "control", "check").hidden, false);
-  assert.ok(status.includes("Execution is paused.") && !/Resume/.test(status),
-    `a refused Resume is not named: ${status}`);
+  assert.ok(status.includes("Execution is paused.") && !/Resume|Cancel execution/.test(status),
+    `a refused Resume or Cancel is not named: ${status}`);
 }
 // Before a review loads the session still owns its controls. Planning offers
 // Cancel alone; its Pause and Resume stay in the rail.
@@ -3140,8 +3143,8 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   ["sync-plan", "pending", "Planning is waiting to start. It starts automatically."],
   ["sync-plan", "held", "Planning was paused before it started. Use Resume all to start it."],
   ["sync-plan", "running", "Planning is in progress."],
-  ["sync-execution", "pending", "Execution is waiting to start. It starts automatically."],
-  ["sync-execution", "paused", "Execution is paused. Resume when ready."],
+  ["sync-execution", "pending", "Execution is waiting to start. It starts automatically. To change its setup, select Cancel execution first."],
+  ["sync-execution", "paused", "Execution is paused. Resume when ready. To change its setup, select Cancel execution first."],
   ["sync-execution", "running", "Execution is in progress."],
   ["sync-execution", "running", "Execution is in progress.", countedSnapshot, "3 of 10 items."],
   ["sync-plan", "running", "Planning is in progress.", { progress_inconsistent: true },
@@ -3157,6 +3160,7 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   const toggle = findByDataset(livePanel.element, "control", "pause-resume");
   const cancel = findAction(livePanel.element, "cancel");
   assert.deepEqual([toggle.parentElement.hidden, toggle.hidden, cancel.disabled], [false, kind !== "sync-execution", false]);
+  assert.equal(cancel.ariaLabel, kind === "sync-execution" ? "Cancel execution" : "Cancel planning", "the control has the name the status gives it");
   if (kind === "sync-execution" && lifecycle === "paused") {
     toggle.dispatch("click");
     assert.deepEqual(calls.at(-1), ["onControl", null, "resume"]);

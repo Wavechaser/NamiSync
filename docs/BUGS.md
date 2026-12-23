@@ -1363,6 +1363,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review read and action flows
 
+<a id="bug-0476"></a>
+
+- MINOR - OPEN (2026-12-24). Raw refusal text after a refused resume. A paused
+  execution whose resume is refused at its preflight, for example because the
+  target folder is gone, ends failed and shows the host's error as it is
+  ("ExecutionResumePreflightRefused: ... root_unavailable ...") in Details and
+  the rail tooltip. A refusal at first start has plain sentences
+  (`PREFLIGHT_REFUSALS`, `causes.js`). Cause: the resume refusal ends the run
+  as an error rather than a refusal, and no cause maps that error to those
+  sentences. Display only: the run ends truthfully and its actions stay usable.
+  It predates M2-B9d; BUG-0475 is the same gap on the Integrity page.
+
 <a id="bug-0475"></a>
 
 - MINOR - OPEN (2026-12-23). Raw refusal text on the Integrity page. A Verify,
