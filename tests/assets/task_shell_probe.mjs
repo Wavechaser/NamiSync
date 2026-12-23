@@ -2803,10 +2803,11 @@ const retainedExecution = {
   plan_request_id: frozenRequestId, request_id: executionSession,
 };
 {
-  // Only the host's fixed task_capacity refusal shows the full-rail text;
+  // Only the host's two fixed full-rail refusals show their texts;
   // task_unavailable keeps the generic texts at every task count.
   const { BridgeCommandError } = await import(bridgeUrl);
-  const full = "All 128 task slots are in use. Close a finished task, then try again.";
+  const full = "The last of 128 task slots is kept for replacing a task. Close a finished task, then try again.";
+  const every = "All 128 task slots are in use, including the one kept for replacing a task. Close a finished task, then try again.";
   const generic = "A task could not be created. Close an unused task or wait, then try again.";
   const refuseCreate = async (code, message) => {
     const base = creates.length;
@@ -2839,8 +2840,10 @@ const retainedExecution = {
     const unavailable = "That desktop task is no longer available.";
     assert.equal(await refuseCreate("task_unavailable", unavailable), generic, `task_unavailable, filled=${filled}`);
     assert.match(await refusePlanAgain("task_unavailable", unavailable), /could not be started/);
-    assert.equal(await refuseCreate("task_capacity", full), full, `task_capacity, filled=${filled}`);
-    assert.equal(await refusePlanAgain("task_capacity", full), full);
+    for (const [code, text] of [["task_capacity", every], ["task_slot_reserved", full]]) {
+      assert.equal(await refuseCreate(code, text), text, `${code}, filled=${filled}`);
+      assert.equal(await refusePlanAgain(code, text), text);
+    }
   }
   // One state owns the full-rail fact. The host status and Plan again's form
   // and review message show it while it holds; once a close completes they
@@ -2855,8 +2858,8 @@ const retainedExecution = {
     await until(() => closes.length === base + 1);
     return () => closes[base].resolve({ task_id: closing, session_id: null, disposition: "closed" });
   };
-  assert.equal(await refuseCreate("task_capacity", full), full);
-  assert.equal(await refusePlanAgain("task_capacity", full), full);
+  assert.equal(await refuseCreate("task_slot_reserved", full), full);
+  assert.equal(await refusePlanAgain("task_slot_reserved", full), full);
   assert.deepEqual(planAgainTexts(), [full, full]);
   let completeClose = await beginClose();
   assert.equal(status.textContent, full, "the text stays until the task is gone");
@@ -2874,7 +2877,7 @@ const retainedExecution = {
   completeClose = await beginClose();
   completeClose();
   await turns();
-  creates[lateCreate].reject(new BridgeCommandError("task_capacity", full));
+  creates[lateCreate].reject(new BridgeCommandError("task_slot_reserved", full));
   await turns();
   assert.equal(status.textContent, generic, "a late create refusal shows generic text");
   const latePlanAgain = planAgainStarts.length;
@@ -2883,19 +2886,19 @@ const retainedExecution = {
   completeClose = await beginClose();
   completeClose();
   await turns();
-  planAgainStarts[latePlanAgain].reject(new BridgeCommandError("task_capacity", full));
+  planAgainStarts[latePlanAgain].reject(new BridgeCommandError("task_slot_reserved", full));
   await until(() => postTerminalReview.pending === null);
   assert.deepEqual(planAgainTexts(), [planAgainRefused, planAgainRefused],
     "a late Plan again refusal shows the lasting text");
   // Another status that replaced the notice stays when a slot frees.
-  assert.equal(await refuseCreate("task_capacity", full), full);
+  assert.equal(await refuseCreate("task_slot_reserved", full), full);
   assert.equal(await refuseCreate("task_unavailable", "x"), generic);
   completeClose = await beginClose();
   completeClose();
   await turns();
   assert.equal(status.textContent, generic);
   // A status that replaced the notice without freeing a slot stays when a slot frees later.
-  assert.equal(await refuseCreate("task_capacity", full), full);
+  assert.equal(await refuseCreate("task_slot_reserved", full), full);
   const delayedCreate = creates.length;
   createButton().click();
   await until(() => creates.length === delayedCreate + 1);
@@ -2909,8 +2912,8 @@ const retainedExecution = {
   await turns();
   assert.equal(status.textContent, generic);
   // A successful create clears the state; the notice stays while it is out.
-  assert.equal(await refuseCreate("task_capacity", full), full);
-  assert.equal(await refusePlanAgain("task_capacity", full), full);
+  assert.equal(await refuseCreate("task_slot_reserved", full), full);
+  assert.equal(await refusePlanAgain("task_slot_reserved", full), full);
   const successBase = creates.length;
   createButton().click();
   await until(() => creates.length === successBase + 1);

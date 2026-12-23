@@ -306,7 +306,7 @@ admitted native and command worker.
 ### Small asynchronous native commands
 
 Only `create_task`, `start_plan`, `start_inventory`, `refresh_inventory`,
-`acknowledge_inventory`, `restore_inventory`, `plan_again`, `start_execution`,
+`acknowledge_inventory`, `restore_inventory`, `plan_again`, `replace_task`, `start_execution`,
 `control_all_tasks`, `release_terminal_session`, `close_task`,
 `probe_recent_pairs`, and the preset commands `probe_presets`, `save_preset`,
 `rename_preset`, `delete_preset`, `reorder_presets` and `recover_presets` select the
@@ -384,7 +384,7 @@ not a new wire field or recovery protocol.
 Original-result retention applies to `create_task`, `start_plan`,
 `start_inventory`, `refresh_inventory`, `start_inventory_integrity`, `control_integrity`,
 `acknowledge_inventory`, `restore_inventory`,
-`plan_again`, `start_execution`, `mutate_plan_selection`,
+`plan_again`, `replace_task`, `start_execution`, `mutate_plan_selection`,
 `mutate_plan_scope`, `mutate_plan_highlighted_selection`, `control_execution`,
 `cancel_task_session`, `control_all_tasks`, `release_terminal_session` and `close_task`. Existing domain receipts do not
 provide a complete replacement: they can expire with retirement, replay a current
@@ -547,7 +547,8 @@ service shutdown retryable.
 | `command_conflict` | This action no longer matches its first attempt. Start the action again. |
 | `planning_refused` | NamiSync could not start a plan for those folders. Review both folders and try again. |
 | `task_unavailable` | That desktop task is no longer available. |
-| `task_capacity` | All 128 task slots are in use. Close a finished task, then try again. |
+| `task_capacity` | All 128 task slots are in use, including the one kept for replacing a task. Close a finished task, then try again. |
+| `task_slot_reserved` | The last of 128 task slots is kept for replacing a task. Close a finished task, then try again. |
 | `admission_busy` | NamiSync is busy starting or cleaning up a session. Try again in a moment. |
 | `maintenance_pending` | NamiSync is finishing maintenance. Try again in a moment. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
@@ -558,9 +559,10 @@ service shutdown retryable.
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
 | `internal_error` | NamiSync could not complete the desktop action. |
 
-Explicit admission and payload refusals are definitive. `task_capacity` refuses a
-create or Plan again that needs a new task slot while all `TASK_EFFECT_CAPACITY`
-slots are in use. `internal_error` after
+Explicit admission and payload refusals are definitive. Of the
+`TASK_EFFECT_CAPACITY` task slots the last is kept for a replacement:
+`task_slot_reserved` refuses a create or Plan again when 127 are in use, and
+`task_capacity` refuses those and `replace_task` when all 128 are. `internal_error` after
 admitted work may instead mean uncertain result delivery; the task-command
 wrappers retain their existing uncertainty recovery. Retry policy belongs to
 immutable command rows and the wrapper, never handler data. No private detail
@@ -655,10 +657,11 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,predecessor:null\|TaskPredecessor}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
+| `replace_task` | `{command_id:HexId,task_id:TaskId,session_id:HexId,setup:null\|{source_id:SlotId,target_id:SlotId,options:SetupOptions}\|{root_id:SlotId},accept_loss:boolean}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` of the new task, or `{disposition:"confirmation-required",revision:SafeInt,state:"reviewing",session:null,refusal:null}` | observed original result; 5 s feedback; no mutation replay |
 | `open_plan_view` | `{task_id:TaskId}` | `PlanViewSummary` | 5 s; one identical-payload retry |
 | `open_inventory_view` | `{task_id:TaskId}` | `InventoryViewSummary` | 5 s; one identical-payload retry |
 | `refresh_inventory` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,node_id:null\|NodeId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -836,7 +839,11 @@ late is an ordinary `accepted:false` reply, never an error: `illegal-state` with
 the session's state while it is retained, `not-found` once it was released or
 replaced or its task closed. Asking again is therefore safe. Execution and
 integrity sessions keep their own control commands and answer `task_unavailable`
-here.
+here. `control_execution` and `control_integrity` answer a task that is no longer
+listed the same way, since a replacement or a Close can end it under a control
+already sent; a listed task whose session is another one stays
+`task_unavailable`. All three word the late answer "This task has already
+finished."
 
 The required `execution_session_id` is null on blank, standalone Inventory
 and planning tasks. On an executing Sync task it equals the current session
@@ -919,7 +926,7 @@ replacement attempt; a failed build preserves prior reads but blocks another
 visibility effect until open publishes a whole replacement. Refresh may recover.
 Visibility, Refresh and integrity starts share the 48 inventory command entries,
 reserved before effects and pruned at exact task Close; task starts (Setup
-plan or inventory start, or Plan again) and execution do not count against
+plan or inventory start, Plan again or a replacement) and execution do not count against
 them. No full per-row tuple crosses the wire.
 The desktop keeps each original Refresh or visibility recovery handle with its
 task across navigation and offers Check outcome when delivery is
@@ -1286,6 +1293,31 @@ mounts must match their current candidates; they cannot replace roots, options,
 selection or authorization. A changed mount choice uses a new command id.
 Success creates a separate task with frozen options and default selection.
 Async responses remain identity-only; task enumeration never embeds Setup.
+
+`replace_task` (M2-B9b) starts a new task in place of a finished one and closes
+that one. No page action uses it yet. [INTERFACES](INTERFACES.md#replacing-a-task)
+owns which tasks can be replaced, what is closed or kept, and the order of effects.
+`setup` null starts the task's own Setup again, its folders found afresh by volume
+identity and relative path. The other two shapes are an edited draft of a Sync or
+an Inventory task, with the slots `start_plan` and `start_inventory` take, and
+must match the task's kind, which never changes. `session_id` is the session the
+page showed; any other latest session refuses. The whole payload is validated
+before a slot or a task is looked up, and equal replay precedes both, so the new
+task's start is still answered after the old task and the slots are gone.
+
+A plan whose selection the user changed and has not committed is lost with its
+task. Then, unless `accept_loss` is true, the answer is `confirmation-required`
+in the shape `start_execution` uses, with the selection's revision, and nothing
+has changed; the page asks and sends a new command. Refusals are the ordinary
+codes: `task_unavailable` for a task that cannot be replaced or a setup of the
+other kind, `planning_refused` for a folder not found or a pair not allowed,
+`task_capacity`, the slot codes, and the admission refusals of any start. Each
+leaves the old task as it was.
+
+`TaskPredecessor` is exactly `{task_id:TaskId,run_token:null|HexId,kept:null|"audit-degraded"|"close-failed"}`:
+the task this one replaced, never itself. `run_token` names a History run and
+says nothing about whether History still holds it. `kept` is nonnull only while
+the replaced task is still listed.
 Per-task direct readback keeps valid long inputs out of small completion and
 aggregate task-list limits.
 

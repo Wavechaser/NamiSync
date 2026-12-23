@@ -220,6 +220,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         "plan_request_id": PLAN_REQUEST_ID,
         "session_kind": PLAN_KIND,
         "execution_session_id": None,
+        "predecessor": None,
     }
     cases = []
     for session_kind in _TASK_RECORD_PAUSE_SUPPORT:
@@ -259,8 +260,27 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
             "plan_request_id": None,
             "session_kind": None,
             "execution_session_id": None,
+            "predecessor": None,
         },
     })
+    old_task = f"task-{'5' * 32}"
+    for name, expected, predecessor in (
+        ("unlinked", True, {"task_id": old_task, "run_token": None, "kept": None}),
+        ("audit", True, {"task_id": old_task, "run_token": REQUEST_ID, "kept": "audit-degraded"}),
+        ("close", True, {"task_id": old_task, "run_token": REQUEST_ID, "kept": "close-failed"}),
+        ("itself", False, {"task_id": TASK_ID, "run_token": None, "kept": None}),
+        ("unknown-reason", False, {"task_id": old_task, "run_token": None, "kept": "replaced"}),
+        ("bad-token", False, {"task_id": old_task, "run_token": "run", "kept": None}),
+        ("session-field", False, {"task_id": old_task, "run_token": None, "kept": None, "session_id": SESSION_ID}),
+        ("missing-kept", False, {"task_id": old_task, "run_token": None}),
+        ("absent", False, None),
+    ):
+        value = deepcopy(summary)
+        if predecessor is None:
+            del value["predecessor"]
+        else:
+            value["predecessor"] = predecessor
+        cases.append({"name": f"predecessor-{name}", "kind": "task-summary", "expected": expected, "value": value})
     for field, invalid in (
         ("task_kind", "invented"),
         ("session_kind", "invented"),

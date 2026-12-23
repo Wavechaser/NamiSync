@@ -1,0 +1,1183 @@
+"""M2-B9b: a new task started in place of a finished one, from the desktop command down."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import fields, replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from threading import Event, Thread
+from types import SimpleNamespace
+
+import pytest
+
+from namisync.core.evidence import RecordingStatus
+from namisync.core.preflight import Refusal, RefusalCode, Verdict
+from namisync.db.claims import hold_maintenance_claims
+from namisync.dispatcher import SessionCleanupPending
+from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
+from namisync.interfaces.task_port import (
+    TaskAdmissionBusyError, TaskDatabaseMaintenanceError, TaskPredecessorView, TaskUnavailableError,
+)
+from namisync.interfaces.web.bridge import AdmissionGranted, BridgeDispatcher
+from namisync.interfaces.web.commands import production_command_specs
+from namisync.interfaces.web.drain import TaskRegistry
+from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
+from namisync.interfaces.web.slots import FolderSlotTable
+from namisync.modules.scanner import WalkingScanner
+from namisync.workflows import LocationCandidate
+
+from _db_fixtures import FakeClock
+from tests.interfaces.web._drain_fixtures import (
+    SETUP_OPTIONS, _release_terminal, _start, _wait_terminal_snapshot,
+)
+
+
+WAIT_SECONDS = 20.0
+OPTIONS = replace(SETUP_OPTIONS, filters=("*.tmp",), deletion_policy="additive", trash_on_update=False)
+
+
+class _Gate:
+    """Holds the next pass through a step until the test lets it go."""
+
+    def __init__(self) -> None:
+        self.entered, self.go = Event(), Event()
+
+    def __call__(self) -> None:
+        self.entered.set()
+        assert self.go.wait(WAIT_SECONDS)
+
+
+class _FailingHistory:
+    """History that loses every event of a session but still settles it."""
+
+    def __init__(self, observer) -> None:
+        self._observer = observer
+
+    def on_event(self, _envelope) -> RecordingStatus:
+        raise OSError("history write failed")
+
+    def __getattr__(self, name: str):
+        return getattr(self._observer, name)
+
+
+class _Desktop:
+    """The desktop's host side over real databases, driven through its bridge."""
+
+    def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.source, self.target = folder / "source", folder / "target"
+        self.source.mkdir()
+        self.target.mkdir()
+        for name in ("a.txt", "b.txt"):
+            (self.source / name).write_text(name, encoding="utf-8")
+        self.ledger, self.history = folder / "ledger.db", folder / "history.db"
+        self.ids = iter(f"{index:032x}" for index in range(0x1000, 0x100000))
+        # What the next scans do before they scan; the runtime takes its scanner here.
+        self.before_scan: Callable[[], None] = lambda: None
+        scan = WalkingScanner.scan
+
+        def scanned(*args, **kwargs):
+            self.before_scan()
+            return scan(*args, **kwargs)
+
+        monkeypatch.setattr(WalkingScanner, "scan", scanned)
+        self.service = NamiSyncService(self.ledger, self.history)
+        self.service.initialize_database_contracts()
+        self.registry = TaskRegistry(self.service)
+        self.lifecycle = self.service._lifecycle
+        self.runtime = self.service._runtime
+        # The session kinds whose History now fails.
+        self.degraded: set[str] = set()
+        history = self.service._dispatcher._audit_factory
+
+        def audit(record):
+            observer = history(record)
+            return _FailingHistory(observer) if record.kind in self.degraded else observer
+
+        self.service._dispatcher._audit_factory = audit
+        self.slots = FolderSlotTable()
+        self.bridge = BridgeDispatcher(
+            document=SimpleNamespace(require_trusted=lambda: None),
+            commands=production_command_specs(
+                picker=lambda: None, slots=self.slots, registry=self.registry, cosmetics=object(),
+                shell_ready=lambda _generation: None, readiness_echo=lambda _generation, _challenge: False,
+            ),
+            admit=lambda _name: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 7)),
+        )
+
+    def request(self, command: str, payload: object) -> dict[str, object]:
+        return self.bridge.dispatch(json.dumps({
+            "schema_version": 1, "request_id": "a1" * 16, "command": command, "payload": payload,
+        }))
+
+    def call(self, command: str, payload: object) -> dict[str, object]:
+        response = self.request(command, payload)
+        return response["result"] if response["ok"] else {"error": response["error"]["code"]}
+
+    def begin_plan(self):
+        return _start(self.registry, next(self.ids), source=str(self.source), target=str(self.target),
+                      options=OPTIONS)
+
+    def begin_scan(self):
+        shell = self.registry.create_task_shell(next(self.ids))
+        return self.registry.start_setup_inventory(
+            shell.task_id, LocationCandidate.literal(str(self.source)),
+            command_id=next(self.ids), wire_intent=("start-inventory", shell.task_id))
+
+    def begin_execution(self, plan):
+        return self.registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0, destructive_acknowledged=False,
+            command_id=next(self.ids), wire_intent=("execute", plan.task_id))
+
+    def begin_integrity(self, start, mode: str = "baseline"):
+        view = self.call("open_inventory_view", {"task_id": start.task_id})
+        view = self.call("set_inventory_selection", {
+            "task_id": start.task_id, "request_id": view["request_id"],
+            "expected_revision": view["view_revision"], "node_id": None, "selected": True})
+        return self.registry.start_inventory_integrity(
+            start.task_id, start.request_id, expected_revision=view["view_revision"], mode=mode,
+            accept_current_evidence=False, scope="selected", command_id=next(self.ids), wire_intent=(mode,))
+
+    def begin_refresh(self, start):
+        view = self.call("open_inventory_view", {"task_id": start.task_id})
+        return self.registry.refresh_inventory(
+            start.task_id, view["request_id"], expected_revision=view["view_revision"], node_id=None,
+            command_id=next(self.ids), wire_intent=("refresh", start.task_id))
+
+    def ended(self, start) -> str:
+        """The session's outcome, once the page released it as a finished one."""
+
+        state = _wait_terminal_snapshot(self.registry, start.task_id, start.session_id)["session_state"]
+        _release_terminal(self.registry, start.task_id, start.session_id)
+        return state
+
+    def planned(self):
+        start = self.begin_plan()
+        assert self.ended(start) == "completed"
+        return start
+
+    def scanned(self):
+        start = self.begin_scan()
+        assert self.ended(start) == "completed"
+        return start
+
+    def executed(self):
+        execution = self.begin_execution(self.planned())
+        assert self.ended(execution) == "completed"
+        return execution
+
+    def deselect(self, start) -> None:
+        """Deselect every item of the plan, as the user would."""
+
+        view = self.call("open_plan_view", {"task_id": start.task_id})
+        changed = self.call("mutate_plan_scope", {
+            "task_id": start.task_id, "command_id": next(self.ids),
+            "expected_view_revision": view["view_revision"],
+            "expected_selection_revision": view["selection_revision"], "selected": False})
+        assert changed["disposition"] == "applied"
+
+    def reselect(self, start) -> None:
+        view = self.call("open_plan_view", {"task_id": start.task_id})
+        changed = self.call("mutate_plan_scope", {
+            "task_id": start.task_id, "command_id": next(self.ids),
+            "expected_view_revision": view["view_revision"],
+            "expected_selection_revision": view["selection_revision"], "selected": True})
+        assert changed["disposition"] == "applied"
+
+    def draft(self, start) -> dict[str, object]:
+        """The Setup an edited draft would send, with nothing edited."""
+
+        setup = self.call("edit_setup", {"task_id": start.task_id})
+        if setup["root"] is not None:
+            return {"root_id": setup["root"]["choice_id"]}
+        return {"source_id": setup["source"]["choice_id"], "target_id": setup["target"]["choice_id"],
+                "options": setup["options"]}
+
+    def payload(self, start, **changes: object) -> dict[str, object]:
+        return {"command_id": next(self.ids), "task_id": start.task_id, "session_id": start.session_id,
+                "setup": None, "accept_loss": False, **changes}
+
+    def replace(self, start, **changes: object):
+        result = self.call("replace_task", self.payload(start, **changes))
+        return result if "error" in result or "disposition" in result else SimpleNamespace(**result)
+
+    def route(self, start):
+        """The route a replacement would fix now, its reservation left out."""
+
+        with self.registry._condition:
+            task = self.registry._tasks[start.task_id]
+            with task.condition:
+                return self.registry._replaceable_locked(task, start.session_id, None)
+
+    def listed(self) -> dict[str, object]:
+        return {task.task_id: task for task in self.registry.list_tasks().tasks}
+
+    def close(self, start) -> str:
+        return self.registry.request_task_close(start.task_id, start.session_id).disposition
+
+    def fill(self, occupied: int) -> list[str]:
+        """Blank tasks up to this many occupied slots."""
+
+        return [self.registry.create_task_shell(next(self.ids)).task_id
+                for _ in range(occupied - self.occupied())]
+
+    def occupied(self) -> int:
+        return len(self.lifecycle._tasks) + len(self.lifecycle._retired_slots)
+
+    def facts(self, start) -> tuple[object, ...]:
+        """Everything a refused replacement must leave as it was."""
+
+        task, lifecycle = self.registry._tasks[start.task_id], self.lifecycle
+        plan = task.plan_request_id
+        return (
+            self.registry.list_tasks(),
+            None if plan is None else (self.service.preview_selection(plan), self.runtime.get_plan(plan)),
+            # Worded now: these objects change in place.
+            *(repr(value) for value in (
+                task, lifecycle._tasks, lifecycle._sessions, lifecycle._start_receipts, lifecycle._retired_slots,
+                lifecycle._admissions, lifecycle._plans, self.service._dispatcher._leases,
+                self.registry._start_responses, self.registry._provisional, self.registry._close_receipts,
+            )),
+            self.service.list_history(),
+        )
+
+
+@pytest.fixture
+def desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    value = _Desktop(tmp_path, monkeypatch)
+    try:
+        yield value
+    finally:
+        value.registry.begin_close()
+        value.service.close()
+
+
+def _fail(*_args, **_kwargs):
+    raise OSError("injected")
+
+
+def _stopped(desktop: _Desktop, begin):
+    """Start, and stop the session while its first scan is held."""
+
+    desktop.before_scan = gate = _Gate()
+    try:
+        start = begin()
+        assert gate.entered.wait(WAIT_SECONDS)
+        assert desktop.call("cancel_task_session", {
+            "task_id": start.task_id, "session_id": start.session_id})["accepted"] is True
+    finally:
+        desktop.before_scan = lambda: None
+        gate.go.set()
+    assert desktop.ended(start) == "canceled"
+    return start
+
+
+def _failed(desktop: _Desktop, begin):
+    desktop.before_scan = _fail
+    start = begin()
+    assert desktop.ended(start) == "failed"
+    desktop.before_scan = lambda: None
+    return start
+
+
+def _refused_execution(desktop: _Desktop, plan):
+    """An execution its own preflight refused: it changed nothing."""
+
+    real = desktop.runtime._deps
+    refusing = replace(real, preflight=lambda _review, world, **_kwargs: Verdict(
+        False, (Refusal(RefusalCode.INSUFFICIENT_SPACE),), world))
+    commit = desktop.runtime.commit_plan
+
+    def committed(*args, **kwargs):
+        request = commit(*args, **kwargs)
+        desktop.runtime._deps = refusing
+        return request
+
+    desktop.runtime.commit_plan = committed
+    try:
+        execution = desktop.begin_execution(plan)
+        assert desktop.ended(execution) == "refused"
+    finally:
+        del desktop.runtime.commit_plan
+        desktop.runtime._deps = real
+    return execution
+
+
+def _canceled_run(desktop: _Desktop, begin, command: str):
+    """An execution or a check canceled once it had started its work."""
+
+    runtime, gate = desktop.runtime, _Gate()
+    sync, integrity = runtime._deps, runtime._integrity_deps
+
+    def held(step):
+        def run(*args, **kwargs):
+            gate()
+            return step(*args, **kwargs)
+        return run
+
+    runtime._deps = replace(sync, executor=held(sync.executor))
+    runtime._integrity_deps = replace(
+        integrity, runners={mode: held(step) for mode, step in integrity.runners.items()})
+    try:
+        start = begin()
+        assert gate.entered.wait(WAIT_SECONDS)
+        assert desktop.call(command, {
+            "task_id": start.task_id, "session_id": start.session_id, "action": "cancel"})["accepted"] is True
+    finally:
+        gate.go.set()
+        runtime._deps, runtime._integrity_deps = sync, integrity
+    assert desktop.ended(start) == "canceled"
+    assert desktop.registry._tasks[start.task_id].terminal_record.result.disposition == "ran"
+    return start
+
+
+def _refused_beside_an_earlier_run(desktop: _Desktop):
+    """A refused execution whose target another task's run already inventoried."""
+
+    desktop.executed()
+    (desktop.source / "c.txt").write_text("c", encoding="utf-8")
+    return _refused_execution(desktop, desktop.planned())
+
+
+def _degraded(desktop: _Desktop, kind: str, begin):
+    desktop.degraded.add(kind)
+    try:
+        return begin()
+    finally:
+        desktop.degraded.clear()
+
+
+def _then(desktop: _Desktop, start):
+    assert desktop.ended(start) == "completed"
+    return start
+
+
+# Each finished task: how it came to be, the History run its replacement links
+# to (its last request, its last run or none), and whether it is kept.
+_ROUTES = {
+    "planned": (lambda d: d.planned(), None, False),
+    "plan-canceled": (lambda d: _stopped(d, d.begin_plan), None, False),
+    "plan-failed": (lambda d: _failed(d, d.begin_plan), None, False),
+    "plan-with-degraded-audit": (lambda d: _degraded(d, "sync-plan", d.planned), None, False),
+    "execution-refused": (lambda d: _refused_execution(d, d.planned()), None, False),
+    "scan-canceled": (lambda d: _stopped(d, d.begin_scan), None, False),
+    "executed": (lambda d: d.executed(), "run", False),
+    "executed-after-degraded-plan": (
+        lambda d: _then(d, d.begin_execution(_degraded(d, "sync-plan", d.planned))), "run", False),
+    "execution-with-degraded-audit": (lambda d: _degraded(d, "sync-execution", d.executed), "run", True),
+    "execution-canceled-with-degraded-audit": (
+        lambda d: _degraded(d, "sync-execution", lambda: _canceled_run(
+            d, lambda: d.begin_execution(d.planned()), "control_execution")), "run", True),
+    "scanned": (lambda d: d.scanned(), "request", False),
+    "scan-failed": (lambda d: _failed(d, d.begin_scan), "request", False),
+    "scan-with-degraded-audit": (lambda d: _degraded(d, "inventory", d.scanned), "request", True),
+    "baselined": (lambda d: _then(d, d.begin_integrity(d.scanned())), "request", False),
+    "baseline-with-degraded-audit": (
+        lambda d: _degraded(d, "baseline", lambda: _then(d, d.begin_integrity(d.scanned()))), "request", True),
+    "baseline-canceled": (
+        lambda d: _canceled_run(d, lambda: d.begin_integrity(d.scanned()), "control_integrity"), "request", False),
+    "executed-then-verified-with-degraded-audit": (
+        lambda d: _degraded(d, "verify", lambda: _then(d, d.begin_integrity(d.executed(), "verify"))), "run", True),
+    "execution-refused-then-baselined": (
+        lambda d: _then(d, d.begin_integrity(_refused_beside_an_earlier_run(d))), "request", False),
+}
+
+
+@pytest.mark.parametrize("name", _ROUTES)
+def test_what_a_task_ran_decides_its_link_and_whether_it_is_kept(desktop: _Desktop, name: str) -> None:
+    begin, link, kept = _ROUTES[name]
+    old = begin(desktop)
+    ran = desktop.registry._tasks[old.task_id]
+    token = {
+        None: lambda: None, "request": lambda: old.request_id, "run": lambda: ran.execution_summary.run_id,
+    }[link]()
+    route = desktop.route(old)
+    assert (route.task_id, route.session_id) == (old.task_id, old.session_id)
+    assert (route.run_token, route.reason) == (token, "audit-degraded" if kept else None)
+    # Pruning either kind of History changes nothing: the route reads none.
+    clock = desktop.runtime.clock
+    for days in (40, 400):
+        desktop.runtime.clock = FakeClock(datetime.now(timezone.utc) + timedelta(days=days))
+        assert desktop.service.commit_prune(desktop.service.review_prune().token).check == "pruned"
+        assert desktop.route(old) == route
+    desktop.runtime.clock = clock
+
+    before, slots = desktop.registry._tasks[old.task_id], desktop.occupied()
+    child = desktop.replace(old)
+    assert child.task_id != old.task_id
+    listed = desktop.listed()
+    assert listed[child.task_id].predecessor == TaskPredecessorView(
+        old.task_id, token, "audit-degraded" if kept else None)
+    # The kind never changes, and the child has the shape of its own kind.
+    kind = before.task_kind
+    assert (listed[child.task_id].task_kind, listed[child.task_id].session_kind) == (kind, kind)
+    assert listed[child.task_id].plan_request_id == (child.request_id if kind == "sync-plan" else None)
+    assert (old.task_id in listed) is kept
+    assert desktop.occupied() == slots + kept
+    if kept:
+        assert not before.transition and not before.retiring
+        if before.plan_request_id is not None:
+            assert desktop.runtime.get_plan(before.plan_request_id) is not None
+        # Kept, it cannot be replaced again while its replacement lives.
+        assert desktop.replace(old) == {"error": "task_unavailable"}
+    assert desktop.close(old) == "closed"
+    assert desktop.listed()[child.task_id].predecessor == TaskPredecessorView(old.task_id, token, None)
+    assert desktop.ended(child) == "completed"
+
+
+def test_a_canceled_scan_has_no_link_even_when_its_audit_is_degraded(desktop: _Desktop) -> None:
+    start = _degraded(desktop, "inventory", lambda: _stopped(desktop, desktop.begin_scan))
+    assert desktop.registry._tasks[start.task_id].terminal_record.result.audit == "degraded"
+    route = desktop.route(start)
+    assert (route.run_token, route.reason) == (None, None)
+
+
+def _checked_before_it_ran(desktop: _Desktop, start):
+    """A check canceled while it still waits for another task's scan."""
+
+    desktop.call("open_inventory_view", {"task_id": start.task_id})
+    desktop.before_scan = gate = _Gate()
+    try:
+        blocker = desktop.begin_scan()
+        assert gate.entered.wait(WAIT_SECONDS)
+        check = desktop.begin_integrity(start)
+        assert desktop.registry.control_integrity(check.task_id, check.session_id, "cancel").accepted
+        assert desktop.ended(check) == "canceled"
+    finally:
+        desktop.before_scan = lambda: None
+        gate.go.set()
+    desktop.ended(blocker)
+    result = desktop.registry._tasks[check.task_id].terminal_record.result
+    assert result.disposition == "unrun"
+    return check
+
+
+@pytest.mark.parametrize("first", ("sound", "degraded"))
+@pytest.mark.parametrize("then", ("refresh", "refresh-canceled", "check", "check-that-never-ran"))
+def test_a_later_session_does_not_make_the_task_forget_a_run(desktop: _Desktop, first: str, then: str) -> None:
+    scan = desktop.scanned() if first == "sound" else _degraded(desktop, "inventory", desktop.scanned)
+    last, ran = {
+        "refresh": lambda: (_then(desktop, desktop.begin_refresh(scan)), True),
+        "refresh-canceled": lambda: (_stopped(desktop, lambda: desktop.begin_refresh(scan)), False),
+        "check": lambda: (_then(desktop, desktop.begin_integrity(scan)), True),
+        "check-that-never-ran": lambda: (_checked_before_it_ran(desktop, scan), False),
+    }[then]()
+    token = last.request_id if ran else scan.request_id
+    kept = "audit-degraded" if first == "degraded" else None
+    child = desktop.replace(last)
+    assert desktop.listed()[child.task_id].predecessor == TaskPredecessorView(scan.task_id, token, kept)
+    desktop.ended(child)
+
+
+def test_a_check_dropped_from_the_view_is_still_counted(desktop: _Desktop) -> None:
+    # A view of a replaced ledger drops the check it can no longer name.
+    check = _degraded(desktop, "baseline", lambda: _then(desktop, desktop.begin_integrity(desktop.scanned())))
+    refresh = _then(desktop, desktop.begin_refresh(check))
+    desktop.registry._tasks[check.task_id].ordinary_integrity = None
+    route = desktop.route(refresh)
+    assert (route.run_token, route.reason) == (refresh.request_id, "audit-degraded")
+
+
+def test_a_check_after_an_execution_leaves_the_link_to_it(desktop: _Desktop) -> None:
+    run = _degraded(desktop, "sync-execution", desktop.executed)
+    token = desktop.registry._tasks[run.task_id].execution_summary.run_id
+    check = _then(desktop, desktop.begin_integrity(run, "verify"))
+    route = desktop.route(check)
+    assert (route.run_token, route.reason) == (token, "audit-degraded")
+
+
+def test_a_task_that_never_ran_passes_its_predecessors_link_on(desktop: _Desktop) -> None:
+    first = desktop.executed()
+    run = desktop.registry._tasks[first.task_id].execution_summary.run_id
+    second = desktop.replace(first)
+    desktop.ended(second)
+    third = desktop.replace(second)
+    desktop.ended(third)
+    assert desktop.listed()[third.task_id].predecessor == TaskPredecessorView(second.task_id, run, None)
+    # Once one runs, the next link is its own.
+    execution = desktop.begin_execution(third)
+    assert desktop.ended(execution) == "completed"
+    fourth = desktop.replace(execution)
+    link = desktop.listed()[fourth.task_id].predecessor
+    assert link.task_id == third.task_id and link.run_token not in {None, run}
+    desktop.ended(fourth)
+
+
+def test_a_replacement_takes_the_place_of_the_task_it_replaces(desktop: _Desktop) -> None:
+    first, second = desktop.fill(1)[0], desktop.scanned()
+    third = desktop.fill(3)[-1]
+    child = desktop.replace(second)
+    assert list(desktop.listed()) == [first, child.task_id, third]
+    desktop.ended(child)
+
+    kept = _degraded(desktop, "inventory", desktop.scanned)
+    fifth = desktop.fill(5)[-1]
+    other = desktop.replace(kept)
+    assert list(desktop.listed()) == [first, child.task_id, third, kept.task_id, other.task_id, fifth]
+    desktop.ended(other)
+
+
+@pytest.mark.parametrize("kind", ("sync", "inventory"))
+def test_retry_finds_the_recorded_folders_again_and_starts_a_record_of_its_own(
+    desktop: _Desktop, kind: str,
+) -> None:
+    old = desktop.planned() if kind == "sync" else desktop.scanned()
+    record = desktop.lifecycle.task_setup(old.task_id)[0]
+    sought, admit = [], desktop.runtime.admit_saved_location
+    desktop.runtime.admit_saved_location = lambda *folder: sought.append(folder) or admit(*folder)
+
+    child = desktop.replace(old)
+    assert sought == [(folder.volume_id, folder.relative_path) for folder in record.folders]
+    renewed = desktop.lifecycle.task_setup(child.task_id)[0]
+    assert renewed == record and renewed is not record
+    assert [field.name for field in fields(renewed.folders[0])] == ["volume_id", "relative_path"]
+    assert desktop.ended(child) == "completed"
+    if kind == "sync":
+        request = desktop.runtime.get_plan(child.request_id).request
+        assert (request.source_path, request.target_path) == (str(desktop.source), str(desktop.target))
+        assert request.options.filters.patterns == ("*.tmp",)
+
+
+def test_a_sync_draft_starts_with_its_own_folders_and_options(desktop: _Desktop) -> None:
+    old = desktop.planned()
+    draft = desktop.draft(old)
+    draft["options"] = {**draft["options"], "filters": ["*.log"], "verify_after_execute": True}
+    child = desktop.replace(old, setup=draft)
+    assert desktop.ended(child) == "completed"
+    request = desktop.runtime.get_plan(child.request_id).request
+    assert request.options.filters.patterns == ("*.log",) and request.verify_after_execute
+    shown = desktop.call("read_setup", {"task_id": child.task_id})["snapshot"]
+    assert (shown["setup_state"], shown["source"]["display"], shown["target"]["display"]) == (
+        "frozen", str(desktop.source), str(desktop.target))
+    assert shown["options"]["filters"] == ["*.log"]
+
+
+def test_an_inventory_draft_starts_with_its_own_folder(desktop: _Desktop) -> None:
+    old = desktop.scanned()
+    child = desktop.replace(old, setup=desktop.draft(old))
+    assert desktop.ended(child) == "completed"
+    summary = desktop.listed()[child.task_id]
+    assert (summary.task_kind, summary.session_kind, summary.plan_request_id) == ("inventory", "inventory", None)
+    assert desktop.call("open_inventory_view", {"task_id": child.task_id})["request_id"] == child.request_id
+
+
+@pytest.mark.parametrize(("accept", "change", "asks"), (
+    (False, "none", False), (True, "none", False), (False, "changed", True), (True, "changed", False),
+    (False, "changed-back", False), (False, "committed", False),
+))
+@pytest.mark.parametrize("setup", ("retry", "draft"))
+def test_only_a_changed_uncommitted_selection_asks_before_it_is_lost(
+    desktop: _Desktop, setup: str, accept: bool, change: str, asks: bool,
+) -> None:
+    old = desktop.planned()
+    if change == "committed":
+        view = desktop.call("open_plan_view", {"task_id": old.task_id})
+        row = next(row for row in desktop.call("get_plan_window", {
+            "task_id": old.task_id, "expected_revision": view["view_revision"], "offset": 0, "limit": 256,
+        })["rows"] if row["display"] == "a.txt")
+        changed = desktop.registry.mutate_plan_selection(
+            old.task_id, expected_revision=0, expected_view_revision=view["view_revision"],
+            node_id=row["node_id"], selected=False, command_id=next(desktop.ids))
+        assert changed["disposition"] == "applied"
+        old = desktop.registry.start_execution(
+            old.task_id, request_id=old.request_id, expected_revision=1, destructive_acknowledged=False,
+            command_id=next(desktop.ids), wire_intent=("execute", old.task_id))
+        assert desktop.ended(old) == "completed"
+        assert (desktop.target / "b.txt").exists() and not (desktop.target / "a.txt").exists()
+    elif change != "none":
+        desktop.deselect(old)
+        if change == "changed-back":
+            desktop.reselect(old)
+    chosen = {} if setup == "retry" else {"setup": desktop.draft(old)}
+    before = desktop.facts(old)
+    result = desktop.replace(old, accept_loss=accept, **chosen)
+    if not asks:
+        assert desktop.ended(result) == "completed"
+        return
+    # The shape an execution's own confirmation has.
+    assert result == {"disposition": "confirmation-required", "revision": 1, "state": "reviewing",
+                      "session": None, "refusal": None}
+    assert desktop.facts(old) == before
+    # The same request, confirmed, goes ahead.
+    assert desktop.ended(desktop.replace(old, accept_loss=True, **chosen)) == "completed"
+
+
+def test_an_inventory_task_has_no_selection_to_lose(desktop: _Desktop) -> None:
+    old = desktop.begin_integrity(desktop.scanned())
+    desktop.ended(old)
+    assert desktop.ended(desktop.replace(old)) == "completed"
+
+
+def _maintenance(desktop: _Desktop):
+    claims = hold_maintenance_claims(desktop.ledger, desktop.history)
+    claims.__enter__()
+    return lambda: claims.__exit__(None, None, None)
+
+
+def _patched(owner_name: str, name: str, call):
+    def inject(desktop: _Desktop):
+        owner = desktop
+        for part in owner_name.split("."):
+            owner = getattr(owner, part)
+        setattr(owner, name, call)
+        return lambda: delattr(owner, name)
+    return inject
+
+
+def _busy(*_args, **_kwargs):
+    raise SessionCleanupPending("busy")
+
+
+def _full(desktop: _Desktop):
+    capacity, desktop.lifecycle._task_capacity = desktop.lifecycle._task_capacity, desktop.occupied()
+    return lambda: setattr(desktop.lifecycle, "_task_capacity", capacity)
+
+
+def _missing(desktop: _Desktop):
+    moved = desktop.source.rename(desktop.source.with_name("moved"))
+    return lambda: moved.rename(desktop.source)
+
+
+def _claimed(desktop: _Desktop):
+    association = next(iter(desktop.lifecycle._sessions.values()))
+    association.observation_claim = "f" * 32
+    return lambda: setattr(association, "observation_claim", None)
+
+
+@pytest.mark.parametrize(("inject", "code"), (
+    pytest.param(_missing, "planning_refused", id="step-4-folder-missing"),
+    pytest.param(_patched("runtime", "admit_saved_location", _fail), "internal_error", id="step-4-fault"),
+    pytest.param(_claimed, "task_unavailable", id="step-5-lifecycle-refuses"),
+    pytest.param(_full, "task_capacity", id="step-5-no-slot"),
+    pytest.param(_patched("runtime", "create_plan_request", _fail), "internal_error", id="step-6-build-fault"),
+    pytest.param(_patched("service._dispatcher", "submit", _busy), "admission_busy", id="step-7-busy"),
+    pytest.param(_maintenance, "database_maintenance", id="step-7-maintenance"),
+    pytest.param(_patched("service._observer", "adopt", _fail), "internal_error", id="step-7-attach-fault"),
+    pytest.param(_patched("runtime", "drop_plan", _fail), "internal_error", id="step-7-retirement-fault"),
+))
+def test_a_refused_replacement_leaves_the_old_task_as_it_was(desktop: _Desktop, inject, code: str) -> None:
+    # Database maintenance refuses scans; the rest refuse this plan with its selection.
+    old = desktop.scanned() if inject is _maintenance else desktop.planned()
+    if inject is not _maintenance:
+        desktop.deselect(old)
+    payload = desktop.payload(old, accept_loss=True)
+    before = desktop.facts(old)
+    undo = inject(desktop)
+    try:
+        assert desktop.call("replace_task", payload) == {"error": code}
+    finally:
+        undo()
+    assert desktop.facts(old) == before
+    # Nothing replays: the same command starts the replacement now.
+    child = SimpleNamespace(**desktop.call("replace_task", payload))
+    assert desktop.ended(child) == "completed"
+    assert set(desktop.listed()) == {child.task_id}
+
+# Where the replaced plan goes.
+
+
+@pytest.mark.parametrize(("action", "refusal"), (
+    # Maintenance refuses no plan.
+    ("plan-again", "busy"), ("execute", "busy"), ("execute", "maintenance"), ("refresh", "busy"),
+    ("refresh", "maintenance"), ("baseline", "busy"), ("baseline", "maintenance"), ("verify", "busy"),
+    ("verify", "maintenance"),
+))
+def test_a_replacement_outlives_its_refused_follow_up(desktop: _Desktop, action: str, refusal: str) -> None:
+    sync = action in {"plan-again", "execute"}
+    child = desktop.replace(desktop.planned() if sync else desktop.scanned())
+    assert desktop.ended(child) == "completed"
+    if action == "verify":
+        child = _then(desktop, desktop.begin_integrity(child))
+    start = {
+        "plan-again": lambda: desktop.registry.start_plan_again(
+            child.task_id, source_mount=None, target_mount=None,
+            command_id=next(desktop.ids), wire_intent=("plan-again", child.task_id)),
+        "execute": lambda: desktop.begin_execution(child),
+        "refresh": lambda: desktop.begin_refresh(child),
+        "baseline": lambda: desktop.begin_integrity(child),
+        "verify": lambda: desktop.begin_integrity(child, "verify"),
+    }[action]
+    listed, effects = desktop.registry.list_tasks(), set(desktop.lifecycle._tasks)
+    undo = _maintenance(desktop) if refusal == "maintenance" else _patched(
+        "service._dispatcher", "submit", _busy)(desktop)
+    try:
+        with pytest.raises((TaskAdmissionBusyError, TaskDatabaseMaintenanceError)):
+            start()
+    finally:
+        undo()
+    # The refusal costs neither the task nor its slot, and nothing it could do.
+    assert desktop.registry.list_tasks() == listed and desktop.occupied() == 1
+    assert set(desktop.lifecycle._tasks) == effects == {child.task_id}
+    assert "error" not in desktop.call("edit_setup", {"task_id": child.task_id})
+    again = start()
+    assert desktop.ended(again) == "completed"
+    if action == "plan-again":
+        assert desktop.close(again) == "closed"
+        again = child
+    assert desktop.close(again) == "closed"
+    assert desktop.listed() == {} and desktop.occupied() == 0
+
+
+def test_the_replaced_plan_is_gone_before_the_new_one_can_be_saved(desktop: _Desktop) -> None:
+    old = desktop.planned()
+    assert desktop.runtime.get_plan(old.request_id) is not None
+    held, saved = [], Event()
+    save, submit = desktop.runtime.save_plan, desktop.service._dispatcher.submit
+
+    def saving(artifact):
+        try:
+            desktop.runtime.get_plan(old.request_id)
+            held.append(True)
+        except KeyError:
+            held.append(False)
+        save(artifact)
+        saved.set()
+
+    def submitted(*args, **kwargs):
+        # The fastest plan there is: saved before its own admission returns.
+        session_id = submit(*args, **kwargs)
+        assert saved.wait(WAIT_SECONDS)
+        return session_id
+
+    desktop.runtime._deps = replace(desktop.runtime._deps, save_plan=saving)
+    desktop.service._dispatcher.submit = submitted
+    child = desktop.replace(old)
+    assert held == [False]
+    assert desktop.ended(child) == "completed"
+
+
+def test_a_kept_task_keeps_its_plan(desktop: _Desktop) -> None:
+    old = _degraded(desktop, "sync-execution", desktop.executed)
+    task = desktop.registry._tasks[old.task_id]
+    desktop.ended(desktop.replace(old))
+    assert desktop.service.preview_selection(task.plan_request_id).state == "committed"
+    assert desktop.call("open_plan_view", {"task_id": old.task_id})["execution"]["result"]["audit"] == "degraded"
+
+
+# A lost reply, and repeats of one command.
+
+
+def test_a_repeated_command_gives_the_one_child_back(desktop: _Desktop) -> None:
+    old = desktop.planned()
+    submitted, submit = [], desktop.service._dispatcher.submit
+    desktop.service._dispatcher.submit = lambda *args, **kwargs: submitted.append(args[0]) or submit(*args, **kwargs)
+    payload = desktop.payload(old, setup=desktop.draft(old))
+    first = desktop.call("replace_task", payload)
+    # The reply was lost: the old task and the folder choices are gone, the start is not.
+    assert old.task_id not in desktop.listed()
+    desktop.slots._entries.clear()
+    for _ in range(3):
+        assert desktop.call("replace_task", payload) == first
+    assert submitted == ["sync-plan"]
+    assert desktop.listed()[first["task_id"]].predecessor.task_id == old.task_id
+    # Its other uses are another intent.
+    for changed in ({"setup": None}, {"session_id": "f" * 32}, {"task_id": f"task-{'f' * 32}"},
+                    {"setup": {**payload["setup"], "options": {**payload["setup"]["options"], "filters": []}}}):
+        assert desktop.call("replace_task", {**payload, **changed}) == {"error": "command_conflict"}
+    child = SimpleNamespace(**first)
+    assert desktop.ended(child) == "completed"
+    assert desktop.call("replace_task", payload) == first
+    assert desktop.close(child) == "closed"
+    # The start's response goes with the child that owned it.
+    assert desktop.call("replace_task", payload) == {"error": "slot_unavailable"}
+    assert submitted == ["sync-plan"]
+
+
+def _held_replacement(desktop: _Desktop, payload: dict[str, object]):
+    """A replacement held while it finds its folders, on its own thread."""
+
+    gate, admit, results = _Gate(), desktop.runtime.admit_saved_location, []
+
+    def held(*folder):
+        if not gate.entered.is_set():
+            gate()
+        return admit(*folder)
+
+    desktop.runtime.admit_saved_location = held
+    thread = Thread(target=lambda: results.append(desktop.call("replace_task", payload)))
+    thread.start()
+    assert gate.entered.wait(WAIT_SECONDS)
+
+    def finish() -> dict[str, object]:
+        gate.go.set()
+        thread.join(WAIT_SECONDS)
+        assert not thread.is_alive()
+        return results[0]
+
+    return finish
+
+
+def _later(call):
+    """Run on another thread; the caller joins."""
+
+    results: list[object] = []
+    thread = Thread(target=lambda: results.append(call()))
+    thread.start()
+
+    def join():
+        thread.join(WAIT_SECONDS)
+        assert not thread.is_alive()
+        return results[0]
+
+    return thread, join
+
+
+@pytest.mark.parametrize("refused", (False, True))
+def test_a_repeat_while_the_first_still_prepares_waits_for_it(desktop: _Desktop, refused: bool) -> None:
+    old = desktop.planned()
+    payload = desktop.payload(old)
+    finish = _held_replacement(desktop, payload)
+    thread, join = _later(lambda: desktop.call("replace_task", payload))
+    thread.join(0.1)
+    assert thread.is_alive()
+    if refused:
+        moved = desktop.source.rename(desktop.source.with_name("moved"))
+    first, second = finish(), join()
+    if refused:
+        # The repeat tries for itself, and finds the same missing folder.
+        assert first == second == {"error": "planning_refused"}
+        moved.rename(desktop.source)
+        assert list(desktop.listed()) == [old.task_id]
+        return
+    assert first == second and list(desktop.listed()) == [first["task_id"]]
+    desktop.ended(SimpleNamespace(**first))
+
+
+# Races for one task.
+
+
+def test_a_second_replacement_and_an_execution_are_refused_while_one_runs(desktop: _Desktop) -> None:
+    old = desktop.planned()
+    finish = _held_replacement(desktop, desktop.payload(old))
+    assert desktop.replace(old) == {"error": "task_unavailable"}
+    with pytest.raises(TaskUnavailableError):
+        desktop.begin_execution(old)
+    assert desktop.call("mutate_plan_scope", {
+        "task_id": old.task_id, "command_id": next(desktop.ids), "expected_view_revision": 1,
+        "expected_selection_revision": 0, "selected": False}) == {"error": "task_unavailable"}
+    child = SimpleNamespace(**finish())
+    assert list(desktop.listed()) == [child.task_id]
+    assert list(desktop.target.iterdir()) == []
+    assert desktop.ended(child) == "completed"
+
+
+@pytest.mark.parametrize("outcome", ("replaced", "refused", "kept"))
+def test_a_close_waits_for_the_replacement_and_then_answers_closed(desktop: _Desktop, outcome: str) -> None:
+    old = (_degraded(desktop, "sync-execution", desktop.executed) if outcome == "kept" else desktop.planned())
+    finish = _held_replacement(desktop, desktop.payload(old))
+    thread, join = _later(lambda: desktop.close(old))
+    thread.join(0.1)
+    assert thread.is_alive() and old.task_id in desktop.listed()
+    if outcome == "refused":
+        moved = desktop.source.rename(desktop.source.with_name("moved"))
+    result = finish()
+    assert join() == "closed"
+    if outcome == "refused":
+        moved.rename(desktop.source)
+        assert result == {"error": "planning_refused"} and desktop.listed() == {}
+        return
+    assert set(desktop.listed()) == {result["task_id"]}
+    assert desktop.close(old) == "closed"
+    desktop.ended(SimpleNamespace(**result))
+
+
+def test_a_close_or_an_execution_that_came_first_refuses_the_replacement(desktop: _Desktop) -> None:
+    old = desktop.planned()
+    gate, close = _Gate(), desktop.service.close_task
+
+    def closing(*args):
+        gate()
+        return close(*args)
+
+    desktop.service.close_task = closing
+    _thread, join = _later(lambda: desktop.close(old))
+    assert gate.entered.wait(WAIT_SECONDS)
+    assert desktop.replace(old) == {"error": "task_unavailable"}
+    gate.go.set()
+    assert join() == "closed" and desktop.listed() == {}
+    # Closed, it is gone.
+    assert desktop.replace(old) == {"error": "task_unavailable"}
+
+    planned = desktop.planned()
+    execution = desktop.begin_execution(planned)
+    assert desktop.ended(execution) == "completed"
+    # The page still shows the planning session: the bound session id refuses.
+    assert desktop.replace(planned) == {"error": "task_unavailable"}
+    assert desktop.ended(desktop.replace(execution)) == "completed"
+
+
+# The full rail: one count, whose last slot is kept for a replacement.
+
+
+def test_the_last_slot_is_only_for_a_replacement(desktop: _Desktop) -> None:
+    old = desktop.scanned()
+    blank = desktop.fill(TASK_EFFECT_CAPACITY - 2)[0]
+    create = lambda: desktop.call("create_task", {"command_id": next(desktop.ids)})
+
+    # 126 taken: both are admitted, and a replacement leaves the count as it was.
+    old = desktop.replace(old)
+    desktop.ended(old)
+    assert desktop.occupied() == 126
+    assert "task_id" in create()
+    # 127 taken: an ordinary task is refused, a replacement is not.
+    assert create() == {"error": "task_slot_reserved"}
+    kept = _degraded(desktop, "inventory", lambda: _then(desktop, desktop.replace(old)))
+    assert desktop.occupied() == 127 and create() == {"error": "task_slot_reserved"}
+    # Kept beside its replacement, it holds the last slot.
+    child = desktop.replace(kept)
+    desktop.ended(child)
+    assert desktop.occupied() == TASK_EFFECT_CAPACITY == len(desktop.listed())
+    assert create() == {"error": "task_capacity"}
+    assert desktop.replace(child) == {"error": "task_capacity"}
+    # A Close gives the slot back, to a replacement first.
+    assert desktop.close(kept) == "closed"
+    assert create() == {"error": "task_slot_reserved"}
+    child = desktop.replace(child)
+    desktop.ended(child)
+    assert desktop.registry.request_task_close(blank, None).disposition == "closed"
+    assert "task_id" in create()
+    assert create() == {"error": "task_slot_reserved"}
+
+
+def test_two_replacements_share_the_one_kept_slot(desktop: _Desktop) -> None:
+    first, second = desktop.scanned(), desktop.scanned()
+    desktop.fill(TASK_EFFECT_CAPACITY - 1)
+    gate, drop = _Gate(), desktop.registry._drop_task
+
+    def detaching(*args):
+        gate()
+        drop(*args)
+
+    # The first replacement started; the task it replaced is not detached yet.
+    desktop.registry._drop_task = detaching
+    _thread, join = _later(lambda: desktop.replace(first))
+    assert gate.entered.wait(WAIT_SECONDS)
+    assert desktop.occupied() == TASK_EFFECT_CAPACITY
+    before = repr(desktop.registry._tasks[second.task_id])
+    assert desktop.replace(second) == {"error": "task_capacity"}
+    assert repr(desktop.registry._tasks[second.task_id]) == before
+    assert desktop.call("create_task", {"command_id": next(desktop.ids)}) == {"error": "task_capacity"}
+    del desktop.registry._drop_task
+    gate.go.set()
+    desktop.ended(join())
+    assert desktop.occupied() == TASK_EFFECT_CAPACITY - 1
+    desktop.ended(desktop.replace(second))
+    assert desktop.occupied() == TASK_EFFECT_CAPACITY - 1
+
+
+# The old task's own Close fails.
+
+
+def test_a_failed_close_keeps_both_tasks_and_leaves_the_old_one_its_close(
+    desktop: _Desktop, caplog: pytest.LogCaptureFixture,
+) -> None:
+    old = desktop.executed()
+    run = desktop.registry._tasks[old.task_id].execution_summary.run_id
+    desktop.service.close_task = _fail
+    child = desktop.replace(old)
+    del desktop.service.close_task
+    assert "a replaced task could not be closed" in caplog.text
+    assert list(desktop.listed()) == [old.task_id, child.task_id]
+    assert desktop.listed()[child.task_id].predecessor == TaskPredecessorView(old.task_id, run, "close-failed")
+    assert desktop.ended(child) == "completed"
+    assert not desktop.registry._tasks[old.task_id].transition
+    assert desktop.replace(old) == {"error": "task_unavailable"}
+    with pytest.raises(TaskUnavailableError):
+        desktop.registry.start_plan_again(old.task_id, source_mount=None, target_mount=None,
+                                          command_id=next(desktop.ids), wire_intent=("again",))
+    assert desktop.close(old) == "closed"
+    assert desktop.listed()[child.task_id].predecessor == TaskPredecessorView(old.task_id, run, None)
+    assert desktop.occupied() == 1
+
+
+# What cannot be replaced.
+
+
+@contextmanager
+def _no_folder_is_looked_at(desktop: _Desktop):
+    """An ineligible task is refused before its folders are sought."""
+
+    desktop.runtime.admit_saved_location = _fail
+    try:
+        yield
+    finally:
+        del desktop.runtime.admit_saved_location
+
+
+def test_a_session_that_has_not_ended_is_not_replaced(desktop: _Desktop) -> None:
+    ready = desktop.planned()
+    desktop.before_scan = gate = _Gate()
+    running = desktop.begin_scan()
+    try:
+        assert gate.entered.wait(WAIT_SECONDS)
+        # The folder is busy: this run waits, and Pause all then holds it.
+        queued = desktop.begin_execution(ready)
+        state = lambda start: desktop.service._dispatcher.get(start.session_id).state.value
+        assert (state(running), state(queued)) == ("running", "pending")
+        for start in (running, queued):
+            assert desktop.replace(start) == {"error": "task_unavailable"}
+        assert desktop.call("control_all_tasks", {"action": "pause"})["held"] == 1
+        assert state(queued) == "paused"
+        assert desktop.replace(queued) == {"error": "task_unavailable"}
+        assert desktop.call("control_all_tasks", {"action": "resume"})["resumed"] == 1
+    finally:
+        desktop.before_scan = lambda: None
+        gate.go.set()
+    # Ended but not released is not enough either.
+    _wait_terminal_snapshot(desktop.registry, running.task_id, running.session_id)
+    with _no_folder_is_looked_at(desktop):
+        assert desktop.replace(running) == {"error": "task_unavailable"}
+    assert (desktop.ended(running), desktop.ended(queued)) == ("completed", "completed")
+    assert set(desktop.listed()) == {ready.task_id, running.task_id}
+
+
+def test_an_unknown_blank_or_stale_task_is_not_replaced(desktop: _Desktop) -> None:
+    old = desktop.scanned()
+    blank = desktop.fill(2)[-1]
+    refused = {"error": "task_unavailable"}
+    with _no_folder_is_looked_at(desktop):
+        assert desktop.replace(old, task_id=f"task-{'f' * 32}") == refused
+        assert desktop.replace(old, task_id=blank) == refused
+        assert desktop.replace(old, session_id="f" * 32) == refused
+    assert set(desktop.listed()) == {old.task_id, blank}
+
+
+@pytest.mark.parametrize("kind", ("sync", "inventory"))
+def test_a_setup_of_the_other_kind_is_refused(desktop: _Desktop, kind: str) -> None:
+    plan, scan = desktop.planned(), desktop.scanned()
+    old, other = (plan, scan) if kind == "sync" else (scan, plan)
+    before = desktop.facts(old)
+    assert desktop.replace(old, setup=desktop.draft(other)) == {"error": "task_unavailable"}
+    assert desktop.facts(old) == before
+
+
+def test_a_run_whose_start_is_unresolved_is_not_replaced(desktop: _Desktop) -> None:
+    plan = desktop.planned()
+    start, recover = desktop.service.start_task_execution, desktop.service.recover_task_execution
+
+    def lost(*args, **kwargs):
+        start(*args, **kwargs)
+        raise OSError("reply lost")
+
+    desktop.service.start_task_execution = lost
+    desktop.service.recover_task_execution = _fail
+    with pytest.raises(Exception):
+        desktop.begin_execution(plan)
+    assert desktop.registry._tasks[plan.task_id].transition
+    assert desktop.call("replace_task", desktop.payload(plan)) == {"error": "task_unavailable"}
+    desktop.service.recover_task_execution = recover
+    desktop.registry.list_tasks()
+
+
+def test_a_task_changing_its_missing_files_is_not_replaced(desktop: _Desktop) -> None:
+    old = desktop.scanned()
+    task = desktop.registry._tasks[old.task_id]
+    task.transition = task.inventory_visibility_pending = True
+    assert desktop.replace(old) == {"error": "task_unavailable"}
+    task.transition = task.inventory_visibility_pending = False
+    assert desktop.ended(desktop.replace(old)) == "completed"
+
+
+# A control that comes after the end.
+
+
+def test_a_control_for_a_closed_task_says_it_has_finished(desktop: _Desktop) -> None:
+    run = desktop.executed()
+    scan = desktop.begin_integrity(desktop.scanned())
+    desktop.ended(scan)
+    for command, start, action in (
+        ("control_execution", run, {"action": "pause"}), ("control_integrity", scan, {"action": "cancel"}),
+        ("cancel_task_session", run, {}), ("cancel_task_session", scan, {}),
+    ):
+        payload = {"task_id": start.task_id, "session_id": start.session_id, **action}
+        if action:
+            # Listed, a control of another session is still refused.
+            assert desktop.call(command, {**payload, "session_id": "f" * 32}) == {"error": "task_unavailable"}
+    # So is a control of a session the task has gone on from, though it retains that check.
+    refresh = _then(desktop, desktop.begin_refresh(scan))
+    reached = []
+    desktop.service.cancel_task_session = lambda *args: reached.append(args)
+    assert desktop.call("control_integrity", {
+        "task_id": scan.task_id, "session_id": scan.session_id, "action": "cancel"}) == {"error": "task_unavailable"}
+    assert reached == []
+    del desktop.service.cancel_task_session
+    # And one of a task's own session, once that is released.
+    assert desktop.call("control_execution", {
+        "task_id": run.task_id, "session_id": run.session_id, "action": "cancel"}) == {"error": "task_unavailable"}
+    scan = refresh
+    for start in (run, scan):
+        assert desktop.close(start) == "closed"
+    for command, start, action in (
+        ("control_execution", run, {"action": "pause"}), ("control_integrity", scan, {"action": "cancel"}),
+        ("cancel_task_session", run, {}), ("cancel_task_session", scan, {}),
+    ):
+        assert desktop.call(command, {
+            "task_id": start.task_id, "session_id": start.session_id, **action,
+        }) == {"code": "not-found", "session_id": start.session_id, "before": None, "after": None,
+               "detail": "This task has already finished.", "accepted": False}
+
+
+# Ingress.
+
+
+def test_the_request_is_validated_whole_before_anything_is_looked_up(desktop: _Desktop) -> None:
+    old = desktop.planned()
+    draft, good = desktop.draft(old), desktop.payload(old)
+    touched = []
+    desktop.registry.replay_start = lambda *args: touched.append(args)
+    without = lambda value, name: {key: item for key, item in value.items() if key != name}
+    root = {"root_id": draft["source_id"]}
+    bad = [
+        None, [], [good], {}, {**good, "extra": 1}, *(without(good, name) for name in good),
+        *({**good, name: value} for name, value in (
+            ("command_id", None), ("command_id", "1"), ("task_id", old.session_id), ("task_id", 1),
+            ("session_id", old.task_id), ("session_id", "F" * 32), ("accept_loss", None), ("accept_loss", 1),
+            ("accept_loss", "true"), ("setup", False), ("setup", []), ("setup", {}), ("setup", "retry"))),
+        *({**good, "setup": setup} for setup in (
+            {**draft, "extra": 1}, *(without(draft, name) for name in draft), {**draft, **root},
+            {**root, "options": draft["options"]}, {**draft, "source_id": None}, {**draft, "target_id": "C:\\"},
+            {"root_id": None}, {"root_id": "C:\\"}, {**draft, "options": None}, {**draft, "options": {}},
+            {**draft, "options": {**draft["options"], "deletion_policy": "erase"}},
+            {**draft, "options": {**draft["options"], "filters": ["*.x"] * 100_000}},
+        )),
+    ]
+    codes = Counter(desktop.call("replace_task", payload)["error"] for payload in bad)
+    assert touched == []
+    assert set(codes) <= {"invalid_payload", "request_too_large"} and codes["request_too_large"] <= 1
+    assert codes.total() == len(bad)
+
+
+def test_an_expired_folder_choice_is_named(desktop: _Desktop) -> None:
+    old, scan = desktop.planned(), desktop.scanned()
+    draft = desktop.draft(old)
+    before = desktop.facts(old)
+    gone = f"{draft['source_id'][:-32]}{'0' * 32}"
+    for change, code in (({"source_id": gone}, "source_choice_unavailable"),
+                         ({"target_id": gone}, "target_choice_unavailable"),
+                         ({"source_id": gone, "target_id": gone}, "slot_unavailable")):
+        assert desktop.replace(old, setup={**draft, **change}) == {"error": code}
+    assert desktop.facts(old) == before
+    assert desktop.replace(scan, setup={"root_id": gone}) == {"error": "slot_unavailable"}
+
+
+def test_a_replacement_names_the_choices_a_restored_ledger_took(desktop: _Desktop) -> None:
+    old, scan = desktop.planned(), desktop.scanned()
+    draft, before = desktop.draft(old), desktop.facts(old)
+
+    def remembered(purpose: str, ledger: str) -> str:
+        return desktop.slots.store(
+            LocationCandidate.remembered(1, ledger_instance=ledger * 32), purpose=purpose)[0]
+
+    source, target = remembered("source", "e"), remembered("target", "e")
+    for change, code in (
+        ({"source_id": source}, "source_choice_unavailable"), ({"target_id": target}, "target_choice_unavailable"),
+        ({"source_id": source, "target_id": target}, "slot_unavailable"),
+        ({"source_id": source, "target_id": remembered("target", "f")}, "source_choice_unavailable"),
+    ):
+        assert desktop.replace(old, setup={**draft, **change}) == {"error": code}
+    assert desktop.facts(old) == before
+    assert desktop.replace(scan, setup={"root_id": remembered("inventory", "e")}) == {"error": "slot_unavailable"}

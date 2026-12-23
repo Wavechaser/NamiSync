@@ -974,9 +974,10 @@ and retains the exact terminal record and any Terminal event for settlement.
 Page reads are repeatable and consume no events.
 
 Application admission is bounded to 128 active desktop task effects before any
-delivery factory or lower work begins. Adapter start-response state holds at
+delivery factory or lower work begins; the last slot admits only a task that
+replaces another. Adapter start-response state holds at
 most 48 task-owned inventory command entries, reserved before effects, and at
-most two task start (Setup plan or inventory start, or Plan again) and
+most two task start (Setup plan or inventory start, Plan again or a replacement) and
 execution entries per task under the task bound, 304 in total
 (2 × 128 + 48; a closing task's entries retire before its slot frees);
 successful entries retire with their task and failed start or execution

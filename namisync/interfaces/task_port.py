@@ -117,6 +117,10 @@ class TaskCapacityError(TaskUnavailableError):
     """No task slot was free for a create or a start that needs a new task."""
 
 
+class TaskSlotReservedError(TaskCapacityError):
+    """Only the slot kept for replacing a task was free."""
+
+
 class TaskAdmissionBusyError(RuntimeError):
     """The dispatcher refused a task start before admission. The user can retry."""
 
@@ -304,6 +308,27 @@ class TaskShellView:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskPredecessorView:
+    """The task a listed task replaced.
+
+    ``run_token`` names the History run of the last task in the chain that
+    ran. ``kept`` says why the replaced task was not closed, and only while it
+    is still listed.
+    """
+
+    task_id: str
+    run_token: str | None
+    kept: str | None
+
+    def __post_init__(self) -> None:
+        _require_task_id(self.task_id)
+        if self.run_token is not None:
+            _require_opaque_id(self.run_token, "predecessor run token")
+        if self.kept not in {None, "audit-degraded", "close-failed"}:
+            raise ValueError("predecessor kept reason is invalid")
+
+
+@dataclass(frozen=True, slots=True)
 class TaskSummaryView:
     task_id: str
     session_id: str | None
@@ -314,9 +339,16 @@ class TaskSummaryView:
     plan_request_id: str | None = None
     session_kind: str | None = None
     execution_session_id: str | None = None
+    predecessor: TaskPredecessorView | None = None
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
+        if self.predecessor is not None:
+            if type(self.predecessor) is not TaskPredecessorView:
+                raise TypeError("task summary predecessor is invalid")
+            self.predecessor.__post_init__()
+            if self.predecessor.task_id == self.task_id:
+                raise ValueError("task summary names itself as its predecessor")
         if self.session_id is not None:
             _require_opaque_id(self.session_id, "task session id")
         if self.session_state not in {
@@ -607,6 +639,21 @@ class TaskLifecyclePort(Protocol):
         delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView | TaskStartOutcome: ...
 
+    def start_task_replacement(
+        self,
+        old_task_id: str,
+        session_id: str,
+        task_kind: str,
+        folders: tuple[LocationCandidate, ...] | None,
+        options: SetupOptionsView | None,
+        *,
+        accept_loss: bool,
+        retire_plan: bool,
+        command_id: str,
+        signature: tuple[object, ...],
+        delivery_factory: TaskDeliveryFactory,
+    ) -> TaskStartView | TaskStartOutcome | object: ...
+
     def start_task_execution(
         self,
         task_id: str,
@@ -747,12 +794,14 @@ __all__ = [
     "TaskDeliveryUpdate",
     "TaskDetach",
     "TaskObservationSink",
+    "TaskPredecessorView",
     "TaskIntentConflictError",
     "TaskLifecyclePort",
     "TaskListView",
     "TaskSessionReleaseView",
     "TaskShellDeliveryFactory",
     "TaskShellView",
+    "TaskSlotReservedError",
     "TaskStartView",
     "TaskSummaryView",
     "TaskTerminalDelivery",

@@ -167,6 +167,7 @@ from namisync.interfaces.task_lifecycle import (
     LifecycleMaintenanceTimeoutError,
     LifecycleReceiptConflictError,
     LifecycleTaskCapacityError,
+    LifecycleTaskSlotReservedError,
     LifecycleTaskStartPendingError,
     PlanToken,
     StartReceipt,
@@ -191,6 +192,7 @@ from namisync.interfaces.task_port import (
     TaskStartOutcome,
     TaskTerminalDelivery,
     TaskCapacityError,
+    TaskSlotReservedError,
     TaskUnavailableError,
     TaskAdmissionBusyError,
     TaskMaintenancePendingError,
@@ -293,12 +295,35 @@ def _task_start_error(error: Exception) -> Exception:
 
     if type(error) is LifecycleReceiptConflictError:
         return TaskIntentConflictError("task command intent conflicts")
+    if type(error) is LifecycleTaskSlotReservedError:
+        return TaskSlotReservedError(str(error))
     if type(error) is LifecycleTaskCapacityError:
         return TaskCapacityError(str(error))
     if type(error) is LifecycleTaskStartPendingError:
         return TaskUnavailableError(str(error))
     assert type(error) is LifecycleAssociationError
     return TaskUnavailableError("task is unavailable")
+
+
+def _require_admitted_folder(result: LocationCandidateResult) -> LocationCandidateResult:
+    """A folder's own admission, or its refusal as a start reports it."""
+
+    if result.state is not LocationCandidateState.RESOLVED:
+        raise SyncPathInputError(result.detail or result.state.value, result)
+    assert result.root_path is not None
+    assert result.binding is not None
+    return result
+
+
+def _require_admitted_pair(
+    source: LocationCandidateResult, target: LocationCandidateResult,
+) -> tuple[LocationCandidateResult, LocationCandidateResult]:
+    pair = _require_admitted_folder(source), _require_admitted_folder(target)
+    try:
+        validate_location_candidate_pair(*pair)
+    except ValueError as error:
+        raise SyncPathInputError(str(error)) from error
+    return pair
 
 
 @dataclass(slots=True)
@@ -1197,13 +1222,15 @@ class NamiSyncService:
         task_id: str | None = None,
         prepare: Callable[[], object] | None = None,
         execution: _ExecutionAdmission | None = None,
+        on_attached: Callable[[], None] | None = None,
     ) -> object:
         """Run one task start: guard, receipt replay, prepare, claim, build,
         admit and publish, with one cleanup for every failure after the claim.
 
         ``build`` runs after the claim and calls ``attach`` where its flavour
         creates the delivery sink; it returns the submission or a declined
-        execution view.
+        execution view. ``prepare`` may decline too, before anything is
+        claimed. ``on_attached`` is ``_submit_session``'s.
         """
 
         with self._lifecycle.command_guard(command_id):
@@ -1219,7 +1246,10 @@ class NamiSyncService:
                     )
             with self._forget_gate:
                 ledger_epoch = self._ledger_epoch
-            prepared = None if prepare is None else prepare()
+            try:
+                prepared = None if prepare is None else prepare()
+            except _DeclinedTaskStart as declined:
+                return declined.view
             started = claim()
             if started.replay is not None:
                 return TaskStartView(
@@ -1251,6 +1281,7 @@ class NamiSyncService:
                     execution=execution,
                     ledger_epoch=ledger_epoch,
                     setup=built.setup,
+                    on_attached=on_attached,
                 )
                 return built.publish(receipt, session_id)
             except BaseException as error:
@@ -1262,6 +1293,83 @@ class NamiSyncService:
             finally:
                 if execution is not None:
                     self._settle_execution(execution)
+
+    def _admit_plan_setup(
+        self,
+        source: LocationCandidate,
+        target: LocationCandidate,
+        options: SetupOptionsView,
+    ) -> tuple[SetupOptionsView, LocationCandidateResult, LocationCandidateResult]:
+        """A chosen Sync Setup, its folders admitted afresh as one pair."""
+
+        canonical = self._runtime.prepare_setup_options(options)
+        source_result = self._runtime.admit_location_candidate(source)
+        target_result = self._runtime.admit_location_candidate(target)
+        return (canonical, *_require_admitted_pair(source_result, target_result))
+
+    def _build_plan_setup(self, claimed_task_id, attach, prepared) -> _TaskSubmission:
+        """The first plan session of a task started from an admitted Setup."""
+
+        canonical, source_result, target_result = prepared
+        # Built before admission: nothing after it may fail on them.
+        folders = (
+            TaskSetupLocationView(source_result.root_path),
+            TaskSetupLocationView(target_result.root_path),
+        )
+        sink = attach()
+        request = self._runtime.create_plan_request(
+            uuid4().hex,
+            source_result.root_path,
+            target_result.root_path,
+            options=_setup_sync_options(canonical),
+            source_binding=source_result.binding,
+            target_binding=target_result.binding,
+            verify_after_execute=canonical.verify_after_execute,
+        )
+
+        def publish(receipt, session_id):
+            start = TaskStartView(
+                claimed_task_id, receipt.request_id, str(session_id)
+            )
+            return TaskStartOutcome(start, PLAN_KIND, folders)
+
+        return _TaskSubmission(
+            PLAN_KIND, request, request.request_id, sink, publish,
+            setup=_TaskSetup(PLAN_KIND, (
+                _admitted_folder(source_result.binding),
+                _admitted_folder(target_result.binding),
+            ), canonical),
+        )
+
+    def _build_inventory_setup(self, claimed_task_id, attach, admitted) -> _TaskSubmission:
+        """The first scan of a task started from one admitted folder."""
+
+        folders = (TaskSetupLocationView(admitted.root_path),)
+        sink = attach()
+        request_id = uuid4().hex
+        request = InventoryRequest(
+            request_id=request_id,
+            root_path=(
+                admitted.root_path
+                if admitted.binding.location_id is None
+                else None
+            ),
+            location_id=admitted.binding.location_id,
+            selected_mount=admitted.binding.selected_mount,
+            ledger_instance=admitted.candidate.ledger_instance,
+        )
+
+        def publish(receipt, session_id):
+            start = TaskStartView(
+                claimed_task_id, receipt.request_id, str(session_id)
+            )
+            return TaskStartOutcome(start, INVENTORY_KIND, folders)
+
+        return _TaskSubmission(
+            INVENTORY_KIND, request, request_id, sink, publish,
+            ("inventory", request_id),
+            _TaskSetup(INVENTORY_KIND, (_admitted_folder(admitted.binding),), None),
+        )
 
     def start_task_setup_plan(
         self,
@@ -1279,76 +1387,19 @@ class NamiSyncService:
         if not callable(delivery_factory):
             raise TypeError("task delivery factory must be callable")
 
-        def prepare():
-            canonical = self._runtime.prepare_setup_options(options)
-            source_result = self._runtime.admit_location_candidate(source)
-            target_result = self._runtime.admit_location_candidate(target)
-            refused = next(
-                (
-                    value
-                    for value in (source_result, target_result)
-                    if value.state is not LocationCandidateState.RESOLVED
-                ),
-                None,
-            )
-            if refused is not None:
-                raise SyncPathInputError(
-                    refused.detail or refused.state.value,
-                    refused,
-                )
-            try:
-                validate_location_candidate_pair(source_result, target_result)
-            except ValueError as error:
-                raise SyncPathInputError(str(error)) from error
-            assert source_result.root_path is not None
-            assert target_result.root_path is not None
-            assert source_result.binding is not None
-            assert target_result.binding is not None
-            return canonical, source_result, target_result
-
-        def build(claimed_task_id, attach, prepared):
-            canonical, source_result, target_result = prepared
-            sink = attach()
-            request = self._runtime.create_plan_request(
-                uuid4().hex,
-                source_result.root_path,
-                target_result.root_path,
-                options=_setup_sync_options(canonical),
-                source_binding=source_result.binding,
-                target_binding=target_result.binding,
-                verify_after_execute=canonical.verify_after_execute,
-            )
-
-            def publish(receipt, session_id):
-                start = TaskStartView(
-                    claimed_task_id, receipt.request_id, str(session_id)
-                )
-                return TaskStartOutcome(start, PLAN_KIND, (
-                    TaskSetupLocationView(source_result.root_path),
-                    TaskSetupLocationView(target_result.root_path),
-                ))
-
-            return _TaskSubmission(
-                PLAN_KIND, request, request.request_id, sink, publish,
-                setup=_TaskSetup(PLAN_KIND, (
-                    _admitted_folder(source_result.binding),
-                    _admitted_folder(target_result.binding),
-                ), canonical),
-            )
-
         return self._start_task_session(
             command_id,
             "task-plan",
             signature,
             replay=True,
             task_id=task_id,
-            prepare=prepare,
+            prepare=lambda: self._admit_plan_setup(source, target, options),
             claim=self._mapped_claim(
                 lambda: self._lifecycle.begin_task_shell_start(
                     task_id, command_id, "task-plan", signature,
                 ),
             ),
-            build=build,
+            build=self._build_plan_setup,
             delivery_factory=delivery_factory,
         )
 
@@ -1366,59 +1417,21 @@ class NamiSyncService:
         if not callable(delivery_factory):
             raise TypeError("task delivery factory must be callable")
 
-        def prepare():
-            admitted = self._runtime.admit_location_candidate(root)
-            if admitted.state is not LocationCandidateState.RESOLVED:
-                raise SyncPathInputError(
-                    admitted.detail or admitted.state.value,
-                    admitted,
-                )
-            assert admitted.root_path is not None
-            assert admitted.binding is not None
-            return admitted
-
-        def build(claimed_task_id, attach, admitted):
-            sink = attach()
-            request_id = uuid4().hex
-            request = InventoryRequest(
-                request_id=request_id,
-                root_path=(
-                    admitted.root_path
-                    if admitted.binding.location_id is None
-                    else None
-                ),
-                location_id=admitted.binding.location_id,
-                selected_mount=admitted.binding.selected_mount,
-                ledger_instance=root.ledger_instance,
-            )
-
-            def publish(receipt, session_id):
-                start = TaskStartView(
-                    claimed_task_id, receipt.request_id, str(session_id)
-                )
-                return TaskStartOutcome(
-                    start, INVENTORY_KIND, (TaskSetupLocationView(admitted.root_path),)
-                )
-
-            return _TaskSubmission(
-                INVENTORY_KIND, request, request_id, sink, publish,
-                ("inventory", request_id),
-                _TaskSetup(INVENTORY_KIND, (_admitted_folder(admitted.binding),), None),
-            )
-
         return self._start_task_session(
             command_id,
             "task-inventory",
             signature,
             replay=True,
             task_id=task_id,
-            prepare=prepare,
+            prepare=lambda: _require_admitted_folder(
+                self._runtime.admit_location_candidate(root)
+            ),
             claim=self._mapped_claim(
                 lambda: self._lifecycle.begin_task_shell_start(
                     task_id, command_id, "task-inventory", signature,
                 ),
             ),
-            build=build,
+            build=self._build_inventory_setup,
             delivery_factory=delivery_factory,
         )
 
@@ -1775,6 +1788,86 @@ class NamiSyncService:
             delivery_factory=delivery_factory,
         )
 
+    def start_task_replacement(
+        self,
+        old_task_id: str,
+        session_id: str,
+        task_kind: str,
+        folders: tuple[LocationCandidate, ...] | None,
+        options: SetupOptionsView | None,
+        *,
+        accept_loss: bool,
+        retire_plan: bool,
+        command_id: str,
+        signature: tuple[object, ...],
+        delivery_factory: TaskDeliveryFactory,
+    ) -> TaskStartView | TaskStartOutcome | ExecutionAdmissionView:
+        """Start a new task in place of a finished one, whose Close is the caller's.
+
+        ``folders`` and ``options`` are an edited Setup; without folders the
+        task's own record is started again, its folders found and admitted
+        afresh. With ``retire_plan`` the replaced plan and its selection go
+        just before the new session can run. A changed selection that was
+        never committed is lost only with ``accept_loss``; without it the
+        answer asks for confirmation, as an execution's does.
+        """
+
+        if not callable(delivery_factory):
+            raise TypeError("task delivery factory must be callable")
+
+        def prepare():
+            setup, plan_request_id = self._task_setup(old_task_id)
+            if not accept_loss and plan_request_id is not None:
+                with self._lock:
+                    state = self._plan_selections.get(plan_request_id)
+                    if state is not None and state.phase == "reviewing" and state.user_deselected:
+                        raise _DeclinedTaskStart(ExecutionAdmissionView(
+                            "confirmation-required", state.revision, state.phase,
+                        ))
+            if folders is not None:
+                return (
+                    self._admit_plan_setup(*folders, options) if task_kind == PLAN_KIND
+                    else _require_admitted_folder(
+                        self._runtime.admit_location_candidate(*folders)
+                    )
+                )
+            admitted = []
+            for folder in setup.folders:
+                found = self._runtime.admit_saved_location(
+                    folder.volume_id, folder.relative_path,
+                )
+                if found.result is None:
+                    raise SyncPathInputError(found.detail or found.state.value)
+                admitted.append(found.result)
+            if task_kind == PLAN_KIND:
+                return (setup.options, *_require_admitted_pair(*admitted))
+            return _require_admitted_folder(*admitted)
+
+        def retire():
+            _setup, plan_request_id = self._task_setup(old_task_id)
+            if plan_request_id is not None:
+                self.drop_plan(plan_request_id)
+
+        kind = "task-plan" if task_kind == PLAN_KIND else "task-inventory"
+        return self._start_task_session(
+            command_id,
+            kind,
+            signature,
+            replay=True,
+            prepare=prepare,
+            claim=self._mapped_claim(
+                lambda: self._lifecycle.begin_task_replacement(
+                    old_task_id, session_id, command_id, kind, signature,
+                ),
+            ),
+            build=(
+                self._build_plan_setup if task_kind == PLAN_KIND
+                else self._build_inventory_setup
+            ),
+            delivery_factory=delivery_factory,
+            on_attached=retire if retire_plan else None,
+        )
+
     def start_plan(
         self,
         source: str,
@@ -1835,7 +1928,7 @@ class NamiSyncService:
                     "task command intent conflicts"
                 ) from None
             except LifecycleTaskCapacityError as error:
-                raise TaskCapacityError(str(error)) from None
+                raise _task_start_error(error) from None
             try:
                 delivery_factory(claim.task_id)
                 self._lifecycle.complete_task_shell(claim)
@@ -3395,7 +3488,15 @@ class NamiSyncService:
         execution: _ExecutionAdmission | None = None,
         ledger_epoch: int | None = None,
         setup: _TaskSetup | None = None,
+        on_attached: Callable[[], None] | None = None,
     ) -> tuple[SessionId, StartReceipt]:
+        """Admit and publish one session.
+
+        ``on_attached`` is the attachment's last act: every admission refusal
+        but a closing dispatcher's is behind it, and the dispatcher cannot
+        schedule the session until the attachment returns.
+        """
+
         self._require_open()
         try:
             admission = self._lifecycle.begin_admission(
@@ -3442,6 +3543,8 @@ class NamiSyncService:
                         observation_sink,
                         stream,
                     )
+                if on_attached is not None:
+                    on_attached()
             except BaseException:
                 if stream_needs_close:
                     try:

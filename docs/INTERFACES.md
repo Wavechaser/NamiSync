@@ -335,6 +335,10 @@ start_task_setup_plan(task_id, source, target, options, *, command_id,
 start_task_plan_again(old_task_id, request_id, *, source_mount, target_mount,
                       command_id, signature, delivery_factory)
     -> TaskStartView | TaskStartOutcome
+start_task_replacement(old_task_id, session_id, task_kind, folders, options, *,
+                       accept_loss, retire_plan, command_id, signature,
+                       delivery_factory)
+    -> TaskStartView | TaskStartOutcome | ExecutionAdmissionView
 reobserve(session_id, sink, from_sequence) -> SessionRecordView
 unsubscribe(session_id) -> None
 close_session(session_id) -> None
@@ -470,8 +474,8 @@ session-oriented family is `start_plan`, `reobserve`, `unsubscribe`,
 `close_session`, and `drop_plan`; the CLI currently calls `start_plan`,
 `unsubscribe`, and `close_session`, while the other two remain supported direct
 service operations. The task-bound family is `start_task_setup_plan`,
-`start_task_plan_again`, `reobserve_task`, `release_task_session`, and
-`close_task`; the desktop bridge reaches them through `TaskLifecyclePort`.
+`start_task_plan_again`, `start_task_replacement`, `reobserve_task`,
+`release_task_session`, and `close_task`; the desktop bridge reaches them through `TaskLifecyclePort`.
 Neither family is dead code. Both delegate to the same application authority:
 starts use the `TaskLifecycle` command/admission path, both reobservation forms
 share
@@ -759,7 +763,7 @@ an active direct close or full task close rather than replaying a closing
 session; task replay remains available during terminal-session release.
 
 The adapter may independently retain bounded transport-response replay for
-plan/inventory starts, Plan again, Inventory Refresh and ordinary integrity starts. One entry contains only command id, wire intent, in-flight/result
+plan/inventory starts, Plan again, replacements, Inventory Refresh and ordinary integrity starts. One entry contains only command id, wire intent, in-flight/result
 delivery state, and an exact `TaskStartView`; it contains no resolved root,
 session association, compensation, observer resource, or cleanup authority. A
 retained successful response may therefore replay before resolving expired or
@@ -771,7 +775,7 @@ activity after admission conditions change. Other start refusals are not cached.
 
 `TaskLifecyclePort` exposes lifecycle-only shell create/close; Setup option
 reads, preparation and default commits; task-bound starts (Setup plan and
-inventory, inventory refresh and integrity, Plan again and execution) and
+inventory, inventory refresh and integrity, Plan again, replacement and execution) and
 execution recovery; task-bound reads of plan setup, projections, selection
 membership, inventory detail, execution summary, items and evidence, integrity
 items and copied paths; inventory visibility changes; cancellation, pause and
@@ -863,6 +867,76 @@ exact retained Plan-again response is resolved before source-task lookup; it
 therefore remains replayable after the source task closes without repeating
 location resolution, planning, or native work. Fresh intent never uses that
 exception: a retiring source or another source transition is unavailable.
+
+#### Replacing a task
+
+`TaskRegistry.start_replacement` (M2-B9b, the `replace_task` command) starts a new
+task in place of a finished one, either from that task's Setup record (Retry) or
+from an edited draft, and then closes the finished one. No page action uses it
+yet. It is one more flavour of the one start path and claims its slot through
+`TaskLifecycle.begin_task_replacement`.
+
+A task can be replaced when it is listed with a Setup record, its latest session
+is the one the request names, has a terminal record and is released, and nothing
+else holds it: no other start, unresolved execution, visibility change or Close,
+and no listed task that already replaced it. The lifecycle checks its own
+association again when it takes the slot. A session that is running, paused, held
+or queued therefore refuses. This is not `can_edit`, which only opens a draft.
+
+The registry fixes what happens to the old task when it reserves it, from two
+facts the task noted of its own runs and never from History, so pruning cannot
+change it:
+
+| The old task | What happens to it | `run_token` |
+| --- | --- | --- |
+| Nothing it did was a run | closed | its own predecessor's, or null |
+| It ran, and every run's audit is ok | closed | its last run |
+| It ran, and any run's audit is degraded | kept, reason `audit-degraded` | its last run |
+
+A run is an execution, scan or integrity session that ended with disposition
+`ran`. Planning is not one, whatever its audit, and neither is a canceled scan
+nor a session canceled or refused before it started; a scan that failed is one.
+The last run is the task's execution once that ran, whatever checks or scans
+followed it, and otherwise the latest run. A canceled Refresh, or a check
+canceled before it started, after a run therefore neither replaces that run's
+link nor clears its degraded audit.
+Through tasks that never ran the token is passed on, so the link always names the
+last run in the chain.
+
+The registry notes both facts (`last_run_token`, `run_degraded`) once, as it
+releases a session and from that session's own terminal record; the second never
+clears. They own only what a replacement needs to know of the task's whole past.
+The execution summary owns what the execution did, and the ordinary integrity
+result what the latest check did; either may be replaced or dropped for display
+without changing a route.
+
+Effects keep this order, so a refusal at any step leaves the old task's review,
+selection, session and slot as they were:
+
+1. An equal command id returns the retained start before the old task is looked
+   up. A repeat that arrives while the first is still preparing waits for it.
+2. The old task's transition is reserved, as Plan again reserves it: other starts
+   are refused and Close waits.
+3. A plan in review whose selection the user changed is not discarded without
+   `accept_loss`; the answer is `confirmation-required`.
+4. Options and folders are admitted afresh.
+5. The lifecycle claims the new task's slot.
+6. The new task owns its provisional delivery state and its one start response.
+7. The Dispatcher admits the session. If the old task will close, its plan and
+   selection are retired as the last act of the admission attachment. Every
+   admission refusal comes before that point, and the session cannot run until
+   the attachment returns, so the replaced plan is gone before the new one can be
+   saved. A start that fails after that point, which only a closing process can
+   cause, leaves the old task listed without its plan.
+8. The new task is published directly after the old one in the list, with its
+   predecessor record.
+9. The old task takes the ordinary Close and drop path, tombstone included. If
+   that fails, the start still stands: both tasks stay, the reason becomes
+   `close-failed`, and only Close works on the old one.
+
+The new task alone keeps the predecessor record (task, session, run token and
+reason) in process memory. A list read reports the reason only while the old task
+is still listed.
 
 The application lifecycle repeats the same ordering for direct callers. A task
 close claim excludes a later follow-up; a prior follow-up reservation makes
@@ -967,10 +1041,16 @@ either boundary merely to deduplicate it; reconsider a neutral owner only if
 another interface consumer needs the operation.
 
 The application admits at most 128 active desktop task effects before invoking a
-delivery factory or lower application work. Independently, the adapter keeps at
+delivery factory or lower application work. One count covers listed and closing
+tasks. With 127 in use an ordinary new task (New task, Plan again, a batch pair) is
+refused as `task_slot_reserved` and a replacement is admitted; with all 128 in use
+both are refused as `task_capacity`. A task whose creation or first start
+succeeded keeps its slot through any later refused start. A replacement that closes the old task needs the last slot only
+until that task is detached; one that keeps it holds the slot until a Close.
+Independently, the adapter keeps at
 most 48 task-owned inventory command entries (Refresh, integrity and visibility,
 including their failures) and at most two task start and execution entries per
-task (Setup plan or inventory start, or Plan again, then one execution) under
+task (Setup plan or inventory start, Plan again or a replacement, then one execution) under
 the task bound, retiring task-associated entries with their tasks, and one
 shared population of 48 shell/session close-response tombstones with
 least-recently-used eviction. Start responses therefore total at most 304
@@ -1185,7 +1265,7 @@ for asynchronous commands; asynchronous completion does not remove that race.
 
 The native bridge separates admission from completion only for `create_task`,
 `start_plan`, `start_inventory`, `refresh_inventory`, `acknowledge_inventory`,
-`restore_inventory`, `plan_again`, `start_execution`,
+`restore_inventory`, `plan_again`, `replace_task`, `start_execution`,
 `probe_recent_pairs`, `release_terminal_session` and
 `close_task`. CommandSpec owns that
 classification; custom commands and ordinary Python dispatch retain synchronous

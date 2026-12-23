@@ -107,7 +107,8 @@ uses Microsoft Edge WebView2 Runtime and .NET Framework 4.8 or a compatible late
 
 The 8 GB recommendation leaves room for Windows and the desktop host as well as
 NamiSync. Our measured 100,000-entry collections reached approximately **2.4 GB
-of whole-application peak memory**. You can keep up to 128 tasks open, and a
+of whole-application peak memory**. You can keep up to 127 tasks open, with one
+more slot kept for replacing a task, and a
 task's plan review loads when you select it. Memory follows the number of rows
 in open tasks, not the number of tasks; closing a finished large task frees its
 data for reuse, though the process may not return all of that memory to
@@ -408,8 +409,8 @@ M2 schema with a verified backup, under a cross-process maintenance claim that
 keeps migration and writers apart. The command line can check, back up and
 restore either database, and a plan made before a ledger restore is refused
 instead of run. Pause all and Resume all act on every task, sessions on one
-spinning disk run one at a time, and up to 128 tasks stay open with reviews
-loading on selection. Plan and Inventory share one review surface, row table
+spinning disk run one at a time, and up to 127 tasks stay open, with one more
+slot kept for replacing a task; reviews load on selection. Plan and Inventory share one review surface, row table
 and set of read flows, and Setup's tables use the same component. Plan review
 judges files from the scans and leaves fresh checks to execution, and tests
 are organized by primary department. Segment A closed on 2026-12-06.

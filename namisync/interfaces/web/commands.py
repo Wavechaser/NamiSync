@@ -27,6 +27,7 @@ from namisync.interfaces.task_port import (
     TaskCloseView,
     TaskIntentConflictError,
     TaskListView,
+    TaskPredecessorView,
     TaskSessionReleaseView,
     TaskShellView,
     TaskStartView,
@@ -197,6 +198,7 @@ ADAPTER_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
         TaskSessionReleaseView,
         TaskShellView,
         TaskStartView,
+        TaskPredecessorView,
         TaskSummaryView,
         TaskListView,
     }
@@ -404,6 +406,8 @@ class TaskAuthority(Protocol):
 
     def start_plan_again(self, *args, **kwargs) -> TaskStartView: ...
 
+    def start_replacement(self, *args, **kwargs) -> TaskStartView | ExecutionAdmissionView: ...
+
     def open_plan_view(self, *args, **kwargs) -> dict[str, object]: ...
 
     def open_inventory_view(self, *args, **kwargs) -> dict[str, object]: ...
@@ -448,8 +452,8 @@ class TaskAuthority(Protocol):
 
     def start_execution(self, *args, **kwargs) -> object: ...
 
-    def control_execution(self, *args, **kwargs) -> object: ...
-    def control_integrity(self, *args, **kwargs) -> object: ...
+    def control_execution(self, *args, **kwargs) -> object | None: ...
+    def control_integrity(self, *args, **kwargs) -> object | None: ...
     def cancel_task_session(self, task_id: str, session_id: str) -> object | None: ...
     def control_all_tasks(self, action: str) -> object: ...
     def start_inventory_integrity(self, *args, **kwargs) -> object: ...
@@ -608,6 +612,19 @@ class _PlanAgainPayload:
     command_id: str
     source_mount: str | None
     target_mount: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ReplaceTaskPayload:
+    """``folder_ids`` is None for Retry, source and target for a Sync draft,
+    the root for an Inventory draft; only a Sync draft has options."""
+
+    task_id: str
+    session_id: str
+    command_id: str
+    folder_ids: tuple[str, ...] | None
+    options: SetupOptionsView | None
+    accept_loss: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -1783,6 +1800,58 @@ def production_command_specs(
             raise RuntimeError("Plan-again service returned invalid data")
         return result
 
+    def replace_task(payload: object) -> object:
+        if type(payload) is not _ReplaceTaskPayload:
+            raise TypeError("replace_task received an unvalidated payload")
+        ids, options = payload.folder_ids, payload.options
+        wire_intent = ("replace-task", payload.task_id, payload.session_id, *(
+            ("retry",) if ids is None
+            else ("inventory", *ids) if options is None
+            else ("sync", *ids, _setup_options_signature(options))
+        ))
+        try:
+            result = registry.replay_start(payload.command_id, wire_intent)
+            if result is None:
+                try:
+                    if ids is None:
+                        chosen = {}
+                    elif options is None:
+                        chosen = {"inventory": slots.resolve(*ids, purpose="inventory")}
+                    else:
+                        chosen = dict(zip(("source", "target"), slots.resolve_pair(*ids)))
+                    with _replaced_ledger_lapses(**chosen):
+                        result = registry.start_replacement(
+                            payload.task_id,
+                            payload.session_id,
+                            None if ids is None else tuple(chosen.values()),
+                            options,
+                            accept_loss=payload.accept_loss,
+                            command_id=payload.command_id,
+                            wire_intent=wire_intent,
+                        )
+                except SlotUnavailableError as error:
+                    result = registry.replay_start(payload.command_id, wire_intent)
+                    if result is None:
+                        if error.purposes in {("source",), ("target",)}:
+                            raise FolderChoiceUnavailableError(
+                                error.purposes[0]
+                            ) from error
+                        raise
+        except (CommandIdConflictError, TaskIntentConflictError) as error:
+            raise CommandConflictError(
+                "replace_task command id conflicts with retained intent"
+            ) from error
+        except SyncPathInputError as error:
+            raise PlanningRefusedError(
+                "replace_task folders were refused"
+            ) from error
+        if type(result) is ExecutionAdmissionView:
+            if result.disposition != "confirmation-required":
+                raise RuntimeError("replacement service returned invalid data")
+        elif not _is_valid_task_start(result):
+            raise RuntimeError("replacement service returned invalid data")
+        return result
+
     def open_plan_view(payload: object) -> object:
         if type(payload) is not _OpenPlanViewPayload:
             raise TypeError("open_plan_view received an unvalidated payload")
@@ -1824,6 +1893,8 @@ def production_command_specs(
         if type(payload) is not _ControlExecutionPayload:
             raise TypeError("control_integrity received an unvalidated payload")
         result = registry.control_integrity(payload.task_id, payload.session_id, payload.action)
+        if result is None:
+            return _finished_control(payload.session_id)
         if type(result) is not ControlView or result.session_id != payload.session_id:
             raise RuntimeError("task registry returned invalid control data")
         return result
@@ -2064,6 +2135,8 @@ def production_command_specs(
             payload.session_id,
             payload.action,
         )
+        if result is None:
+            return _finished_control(payload.session_id)
         if type(result) is not ControlView or result.session_id != payload.session_id:
             raise RuntimeError("task registry returned invalid control data")
         return result
@@ -2073,9 +2146,7 @@ def production_command_specs(
             raise TypeError("cancel_task_session received an unvalidated payload")
         result = registry.cancel_task_session(payload.task_id, payload.session_id)
         if result is None:
-            return ControlView(
-                "not-found", payload.session_id, None, None, "session does not exist", False,
-            )
+            return _finished_control(payload.session_id)
         if type(result) is not ControlView or result.session_id != payload.session_id:
             raise RuntimeError("task registry returned invalid control data")
         return result
@@ -2613,6 +2684,16 @@ def production_command_specs(
             "plan_again": CommandSpec(
                 validate_payload=_validate_plan_again,
                 handler=plan_again,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.REQUIRED,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
+            "replace_task": CommandSpec(
+                validate_payload=_validate_replace_task,
+                handler=replace_task,
                 access=CommandAccess.MUTATING,
                 command_id=FieldRequirement.REQUIRED,
                 revision=FieldRequirement.FORBIDDEN,
@@ -3701,6 +3782,38 @@ def _validate_plan_again(value: object) -> _PlanAgainPayload:
     )
 
 
+def _validate_replace_task(value: object) -> _ReplaceTaskPayload:
+    def required(admitted: bool) -> None:
+        if not admitted:
+            raise CommandPayloadError("replace_task payload is invalid")
+
+    required(type(value) is dict and set(value) == {
+        "command_id", "task_id", "session_id", "setup", "accept_loss",
+    })
+    for name, shape in (
+        ("task_id", _TASK_ID), ("session_id", _OPAQUE_ID), ("command_id", _OPAQUE_ID),
+    ):
+        required(type(value[name]) is str and shape.fullmatch(value[name]) is not None)
+    required(type(value["accept_loss"]) is bool)
+    setup = value["setup"]
+    ids = options = None
+    if setup is not None:
+        required(type(setup) is dict and set(setup) in (
+            {"source_id", "target_id", "options"}, {"root_id"},
+        ))
+        names = ("root_id",) if "root_id" in setup else ("source_id", "target_id")
+        ids = tuple(setup[name] for name in names)
+        required(all(
+            type(item) is str and _SLOT_ID.fullmatch(item) is not None for item in ids
+        ))
+        if "options" in setup:
+            options = _validate_setup_options(setup["options"], "replace_task")
+    return _ReplaceTaskPayload(
+        value["task_id"], value["session_id"], value["command_id"],
+        ids, options, value["accept_loss"],
+    )
+
+
 def _validate_open_plan_view(value: object) -> _OpenPlanViewPayload:
     if type(value) is not dict or set(value) != {"task_id"}:
         raise CommandPayloadError("open_plan_view payload is invalid")
@@ -4687,6 +4800,14 @@ def _is_javascript_safe_integer(value: object) -> bool:
     return (
         type(value) is int
         and 0 <= value <= MAX_JAVASCRIPT_SAFE_INTEGER
+    )
+
+
+def _finished_control(session_id: str) -> ControlView:
+    """A control's answer once its task is closed, or a stop's once its session ended."""
+
+    return ControlView(
+        "not-found", session_id, None, None, "This task has already finished.", False,
     )
 
 

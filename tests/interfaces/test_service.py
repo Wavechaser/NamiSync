@@ -70,6 +70,7 @@ from namisync.interfaces.task_port import (
     TaskStartView,
     TaskTerminalDelivery,
     TaskCapacityError,
+    TaskSlotReservedError,
     TaskIntentConflictError,
     TaskObservationSink,
     TaskUnavailableError,
@@ -3695,6 +3696,8 @@ def test_task_start_maintenance_timeout_retires_claim_without_submission(
 
 def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
 ) -> None:
+    # The last of the slots an ordinary start may take.
+    ordinary = TASK_EFFECT_CAPACITY - 1
     service, counts = _task_capacity_service()
     delivery_calls: list[str] = []
     final_factory_entered = Event()
@@ -3702,12 +3705,12 @@ def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
 
     def delivery_factory(task_id: str):
         delivery_calls.append(task_id)
-        if len(delivery_calls) == TASK_EFFECT_CAPACITY:
+        if len(delivery_calls) == ordinary:
             final_factory_entered.set()
             assert release_final_factory.wait(2)
         return lambda _update: None
 
-    for index in range(TASK_EFFECT_CAPACITY - 1):
+    for index in range(ordinary - 1):
         started = _start_plan_again(
             service, f"{40_100 + index:032x}", delivery_factory
         )
@@ -3735,8 +3738,8 @@ def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
     assert final_factory_entered.wait(1)
     joiner.start()
     assert not joiner_done.wait(0.05)
-    assert len(delivery_calls) == TASK_EFFECT_CAPACITY
-    assert counts.requests == TASK_EFFECT_CAPACITY - 1
+    assert len(delivery_calls) == ordinary
+    assert counts.requests == ordinary - 1
     release_final_factory.set()
     owner.join(2)
     joiner.join(2)
@@ -3745,10 +3748,10 @@ def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
     assert failures == []
     assert len(results) == 2
     assert results[0] == results[1]
-    assert len(delivery_calls) == TASK_EFFECT_CAPACITY
-    assert counts.requests == TASK_EFFECT_CAPACITY
-    assert counts.submissions == TASK_EFFECT_CAPACITY
-    assert counts.adoptions == TASK_EFFECT_CAPACITY
+    assert len(delivery_calls) == ordinary
+    assert counts.requests == ordinary
+    assert counts.submissions == ordinary
+    assert counts.adoptions == ordinary
 
 
 def test_disjoint_task_starts_overlap_all_lower_application_work() -> None:
@@ -3810,7 +3813,7 @@ def test_application_refuses_distinct_task_past_capacity_before_lower_effects(
         delivery_calls.append(task_id)
         return lambda _update: None
 
-    for index in range(TASK_EFFECT_CAPACITY):
+    for index in range(TASK_EFFECT_CAPACITY - 1):
         _start_plan_again(service, f"{41_100 + index:032x}", delivery_factory)
 
     before = (
@@ -3819,7 +3822,7 @@ def test_application_refuses_distinct_task_past_capacity_before_lower_effects(
         counts.submissions,
         counts.adoptions,
     )
-    with pytest.raises(TaskCapacityError, match="capacity"):
+    with pytest.raises(TaskSlotReservedError):
         _start_plan_again(service, f"{40_999:032x}", delivery_factory)
 
     assert (
@@ -5382,7 +5385,7 @@ def test_create_task_shell_delivery_failure_rolls_back_fresh_claim_only() -> Non
         retire_inventory_integrity=lambda _task_id: None,
         retire_captured_execution_review=lambda _task_id: None,
     ))
-    service._lifecycle = TaskLifecycle(task_capacity=1)
+    service._lifecycle = TaskLifecycle(task_capacity=2)
     command_id = f"{53_101:032x}"
 
     def fail(message: str):
@@ -5415,15 +5418,15 @@ def test_create_task_shell_refuses_past_capacity_before_delivery() -> None:
     service = make_service()
     delivered: list[str] = []
 
-    for index in range(TASK_EFFECT_CAPACITY):
+    for index in range(TASK_EFFECT_CAPACITY - 1):
         service.create_task_shell(
             f"{53_200 + index:032x}",
             delivered.append,
         )
 
-    with pytest.raises(TaskCapacityError, match="capacity"):
+    with pytest.raises(TaskSlotReservedError):
         service.create_task_shell(f"{53_200 + TASK_EFFECT_CAPACITY:032x}", delivered.append)
-    assert len(delivered) == TASK_EFFECT_CAPACITY
+    assert len(delivered) == TASK_EFFECT_CAPACITY - 1
 
 
 def test_pending_start_cleanup_is_task_unavailable_not_capacity() -> None:

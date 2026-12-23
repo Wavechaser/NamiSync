@@ -647,7 +647,7 @@ def _visibility(registry, start, *, action="acknowledge", revision=0, node_id=No
 
 
 def _released_inventory_task(tmp_path):
-    """A real service at capacity 1 holding one released inventory task."""
+    """A real service whose one ordinary slot holds a released inventory task."""
     from namisync.interfaces.service import SessionObserver, _dispatcher
     from namisync.interfaces.task_lifecycle import TaskLifecycle
     from namisync.workflows import LocationCandidate
@@ -659,7 +659,7 @@ def _released_inventory_task(tmp_path):
     runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
     dispatcher = _dispatcher(runtime)
     service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
-    service._lifecycle = TaskLifecycle(task_capacity=1)
+    service._lifecycle = TaskLifecycle(task_capacity=2)
     registry = _make_registry(service, snapshot_wait=0.1)
     shell = registry.create_task_shell("1" * 32)
     start = registry.start_setup_inventory(shell.task_id,
@@ -677,10 +677,10 @@ def _lifecycle_slots(service):
 
 
 def test_real_session_close_releases_its_slot(tmp_path):
-    from namisync.interfaces.task_port import TaskCapacityError
+    from namisync.interfaces.task_port import TaskSlotReservedError
     registry, service, runtime, start = _released_inventory_task(tmp_path)
     try:
-        with pytest.raises(TaskCapacityError):
+        with pytest.raises(TaskSlotReservedError):
             registry.create_task_shell("3" * 32)
         registry.close_task(start.task_id, start.session_id)
         assert _lifecycle_slots(service) == (set(), set())
@@ -692,7 +692,7 @@ def test_real_session_close_releases_its_slot(tmp_path):
 
 
 def test_real_session_close_holds_its_slot_until_the_registry_detaches(tmp_path):
-    from namisync.interfaces.task_port import TaskCapacityError
+    from namisync.interfaces.task_port import TaskSlotReservedError
     registry, service, runtime, start = _released_inventory_task(tmp_path)
     detaching, allow_detach = Event(), Event()
     drop = registry._drop_task
@@ -710,7 +710,7 @@ def test_real_session_close_holds_its_slot_until_the_registry_detaches(tmp_path)
         assert detaching.wait(2)
         assert _lifecycle_slots(service) == (set(), {start.task_id})
         assert {task.task_id for task in registry.list_tasks().tasks} == {start.task_id}
-        with pytest.raises(TaskCapacityError):
+        with pytest.raises(TaskSlotReservedError):
             registry.create_task_shell("3" * 32)
         allow_detach.set()
         closing.join(2)

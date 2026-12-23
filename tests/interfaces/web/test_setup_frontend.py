@@ -105,6 +105,7 @@ SETUP_APP_SCENARIOS = (
     "maintenance-refusal-inventory-ledger_restoring",
     "maintenance-refusal-sync-plan-ledger_restored",
     "maintenance-refusal-plan-again-task_capacity",
+    "maintenance-refusal-plan-again-task_slot_reserved",
     "admitted-start-inventory-failed",
     "admitted-start-inventory-stale",
     "admitted-start-sync-plan-failed",

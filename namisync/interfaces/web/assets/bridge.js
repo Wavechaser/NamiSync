@@ -61,6 +61,7 @@ const COMMAND_POLICY_JSON = `{
   "start_plan": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "start_inventory": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "plan_again": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "replace_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "open_plan_view": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "open_inventory_view": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "start_inventory_integrity": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -2947,12 +2948,21 @@ function validateTaskShellResult(value) {
   );
 }
 
+// The task a listed task replaced; kept says why the host still lists it.
+function validateTaskPredecessor(value, taskId) {
+  return isExactObject(value, ["task_id", "run_token", "kept"])
+    && typeof value.task_id === "string" && TASK_PATTERN.test(value.task_id) && value.task_id !== taskId
+    && (value.run_token === null || (typeof value.run_token === "string" && ID_PATTERN.test(value.run_token)))
+    && [null, "audit-degraded", "close-failed"].includes(value.kept);
+}
+
 function validateTaskSummary(value) {
   return (
     isExactObject(value, [
       "task_id", "session_id", "session_state", "session_released", "task_kind", "request_id",
-      "plan_request_id", "session_kind", "execution_session_id",
+      "plan_request_id", "session_kind", "execution_session_id", "predecessor",
     ]) &&
+    (value.predecessor === null || validateTaskPredecessor(value.predecessor, value.task_id)) &&
     typeof value.task_id === "string" &&
     TASK_PATTERN.test(value.task_id) &&
     (value.session_id === null ||

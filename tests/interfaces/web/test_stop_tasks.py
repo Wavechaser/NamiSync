@@ -178,7 +178,7 @@ def test_a_late_stop_leaves_the_finished_plan_as_it_was(desktop: _Desktop) -> No
     assert (finished["accepted"], finished["before"], finished["after"]) == (False, "completed", "completed")
     _release_terminal(desktop.registry, start.task_id, start.session_id)
     gone = {"code": "not-found", "session_id": start.session_id, "before": None, "after": None,
-            "detail": "session does not exist", "accepted": False}
+            "detail": "This task has already finished.", "accepted": False}
     assert desktop.stop(start) == gone
     assert desktop.stop(start) == gone
     assert _call(desktop.bridge, "open_plan_view", {"task_id": start.task_id})["disposition"] == "opened"

@@ -1168,10 +1168,12 @@ labeled, not gratuitous tab stops. Empty navigation/work explain no task selecte
 After first authoritative enumeration create one blank task only if no mutation or
 creation overtook it, once per document. Last Close then leaves empty work with
 ordinary New Task button sharing the top Create's pending/recovery state. A
-refused create or Plan again that needed a new slot at the task bound arrives as
-the fixed `task_capacity` refusal and shows its text, "All 128 task slots are in
-use. Close a finished task, then try again."; other refusals keep their existing
-text. The text lasts only while the rail is full, as far as the page can
+refused create or Plan again that needed a new slot shows the text of its fixed
+refusal: with 127 in use `task_slot_reserved`, "The last of 128 task slots is kept
+for replacing a task. Close a finished task, then try again."; with all 128 in use
+`task_capacity`, "All 128 task slots are in use, including the one kept for
+replacing a task. Close a finished task, then try again." Other refusals keep
+their existing text. The text lasts only while the rail is full, as far as the page can
 observe: a completed close, a task dropped by refresh, a definite failure of a
 create or Plan again for another reason, or a successful create or Plan again
 returns each place to its ordinary text, and a refusal that arrives after a

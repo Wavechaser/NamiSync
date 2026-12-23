@@ -45,6 +45,10 @@ class LifecycleTaskCapacityError(RuntimeError):
     """The bounded application task-effect set is full."""
 
 
+class LifecycleTaskSlotReservedError(LifecycleTaskCapacityError):
+    """Only the slot kept for replacing a task is left."""
+
+
 class LifecycleTaskStartPendingError(RuntimeError):
     """A same-command task start still awaits its cleanup; the set is not full."""
 
@@ -152,7 +156,8 @@ class _TaskEffect:
     session_id: str | None = None
     admission_identity: int | None = None
     start_failed: bool = False
-    shell_published: bool = False
+    # Its creation or its first start succeeded, so it outlives a failed start.
+    published: bool = False
     start_command_id: str | None = None
     start_signature: tuple[object, ...] | None = None
     start_kind: str | None = None
@@ -393,6 +398,7 @@ class TaskLifecycle:
 
     def _new_task_locked(
         self, command_id: str, signature: tuple[object, ...],
+        *, replacement: bool = False,
     ) -> _TaskEffect:
         """Mint an uninserted task; the shared suffix inserts it."""
 
@@ -400,7 +406,7 @@ class TaskLifecycle:
             raise LifecycleTaskStartPendingError(
                 "task start cleanup remains pending"
             )
-        self._require_free_slot_locked()
+        self._require_free_slot_locked(replacement=replacement)
         return _TaskEffect(self._mint_task_id_locked(), command_id, signature)
 
     def _blank_shell_locked(self, task_id: str) -> _TaskEffect:
@@ -408,7 +414,7 @@ class TaskLifecycle:
         if (
             task is None
             or task.signature != ("task-shell",)
-            or not task.shell_published
+            or not task.published
             or task.session_id is not None
             or task.admission_identity is not None
             or task.start_command_id is not None
@@ -467,6 +473,44 @@ class TaskLifecycle:
                     and task.start_command_id not in self._start_receipts)):
             raise LifecycleAssociationError("inventory refresh is unavailable")
         return task
+
+    def _replacement_locked(
+        self, old_task_id: str, session_id: str, command_id: str,
+        signature: tuple[object, ...],
+    ) -> _TaskEffect:
+        """Mint the task that replaces one whose latest session is released.
+
+        The replaced task is only checked: it stays until its own Close.
+        """
+
+        task = self._tasks.get(old_task_id)
+        latest = None if task is None else self._sessions.get(task.session_id)
+        if (task is None or latest is None or task.setup is None
+                or task.session_id != session_id or not latest.session_released
+                or latest.terminal_digest is None or latest.settlement_claim is not None
+                or latest.observation_claim is not None or task.retiring
+                or task.retirement_claim_id is not None or task.admission_identity is not None
+                or (task.start_command_id is not None
+                    and task.start_command_id not in self._start_receipts)):
+            raise LifecycleAssociationError("task cannot be replaced")
+        return self._new_task_locked(command_id, signature, replacement=True)
+
+    def begin_task_replacement(
+        self,
+        old_task_id: str,
+        session_id: str,
+        command_id: str,
+        kind: str,
+        signature: tuple[object, ...],
+    ) -> TaskStartClaim:
+        """Claim the first session of a new task that replaces a finished one."""
+
+        return self._begin_start(
+            command_id, kind, signature,
+            lambda: self._replacement_locked(
+                old_task_id, session_id, command_id, signature,
+            ),
+        )
 
     def begin_task_start(
         self,
@@ -581,7 +625,7 @@ class TaskLifecycle:
             for task in self._tasks.values():
                 if task.command_id != command_id:
                     continue
-                if task.signature != signature or not task.shell_published:
+                if task.signature != signature or not task.published:
                     raise LifecycleReceiptConflictError(
                         "command_id was reused for a different command"
                     )
@@ -605,13 +649,13 @@ class TaskLifecycle:
             if (
                 task is None
                 or task.signature != ("task-shell",)
-                or task.shell_published
+                or task.published
                 or task.session_id is not None
                 or task.admission_identity is not None
                 or task.start_command_id is not None
             ):
                 raise LifecycleAssociationError("task shell claim is stale")
-            task.shell_published = True
+            task.published = True
             self._condition.notify_all()
 
     def abort_task_shell(self, claim: TaskShellClaim) -> None:
@@ -622,7 +666,7 @@ class TaskLifecycle:
             if (
                 task is not None
                 and task.signature == ("task-shell",)
-                and not task.shell_published
+                and not task.published
                 and task.session_id is None
                 and task.admission_identity is None
             ):
@@ -640,7 +684,7 @@ class TaskLifecycle:
             if (
                 task is None
                 or task.signature != ("task-shell",)
-                or not task.shell_published
+                or not task.published
                 or task.session_id is not None
                 or task.admission_identity is not None
                 or task.start_command_id is not None
@@ -1020,6 +1064,7 @@ class TaskLifecycle:
             if admission.command_id is not None:
                 self._start_receipts[admission.command_id] = receipt
             if task is not None:
+                task.published = True
                 task.admission_identity = None
                 if setup is not None:
                     task.setup = setup
@@ -1658,9 +1703,16 @@ class TaskLifecycle:
             if task_id not in self._tasks and task_id not in self._retired_slots:
                 return task_id
 
-    def _require_free_slot_locked(self) -> None:
-        if len(self._tasks) + len(self._retired_slots) >= self._task_capacity:
+    def _require_free_slot_locked(self, *, replacement: bool = False) -> None:
+        """Admit a new task to a free slot; the last one is for a replacement only."""
+
+        occupied = len(self._tasks) + len(self._retired_slots)
+        if occupied >= self._task_capacity:
             raise LifecycleTaskCapacityError("task capacity is exhausted")
+        if not replacement and occupied == self._task_capacity - 1:
+            raise LifecycleTaskSlotReservedError(
+                "the last task slot is kept for a replacement"
+            )
 
     def _retire_task_locked(self, task_id: str) -> None:
         """Remove a task while its slot stays counted."""
@@ -1676,10 +1728,7 @@ class TaskLifecycle:
         self._condition.notify_all()
 
     def _finish_failed_task_start_locked(self, task: _TaskEffect) -> None:
-        if (
-            task.plan_token is not None
-            and task.session_id is not None
-        ) or (task.signature == ("task-shell",) and task.shell_published):
+        if task.published:
             task.start_command_id = None
             task.start_signature = None
             task.start_kind = None
@@ -1719,6 +1768,7 @@ __all__ = [
     "LifecycleAssociationError",
     "LifecycleReceiptConflictError",
     "LifecycleTaskCapacityError",
+    "LifecycleTaskSlotReservedError",
     "LifecycleTaskStartPendingError",
     "ObservationClaim",
     "PlanMutationClaim",

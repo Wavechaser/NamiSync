@@ -1756,7 +1756,7 @@ for (const [kind, code] of [
   ["inventory", "maintenance_pending"], ["sync-plan", "maintenance_pending"],
   ["plan-again", "maintenance_pending"], ["inventory", "database_maintenance"],
   ["inventory", "ledger_restoring"], ["sync-plan", "ledger_restored"],
-  ["plan-again", "task_capacity"],
+  ["plan-again", "task_capacity"], ["plan-again", "task_slot_reserved"],
 ]) {
   cases.set(`maintenance-refusal-${kind}-${code}`, async () => {
   const harness = await loadScenario(kind === "plan-again"
@@ -2140,19 +2140,18 @@ cases.set("batch-capacity-refusal", async () => {
   harness.callbacks.onEdit("source", "C:\\batch-source");
   harness.callbacks.onEdit("target", "D:\\batch-target");
   harness.callbacks.onAddPair();
-  harness.createTask = () => Promise.reject(Object.assign(new Error("capacity-guidance-sentinel"),
-    { code: "task_capacity" }));
+  harness.createTask = () => Promise.reject(capacity());
   harness.callbacks.onStartBatch();
   await until(() => harness.setup.batch[0].state === "refused", "batch refusal");
-  assert.equal(wording(harness.setup.batch[0].message), ERROR_MESSAGES.task_capacity);
+  assert.equal(wording(harness.setup.batch[0].message), ERROR_MESSAGES.task_slot_reserved);
 });
 
-// One state owns the full-rail fact. Each place that reported a task_capacity
+// One state owns the full-rail fact. Each place that reported a full-rail
 // refusal shows it while it holds and stops claiming it once a close or a
 // refresh drop frees a slot; a refusal that lands after a slot freed since its
 // request went out shows the lasting text.
-const RAIL_FULL = "All 128 task slots are in use. Close a finished task, then try again.";
-const capacity = () => Object.assign(new Error("capacity-guidance-sentinel"), { code: "task_capacity" });
+const RAIL_FULL = "The last of 128 task slots is kept for replacing a task. Close a finished task, then try again.";
+const capacity = () => Object.assign(new Error("capacity-guidance-sentinel"), { code: "task_slot_reserved" });
 const fullRailSurfaces = {
   create: {
     cleared: "Ready",
@@ -2635,7 +2634,7 @@ cases.set("edit-setup-offered", async () => {
   assert.equal(editable(harness), false, "the task's own start is unsettled");
   open();
   assert.deepEqual([opened.length, harness.draft], [0, null]);
-  pending.reject(Object.assign(new Error("refused"), { code: "task_capacity" }));
+  pending.reject(capacity());
   await until(() => editable(harness), "a settled start offers it again");
   // A start whose outcome can never be read is not settled either.
   const { planAgain } = harness;
@@ -3370,7 +3369,7 @@ async function sentStart(harness, kind) {
 
     // A reply that is not accepted asks nothing of the user.
     harness.cancelTaskSession = async (_task, session_id) => ({ code: "not-found", session_id, before: null, after: null,
-      detail: "session does not exist", accepted: false });
+      detail: "This task has already finished.", accepted: false });
     onStop(task);
     await turns();
     assert.equal(task.attempts.stop, null);

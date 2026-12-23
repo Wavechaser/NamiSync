@@ -6,7 +6,7 @@ import { cause } from "./causes.js";
 import {
   closeHoldsReview, inventoryAction, planCommand, setupEditable, startRecovery, sessionState as taskSessionState,
 } from "./task_record.js";
-import { checkableOutcome, fixedOutcome, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
+import { checkableOutcome, fixedOutcome, FULL_RAIL_REFUSALS, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
 
 const TASK_START_REFUSED = cause("task_start_refused");
 
@@ -508,7 +508,7 @@ export function createSetupCommands({
         const fallback = cause("batch_pair_refused");
         row.state = "refused";
         row.recovery = null;
-        row.message = error?.code === "task_capacity"
+        row.message = FULL_RAIL_REFUSALS.has(error?.code)
           ? capacityRefusal(error, requestToken, fallback)
           : pairRefusal(error);
       }
@@ -972,7 +972,7 @@ export function createSetupCommands({
         renderTasks();
       });
     } catch (error) {
-      if (again && !(error instanceof StartPlanUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
+      if (again && !(error instanceof StartPlanUncertainError) && !FULL_RAIL_REFUSALS.has(error?.code)) freeTaskSlot();
       if (!currentFormAttempt(task, form, attempt)) return;
       if (error instanceof StartPlanUncertainError) {
         attempt.running = false;
@@ -990,7 +990,7 @@ export function createSetupCommands({
       if (lapsed.length > 0) form.revision += 1;
       form.actionMessage = lapsed.length > 0
         ? lapsedChoiceCause(lapsed, attempt.kind)
-        : error?.code === "task_capacity"
+        : FULL_RAIL_REFUSALS.has(error?.code)
         ? capacityRefusal(error, requestToken, TASK_START_REFUSED)
         : taskStartFailureMessage(error, "task_start_refused");
       renderTasks();

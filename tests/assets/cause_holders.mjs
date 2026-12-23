@@ -16,9 +16,9 @@ function plain(value) {
   return prototype === Object.prototype || prototype === null || Array.isArray(value);
 }
 
-// The one code whose params carry a live function (causes.js `lapses`): isHeld,
+// The codes whose params carry a live function (causes.js `lapses`): isHeld,
 // beside a fallback that is itself a table cause.
-const LIVE_CODES = new Set(["task_capacity_held"]);
+const LIVE_CODES = new Set(["task_capacity_held", "task_slot_reserved_held"]);
 
 function hasFunction(value) {
   if (typeof value === "function") return true;

@@ -225,12 +225,12 @@ _SETUP_DISPATCH_TRACE = r'''    const countBeforeRefresh = again ? tasks.size : 
 ''' + _SETUP_DISPATCH
 
 _SETUP_SETTLE = r'''    } catch (error) {
-      if (again && !(error instanceof StartPlanUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
+      if (again && !(error instanceof StartPlanUncertainError) && !FULL_RAIL_REFUSALS.has(error?.code)) freeTaskSlot();
 '''
 _SETUP_SETTLE_TRACE = r'''      if (again) globalThis.__namiPlanAgainTrace?.record("dispatch-settle", "success");
     } catch (error) {
       if (again) globalThis.__namiPlanAgainTrace?.record("dispatch-settle", error instanceof StartPlanUncertainError ? "uncertain" : "error");
-      if (again && !(error instanceof StartPlanUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
+      if (again && !(error instanceof StartPlanUncertainError) && !FULL_RAIL_REFUSALS.has(error?.code)) freeTaskSlot();
 '''
 
 _SETUP_REFRESH = r'''      if (!again && currentTask() === task) void loadTaskSetup(task);

@@ -384,6 +384,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Keep the last task slot for replacing a task (2026-12-23)
+
+- New tasks and Plan again stop at 127 open tasks; the last of the 128
+  slots is kept for replacing a task, and the refusal says so.
+- The host can replace a finished task in place, through `replace_task`.
+  No page action uses it yet.
+- A Cancel or control sent for a task that has closed answers "This task
+  has already finished."
+
 #### Open a task's Setup as a draft (2026-12-23)
 
 - A task whose work has ended offers Edit setup: its folders and options

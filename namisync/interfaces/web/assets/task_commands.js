@@ -15,9 +15,12 @@ import { slot } from "./read_token.js";
 
 const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
 
+// Refusals for want of a task slot; the page words each while the rail is full.
+export const FULL_RAIL_REFUSALS = new Set(["task_capacity", "task_slot_reserved"]);
+
 // Fixed bridge refusals before session admission carry their own guidance.
 export const START_ADMISSION_REFUSALS = new Set(["admission_busy", "maintenance_pending", "database_maintenance",
-  "ledger_restoring", "ledger_restored", "inventory_capacity", "task_capacity"]);
+  "ledger_restoring", "ledger_restored", "inventory_capacity", ...FULL_RAIL_REFUSALS]);
 
 export function taskStartFailureMessage(error, fallback) {
   return cause(START_ADMISSION_REFUSALS.has(error?.code) ? error.code : fallback);
@@ -38,7 +41,7 @@ export function createTaskCommands(commands) {
     cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
     readInventory, resumeReviewReads,
   } = commands;
-  // The full-rail text states a fact, so one state owns it: a task_capacity
+  // The full-rail texts state a fact, so one state owns it: a full-rail
   // refusal sets it, and a freed slot or a successful start clears it. A place
   // that reports the refusal holds a cause carrying the fact's live isHeld read
   // and the place's lasting cause, so it shows the full-rail text only while the
@@ -49,10 +52,10 @@ export function createTaskCommands(commands) {
   let capacityToken = {};
 
   function capacityRefusal(error, requestToken, fallback) {
-    if (error?.code !== "task_capacity" || capacityToken !== requestToken) return fallback;
+    if (!FULL_RAIL_REFUSALS.has(error?.code) || capacityToken !== requestToken) return fallback;
     fullRail ??= {};
     const fact = fullRail;
-    return cause("task_capacity_held", { isHeld: () => fullRail === fact, fallback });
+    return cause(`${error.code}_held`, { isHeld: () => fullRail === fact, fallback });
   }
 
   function clearFullRail() {
@@ -274,7 +277,7 @@ export function createTaskCommands(commands) {
     try {
       result = await createTask(onDelayed);
     } catch (error) {
-      if (!(error instanceof TaskCreateUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
+      if (!(error instanceof TaskCreateUncertainError) && !FULL_RAIL_REFUSALS.has(error?.code)) freeTaskSlot();
       throw error;
     }
     clearFullRail();

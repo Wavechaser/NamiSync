@@ -26,7 +26,7 @@ from namisync.workflows.views import (
 
 from namisync.interfaces.task_port import (
     TaskAdmissionBusyError,
-    TaskCapacityError, TaskUnavailableError, TaskMaintenancePendingError,
+    TaskCapacityError, TaskSlotReservedError, TaskUnavailableError, TaskMaintenancePendingError,
     TaskDatabaseMaintenanceError, LedgerRestoredError, LedgerRestoringError,
 )
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
@@ -112,7 +112,11 @@ _ERROR_MESSAGES = {
     ),
     "task_unavailable": "That desktop task is no longer available.",
     "task_capacity": (
-        f"All {TASK_EFFECT_CAPACITY} task slots are in use. "
+        f"All {TASK_EFFECT_CAPACITY} task slots are in use, including the one kept "
+        "for replacing a task. Close a finished task, then try again."
+    ),
+    "task_slot_reserved": (
+        f"The last of {TASK_EFFECT_CAPACITY} task slots is kept for replacing a task. "
         "Close a finished task, then try again."
     ),
     "admission_busy": "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
@@ -1035,6 +1039,9 @@ class BridgeDispatcher:
         except PlanningRefusedError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "planning_refused")
+        except TaskSlotReservedError as error:
+            retire_exception_graph(error)
+            return self._failure(request_id, name, "task_slot_reserved")
         except TaskCapacityError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "task_capacity")

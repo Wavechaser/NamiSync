@@ -67,6 +67,7 @@ from namisync.interfaces.web.drain import (
     TaskCloseView,
     TaskIntentConflictError,
     TaskListView,
+    TaskPredecessorView,
     TaskRegistry,
     TaskSessionReleaseView,
     TaskShellView,
@@ -1175,7 +1176,7 @@ def test_cancel_task_session_command_is_bounded_and_answers_a_late_stop(monkeypa
     monkeypatch.setattr(service, "cancel_task_session", lambda *_args: None)
     assert dispatch_result(_invoke(spec, payload))["result"] == {
         "code": "not-found", "session_id": SESSION_ID, "before": None, "after": None,
-        "detail": "session does not exist", "accepted": False,
+        "detail": "This task has already finished.", "accepted": False,
     }
     for result in (object(), service_module.ControlView("accepted", "9" * 32, "running", "canceling", "", True)):
         monkeypatch.setattr(service, "cancel_task_session", lambda *_args, _result=result: _result)
@@ -3552,6 +3553,7 @@ def test_br_g_33_codec_approves_only_exact_adapter_task_views() -> None:
     assert ADAPTER_PUBLIC_VIEW_DATACLASSES == {
         TaskStartView,
         TaskShellView,
+        TaskPredecessorView,
         TaskSummaryView,
         TaskListView,
         TaskCloseRequestView,

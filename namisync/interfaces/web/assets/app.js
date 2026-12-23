@@ -124,7 +124,8 @@ const {
 const taskCommands = createTaskCommands({
   tasks, nav, currentTask, renderTasks, renderHostCause,
   clearCapacityNotice() {
-    if (hostStatusCause?.code === "task_capacity_held") renderHostCause(HOST_IDLE);
+    // Only a full-rail cause carries isHeld.
+    if (typeof hostStatusCause?.params.isHeld === "function") renderHostCause(HOST_IDLE);
   },
   resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
   cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,

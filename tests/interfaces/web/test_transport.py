@@ -28,6 +28,7 @@ from namisync.interfaces.task_lifecycle import (
 from namisync.interfaces.task_port import (
     TaskAdmissionBusyError,
     TaskCapacityError,
+    TaskSlotReservedError,
     LedgerRestoredError,
     LedgerRestoringError,
     TaskDatabaseMaintenanceError,
@@ -144,7 +145,12 @@ ERRORS = {
     ),
     "task_unavailable": "That desktop task is no longer available.",
     "task_capacity": (
-        "All 128 task slots are in use. Close a finished task, then try again."
+        "All 128 task slots are in use, including the one kept for replacing a task. "
+        "Close a finished task, then try again."
+    ),
+    "task_slot_reserved": (
+        "The last of 128 task slots is kept for replacing a task. "
+        "Close a finished task, then try again."
     ),
     "admission_busy": "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
     "maintenance_pending": "NamiSync is finishing maintenance. Try again in a moment.",
@@ -1669,6 +1675,7 @@ def test_br_g_32_picker_failure_uses_its_fixed_public_error() -> None:
         (PlanningRefusedError("C:\\private\\root"), "planning_refused"),
         (TaskUnavailableError("private task"), "task_unavailable"),
         (TaskCapacityError("task capacity is exhausted"), "task_capacity"),
+        (TaskSlotReservedError("private slot"), "task_slot_reserved"),
         (TaskAdmissionBusyError("private admission"), "admission_busy"),
         (TaskMaintenancePendingError("private maintenance"), "maintenance_pending"),
         (TaskDatabaseMaintenanceError("C:\\private\\history.db"), "database_maintenance"),
@@ -2057,12 +2064,14 @@ def test_task_list_bounds_match_the_task_effect_capacity() -> None:
 
 
 def test_full_rail_refusal_text_is_fixed_and_follows_the_task_bound() -> None:
-    expected = (
-        f"All {TASK_EFFECT_CAPACITY} task slots are in use. "
-        "Close a finished task, then try again."
-    )
-    assert bridge_module._ERROR_MESSAGES["task_capacity"] == expected
-    assert ERRORS["task_capacity"] == expected
+    for code, fact in (
+        ("task_capacity",
+         f"All {TASK_EFFECT_CAPACITY} task slots are in use, including the one kept for replacing a task. "),
+        ("task_slot_reserved", f"The last of {TASK_EFFECT_CAPACITY} task slots is kept for replacing a task. "),
+    ):
+        expected = fact + "Close a finished task, then try again."
+        assert bridge_module._ERROR_MESSAGES[code] == expected
+        assert ERRORS[code] == expected
 
 
 def test_bridge_admission_ceiling_fails_fast_and_releases_capacity() -> None:

@@ -480,7 +480,7 @@ stopSuspended();
 
 // Stop needs no live drain: the host answers one that comes too late.
 for (const [late, receipt] of [[false, {code:"accepted", before:"running", after:"canceling", detail:"cancellation requested", accepted:true}],
-  [true, {code:"not-found", before:null, after:null, detail:"session does not exist", accepted:false}]]) {
+  [true, {code:"not-found", before:null, after:null, detail:"This task has already finished.", accepted:false}]]) {
   const stop = bridge.cancelTaskSession(task("8"), session("8"));
   await turns();
   const sent = requests.at(-1);
@@ -746,7 +746,7 @@ stopSaturation();
   releaseObservationUnavailable = false;
   list.resolve({schema_version:1, request_id:list.request.request_id, ok:true, result:{tasks:[{
     ...plan, plan_request_id:plan.request_id, task_kind:"sync-plan", session_kind:"sync-plan",
-    execution_session_id:null, session_state:"completed", session_released:true,
+    execution_session_id:null, predecessor:null, session_state:"completed", session_released:true,
   }]}});
   await listing;
   assert.equal(owner.snapshot.sessionReleased, true);

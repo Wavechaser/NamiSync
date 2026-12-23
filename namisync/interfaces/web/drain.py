@@ -7,7 +7,7 @@ import logging
 from collections import OrderedDict
 from copy import deepcopy
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from threading import Condition, Lock
 from time import monotonic
 from types import MappingProxyType
@@ -25,6 +25,7 @@ from namisync.interfaces.task_port import (
     TaskIntentConflictError,
     TaskLifecyclePort,
     TaskListView,
+    TaskPredecessorView,
     TaskSessionReleaseView,
     TaskShellView,
     TaskStartView,
@@ -251,6 +252,20 @@ class _InventoryIntegrityState:
 
 
 @dataclass(frozen=True, slots=True)
+class _Predecessor:
+    """The task a replacement started from, kept by the replacement alone.
+
+    ``run_token`` is the History run of what it ran, or, if it ran nothing,
+    of its own predecessor. ``reason`` is why it was not closed.
+    """
+
+    task_id: str
+    session_id: str
+    run_token: str | None
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class _TaskDeliverySnapshot:
     terminal_record: SessionRecordView | None
     terminal_event: SessionEventView | None
@@ -281,6 +296,15 @@ class _TaskState:
     observer_failed: bool = False
     session_released: bool = False
     transition: bool = False
+    # The replacement command that holds the transition, so a repeat of it
+    # waits for its answer.
+    replacement_command_id: str | None = None
+    predecessor: _Predecessor | None = None
+    # What a replacement reads: the History run of what the task last ran (its
+    # execution, once one ran), and whether any run lost its audit. Written
+    # only as a session is released; what each run did is told elsewhere.
+    last_run_token: str | None = None
+    run_degraded: bool = False
     closing: bool = False
     retiring: bool = False
     start_command_id: str | None = None
@@ -590,9 +614,11 @@ class TaskRegistry:
             tasks = tuple(self._task_summary(task) for task in self._tasks.values())
         return TaskListView(tasks)
 
-    @staticmethod
-    def _task_summary(task: _TaskState) -> TaskSummaryView:
+    def _task_summary(self, task: _TaskState) -> TaskSummaryView:
+        """One task as the list shows it; the caller holds the registry lock."""
+
         with task.condition:
+            prior = task.predecessor
             session_id = (
                 task.prior_session_id
                 if task.transition and task.prior_session_id is not None
@@ -615,6 +641,10 @@ class TaskRegistry:
                 task.plan_request_id,
                 delivery.session_kind,
                 delivery.execution_session_id,
+                None if prior is None else TaskPredecessorView(
+                    prior.task_id, prior.run_token,
+                    prior.reason if prior.task_id in self._tasks else None,
+                ),
             )
 
     @staticmethod
@@ -1076,6 +1106,144 @@ class TaskRegistry:
             with old.condition:
                 old.transition = False
                 old.condition.notify_all()
+
+    def start_replacement(
+        self,
+        old_task_id: str,
+        session_id: str,
+        folders: tuple[LocationCandidate, ...] | None,
+        options: SetupOptionsView | None,
+        *,
+        accept_loss: bool,
+        command_id: str,
+        wire_intent: tuple[object, ...],
+    ) -> object:
+        """Start a new task in place of a finished one, then close that one.
+
+        Without ``folders`` the task's own Setup starts again. The answer is
+        the new task's start, or the confirmation its lost selection needs.
+        A run whose audit is degraded stays listed beside its replacement.
+        """
+
+        self._require_task_identity(old_task_id, session_id)
+        while True:
+            replay = self.replay_start(command_id, wire_intent)
+            if replay is not None:
+                return replay
+            with self._condition:
+                if self._closing:
+                    raise TaskUnavailableError("task registry is closing")
+                if command_id in self._start_responses:
+                    continue
+                old = self._tasks.get(old_task_id)
+                if old is None:
+                    raise TaskUnavailableError("task is unavailable")
+                with old.condition:
+                    if old.replacement_command_id != command_id:
+                        predecessor = self._replaceable_locked(old, session_id, folders)
+                        old.transition = True
+                        old.replacement_command_id = command_id
+                        old.condition.notify_all()
+                        break
+            with old.condition:
+                old.condition.wait_for(
+                    lambda: old.replacement_command_id != command_id
+                )
+        keep = predecessor.reason is not None
+
+        def end_transition() -> None:
+            old.transition = False
+            old.replacement_command_id = None
+            old.condition.notify_all()
+
+        def close_replaced(child: _TaskState) -> None:
+            # The child is started: nothing here may undo that.
+            try:
+                with old.condition:
+                    delivery = self._retire_task_locked(old)
+                    end_transition()
+                self._close_retired_task(old, session_id, delivery)
+            except BaseException as error:
+                _retire_exception_graph(error)
+                _LOG.error("a replaced task could not be closed")
+                with child.condition:
+                    child.predecessor = replace(predecessor, reason="close-failed")
+
+        try:
+            return self._start_new_task(
+                command_id,
+                wire_intent,
+                lambda factory: self._lifecycle.start_task_replacement(
+                    old_task_id,
+                    session_id,
+                    old.task_kind,
+                    folders,
+                    options,
+                    accept_loss=accept_loss,
+                    retire_plan=not keep,
+                    command_id=command_id,
+                    signature=wire_intent,
+                    delivery_factory=factory,
+                ),
+                predecessor=predecessor,
+                published=None if keep else close_replaced,
+            )
+        finally:
+            with old.condition:
+                if old.replacement_command_id == command_id:
+                    end_transition()
+
+    def _replaceable_locked(
+        self, task: _TaskState, session_id: str, folders: tuple[LocationCandidate, ...] | None,
+    ) -> _Predecessor:
+        """Require a finished task no replacement has taken, and fix its route.
+
+        The route reads only what the task noted of its own runs, never
+        History: a task with a run whose audit is degraded is kept.
+        """
+
+        if (
+            not task.setup_folders
+            or (folders is not None and len(folders) != len(task.setup_folders))
+            or task.session_id != session_id
+            or task.terminal_record is None
+            or not task.session_released
+            or task.transition
+            or task.retiring
+            or any(
+                other.predecessor is not None
+                and other.predecessor.task_id == task.task_id
+                for other in self._tasks.values()
+            )
+        ):
+            raise TaskUnavailableError("task is unavailable")
+        run_token, prior = task.last_run_token, task.predecessor
+        if run_token is None and prior is not None:
+            run_token = prior.run_token
+        return _Predecessor(
+            task.task_id, session_id, run_token,
+            "audit-degraded" if task.run_degraded else None,
+        )
+
+    @staticmethod
+    def _note_run_locked(task: _TaskState, record: SessionRecordView) -> None:
+        """Note a released session's run for a later replacement.
+
+        A plan and a canceled scan are no run, nor is what never started.
+        """
+
+        if (
+            record.kind == "sync-plan"
+            or record.result.disposition != "ran"
+            or (record.kind == "inventory" and record.state == "canceled")
+        ):
+            return
+        task.run_degraded |= record.result.audit == "degraded"
+        execution = task.execution_summary
+        if execution is not None and execution.result.disposition == "ran":
+            task.last_run_token = execution.run_id
+        else:
+            task.last_run_token = task.request_id
 
     def _require_inventory_task_locked(self, task: _TaskState) -> None:
         if (self._closing or task.task_kind not in {"inventory", "sync-plan"} or task.request_id is None
@@ -2293,8 +2461,12 @@ class TaskRegistry:
                     )
             return recovered
 
-    def control_integrity(self, task_id: str, session_id: str, action: str) -> object:
-        task = self._require_task(task_id, session_id)
+    def control_integrity(self, task_id: str, session_id: str, action: str) -> object | None:
+        """None means the task is closed, as a late control finds it."""
+
+        task = self._controlled_task(task_id, session_id)
+        if task is None:
+            return None
         with task.condition:
             if (task.task_kind not in {"inventory", "sync-plan"} or task.ordinary_integrity is None
                     or task.ordinary_integrity.session_id != session_id):
@@ -2310,8 +2482,12 @@ class TaskRegistry:
         task_id: str,
         session_id: str,
         action: str,
-    ) -> object:
-        task = self._require_task(task_id, session_id)
+    ) -> object | None:
+        """None means the task is closed, as a late control finds it."""
+
+        task = self._controlled_task(task_id, session_id)
+        if task is None:
+            return None
         with task.condition:
             if (task.task_kind != "sync-plan" or task.session_kind != "sync-execution"
                     or task.execution_session_id != session_id):
@@ -2510,7 +2686,13 @@ class TaskRegistry:
         command_id: str,
         wire_intent: tuple[object, ...],
         starter: Callable[[TaskDeliveryFactory], object],
-    ) -> TaskStartView:
+        *,
+        predecessor: _Predecessor | None = None,
+        published: Callable[[_TaskState], None] | None = None,
+    ) -> object:
+        """Start a new task. ``published`` runs once it is listed, before its
+        start is answered, and must not raise: the task is started."""
+
         provisional: _TaskState | None = None
 
         def attach(task_id: str, open_response):
@@ -2521,22 +2703,28 @@ class TaskRegistry:
                 open_response()
                 provisional = _TaskState(task_id, command_id, self._clock)
                 provisional.start_command_id = command_id
+                provisional.predecessor = predecessor
                 self._provisional[task_id] = provisional
                 self._condition.notify_all()
                 return provisional.sink(provisional.generation)
 
-        def publish(candidate: object) -> TaskStartView:
+        def publish(candidate: object) -> object:
+            if predecessor is not None and type(candidate) not in (TaskStartOutcome, TaskStartView):
+                return candidate  # Declined before anything was claimed.
             if type(candidate) is TaskStartOutcome:
                 assert provisional is not None
                 provisional.setup_folders = candidate.folders
                 provisional.task_kind = candidate.task_kind
                 provisional.request_id = candidate.start.request_id
                 candidate = candidate.start
-            return self._validate_and_publish_start(
+            start = self._validate_and_publish_start(
                 command_id,
                 candidate,
                 provisional,
             )
+            if published is not None and provisional is not None:
+                published(provisional)
+            return start
 
         def rollback(_opened: bool) -> None:
             if provisional is not None:
@@ -2650,8 +2838,9 @@ class TaskRegistry:
             if provisional.task_kind is None:
                 provisional.task_kind = "sync-plan"
             provisional.request_id = candidate.request_id
-            provisional.plan_request_id = candidate.request_id
-            provisional.session_kind = "sync-plan"
+            if provisional.task_kind == "sync-plan":
+                provisional.plan_request_id = candidate.request_id
+            provisional.session_kind = provisional.task_kind
             provisional.start_response_ids.add(command_id)
             provisional.condition.notify_all()
         with self._condition:
@@ -2662,7 +2851,13 @@ class TaskRegistry:
             if provisional.task_id in self._tasks:
                 raise RuntimeError("task delivery publication was repeated")
             self._provisional.pop(provisional.task_id, None)
+            order = tuple(self._tasks)
             self._tasks[provisional.task_id] = provisional
+            if provisional.predecessor is not None:
+                # Listed directly after the task it replaces.
+                place = order.index(provisional.predecessor.task_id) + 1
+                for later in order[place:]:
+                    self._tasks[later] = self._tasks.pop(later)
             self._condition.notify_all()
         return candidate
 
@@ -2868,6 +3063,7 @@ class TaskRegistry:
                 replacement.result = asdict(retained_ordinary.result)
                 replacement.ended_at = delivery.record.ended_at
                 task.ordinary_integrity = replacement
+            self._note_run_locked(task, delivery.record)
             task.session_released = True
             task.closing = True
             if task.task_kind == "sync-plan":
@@ -2976,12 +3172,24 @@ class TaskRegistry:
                 raise TaskUnavailableError("task is unavailable")
             if not task.session_released:
                 raise TaskUnavailableError("task terminal result has not been acknowledged")
-            delivery = self._terminal_delivery_locked(task)
-            task.retiring = True
-            task.closing = True
-            task.generation += 1
-            task.condition.notify_all()
+            delivery = self._retire_task_locked(task)
+        return self._close_retired_task(task, session_id, delivery)
 
+    def _retire_task_locked(self, task: _TaskState) -> TaskTerminalDelivery:
+        """Leave a released task only its Close."""
+
+        delivery = self._terminal_delivery_locked(task)
+        task.retiring = True
+        task.closing = True
+        task.generation += 1
+        task.condition.notify_all()
+        return delivery
+
+    def _close_retired_task(
+        self, task: _TaskState, session_id: str, delivery: TaskTerminalDelivery,
+    ) -> TaskCloseView:
+        task_id = task.task_id
+        receipt_key = (task_id, session_id)
         response: _StartResponse | None = None
         with self._condition:
             while True:
@@ -3108,6 +3316,15 @@ class TaskRegistry:
             raise TaskUnavailableError("task is unavailable")
         with task.condition:
             self._require_live_locked(task, session_id)
+        return task
+
+    def _controlled_task(self, task_id: str, session_id: str) -> _TaskState | None:
+        self._require_task_identity(task_id, session_id)
+        with self._condition:
+            task = self._tasks.get(task_id)
+        if task is not None:
+            with task.condition:
+                self._require_live_locked(task, session_id)
         return task
 
     @staticmethod

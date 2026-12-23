@@ -36,6 +36,7 @@ from namisync.interfaces.task_lifecycle import (
     LifecycleAssociationError,
     LifecycleReceiptConflictError,
     LifecycleTaskCapacityError,
+    LifecycleTaskSlotReservedError,
     LifecycleTaskStartPendingError,
     TASK_EFFECT_CAPACITY,
     TaskLifecycle,
@@ -1367,6 +1368,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "read_task_copied_paths",
         "change_task_inventory_visibility",
         "start_task_plan_again",
+        "start_task_replacement",
         "start_task_execution",
         "recover_task_execution",
         "read_task_setup",
@@ -1388,7 +1390,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
 
 
 def test_lifecycle_task_shell_replays_then_closes_without_session_effects() -> None:
-    lifecycle = TaskLifecycle(task_capacity=1)
+    lifecycle = TaskLifecycle(task_capacity=2)
     command_id = f"{39_001:032x}"
 
     first = lifecycle.begin_task_shell(command_id)
@@ -1401,12 +1403,12 @@ def test_lifecycle_task_shell_replays_then_closes_without_session_effects() -> N
     assert lifecycle._plans == {}
     assert lifecycle._start_receipts == {}
 
-    with pytest.raises(LifecycleTaskCapacityError, match="capacity"):
+    with pytest.raises(LifecycleTaskSlotReservedError):
         lifecycle.begin_task_shell(f"{39_002:032x}")
 
     lifecycle.close_task_shell(first.task_id)
     # The retired slot counts until the adapter detaches and releases it.
-    with pytest.raises(LifecycleTaskCapacityError, match="capacity"):
+    with pytest.raises(LifecycleTaskSlotReservedError):
         lifecycle.begin_task_shell(f"{39_002:032x}")
     lifecycle.release_task_slot(first.task_id)
     successor = lifecycle.begin_task_shell(f"{39_002:032x}")
@@ -1416,7 +1418,7 @@ def test_lifecycle_task_shell_replays_then_closes_without_session_effects() -> N
 
 
 def test_lifecycle_task_shell_abort_releases_only_unpublished_claim() -> None:
-    lifecycle = TaskLifecycle(task_capacity=1)
+    lifecycle = TaskLifecycle(task_capacity=2)
     claim = lifecycle.begin_task_shell(f"{39_101:032x}")
     lifecycle.abort_task_shell(claim)
 
@@ -1475,7 +1477,7 @@ def test_lifecycle_blank_shell_claim_publishes_exact_first_session() -> None:
 
 
 def test_lifecycle_blank_shell_start_abort_restores_same_shell() -> None:
-    lifecycle = TaskLifecycle(task_capacity=1)
+    lifecycle = TaskLifecycle(task_capacity=2)
     shell = lifecycle.begin_task_shell(f"{39_301:032x}")
     lifecycle.complete_task_shell(shell)
     lifecycle.begin_task_shell_start(
@@ -1655,7 +1657,7 @@ def test_lifecycle_command_guard_allows_disjoint_commands_to_overlap() -> None:
 
 
 def test_lifecycle_task_capacity_precedes_new_effect_but_not_replay() -> None:
-    lifecycle = TaskLifecycle(task_capacity=1)
+    lifecycle = TaskLifecycle(task_capacity=2)
     command_id = f"{41_001:032x}"
     _task, _token, receipt = _publish_lifecycle_task(
         lifecycle,
@@ -1668,7 +1670,7 @@ def test_lifecycle_task_capacity_precedes_new_effect_but_not_replay() -> None:
         ("source", "target", None),
     )
     assert replay.replay == receipt
-    with pytest.raises(LifecycleTaskCapacityError, match="capacity"):
+    with pytest.raises(LifecycleTaskSlotReservedError):
         lifecycle.begin_task_start(
             f"{41_003:032x}",
             ("other-source", "other-target", None),
@@ -1691,16 +1693,104 @@ def test_pending_start_cleanup_is_not_a_capacity_refusal() -> None:
         lifecycle.begin_task_start(command_id, signature)
     assert not isinstance(pending.value, LifecycleTaskCapacityError)
 
-    full = TaskLifecycle(task_capacity=1)
+    full = TaskLifecycle(task_capacity=2)
     full.begin_task_start(f"{52_002:032x}", signature)
-    with pytest.raises(LifecycleTaskCapacityError, match="capacity"):
+    with pytest.raises(LifecycleTaskSlotReservedError):
         full.begin_task_start(f"{52_003:032x}", signature)
+
+
+def _finished_lifecycle_task(lifecycle: TaskLifecycle, seed: int):
+    """A released task that keeps the Setup its first session was admitted with."""
+
+    task, token, _receipt = _publish_lifecycle_task(
+        lifecycle, f"{seed:032x}", f"{seed + 1:032x}",
+    )
+    lifecycle._tasks[task.task_id].setup = "setup"
+    _release_lifecycle_task(lifecycle, task.task_id, f"{seed + 1:032x}")
+    return task.task_id, f"{seed + 1:032x}"
+
+
+def test_only_a_replacement_takes_the_last_task_slot() -> None:
+    lifecycle = TaskLifecycle(task_capacity=3)
+    old, session = _finished_lifecycle_task(lifecycle, 54_000)
+    shell = lifecycle.begin_task_shell(f"{54_010:032x}")
+    lifecycle.complete_task_shell(shell)
+    replace = lambda command: lifecycle.begin_task_replacement(
+        old, session, command, "task-plan", ("replacement",))
+
+    # Two of three: the shell and the ordinary start are refused alike.
+    with pytest.raises(LifecycleTaskSlotReservedError):
+        lifecycle.begin_task_shell(f"{54_011:032x}")
+    with pytest.raises(LifecycleTaskSlotReservedError):
+        lifecycle.begin_task_start(f"{54_012:032x}", ("source", "target", None))
+    claim = replace(f"{54_013:032x}")
+    assert claim.replay is None and claim.task_id not in {old, shell.task_id}
+    assert set(lifecycle._tasks) == {old, shell.task_id, claim.task_id}
+
+    # Three of three: every kind is refused, by the other cause.
+    for start in (replace, lifecycle.begin_task_shell):
+        with pytest.raises(LifecycleTaskCapacityError) as full:
+            start(f"{54_014:032x}")
+        assert type(full.value) is LifecycleTaskCapacityError
+    lifecycle.abort_task_start(claim.task_id)
+    assert replace(f"{54_014:032x}").task_id not in {old, shell.task_id}
+
+
+def _set(owner: str, name: str, value: object):
+    def change(lifecycle: TaskLifecycle, task_id: str, session_id: str) -> None:
+        held = lifecycle._tasks[task_id] if owner == "task" else lifecycle._sessions[session_id]
+        setattr(held, name, value)
+    return change
+
+
+@pytest.mark.parametrize("change", (
+    pytest.param(_set("task", "setup", None), id="no-setup-record"),
+    pytest.param(_set("task", "retiring", True), id="closing"),
+    pytest.param(_set("task", "retirement_claim_id", 1), id="retirement-claim"),
+    pytest.param(_set("task", "admission_identity", 1), id="admission-claim"),
+    pytest.param(_set("task", "start_command_id", "e" * 32), id="start-unpublished"),
+    pytest.param(_set("task", "session_id", "e" * 32), id="another-session"),
+    pytest.param(_set("session", "session_released", False), id="not-released"),
+    pytest.param(_set("session", "terminal_digest", None), id="no-terminal"),
+    pytest.param(_set("session", "settlement_claim", object()), id="settlement-claim"),
+    pytest.param(_set("session", "observation_claim", object()), id="observation-claim"),
+))
+def test_a_task_still_in_use_cannot_be_replaced(change) -> None:
+    lifecycle = TaskLifecycle()
+    old, session = _finished_lifecycle_task(lifecycle, 54_100)
+    change(lifecycle, old, session)
+    with pytest.raises(LifecycleAssociationError, match="cannot be replaced"):
+        lifecycle.begin_task_replacement(
+            old, session, f"{54_110:032x}", "task-plan", ("replacement",))
+    assert set(lifecycle._tasks) == {old}
+
+
+def test_a_replacement_replays_from_the_new_tasks_own_receipt() -> None:
+    lifecycle = TaskLifecycle()
+    old, session = _finished_lifecycle_task(lifecycle, 54_200)
+    command, signature = f"{54_210:032x}", ("replacement",)
+    claim = lifecycle.begin_task_replacement(old, session, command, "task-plan", signature)
+    admission = lifecycle.begin_admission("task-plan", command, signature, task_id=claim.task_id)
+    lifecycle.attach_session(admission, f"{54_211:032x}")
+    _token, receipt = lifecycle.publish_start(admission, f"{54_211:032x}", f"{54_212:032x}")
+    assert receipt.task_id == claim.task_id
+
+    for old_task, old_session in ((old, session), ("task-" + "e" * 32, "e" * 32)):
+        again = lifecycle.begin_task_replacement(old_task, old_session, command, "task-plan", signature)
+        assert again.replay == receipt
+    with pytest.raises(LifecycleReceiptConflictError):
+        lifecycle.begin_task_replacement(old, session, command, "task-plan", ("another",))
+    # A new command must name the session the task has now.
+    with pytest.raises(LifecycleAssociationError, match="cannot be replaced"):
+        lifecycle.begin_task_replacement(old, "e" * 32, f"{54_213:032x}", "task-plan", signature)
+    assert set(lifecycle._tasks) == {old, claim.task_id}
 
 
 def test_lifecycle_capacity_singleflights_owner_and_joiner_at_limit() -> None:
     lifecycle = TaskLifecycle()
     signature = ("source", "target", None)
-    for index in range(TASK_EFFECT_CAPACITY - 1):
+    # The owner takes the last ordinary slot; one more is kept for a replacement.
+    for index in range(TASK_EFFECT_CAPACITY - 2):
         _publish_lifecycle_task(
             lifecycle,
             f"{49_000 + index:032x}",
@@ -1749,7 +1839,7 @@ def test_lifecycle_capacity_singleflights_owner_and_joiner_at_limit() -> None:
     assert owner_reserved.wait(1)
     assert joiner_attempted.wait(1)
     assert joiner_results == []
-    with pytest.raises(LifecycleTaskCapacityError, match="capacity"):
+    with pytest.raises(LifecycleTaskSlotReservedError):
         lifecycle.begin_task_start(f"{51_003:032x}", signature)
     release_owner.set()
     owner_thread.join(2)

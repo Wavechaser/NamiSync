@@ -42,7 +42,7 @@ from namisync.interfaces.web.drain import (
 from namisync.interfaces.task_port import (
     TASK_EFFECT_CAPACITY,
     TaskAdmissionBusyError,
-    TaskCapacityError,
+    TaskSlotReservedError,
     TaskCloseRequestView,
     LedgerRestoredError,
     LedgerRestoringError,
@@ -1672,7 +1672,7 @@ def _slots(service: NamiSyncService) -> tuple[set[str], set[str]]:
 
 
 def test_create_during_close_sees_capacity_until_the_registry_detaches() -> None:
-    registry, service = _shell_registry(1)
+    registry, service = _shell_registry(2)
     first = registry.create_task_shell("1" * 32)
     detaching, allow_detach = Event(), Event()
     drop = registry._drop_task
@@ -1692,7 +1692,7 @@ def test_create_during_close_sees_capacity_until_the_registry_detaches() -> None
     # Retired in the lifecycle, still attached in the registry: no slot is free.
     assert _slots(service) == (set(), {first.task_id})
     assert {task.task_id for task in registry.list_tasks().tasks} == {first.task_id}
-    with pytest.raises(TaskCapacityError):
+    with pytest.raises(TaskSlotReservedError):
         registry.create_task_shell("2" * 32)
     assert {task.task_id for task in registry.list_tasks().tasks} == {first.task_id}
     allow_detach.set()
@@ -1709,7 +1709,7 @@ def test_create_during_close_sees_capacity_until_the_registry_detaches() -> None
 def test_concurrent_close_answers_closed_only_after_the_slot_is_released(
     release_fails: bool,
 ) -> None:
-    registry, service = _shell_registry(1)
+    registry, service = _shell_registry(2)
     first = registry.create_task_shell("1" * 32)
     lifecycle = service._lifecycle
     releasing, allow_release = Event(), Event()
@@ -1739,7 +1739,7 @@ def test_concurrent_close_answers_closed_only_after_the_slot_is_released(
     duplicate.start()
     duplicate.join(0.1)
     assert duplicate.is_alive() and "duplicate" not in outcomes
-    with pytest.raises(TaskCapacityError):
+    with pytest.raises(TaskSlotReservedError):
         registry.create_task_shell("2" * 32)
     allow_release.set()
     original.join(1)
@@ -1787,10 +1787,12 @@ def test_session_close_frees_its_slot_only_after_detach() -> None:
 
 
 def test_detach_failure_holds_the_slot_and_reports_capacity_at_the_bound() -> None:
+    # Ordinary tasks fill every slot but the one kept for a replacement.
+    ordinary = TASK_EFFECT_CAPACITY - 1
     registry, service = _shell_registry(TASK_EFFECT_CAPACITY)
     shells = [
         registry.create_task_shell(f"{index + 1:032x}")
-        for index in range(TASK_EFFECT_CAPACITY)
+        for index in range(ordinary)
     ]
     victim = shells[0].task_id
 
@@ -1803,16 +1805,16 @@ def test_detach_failure_holds_the_slot_and_reports_capacity_at_the_bound() -> No
     del registry._drop_task
 
     live, retired = _slots(service)
-    assert retired == {victim} and len(live) == TASK_EFFECT_CAPACITY - 1
+    assert retired == {victim} and len(live) == ordinary - 1
     # The leaked slot stays visible as a task, so the refusal is truthful.
-    assert len(registry.list_tasks().tasks) == TASK_EFFECT_CAPACITY
-    with pytest.raises(TaskCapacityError):
+    assert len(registry.list_tasks().tasks) == ordinary
+    with pytest.raises(TaskSlotReservedError):
         registry.create_task_shell("f" * 32)
     with pytest.raises(TaskUnavailableError):
         registry.request_task_close(victim, None)
     registry.request_task_close(shells[1].task_id, None)
     registry.create_task_shell("f" * 32)
-    assert len(registry.list_tasks().tasks) == TASK_EFFECT_CAPACITY
+    assert len(registry.list_tasks().tasks) == ordinary
 
 
 def test_shell_fault_after_detach_keeps_the_registry_consistent() -> None:
@@ -1822,7 +1824,7 @@ def test_shell_fault_after_detach_keeps_the_registry_consistent() -> None:
         if faults:
             raise RuntimeError(faults.pop())
 
-    registry, service = _shell_registry(1, retire=retire)
+    registry, service = _shell_registry(2, retire=retire)
     first = registry.create_task_shell("1" * 32)
 
     with pytest.raises(RuntimeError, match="retirement fault"):

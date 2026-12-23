@@ -41,7 +41,8 @@ export const ERROR_MESSAGES = Object.freeze({
   planning_refused:
     "NamiSync could not start a plan for those folders. Review both folders and try again.",
   task_unavailable: "That desktop task is no longer available.",
-  task_capacity: `All ${TASK_CAPACITY} task slots are in use. Close a finished task, then try again.`,
+  task_capacity: `All ${TASK_CAPACITY} task slots are in use, including the one kept for replacing a task. Close a finished task, then try again.`,
+  task_slot_reserved: `The last of ${TASK_CAPACITY} task slots is kept for replacing a task. Close a finished task, then try again.`,
   admission_busy: "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
   maintenance_pending: "NamiSync is finishing maintenance. Try again in a moment.",
   database_maintenance:
@@ -265,10 +266,11 @@ const CAUSES = Object.freeze({
 
   // Starting tasks from Setup, Plan again and the pair batch.
   task_create_refused: { text: "A task could not be created. Close an unused task or wait, then try again." },
-  // A place that reported a task_capacity refusal: isHeld reads the page's full-rail
-  // fact when the text is worded: the named cause while it holds, the place's
-  // lasting fallback cause once it lapses.
+  // A place that reported a refusal for want of a task slot: isHeld reads the
+  // page's full-rail fact when the text is worded: the named cause while it
+  // holds, the place's lasting fallback cause once it lapses.
   task_capacity_held: { lapses: "task_capacity" },
+  task_slot_reserved_held: { lapses: "task_slot_reserved" },
   // History's Open in Setup (M2-B6 O3): another New task's creation is still
   // running, and a new task's Setup says where its folders came from.
   task_create_wait: { text: "Another task is being created. Wait for it, then select Open in Setup again." },

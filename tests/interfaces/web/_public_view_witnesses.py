@@ -40,6 +40,7 @@ from namisync.interfaces.task_port import (
     TaskShellView,
     TaskStartView,
     TaskListView,
+    TaskPredecessorView,
     TaskSummaryView,
 )
 from namisync.workflows import PLAN_KIND
@@ -1197,7 +1198,34 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "plan_request_id": None,
                 "session_kind": None,
                 "execution_session_id": None,
+                "predecessor": None,
             },
+        ),
+        PublicViewWitness(
+            "task-summary-replacement",
+            TaskSummaryView(TASK_ID, None, None, False, predecessor=TaskPredecessorView(
+                f"task-{'5' * 32}", REQUEST_ID, "audit-degraded")),
+            {
+                "task_id": TASK_ID,
+                "session_id": None,
+                "session_state": None,
+                "session_released": False,
+                "task_kind": None,
+                "request_id": None,
+                "plan_request_id": None,
+                "session_kind": None,
+                "execution_session_id": None,
+                "predecessor": {
+                    "task_id": f"task-{'5' * 32}", "run_token": REQUEST_ID, "kept": "audit-degraded",
+                },
+            },
+        ),
+    ),
+    TaskPredecessorView: (
+        PublicViewWitness(
+            "task-predecessor",
+            TaskPredecessorView(f"task-{'5' * 32}", None, None),
+            {"task_id": f"task-{'5' * 32}", "run_token": None, "kept": None},
         ),
     ),
     TaskListView: (
@@ -1216,6 +1244,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                         "plan_request_id": None,
                         "session_kind": None,
                         "execution_session_id": None,
+                        "predecessor": None,
                     }
                 ]
             },
