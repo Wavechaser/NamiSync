@@ -1391,32 +1391,41 @@ Checkpoints:
     ([BUG-0475](BUGS.md#bug-0475)). Four conditions on Verify copied have
     no page test; the host refuses those starts itself. "Only the selected
     scope was rescanned." can follow a check that scanned nothing.
-- **M2-B9d Replace held and queued work** (active, accepted 2026-12-24).
-  Reduced by user decision, 2026-12-23, and closed on the two-step path by
-  user decision, 2026-12-24: a held or queued commitment that never started
-  is canceled with Cancel execution, which records it in History as
-  canceled and never run; Retry or Edit setup then replaces the task as
-  B9b does. The one-step form is a [target behaviour](#ride-alongs-and-later)
-  with no owner. A paused run, including one queued to resume, offers no
-  Retry or Edit setup.
-  - **Recheck** (against `d57ea6dc`, 2026-12-24, on a real host). The path
-    already works. The cancel settles at once and leaves one finalized
-    History row. A replacement refused afterwards leaves the old task
-    unchanged, its plan readable and its commitment spent. In 160 raced
-    rounds of Cancel against the queue's start, Resume, Resume all and
-    Close, no replacement was accepted before the old session had ended.
-  - **Build.** The Sync page says "To change its setup, select Cancel
-    execution first." on a queued, held or paused execution while that
-    control is usable. After an execution that never ran, the page gives
-    the restart advice in place of pointing to item results. Host tests
-    pin the path, the refusals for a paused run and the races. No host,
-    dispatcher or bridge change.
+- **M2-B9d Replace held and queued work** (complete, 2026-12-24; accepted 2026-12-24).
+  A held or queued commitment is replaced in two steps, and the page says
+  so (`6c2a74b3`).
+  - **Decision** (user, 2026-12-24). Closed on the two-step path: Cancel
+    execution records the commitment in History as canceled and never run,
+    and Retry or Edit setup then replaces the task as B9b does. The
+    one-step form is a [target behaviour](#ride-alongs-and-later) with no
+    owner. A paused run, including one queued to resume, offers no Retry
+    or Edit setup.
+  - **Shipped.** No host, dispatcher or bridge change. The Sync page says
+    "To change its setup, select Cancel execution first." on a queued,
+    held or paused execution while that control is usable, and not beside
+    an accepted cancel. An execution that ended before it started names
+    Retry and Edit setup, and still points to Details when an error is
+    recorded. Host tests pin the path.
+  - **Verified.** On a real host: the cancel settles at once and leaves
+    one finalized History row; a replacement is refused before release and
+    works after it; one refused afterwards leaves the old task unchanged,
+    its plan readable and its commitment spent; a paused run refuses. In
+    160 raced rounds of Cancel against the queue's start, Resume, Resume
+    all and Close, no replacement was accepted before the old session had
+    ended. The rule that enables Cancel is unchanged over 1,766 rendered
+    states, and an armed Cancel survives only changes that keep the same
+    session and state. In a real window: the sentence while queued and
+    while held, a two-click Cancel, then Edit setup and Create plan in the
+    same rail position.
+  - **Not reached in a real window.** A paused run, one queued to resume,
+    a refused execution and Retry pressed after the cancel.
   - **Inherited.** A5's refused resume was moved to M2-C2 on 2026-12-13.
     Traced 2026-12-24: the run ends failed and stays listed, History and
     the ledger are correct, and Retry copies only the remaining files. A
     file copied before the pause is not verified by the new run's
-    automatic Verify.
-- **M2-B10 Rail actions** (proposed; B10b to B10d after B9b). Split into B10a to B10d on
+    automatic Verify. The raw refusal text is
+    [BUG-0476](BUGS.md#bug-0476).
+- **M2-B10 Rail actions** (active; B10b, B10c, then B10d). Split into B10a to B10d on
   2026-12-23. Also depends on A5 and B8. Review each part separately, then
   exercise the actions together on a full rail with B9 replacements.
 - **M2-B10a Stop checking, scanning and planning** (complete, 2026-12-23; accepted 2026-12-23).
@@ -1450,14 +1459,29 @@ Checkpoints:
     between a session ending and its record landing can still read
     "Canceling and closing…". The check of the actions together on a full
     rail waits for B10d.
-- **M2-B10b Rail groups, filtering and guidance** (proposed, after B9b).
-  Derive one group per task and the available actions from server status
-  using B9's eligibility rules. The host publishes safe to close on the
-  task summary; one page function derives the group. A fifth group, not
-  started, holds blank and draft tasks (user, 2026-12-23). Keep the current task visible, count hidden
-  tasks and reset the filter on creation. Verify that filtering never
-  removes a task or loses a replacement, and a reviewed plan awaiting
-  execution is never finished.
+- **M2-B10b Rail groups, filtering and guidance** (active, accepted 2026-12-24).
+  One page function derives one group per task from the status its card
+  already shows. The rail filters by group, keeps the current task
+  visible, counts hidden tasks and resets the filter on any new task.
+  Verify that filtering never removes a task or loses a replacement, and
+  a reviewed plan awaiting execution is never finished.
+  - **Recheck** (against `362ada38`, 2026-12-24). Page-only. The rail has
+    no grouping today; one classifier gives each card its status. Bulk
+    controls keep receiving every task whatever the filter.
+  - **Decisions** (user, 2026-12-24).
+    - Five groups: Needs attention, Ready for review, Active, Finished,
+      Not started. Blank and draft tasks are Not started (user,
+      2026-12-23).
+    - The group follows the card's colour. Finished is a green card or
+      the gray of a deliberate user cancel. Needs attention is everything
+      else that has ended: failed, partial, refused, mismatch, degraded
+      audit, incomplete verification, unsupported or blocked items and a
+      forced stop. An unknown outcome, lost updates and a refused Close
+      are Needs attention too.
+    - The existing filter menu, a trigger labelled Filter, a count per
+      group, and no separate line for tasks not started.
+    - Publishing safe to close from the host moves to B10d, which rechecks
+      each task on the host.
   - **From A11 via Unowned** (user direction, 2026-12-13). Offer Refresh
     inventory only when usable. Show actionable Check or Reload guidance
     when Plan or Inventory loses observation. Recommend Resume all only
