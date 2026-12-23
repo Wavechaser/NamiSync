@@ -861,6 +861,27 @@ class Dispatcher:
         self._bulk_control(act)
         return BulkControlResult(resumed=resumed)
 
+    def cancel_all(self) -> BulkControlResult:
+        """Request cancellation of every session that can still take it, atomically.
+
+        Each session is canceled exactly as single cancel does it. A session
+        whose cancel was already accepted is left alone and not counted.
+        Point in time, not a mode: sessions admitted afterwards run normally.
+        """
+
+        canceling = 0
+
+        def act(record: SessionRecord) -> tuple[SessionRecord, EventHub] | None:
+            nonlocal canceling
+            # Every accepted cancel sets this request, so CANCELING has it too.
+            if self._controls[record.session_id].cancel_requested():
+                return None
+            canceling += 1
+            return self._request_cancel_locked(record)
+
+        self._bulk_control(act)
+        return BulkControlResult(canceling=canceling)
+
     def _bulk_control(
         self,
         act: Callable[[SessionRecord], tuple[SessionRecord, EventHub] | None],
@@ -1017,9 +1038,8 @@ class Dispatcher:
                 ControlAction.CANCEL, record.state, record.supports_pause
             ) is not ControlCode.ACCEPTED:
                 return self._illegal_control(record, "cancel")
-            control = self._controls[session_id]
-            control.request_cancel()
-            if record.state is SessionState.PAUSING:
+            transition = self._request_cancel_locked(record)
+            if transition is None:
                 return ControlResult(
                     ControlCode.ACCEPTED,
                     session_id,
@@ -1027,15 +1047,7 @@ class Dispatcher:
                     record.state,
                     "cancel will settle after the in-progress pause drain",
                 )
-            updated, hub = self._transition_locked(
-                session_id, SessionState.CANCELING
-            )
-            if record.state in (
-                SessionState.PENDING,
-                SessionState.PAUSED,
-                SessionState.INTERRUPTED,
-            ) and session_id not in self._pending:
-                self._enqueue_once_locked(session_id)
+            updated, hub = transition
             self._condition.notify_all()
         hub.emit(StateChanged(updated.state))
         return ControlResult(
@@ -1045,6 +1057,30 @@ class Dispatcher:
             updated.state,
             "cancellation requested",
         )
+
+    def _request_cancel_locked(
+        self,
+        record: SessionRecord,
+    ) -> tuple[SessionRecord, EventHub] | None:
+        """Request a cancel that ``control_decision`` accepts for ``record``.
+
+        Single cancel and Cancel all share this step. It returns the change to
+        publish, or ``None`` for a ``PAUSING`` session: that one changes state
+        only when its pause drain ends.
+        """
+
+        session_id = record.session_id
+        self._controls[session_id].request_cancel()
+        if record.state is SessionState.PAUSING:
+            return None
+        transition = self._transition_locked(session_id, SessionState.CANCELING)
+        if record.state in (
+            SessionState.PENDING,
+            SessionState.PAUSED,
+            SessionState.INTERRUPTED,
+        ):
+            self._enqueue_once_locked(session_id)
+        return transition
 
     def _cancel_before_deadline(
         self,

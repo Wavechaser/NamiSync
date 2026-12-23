@@ -198,7 +198,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     edge("gui", "cli.launcher", "host.host", "call", "run_desktop", [], "namisync-gui builds app paths and starts the host.")
     edge("hostweb", "host.host", "ext.webview", "persist", "WebView2 window", [], "Hardened pywebview settings, navigation guard, packaged local assets.")
     edge("life", "app.service", "app.lifecycle", "call", "receipts · settlement", ["taskport"], "Admission, association, settlement and retirement claims; the aggregate holds no streams or callbacks.")
-    edge("submit", "app.service", "disp.dispatcher", "call", "submit · control · close", ["registration", "control"], "submit(kind, request), pause, resume, cancel, pause_all, resume_all, close, shutdown.")
+    edge("submit", "app.service", "disp.dispatcher", "call", "submit · control · close", ["registration", "control"], "submit(kind, request), pause, resume, cancel, pause_all, resume_all, cancel_all, close, shutdown.")
     edge("stream", "disp.bus", "app.observer", "event", "EventStream v5", ["envelope"], "Gap-free per-session sequence; slow readers are ejected with a visible Gap.")
     edge("sink", "app.observer", "host.drain", "event", "SessionEventView", ["envelope", "views"], "Observer threads hand views to the task sink, which feeds the snapshot reducer.")
     edge("runsync", "disp.dispatcher", "wf.sync", "call", "run(RunContext)", ["registration", "runctx", "opresult"], "Registered prepare/open build the invocation; run returns an OperationResult, and the runner alone emits Terminal.")
@@ -266,7 +266,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     con("registration", G3, "WorkflowRegistration", "disp.contracts", ["app.service", "disp.dispatcher", "wf.sync", "wf.inventory"], "dispatcher/contracts.py", "Registry data that lets the domain-blind dispatcher run a kind without reading its checkpoint.",
         ["prepare(request) → PreparedSession{checkpoint, resources}", "open(checkpoint) → WorkflowInvocation", "supports_pause", "settle_canceled, settle_failed", "read_scheduling_keys"])
     con("control", G3, "Control decision", "disp.contracts", ["app.service"], "dispatcher/contracts.py", "A pure matrix over action, state and pause support.",
-        ["ControlAction: pause | resume | cancel", "ControlCode: accepted | not-found | illegal-state | unsupported", "ControlResult{code, before, after}", "BulkControlResult{paused, held, still_running, resumed}"], ["control"])
+        ["ControlAction: pause | resume | cancel", "ControlCode: accepted | not-found | illegal-state | unsupported", "ControlResult{code, before, after}", "BulkControlResult{paused, held, already_pausing, still_running, resumed, canceling}"], ["control"])
     con("runctx", G3, "RunContext", "core.session", ["wf.sync", "wf.inventory", "mods.scanner", "mods.executor", "mods.verifier"], "core/session.py", "The one non-blocking checkpoint and event sink every cancellable loop receives.",
         ["emit(body)", "checkpoint() → continue, or raise pause/cancel"])
     con("envelope", G3, "Event envelope v5", "core.events", ["disp.bus", "app.observer", "db.history"], "core/events.py", "Versioned envelope with gap-free per-session sequence and injected UTC time.",

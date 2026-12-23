@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from threading import Event, Lock, Thread
-from time import sleep
+from time import monotonic, sleep
 
 import pytest
 
+from namisync.core.evidence import RecordingStatus
 from namisync.core.events import StateChanged, Terminal
 from namisync.core.session import (
     Canceled,
@@ -1457,4 +1459,861 @@ def test_pause_requested_before_running_is_an_adapter_failure(stage: str) -> Non
         assert shutdown.complete
         assert shutdown.custody_released
     finally:
+        dispatcher.shutdown(2)
+
+
+_CANCELED = (SessionState.CANCELING, SessionState.CANCELED)
+# case: (state when canceled, state single cancel answers, whether this call is
+# the one that requests the cancel, last published states, disposition,
+# retained-checkpoint settlements)
+CANCEL_CASES = {
+    "running": (
+        SessionState.RUNNING, SessionState.CANCELING, True, _CANCELED,
+        Disposition.RAN, 0,
+    ),
+    "pausing": (
+        SessionState.PAUSING, SessionState.PAUSING, True,
+        (SessionState.PAUSING, SessionState.CANCELED), Disposition.RAN, 0,
+    ),
+    "draining": (
+        SessionState.PAUSING, SessionState.PAUSING, True,
+        (SessionState.PAUSED, *_CANCELED), Disposition.RAN, 1,
+    ),
+    "paused": (
+        SessionState.PAUSED, SessionState.CANCELING, True, _CANCELED,
+        Disposition.RAN, 1,
+    ),
+    "interrupted": (
+        SessionState.INTERRUPTED, SessionState.CANCELING, True, _CANCELED,
+        Disposition.RAN, 1,
+    ),
+    "queued": (
+        SessionState.PENDING, SessionState.CANCELING, True, _CANCELED,
+        Disposition.UNRUN, 0,
+    ),
+    "held": (
+        SessionState.PAUSED, SessionState.CANCELING, True, _CANCELED,
+        Disposition.UNRUN, 0,
+    ),
+    "resumed": (
+        SessionState.PENDING, SessionState.CANCELING, True, _CANCELED,
+        Disposition.RAN, 1,
+    ),
+    "resumed-held": (
+        SessionState.PAUSED, SessionState.CANCELING, True, _CANCELED,
+        Disposition.RAN, 1,
+    ),
+    "acquiring": (
+        SessionState.PENDING, SessionState.CANCELING, True, _CANCELED,
+        Disposition.UNRUN, 0,
+    ),
+    "opening": (
+        SessionState.PENDING, SessionState.CANCELING, True, _CANCELED,
+        Disposition.UNRUN, 0,
+    ),
+    # A resumed run whose failure is already settling still ends FAILED.
+    "settling": (
+        SessionState.PENDING, SessionState.CANCELING, True,
+        (SessionState.CANCELING, SessionState.FAILED), Disposition.RAN, 0,
+    ),
+    "draining-canceled": (
+        SessionState.PAUSING, SessionState.PAUSING, False,
+        (SessionState.PAUSED, *_CANCELED), Disposition.RAN, 1,
+    ),
+    "paused-canceled": (
+        SessionState.PAUSED, SessionState.CANCELING, False,
+        (SessionState.PAUSED, *_CANCELED), Disposition.RAN, 1,
+    ),
+    "canceling": (
+        SessionState.CANCELING, None, False, _CANCELED, Disposition.RAN, 0,
+    ),
+    "completed": (
+        SessionState.COMPLETED, None, False,
+        (SessionState.RUNNING, SessionState.COMPLETED), Disposition.RAN, 0,
+    ),
+}
+
+
+class CancelCase:
+    """One session brought to a named state, with all that its cancel affects."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.opened: list[object] = []
+        self.settled: list[tuple] = []
+        self.audits: dict[SessionId, list[object]] = {}
+        self.entered = Event()
+        self.blocking = Event()
+        self.draining = Event()
+        self.in_adapter = Event()
+        self.failing = Event()
+        self.in_window = Event()
+        # ``drained`` ends the pause drain; ``after`` is set after the cancel.
+        self.drained = Event()
+        self.after = Event()
+        case = self
+
+        class Locks(InProcessResourceLockProvider):
+            def acquire(self, resources, canceled):
+                if case.failing.is_set():
+                    raise PermissionError("reacquisition failed")
+                if case.name == "acquiring":
+                    case.in_adapter.set()
+                    while not canceled():
+                        sleep(0.005)
+                    raise Canceled()
+                return super().acquire(resources, canceled)
+
+        class DrainingInvocation(Invocation):
+            def snapshot(self) -> object:
+                case.draining.set()
+                assert case.drained.wait(HANG_GUARD)
+                return b"continued"
+
+        class Audit:
+            def __init__(self, record) -> None:
+                self.log = case.audits.setdefault(record.session_id, [])
+
+            def on_event(self, envelope) -> RecordingStatus:
+                self.log.append(envelope.body)
+                return RecordingStatus.OK
+
+            def flush(self) -> None:
+                pass
+
+            def finalize(self, result) -> RecordingStatus:
+                self.log.append(result)
+                return RecordingStatus.OK
+
+            def close(self) -> None:
+                self.log.append("closed")
+
+        def run(context):
+            self.entered.set()
+            if name == "completed":
+                return OperationResult(SessionState.COMPLETED)
+            if name in ("pausing", "canceling"):
+                assert self.after.wait(HANG_GUARD)
+            while True:
+                context.checkpoint()
+                sleep(0.005)
+
+        def open_work(checkpoint):
+            self.opened.append(checkpoint)
+            if name == "opening":
+                self.in_adapter.set()
+                assert self.after.wait(HANG_GUARD)
+            return DrainingInvocation(run)
+
+        def settle_canceled(checkpoint, disposition):
+            self.settled.append((checkpoint, disposition))
+            return OperationResult(
+                SessionState.CANCELED, disposition=disposition, canceled=True
+            )
+
+        def settle_failed(checkpoint, disposition, failure):
+            self.in_adapter.set()
+            assert self.after.wait(HANG_GUARD)
+            return OperationResult(
+                SessionState.FAILED, disposition=disposition, error=failure
+            )
+
+        def block(context):
+            self.blocking.set()
+            assert self.after.wait(HANG_GUARD)
+            return OperationResult(SessionState.COMPLETED)
+
+        resources = frozenset({unique_resource(f"cancel-{name}")})
+        self.dispatcher = Dispatcher(
+            {
+                "work": WorkflowRegistration(
+                    prepare=lambda request: PreparedSession(request, resources),
+                    open=open_work,
+                    supports_pause=True,
+                    settle_canceled=settle_canceled,
+                    settle_failed=settle_failed,
+                ),
+                "blocker": registration(lambda payload: block, resources=resources),
+            },
+            lock_provider=Locks(),
+            audit_observer_factory=Audit,
+        )
+        worker_done = self.dispatcher._worker_done
+
+        def gated_worker_done(key) -> None:
+            if name == "paused-canceled" and not self.in_window.is_set():
+                self.in_window.set()
+                assert self.after.wait(HANG_GUARD)
+            worker_done(key)
+
+        self.dispatcher._worker_done = gated_worker_done
+
+    def block_resource(self) -> None:
+        self.dispatcher.submit("blocker", b"blocker")
+        assert self.blocking.wait(HANG_GUARD)
+
+    def reach(self) -> SessionId:
+        dispatcher, name = self.dispatcher, self.name
+        if name in ("queued", "held"):
+            self.block_resource()
+        target = dispatcher.submit("work", b"payload")
+        if name == "held":
+            assert dispatcher.pause_all().held == 1
+        if name in ("queued", "held"):
+            return target
+        if name in ("acquiring", "opening"):
+            assert self.in_adapter.wait(HANG_GUARD)
+            return target
+        assert self.entered.wait(HANG_GUARD)
+        if name == "canceling":
+            assert dispatcher.cancel(target).accepted
+        if name == "completed":
+            wait_for(dispatcher, target, SessionState.COMPLETED, HANG_GUARD)
+        if name in ("running", "canceling", "completed"):
+            return target
+        assert dispatcher.pause(target).accepted
+        if name == "pausing":
+            return target
+        assert self.draining.wait(HANG_GUARD)
+        if name in ("draining-canceled", "paused-canceled"):
+            assert dispatcher.cancel(target).accepted
+        if name in ("draining", "draining-canceled"):
+            return target
+        self.drained.set()
+        wait_for(dispatcher, target, SessionState.PAUSED, HANG_GUARD)
+        if name == "paused-canceled":
+            assert self.in_window.wait(HANG_GUARD)
+            return target
+        deadline = monotonic() + HANG_GUARD
+        while dispatcher._workers:
+            assert monotonic() < deadline
+            sleep(0.005)
+        if name == "interrupted":
+            # No running dispatcher produces this state yet, so it is placed.
+            with dispatcher._condition:
+                record = dispatcher._records[target]
+                dispatcher._records[target] = type(record)._from_stored(
+                    replace(record.stored, state=SessionState.INTERRUPTED),
+                    record.checkpoint,
+                )
+        if name == "settling":
+            self.failing.set()
+            assert dispatcher.resume(target).accepted
+            assert self.in_adapter.wait(HANG_GUARD)
+        if name in ("resumed", "resumed-held"):
+            self.block_resource()
+            assert dispatcher.resume(target).accepted
+        if name == "resumed-held":
+            assert dispatcher.pause_all().paused == 1
+        return target
+
+    def finish(self, target: SessionId) -> dict[str, object]:
+        """Let the case settle and return everything observable about it."""
+
+        self.release()
+        bodies = []
+        stream = self.dispatcher.subscribe(target)
+        while not bodies or not isinstance(bodies[-1], Terminal):
+            bodies.append(stream.next(HANG_GUARD).body)
+        record = self.dispatcher.get(target)
+        assert self.dispatcher.shutdown(HANG_GUARD).complete
+        return {
+            "state": record.state,
+            "started": record.started_at is not None,
+            "result": record.result,
+            "events": bodies,
+            "audit": self.audits[target],
+            "opened": self.opened,
+            "settled": self.settled,
+        }
+
+    def release(self) -> None:
+        self.drained.set()
+        self.after.set()
+
+
+@pytest.mark.parametrize("name", CANCEL_CASES)
+def test_cancel_all_ends_each_session_exactly_as_single_cancel_does(
+    name: str,
+) -> None:
+    before, answered, requests, published, disposition, settlements = (
+        CANCEL_CASES[name]
+    )
+    traces = []
+    for bulk in (False, True):
+        case = CancelCase(name)
+        try:
+            target = case.reach()
+            assert case.dispatcher.get(target).state is before
+            if bulk:
+                # A blocker, where the case has one, is running and counts too.
+                assert case.dispatcher.cancel_all() == BulkControlResult(
+                    canceling=requests + case.blocking.is_set()
+                )
+            else:
+                outcome = case.dispatcher.cancel(target)
+                assert outcome.accepted is (answered is not None)
+                assert (outcome.before, outcome.after) == (
+                    before, answered or before
+                )
+            traces.append(case.finish(target))
+        finally:
+            case.release()
+            case.dispatcher.shutdown(2)
+
+    single, every = traces
+    assert every == single
+    states = [
+        body.state for body in single["events"] if isinstance(body, StateChanged)
+    ]
+    assert tuple(states[-len(published):]) == published
+    assert single["state"] is published[-1]
+    assert single["started"] is (disposition is Disposition.RAN)
+    result = single["result"]
+    assert result.disposition is disposition
+    assert result.audit is RecordingStatus.OK
+    assert len(single["settled"]) == settlements
+    assert single["audit"] == [*single["events"][:-1], result, "closed"]
+
+
+def test_cancel_all_repeated_changes_nothing() -> None:
+    entered = {name: Event() for name in (b"running", b"pausing")}
+    release = Event()
+
+    def run_for(payload):
+        def run(context):
+            entered[payload].set()
+            assert release.wait(HANG_GUARD)
+            context.checkpoint()
+            raise AssertionError("the cancel was lost")
+
+        return run
+
+    dispatcher = Dispatcher(
+        {"work": registration(run_for, supports_pause=True)},
+        lock_provider=InProcessResourceLockProvider(),
+    )
+    try:
+        running = dispatcher.submit("work", b"running")
+        pausing = dispatcher.submit("work", b"pausing")
+        for event in entered.values():
+            assert event.wait(HANG_GUARD)
+        assert dispatcher.pause(pausing).accepted
+        assert dispatcher.cancel_all() == BulkControlResult(canceling=2)
+        records = dispatcher.list()
+        assert [record.state for record in records] == [
+            SessionState.CANCELING, SessionState.PAUSING
+        ]
+
+        assert dispatcher.cancel_all() == BulkControlResult()
+        assert all(
+            after is before for after, before in zip(dispatcher.list(), records)
+        )
+        release.set()
+        for session_id, before in (
+            (running, SessionState.CANCELING),
+            (pausing, SessionState.PAUSING),
+        ):
+            assert states_to_terminal(dispatcher.subscribe(session_id)) == [
+                SessionState.PENDING,
+                SessionState.RUNNING,
+                before,
+                SessionState.CANCELED,
+            ]
+        records = dispatcher.list()
+        assert dispatcher.cancel_all() == BulkControlResult()
+        assert dispatcher.list() == records
+        assert dispatcher.shutdown().complete
+        assert dispatcher.cancel_all() == BulkControlResult()
+    finally:
+        release.set()
+        dispatcher.shutdown(2)
+
+
+def test_cancel_all_never_lets_a_freed_resource_start_a_queued_session() -> None:
+    for _round in range(10):
+        resource = unique_resource("cancel-hammer")
+        opened: list[bytes] = []
+        entered = Event()
+
+        def run_for(payload):
+            opened.append(payload)
+
+            def run(context):
+                entered.set()
+                while True:
+                    context.checkpoint()
+                    sleep(0.0005)
+
+            return run
+
+        dispatcher = Dispatcher(
+            {"work": registration(run_for, resources=(resource,))},
+            lock_provider=InProcessResourceLockProvider(),
+        )
+        try:
+            running = dispatcher.submit("work", b"running")
+            assert entered.wait(HANG_GUARD)
+            queued = [dispatcher.submit("work", b"queued") for _ in range(40)]
+            # Slow publication leaves the canceled run time to free the
+            # resource while most queued sessions' events are still unsent.
+            for hub in dispatcher._hubs.values():
+                publish = hub.emit
+
+                def emit(body, publish=publish, **options):
+                    sleep(0.001)
+                    return publish(body, **options)
+
+                hub.emit = emit
+            assert dispatcher.cancel_all() == BulkControlResult(canceling=41)
+            for session_id in queued:
+                assert states_to_terminal(dispatcher.subscribe(session_id)) == [
+                    SessionState.PENDING, *_CANCELED
+                ]
+                assert dispatcher.get(session_id).started_at is None
+            assert states_to_terminal(dispatcher.subscribe(running))[-1] is (
+                SessionState.CANCELED
+            )
+            assert opened == [b"running"]
+            assert dispatcher.shutdown().complete
+        finally:
+            dispatcher.shutdown(2)
+
+
+def test_cancel_all_acts_at_one_moment_on_what_is_live_then() -> None:
+    """Membership comes from the moment the call holds every live lock.
+
+    While it waits on the anchor's lock, nothing has changed yet, one running
+    session ends by itself and keeps its outcome, and a new session is
+    admitted and covered. A session admitted once the call has acted, while it
+    is still publishing, runs normally.
+    """
+
+    entered = {name: Event() for name in (b"anchor", b"ending")}
+    end = Event()
+    contended = Event()
+    opened: list[bytes] = []
+    shared = unique_resource("cancel-moment")
+
+    def run_for(payload):
+        opened.append(payload)
+        if payload == b"anchor":
+            return checkpoint_loop(entered[payload])
+        if payload != b"ending":
+            return completed
+
+        def finish(context):
+            entered[payload].set()
+            assert end.wait(HANG_GUARD)
+            return OperationResult(SessionState.COMPLETED)
+
+        return finish
+
+    dispatcher = Dispatcher(
+        {
+            "anchor": registration(run_for, resources=(shared,)),
+            "free": registration(run_for),
+        },
+        lock_provider=InProcessResourceLockProvider(),
+    )
+    bulk = None
+    try:
+        anchor = dispatcher.submit("anchor", b"anchor")
+        ending = dispatcher.submit("free", b"ending")
+        for event in entered.values():
+            assert event.wait(HANG_GUARD)
+        queued = dispatcher.submit("anchor", b"queued")
+        after: list[SessionId] = []
+        with dispatcher._condition:
+            inner = dispatcher._state_publication_locks[anchor]
+            dispatcher._state_publication_locks[anchor] = SignalingLock(
+                inner, contended
+            )
+            hub = dispatcher._hubs[anchor]
+        publish = hub.emit
+
+        def emit(body, **options):
+            if body == StateChanged(SessionState.CANCELING):
+                after.append(dispatcher.submit("anchor", b"after"))
+            return publish(body, **options)
+
+        hub.emit = emit
+        results: list[BulkControlResult] = []
+        bulk = Thread(
+            target=lambda: results.append(dispatcher.cancel_all()), daemon=True
+        )
+        with inner:
+            bulk.start()
+            assert contended.wait(HANG_GUARD)
+            during = dispatcher.submit("anchor", b"during")
+            end.set()
+            wait_for(dispatcher, ending, SessionState.COMPLETED, HANG_GUARD)
+            assert dispatcher.get(anchor).state is SessionState.RUNNING
+            assert dispatcher.get(queued).state is SessionState.PENDING
+        bulk.join(HANG_GUARD)
+        assert results == [BulkControlResult(canceling=3)]
+
+        assert states_to_terminal(dispatcher.subscribe(ending)) == [
+            SessionState.PENDING, SessionState.RUNNING, SessionState.COMPLETED
+        ]
+        assert not dispatcher.get(ending).result.canceled
+        assert states_to_terminal(dispatcher.subscribe(anchor))[-2:] == [*_CANCELED]
+        for session_id in (queued, during):
+            assert states_to_terminal(dispatcher.subscribe(session_id)) == [
+                SessionState.PENDING, *_CANCELED
+            ]
+        assert len(after) == 1
+        assert states_to_terminal(dispatcher.subscribe(after[0])) == [
+            SessionState.PENDING, SessionState.RUNNING, SessionState.COMPLETED
+        ]
+        assert opened == [b"anchor", b"ending", b"after"]
+        assert dispatcher.shutdown().complete
+    finally:
+        end.set()
+        if bulk is not None:
+            bulk.join(HANG_GUARD)
+        dispatcher.shutdown(2)
+
+
+@pytest.mark.parametrize("first", ["pause_all", "resume_all"])
+def test_cancel_all_waits_for_another_bulk_control_then_covers_its_result(
+    first: str,
+) -> None:
+    resource = unique_resource("cancel-serial")
+    entered = Event()
+    contended = Event()
+    waiting = Event()
+
+    dispatcher = Dispatcher(
+        {
+            "work": registration(
+                lambda payload: checkpoint_loop(entered),
+                supports_pause=True,
+                resources=(resource,),
+            )
+        },
+        lock_provider=InProcessResourceLockProvider(),
+    )
+    calls: list[Thread] = []
+    try:
+        running = dispatcher.submit("work", b"running")
+        assert entered.wait(HANG_GUARD)
+        queued = dispatcher.submit("work", b"queued")
+        if first == "resume_all":
+            assert dispatcher.pause_all() == BulkControlResult(paused=1, held=1)
+            wait_for(dispatcher, running, SessionState.PAUSED, HANG_GUARD)
+        with dispatcher._condition:
+            inner = dispatcher._state_publication_locks[queued]
+            dispatcher._state_publication_locks[queued] = SignalingLock(
+                inner, contended
+            )
+        dispatcher._bulk_control_lock = SignalingLock(
+            dispatcher._bulk_control_lock, waiting
+        )
+        results: dict[str, BulkControlResult] = {}
+
+        def call(name: str) -> None:
+            results[name] = getattr(dispatcher, name)()
+
+        with inner:
+            for name, reached in ((first, contended), ("cancel_all", waiting)):
+                calls.append(Thread(target=call, args=(name,), daemon=True))
+                calls[-1].start()
+                assert reached.wait(HANG_GUARD)
+            assert results == {}
+        for thread in calls:
+            thread.join(HANG_GUARD)
+        assert results == {
+            first: (
+                BulkControlResult(paused=1, held=1)
+                if first == "pause_all"
+                else BulkControlResult(resumed=2)
+            ),
+            "cancel_all": BulkControlResult(canceling=2),
+        }
+        for session_id, disposition in (
+            (running, Disposition.RAN), (queued, Disposition.UNRUN)
+        ):
+            assert states_to_terminal(dispatcher.subscribe(session_id))[-1] is (
+                SessionState.CANCELED
+            )
+            assert dispatcher.get(session_id).result.disposition is disposition
+        assert dispatcher.shutdown().complete
+    finally:
+        for thread in calls:
+            thread.join(HANG_GUARD)
+        dispatcher.shutdown(2)
+
+
+@pytest.mark.parametrize("racer", ["cancel", "pause_resume", "shutdown"])
+def test_cancel_all_requests_each_cancel_once_under_a_race(racer: str) -> None:
+    """The racer is paced, and Cancel all starts once it is under way.
+
+    ``overlapped`` counts rounds in which both sides acted, so the test fails
+    rather than passes if they stop meeting.
+    """
+
+    overlapped = 0
+    for _round in range(10):
+        shared = unique_resource("cancel-race")
+        entered = [Event() for _ in range(6)]
+
+        def run_for(payload, entered=entered):
+            # A resumed session opens its continuation, not its first payload.
+            resumed = payload == b"continued"
+            return checkpoint_loop(Event() if resumed else entered[payload])
+
+        dispatcher = Dispatcher(
+            {
+                "free": registration(run_for, supports_pause=True),
+                "shared": registration(
+                    run_for, supports_pause=True, resources=(shared,)
+                ),
+            },
+            lock_provider=InProcessResourceLockProvider(),
+        )
+        under_way = Event()
+        stop = Event()
+        contended = Event()
+        raced: list[SessionId] = []
+        shutdowns: list[object] = []
+        cancel_before_deadline = dispatcher._cancel_before_deadline
+
+        def requested(session_id: SessionId) -> None:
+            raced.append(session_id)
+            if len(raced) == 3:
+                under_way.set()
+            sleep(0.0005)
+
+        def paced_cancel(session_id, deadline, *, wait):
+            # The caller holds the session's lock, so only this call can
+            # request its cancel between the two reads.
+            before = dispatcher.get(session_id).state
+            done = cancel_before_deadline(session_id, deadline, wait=wait)
+            if dispatcher.get(session_id).state is not before:
+                requested(session_id)
+            return done
+
+        def race() -> None:
+            if racer == "shutdown":
+                shutdowns.append(dispatcher.shutdown(HANG_GUARD))
+            elif racer == "cancel":
+                for session_id in reversed(sessions):
+                    if dispatcher.cancel(session_id).accepted:
+                        requested(session_id)
+            else:
+                while not stop.is_set():
+                    dispatcher.pause_all()
+                    under_way.set()
+                    dispatcher.resume_all()
+
+        dispatcher._cancel_before_deadline = paced_cancel
+        other = Thread(target=race, daemon=True)
+        try:
+            sessions = [
+                dispatcher.submit("free" if index < 5 else "shared", index)
+                for index in range(6)
+            ]
+            for event in entered:
+                assert event.wait(HANG_GUARD)
+            sessions += [dispatcher.submit("shared", 5) for _ in range(12)]
+            dispatcher._bulk_control_lock = SignalingLock(
+                dispatcher._bulk_control_lock, contended
+            )
+            other.start()
+            assert under_way.wait(HANG_GUARD)
+            canceling = dispatcher.cancel_all().canceling
+            # Some of those cancels are still settling, and must not be recounted.
+            again = dispatcher.cancel_all()
+            stop.set()
+            other.join(HANG_GUARD)
+            assert not other.is_alive()
+            assert again == BulkControlResult()
+            assert canceling + len(raced) == len(sessions)
+            overlapped += bool(
+                canceling
+                and (contended.is_set() if racer == "pause_resume" else raced)
+            )
+            if racer == "shutdown":
+                assert shutdowns[0].complete and shutdowns[0].custody_released
+            for session_id in sessions:
+                record = wait_for(
+                    dispatcher, session_id, SessionState.CANCELED, HANG_GUARD
+                )
+                assert record.result.canceled
+                if racer == "shutdown":
+                    continue  # Shutdown has closed the event streams.
+                states = states_to_terminal(dispatcher.subscribe(session_id))
+                assert states.count(SessionState.CANCELING) <= 1
+                if SessionState.CANCELING in states:
+                    assert tuple(states[-2:]) == _CANCELED
+            assert dispatcher.shutdown(HANG_GUARD).complete
+        finally:
+            stop.set()
+            dispatcher.shutdown(2)
+    assert overlapped
+
+
+def test_bulk_control_frees_unchanged_sessions_before_it_publishes() -> None:
+    resource = unique_resource("unchanged")
+    entered = Event()
+    release = Event()
+
+    def hold(context):
+        entered.set()
+        assert release.wait(HANG_GUARD)
+        return OperationResult(SessionState.COMPLETED)
+
+    dispatcher = Dispatcher(
+        {"work": registration(lambda payload: hold, resources=(resource,))},
+        lock_provider=InProcessResourceLockProvider(),
+    )
+    try:
+        unchanged = dispatcher.submit("work", b"running")
+        assert entered.wait(HANG_GUARD)
+        queued = dispatcher.submit("work", b"queued")
+        # While Pause all publishes the held session's change, a probe
+        # subscribes to the running session it did not change. The probe
+        # either finds that session's lock free or signals that it must wait.
+        settled = Event()
+        subscribed = Event()
+        found_free: list[bool] = []
+
+        with dispatcher._condition:
+            inner = dispatcher._state_publication_locks[unchanged]
+            dispatcher._state_publication_locks[unchanged] = SignalingLock(
+                inner, settled
+            )
+            hub = dispatcher._hubs[queued]
+        publish = hub.emit
+
+        def probe() -> None:
+            dispatcher.subscribe(unchanged)
+            subscribed.set()
+            settled.set()
+
+        prober = Thread(target=probe, daemon=True)
+
+        def emit(body, **options):
+            if not found_free:
+                prober.start()
+                assert settled.wait(HANG_GUARD)
+                found_free.append(subscribed.is_set())
+            return publish(body, **options)
+
+        hub.emit = emit
+        assert dispatcher.pause_all() == BulkControlResult(held=1, still_running=1)
+        prober.join(HANG_GUARD)
+        assert found_free == [True]
+        release.set()
+    finally:
+        release.set()
+        assert dispatcher.shutdown(HANG_GUARD).complete
+
+
+def test_cancel_all_covers_128_sessions_in_mixed_states_with_whole_audits() -> None:
+    shared = unique_resource("cancel-mixed")
+    release = Event()
+    entered: dict[str, Event] = {}
+    opened: list[str] = []
+    audits: dict[SessionId, list[object]] = {}
+
+    class Audit:
+        def __init__(self, record) -> None:
+            self.log = audits.setdefault(record.session_id, [])
+
+        def on_event(self, envelope) -> RecordingStatus:
+            self.log.append(envelope.body)
+            return RecordingStatus.OK
+
+        def flush(self) -> None:
+            pass
+
+        def finalize(self, result) -> RecordingStatus:
+            self.log.append(result)
+            return RecordingStatus.OK
+
+        def close(self) -> None:
+            pass
+
+    def run_for(payload):
+        opened.append(payload)
+        kind = payload.split("-")[0]
+        if kind == "ended":
+            return completed
+
+        def run(context):
+            entered[payload].set()
+            if kind in ("pausing", "canceling"):
+                assert release.wait(HANG_GUARD)
+            while True:
+                context.checkpoint()
+                sleep(0.005)
+
+        return run
+
+    dispatcher = Dispatcher(
+        {
+            "free": registration(run_for, supports_pause=True),
+            "shared": registration(run_for, resources=(shared,)),
+        },
+        lock_provider=InProcessResourceLockProvider(),
+        audit_observer_factory=Audit,
+    )
+    sessions: dict[str, list[SessionId]] = {}
+
+    def admit(kind: str, count: int, registered: str = "free") -> None:
+        for index in range(count):
+            name = f"{kind}-{index}"
+            entered[name] = Event()
+            sessions.setdefault(kind, []).append(dispatcher.submit(registered, name))
+
+    try:
+        admit("blocker", 1, "shared")
+        assert entered["blocker-0"].wait(HANG_GUARD)
+        admit("held", 20, "shared")
+        assert dispatcher.pause_all() == BulkControlResult(held=20, still_running=1)
+        for kind, count in (
+            ("running", 15), ("pausing", 10), ("paused", 10),
+            ("canceling", 10), ("ended", 10),
+        ):
+            admit(kind, count)
+        admit("queued", 52, "shared")
+        for kind in ("running", "pausing", "paused", "canceling"):
+            for index in range(len(sessions[kind])):
+                assert entered[f"{kind}-{index}"].wait(HANG_GUARD)
+        for session_id in (*sessions["pausing"], *sessions["paused"]):
+            assert dispatcher.pause(session_id).accepted
+        for session_id in sessions["paused"]:
+            wait_for(dispatcher, session_id, SessionState.PAUSED, HANG_GUARD)
+        for session_id in sessions["canceling"]:
+            assert dispatcher.cancel(session_id).accepted
+        for session_id in sessions["ended"]:
+            wait_for(dispatcher, session_id, SessionState.COMPLETED, HANG_GUARD)
+        assert len(dispatcher.list()) == 128
+
+        assert dispatcher.cancel_all() == BulkControlResult(canceling=108)
+        release.set()
+        for kind, members in sessions.items():
+            final = (
+                SessionState.COMPLETED if kind == "ended" else SessionState.CANCELED
+            )
+            disposition = (
+                Disposition.UNRUN if kind in ("held", "queued") else Disposition.RAN
+            )
+            for session_id in members:
+                record = wait_for(dispatcher, session_id, final, HANG_GUARD)
+                assert record.result.disposition is disposition
+                assert record.result.audit is RecordingStatus.OK
+                log = audits[session_id]
+                assert log.count(StateChanged(SessionState.CANCELING)) == (
+                    kind not in ("ended", "pausing")
+                )
+                assert [
+                    entry for entry in log if isinstance(entry, OperationResult)
+                ] == [record.result] == log[-1:]
+        assert not any(name.startswith(("held", "queued")) for name in opened)
+        assert dispatcher.shutdown().complete
+    finally:
+        release.set()
         dispatcher.shutdown(2)

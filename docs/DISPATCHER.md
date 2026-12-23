@@ -33,6 +33,7 @@ resume(session_id) -> ControlResult
 cancel(session_id) -> ControlResult
 pause_all() -> BulkControlResult
 resume_all() -> BulkControlResult
+cancel_all() -> BulkControlResult
 subscribe(session_id, from_seq=None) -> EventStream
 get(session_id) -> SessionRecord
 list(query=None) -> Sequence[SessionRecord]
@@ -256,6 +257,37 @@ also accepts `INTERRUPTED`; Resume all leaves `INTERRUPTED` alone. Each released
 session joins the back of its resource queues, behind sessions admitted while it
 was paused, and never preempts.
 
+Cancel all is the third point-in-time bulk control. It takes no arguments and
+requests cancellation of every session that can still take it, through the same
+step as single cancel, so each session ends with the same state, disposition,
+events and audit record that single cancel gives it. `BulkControlResult.canceling`
+counts the sessions whose cancel this call requested; its other counts are zero,
+as `canceling` is for Pause all and Resume all.
+
+| State at the call's moment | Effect | Counted |
+| --- | --- | --- |
+| `RUNNING` | Moves to `CANCELING`; the run stops at its next checkpoint | Yes |
+| `PENDING`, `INTERRUPTED`, or `PAUSED` (paused or held) | Moves to `CANCELING` and is queued to settle: `UNRUN` when it never started, otherwise `RAN` from its retained checkpoint | Yes |
+| `PAUSING` | Cancel requested; the state changes when the pause drain ends | Yes |
+| Cancel already accepted: `CANCELING`, or `PAUSING` or `PAUSED` before the paused worker retires | None | No |
+| Terminal | None; the session keeps its outcome | No |
+
+Counted means asked, not ended `CANCELED`: as after single cancel, a run that
+finishes before its next checkpoint keeps its own result, and a resumed run
+whose failure is already settling ends `FAILED`. No queued session starts on a
+resource or key that a canceled one frees, because all of them leave `PENDING`
+at the same moment. A repeated call changes nothing. Cancel all neither closes
+nor releases a session, and it does not reach database maintenance, which is not
+a dispatcher session.
+
+The settled sessions finalize their audits together, and the production observers
+share one History writer that commits one transaction at a time. The bound met
+first is that writer's five-second retry bound, which includes the wait for its
+own in-process lock, not the six-second finalization cutoff. A session whose turn
+does not come within it reports `audit=DEGRADED`, and no terminal is written to
+its History row, so the run stays incomplete there with no canceled or unrun
+record. The same number of single cancels meets the same bound.
+
 Bulk calls run one at a time. Each takes the publication lock of every
 nonterminal session, then of every session admitted while it waited, until it
 holds them all; no session can start, be controlled or settle without its own
@@ -282,8 +314,8 @@ audit writer bounds a bulk call by its changes rather than by one event. With N
 sessions changed, Pause all, and any concurrent `subscribe()` or control call on
 a session whose event is not yet published, can wait up to roughly
 N × (`audit_offer_timeout` + `audit_timeout`), the reliable offer plus the
-`PAUSED` flush. Resume all publishes no `PAUSED`, so its bound is roughly
-N × `audit_offer_timeout`. Callers run bulk control off threads that must stay
+`PAUSED` flush. Resume all and Cancel all publish no `PAUSED`, so their bound is
+roughly N × `audit_offer_timeout`. Callers run bulk control off threads that must stay
 responsive.
 
 A held session may already have a launched attempt waiting for its lease or
@@ -384,8 +416,8 @@ Each launched attempt reserves its keys beside its resources, under its own
 generation, and releases them in the same step on every exit: pause, terminal
 settlement, a withdrawn or stale attempt's retirement, and a start failure.
 CANCELING launches reserve neither. Because the reader runs outside the
-condition and every publication lock, controls, Pause all and Resume all never
-wait for a reading. A reader that blocks stalls the scheduler, and no reader
+condition and every publication lock, single and bulk controls never wait for a
+reading. A reader that blocks stalls the scheduler, and no reader
 deadline exists. Every pass reads every pending keyed session again. A pass
 follows every dispatcher state change of any session, about three per session
 lifecycle but none for progress or item events, plus the short polls while a
