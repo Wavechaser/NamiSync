@@ -725,13 +725,14 @@ PUBLIC_VIEW_WITNESSES: dict[
     BulkControlView: (
         PublicViewWitness(
             "bulk-control",
-            BulkControlView(1, 2, 3, 4, 0),
+            BulkControlView(1, 2, 3, 4, 0, 5),
             {
                 "paused": 1,
                 "held": 2,
                 "already_pausing": 3,
                 "still_running": 4,
                 "resumed": 0,
+                "canceling": 5,
             },
         ),
     ),

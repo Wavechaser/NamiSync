@@ -485,13 +485,14 @@ class ControlView:
 
 @dataclass(frozen=True, slots=True)
 class BulkControlView:
-    """Counts from one Pause all or Resume all; the dispatcher owns their meaning."""
+    """Counts from one Pause all, Resume all or Cancel all; the dispatcher owns their meaning."""
 
     paused: int
     held: int
     already_pausing: int
     still_running: int
     resumed: int
+    canceling: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -2897,6 +2898,15 @@ class NamiSyncService:
         self._require_bulk_control_open()
         return _bulk_control_view(self._dispatcher.resume_all())
 
+    def cancel_all_task_sessions(self) -> BulkControlView:
+        """Request cancellation of every live session at once; see ``pause_all_task_sessions``.
+
+        Database maintenance is no session, so a running restore is left alone.
+        """
+
+        self._require_bulk_control_open()
+        return _bulk_control_view(self._dispatcher.cancel_all())
+
     def _require_bulk_control_open(self) -> None:
         with self._lock:
             if self._closed:
@@ -4336,6 +4346,7 @@ def _bulk_control_view(result) -> BulkControlView:
         already_pausing=result.already_pausing,
         still_running=result.still_running,
         resumed=result.resumed,
+        canceling=result.canceling,
     )
 
 

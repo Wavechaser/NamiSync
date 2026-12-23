@@ -2529,7 +2529,7 @@ class TaskRegistry:
             return None
 
     def control_all_tasks(self, action: str) -> object:
-        """Pause all or Resume all; blocking, so only a command worker calls it."""
+        """Pause all, Resume all or Cancel all; blocking, so only a command worker calls it."""
 
         with self._condition:
             if self._closing:
@@ -2538,6 +2538,8 @@ class TaskRegistry:
             return self._lifecycle.pause_all_task_sessions()
         if action == "resume":
             return self._lifecycle.resume_all_task_sessions()
+        if action == "cancel":
+            return self._lifecycle.cancel_all_task_sessions()
         raise ValueError("bulk control action is invalid")
 
     @staticmethod

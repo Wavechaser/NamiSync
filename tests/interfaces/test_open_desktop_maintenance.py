@@ -809,8 +809,9 @@ def test_closing_the_window_stops_a_running_comparison_after_the_restore(
     assert plan.canceled.is_set()
 
 
+@pytest.mark.parametrize("cancel", ("all", "each"))
 def test_bulk_and_single_session_controls_leave_a_running_restore_alone(
-    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch,
+    desktop: _Desktop, monkeypatch: pytest.MonkeyPatch, cancel: str,
 ) -> None:
     service = desktop.service
     backup = desktop.backup()["history"]
@@ -819,10 +820,16 @@ def test_bulk_and_single_session_controls_leave_a_running_restore_alone(
         counts = _bounded(service.pause_all_task_sessions)
         assert (counts.paused + counts.held + counts.already_pausing + counts.still_running) == 1
         assert _bounded(service.resume_all_task_sessions).paused == 0
-        # Every session stopped, as a Stop all would.
-        for record in service._dispatcher.list():
-            service.cancel(str(record.session_id))
+        if cancel == "all":
+            # The one comparison is counted; the restore is no session.
+            assert _bounded(service.cancel_all_task_sessions).canceling == 1
+        else:
+            for record in service._dispatcher.list():
+                service.cancel(str(record.session_id))
         assert service.wait(plan.session_id).state == "canceled"
+        if cancel == "all":
+            # With no session left, the restore is still not counted or stopped.
+            assert _bounded(service.cancel_all_task_sessions).canceling == 0
         assert held.result is None
     assert held.result.contract.state == "ready", held.result.contract
     assert _activities(service) == ["restore", "inventory"]

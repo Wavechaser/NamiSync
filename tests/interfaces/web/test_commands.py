@@ -561,8 +561,10 @@ class _Service:
     def control_all_tasks(self, action):
         self.calls.append(("control-all-tasks", action))
         if action == "pause":
-            return service_module.BulkControlView(1, 2, 3, 4, 0)
-        return service_module.BulkControlView(0, 0, 0, 0, 5)
+            return service_module.BulkControlView(1, 2, 3, 4, 0, 0)
+        if action == "cancel":
+            return service_module.BulkControlView(0, 0, 0, 0, 0, 6)
+        return service_module.BulkControlView(0, 0, 0, 0, 5, 0)
 
     def read_task_snapshot(self, task_id, session_id, *, after_revision):
         self.calls.append(("snapshot", task_id, session_id, after_revision))
@@ -1191,30 +1193,48 @@ def test_bulk_control_command_is_bounded_and_returns_exact_counts() -> None:
 
     assert dispatch_result(_invoke(spec, {"action": "pause"}))["result"] == {
         "paused": 1, "held": 2, "already_pausing": 3, "still_running": 4, "resumed": 0,
+        "canceling": 0,
     }
     assert dispatch_result(_invoke(spec, {"action": "resume"}))["result"] == {
         "paused": 0, "held": 0, "already_pausing": 0, "still_running": 0, "resumed": 5,
+        "canceling": 0,
+    }
+    assert dispatch_result(_invoke(spec, {"action": "cancel"}))["result"] == {
+        "paused": 0, "held": 0, "already_pausing": 0, "still_running": 0, "resumed": 0,
+        "canceling": 6,
     }
     before = len(service.calls)
     for invalid in (
-        {}, {"action": "cancel"}, {"action": "Pause"}, {"action": None},
+        {}, {"action": "stop"}, {"action": "Pause"}, {"action": None}, {"action": ["cancel"]},
         {"action": "pause", "task_id": TASK_ID}, ["pause"],
+        {"action": "cancel", "command_id": COMMAND_ID},
     ):
         with pytest.raises(CommandPayloadError):
             _invoke(spec, invalid)
     assert len(service.calls) == before
-    assert service.calls[-2:] == [("control-all-tasks", "pause"), ("control-all-tasks", "resume")]
+    assert service.calls[-3:] == [
+        ("control-all-tasks", action) for action in ("pause", "resume", "cancel")
+    ]
 
 
 @pytest.mark.parametrize(
     ("action", "result"),
     (
         ("pause", object()),
-        ("pause", service_module.BulkControlView(0, 0, 0, 0, 1)),
-        ("resume", service_module.BulkControlView(0, 1, 0, 0, 1)),
-        ("pause", service_module.BulkControlView(-1, 0, 0, 0, 0)),
-        ("pause", service_module.BulkControlView(True, 0, 0, 0, 0)),
-        ("resume", service_module.BulkControlView(0, 0, 0, 0, MAX_JAVASCRIPT_SAFE_INTEGER + 1)),
+        ("pause", service_module.BulkControlView(0, 0, 0, 0, 1, 0)),
+        ("resume", service_module.BulkControlView(0, 1, 0, 0, 1, 0)),
+        ("pause", service_module.BulkControlView(1, 0, 0, 0, 0, 1)),
+        ("resume", service_module.BulkControlView(0, 0, 0, 0, 1, 1)),
+        ("cancel", service_module.BulkControlView(1, 0, 0, 0, 0, 1)),
+        ("cancel", service_module.BulkControlView(0, 1, 0, 0, 0, 1)),
+        ("cancel", service_module.BulkControlView(0, 0, 1, 0, 0, 1)),
+        ("cancel", service_module.BulkControlView(0, 0, 0, 1, 0, 1)),
+        ("cancel", service_module.BulkControlView(0, 0, 0, 0, 1, 1)),
+        ("pause", service_module.BulkControlView(-1, 0, 0, 0, 0, 0)),
+        ("pause", service_module.BulkControlView(True, 0, 0, 0, 0, 0)),
+        ("resume", service_module.BulkControlView(0, 0, 0, 0, MAX_JAVASCRIPT_SAFE_INTEGER + 1, 0)),
+        ("cancel", service_module.BulkControlView(0, 0, 0, 0, 0, -1)),
+        ("cancel", service_module.BulkControlView(0, 0, 0, 0, 0, MAX_JAVASCRIPT_SAFE_INTEGER + 1)),
     ),
 )
 def test_bulk_control_command_refuses_malformed_registry_result(action, result) -> None:

@@ -720,6 +720,8 @@ class TaskLifecyclePort(Protocol):
 
     def resume_all_task_sessions(self) -> object: ...
 
+    def cancel_all_task_sessions(self) -> object: ...
+
     def close_task(
         self,
         task_id: str,

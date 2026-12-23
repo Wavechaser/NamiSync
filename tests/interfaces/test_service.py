@@ -5566,6 +5566,10 @@ def test_bulk_task_controls_return_dispatcher_counts_and_refuse_after_close() ->
             calls.append("resume_all")
             return BulkControlResult(resumed=5)
 
+        def cancel_all(self) -> BulkControlResult:
+            calls.append("cancel_all")
+            return BulkControlResult(canceling=6)
+
         def shutdown(self, timeout: float) -> object:
             return SimpleNamespace(complete=True, unfinished=(), custody_released=True)
 
@@ -5579,10 +5583,74 @@ def test_bulk_task_controls_return_dispatcher_counts_and_refuse_after_close() ->
 
     service = make_service(dispatcher=Dispatcher(), observer=Observer(), runtime=Runtime())
 
-    assert service.pause_all_task_sessions() == service_module.BulkControlView(1, 2, 3, 4, 0)
-    assert service.resume_all_task_sessions() == service_module.BulkControlView(0, 0, 0, 0, 5)
+    assert service.pause_all_task_sessions() == service_module.BulkControlView(1, 2, 3, 4, 0, 0)
+    assert service.resume_all_task_sessions() == service_module.BulkControlView(0, 0, 0, 0, 5, 0)
+    assert service.cancel_all_task_sessions() == service_module.BulkControlView(0, 0, 0, 0, 0, 6)
     service.close()
-    for control in (service.pause_all_task_sessions, service.resume_all_task_sessions):
+    for control in (
+        service.pause_all_task_sessions,
+        service.resume_all_task_sessions,
+        service.cancel_all_task_sessions,
+    ):
         with pytest.raises(TaskUnavailableError):
             control()
-    assert calls == ["pause_all", "resume_all"]
+    assert calls == ["pause_all", "resume_all", "cancel_all"]
+
+
+def test_cancel_all_through_the_registry_stops_every_live_session_and_no_ended_one(
+    tmp_path: Path,
+) -> None:
+    from namisync.interfaces.web.drain import TaskRegistry
+
+    entered, release = Event(), Event()
+    scanned: list[str] = []
+    names = ("ended", "running", "held", "pending")
+    for name in names:
+        (tmp_path / name).mkdir()
+    with service_module.NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        registry = TaskRegistry(service)
+        original = service._runtime._inventory_deps
+
+        def scanner(root, *args, **kwargs):
+            name = Path(root.path).name
+            scanned.append(name)
+            if name == "running":
+                entered.set()
+                assert release.wait(30)
+            return original.scanner(root, *args, **kwargs)
+
+        service._runtime._inventory_deps = replace(original, scanner=scanner)
+
+        def start(name: str) -> str:
+            session_id = service.start_inventory(root_path=str(tmp_path / name)).session_id
+            service.observe(session_id, lambda _update: None)
+            return session_id
+
+        def state(session_id: str) -> str:
+            return service._dispatcher.get(session_id).state.value
+
+        try:
+            ended = start("ended")
+            before = service.wait(ended)
+            assert before.state == "completed"
+            running = start("running")
+            assert entered.wait(30)
+            held = start("held")
+            counts = registry.control_all_tasks("pause")
+            assert (counts.held, counts.still_running) == (1, 1)
+            pending = start("pending")
+            assert [state(each) for each in (running, held, pending)] == [
+                "running", "paused", "pending"]
+
+            assert registry.control_all_tasks("cancel") == service_module.BulkControlView(
+                0, 0, 0, 0, 0, 3
+            )
+            # Asked already, the running scan is not counted again.
+            assert state(running) == "canceling"
+            assert registry.control_all_tasks("cancel").canceling == 0
+        finally:
+            release.set()
+        assert [service.wait(each).state for each in (running, held, pending)] == ["canceled"] * 3
+        assert service.wait(ended) == before
+        assert registry.control_all_tasks("cancel").canceling == 0
+    assert scanned == ["ended", "running"]

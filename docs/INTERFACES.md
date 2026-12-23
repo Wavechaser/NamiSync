@@ -782,7 +782,7 @@ inventory, inventory refresh and integrity, Plan again, replacement and executio
 execution recovery; task-bound reads of plan setup, projections, selection
 membership, inventory detail, execution summary, items and evidence, integrity
 items and copied paths; inventory visibility changes; cancellation, pause and
-resume, Pause all and Resume all across task sessions,
+resume, Pause all, Resume all and Cancel all across task sessions,
 exact task/session reobservation, terminal-session release,
 and task close. A shell owns only its task id; it creates no request, plan,
 session, observer, or domain result. The application mints the task id and

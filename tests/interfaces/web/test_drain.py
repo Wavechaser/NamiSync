@@ -1442,18 +1442,20 @@ def test_bulk_control_routes_to_the_lifecycle_and_refuses_after_close() -> None:
     service = _Service()
     registry = TaskRegistry(service)
 
-    assert registry.control_all_tasks("pause") == service_module.BulkControlView(1, 2, 0, 0, 0)
-    assert registry.control_all_tasks("resume") == service_module.BulkControlView(0, 0, 0, 0, 3)
+    assert registry.control_all_tasks("pause") == service_module.BulkControlView(1, 2, 0, 0, 0, 0)
+    assert registry.control_all_tasks("resume") == service_module.BulkControlView(0, 0, 0, 0, 3, 0)
+    assert registry.control_all_tasks("cancel") == service_module.BulkControlView(0, 0, 0, 0, 0, 4)
     with pytest.raises(ValueError, match="bulk control action"):
-        registry.control_all_tasks("cancel")
+        registry.control_all_tasks("stop")
     assert service.lifecycle_calls == [
-        ("pause_all_task_sessions",), ("resume_all_task_sessions",)
+        ("pause_all_task_sessions",), ("resume_all_task_sessions",), ("cancel_all_task_sessions",)
     ]
 
     registry.begin_close()
-    with pytest.raises(TaskUnavailableError):
-        registry.control_all_tasks("pause")
-    assert len(service.lifecycle_calls) == 2
+    for action in ("pause", "resume", "cancel"):
+        with pytest.raises(TaskUnavailableError):
+            registry.control_all_tasks(action)
+    assert len(service.lifecycle_calls) == 3
 
 
 def test_terminal_session_release_lost_response_replay_is_idempotent() -> None:

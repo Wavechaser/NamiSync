@@ -391,7 +391,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   finishes them a few at a time and asks again by itself if NamiSync is briefly
   busy.
 
-#### Dispatcher: Cancel all (2026-12-24)
+#### Cancel all in the dispatcher, service and bridge (2026-12-24)
 
 - `Dispatcher.cancel_all()` requests cancellation of every live session at one
   moment, beside Pause all and Resume all. It shares single cancel's step, so
@@ -399,7 +399,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   No queued session starts on a volume a canceled one frees, sessions admitted
   afterwards run normally, and a session that had already ended keeps its
   outcome. `BulkControlResult` gains `canceling`, the sessions this call asked
-  to cancel. No service, bridge or page uses it yet.
+  to cancel.
+- `control_all_tasks` accepts `cancel` beside `pause` and `resume`, and every
+  reply carries `canceling`. A running database restore is not a session and is
+  left alone. No page control calls it yet.
 
 #### Name Check outcome or Reload view while updates are lost (2026-12-24)
 

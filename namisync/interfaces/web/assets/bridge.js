@@ -1339,8 +1339,8 @@ export function cancelTaskSession(taskId, sessionId, onDelayed = null) {
 }
 
 export function controlAllTasks(action, onDelayed = null) {
-  if (!["pause", "resume"].includes(action)) {
-    throw new TypeError("controlAllTasks requires pause or resume");
+  if (!["pause", "resume", "cancel"].includes(action)) {
+    throw new TypeError("controlAllTasks requires pause, resume or cancel");
   }
   return dispatchAttempt(
     "control_all_tasks",
@@ -4493,11 +4493,11 @@ function validateControlReceipt(value, sessionId) {
 }
 
 function validateBulkControlCounts(value, action) {
-  const keys = ["paused", "held", "already_pausing", "still_running", "resumed"];
-  const unused = action === "pause" ? ["resumed"] : keys.slice(0, 4);
+  const keys = ["paused", "held", "already_pausing", "still_running", "resumed", "canceling"];
+  const used = { pause: keys.slice(0, 4), resume: ["resumed"], cancel: ["canceling"] }[action];
   return isExactObject(value, keys)
-    && keys.every((key) => isNonnegativeInteger(value[key]))
-    && unused.every((key) => value[key] === 0);
+    && keys.every((key) => isNonnegativeInteger(value[key])
+      && (used.includes(key) || value[key] === 0));
 }
 
 function isLocationId(value) {

@@ -226,11 +226,15 @@ class _Service:
 
     def pause_all_task_sessions(self):
         self.lifecycle_calls.append(("pause_all_task_sessions",))
-        return service_module.BulkControlView(1, 2, 0, 0, 0)
+        return service_module.BulkControlView(1, 2, 0, 0, 0, 0)
 
     def resume_all_task_sessions(self):
         self.lifecycle_calls.append(("resume_all_task_sessions",))
-        return service_module.BulkControlView(0, 0, 0, 0, 3)
+        return service_module.BulkControlView(0, 0, 0, 0, 3, 0)
+
+    def cancel_all_task_sessions(self):
+        self.lifecycle_calls.append(("cancel_all_task_sessions",))
+        return service_module.BulkControlView(0, 0, 0, 0, 0, 4)
 
     def start_task_setup_plan(
         self,

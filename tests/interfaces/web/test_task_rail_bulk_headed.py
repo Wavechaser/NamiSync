@@ -75,7 +75,7 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         assert report["left"]["shown"] == [True, False, False]
         assert report["left"]["hiddenLine"] == "2 tasks hidden by the filter."
         # Exactly one bulk request per press; a duplicate or extra request fails here.
-        zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed"), 0)
+        zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling"), 0)
         assert report["queue"]["controls"] == [
             {"action": "pause", "result": {**zero, "held": 2, "still_running": 1}},
             {"action": "resume", "result": {**zero, "resumed": 2}},

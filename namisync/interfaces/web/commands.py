@@ -143,6 +143,13 @@ _READINESS_CHALLENGE = re.compile(r"[0-9a-f]{32}")
 _SLOT_ID = re.compile(r"slot-[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
 
+# Each control_all_tasks action and the counts it may report; the others stay zero.
+_BULK_CONTROL_COUNTS = {
+    "pause": ("paused", "held", "already_pausing", "still_running"),
+    "resume": ("resumed",),
+    "cancel": ("canceling",),
+}
+
 SERVICE_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
     {
         BulkControlView,
@@ -2157,13 +2164,14 @@ def production_command_specs(
         result = registry.control_all_tasks(payload.action)
         if type(result) is not BulkControlView:
             raise RuntimeError("task registry returned invalid bulk control data")
-        unused = ("resumed",) if payload.action == "pause" else (
-            "paused", "held", "already_pausing", "still_running"
-        )
+        used = _BULK_CONTROL_COUNTS[payload.action]
         if not all(
             _is_javascript_safe_integer(getattr(result, name))
             for name in BulkControlView.__slots__
-        ) or any(getattr(result, name) != 0 for name in unused):
+        ) or any(
+            getattr(result, name) != 0
+            for name in BulkControlView.__slots__ if name not in used
+        ):
             raise RuntimeError("task registry returned invalid bulk control data")
         return result
 
@@ -4275,7 +4283,7 @@ def _validate_control_all_tasks(value: object) -> _ControlAllTasksPayload:
     if type(value) is not dict or set(value) != {"action"}:
         raise CommandPayloadError("control_all_tasks payload is invalid")
     action = value["action"]
-    if type(action) is not str or action not in {"pause", "resume"}:
+    if type(action) is not str or action not in _BULK_CONTROL_COUNTS:
         raise CommandPayloadError("control_all_tasks payload is invalid")
     return _ControlAllTasksPayload(action)
 
