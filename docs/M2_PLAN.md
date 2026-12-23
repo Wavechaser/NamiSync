@@ -20,8 +20,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's pruning, manual and
 automatic, reset and recovery messages are complete.
-B22 and B11 are active (user, 2026-12-23); B11's later commits follow B22's,
-which share files. B9a–B9d precede B10a–B10d and await a design recheck. Both former B20 outcomes are
+B22 and B11 are complete (2026-12-23). B10a is active; B9a follows it, then
+B9b to B9d and B10b to B10d, under the B9 recheck. Both former B20 outcomes are
 [deferred beyond Segment B](#ride-alongs-and-later).
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1205,80 +1205,46 @@ Checkpoints:
     a network share, power loss, a packaged build, a screen reader.
   - **Non-goals.** Pruning by run, activity or folder, History export, and
     any change to the append-only triggers.
-- **M2-B22 Ledger references across a restore** (active, accepted 2026-12-23; split from M2-B3b by
-  user decision, 2026-12-20). A desktop action that uses a ledger id read
-  before another process restored the ledger refuses instead of reaching
-  another file or folder. Depends on M2-B3b, whose own restore refuses while
-  such views are open.
-  - **Bind when reading.** Read the [ledger instance](DATABASE.md#ledger-instance-and-ids)
-    in the same snapshot as the ids. One Inventory view or Recents list can
-    carry it once for all its rows. A selection or request that leaves that
-    view keeps the originating instance. A blank task needs no stamp.
-  - **Validate when consuming.** Compare the instance in the snapshot that
-    resolves the id or under the recorder's claim through the write. An
-    earlier admission check alone leaves a gap. For a short operation a
-    shared claim can instead span the original read through final use.
-  - **Never silently rebind.** A fresh read belongs to the new instance.
-    Never give its stamp to earlier selections, pending requests or results.
-    Refuse stale actions and keep old results off replacement rows.
-  - **Inherited from M2-B3b**, with the locations Setup remembers.
-    - Inventory acknowledge and restore by row id are not plans, so the
-      plan's instance check does not cover them (M2-A4).
-    - Inventory rows keep a paused integrity run's labels, and since M2-B7 O3
-      a run's unrecorded results, after a CLI restore until the run is resumed
-      or canceled, or until Refresh; the page cannot see the restore without
-      reading the ledger instance (user, 2026-12-18). Inferred, not
-      reproduced: after a restore and a Refresh, a reused row id could attach
-      a kept run result to another file, as error and canceled items could.
-    - Ledger ids are reused after a restore, because the restored file brings
-      back its own `sqlite_sequence` (M2-B6's checkpoint review, reproduced).
-      Every consumer that keeps a ledger id across a restore must pair it with
-      the ledger instance. History's location lookup is guarded by its lineage
-      check, which could misplace a run only if the clock stepped backwards
-      across the restore (inferred).
+- **M2-B22 Ledger references across a restore** (complete, 2026-12-23; accepted 2026-12-23; split from M2-B3b by
+  user decision, 2026-12-20). An action that uses a ledger id read before
+  another process restored the ledger refuses instead of reaching another
+  file or folder. A restore reuses location and row ids, because the
+  restored file brings back its own `sqlite_sequence`.
+  - **Rules kept.** Bind when reading: for a fresh binding read the
+    [ledger instance](DATABASE.md#ledger-instance-and-ids) before the ids,
+    and against a known instance compare after reading. Validate when
+    consuming: in the snapshot that resolves the id, or under the
+    recorder's claim through the write. Never give a fresh read's stamp to
+    earlier selections, pending requests or results.
   - **Consequence** (user, 2026-12-20). Below executing an invalid plan,
     since Inventory does not act on files, but still meaningful:
     acknowledging another folder's missing records, or attaching a
     successful integrity result to another file, makes the evidence
     untrustworthy.
-  - **Reproduced** (M2-B3b outcome 5's review, 2026-12-20, with the restore
-    injected). `start_inventory` compares the ledger instance at admission and
-    then drops it: `InventoryRequest` carries only the location id, and
-    `_bind_request_location` looks it up again. A command-line restore between
-    the two scanned and recorded another folder than the one chosen. Plans
-    are not affected, since they use the volume and path.
-    `probe_recent_pairs` replies with ids and no instance, so an old Recents
-    list can show another folder's availability; choosing one is refused.
-  - **Proposed outcomes.**
-    1. Preserve the instance through Recents probes, Setup selection and
-       Inventory and integrity admission, including the final folder lookup.
-    2. Bind Inventory views and selections to their instance through
-       acknowledge and restore of missing rows.
-    3. Keep retained integrity results, including unrecorded items, from
-       attaching to replacement rows after Refresh or resume.
-    4. **Conditional.** After tracing the first three outcomes, report the
-       cost of letting passive views stay open during a desktop ledger
-       restore. Keep close-first if this needs a new cross-task protocol.
-       Reviewed plans, pending admissions, queued, running or paused work
-       and unresolved mutations still block restore. If narrowed, retire
-       stale actions and row associations, preserve historical results and
-       offer a fresh folder lookup without rescanning. Use the desktop's
-       restore signal locally. An external change may surface on the next
-       read or action. A late reply must never reactivate a retired view.
-  - **Delivery** (2026-12-23). Two commits. The first covers outcome 1 and
-    records the instance in an Inventory task's details. The second binds
-    that task's reads, Refresh, integrity and acknowledge or restore to
-    it, which covers outcomes 2 and 3: a task never shows a replacement
-    ledger's rows. Outcome 4 is reported as a cost and not built.
-  - **Verification.** From another process, restore a ledger that reuses
-    both location and row ids for different folders and files. Exercise a
-    restore between admission and binding, a hidden tab, a read in flight,
-    a stale selection and a retained integrity result. Verify no action or
-    result reaches the replacement records and fresh choices still work.
-    If outcome 4 ships, repeat through desktop restore and check its blockers.
+  - **Shipped.** `2876cee4`: Recents, Setup and Inventory or integrity
+    starts keep the instance through the final folder lookup and the claim
+    (BUG-0460). `b7eedece`: an Inventory view's reads, acknowledge and
+    restore of missing rows, and retained integrity results are bound to
+    the view's instance (BUG-0461). `dd57b77f`, added by user decision,
+    2026-12-23: `namisync verify --run` and `missing acknowledge` or
+    `restore` on the command line (BUG-0464, BUG-0466, BUG-0472).
+  - **Not built** (outcome 4, reported as a cost). Letting finished
+    Inventory tasks stay open during a desktop ledger restore is small and
+    needs no cross-task protocol if they are left out of the restore's
+    blocker list; forget and purge must keep blocking. It needs a new
+    notification only if open pages must say "replaced" at once. Inferred
+    from code, not prototyped. Close-first stays.
+  - **Verified.** Outcome reviews with a real child-process restore that
+    reuses both location and row ids, and a black-box checkpoint review at
+    `b7eedece`: a randomized probe of desktop work beside a looping restore
+    reported about 1,800 violations a run before the row and none after,
+    over 122 landed restores. Not reached: the rendered page, two desktop
+    processes at once, and ledger and History restored in one sequence.
+  - **Open in BUGS, older than the row.** BUG-0462 and BUG-0463, BUG-0465,
+    BUG-0467 to BUG-0469. A location id the user copied from an earlier
+    listing acts on whichever folder holds it now.
   - **Non-goals.** Schema or primary key changes, polling, automatic scans
-    and redesigning task persistence. Reuse existing plan, resume, purge
-    and forget checks.
+    and redesigning task persistence.
 - **M2-B9 Same-task retry and Edit setup** (proposed). Split into B9a to
   B9d on 2026-12-23. Depends on A5 and B6. Reconcile Plan Again in
   [FEATURES](FEATURES.md) with the [feature specification](#feature-specification).
@@ -1431,7 +1397,7 @@ Checkpoints:
     v8, v9 and v10, both pruning stages, backup, restore with a reused
     numeric id and reset. Not reached: a full disk, an input method, and
     a restore started from the window's own Database page.
-  - **Found, older than this row, to be filed in BUGS.** `namisync check`
+  - **Found, older than this row** (BUG-0470, BUG-0471). `namisync check`
     reports a History with a violated table check as ok while `backup`
     refuses it. A claim file held by another program is described as a
     permission problem.
