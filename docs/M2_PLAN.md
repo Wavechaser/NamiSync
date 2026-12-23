@@ -1508,7 +1508,20 @@ Checkpoints:
     inventory only when usable. Show actionable Check or Reload guidance
     when Plan or Inventory loses observation. Recommend Resume all only
     when it can release that particular task.
-- **M2-B10c Stop all and terminal releases** (proposed, after B10b).
+  - **Shipped so far** (`7e251022`, `7ce56237`, `2f28275e`). The filter,
+    rail cards that name only controls they can reach, and Check or
+    Reload guidance when updates are lost. A pair batch with an unknown
+    start and an unknown Acknowledge or Restore are Needs attention. A
+    task holding only queued pairs stays Not started with Close allowed;
+    B10d must skip it by `batchState`.
+  - **Open** (user, asked 2026-12-24). Whether these move to Needs
+    attention, and whether their cards change: a failed, partial, refused
+    or mismatched sync followed by a completed Refresh (green); a
+    standalone Verify canceled after a mismatch (gray); a canceled run
+    with degraded recording (gray); a scan completed with inaccessible
+    folders (green). The page holds an execution's result in memory, so
+    after a reload the first case needs a host fact.
+- **M2-B10c Stop all and terminal releases** (active, accepted 2026-12-23).
   Pause all before showing the count for confirmation. Pause the batch
   runner between submissions and leave unsubmitted rows queued. On
   confirmation issue one server-side bulk cancellation, a new dispatcher
@@ -1528,6 +1541,26 @@ Checkpoints:
     Inject a stalled release and a lost reply. Other tasks must still drain
     without duplicates or stale releases. Keep the existing limits of 64
     browser attempts, 64 command posts and 144 admitted host handlers.
+  - **Recheck** (against `2f28275e`, 2026-12-24). A page loop over
+    single cancels lost cancels at the command limits, so the server-side
+    operation stands. Unpaced, 38 to 63 of 127 tasks needed a manual
+    Retry and Pause all did not stop the batch runner.
+  - **Shipped so far.** Paced releases and Setup reads, with a release
+    refused as busy queued again on the polls' delay table
+    (`0952ee72`); dispatcher `cancel_all` (`b16033f4`);
+    `control_all_tasks` cancel (`d6173f65`); Pause all halts the pair
+    batch and Resume all continues it (`17d643da`). The Stop all button
+    and dialog remain.
+  - **Decisions** (orchestrator, 2026-12-24; open to the user). The busy
+    re-queue is the one automatic repeat: a busy refusal had no effect,
+    and an unknown outcome is still never repeated. A pair in flight at
+    Pause all may arrive unheld; a halted batch blocks other batches;
+    the batch continues if Resume all is refused. Stop all is built as a
+    third header button pending the user's word on placement.
+  - **Filed.** [BUG-0479](BUGS.md#bug-0479) shutdown can strand an idle
+    paused session; [BUG-0480](BUGS.md#bug-0480) a burst of
+    finalizations can degrade audits on slow storage, awaiting a
+    decision on fixing it at the History writer.
 - **M2-B10d Close finished tasks** (proposed, after B10c). Offer Close
   finished tasks and Close other finished tasks. Tasks not started are
   eligible too, and their count may be shown (user, 2026-12-23). One
