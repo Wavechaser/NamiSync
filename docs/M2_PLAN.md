@@ -20,7 +20,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's pruning, manual and
 automatic, reset and recovery messages are complete.
-B22 and B11 are complete (2026-12-23). B10a is active; B9a follows it, then
+B22, B11 and B10a are complete (2026-12-23). B9a is active, then
 B9b to B9d and B10b to B10d, under the B9 recheck. Both former B20 outcomes are
 [deferred beyond Segment B](#ride-alongs-and-later).
 
@@ -1269,7 +1269,7 @@ Checkpoints:
       first. The predecessor wait, typed hold reason and cancel deadline
       are [deferred](#ride-alongs-and-later).
     - Verification retry stays a new session in the same task.
-- **M2-B9a Admitted bindings and Edit setup** (proposed, after B6). Keep
+- **M2-B9a Admitted bindings and Edit setup** (active, accepted 2026-12-23). Keep
   admitted folder identities with the task even if no plan was produced.
   Prefill the draft from the task's settings. Resolve Sync folders and
   Inventory roots afresh, including offline, ambiguous and changed mounts.
@@ -1320,17 +1320,38 @@ Checkpoints:
 - **M2-B10 Rail actions** (proposed; B10b to B10d after B9b). Split into B10a to B10d on
   2026-12-23. Also depends on A5 and B8. Review each part separately, then
   exercise the actions together on a full rail with B9 replacements.
-- **M2-B10a Stop checking, scanning and planning** (active, accepted 2026-12-23; beside B9a).
-  Offer individual Stop through planning. Add cooperative cancellation
-  checks in planner loops (user decision, 2026-11-24) and between the
-  scans and saving the plan, with none after the save. Add the bridge
-  command that cancels a plan or scan session without closing its task.
-  Stop is offered once the session is known. Checking has no session, so
-  its Stop abandons the folder check. Compare time from
-  cancel to custody release with A2's measurements. A stop during planning
-  ends canceled, releases volume custody and publishes no plan. Setup and
-  bindings remain available for B9. A late stop leaves a finished outcome
-  unchanged, including after release.
+- **M2-B10a Stop checking, scanning and planning** (complete, 2026-12-23; accepted 2026-12-23).
+  A task offers Cancel during its folder check, its scans and planning
+  without closing it (`2befcd5c`).
+  - **Shipped.** Cancellation checks in the planner, adoption and
+    fingerprint loops and in the plan workflow up to the save, none after
+    it. A canceled plan session saves and publishes no plan and releases
+    custody once. Bridge command `cancel_task_session`; a late stop leaves
+    a finished outcome unchanged. Canceling the folder check abandons the
+    start before dispatch.
+  - **Decision** (user, 2026-12-23, after a recurrence pause on three
+    instances of a stop held before its session was known). The page
+    holds no stop without a session: Cancel is not offered between
+    dispatch and the session being known, with no deferred cancel,
+    timeout, retry or recovery protocol. Cancel feedback states only what
+    has happened: requested after a cancel was sent, canceled from the
+    terminal outcome. The rule also covers the closing text and a run's
+    time line.
+  - **Verified.** Eighty real plan sessions stopped at random instants: a
+    plan was kept exactly when its session completed, and no custody was
+    left. Plans are identical without a cancel. Page states compared with
+    base over 220 start outcomes, and Check outcome over 444 combinations
+    of start, cancel and session state. Real-window cancels during a plan
+    scan, planning, a first scan and a Refresh.
+  - **Observed, not accepted as a bound** ([PERFORMANCE](PERFORMANCE.md)).
+    Cancel to custody release during planning: 61 ms median, 1.76 s at
+    most at 100k files; the longest stretch without a check reached 2.7 s
+    in the preflight judgment for 90k removals.
+  - **Left.** After a canceled plan or first scan the page says to create
+    a new task; B9 replaces that wording. Closing in the few milliseconds
+    between a session ending and its record landing can still read
+    "Canceling and closing…". The check of the actions together on a full
+    rail waits for B10d.
 - **M2-B10b Rail groups, filtering and guidance** (proposed, after B9b).
   Derive one group per task and the available actions from server status
   using B9's eligibility rules. The host publishes safe to close on the
