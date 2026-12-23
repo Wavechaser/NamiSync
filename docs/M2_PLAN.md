@@ -1335,7 +1335,8 @@ Checkpoints:
     refuses for a folder-mounted volume without calling it disconnected.
   - **Commits.** (1) Host replacement, the cap threshold and late
     controls for a closed task. (2) Page submission, Retry, host rail
-    order and texts. (3) Previous run.- **M2-B9c Verification retry** (proposed, after B9b). Distinguish retrying
+    order and texts. (3) Previous run.
+- **M2-B9c Verification retry** (proposed, after B9b). Distinguish retrying
   Sync from retrying Verify or verifying remaining files. Cover standalone
   and copied-file verification. Resolve the intended scope afresh without
   widening a selection or carrying progress or candidates forward. Verify
