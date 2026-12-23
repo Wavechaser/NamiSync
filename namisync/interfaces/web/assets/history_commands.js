@@ -38,6 +38,7 @@ export const NEWER_PAGES = 64;
 // another. Run detail shows the committed prefix under the watermark its first
 // page captured, stops where a page reports no more, and Refresh starts a new
 // traversal without one. render(model) receives a frozen model of what to show.
+// It also owns the note editor (M2-B11, below).
 // openInSetup(entry, report) creates a new task whose Setup takes a sync run's
 // recorded folders as typed text (app.js), reports its delays and refusals and
 // answers when it ends.
@@ -57,6 +58,13 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
   // Open in Setup's attempt: the run it was asked from, whether it still runs
   // (one at a time) and the last cause it reported, shown with that run only.
   let opening = null;
+  // The one note editor: the run it belongs to; base, the stored note a save
+  // replaces, as a reply gave it (null: none); the draft; its state ("editing",
+  // "saving", or how the last save ended) with that save's direction and delay.
+  // It shows with its run only and outlives a move away from it; editing
+  // another run's note replaces it, but not while a save runs, so the save's
+  // result always has its editor.
+  let editor = null;
 
   // wanted: the item page the user last asked for, which Refresh returns to.
   function emptyDetail(token, wanted = 0) {
@@ -100,8 +108,35 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
           running: opening?.running === true,
           message: opening?.run === run ? opening.message : null,
         }),
+        note: noteModel(shown),
       }),
     }));
+  }
+
+  // The stored note is the summary's; without one, only what a save that found
+  // another note was told. moved: the stored note is neither the one the draft
+  // began from nor the draft.
+  function noteModel(shown) {
+    const own = editor?.run === shown.token ? editor : null;
+    const read = shown.summaryState === "found";
+    const stored = read ? shown.summary.note : own?.state === "changed" ? own.base : null;
+    return Object.freeze({
+      stored,
+      offered: read && own === null,
+      waiting: editor?.state === "saving",
+      editing: own === null ? null : Object.freeze({
+        text: own.text, state: own.state, direction: own.direction, delayed: own.delayed,
+        limit: bridge.HISTORY_NOTE_CHARACTERS, length: [...own.text].length,
+        moved: read && stored !== own.base && (stored ?? "") !== own.text,
+        savable: savable(shown.token),
+      }),
+    });
+  }
+
+  // Whether this run's draft can be sent now: not while a save runs, nor for a
+  // run History does not hold.
+  function savable(run) {
+    return editor?.run === run && !["saving", "unknown-run"].includes(editor.state);
   }
 
   // A read's lease: current while "history-read" holds and History shows.
@@ -158,6 +193,16 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     }
     if (!live()) return;
     Object.assign(detail, { summary: reply.run, summaryState: reply.state, summaryReason: reply.reason, summaryDelayed: false });
+    // A fresh read answers what an unconfirmed save or a missing run left open,
+    // and a note that changed since is said instead. The draft keeps its base.
+    // A read without the run ends whatever its last save said.
+    if (editor?.run === token && editor.state !== "saving") {
+      if (reply.state === "unknown-run") Object.assign(editor, { state: "unknown-run", direction: null });
+      else if (reply.state === "found"
+          && (reply.run.note !== editor.base || ["unconfirmed", "unknown-run"].includes(editor.state))) {
+        Object.assign(editor, { state: "editing", direction: null });
+      }
+    }
     publish();
   }
 
@@ -303,6 +348,74 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
     });
   }
 
+  function editNote() {
+    if (nav.location.page !== "history" || detail.token !== nav.location.run
+        || detail.summaryState !== "found" || editor?.run === detail.token || editor?.state === "saving") return;
+    const { note } = detail.summary;
+    editor = { run: detail.token, base: note, text: note ?? "", state: "editing", direction: null, delayed: false };
+    publish();
+  }
+
+  // A changed draft ends what the last save said of the old one.
+  function typeNote(text) {
+    if (!savable(detail.token) || text === editor.text) return;
+    Object.assign(editor, { text, state: "editing", direction: null });
+    publish();
+  }
+
+  function cancelNote() {
+    if (editor === null || editor.run !== nav.location.run || editor.state === "saving") return;
+    editor = null;
+    publish();
+  }
+
+  // The stored note a save's reply gave. With no summary to show it in, the
+  // run is read again; a read still running may answer from before the save.
+  function adoptNote(run, note) {
+    if (detail.token !== run) return;
+    if (detail.summaryState === "found") detail.summary = Object.freeze({ ...detail.summary, note });
+    else if (nav.location.page === "history") readRun(detail.wanted);
+  }
+
+  // One save at a time; the draft waits unchanged for its reply. The stored
+  // note a reply gives is its run's, shown whatever editor is open; the rest is
+  // for the editor that asked. A note that changed becomes the base, so saving
+  // again replaces the note the page then shows.
+  async function saveNote() {
+    if (!savable(detail.token) || nav.location.run !== detail.token) return;
+    const attempt = editor;
+    const { run } = attempt;
+    Object.assign(attempt, { state: "saving", direction: null, delayed: false });
+    publish();
+    let sent;
+    try {
+      sent = bridge.saveHistoryNote(run, attempt.base, attempt.text, () => {
+        if (editor !== attempt || attempt.state !== "saving") return;
+        attempt.delayed = true;
+        publish();
+      });
+    } catch {
+      // Far past the limit: refused before anything is sent.
+      attempt.state = "note-invalid";
+      publish();
+      return;
+    }
+    const reply = await sent.catch(() => ({ state: "unconfirmed", reason: null, direction: null }));
+    const stored = ["saved", "changed"].includes(reply.state);
+    // The run may have been read as gone while the save ran.
+    const gone = !stored && detail.token === run && detail.summaryState === "unknown-run";
+    if (stored) adoptNote(run, reply.note);
+    if (editor === attempt) {
+      if (reply.state === "saved") editor = null;
+      else if (gone) Object.assign(attempt, { state: "unknown-run", direction: null });
+      else {
+        if (reply.state === "changed") attempt.base = reply.note;
+        Object.assign(attempt, { state: reply.reason ?? reply.state, direction: reply.direction });
+      }
+    }
+    publish();
+  }
+
   function itemPage(index) {
     const pages = detail.through === null ? 0 : Math.ceil(detail.through / pageSize());
     if (nav.location.run === null || detail.itemState !== "listed" || !Number.isSafeInteger(index)
@@ -313,5 +426,6 @@ export function createHistoryCommands({ nav, render, openInSetup }) {
   publish();
   return Object.freeze({
     enter, refresh, setFilter, setRange, older, newer, newest, openRun, back, itemPage, openInSetup: openRunInSetup,
+    editNote, typeNote, cancelNote, saveNote,
   });
 }

@@ -384,6 +384,14 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Add a note to a History run (2026-12-23)
+
+- A run's detail in History takes one short note: add, edit or remove it
+  there; `namisync history RUN` prints it. History moves to v11.
+- A save is refused, with the draft kept, when the stored note changed
+  since editing began or History no longer holds the run. Holding Enter
+  cannot save twice.
+
 #### Refuse folders chosen before another program restored the ledger (2026-12-23)
 
 - An Inventory or integrity start, Refresh and Verify keep the ledger

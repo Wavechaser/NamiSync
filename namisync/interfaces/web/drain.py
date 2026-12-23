@@ -833,7 +833,7 @@ class TaskRegistry:
     def apply_preset(self, name):
         return self._lifecycle.apply_preset(name)
 
-    # History reads (M2-B6) are not task-bound either: read-only plain passes.
+    # History reads (M2-B6) and a run's note (M2-B11) are not task-bound either: plain passes.
 
     def list_history_page(self, limit, *, activity_kind, since, until, after):
         return self._lifecycle.list_history_page(
@@ -850,6 +850,9 @@ class TaskRegistry:
             run_token, after_order=after_order, through_order=through_order,
             removed_item_count=removed_item_count, limit=limit,
         )
+
+    def save_history_note(self, run_token, expected, note):
+        return self._lifecycle.save_history_note(run_token, expected, note)
 
     # The Data page's reads and its forget and purge (M2-B3a) are not
     # task-bound: the service checks the window's tasks itself.

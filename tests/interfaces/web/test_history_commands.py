@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -44,6 +46,7 @@ from namisync.db.schema import (
     initialize_history,
     initialize_ledger,
 )
+from namisync.interfaces.database_guidance import desktop_history
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.web import commands
 from namisync.interfaces.web.bridge import (
@@ -53,6 +56,7 @@ from namisync.interfaces.web.bridge import (
 )
 from namisync.interfaces.web.commands import CommandPayloadError, production_command_specs
 from namisync.interfaces.web.drain import TaskRegistry
+from namisync.interfaces.web.host import _desktop_close_hooks, _quiesce_desktop
 from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.interfaces.web.slots import FolderSlotTable
 from namisync.workflows import HISTORY_ACTIVITY_KINDS
@@ -79,7 +83,7 @@ from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
 
 PROJECT_ROOT = Path(__file__).parents[3]
 OPEN = ReadinessContext(CommandPhase.OPEN, 7)
-HISTORY_COMMANDS = ("list_history_runs", "read_history_run", "read_history_items")
+HISTORY_COMMANDS = ("list_history_runs", "read_history_run", "read_history_items", "save_history_note")
 WHOLE, PREFIX, OPEN_RUN, VERIFY_RUN = ("1" * 32, "2" * 32, "3" * 32, "4" * 32)
 
 
@@ -188,6 +192,12 @@ def _items(dispatcher, token, after=0, through=None, removed=0):
     return _call(dispatcher, "read_history_items", {
         "run_token": token, "after_order": after, "through_order": through,
         "removed_item_count": None if through is None else removed,
+    })
+
+
+def _save(dispatcher, token, expected, note):
+    return _call(dispatcher, "save_history_note", {
+        "run_token": token, "expected_note": expected, "note": note,
     })
 
 
@@ -381,6 +391,112 @@ def test_a_well_formed_cursor_the_reader_cannot_place_is_refused_in_band(
     assert refused == {"state": "cursor-invalid", "reason": None, "page": None}
 
 
+def _note_replies(directory: Path) -> dict[str, dict[str, object]]:
+    """One real reply of each way a note's save ends, by its state or reason."""
+
+    ledger, history = _seeded(directory)
+    replies: dict[str, dict[str, object]] = {}
+    with NamiSyncService(ledger, history) as service:
+        dispatcher = _dispatcher(TaskRegistry(service))
+        replies["saved"] = _save(dispatcher, WHOLE, None, "  one line \u2028 数据 ")
+        assert _call(dispatcher, "read_history_run", {"run_token": WHOLE})["run"]["note"] == (
+            "one line \u2028 数据")
+        replies["changed"] = _save(dispatcher, WHOLE, "something else", "mine")
+        replies["removed"] = _save(dispatcher, WHOLE, "one line \u2028 数据", "")
+        replies["changed-to-none"] = _save(dispatcher, WHOLE, "one line \u2028 数据", "mine")
+        # An unfinished run takes one too; null is no note.
+        assert _save(dispatcher, OPEN_RUN, None, "x")["note"] == "x"
+        assert _save(dispatcher, OPEN_RUN, "x", None) == replies["removed"]
+        replies["unknown-run"] = _save(dispatcher, "5" * 32, None, "mine")
+        replies["note-invalid"] = _save(dispatcher, WHOLE, None, "two\nlines")
+        # The store trims before it counts, so padding inside the ingress bound
+        # is its to accept, and one character too many is its to refuse.
+        assert _save(dispatcher, VERIFY_RUN, None, "x" * 257) == replies["note-invalid"]
+        assert _save(dispatcher, VERIFY_RUN, None, "x" * 256 + " " * 768)["note"] == "x" * 256
+        with hold_maintenance_claims(ledger, history):
+            replies["history-in-use"] = _save(dispatcher, WHOLE, None, "mine")
+        history.chmod(0o444)
+        try:
+            replies["history-unavailable"] = _save(dispatcher, WHOLE, None, "mine")
+        finally:
+            history.chmod(0o666)
+        assert _call(dispatcher, "read_history_run", {"run_token": WHOLE})["run"]["note"] is None
+    return replies
+
+
+def test_a_notes_save_answers_every_outcome_in_band(tmp_path: Path) -> None:
+    def reply(state, note=None, reason=None, direction=None):
+        return {"state": state, "note": note, "reason": reason, "direction": direction}
+
+    replies = _note_replies(tmp_path)
+    unavailable = replies.pop("history-unavailable")
+    assert replies == {
+        "saved": reply("saved", "one line \u2028 数据"),
+        "changed": reply("changed", "one line \u2028 数据"),
+        "removed": reply("saved"),
+        "changed-to-none": reply("changed"),
+        "unknown-run": reply("unknown-run"),
+        "note-invalid": reply("refused", reason="note-invalid"),
+        "history-in-use": reply(
+            "refused", reason="history-in-use",
+            direction=desktop_history(SimpleNamespace(kind="wait", file=None)),
+        ),
+    }
+    assert unavailable == reply(
+        "refused", reason="history-unavailable", direction=unavailable["direction"])
+    assert unavailable["direction"].startswith("Make history.db writable")
+
+
+def test_a_missing_history_knows_no_run_to_note_and_is_not_created(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.db"
+    initialize_ledger(ledger)
+    with NamiSyncService(ledger, tmp_path / "history.db") as service:
+        assert _save(_dispatcher(TaskRegistry(service)), WHOLE, None, "x")["state"] == "unknown-run"
+    assert not (tmp_path / "history.db").exists()
+
+
+def test_a_waiting_save_delays_no_other_command_and_close_waits_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger, history = _seeded(tmp_path)
+    writing = Event()
+    write = HistoryStore.save_note
+
+    def save_note(*args):
+        writing.set()
+        return write(*args)
+
+    monkeypatch.setattr(HistoryStore, "save_note", save_note)
+    service = NamiSyncService(ledger, history)
+    registry = TaskRegistry(service)
+    dispatcher = _dispatcher(registry)
+    # The page has read the run it edits.
+    assert _call(dispatcher, "read_history_run", {"run_token": WHOLE})["state"] == "found"
+    with ThreadPoolExecutor(2) as pool, closing(sqlite3.connect(history, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        try:
+            save = pool.submit(_save, dispatcher, WHOLE, None, "kept")
+            assert writing.wait(10)
+            # Another program holds History: the save waits on its own thread,
+            # and reads answer beside it.
+            assert _call(dispatcher, "read_history_run", {"run_token": WHOLE})["run"]["note"] is None
+            assert _list(dispatcher)["state"] == "listed"
+            assert not save.done()
+            close = pool.submit(
+                _quiesce_desktop, _desktop_close_hooks(dispatcher, registry, service))
+            while dispatcher._accepting:
+                assert not close.done()
+            assert _save(dispatcher, OPEN_RUN, None, "late") == {"error": "bridge_unavailable"}
+            assert not save.done() and not close.done()
+        finally:
+            other.execute("ROLLBACK")
+        close.result(20)
+        # Closing waited, so the admitted save was answered, not cut off.
+        assert save.done() and save.result()["note"] == "kept"
+    assert service.close().complete
+    assert _save(dispatcher, OPEN_RUN, None, "late") == {"error": "bridge_unavailable"}
+
+
 class _Registry:
     """Records reads; answers what each test gives it."""
 
@@ -407,6 +523,10 @@ class _Registry:
         self.calls.append(
             ("items", run_token, after_order, through_order, removed_item_count, limit))
         return self._answer(HistoryItemPageView(run_token, 0, 0, 0, False, ()))
+
+    def save_history_note(self, run_token, expected, note):
+        self.calls.append(("note", run_token, expected, note))
+        return self._answer(None)
 
 
 def test_page_sizes_are_the_adapters_never_the_browsers() -> None:
@@ -435,6 +555,7 @@ def test_an_unexpected_failure_stays_internal_error() -> None:
         ("read_history_run", {"run_token": WHOLE}),
         ("read_history_items", {"run_token": WHOLE, "after_order": 0, "through_order": None,
                                 "removed_item_count": None}),
+        ("save_history_note", {"run_token": WHOLE, "expected_note": None, "note": "x"}),
     ):
         assert _call(dispatcher, command, payload) == {"error": "internal_error"}
 
@@ -553,6 +674,17 @@ BAD_BOUNDS = (
         {"through_order": False}, {"through_order": MAX_SAFE_INTEGER + 1},
         {"removed_item_count": None}, {"removed_item_count": -1}, {"removed_item_count": False},
         {"removed_item_count": 1.0}, {"removed_item_count": MAX_SAFE_INTEGER + 1})),
+    ("save_history_note", {}),
+    ("save_history_note", {"run_token": TOKEN, "note": "x"}),
+    ("save_history_note", {"run_token": TOKEN, "expected_note": None}),
+    ("save_history_note", {"expected_note": None, "note": "x"}),
+    *(("save_history_note", {"run_token": TOKEN, "expected_note": None, "note": "x", **change}) for change in (
+        {"force": True}, {"run_token": None}, {"run_token": "run-1"}, {"run_token": TOKEN.upper()},
+        {"run_token": TOKEN[:31]}, {"run_token": TOKEN + "\n"}, {"run_token": "\ud800" * 32},
+        {"run_token": "\uff11" * 32})),
+    *(("save_history_note", {"run_token": TOKEN, "expected_note": None, "note": None, field: text})
+      for field in ("expected_note", "note")
+      for text in (7, True, ["x"], {}, "x" * 1025, "\U0001f30a" * 513, "\ud800", "a\udc00b")),
 ])
 def test_history_payloads_are_bounded_before_any_read(command: str, payload: object) -> None:
     registry = _Registry()
@@ -560,6 +692,15 @@ def test_history_payloads_are_bounded_before_any_read(command: str, payload: obj
         _dispatcher(registry)._commands[command].invoke(payload, context=OPEN)
     assert _call(_dispatcher(registry), command, payload) == {"error": "invalid_payload"}
     assert registry.calls == []
+
+
+def test_a_note_within_the_ingress_bound_reaches_the_store_as_sent() -> None:
+    # 1,024 UTF-16 units each, and nothing trimmed or judged on the way.
+    registry = _Registry(RuntimeError("stop"))
+    expected, note = "\U0001f30a" * 512, " \n" * 512
+    _save(_dispatcher(registry), TOKEN, expected, note)
+    _save(_dispatcher(registry), TOKEN, None, "")
+    assert registry.calls == [("note", TOKEN, expected, note), ("note", TOKEN, None, "")]
 
 
 def test_the_largest_pages_fit_the_response_wall() -> None:
@@ -913,6 +1054,7 @@ def test_history_wrappers_build_payloads_and_validate_replies_exactly(tmp_path: 
         }
     replies["restored"] = _restored_replies(tmp_path / "restored")
     replies["reset"] = _reset_replies(tmp_path / "reset")
+    replies["notes"] = _note_replies(tmp_path / "notes")
     fixture = tmp_path / "history_replies.json"
     fixture.write_text(json.dumps({
         "tokens": {"whole": WHOLE, "prefix": PREFIX, "open": OPEN_RUN, "verify": VERIFY_RUN,
@@ -947,6 +1089,7 @@ def test_history_reply_vocabularies_and_bounds_match_python_owners() -> None:
     assert frozen("HISTORY_ACTIVITY_KINDS") == list(HISTORY_ACTIVITY_KINDS)
     assert frozen("HISTORY_UNREADABLE_REASONS") == list(commands.HISTORY_UNREADABLE_REASONS)
     assert f"const HISTORY_NOTE_CHARACTERS = {HISTORY_NOTE_CHARACTERS};" in source
+    assert f"const HISTORY_NOTE_INGRESS_UNITS = {commands._NOTE_INGRESS_UNITS};" in source
     assert re.findall(r"const HISTORY_RUN_PAGE_SIZE = (\d+);", source) == [
         str(commands._HISTORY_RUN_PAGE_SIZE)]
     assert re.findall(r"const HISTORY_ITEM_PAGE_SIZE = (\d+);", source) == [

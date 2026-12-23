@@ -37,6 +37,7 @@ const COMMAND_POLICY_JSON = `{
   "list_history_runs": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_history_run": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_history_items": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "save_history_note": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "list_locations": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_location_counts": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "read_prune_days": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
@@ -201,7 +202,8 @@ const PRESET_NAME_INGRESS_UNITS = 256;
 const PRESET_PATH_UNITS = 32767;
 const HISTORY_ACTIVITY_KINDS = Object.freeze(["sync", "inventory", "baseline", "verify", "rebaseline", "purge", "forget", "restore", "reset", "prune"]);
 const HISTORY_UNREADABLE_REASONS = Object.freeze(["busy", "damaged", "admission-refused", "unavailable"]);
-const HISTORY_NOTE_CHARACTERS = 256;
+export const HISTORY_NOTE_CHARACTERS = 256;
+const HISTORY_NOTE_INGRESS_UNITS = 1024;
 const HISTORY_LOCATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
 // The adapter's location page size and its cap on listed leftover files.
 const LOCATION_PAGE_SIZE = 32;
@@ -1656,6 +1658,31 @@ export function readHistoryItems(
       (page) => validateHistoryItemPage(page, runToken, afterOrder, throughOrder, removedCount)),
     TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_history_items.response_policy], false, onDelayed,
   );
+}
+
+// Saves a run's note, or removes it with blank text, unless the stored note is
+// no longer expectedNote, the one the editor loaded (null: none). The store
+// judges the text; only text the desktop would refuse at ingress throws here,
+// before anything is sent. A lost reply is not sent again by itself, but the
+// user can repeat it: a note already stored is answered "saved".
+export function saveHistoryNote(runToken, expectedNote, note, onDelayed = null) {
+  if (!isHistoryRunToken(runToken) || ![expectedNote, note].every((text) => text === null
+      || (typeof text === "string" && text.length <= HISTORY_NOTE_INGRESS_UNITS && isValidUnicode(text)))) {
+    throw new TypeError("saveHistoryNote requires a run token and two bounded notes, each text or null");
+  }
+  return dispatchData("save_history_note", { run_token: runToken, expected_note: expectedNote, note },
+    validateNoteSave, onDelayed);
+}
+
+function validateNoteSave(value) {
+  if (!isExactObject(value, ["state", "note", "reason", "direction"])) return false;
+  if (value.state === "saved" || value.state === "changed") {
+    return (value.note === null || isHistoryNote(value.note)) && value.reason === null && value.direction === null;
+  }
+  if (value.note !== null) return false;
+  if (value.state === "unknown-run") return value.reason === null && value.direction === null;
+  return value.state === "refused" && (value.reason === "note-invalid" ? value.direction === null
+    : isOneOf(value.reason, ["history-in-use", "history-unavailable"]) && isHistoryText(value.direction, 1024));
 }
 
 // The first state carries the value; the others and "unreadable" carry null.

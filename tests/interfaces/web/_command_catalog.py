@@ -56,6 +56,8 @@ COMMAND_POLICY = MappingProxyType({
         "feedback-only", "none", "open"),
     "read_history_items": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
+    "save_history_note": CommandPolicy("mutating", "forbidden", "forbidden", "direct",
+        "feedback-only", "none", "open"),
     "list_locations": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "feedback-only", "none", "open"),
     "read_location_counts": CommandPolicy("read-only", "forbidden", "forbidden", "direct",

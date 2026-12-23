@@ -539,6 +539,46 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   margin: 0;
 }
 
+/* A run's note under its times; the editor's field takes the width its buttons
+   leave. */
+.nami-history__note {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.nami-history__note > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nami-history__note-text {
+  display: flex;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.nami-history__note-value {
+  min-inline-size: 0;
+  unicode-bidi: isolate;
+}
+
+.nami-history__note-editor {
+  display: flex;
+  flex: 1 0 100%;
+  gap: var(--space-1);
+}
+
+.nami-history__note-input {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.nami-history__note-count {
+  color: var(--color-neutral-foreground-secondary);
+}
+
 .nami-history__outcome {
   font-weight: var(--font-weight-semibold);
 }

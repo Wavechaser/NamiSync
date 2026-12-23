@@ -1343,6 +1343,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "list_history_page",
         "get_history_summary",
         "get_history_items",
+        "save_history_note",
         "list_locations",
         "read_location_counts",
         "review_forget",

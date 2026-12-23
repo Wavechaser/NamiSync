@@ -257,6 +257,9 @@ History knows no run and is not created. A run enters History with its first
 committed window, up to about a second after it starts; until then it is
 unknown.
 
+The desktop shows, adds, edits and removes a note in
+[run detail](DESKTOP_UI.md#run-note); the CLI only shows it.
+
 A note belongs to its run token, never to a row id, which a restored History
 can give to another run. Both pruning stages keep notes. A History backup
 includes them, and a restore brings back those of the backup (none from a

@@ -4,7 +4,7 @@ import { createTree } from "./data_table.js";
 import { createFilterMenu } from "./filter_menu.js";
 import { formatLocalDateTime, historyTime } from "./format.js";
 import { button, cell, createPaging, element, iconButton, pageTable } from "./page_parts.js";
-import { renderFilesystemText, renderText, visibleFilesystemText } from "./render.js";
+import { renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 import { NOT_RECORDED, endedRunStatement, executionLabel, sessionSubject } from "./task_status.js";
 
 // History's activity kinds, in the filter's order, as the session kinds whose
@@ -39,6 +39,27 @@ const UNREADABLE = Object.freeze({
 });
 const READ_FAILED = "History could not be read. Select Refresh to try again.";
 const UNKNOWN_RUN = "History does not hold this run now. Go back to the run list, or select Refresh.";
+
+// What the note editor says of its last save, by its state (history_commands.js).
+const NOTE_STATUS = Object.freeze({
+  editing: ({ moved }) => moved ? "The saved note changed since you started editing." : "",
+  saving: ({ delayed }) => delayed ? "Saving the note is taking longer. Waiting for confirmation…" : "Saving…",
+  changed: (_, stored) => stored === null
+    ? "Not saved: the saved note was removed since you started editing. Save again to keep yours."
+    : "Not saved: the saved note changed since you started editing. Save again to replace it.",
+  "unknown-run": () => "Not saved: History does not hold this run now. Copy your text to keep it, or select Refresh.",
+  "note-invalid": ({ limit }) => `Not saved: a note is one line of up to ${limit} characters, without tabs or other control characters.`,
+  "history-in-use": ({ direction }) => `Not saved: other work is using History. ${direction}`,
+  "history-unavailable": ({ direction }) => `Not saved: History is unavailable. ${direction}`,
+  unconfirmed: () => "Could not confirm the note was saved. You can save it again.",
+});
+
+// What the draft has left of the limit, both in the store's characters.
+function noteCountText({ text, length, limit }, stored) {
+  if (text === "" && stored !== null) return "Save it empty to remove the note.";
+  const count = (value) => `${value.toLocaleString("en-US")} character${value === 1 ? "" : "s"}`;
+  return length > limit ? `${count(length - limit)} over the limit` : `${count(limit - length)} left`;
+}
 
 export function kindLabel(kind) {
   return kind === "sync" ? "Sync" : sessionSubject(KIND_SESSIONS[kind]) ?? executionLabel(kind);
@@ -228,13 +249,14 @@ export function createHistoryPage(createCommands) {
     const summary = element("section", "nami-card nami-history__summary");
     const summaryHeading = element("h3", "nami-history__summary-heading");
     const summaryTimes = element("p", "nami-history__times");
+    const note = buildNote();
     const outcome = element("p", "nami-history__outcome");
     const notes = element("ul", "nami-history__notes");
     const holds = element("p", "nami-history__holds");
     const folders = element("div", "nami-history__folders");
     const counts = element("p", "nami-history__counts");
     const summaryMessage = element("p", "nami-history__message");
-    summary.append(summaryHeading, summaryTimes, outcome, notes, holds, folders, counts, summaryMessage);
+    summary.append(summaryHeading, summaryTimes, note.root, outcome, notes, holds, folders, counts, summaryMessage);
     // Open in Setup (M2-B6 O3), a sync run's only action, beside Back so a long
     // summary never scrolls it away. While it runs it keeps focus aria-disabled,
     // as a paging button does; what it reports shows under the bar.
@@ -267,12 +289,66 @@ export function createHistoryPage(createCommands) {
       root, filter, filterTrigger, filterGroup, dates, refresh, status, listView, listMessage,
       runViewport: runs.viewport,
       runBody: runs.body, runRows, newest, newer, older, backButton, detailView, summary, summaryHeading,
-      summaryTimes, outcome, notes, holds, folders, openSetup, setupMessage, counts, summaryMessage,
+      summaryTimes, note, outcome, notes, holds, folders, openSetup, setupMessage, counts, summaryMessage,
       itemMessage, itemViewport: itemTable.viewport,
       itemBody: itemTable.body,
       itemRows, first, previous, position, next, last,
       listPager: [newest, newer, older], itemPager: [first, previous, next, last],
     };
+  }
+
+  // The run's note (M2-B11), under its times: the stored note, one button that
+  // opens the editor, and the editor. Built once, so a render never takes the
+  // field's focus or caret.
+  function buildNote() {
+    const root = element("div", "nami-history__note");
+    const text = element("p", "nami-history__note-text");
+    const caption = element("span");
+    const value = element("span", "nami-history__note-value");
+    text.append(caption, value);
+    const edit = button("");
+    edit.addEventListener("click", () => commands.editNote());
+
+    const editor = element("div", "nami-history__note-editor");
+    const input = element("input", "nami-input nami-history__note-input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.placeholder = "Note";
+    input.ariaLabel = "Note";
+    const save = iconButton("save", "Save note");
+    const cancel = iconButton("dismiss", "Cancel");
+    for (const control of [save, cancel]) control.classList.add("nami-button--clear");
+    input.addEventListener("input", () => commands.typeNote(input.value));
+    // A save starts only from a press begun on what the page then shows, or a
+    // reply's newer note could be replaced unseen: not from the second click of
+    // a double click, nor a press begun while the last save ran.
+    let early = false;
+    for (const type of ["pointerdown", "keydown"]) {
+      save.addEventListener(type, (event) => { if (!event.repeat) early = save.ariaDisabled === "true"; });
+    }
+    save.addEventListener("click", (event) => {
+      if (!early && !(event.detail > 1)) commands.saveNote();
+      early = false;
+    });
+    // Nor does Enter held since before the editor opened, a reply arrived or
+    // the editor closed press what focus is then on.
+    for (const control of [edit, save]) {
+      control.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.repeat) event.preventDefault(); });
+    }
+    cancel.addEventListener("click", () => commands.cancelNote());
+    input.addEventListener("keydown", (event) => {
+      // Both keys belong to an input method while it composes text.
+      if ((event.key !== "Enter" && event.key !== "Escape") || event.isComposing) return;
+      event.preventDefault();
+      if (event.key === "Escape") commands.cancelNote();
+      else if (!event.repeat) commands.saveNote();
+    });
+    editor.append(input, save, cancel);
+    const count = element("p", "nami-history__note-count");
+    const status = element("p", "nami-history__note-status");
+    status.setAttribute("role", "status");
+    root.append(text, edit, editor, count, status);
+    return { root, text, caption, value, edit, editor, input, save, cancel, count, status };
   }
 
   const paging = createPaging();
@@ -370,7 +446,7 @@ export function createHistoryPage(createCommands) {
     v.openSetup.hidden = !setup.offered;
     v.openSetup.ariaDisabled = setup.running ? "true" : null;
     const setupText = setup.offered ? wording(setup.message) ?? "" : "";
-    renderText(v.setupMessage, setupText);
+    updateText(v.setupMessage, setupText);
     v.setupMessage.hidden = setupText === "";
     if (run === null) {
       v.holds.hidden = true;
@@ -412,6 +488,32 @@ export function createHistoryPage(createCommands) {
     renderText(v.counts, countsText(run));
   }
 
+  function paintNote({ stored, offered, waiting, editing }) {
+    const n = view.note;
+    n.root.hidden = !offered && editing === null;
+    n.text.hidden = stored === null;
+    renderText(n.caption, editing === null ? "Note:" : "Saved note:");
+    renderFilesystemText(n.value, stored ?? "");
+    n.edit.hidden = !offered;
+    renderText(n.edit, stored === null ? "Add note" : "Edit note");
+    n.edit.ariaDisabled = waiting ? "true" : null;
+    n.edit.title = waiting ? "Another run's note is still being saved" : "";
+    for (const part of [n.editor, n.count]) part.hidden = editing === null;
+    const status = editing === null ? "" : NOTE_STATUS[editing.state](editing, stored);
+    updateText(n.status, status);
+    n.status.hidden = status === "";
+    if (editing === null) return;
+    // Written only when it differs, so typing keeps its caret.
+    if (n.input.value !== editing.text) n.input.value = editing.text;
+    n.input.readOnly = !editing.savable;
+    // While a save runs its buttons keep focus, aria-disabled; a run History
+    // does not hold offers no Save.
+    const saving = editing.state === "saving";
+    n.save.hidden = !editing.savable && !saving;
+    for (const control of [n.save, n.cancel]) control.ariaDisabled = saving ? "true" : null;
+    renderText(n.count, noteCountText(editing, stored));
+  }
+
   function paintItems(detail) {
     const v = view;
     const listed = detail.itemState === "listed";
@@ -450,7 +552,8 @@ export function createHistoryPage(createCommands) {
   // Where focus goes when a paint hides or disables the focused control:
   // opening a run, to Back; Back, to the opened run's row if the shown page
   // has it, else the first row, else the activity filter; a paging button, to
-  // the nearest usable one in its pager, else Refresh.
+  // the nearest usable one in its pager, else Refresh; opening or closing the
+  // note editor, to its field or the button that opens it.
   function focusTarget(focused, fromRun, toRun) {
     const v = view;
     if (toRun !== null && fromRun === null) return v.backButton;
@@ -458,6 +561,7 @@ export function createHistoryPage(createCommands) {
       const first = [...v.runBody.children].map((row) => parts.get(row)?.open).find(Boolean) ?? null;
       return [openButton(fromRun), first, v.filterTrigger].find(usable) ?? v.refresh;
     }
+    if (v.note.root.contains(focused)) return [v.note.input, v.note.edit].find(usable) ?? v.refresh;
     for (const pager of [v.listPager, v.itemPager]) {
       const at = pager.indexOf(focused);
       if (at < 0) continue;
@@ -495,11 +599,12 @@ export function createHistoryPage(createCommands) {
     v.filterGroup.hidden = inDetail;
     v.dates.hidden = inDetail;
     v.filter.render(shown.filter, {}, false);
-    renderText(v.status, shown.delayed ? "Still reading History…" : "");
+    updateText(v.status, shown.delayed ? "Still reading History…" : "");
     v.status.hidden = !shown.delayed;
     if (inDetail) {
       v.runRows.setRows([]);
       paintSummary(shown.detail);
+      paintNote(shown.detail.note);
       paintItems(shown.detail);
       return;
     }

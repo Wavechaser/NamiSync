@@ -20,6 +20,7 @@ from namisync.workflows import (
     ForgetResultView,
     ForgetReviewView,
     HistoryItemPageView,
+    HistoryNoteSaveView,
     HistoryRunPageView,
     HistoryRunSummaryView,
     LedgerLocationPageView,
@@ -456,6 +457,10 @@ class TaskLifecyclePort(Protocol):
         removed_item_count: int | None,
         limit: int,
     ) -> HistoryItemPageView: ...
+
+    def save_history_note(
+        self, run_token: str, expected: str | None, note: str | None,
+    ) -> HistoryNoteSaveView: ...
 
     def list_locations(self, *, after: int | None, query: str = "") -> LedgerLocationPageView: ...
 

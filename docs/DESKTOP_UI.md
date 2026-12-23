@@ -1331,9 +1331,10 @@ M2-B6. `history_commands.js` is the page's one owner: the activity filter and
 time range, the run page shown with its place, the selected run's summary, its
 item page and the traversal's watermark; `history.js` renders what it
 publishes. The selected run itself is navigation's. The page reads History
-through the three History commands ([BRIDGE](BRIDGE.md) "History values"); it
-sends only a run token, an item place, a watermark, a kind, a time range and an
-opaque cursor, never a location id, subject id or displayed text.
+through the three History reads and saves a run's note through
+`save_history_note` ([BRIDGE](BRIDGE.md) "History values"); it
+sends only a run token, an item place, a watermark, a kind, a time range, an
+opaque cursor and a note, never a location id, subject id or displayed text.
 
 The run list is a flat table of row-action rows (Time, Activity, Outcome,
 Folders, Items). Time uses the recorded start or, if absent, creation time,
@@ -1505,8 +1506,53 @@ changes its Setup (a folder, an option or the mode) before the create answers,
 the user's Setup stays as it is and the run's folders are not entered, silently;
 the run is still in History to open again.
 
+#### Run note
+
+A run's [note](HISTORY.md#notes) (M2-B11) shows under its times in run detail and
+nowhere else: the run list neither draws nor marks one. Every run takes one,
+whatever its kind and with or without an end. **Add note** or **Edit note** opens
+the editor: a single-line field named "Note", **Save note** (Enter) and
+**Cancel** (Escape, back to the shown note) as icon buttons, the count and a
+status line. The count is in code points, as the store's: "12 characters left",
+"2 characters over the limit", or "Save it empty to remove the note." once the
+field of a stored note is empty. The field cuts nothing, and the store judges the
+text. Pasted lines become one line, as in a preset's name. Removing a note asks
+for no confirmation. Opening moves focus to the field and closing returns it to
+the button; no paint rebuilds the field or rewrites the text it holds.
+
+A save starts only from a press begun on what the page then shows, so a newer
+note is never replaced unseen. Enter held since before the editor opened or a
+reply arrived saves nothing, in the field or on Save note, and presses neither
+Save note nor Edit note. Neither does the second click of a double click or a
+press begun while the last save ran.
+
+`history_commands.js` holds the one editor: its run, its base (the stored note as
+a reply gave it, never the shown text), its draft and the state of its last
+save. A draft shows with its run only. Refresh, Back to runs and leaving History
+keep it, editing another run's note replaces it, and closing the app drops it.
+While a save runs, Add note and Edit note on another run are `aria-disabled` with
+the tooltip "Another run's note is still being saved", so the save's result
+reaches its editor. A save that then fails leaves an ordinary draft: its status
+shows on its own run only, and editing another run's note replaces it.
+Reading the run again keeps the draft's base, so a note that changed meanwhile
+is never overwritten unseen. A reply's stored note is shown with its own run
+only. While the editor is open, the stored note shows as "Saved note:". The
+status line says, until the draft or the state changes:
+
+| After | Status line | Editor |
+| --- | --- | --- |
+| Refresh found another note | "The saved note changed since you started editing." | Keeps the draft and its base |
+| Save sent | "Saving…", then "Saving the note is taking longer. Waiting for confirmation…" | Field read-only; both buttons keep focus, `aria-disabled` |
+| `saved` | None | Closes and shows the returned note |
+| `changed` | "Not saved: the saved note changed since you started editing. Save again to replace it.", or "Not saved: the saved note was removed since you started editing. Save again to keep yours." | Shows the newer note, which the next save replaces |
+| `unknown-run`, or a read without the run | "Not saved: History does not hold this run now. Copy your text to keep it, or select Refresh." | Read-only, with no Save or "Saved note:" until a read finds the run |
+| `note-invalid` | "Not saved: a note is one line of up to 256 characters, without tabs or other control characters." | Save again |
+| `history-in-use` | "Not saved: other work is using History." and the direction | Save again |
+| `history-unavailable` | "Not saved: History is unavailable." and the direction | Save again |
+| No confirmed reply | "Could not confirm the note was saved. You can save it again." | Save again |
+
 The page holds one run page and one item page; each reply replaces the last, and
-the hidden table keeps no rows. History's text (paths, contexts, errors) renders
+the hidden table keeps no rows. History's text (paths, contexts, errors, notes) renders
 as filesystem text, so layout controls show as visible codes and nothing is
 parsed as markup.
 

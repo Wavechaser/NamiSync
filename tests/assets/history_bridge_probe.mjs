@@ -330,6 +330,8 @@ for (const [call, reply] of [
   [(onDelayed) => bridge.readHistoryRun(whole, onDelayed), replies.runs[whole]],
   // A page can wait behind a list or summary on the one History reader.
   [(onDelayed) => bridge.readHistoryItems(whole, 0, null, null, onDelayed), replies.items[whole]],
+  // A save can wait behind another program's lock.
+  [(onDelayed) => bridge.saveHistoryNote(whole, null, "x", onDelayed), replies.notes.saved],
 ]) {
   let release;
   hold = new Promise((resolve) => { release = resolve; });
@@ -417,6 +419,44 @@ for (const [label, args, reply] of invalidPages) {
   assert.equal(sent.length, 1, `${label}: an invalid page is not read again`);
 }
 
+// save_history_note: every real answer, its text sent as it is, and nothing else.
+for (const [label, reply] of Object.entries(replies.notes)) {
+  sent = await accepts(() => bridge.saveHistoryNote(whole, null, " mine\n"), reply);
+  assert.deepEqual(sent.map((request) => [request.command, request.payload]),
+    [["save_history_note", { run_token: whole, expected_note: null, note: " mine\n" }]], label);
+}
+sent = await accepts(() => bridge.saveHistoryNote(whole, "\ufeffone\ufeff", null), replies.notes.saved);
+assert.deepEqual(sent[0].payload, { run_token: whole, expected_note: "\ufeffone\ufeff", note: null });
+await accepts(() => bridge.saveHistoryNote(whole, null, "x".repeat(1024)), replies.notes["note-invalid"]);
+failures = 1;
+sent = await refuses(() => bridge.saveHistoryNote(whole, null, "x"), [], "a lost save is not sent again");
+assert.equal(sent.length, 1);
+const noteReply = (patch) => ({ state: "saved", note: "x", reason: null, direction: null, ...patch });
+const noteRefusal = (patch) => noteReply({ state: "refused", note: null, reason: "history-in-use", direction: "Wait.", ...patch });
+await accepts(() => bridge.saveHistoryNote(whole, null, "x"), noteRefusal({}));
+for (const [label, reply] of Object.entries({
+  "an unknown state": noteReply({ state: "queued" }),
+  "no note field": { state: "saved", reason: null, direction: null },
+  "an unknown key": noteReply({ detail: null }),
+  "an empty note": noteReply({ note: "" }),
+  "a note past its bound": noteReply({ note: "x".repeat(257) }),
+  "a changed note of two lines": noteReply({ state: "changed", note: "a\nb" }),
+  "a saved note with a reason": noteReply({ reason: "note-invalid" }),
+  "a changed note with a direction": noteReply({ state: "changed", direction: "Wait." }),
+  "an unknown run with a note": noteReply({ state: "unknown-run" }),
+  "an unknown run with a reason": noteReply({ state: "unknown-run", note: null, reason: "history-in-use" }),
+  "an unknown reason": noteRefusal({ reason: "busy" }),
+  "a refusal without a reason": noteRefusal({ reason: null }),
+  "a refusal with a note": noteRefusal({ note: "x" }),
+  "a held History without a direction": noteRefusal({ direction: null }),
+  "an unusable History without a direction": noteRefusal({ reason: "history-unavailable", direction: null }),
+  "a direction past its bound": noteRefusal({ direction: "x".repeat(1025) }),
+  "an invalid note with a direction": noteRefusal({ reason: "note-invalid" }),
+})) {
+  sent = await refuses(() => bridge.saveHistoryNote(whole, null, "x"), [reply], `a note's save refuses ${label}`);
+  assert.equal(sent.length, 1, label);
+}
+
 // Payloads are built only from valid arguments.
 for (const [label, call] of Object.entries({
   "an unknown kind": () => bridge.listHistoryRuns({ activityKind: "plan" }),
@@ -450,6 +490,12 @@ for (const [label, call] of Object.entries({
   "a watermark without its removed count": () => bridge.readHistoryItems(whole, 32, 100),
   "a removed count without its watermark": () => bridge.readHistoryItems(whole, 0, null, 5),
   "a negative removed count": () => bridge.readHistoryItems(whole, 32, 100, -1),
+  "a note for no run": () => bridge.saveHistoryNote("run-1", null, "x"),
+  "a note that is not text": () => bridge.saveHistoryNote(whole, null, 7),
+  "no note argument": () => bridge.saveHistoryNote(whole, null),
+  "a note past the ingress bound": () => bridge.saveHistoryNote(whole, null, "x".repeat(1025)),
+  "a replaced note past the ingress bound": () => bridge.saveHistoryNote(whole, "x".repeat(1025), "x"),
+  "a note that is not valid Unicode": () => bridge.saveHistoryNote(whole, null, "\ud800"),
 })) {
   refusesArguments(call, label);
 }

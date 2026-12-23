@@ -138,6 +138,18 @@ def test_history_layout_and_open_in_setup_create_one_task_with_the_run_folders(
     assert opened["later"]["source"] == shown["source"]
     # History kept its place: the run is open again on return.
     assert report["returned"]["times"] == opened["started"]
+    # A note (M2-B11): typed, saved with Enter and read back from History.
+    editing = report["note_editing"]
+    assert editing["pasted"] in ("before the move", "beforethe move"), "pasted lines become one line"
+    assert editing["value"] == "before the move \U0001f30a"
+    assert editing["caret"] == [11, 11] and editing["same"] is True, "typing keeps the field and its caret"
+    assert editing["count"] == "239 characters left"
+    assert editing["in_view"] is True, "the editor shows whole at the minimum window"
+    _assert_layout(editing["layout"], "detail", scrolls=True)
+    assert report["note_saved"] == {
+        "saved": "Note:before the move \U0001f30a", "focused": True, "read": "Note:before the move \U0001f30a"}
+    with NamiSyncService(pair.ledger, pair.history) as service:
+        assert [run.note for run in service.list_history(100) if run.note] == ["before the move \U0001f30a"]
     assert "All recorded details pruned (1 item)" in report["pruned"]["holds"]
     assert report["pruned"]["empty"] == "Items pruned."
     assert report["pruned"]["counts"].startswith("1 item")

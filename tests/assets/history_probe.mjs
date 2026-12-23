@@ -44,10 +44,15 @@ const modules = await assetModules(process.argv[2], {
     export class BridgeTransportError extends Error {}
     export class BridgeCommandError extends Error { constructor(code, message) { super(message); this.code = code; } }
     export const HISTORY_ITEM_PAGE_SIZE = 32;
+    export const HISTORY_NOTE_CHARACTERS = 256;
     const call = (name) => (...args) => globalThis.historyProbe.call(name, args);
     export const listHistoryRuns = call("list");
     export const readHistoryRun = call("run");
-    export const readHistoryItems = call("items");`,
+    export const readHistoryItems = call("items");
+    export const saveHistoryNote = (run, expected, note, onDelayed) => {
+      if (note.length > 1024) throw new TypeError("past the ingress bound");
+      return call("note")(run, expected, note, onDelayed);
+    };`,
 });
 const { createNavigation } = await modules.load("navigation.js");
 const { createHistoryCommands, NEWER_PAGES } = await modules.load("history_commands.js");
@@ -187,6 +192,42 @@ async function openedRun(run, through = 3) {
   await answer("run", found(run));
   await answer("items", items(run.run_token, 0, through));
   return view;
+}
+
+// The note editor of the shown run, as the user meets it.
+function noteEditor(view) {
+  const part = (name) => byClass(view.root, `nami-history__note-${name}`);
+  const shown = (node) => node.checkVisibility() ? node.textContent : null;
+  return {
+    get input() { return part("input"); },
+    get open() { return part("editor").checkVisibility(); },
+    get text() { return shown(part("text")); },
+    get count() { return shown(part("count")); },
+    get status() { return shown(part("status")); },
+    get save() { return view.button("Save note"); },
+    get cancel() { return part("editor").children[2]; },
+    // The button that opens the editor, by its words, or null when not offered.
+    get offer() {
+      const value = part("text").parentElement.children[1];
+      return value.checkVisibility() ? value : null;
+    },
+    type(value) {
+      part("input").value = value;
+      part("input").dispatch("input");
+    },
+    key(key, more = {}) { part("input").dispatch("keydown", { key, ...more }); },
+  };
+}
+const INVALID = "Not saved: a note is one line of up to 256 characters, without tabs or other control characters.";
+const saved = (note) => ({ state: "saved", note, reason: null, direction: null });
+const changed = (note) => ({ state: "changed", note, reason: null, direction: null });
+const refused = (reason, direction = null) => ({ state: "refused", note: null, reason, direction });
+const unknownRun = { state: "unknown-run", note: null, reason: null, direction: null };
+// Refresh of the open run, answered with this summary.
+async function reread(view, run) {
+  view.button("Refresh").click();
+  await answer("run", run === null ? { state: "unknown-run", reason: null, run: null } : found(run));
+  await answer("items", run === null ? { state: "unknown-run", reason: null, page: null } : items(token(1), 0, 3));
 }
 
 const READ_FAILED = "History could not be read. Select Refresh to try again.";
@@ -1002,6 +1043,409 @@ const cases = {
       assert.match(empty.holds().textContent, /only part.*All recorded details.*40 items.*2026-12-19/);
       assert.equal(empty.itemMessage().textContent, "Items pruned.");
       assert.match(byClass(empty.root, "nami-history__counts").textContent, /40 items/);
+    }
+  },
+
+  // One run's note (M2-B11): shown, added, edited and removed in run detail,
+  // with the page's answer to every way a save can end.
+  async note() {
+    calls.length = 0;
+    const focused = () => globalThis.document.activeElement;
+    let view = await openedRun(summary());
+    let note = noteEditor(view);
+    assert.deepEqual([note.text, note.offer.textContent, note.open, note.status], [null, "Add note", false, null]);
+
+    // Add one: the field takes focus; Enter sends the draft as typed, with the
+    // note it replaces, once however often it is asked.
+    note.offer.focus();
+    note.offer.click();
+    assertSameNode(focused(), note.input, "opening the editor focuses its field");
+    assert.deepEqual([note.input.ariaLabel, note.input.value, note.offer, note.count], ["Note", "", null, "256 characters left"]);
+    note.type(" before the move ");
+    // An input method composing text keeps both keys.
+    note.key("Enter", { isComposing: true });
+    note.key("Escape", { isComposing: true });
+    assert.deepEqual([sent(), note.open], [[], true]);
+    note.key("Enter");
+    assert.deepEqual(sent(), [["note", token(1), null, " before the move "]]);
+    assert.deepEqual([note.status, note.input.readOnly, note.save.ariaDisabled, note.cancel.ariaDisabled],
+      ["Saving…", true, "true", "true"]);
+    note.key("Enter");
+    note.save.click();
+    note.cancel.click();
+    note.key("Escape");
+    assert.equal(sent().length, 1, "one save at a time, and it cannot be canceled");
+    assert.deepEqual([note.open, note.input.value], [true, " before the move "], "the draft stays while it is saved");
+    assertSameNode(focused(), note.input);
+    calls[0].args[3]();
+    assert.equal(note.status, "Saving the note is taking longer. Waiting for confirmation…");
+    // saved: the returned note is the one shown, and the next one replaced.
+    await answer("note", saved("before the move"));
+    assert.deepEqual([note.text, note.offer.textContent, note.open, note.status],
+      ["Note:before the move", "Edit note", false, null]);
+    assertSameNode(focused(), note.offer, "a closed editor hands focus to the button that opens it");
+    for (const repeat of [true, false]) {
+      let kept = false;
+      note.offer.dispatch("keydown", { key: "Enter", repeat, preventDefault() { kept = true; } });
+      assert.equal(kept, repeat, "Enter held from the save does not reopen it");
+    }
+    assert.deepEqual(sent(), [], "a saved note reads nothing again");
+    note.offer.click();
+    assert.equal(note.input.value, "before the move");
+
+    // Escape and Cancel restore the shown note and send nothing.
+    for (const cancel of [() => note.key("Escape"), () => note.cancel.click()]) {
+      note.type("other");
+      cancel();
+      assert.deepEqual([note.open, note.text], [false, "Note:before the move"]);
+      note.offer.click();
+      assert.equal(note.input.value, "before the move");
+    }
+
+    // changed: the draft stays beside the newer note, which a second Save replaces.
+    note.type("mine");
+    note.save.click();
+    await answer("note", changed("theirs"));
+    assert.deepEqual([note.input.value, note.text, note.input.readOnly], ["mine", "Saved note:theirs", false]);
+    assert.equal(note.status, "Not saved: the saved note changed since you started editing. Save again to replace it.");
+    note.type("mine too");
+    assert.deepEqual([note.status, note.text], [null, "Saved note:theirs"],
+      "a changed draft ends the message, not the note it would replace");
+    note.save.click();
+    assert.deepEqual(sent(), [["note", token(1), "theirs", "mine too"]]);
+    // A removed note is null, and the base of the next save.
+    await answer("note", changed(null));
+    assert.deepEqual([note.text, note.status],
+      [null, "Not saved: the saved note was removed since you started editing. Save again to keep yours."]);
+    note.save.click();
+    assert.deepEqual(sent(), [["note", token(1), null, "mine too"]]);
+
+    // Refused: the draft stays, with what to do, and Save is offered again.
+    const direction = "Nothing needs repair: History can record again once that work ends.";
+    for (const [reply, text] of [
+      [refused("history-in-use", direction), `Not saved: other work is using History. ${direction}`],
+      [refused("history-unavailable", "Free some space."), "Not saved: History is unavailable. Free some space."],
+      [refused("note-invalid"), INVALID],
+    ]) {
+      await answer("note", reply);
+      assert.deepEqual([note.status, note.input.value, note.input.readOnly, note.save.ariaDisabled],
+        [text, "mine too", false, null]);
+      note.save.click();
+      assert.equal(note.status, "Saving…", "a new save ends what was said of the last one");
+      assert.deepEqual(sent(), [["note", token(1), null, "mine too"]]);
+    }
+    // A lost reply claims nothing; the same save can be sent again.
+    take("note").reject(new Error("lost"));
+    await flush();
+    assert.deepEqual([note.status, note.input.value],
+      ["Could not confirm the note was saved. You can save it again.", "mine too"]);
+    note.save.click();
+    // unknown-run: the text can be copied, and no save is offered.
+    await answer("note", unknownRun);
+    assert.equal(note.status, "Not saved: History does not hold this run now. Copy your text to keep it, or select Refresh.");
+    assert.deepEqual([note.input.value, note.input.readOnly, note.input.disabled, note.save.hidden, note.cancel.ariaDisabled],
+      ["mine too", true, false, true, null]);
+    note.key("Enter");
+    assert.deepEqual(sent(), []);
+    // A read that finds the run again offers it again; one that does not, does not.
+    await reread(view, null);
+    assert.deepEqual([note.input.value, note.save.hidden], ["mine too", true]);
+    await reread(view, summary());
+    assert.deepEqual([note.status, note.input.value, note.input.readOnly, note.save.hidden], [null, "mine too", false, false]);
+
+    // The count is the store's, in code points; the field itself cuts nothing,
+    // and text over the limit is still the store's to refuse.
+    const wave = "\u{1F30A}";
+    note.type(wave.repeat(255));
+    assert.equal(note.count, "1 character left");
+    note.type(wave.repeat(258));
+    assert.deepEqual([note.count, note.input.value.length], ["2 characters over the limit", 516]);
+    assert.ok(!(note.input.maxLength >= 0) && !note.input.hasAttribute("maxlength"));
+    note.save.click();
+    await answer("note", refused("note-invalid"));
+    // Far past it, nothing is sent and the same rule is said.
+    note.type("x".repeat(1025));
+    note.save.click();
+    assert.deepEqual(sent(), []);
+    assert.equal(note.status, INVALID);
+    note.type("kept");
+    note.save.click();
+    await answer("note", saved("kept"));
+
+    // Removal: an emptied draft, with no confirmation.
+    note.offer.click();
+    note.type("");
+    assert.equal(note.count, "Save it empty to remove the note.");
+    note.save.click();
+    assert.deepEqual(sent(), [["note", token(1), "kept", ""]]);
+    await answer("note", saved(null));
+    assert.deepEqual([note.text, note.offer.textContent, note.open], [null, "Add note", false]);
+
+    // A stored note shows its hidden characters as codes and is edited, and
+    // sent back as the one replaced, exactly as stored.
+    const raw = "\ufeffa\u202Eb\u2028<img src=x>\ufeff";
+    view = await openedRun(summary({ note: raw }));
+    note = noteEditor(view);
+    assert.equal(note.text, "Note:⟦U+FEFF⟧a⟦U+202E⟧b⟦U+2028⟧<img src=x>⟦U+FEFF⟧");
+    assert.ok(walk(view.root).every((value) => value.tagName !== "IMG" && !Object.hasOwn(value, "innerHTML")));
+    note.offer.click();
+    assert.equal(note.input.value, raw);
+    note.type(`${raw}!`);
+    note.save.click();
+    assert.deepEqual(sent(), [["note", token(1), raw, `${raw}!`]]);
+    await answer("note", saved(`${raw}!`));
+
+    // Every kind of run takes one, ended or not.
+    for (const run of [unfinished(), restoreRun(), summary({ activity_kind: "prune", source_context: "Removed." })]) {
+      assert.equal(noteEditor(await openedRun({ ...run, note: "kept" })).offer.textContent, "Edit note", run.activity_kind);
+    }
+  },
+
+  // A draft and its save belong to one run: a refresh keeps both, another run
+  // never shows or receives them, and a late reply reaches no other editor.
+  async noteRuns() {
+    calls.length = 0;
+    const [first, second] = [summary({ note: "one" }), summary({ run_token: token(2), note: "two" })];
+    const view = historyApp();
+    await view.enter();
+    await answer("list", listed([first, second]));
+    const open = async (run) => {
+      await view.open(run.run_token === first.run_token ? 0 : 1);
+      await answer("run", found(run));
+      await answer("items", items(run.run_token, 0, 3));
+    };
+    await open(first);
+    const note = noteEditor(view);
+    note.offer.focus();
+    note.offer.click();
+    note.type("draft");
+
+    // Typing and every other paint keep the field itself, its focus and its
+    // text unwritten, so its caret never moves.
+    const field = note.input;
+    let writes = 0;
+    let value = field.value;
+    Object.defineProperty(field, "value", { configurable: true, get: () => value, set(next) { writes += 1; value = next; } });
+    value = "drafts";
+    field.dispatch("input");
+    view.button("Refresh").click();
+    assert.deepEqual([note.open, note.input.value, note.offer], [true, "drafts", null], "the draft stays while the run is read again");
+    await answer("run", found(first));
+    await answer("items", items(token(1), 0, 3));
+    assert.equal(writes, 0, "no paint writes the text the field already holds");
+    assertSameNode(note.input, field);
+    assertSameNode(globalThis.document.activeElement, field);
+    delete field.value;
+    note.type("drafts");
+
+    // Refresh finds a newer note: it is shown, and the draft keeps the note it
+    // began from, so the save is refused, never silently over it.
+    await reread(view, { ...first, note: "newer" });
+    assert.deepEqual([note.input.value, note.text, note.status],
+      ["drafts", "Saved note:newer", "The saved note changed since you started editing."]);
+    note.save.click();
+    assert.deepEqual(sent(), [["note", token(1), "one", "drafts"]]);
+    await answer("note", changed("newer"));
+    // An unconfirmed save the next read shows was made is not called a change.
+    note.save.click();
+    take("note").reject(new Error("lost"));
+    await flush();
+    await reread(view, { ...first, note: "drafts" });
+    assert.deepEqual([note.status, note.text], [null, "Saved note:drafts"]);
+
+    const kept = { ...first, note: "newer" };
+    // Back and another run: the draft is not shown there, and waits for its run.
+    view.button("Back to runs").click();
+    await open(second);
+    assert.deepEqual([note.open, note.text, note.status], [false, "Note:two", null]);
+    view.button("Back to runs").click();
+    await open(kept);
+    assert.deepEqual([note.open, note.input.value], [true, "drafts"]);
+    // Leaving History keeps it too.
+    view.nav.go({ page: "task" });
+    await view.enter();
+    await answer("run", found(kept));
+    await answer("items", items(token(1), 0, 3));
+    assert.equal(note.input.value, "drafts");
+    view.button("Back to runs").click();
+    await answer("list", listed([first, second]));
+    await open(kept);
+
+    // A save running at Back ends in its own editor, not on the run then shown.
+    note.type("away");
+    note.save.click();
+    view.button("Back to runs").click();
+    await open(second);
+    await answer("note", refused("history-in-use", "Wait."));
+    assert.deepEqual([note.open, note.text, note.status], [false, "Note:two", null]);
+    view.button("Back to runs").click();
+    await open(kept);
+    assert.deepEqual([note.input.value, note.status], ["away", "Not saved: other work is using History. Wait."],
+      "what the save came to is said with its run");
+    note.save.click();
+    view.button("Back to runs").click();
+    await answer("note", saved("away"));
+    assert.equal(view.model.detail, null);
+    await open(second);
+    // While a save runs, no other run's note can be edited: whatever the save
+    // comes to lands in its own editor and touches nothing of the run shown.
+    view.button("Back to runs").click();
+    await open(first);
+    note.offer.click();
+    for (const reply of [saved("late"), changed("late"), refused("history-in-use", "Late."), unknownRun, null]) {
+      if (!note.open) note.offer.click();
+      note.type("typed at length");
+      note.save.click();
+      view.button("Back to runs").click();
+      await open(second);
+      assert.deepEqual([note.offer.ariaDisabled, note.offer.title], ["true", "Another run's note is still being saved"]);
+      note.offer.click();
+      assert.deepEqual([note.open, sent().length], [false, 1], "the pending save keeps its editor");
+      const late = take("note");
+      if (reply === null) late.reject(new Error("lost"));
+      else late.resolve(reply);
+      await flush();
+      assert.deepEqual([note.open, note.text, note.status, note.offer.ariaDisabled, note.offer.title],
+        [false, "Note:two", null, null, ""], reply?.state);
+      view.button("Back to runs").click();
+      await open(reply?.state === "changed" ? { ...first, note: "late" } : first);
+      assert.equal(note.open, reply?.state !== "saved", reply?.state);
+      if (note.open) assert.equal(note.input.value, "typed at length", "a save that kept nothing keeps the draft");
+    }
+    // A draft not being saved is replaced by editing another run's note.
+    note.type("left");
+    view.button("Back to runs").click();
+    await open(second);
+    note.offer.click();
+    assert.equal(note.input.value, "two");
+    note.type("mine");
+    note.save.click();
+    assert.deepEqual(sent(), [["note", token(2), "two", "mine"]]);
+    await answer("note", refused("note-invalid"));
+    view.button("Back to runs").click();
+    await open(first);
+    assert.equal(note.open, false, "the old run's draft was replaced");
+
+    // The run read again before its save landed shows the note once it has.
+    note.offer.click();
+    note.type("landed");
+    note.save.click();
+    view.button("Back to runs").click();
+    await open(second);
+    note.offer.click();
+    view.button("Back to runs").click();
+    await open(first);
+    assert.deepEqual([note.text, note.status], ["Saved note:one", "Saving…"]);
+    await answer("note", saved("landed"));
+    assert.equal(note.text, "Note:landed");
+    await reread(view, first);
+    // A save that ends while its run is read again reads it once more, so an
+    // answer from before the save is never shown after it.
+    note.offer.click();
+    note.type("saved");
+    note.save.click();
+    view.button("Refresh").click();
+    const [before, page] = [take("run"), take("items")];
+    await answer("note", saved("saved"));
+    before.resolve(found(first));
+    page.resolve(items(token(1), 0, 3));
+    await flush();
+    assert.equal(note.text, null, "the read from before the save is dropped");
+    await answer("run", found({ ...first, note: "saved" }));
+    await answer("items", items(token(1), 0, 3));
+    assert.deepEqual([note.open, note.text], [false, "Note:saved"]);
+    // The run list never draws a note, nor reads for one.
+    view.button("Back to runs").click();
+    assert.deepEqual(sent(), []);
+    assert.ok(walk(view.list()).every((node) => ![node.textContent, node.title, node.ariaLabel]
+      .some((text) => /saved|one|two/.test(String(text ?? "")))));
+  },
+
+  // A save starts only from a press that began on what the page then showed.
+  async noteHeld() {
+    calls.length = 0;
+    const view = await openedRun(summary({ note: "one" }));
+    const note = noteEditor(view);
+    const fresh = () => note.save.dispatch("pointerdown");
+    // A key's default on a focused button is its click.
+    const press = (node, repeat) => {
+      let stopped = false;
+      node.dispatch("keydown", { key: "Enter", repeat, preventDefault() { stopped = true; } });
+      if (!stopped) node.click();
+    };
+    // Held since Edit note: the field it moved to saves nothing.
+    note.offer.focus();
+    press(note.offer, false);
+    note.key("Enter", { repeat: true });
+    note.key("Enter", { repeat: true });
+    assert.deepEqual([sent(), note.open], [[], true], "holding Enter on Edit note must not write");
+
+    // Held, or pressed, since before the reply that brought a newer note.
+    const theirs = async (start, late) => {
+      note.type("mine");
+      start();
+      assert.equal(sent().length, 1);
+      await answer("note", changed("theirs"));
+      late();
+      assert.deepEqual([sent(), note.text], [[], "Saved note:theirs"], "the newer note is not replaced unseen");
+    };
+    await theirs(() => note.key("Enter"), () => note.key("Enter", { repeat: true }));
+    await theirs(() => press(note.save, false), () => press(note.save, true));
+    await theirs(() => { fresh(); note.save.dispatch("click", { detail: 1 }); },
+      () => { fresh(); note.save.dispatch("click", { detail: 2 }); });
+    note.type("mine");
+    note.save.click();
+    fresh();
+    await answer("note", changed("theirs"));
+    note.save.dispatch("click", { detail: 1 });
+    assert.deepEqual(sent(), [], "a press begun while saving is not a new save");
+    // Space clicks on its release, however long it was held.
+    note.save.click();
+    assert.equal(sent().length, 1);
+    note.save.dispatch("keydown", { key: " " });
+    await answer("note", changed("theirs"));
+    note.save.dispatch("keydown", { key: " ", repeat: true });
+    note.save.click();
+    assert.deepEqual(sent(), [], "nor is Space held since then");
+    // A fresh one replaces it knowingly.
+    fresh();
+    note.save.dispatch("click", { detail: 1 });
+    assert.deepEqual(sent(), [["note", token(1), "theirs", "mine"]]);
+    await answer("note", changed("again"));
+    note.key("Enter");
+    assert.deepEqual(sent(), [["note", token(1), "again", "mine"]]);
+    await answer("note", saved("mine"));
+  },
+
+  // What a save said ends when a read finds History without the run.
+  async noteGone() {
+    calls.length = 0;
+    const gone = "Not saved: History does not hold this run now. Copy your text to keep it, or select Refresh.";
+    for (const reply of [changed("theirs"), refused("history-in-use", "Wait."), null]) {
+      for (const early of [false, true]) {
+        const view = await openedRun(summary({ note: "one" }));
+        const note = noteEditor(view);
+        const end = async () => {
+          if (reply === null) take("note").reject(new Error("lost"));
+          else take("note").resolve(reply);
+          await flush();
+        };
+        note.offer.click();
+        note.type("mine");
+        note.save.click();
+        if (!early) await end();
+        await reread(view, null);
+        if (early) {
+          await end();
+          // A changed note is of a run History holds after all: it is read again.
+          if (reply?.state === "changed") {
+            await answer("run", { state: "unknown-run", reason: null, run: null });
+            await answer("items", { state: "unknown-run", reason: null, page: null });
+          }
+        }
+        assert.deepEqual([note.text, note.status, note.save.hidden, note.input.readOnly, note.input.value],
+          [null, gone, true, true, "mine"], `${reply?.state} ${early}`);
+      }
     }
   },
 

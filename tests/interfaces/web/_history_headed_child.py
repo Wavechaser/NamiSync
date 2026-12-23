@@ -15,7 +15,7 @@ import json
 from _page_journey import run_page_steps
 
 
-SCREENSHOTS = ("list-minimum", "detail-minimum", "setup-opened")
+SCREENSHOTS = ("list-minimum", "detail-minimum", "setup-opened", "note-editing", "note-saved")
 NOTE = "Folders from the Sync run started {started}. Settings are the current defaults, not that run's."
 # The host's minimum logical window size (host.py).
 MINIMUM = (1024, 640)
@@ -277,6 +277,36 @@ _STEPS: tuple[tuple[str, str, str | None], ...] = (
   await until(inDetail, "History's open run on return");
   return {times: text(detail().querySelector(".nami-history__times"))};
 """, None),
+    # A note is written at the minimum window, with the field's real editing.
+    ("note_editing", r"""
+  const add = await until(() => button("Add note"), "Add note");
+  add.focus();
+  add.click();
+  const input = document.activeElement;
+  if (input.ariaLabel !== "Note") throw new Error("the note's field did not take focus");
+  // A single-line field takes pasted lines as one line, as a preset's name does.
+  document.execCommand("insertText", false, "before\r\nthe move");
+  const pasted = input.value;
+  input.select();
+  document.execCommand("insertText", false, "before move 🌊");
+  input.setSelectionRange(7, 7);
+  document.execCommand("insertText", false, "the ");
+  const note = detail().querySelector(".nami-history__note");
+  return {pasted, value: input.value, caret: [input.selectionStart, input.selectionEnd], same: document.activeElement === input,
+    count: text(note.querySelector(".nami-history__note-count")),
+    in_view: [input, button("Save note"), button("Cancel"), note].every(inView), layout: layout()};
+""", "note-editing"),
+    ("note_saved", r"""
+  const enter = {key: "Enter", bubbles: true, cancelable: true};
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", enter));
+  const shownNote = () => text(detail().querySelector(".nami-history__note-text"));
+  await until(() => shownNote().startsWith("Note:"), "the saved note");
+  const saved = shownNote();
+  const focused = document.activeElement === button("Edit note");
+  button("Refresh").click();
+  await until(() => inDetail() && shownNote() !== "", "the note read again");
+  return {saved, focused, read: shownNote()};
+""", "note-saved"),
     ("pruned", r"""
   button("Back to runs").click();
   await until(() => runRows().filter(row => row.children[1].textContent === "Sync").length === 2, "both sync runs");

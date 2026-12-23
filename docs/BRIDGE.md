@@ -635,6 +635,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `list_history_runs` | `{activity_kind:null\|ActivityKind\|[ActivityKind],since:null\|HistoryInstant,until:null\|HistoryInstant,after:null\|HistoryCursor}` | `{state:"listed"\|"cursor-invalid"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|{runs:[HistoryRunSummary],next_cursor:null\|HistoryCursor}}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_run` | `{run_token:HexId}` | `{state:"found"\|"unknown-run"\|"unreadable",reason:null\|HistoryUnreadable,run:null\|HistoryRunSummary}` | 5 s feedback; no deadline or automatic retry |
 | `read_history_items` | `{run_token:HexId,after_order:SafeInt,through_order:null\|SafeInt,removed_item_count:null\|SafeInt}` | `{state:"listed"\|"unknown-run"\|"run-changed"\|"unreadable",reason:null\|HistoryUnreadable,page:null\|HistoryItemPage}` | 5 s feedback; no deadline or automatic retry |
+| `save_history_note` | `{run_token:HexId,expected_note:null\|string,note:null\|string}` | `{state:"saved"\|"changed"\|"unknown-run"\|"refused",reason:null\|"note-invalid"\|"history-in-use"\|"history-unavailable",note:null\|string,direction:null\|string}` | 5 s feedback; no deadline or automatic retry |
 | `list_locations` | `{after:null\|LocationId,query?:string}` | `{state:"listed"\|"unreadable",reason:null\|LedgerUnreadable,page:null\|{locations:[LedgerLocation],next_after:null\|LocationId}}` | 5 s feedback; no deadline or automatic retry |
 | `read_location_counts` | `{location_id:LocationId}` | `{state:"counted"\|"gone"\|"unreadable",reason:null\|LedgerUnreadable,counts:null\|LocationCounts}` | 5 s feedback; no deadline or automatic retry |
 | `read_prune_days` | `{}` | `PruneDays` or settings refusal | 5 s feedback, no deadline or retry |
@@ -1332,6 +1333,8 @@ rejects without replay or observation; its caller reads the presets again.
 
 The History reads (M2-B6) expose the existing readers
 ([HISTORY](HISTORY.md#bounded-readback)) read-only; none writes or replays.
+`save_history_note`, at the end of this section, is the only History command
+here that writes.
 `ActivityKind` is one of `HISTORY_ACTIVITY_KINDS` (`sync`, `inventory`,
 `baseline`, `verify`, `rebaseline`, `purge`, `forget`, `restore`, `reset`, `prune`).
 The activity filter accepts null for all, one kind, or an array of 2–10
@@ -1444,6 +1447,26 @@ completion and `history_holds`, a location matching the subject's id and the
 run's membership, a purge's or forget's recorded path, a verdict exactly where
 one belongs, and items continuing exactly from the place
 asked, inside the watermark, more only after a full page.
+
+`save_history_note` (M2-B11) saves one run's [note](HISTORY.md#notes), or removes
+it with null or blank text. Ingress takes the run token as the reads do and
+bounds `expected_note` and `note` each to 1,024 UTF-16 units of valid Unicode;
+more is `invalid_payload`. That bound is wider than a note so that the text rule
+stays the store's: it trims, then answers `note-invalid` for text over 256
+characters or with a control character. `expected_note` is the note the editor loaded,
+exactly as a reply gave it, and null for none. `saved` and `changed` carry the
+stored note, null for none; every other answer has a null `note`. `unknown-run`
+also covers a missing History and a run in its first second. `reason` is null
+unless the state is `refused`. `direction` is what lets History record again
+(`desktop_history` in `database_guidance.py`), of 1 to 1,024 UTF-16 units, for
+`history-in-use` and `history-unavailable`, else null. Any other failure is
+`internal_error`: the save is unconfirmed. Sending it again is safe, since a note
+already stored answers `saved`, but only the user does; the wrapper
+(`saveHistoryNote`) never replays it. A save can wait about 5.5 s for another
+program's lock on History before it is refused. As a direct call it waits on its
+own native thread, holding one of the 144 exchanges, and the page's editor sends
+one save at a time. Close lets an admitted save finish before the service
+closes; a later one is `bridge_unavailable`.
 
 ### Data page values
 

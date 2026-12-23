@@ -93,6 +93,7 @@ from namisync.workflows import (
     ForgetResultView,
     ForgetReviewView,
     HistoryCursorError,
+    HistoryNoteSaveView,
     HistoryRunPageView,
     LedgerLocationPageView,
     LocationCountsView,
@@ -341,6 +342,10 @@ class TaskAuthority(Protocol):
         self, run_token: str, *, after_order: int, through_order: int | None,
         removed_item_count: int | None, limit: int,
     ) -> HistoryItemPageView: ...
+
+    def save_history_note(
+        self, run_token: str, expected: str | None, note: str | None,
+    ) -> HistoryNoteSaveView: ...
 
     def list_locations(self, *, after: int | None, query: str = "") -> LedgerLocationPageView: ...
 
@@ -859,6 +864,13 @@ class _ReadHistoryItemsPayload:
 
 
 @dataclass(frozen=True, slots=True)
+class _SaveHistoryNotePayload:
+    run_token: str
+    expected_note: str | None
+    note: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class _ListLocationsPayload:
     after: int | None
     query: str
@@ -1279,6 +1291,25 @@ def production_command_specs(
 
         return _read_database(read, "page")
 
+    # A run's note (M2-B11). What the save did or why it did nothing is
+    # answered in band; any other failure is internal_error, and the page says
+    # the save could not be confirmed.
+
+    def save_history_note(payload: object) -> object:
+        if type(payload) is not _SaveHistoryNotePayload:
+            raise TypeError("save_history_note received an unvalidated payload")
+        saved = registry.save_history_note(
+            payload.run_token, payload.expected_note, payload.note,
+        )
+        if type(saved) is not HistoryNoteSaveView:
+            raise RuntimeError("history service returned invalid data")
+        return {
+            "state": saved.state, "note": saved.note, "reason": saved.reason,
+            "direction": _history_direction(
+                saved.remedy, saved.reason in ("history-in-use", "history-unavailable"),
+            ),
+        }
+
     # The Data page (M2-B3a). Reads answer what the ledger holds now, in band,
     # as History's do; a forget or purge answers what it did or why it deleted
     # nothing. Any other failure of one is internal_error: the delete may have
@@ -1427,7 +1458,7 @@ def production_command_specs(
             **({"enabled": result.enabled, "settings_failed": result.settings_failed} if payload.enable is not None else {}),
             **_prune_counts(result), "compacted": result.compacted,
             "compact_failed": compact_failed,
-            "history": history, "direction": _prune_direction(
+            "history": history, "direction": _history_direction(
                 record.remedy if record else None, history in ("partial", "not-recorded"),
             ),
         }
@@ -2305,6 +2336,18 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 retry=CommandRetry.NONE,
             ),
+            # A save waits some seconds for another program's lock on History
+            # before it is refused, on its own thread as any direct call. It is
+            # safe to send again, but only the user does.
+            "save_history_note": CommandSpec(
+                validate_payload=_validate_save_history_note,
+                handler=save_history_note,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
             # The Data page (M2-B3a). Counts, reviews and commits read one
             # location's rows, however many (a forget of 150,000 rows took
             # about 6 s), so none has a deadline or an automatic retry. Each
@@ -2938,18 +2981,22 @@ def _validate_no_preset_payload(command: str) -> Callable[[object], None]:
     return validate
 
 
-def _admit_preset_name(value: object, command: str) -> str:
+def _admit_text(value: object, units: int, command: str) -> str:
     # Code points never outnumber UTF-16 units, so the first test bounds the
     # encoding work; the bound itself is in UTF-16 units, as browser text is.
-    if type(value) is not str or len(value) > _PRESET_NAME_INGRESS_UNITS:
+    if type(value) is not str or len(value) > units:
         raise CommandPayloadError(f"{command} payload is invalid")
     try:
         value.encode("utf-8")
     except UnicodeEncodeError as error:
         raise CommandPayloadError(f"{command} payload is invalid") from error
-    if len(value.encode("utf-16-le")) // 2 > _PRESET_NAME_INGRESS_UNITS:
+    if len(value.encode("utf-16-le")) // 2 > units:
         raise CommandPayloadError(f"{command} payload is invalid")
     return value
+
+
+def _admit_preset_name(value: object, command: str) -> str:
+    return _admit_text(value, _PRESET_NAME_INGRESS_UNITS, command)
 
 
 def _validate_preset_name_payload(command: str) -> Callable[[object], _PresetNamePayload]:
@@ -3138,6 +3185,25 @@ def _validate_read_history_items(value: object) -> _ReadHistoryItemsPayload:
     return _ReadHistoryItemsPayload(run_token, after, through, removed)
 
 
+# Notes past this many UTF-16 units are refused at ingress. The store trims and
+# judges anything inside it, answering ``note-invalid`` for text it cannot keep.
+_NOTE_INGRESS_UNITS = 1024
+
+
+def _validate_save_history_note(value: object) -> _SaveHistoryNotePayload:
+    command = "save_history_note"
+    if type(value) is not dict or set(value) != {"run_token", "expected_note", "note"}:
+        raise CommandPayloadError(f"{command} payload is invalid")
+
+    def note(field: str) -> str | None:
+        text = value[field]
+        return None if text is None else _admit_text(text, _NOTE_INGRESS_UNITS, command)
+
+    return _SaveHistoryNotePayload(
+        _history_run_token(value["run_token"], command), note("expected_note"), note("note"),
+    )
+
+
 # Locations a list page carries: each holds one display path of up to 32,767
 # UTF-16 units, six JSON bytes each at most, so 32 stay under 6.4 MB of the
 # 8 MiB response. The ledger's own page is 256.
@@ -3223,7 +3289,7 @@ def _prune_counts(result: PruneReview | PruneResult) -> dict[str, object]:
     return counts
 
 
-def _prune_direction(remedy, required: bool) -> str | None:
+def _history_direction(remedy, required: bool) -> str | None:
     direction = desktop_history(remedy)
     if required != (direction is not None) or (
         direction is not None and not 1 <= len(direction.encode("utf-16-le")) // 2 <= 1024
@@ -3247,7 +3313,7 @@ def _prune_refusal(error: Exception) -> dict[str, object]:
         reason = "history-in-use"
     elif isinstance(error, PruneRefused) and error.reason in ("changed", "history-in-use", "history-unavailable", "preparation"):
         reason = error.reason
-        direction = _prune_direction(error.remedy, reason == "history-unavailable")
+        direction = _history_direction(error.remedy, reason == "history-unavailable")
     else:
         raise error
     return {"state": "refused", "reason": reason, "direction": direction}
