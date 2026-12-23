@@ -861,3 +861,54 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     progress,
   });
 }
+
+// The colour of a task's card title (app.css data-headline-status): the
+// digest's state, unless a failed read, a missing result or an unknown Close
+// says otherwise. taskGroup reads it too, so a card and its group agree.
+export function cardTone(task, digest) {
+  if (taskRecoveryActions(task).closeUnavailable) return "unavailable";
+  if (record.drainUnavailable(task)) return digest.state;
+  if (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") {
+    return record.inventoryError(task) ? "attention" : digest.state;
+  }
+  if (record.planReview(task) == null) return record.error(task) ? "attention" : digest.state;
+  if (record.executionExists(task) && record.sessionKind(task) === "sync-execution") {
+    const { sessionState, execution } = selectTaskExecution(task);
+    if (isTerminalState(sessionState) && execution.result === null) return "error";
+  }
+  return digest.state;
+}
+
+// The rail filter's groups, in menu order. Every task is in exactly one.
+export const TASK_GROUPS = Object.freeze([
+  ["attention", "Needs attention"], ["ready", "Ready for review"], ["active", "Active"],
+  ["finished", "Finished"], ["not-started", "Not started"],
+].map(Object.freeze));
+// Finished is a green card, or the gray one of a run the user canceled: only a
+// cancel ends a session canceled, and any other stop ends it failed or refused.
+const TONE_GROUPS = Object.freeze({
+  new: "not-started", plan: "ready", completed: "finished", canceled: "finished",
+  planning: "active", waiting: "active", paused: "active", executing: "active", verifying: "active",
+  attention: "attention", degraded: "attention", error: "attention", unavailable: "attention",
+});
+
+// An Acknowledge or Restore whose outcome nobody can confirm. Close stays open
+// then, so closeBlockReason does not say it.
+function visibilityUnknown(task) {
+  const action = record.inventoryAction(task);
+  return ["acknowledge", "restore"].includes(action?.kind) && action.recovery?.state === "fixed-unknown";
+}
+
+// A task's group, from its card's tone. What only the page knows can move a task
+// into Needs attention: a failed Inventory read, a Close that failed or must be
+// retried, and an outcome nobody can confirm. An unknown Plan selection change is
+// none: it touches only the review. The start of a batch pair, which no card shows yet,
+// makes its origin and its child Active while they are Not started.
+// view: the task's render view from app.js.
+export function taskGroup(task, view = null, digest = taskStatusDigest(task, true, view)) {
+  if (record.inventoryError(task) != null || record.closeFailed(task) || view?.unclosedNotice != null
+    || view?.closeBlockReason?.code === "outcome_unconfirmed" || view?.batchState === "unknown"
+    || visibilityUnknown(task)) return "attention";
+  const group = TONE_GROUPS[cardTone(task, digest)];
+  return group === "not-started" && view?.batchState === "submitting" ? "active" : group;
+}

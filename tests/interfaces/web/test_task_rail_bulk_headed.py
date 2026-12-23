@@ -64,8 +64,16 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         assert not any("paused" in (value or "").casefold() for value in resumed["titles"])
         assert report["queue_before_release"]["scanner_calls"] == 1, "held scans did not start early"
 
+        # Under the Active filter each scan leaves the rail as it finishes; the
+        # card with the focus stays until the focus leaves it. The first shows
+        # throughout: it is the current task.
+        assert report["filtered"]["shown"] == [True] * 3 and report["filtered"]["hiddenLine"] == ""
         completed = report["completed"]
         assert completed["titles"] == [child._COMPLETED_TITLE] * 3
+        assert completed["shown"] == [True, False, True]
+        assert completed["hiddenLine"] == "1 task hidden by the filter."
+        assert report["left"]["shown"] == [True, False, False]
+        assert report["left"]["hiddenLine"] == "2 tasks hidden by the filter."
         # Exactly one bulk request per press; a duplicate or extra request fails here.
         zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed"), 0)
         assert report["queue"]["controls"] == [
@@ -112,6 +120,16 @@ def test_a_held_execution_is_canceled_and_its_edited_setup_replaces_the_task(
     assert canceled["title"] == "Execution did not start"
     assert canceled["status"] == "Select Retry to plan these folders again, or Edit setup to change them first."
     assert canceled["edit_setup"] is True and canceled["cancel"] is None
+
+    # Keyboard only, at the smallest window: ArrowUp opens the filter at its last
+    # item, and the next one reaches Finished, which holds no task.
+    opened = report["filter_open"]
+    assert opened["focused"] == "finished"
+    assert opened["items"] == ["All 2", "Needs attention 0", "Ready for review 0", "Active 2", "Finished 0", "Not started 0"]
+    assert (opened["shown"], opened["name"]) == (["Task 1"], "Filter 1 of 2 tasks"), "the current task always shows"
+    assert opened["unclipped"] is True and opened["one_line"] is True
+    assert opened["window"][0] <= 1024 and opened["window"][1] <= 640
+    assert report["filter_closed"] == {"hidden": True, "focused": "filter-menu"}
 
     # The edited Setup's task stands where the old one did, and plans with the change.
     replaced, planned = report["replaced"], report["planned"]

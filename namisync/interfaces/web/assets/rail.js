@@ -1,8 +1,9 @@
 import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
+import { createFilterMenu } from "./filter_menu.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { wording } from "./causes.js";
-import { bulkControlAvailability, isTerminalState, restartOffers, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest, taskWording } from "./task_status.js";
+import { TASK_GROUPS, bulkControlAvailability, cardTone, restartOffers, selectTaskExecution, taskErrorText, taskGroup, taskRecoveryActions, taskStatusDigest, taskWording } from "./task_status.js";
 
 const BULK_ACTIONS = Object.freeze({
   pause: Object.freeze({ label: "Pause all", glyph: "pause", running: "Pausing all tasks…" }),
@@ -60,7 +61,14 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   renderText(retryList, "Retry task list");
   let recovery = null;
   retryList.addEventListener("click", () => recovery?.retry());
-  header.append(heading, actions, notice, membership, retryList);
+  // The filter only hides cards: every task keeps its row, its count and its
+  // place in the bulk controls. The choice lasts as long as the page.
+  let groups = new Set();
+  let currentId = null;
+  const filter = createFilterMenu(TASK_GROUPS, (next) => { groups = next; applyFilter(); }, "Filter", "tasks");
+  const hiddenCount = document.createElement("p");
+  hiddenCount.classList.add("nami-task-rail__hidden");
+  header.append(heading, actions, filter.element, hiddenCount, notice, membership, retryList);
 
   const list = document.createElement("div");
   list.classList.add("nami-task-rail__items");
@@ -88,6 +96,30 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   renderText(emptyText, "New Task");
   emptySlot.append(createIcon(document, "add-square-multiple", "lg"), emptyText);
   emptySlot.addEventListener("click", onCreate);
+
+  // focused: the element that holds the focus, or is about to.
+  function applyFilter(focused = document.activeElement ?? null) {
+    const counts = Object.fromEntries([["all", entries.size], ...TASK_GROUPS.map(([key]) => [key, 0])]);
+    let hidden = 0;
+    for (const [taskId, entry] of entries) {
+      counts[entry.group] += 1;
+      // The current task always shows; a card with the focus stays until it leaves.
+      const hide = groups.size > 0 && !groups.has(entry.group) && taskId !== currentId
+        && !(focused !== null && entry.row.contains(focused));
+      if (entry.row.hidden !== hide) entry.row.hidden = hide;
+      if (hide) hidden += 1;
+    }
+    filter.element.hidden = entries.size === 0;
+    filter.render(groups, counts, false, groups.size === 0 ? null : entries.size - hidden, entries.size);
+    hiddenCount.hidden = hidden === 0;
+    renderText(hiddenCount, hidden === 0 ? "" : `${hidden} task${hidden === 1 ? "" : "s"} hidden by the filter.`);
+  }
+  // A press in the rail moves the focus before its click lands, so its cards
+  // keep their places until the render that follows. A window that loses the
+  // focus keeps its active element, and so the card.
+  list.addEventListener("focusout", (event) => {
+    if (!rail.matches(":active")) applyFilter(event.relatedTarget ?? document.activeElement);
+  });
 
   function renderBulkControl(tasks, bulkControl) {
     const available = bulkControlAvailability(tasks);
@@ -140,6 +172,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       if (emptySlot.parentNode !== list) {
         list.append(emptySlot);
       }
+      applyFilter();
       return;
     }
     emptySlot.remove();
@@ -198,11 +231,14 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         row.append(select, retry, close);
         entry = { row, select, title, status, source, target, progress, retry, close };
         entries.set(record.taskId(task), entry);
+        // A task new to the rail always shows, whatever created it.
+        groups = new Set();
       }
       const current = (page === "task" || page === "draft") && record.taskId(task) === selectedTaskId;
       entry.select.ariaCurrent = current ? "page" : "false";
       const view = views.get(record.taskId(task));
       const digest = taskStatusDigest(task, !current, view);
+      entry.group = taskGroup(task, view, digest);
       const offers = restartOffers(task, view?.replaced === true);
       const errorText = taskErrorText(task, !current);
       const recovery = taskRecoveryActions(task);
@@ -247,18 +283,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.select.dataset.taskLabel = record.taskLabel(task);
       entry.select.ariaLabel = `${record.taskLabel(task)}: ${digest.title}`;
       entry.select.dataset.status = closeUnavailable ? "unavailable" : digest.state;
-      let headlineStatus = digest.state;
-      if (record.drainUnavailable(task)) headlineStatus = digest.state;
-      else if (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") {
-        if (record.inventoryError(task)) headlineStatus = "attention";
-      } else if (record.planReview(task) == null) {
-        if (record.error(task)) headlineStatus = "attention";
-      } else if (record.executionExists(task) && record.sessionKind(task) === "sync-execution") {
-        const {sessionState, execution} = selectTaskExecution(task);
-        if (isTerminalState(sessionState)
-            && execution.result === null) headlineStatus = "error";
-      }
-      entry.select.dataset.headlineStatus = closeUnavailable ? "unavailable" : headlineStatus;
+      entry.select.dataset.headlineStatus = cardTone(task, digest);
       paintProgress(entry.progress, digest.progress, record.sessionId(task));
       if (digest.progress.indeterminate) entry.progress.removeAttribute("aria-valuenow");
       else entry.progress.ariaValueNow = String(digest.progress.value);
@@ -275,6 +300,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const next = list.children[index] ?? null;
       if (next !== entry.row) list.insertBefore(entry.row, next);
     }
+    currentId = selectedTaskId;
+    applyFilter();
   }
 
   return Object.freeze({ element: rail, render });

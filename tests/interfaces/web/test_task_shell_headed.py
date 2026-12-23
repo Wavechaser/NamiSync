@@ -283,6 +283,23 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
         "adsUnavailable": True,
     }
 
+    rail_filter = report["rail_filter"]
+    assert set(rail_filter.pop("milliseconds")) == {"filter", "filterMost", "render", "renderMost"}
+    assert rail_filter == {
+        "pressed": ["not-started", "all", "not-started", "all", "attention"],
+        # An empty group shows the current task alone.
+        "empty": {
+            "name": "Filter 1 of 127 tasks",
+            "items": ["All 127", "Needs attention 0", "Ready for review 0", "Active 0", "Finished 0", "Not started 127"],
+            "shown": ["Task 127"], "rows": 127, "line": "126 tasks hidden by the filter.",
+            "popupInRail": True, "itemsReachable": True, "fits": True,
+        },
+        "escaped": True,
+        "refused": {"shown": 1, "name": "Filter 1 of 127 tasks"},
+        "beforeCreate": 1,
+        "created": {"shown": 126, "name": "Filter", "visible": True},
+    }
+
     assert report["initial"] == {
         "newest": ["Task 127", "Task 126", "Task 125"],
         "setupVisible": True,

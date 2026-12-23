@@ -422,7 +422,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "table_columns.js": [],
         "table_controller.js": [],
         "plan_review.js": ["./row_highlight.js", "./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./format.js", "./render.js", "./task_status.js", "./causes.js"],
-        "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
+        "rail.js": ["./task_record.js", "./icons.js", "./filter_menu.js", "./render.js", "./causes.js", "./task_status.js"],
         "task_status.js": ["./task_record.js", "./format.js", "./causes.js"],
         "task_record.js": ["./read_token.js"],
         "task_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./causes.js", "./read_token.js"],

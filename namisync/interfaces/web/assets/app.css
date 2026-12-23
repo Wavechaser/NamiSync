@@ -214,6 +214,16 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   justify-content: center;
 }
 
+/* The popup keeps to the rail, whose overflow would clip it. */
+.nami-task-rail .nami-filter-menu {
+  flex-basis: 100%;
+}
+
+.nami-task-rail .nami-filter-menu__popup {
+  max-inline-size: 100%;
+}
+
+.nami-task-rail__hidden,
 .nami-task-rail__notice {
   color: var(--color-neutral-foreground-secondary);
   flex-basis: 100%;
@@ -1266,8 +1276,7 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   margin-block-start: var(--space-1);
 }
 
-.nami-task-rail__retry-list[hidden],
-.nami-task-rail__retry[hidden] {
+.nami-task-rail [hidden] {
   display: none;
 }
 

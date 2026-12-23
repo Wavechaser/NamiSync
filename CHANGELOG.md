@@ -384,6 +384,12 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Filter the task list (2026-12-24)
+
+- The task list can be filtered to tasks that need attention, are ready for
+  review, active, finished or not started. The current task always shows, and
+  a new task returns the list to All.
+
 #### Name the action that works after a refused or partial replacement (2026-12-24)
 
 - A replaced task that could not be closed says so and names Close. Before,

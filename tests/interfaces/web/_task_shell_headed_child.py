@@ -296,6 +296,26 @@ function railGeometry(title) {
     createLargeIcon: getComputedStyle(create.querySelector(".nami-icon")).width === "24px",
   };
 }
+function filterItem(key) { return document.querySelector(`.nami-task-rail [data-filter="${key}"]`); }
+function filterTrigger() { return document.querySelector('.nami-task-rail [data-action="filter-menu"]'); }
+// The rail's filter as the window shows it, with its menu open.
+function filterFacts() {
+  const rail = document.querySelector(".nami-task-rail").getBoundingClientRect();
+  const menu = document.querySelector(".nami-task-rail .nami-filter-menu__popup");
+  const items = [...menu.querySelectorAll("[data-filter]")];
+  const bounds = menu.getBoundingClientRect();
+  const hit = (item) => { const rect = item.getBoundingClientRect();
+    return [rect.left + 2, rect.right - 2].every((x) =>
+      document.elementFromPoint(x, (rect.top + rect.bottom) / 2)?.closest("[data-filter]") === item); };
+  return {
+    name: filterTrigger().ariaLabel, items: items.map((item) => item.ariaLabel),
+    shown: rows().filter((row) => row.checkVisibility()).map((row) => row.querySelector(".nami-task-card").dataset.taskLabel),
+    rows: rows().length, line: document.querySelector(".nami-task-rail__hidden").textContent,
+    popupInRail: bounds.left >= rail.left && bounds.right <= rail.right && bounds.bottom <= innerHeight,
+    itemsReachable: items.every(hit),
+    fits: items.every((item) => item.scrollWidth <= item.clientWidth && item.children[1].getBoundingClientRect().height < 24),
+  };
+}
 async function control(action, value = null) {
   window.__namiTaskShellSequence = (window.__namiTaskShellSequence ?? 0) + 1;
   const requestId = window.__namiTaskShellSequence.toString(16).padStart(32, "0");
@@ -346,9 +366,35 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   focusCard.focus({focusVisible: true});
   await until(() => hasFocusRing(focusCard), "task card keyboard focus ring");
   const keyboardFocusVisible = hasFocusRing(focusCard);
+  // 127 tasks: a group with nothing in it still shows the current task, and a
+  // refused creation keeps the filter.
+  filterTrigger().click();
+  const pressed = [];
+  for (const key of ["End", "ArrowDown", "ArrowUp", "Home", "ArrowDown"]) {
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
+    pressed.push(document.activeElement.dataset.filter);
+  }
+  const filterTimes = [];
+  const timed = (action) => { const start = performance.now(); action(); document.body.offsetHeight; return performance.now() - start; };
+  for (let index = 0; index < 20; index += 1) filterTimes.push(timed(() => filterItem("attention").click()));
+  filterItem("attention").click();
+  const railFilter = {pressed, empty: filterFacts()};
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+  railFilter.escaped = document.querySelector(".nami-task-rail .nami-filter-menu__popup").hidden
+    && document.activeElement === filterTrigger();
   clickNew();
   await until(() => document.querySelector("#host-status")?.textContent === "The last of 128 task slots is kept for replacing a task. Close a finished task, then try again.", "capacity refusal");
   const refusedCount = rows().length;
+  railFilter.refused = {shown: rows().filter((row) => row.checkVisibility()).length, name: filterTrigger().ariaLabel};
+  filterItem("all").click();
+  const renderTimes = [];
+  for (let index = 0; index < 20; index += 1) {
+    renderTimes.push(timed(() => clickSelect(index % 2 ? "Task 127" : "Task 126")));
+  }
+  await until(() => workTitle() === "Task 127", "the newest task after the timed renders");
+  const middle = (values) => [...values].sort((left, right) => left - right)[values.length >> 1];
+  railFilter.milliseconds = {filter: middle(filterTimes), filterMost: Math.max(...filterTimes),
+    render: middle(renderTimes), renderMost: Math.max(...renderTimes)};
   const taskList = document.querySelector(".nami-task-rail__items");
   const settingsButton = document.querySelector(".nami-task-rail__settings");
   const settingsBefore = settingsButton.getBoundingClientRect();
@@ -445,8 +491,13 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
 
   await control("record", { initial: { newest, setupVisible, refusedCount, retainedAfterFailure, refusedCloseBeforeEffect, singleCloseAfterRetry, failureDetail, navigationStayed, olderAppearance, newerAppearance, olderSelectionCleared, idleGeometry, pointerFocusHidden, keyboardFocusVisible, independentRail, settingsSurface, settingsDraftRetained } });
   await control("checkpoint", "navigation_recorded");
+  filterItem("active").click();
+  railFilter.beforeCreate = rows().filter((row) => row.checkVisibility()).length;
   clickNew();
   await until(() => rows().length === 126 && statusFor("Task 129") === "New task", "busy Setup task");
+  railFilter.created = {shown: rows().filter((row) => row.checkVisibility()).length, name: filterTrigger().ariaLabel,
+    visible: rowByTitle("Task 129").checkVisibility()};
+  await control("record", {rail_filter: railFilter});
   const inheritedVerify = await until(() => {
     const input = document.querySelector('[data-option="verify_after_execute"]');
     return input instanceof HTMLInputElement && !input.disabled ? input : null;

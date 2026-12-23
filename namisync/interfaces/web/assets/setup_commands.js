@@ -402,6 +402,15 @@ export function createSetupCommands({
       : cause("close_batch_pair");
   }
 
+  // What the pairs naming a task, as their origin or their child, still have open:
+  // an unknown outcome, a start being made, or pairs not sent yet, which hold no Close.
+  function batchTaskState(taskId) {
+    const states = batch.rows.filter((row) => row.originTaskId === taskId || row.taskId === taskId)
+      .map((row) => row.state);
+    if (batch.running?.originTaskId === taskId) states.push("submitting");
+    return ["unknown", "submitting", "queued"].find((state) => states.includes(state)) ?? null;
+  }
+
   function batchTaskStartMessage(taskId) {
     const row = batch.rows.find((value) => ["submitting", "unknown"].includes(value.state)
       && value.taskId === taskId && value.originTaskId !== taskId);
@@ -1376,7 +1385,7 @@ export function createSetupCommands({
 
   return {
     setupView, loadDefaultSetup, loadTaskSetup, enterFolders, prepareBatchClose, removeBatchOrigin,
-    batchTaskBlockReason, canStartPlanAgain, planAgainFromReview, abandonFolderCheck,
+    batchTaskBlockReason, batchTaskState, canStartPlanAgain, planAgainFromReview, abandonFolderCheck,
     canEditSetup, openSetupDraft, setupDraft, leaveSetupDraft,
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
     setupCallbacks: {

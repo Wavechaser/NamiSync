@@ -4155,6 +4155,37 @@ cases.set("batch-origin-gone", async () => {
   assert.equal(starts, 1, "the queued pair went with its origin");
 });
 
+// No card shows a batch pair's start, so the rail's groups read it from the view.
+cases.set("batch-task-groups", async () => {
+  const harness = await loadScenario();
+  const { taskGroup } = await import(pathToFileURL(join(process.argv[2], "task_status.js")).href);
+  const { callbacks } = harness;
+  const groups = (...ids) => ids.map((id) => {
+    const view = harness.railViews.get(id);
+    return [taskGroup(harness.railTasks.find((task) => task.id === id), view), view.batchState, view.closeBlockReason?.code ?? null];
+  });
+  callbacks.onEdit("source", "C:\\source");
+  callbacks.onEdit("target", "D:\\target");
+  assert.deepEqual(groups(TASK_A), [["not-started", null, null]]);
+  callbacks.onAddPair();
+  assert.deepEqual(groups(TASK_A), [["not-started", "queued", null]], "pairs not sent leave Close open");
+  const reply = deferred();
+  let delay;
+  harness.startPlan = (...values) => { delay = values.at(-1); return reply.promise; };
+  harness.listTasks = async () => ({ tasks: [summary(), summary(TASK_B)] });
+  callbacks.onStartBatch();
+  assert.deepEqual(groups(TASK_A), [["active", "submitting", "close_batch_active"]], "a running batch whose pair is not sent yet");
+  await until(() => delay !== undefined, "the pair's start is sent");
+  assert.deepEqual(groups(TASK_A, TASK_B),
+    [["active", "submitting", "close_batch_active"], ["active", "submitting", "close_batch_pair"]]);
+  delay(fakeRecoveryHandle({ state: "fixed-unknown", message: PLAN_FIXED_SENTINEL }));
+  reply.reject(new harness.StartPlanUncertainError());
+  await until(() => !harness.setup.batchRunning, "the batch ends");
+  await turns();
+  assert.deepEqual(groups(TASK_A, TASK_B),
+    [["attention", "unknown", "close_batch_pair"], ["attention", "unknown", "close_batch_pair"]]);
+});
+
 // Why a start was refused ends with the task's next Close or session.
 for (const end of ["close", "session"]) {
   cases.set(`replace-refusal-ends-${end}`, async () => {

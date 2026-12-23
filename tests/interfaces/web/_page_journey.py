@@ -203,7 +203,7 @@ def drive_page_steps(
                 return
             if "key" in value:
                 key = value["key"]
-                code = {"Tab": 9, "Enter": 13, " ": 32, "End": 35, "Home": 36, "ArrowUp": 38, "ArrowDown": 40}[key]
+                code = {"Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "End": 35, "Home": 36, "ArrowUp": 38, "ArrowDown": 40}[key]
                 shared = {"key": key, "code": "Space" if key == " " else key,
                           "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code}
                 down = {"type": "keyDown", "text": "\r"} if key == "Enter" else {"type": "rawKeyDown"}

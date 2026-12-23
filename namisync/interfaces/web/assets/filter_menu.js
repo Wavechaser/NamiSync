@@ -1,7 +1,8 @@
 import { createIcon } from "./icons.js";
 import { renderText } from "./render.js";
 
-export function createFilterMenu(categories, onChange, label = "Filters") {
+// noun: what the trigger's name counts.
+export function createFilterMenu(categories, onChange, label = "Filters", noun = "items") {
   const root = document.createElement("div");
   root.className = "nami-filter-menu";
   const trigger = document.createElement("button");
@@ -124,7 +125,7 @@ export function createFilterMenu(categories, onChange, label = "Filters") {
     const accented = selected.size > 0;
     filterIcon.hidden = chevron.hidden = accented;
     filledFilterIcon.hidden = filledChevron.hidden = !accented;
-    trigger.ariaLabel = matched === null ? label : `${label} ${matched} of ${total} items`;
+    trigger.ariaLabel = matched === null ? label : `${label} ${matched} of ${total} ${noun}`;
     renderText(caption, matched === null ? label : `${label} ·`);
     renderText(activeCount, matched === null ? "" : `${matched}/${total}`);
     for (const [key, item] of items) {

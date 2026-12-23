@@ -256,6 +256,7 @@ SETUP_APP_SCENARIOS = (
     "replace-queued-pairs",
     "replace-while-batch",
     "batch-origin-gone",
+    "batch-task-groups",
     "replace-refusal-ends-close",
     "replace-refusal-ends-session",
     "replace-kept-audit-degraded",

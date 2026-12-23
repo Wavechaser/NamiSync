@@ -147,6 +147,8 @@ const railFacts = () => {
   return {
     titles: cards.map((card) => card.querySelector('.nami-task-card__title')?.textContent ?? null),
     statuses: cards.map((card) => card.querySelector('.nami-task-card__status')?.textContent ?? null),
+    shown: cards.map((card) => card.checkVisibility()),
+    hiddenLine: document.querySelector('.nami-task-rail__hidden')?.textContent ?? null,
     pauseEnabled: usable(pause), resumeEnabled: usable(resume),
     pauseName: pause?.getAttribute('aria-label') ?? null, resumeName: resume?.getAttribute('aria-label') ?? null,
     pauseTooltip: pause?.title ?? null, resumeTooltip: resume?.title ?? null,
@@ -216,6 +218,15 @@ def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[ob
     def resumed(facts: dict[str, object]) -> None:
         report["resumed"] = facts
         report["queue_before_release"] = queue.snapshot()
+        # Filter to Active and leave the focus on the last scan's card.
+        cdp.evaluate("(() => {" + _RAIL_FACTS + """
+  document.querySelector('.nami-task-rail [data-filter="active"]').click();
+  [...document.querySelectorAll('.nami-task-rail__items .nami-task-card')].at(-1).focus();
+  return railFacts();
+})()""", checked("filtered", filtered), "filtered")
+
+    def filtered(facts: dict[str, object]) -> None:
+        report["filtered"] = facts
         queue.release.set()
         cdp.evaluate(_wait(
             f"facts.titles.length === 3 && facts.titles.every((title) => title === {json.dumps(_COMPLETED_TITLE)})"
@@ -224,6 +235,13 @@ def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[ob
 
     def completed(facts: dict[str, object]) -> None:
         report["completed"] = facts
+        cdp.evaluate("(() => {" + _RAIL_FACTS + """
+  document.activeElement.blur();
+  return railFacts();
+})()""", checked("left", left), "left")
+
+    def left(facts: dict[str, object]) -> None:
+        report["left"] = facts
         report["queue"] = queue.snapshot()
         recorder.complete(report)
 
@@ -258,7 +276,7 @@ async function until(condition, label) {
 }
 """
 
-COMMITMENT_SCREENSHOTS = ("commitment-held", "commitment-canceled")
+COMMITMENT_SCREENSHOTS = ("commitment-held", "commitment-canceled", "rail-filter")
 _COMMITMENT_STEPS = (
     ("queued", r"""
   (await until(card, "the planned task")).click();
@@ -288,6 +306,35 @@ _COMMITMENT_STEPS = (
   start.click();
   await until(() => review() !== null && title() === "Waiting to start", "the new task");
   return {...facts(), additive: [before, additive.checked]};
+""", None),
+    # The rail's filter by keyboard, in the smallest window.
+    ("smallest", 'return {resize: [1024, 640]};', None),
+    ("reach_filter", r"""
+  await until(() => innerWidth <= 1024 && innerHeight <= 640, "the smallest window");
+  document.querySelector('.nami-task-rail [data-action="filter-menu"]').focus();
+  return {key: "ArrowUp"};
+""", None),
+    ("last_group", 'return {key: "ArrowUp"};', None),
+    ("choose_group", 'return {key: "Enter"};', None),
+    ("filter_open", r"""
+  const menu = document.querySelector(".nami-task-rail .nami-filter-menu__popup");
+  const rail = document.querySelector(".nami-task-rail").getBoundingClientRect();
+  const bounds = menu.getBoundingClientRect();
+  const items = [...menu.querySelectorAll("[data-filter]")];
+  return {focused: document.activeElement.dataset.filter, items: items.map((item) => item.ariaLabel),
+    name: document.querySelector('.nami-task-rail [data-action="filter-menu"]').ariaLabel,
+    window: [innerWidth, innerHeight],
+    unclipped: bounds.left >= rail.left && bounds.right <= rail.right && bounds.bottom <= innerHeight,
+    one_line: items.every((item) => item.scrollWidth <= item.clientWidth
+      && item.children[1].getBoundingClientRect().height < 24),
+    shown: cards().filter(shown).map((value) => value.dataset.taskLabel)};
+""", COMMITMENT_SCREENSHOTS[2]),
+    ("escape_filter", 'return {key: "Escape"};', None),
+    ("filter_closed", r"""
+  const menu = document.querySelector(".nami-task-rail .nami-filter-menu__popup");
+  const closed = {hidden: menu.hidden, focused: document.activeElement.dataset.action};
+  document.querySelector('.nami-task-rail [data-filter="all"]').click();
+  return closed;
 """, None),
     # The host lets the held scan go before this one (step_script).
     ("planned", r"""

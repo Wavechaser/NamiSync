@@ -1332,6 +1332,41 @@ stay attached during same-order repaint so trusted press/release survives.
 Rail keeps its 18 rem cap, compact 14 px headlines and one-line path/detail text;
 headlines may wrap at native minimum instead of forcing horizontal overflow.
 
+A **Filter** menu, the shared `createFilterMenu`, sits on its own row under the
+header's buttons, at the left so that the rail does not clip its popup. It is
+hidden while the rail is empty. All, or any set of the five groups, can be chosen,
+an empty group included, and each item counts every task, hidden ones included.
+`taskGroup` in `task_status.js` puts each task in exactly one group:
+
+| Group | Tasks |
+| --- | --- |
+| Needs attention | Ended any other way than Finished; an unknown outcome, lost updates, a failed first read, or a Close that was refused, failed or must be retried |
+| Ready for review | A Plan ready to review or execute, read or not |
+| Active | A folder check, a start, a wait, a hold, a run and its end |
+| Finished | A green card, or the gray card of a run the user canceled |
+| Not started | Setup with nothing started |
+
+The group follows the card's title color: both read `cardTone`. What only the page
+knows can move a task into Needs attention, whatever its color. A forced stop ends
+failed or refused, so it is red and needs attention; a cancel is the user's own act
+and needs none.
+
+An unknown outcome is that of a start, Execute, Close, Acknowledge or Restore whose
+reply can no longer be recovered, also where Close stays open. Two are none: a Plan
+selection change, which touches only the review, and Pause, Resume or Cancel of a
+live session, whose task stays Active. No card shows the start of a batch pair, so
+the group reads it from the task's render view (`batchState`): the origin and the
+child are Active while it is made and need attention when its outcome is unknown.
+Pairs not sent yet leave their origin Not started and its Close open.
+
+The filter hides cards and removes none: Pause all and Resume all still reach every
+task. The current task always shows. A card that leaves the chosen groups hides at
+once, unless it holds the focus; then it hides when the focus leaves it. A press in
+the rail moves no card before its click lands. A task new to the rail, whatever
+created it, returns the filter to All; a refused creation does not. The line under
+the menu, "101 tasks hidden by the filter.", is not a live region. The choice lasts
+as long as the page.
+
 Pause all and Resume all sit before New task in the rail header as transparent
 icon-only 32 px buttons (Regular Pause, Filled Play) named and titled by action.
 Each is enabled from the live snapshots' lifecycle and server capabilities, never
