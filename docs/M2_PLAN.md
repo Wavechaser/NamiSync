@@ -1245,7 +1245,7 @@ Checkpoints:
     listing acts on whichever folder holds it now.
   - **Non-goals.** Schema or primary key changes, polling, automatic scans
     and redesigning task persistence.
-- **M2-B9 Same-task retry and Edit setup** (proposed). Split into B9a to
+- **M2-B9 Same-task retry and Edit setup** (complete, 2026-12-24; accepted 2026-12-23). Split into B9a to
   B9d on 2026-12-23. Depends on A5 and B6. Reconcile Plan Again in
   [FEATURES](FEATURES.md) with the [feature specification](#feature-specification).
   Reuse the admission, settlement and review owners from S3–S5. The server
@@ -1269,6 +1269,28 @@ Checkpoints:
       first. The predecessor wait, typed hold reason and cancel deadline
       are [deferred](#ride-alongs-and-later).
     - Verification retry stays a new session in the same task.
+  - **Checkpoint review** (2026-12-24, black-box, at `6c2a74b3`). Nothing
+    on the always-stop list. Twelve traced fuzz runs through the bridge
+    started no command twice, with History rows equal to the sessions
+    submitted and slots equal to listed tasks. Sixteen real-window
+    journeys, including a triple click on Create plan, a ledger restored
+    by another process while the confirmation was open, late and lost
+    replies, and the rail at 127 and 128. Corrected in `57fae2d6`: the
+    page of a replaced task that could not be closed directs to Close; a
+    full rail tells an ordinary start to close two finished tasks; a
+    replacement refusal that names Edit setup replaces the older advice.
+  - **Accepted as built.** A task kept for a degraded audit can be
+    replaced again once its replacement is closed or replaced; the newest
+    task then no longer says why the old one is listed. An exact replay
+    of a `replace_task` whose child has closed, when the old task was
+    kept, starts another replacement; the page never resends
+    ([INTERFACES](INTERFACES.md)).
+  - **Filed.** [BUG-0477](BUGS.md#bug-0477) and
+    [BUG-0478](BUGS.md#bug-0478), older `internal_error` answers not
+    reachable from the page.
+  - **Not reached.** An execution completed with a mismatch or incomplete
+    verification, a canceled or failed Rebaseline, a real crash during a
+    replacement, presets inside a draft and keyboard-only use.
 - **M2-B9a Admitted bindings and Edit setup** (complete, 2026-12-23; accepted 2026-12-23).
   A task keeps its admitted folders and opens its Setup as a draft (`41a30096`).
   - **Shipped.** One host record a task, held by `TaskLifecycle`: volume
