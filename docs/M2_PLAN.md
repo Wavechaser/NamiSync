@@ -1282,10 +1282,10 @@ Checkpoints:
     replacement eligibility.
   - **Left for B9b.** The draft has no start. Its note, and B10a's
     "Create a new task…" texts, are replaced when submission lands.
-  - **Decide before a draft can be submitted** (BUG-0474). A volume
-    mounted only in a folder reads as not mounted in the draft, as for
-    presets, while Plan again finds it through the plan's hint. A task
-    canceled before any plan has no hint.
+  - **Folder-mounted volumes** (BUG-0474; user, 2026-12-23: kept as is).
+    A volume mounted only in a folder reads as not mounted in the draft,
+    as for presets, while Plan again finds it through the plan's hint.
+    The record stays identity and path only.
   - **Verified.** A reassigned letter, an offline volume, another volume
     at the old letter, an ambiguous identity, a missing folder and a
     volume swapped during admission, with identity simulated at the
@@ -1294,7 +1294,7 @@ Checkpoints:
     with a selection, Back left the task as it was. Not reached: a
     physically reassigned or cloned volume, an Inventory draft and an
     explicit commitment in the window.
-- **M2-B9b Retry and ordinary replacement** (proposed, after B9a). Submit
+- **M2-B9b Retry and ordinary replacement** (active, accepted 2026-12-23). Submit
   Edit setup or Retry as a fresh task in the same rail position. Keep
   Plan again in a new task as a separate action. Preserve the old task
   through refusal or an unknown reply. On admission apply the routing and
@@ -1310,7 +1310,32 @@ Checkpoints:
     Lose the admission reply and recover the same child exactly once.
     Race ordinary starts, replacements and Close at 126–128 occupied slots.
     Cover a retained pair and recovery of capacity after Close.
-- **M2-B9c Verification retry** (proposed, after B9b). Distinguish retrying
+  - **Design** (expanded 2026-12-23 against `74f0a043`). One command,
+    `replace_task {command_id, task_id, session_id, setup, accept_loss}`,
+    serves Retry (`setup` null, folders re-admitted from the kept record)
+    and a submitted draft. It claims through the existing start path. The
+    child is inserted directly after its predecessor, which then closes
+    through the existing close and drop path. The predecessor's plan and
+    selection are retired as the last act of the dispatcher's attach, the
+    only point after which a refusal no longer occurs and before the child
+    can save a plan. Routing reads retained results only, never History:
+    unrun and ran-with-sound-audits close the old task; any degraded
+    retained audit keeps it and the child says why; an unresolved
+    execution or unreleased session is not eligible. The child holds the
+    one predecessor record (`task_id`, `session_id`, `run_token`,
+    `reason`). An ordinary start is refused at 127 occupied slots with a
+    new cause and a replacement at 128, on the one count. A lost reply is
+    recovered by command id through the child's own receipt.
+  - **Decisions** (user, 2026-12-23). A replacement asks for confirmation
+    only when the plan is uncommitted and its selection was changed; the
+    host answers that confirmation is required. Retry shows after a
+    canceled, failed, refused, partial or unrun attempt; Edit setup's
+    start shows on every eligible task. A task that never ran passes its
+    predecessor's Previous run link on. BUG-0474 is kept as is: Retry
+    refuses for a folder-mounted volume without calling it disconnected.
+  - **Commits.** (1) Host replacement, the cap threshold and late
+    controls for a closed task. (2) Page submission, Retry, host rail
+    order and texts. (3) Previous run.- **M2-B9c Verification retry** (proposed, after B9b). Distinguish retrying
   Sync from retrying Verify or verifying remaining files. Cover standalone
   and copied-file verification. Resolve the intended scope afresh without
   widening a selection or carrying progress or candidates forward. Verify

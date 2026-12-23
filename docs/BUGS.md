@@ -4487,7 +4487,7 @@ entries to fit a batch; use explicit record offsets/limits.
   passes its plan's reviewed mount, a remembered location its recorded one and a
   browsed or typed folder its own; a task canceled before any plan has none. Nothing is started or changed by
   it. Presets had it before M2-B9a, whose draft reuses their lookup and cannot be
-  started: M2-B9b must decide this before a draft can be submitted.
+  started. Decided for M2-B9b (user, 2026-12-23): kept as is. Retry refuses for such a volume and the user browses for the folder through Edit setup; the refusal must not say the drive is disconnected.
 
 <a id="bug-0448"></a>
 
