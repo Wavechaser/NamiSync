@@ -1363,6 +1363,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review read and action flows
 
+<a id="bug-0475"></a>
+
+- MINOR - OPEN (2026-12-23). Raw refusal text on the Integrity page. A Verify,
+  Baseline or Rebaseline refused because its folder or volume is gone shows the
+  host's error as it is, for example "VolumeResolution: root_missing: configured
+  root no longer exists", after "Showing the previous published scan." Cause: the
+  page passes the terminal error through and no cause maps these resolver
+  refusals to a plain sentence. Sync tasks showed it before M2-B9c, which made
+  Inventory tasks show it too in place of a "reconnect its drive" sentence that
+  came with a view that could not be reopened. The text is true and the page's
+  actions stay usable. Filed by user decision (2026-12-23) as almost cosmetic.
+
 <a id="bug-0336"></a>
 
 - MODERATE - FIXED (2026-12-06). Unsettled review action retirement. Reload
