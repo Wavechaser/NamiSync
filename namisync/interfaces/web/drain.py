@@ -54,7 +54,9 @@ from namisync.workflows.views import (
     result_item_view,
     SetupOptionsView,
     validate_session_record_view,
+    verify_clears_mismatch,
 )
+from namisync.workflows.execution_review import RETAINED_EXECUTION_READ_LIMIT
 from namisync.workflows.inventory import LocationCandidate, RememberedLocations
 from namisync.workflows import (
     CopiedSubjectScope,
@@ -336,9 +338,11 @@ class _TaskState:
     execution_membership: Mapping[str, str] | None = None
     presentation_state: TaskPresentationState | None = None
     ordinary_integrity: _InventoryIntegrityState | None = None
-    # What a bulk close still has to judge once a later session ended: the last
-    # standalone check with something to report, and whether a folder went
-    # unread since the last scan that read the whole location.
+    # What a bulk close still has to judge once a later session ended: whether a
+    # Verify has since cleared the execution's mismatch, the last standalone
+    # check with something to report, and whether a folder went unread since the
+    # last scan that read the whole location.
+    execution_mismatch_cleared: bool = False
     check_terminal_record: SessionRecordView | None = None
     scan_incomplete: bool = False
     inventory_view_loading: bool = False
@@ -3051,6 +3055,8 @@ class TaskRegistry:
                     "task lifecycle returned invalid retained execution summary"
                 )
         retained_ordinary = self._lifecycle.read_task_inventory_integrity(task_id) if ordinary_release else None
+        mismatch_cleared = retained_ordinary is not None and self._clears_execution_mismatch(
+            task, delivery.record, retained_ordinary.items)
         scan_completed = delivery.record.kind == "inventory" and delivery.record.state == "completed"
         scan = (self._lifecycle.read_task_scan_details(task_id, task.request_id)
                 if scan_completed else None)
@@ -3079,6 +3085,11 @@ class TaskRegistry:
                 replacement.result = asdict(retained_ordinary.result)
                 replacement.ended_at = delivery.record.ended_at
                 task.ordinary_integrity = replacement
+            # A new mismatch reopens it, as a later check of other files would
+            # otherwise replace the only record that keeps the task.
+            if ordinary_release and delivery.record.result.integrity == "mismatch":
+                task.execution_mismatch_cleared = False
+            task.execution_mismatch_cleared |= mismatch_cleared
             # One that judged no file and has nothing to report replaces nothing.
             if (ordinary_release and delivery.record.result.disposition == "ran"
                     and not (delivery.record.result.integrity == "not-run" and outcome_settled(
@@ -3096,6 +3107,20 @@ class TaskRegistry:
                 task.inventory_view_dirty = True
             task.condition.notify_all()
         return result
+
+    def _clears_execution_mismatch(
+        self, task: _TaskState, check: SessionRecordView, items: tuple[IntegrityOutcomeView, ...],
+    ) -> bool:
+        if task.execution_terminal_record is None:
+            return False
+        operation_ids = tuple(task.execution_membership)
+        # Read only if the two outcomes leave it to the files.
+        found = (
+            item for start in range(0, len(operation_ids), RETAINED_EXECUTION_READ_LIMIT)
+            for item in self._lifecycle.read_task_integrity_items(
+                task.task_id, operation_ids[start:start + RETAINED_EXECUTION_READ_LIMIT]).items
+        )
+        return verify_clears_mismatch(task.execution_terminal_record, found, check, items)
 
     def request_task_close(
         self,
@@ -3181,8 +3206,9 @@ class TaskRegistry:
 
         Workflows decide which outcomes are settled. What the task retains of
         its earlier sessions counts too, as a later one replaces only the
-        session. ``closing`` says nothing of a released task, as release sets
-        it too; on a blank one it means that another Close has it.
+        session, less an execution's mismatch that a Verify has cleared.
+        ``closing`` says nothing of a released task, as release sets it too; on
+        a blank one it means that another Close has it.
         """
 
         if task.session_id != session_id or task.transition or task.retiring:
@@ -3190,7 +3216,8 @@ class TaskRegistry:
         if session_id is None:
             return not task.closing
         current, retained = task.terminal_record, (
-            task.execution_terminal_record, task.check_terminal_record,
+            None if task.execution_mismatch_cleared else task.execution_terminal_record,
+            task.check_terminal_record,
         )
         return (
             task.session_released

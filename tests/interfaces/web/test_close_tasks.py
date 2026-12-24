@@ -16,15 +16,19 @@ from types import SimpleNamespace
 import pytest
 
 from namisync.core.evidence import RecordingStatus
-from namisync.core.session import Disposition, OperationResult, SessionState
+from namisync.core.integrity import IntegrityMode
+from namisync.core.session import Disposition, OperationResult, RunContext, SessionState
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_port import (
     TASK_EFFECT_CAPACITY, TaskCloseRequestView, TaskCloseView, TaskStartOutcome, TaskStartView,
     TaskUnavailableError,
 )
+from namisync.interfaces.web import drain
 from namisync.interfaces.web.drain import TaskRegistry
 from namisync.modules.scanner import WalkingScanner
-from namisync.workflows import EXECUTION_KIND, PLAN_KIND, VERIFY_KIND, LocationCandidate, inventory
+from namisync.workflows import (
+    EXECUTION_KIND, PLAN_KIND, VERIFY_KIND, LocationCandidate, execution_review, inventory,
+)
 from namisync.workflows.views import operation_result_view
 from tests.interfaces.web._drain_fixtures import (
     REQUEST, SESSION, SETUP_OPTIONS, _make_registry, _publish_terminal, _record, _release_terminal, _Service,
@@ -506,10 +510,13 @@ class _Real:
         return self.ended(_start(
             self.registry, next(self.ids), source=str(self.folder / "source"), target=str(self.folder / target)))
 
-    def executed(self, plan, state: str = "completed"):
-        return self.ended(self.registry.start_execution(
+    def begin_execution(self, plan):
+        return self.registry.start_execution(
             plan.task_id, request_id=plan.request_id, expected_revision=0, destructive_acknowledged=False,
-            command_id=next(self.ids), wire_intent=("execute", plan.task_id)), state)
+            command_id=next(self.ids), wire_intent=("execute", plan.task_id))
+
+    def executed(self, plan, state: str = "completed"):
+        return self.ended(self.begin_execution(plan), state)
 
     def refreshed(self, start, name: str | None = None):
         """Scan the location again, or only the file of this name."""
@@ -522,15 +529,70 @@ class _Real:
                 if node.rel_path == name),
             command_id=next(self.ids), wire_intent=("refresh", start.task_id)))
 
-    def begin_check(self, start, mode: str):
-        """Check every file of the task."""
+    def begin_check(self, start, mode: str, name: str | None = None, scope: str = "selected"):
+        """Check every file of the task, or only the file of this name."""
 
         view = self.registry.open_inventory_view(start.task_id)
-        view = self.registry.set_inventory_selection(
-            start.task_id, view["request_id"], expected_revision=view["view_revision"], node_id=None, selected=True)
+        root = self.registry.set_inventory_selection(
+            start.task_id, view["request_id"], expected_revision=view["view_revision"], node_id=None,
+            selected=name is None)
+        view = root if name is None else self.registry.set_inventory_selection(
+            start.task_id, view["request_id"], expected_revision=root["view_revision"], node_id=next(
+                node.node_id for node in self.registry._inventory_views[start.task_id].projection.nodes
+                if node.rel_path == name), selected=True)
         return self.registry.start_inventory_integrity(
-            start.task_id, view["request_id"], expected_revision=view["view_revision"], mode=mode,
-            accept_current_evidence=False, command_id=next(self.ids), wire_intent=(mode, start.task_id))
+            start.task_id, view["request_id"], expected_revision=view["view_revision"], mode=mode, scope=scope,
+            accept_current_evidence=mode == "rebaseline", command_id=next(self.ids),
+            wire_intent=(mode, start.task_id))
+
+    def verified(self, start, name: str | None = None, scope: str = "selected"):
+        return self.ended(self.begin_check(start, "verify", name, scope))
+
+    def result(self, start):
+        return self.registry._tasks[start.task_id].terminal_record.result
+
+    def rewrite(self, name: str, text: str) -> None:
+        """Change a target file's bytes, and nothing a scan reads."""
+
+        file = self.folder / "target" / name
+        stat = file.stat()
+        file.write_text(text, encoding="utf-8")
+        os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    def synced(self, *wrong: str, copying=lambda: None, before=lambda: None,
+               after=lambda context: None, state: str = "completed"):
+        """A sync of a.txt and b.txt whose own check found a.txt, or these, mismatched; they are then put right.
+
+        ``copying`` runs before the first copy, ``before`` and ``after`` around the check.
+        """
+
+        wrong = wrong or ("a.txt",)
+        (self.folder / "source" / "b.txt").write_text("b", encoding="utf-8")
+        plan = self.ended(_start(
+            self.registry, next(self.ids), source=str(self.folder / "source"), target=str(self.folder / "target"),
+            options=replace(SETUP_OPTIONS, verify_after_execute=True)))
+        dependencies = self.service._runtime._deps
+
+        def executor(*args, **kwargs):
+            copying()
+            return dependencies.executor(*args, **kwargs)
+
+        def verifier(selection, context, recorder):
+            for name in wrong:
+                self.rewrite(name, "x")
+            before()
+            result = dependencies.verifier(selection, context, recorder)
+            after(context.run)
+            return result
+
+        self.service._runtime._deps = replace(dependencies, executor=executor, verifier=verifier)
+        try:
+            start = self.executed(plan, state)
+        finally:
+            self.service._runtime._deps = dependencies
+        for name in wrong:
+            self.rewrite(name, name[0])
+        return start
 
     def close(self, *starts) -> list[str]:
         return [item.disposition for item in self.registry.close_tasks(tuple(
@@ -611,6 +673,202 @@ def test_a_mismatch_is_kept_after_a_refresh_until_a_later_check_replaces_it(real
     clean = real.ended(real.begin_check(refreshed, "verify"))
     assert headline(clean) == "success"
     assert real.close(real.refreshed(clean)) == ["closed"]
+
+
+@pytest.mark.parametrize("name,scope", [("a.txt", "selected"), (None, "selected"), (None, "copied")])
+def test_a_sync_mismatch_is_kept_until_a_clean_verify_covers_it(real: _Real, name, scope) -> None:
+    run = real.synced()
+    assert (real.result(run).headline, real.result(run).integrity) == ("mismatch", "mismatch")
+    assert real.close(run) == ["kept"]
+    refreshed = real.refreshed(run)
+    assert real.result(refreshed).headline == "success" and real.close(refreshed) == ["kept"]
+    assert real.close(real.verified(refreshed, name, scope)) == ["closed"]
+
+
+def test_a_sync_mismatch_stays_cleared_after_a_refresh(real: _Real) -> None:
+    assert real.close(real.refreshed(real.verified(real.synced(), "a.txt"))) == ["closed"]
+
+
+def test_a_clean_verify_of_other_files_does_not_clear_a_sync_mismatch(real: _Real, monkeypatch) -> None:
+    # The host reads what the sync found in parts; here every file is one.
+    for module in (drain, execution_review):
+        monkeypatch.setattr(module, "RETAINED_EXECUTION_READ_LIMIT", 1)
+    other = real.verified(real.synced("b.txt"), "a.txt")
+    assert (real.result(other).headline, real.result(other).integrity) == ("success", "verified")
+    assert real.close(other) == ["kept"]
+    refreshed = real.refreshed(other)
+    assert real.close(refreshed) == ["kept"]
+    assert real.close(real.verified(refreshed, "b.txt")) == ["closed"]
+
+
+def test_every_file_a_sync_found_mismatched_has_to_be_verified_by_one_check(real: _Real) -> None:
+    one = real.verified(real.synced("a.txt", "b.txt"), "a.txt")
+    assert real.result(one).integrity == "verified" and real.close(one) == ["kept"]
+    other = real.verified(one, "b.txt")
+    assert real.result(other).integrity == "verified" and real.close(other) == ["kept"]
+    assert real.close(real.verified(other)) == ["closed"]
+
+
+def test_a_new_mismatch_reopens_one_that_a_verify_had_cleared(real: _Real) -> None:
+    cleared = real.verified(real.synced(), "a.txt")
+    real.rewrite("a.txt", "x")
+    again = real.verified(cleared, "a.txt")
+    assert real.result(again).headline == "mismatch" and real.close(again) == ["kept"]
+    # This replaces what that check found, though a.txt is still wrong.
+    other = real.verified(real.refreshed(again), "b.txt")
+    assert real.result(other).integrity == "verified" and real.close(other) == ["kept"]
+    real.rewrite("a.txt", "a")
+    assert real.close(real.verified(other, "a.txt")) == ["closed"]
+
+
+@pytest.mark.parametrize("later", ["check-found-a-file-missing", "audit-lost"])
+def test_a_cleared_mismatch_hides_no_later_doubt(real: _Real, later: str) -> None:
+    run = real.verified(real.synced(), "a.txt")
+    if later == "audit-lost":
+        real.degraded = True
+        run = real.refreshed(run)
+        real.degraded = False
+        assert real.result(run).audit == "degraded"
+    else:
+        (real.folder / "target" / "b.txt").unlink()
+        run = real.verified(run, "b.txt")
+        assert real.result(run).integrity == "missing"
+    sound = real.refreshed(run)
+    assert real.registry._tasks[sound.task_id].execution_mismatch_cleared
+    assert real.result(sound).headline == "success" and real.close(sound) == ["kept"]
+
+
+def test_a_verify_covers_a_mismatched_file_whose_name_changed_case(real: _Real) -> None:
+    run = real.synced()
+    target = real.folder / "target"
+    (target / "a.txt").rename(target / "between")
+    (target / "between").rename(target / "A.TXT")
+    renamed = real.verified(real.refreshed(run), "A.TXT")
+    assert real.result(renamed).integrity == "verified" and real.close(renamed) == ["closed"]
+
+
+def test_a_rebaseline_clears_a_sync_mismatch_only_with_a_verify_after_it(real: _Real) -> None:
+    accepted = real.ended(real.begin_check(real.synced(), "rebaseline", "a.txt"))
+    assert (real.result(accepted).headline, real.result(accepted).integrity) == ("success", "baselined")
+    assert real.close(accepted) == ["kept"]
+    assert real.close(real.verified(accepted, "a.txt")) == ["closed"]
+
+
+def test_a_verify_that_also_found_something_does_not_clear_a_sync_mismatch(real: _Real) -> None:
+    run = real.synced()
+    real.rewrite("b.txt", "x")
+    found = real.verified(run)
+    assert real.result(found).headline == "mismatch" and real.close(found) == ["kept"]
+    real.rewrite("b.txt", "b")
+    # This replaces what that check found, but covers only its own file.
+    assert real.close(real.verified(found, "b.txt")) == ["kept"]
+
+
+@pytest.mark.parametrize("canceled", ["in-the-queue", "after-it-verified-the-file"])
+def test_a_canceled_verify_does_not_clear_a_sync_mismatch(real: _Real, canceled: str) -> None:
+    run = real.synced()
+    if canceled == "in-the-queue":
+        held = real.begin_scan("held")
+        assert real.entered.wait(WAIT_SECONDS)
+        check = real.begin_check(run, "verify")
+    else:
+        runners = real.service._runtime._integrity_deps.runners
+        verify = runners[IntegrityMode.VERIFY]
+        reached = Event()
+
+        def paused_after_one(selection, context, recorder):
+            def checkpoint() -> None:
+                if selection.completed_count == 1:
+                    reached.set()
+                    assert real.go.wait(WAIT_SECONDS)
+                context.run.checkpoint()
+
+            return verify(selection, replace(context, run=RunContext(context.run.emit, checkpoint)), recorder)
+
+        runners[IntegrityMode.VERIFY] = paused_after_one
+        check = real.begin_check(run, "verify")
+        assert reached.wait(WAIT_SECONDS)
+        assert real.registry.control_integrity(check.task_id, check.session_id, "pause").accepted
+        real.go.set()
+        deadline = monotonic() + WAIT_SECONDS
+        while real.service._dispatcher.get(check.session_id).state is not SessionState.PAUSED:
+            assert monotonic() < deadline
+            sleep(0.01)
+    assert real.registry.control_integrity(check.task_id, check.session_id, "cancel").accepted
+    real.ended(check, "canceled")
+    if canceled == "in-the-queue":
+        real.go.set()
+        real.ended(held)
+    assert (real.result(check).headline, real.result(check).integrity) == (
+        "canceled", "not-run" if canceled == "in-the-queue" else "verified")
+    assert real.close(check) == ["kept"]
+
+
+@pytest.mark.parametrize("ending,headline", [
+    ("failed", "failed"), ("partial", "partial"), ("refused", "refused"),
+    ("recording-lost", "mismatch"), ("audit-lost", "mismatch"), ("another-file-missing", "mismatch"),
+    ("verification-failed", "mismatch"), ("verification-canceled", "mismatch"),
+])
+def test_a_clean_verify_clears_nothing_else_of_a_sync(real: _Real, monkeypatch, ending: str, headline: str) -> None:
+    source, target, away = real.folder / "source", real.folder / "target", real.folder / "away"
+
+    def fail(*_args, **_kwargs):
+        raise OSError("injected")
+
+    if ending == "failed":
+        (source / "c.txt").write_text("c", encoding="utf-8")
+        run = real.synced(copying=(source / "c.txt").unlink, state="failed")
+    elif ending == "partial":
+        # A folder stands where this file would go.
+        (source / "c.txt").write_text("c", encoding="utf-8")
+        (target / "c.txt").mkdir()
+        run = real.synced()
+    elif ending == "refused":
+        # An earlier sync copied what the Verify then finds clean.
+        real.executed(real.planned())
+        (source / "c.txt").write_text("c", encoding="utf-8")
+        plan = real.planned()
+        held = real.begin_scan("held")
+        assert real.entered.wait(WAIT_SECONDS)
+        run = real.begin_execution(plan)
+        target.rename(away)
+        real.go.set()
+        real.ended(held)
+        real.ended(run, "refused")
+        away.rename(target)
+    elif ending == "recording-lost":
+        close = inventory.LedgerRecorder.close
+
+        def lose(recorder) -> None:
+            close(recorder)
+            fail()
+
+        with monkeypatch.context() as patched:
+            run = real.synced(before=lambda: patched.setattr(inventory.LedgerRecorder, "close", lose))
+        assert real.result(run).recording == "degraded"
+    elif ending == "audit-lost":
+        real.degraded = True
+        run = real.synced()
+        real.degraded = False
+        assert real.result(run).audit == "degraded"
+    elif ending == "another-file-missing":
+        run = real.synced(before=(target / "b.txt").unlink)
+        (target / "b.txt").write_text("b", encoding="utf-8")
+    elif ending == "verification-failed":
+        run = real.synced(after=fail)
+    else:
+        def cancel(context) -> None:
+            task = next(iter(real.registry._tasks.values()))
+            assert real.registry.control_execution(task.task_id, task.execution_session_id, "cancel").accepted
+            context.checkpoint()
+
+        run = real.synced(after=cancel, state="canceled")
+    assert real.result(run).headline == headline
+    assert ending == "refused" or real.result(run).integrity == "mismatch"
+    clean = real.verified(run, "a.txt")
+    assert (real.result(clean).headline, real.result(clean).integrity) == ("success", "verified")
+    assert real.close(clean) == ["kept"]
+    assert real.close(real.refreshed(clean)) == ["kept"]
 
 
 @pytest.mark.parametrize("canceled", ["in-the-queue", "before-it-reached-a-file"])

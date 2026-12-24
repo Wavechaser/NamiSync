@@ -887,7 +887,8 @@ detach. A task is safe to close when all of these hold:
 - no start, replacement, visibility change or other Close holds it;
 - its session, if any, has ended and was released, and that outcome is settled;
 - the outcomes of an execution and of the retained standalone check are settled
-  too, even after a later Refresh has completed;
+  too, even after a later Refresh has completed. An execution whose only finding
+  was a mismatch counts as settled once a later Verify has cleared it;
 - no scan, execution or check of the task that ran lost its audit
   (`run_degraded`, which also keeps a replaced task listed), even if a later one
   was sound. Planning and a canceled scan never set it, so they count only while
@@ -925,6 +926,21 @@ therefore replaces nothing. Any other replaces the retained one by design, whate
 its kind and selection: a Verify of other files only, or a Baseline that took one,
 lets a task with an earlier mismatch close. That loses only the task's own display:
 the ledger row keeps `mismatched`, and History keeps the run that found it.
+
+An execution's mismatch needs more. One later Verify must have completed with a
+settled outcome and verified every file the execution found mismatched, whatever
+its scope: those files, the whole location or Verify copied. The registry asks
+`verify_clears_mismatch` in `workflows/views.py` as the Verify is released; it
+compares by path the results that workflows retain of both runs. A later Refresh
+does not undo it, but a check that finds a new mismatch in any file reopens the
+execution's finding, so its files need one more clean Verify.
+
+A Verify of other files or one canceled part way clears nothing. Nor does a
+Rebaseline by itself, as it accepts the bytes unchecked, but a Verify after it
+compares against those accepted bytes and clears the mismatch. Nothing but the
+mismatch is cleared: an execution that failed, was partial or refused, lost its
+recording or audit, or did not judge every file in its own verification is kept
+whatever a later Verify finds.
 
 The recheck and the claim share one hold of the task condition, so a replacement
 or an attached start either finds the task taken or has it kept. A start of a

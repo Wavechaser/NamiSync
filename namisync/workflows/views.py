@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-from typing import Mapping, cast
+from typing import Iterable, Mapping, cast
 
 from namisync.core.event_v5 import (
     validate_operation_result_view_v5,
@@ -23,6 +23,7 @@ from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityResult,
 )
+from namisync.core.pathing import normalize_relative_path
 from namisync.core.planning import OperationKind, PreservationPolicy, SyncOptions
 from namisync.core.session import (
     OperationResult,
@@ -831,3 +832,43 @@ def outcome_settled(
         and headline == ResultCategory.VERIFICATION_INCOMPLETE
         and integrity == "baselined"
     )
+
+
+def verify_clears_mismatch(
+    execution: SessionRecordView, found: Iterable[IntegrityOutcome],
+    check: SessionRecordView, checked: Iterable[IntegrityOutcomeView],
+) -> bool:
+    """Whether a later check verified every file an execution found mismatched.
+
+    ``found`` and ``checked`` are what each run reported of its files. It clears
+    that finding alone: an execution that left anything else unsettled, or whose
+    verification did not judge every file, stays so. ``found`` is read only if
+    the two outcomes leave it to the files.
+    """
+
+    result = execution.result
+    if (
+        result is None
+        or result.headline != ResultCategory.MISMATCH
+        or result.recording != RecordingStatus.OK
+        or result.audit != RecordingStatus.OK
+        or not any(phase.phase == IntegrityMode.VERIFY.value
+                   and phase.status == PhaseStatus.COMPLETED.value for phase in result.phases)
+        or check.state != "completed"
+        or not outcome_settled(check.kind, check.state, check.result)
+    ):
+        return False
+    mismatched: set[str] = set()
+    for item in found:
+        if item.result is IntegrityResult.MISMATCHED:
+            mismatched.add(normalize_relative_path(item.path))
+        elif item.result is not IntegrityResult.VERIFIED:
+            # The headline names the mismatch before a file it could not judge.
+            return False
+    # By path, as a check leaves out a file the ledger no longer lists. Only a
+    # Verify reports a file verified: a Rebaseline accepts its bytes unchecked.
+    verified = {
+        normalize_relative_path(item.path) for item in checked
+        if item.result == IntegrityResult.VERIFIED.value
+    }
+    return bool(mismatched) and mismatched <= verified
