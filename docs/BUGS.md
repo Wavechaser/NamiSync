@@ -2575,6 +2575,60 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0489"></a>
+
+- MINOR - OPEN (2026-12-24). Unknown Close direction conflation. When a task's own
+  Close fails on the host with an unexpected error, the page treats the outcome as
+  unknown. The card rightly says to close and reopen NamiSync, but the page still
+  says to select Reload view, which the host refuses. Cause: `closeBlocksRead` in
+  `task_record.js` covers a pending and a retired close, not an uncertain one.
+  Reproduced in a real window with the failure injected; it predates M2-B10.
+  Suggested correction, not tried: include `uncertain` there.
+
+<a id="bug-0488"></a>
+
+- MINOR - OPEN (2026-12-24). Bulk close and replacement reply race. If Retry or an
+  edited setup replaces a task that a bulk close names, and the bulk close's reply
+  reaches the page first, the page drops the old task and selects the newest one. The
+  replacement then appears in the old place with a new number and is not selected,
+  and the notice counts the replaced task as closed. It runs normally and nothing is
+  stuck. In the other order the number and the selection carry over. Cause: the
+  replacement takes its number and selection from the replaced task's record, which
+  `removeClosedTasks` has already dropped. Reproduced in a real window with held
+  replies.
+
+<a id="bug-0487"></a>
+
+- MINOR - FIXED (2026-12-24). Retired task action omission. After a close failed
+  past its admission, the page still offered Refresh inventory, Plan again, Edit setup
+  and Reload view, all of which the host refuses. Retry close worked. Cause:
+  `closeHoldsReview` did not cover a failed close, and nothing recorded that such a
+  task accepts only Close. The page now notes it where the failure is known: a
+  `task_unavailable` refusal of a Close sent for a released session, a failed bulk
+  close, and a replacement's `close-failed`. A busy refusal, a refused cancel of a
+  live session and a blank task keep their controls. Fixed in the page's records.
+
+<a id="bug-0486"></a>
+
+- MODERATE - FIXED (2026-12-24). Recovered Setup error retention. When a task's
+  Setup could not be read after it ended, its card said to select the task to retry.
+  Selecting it read the Setup, but the error stayed, so the task remained in Needs
+  attention and Close finished tasks never offered it; only its own Close ended that.
+  Cause: `loadTaskSetup` set `setup_unreadable` and never cleared it. A successful
+  current read now clears that error only, and a failed one no longer replaces
+  another error, which had hidden a failed Plan read.
+
+<a id="bug-0485"></a>
+
+- MODERATE - FIXED (2026-12-24). Rail redraw amplification. With 127 tasks ending
+  together the last card settled 9 to 14 s after Stop all on most pages, and the
+  window was sluggish meanwhile. Cause: each render rewrote the text of every card,
+  the open page then read geometry, which forced a layout for each render, and a
+  `body:has()` rule for the startup notice made every text write restyle the page.
+  Cards now write only changed text, and the notice stands before the shell so that a
+  sibling rule hides it. [PERFORMANCE](PERFORMANCE.md#many-sessions-ending-together--2026-12-24)
+  has the figures. The remaining `:has()` rules are scoped to smaller parts.
+
 <a id="bug-0484"></a>
 
 - MINOR - OPEN (2026-12-24). New task and close move conflation. If the selected

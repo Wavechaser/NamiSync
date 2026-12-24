@@ -20,8 +20,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 [database file cleanup](#database-file-cleanup) are complete.
 [Segment S is closed](#maintenance-close). B3c's pruning, manual and
 automatic, reset and recovery messages are complete.
-B22, B11, B10a and B9a are complete (2026-12-23). Next are
-B9b to B9d and B10b to B10d, under the B9 recheck. Both former B20 outcomes are
+B22, B9, B10 and B11 are complete (2026-12-24). Both former B20 outcomes are
 [deferred beyond Segment B](#ride-alongs-and-later).
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1447,9 +1446,13 @@ Checkpoints:
     file copied before the pause is not verified by the new run's
     automatic Verify. The raw refusal text is
     [BUG-0476](BUGS.md#bug-0476).
-- **M2-B10 Rail actions** (proposed; B10b to B10d after B9d). Split into B10a to B10d on
+- **M2-B10 Rail actions** (complete, 2026-12-24; accepted 2026-12-23). Split into B10a to B10d on
   2026-12-23. Also depends on A5 and B8. Review each part separately, then
   exercise the actions together on a full rail with B9 replacements.
+  - **Checkpoint review** (`bd0574bb`, with later cases at `dc33b9a0`).
+    Nothing blocked closure. The full-rail journey is a headed test
+    (`86c2daa8`). Not covered: another process restoring the ledger
+    during a bulk close, and high-contrast colours.
 - **M2-B10a Stop checking, scanning and planning** (complete, 2026-12-23; accepted 2026-12-23).
   A task offers Cancel during its folder check, its scans and planning
   without closing it (`2befcd5c`).
@@ -1481,7 +1484,7 @@ Checkpoints:
     between a session ending and its record landing can still read
     "Canceling and closing…". The check of the actions together on a full
     rail waits for B10d.
-- **M2-B10b Rail groups, filtering and guidance** (active, accepted 2026-12-24).
+- **M2-B10b Rail groups, filtering and guidance** (complete, 2026-12-24; accepted 2026-12-24).
   One page function derives one group per task from the status its card
   already shows. The rail filters by group, keeps the current task
   visible, counts hidden tasks and resets the filter on any new task.
@@ -1500,20 +1503,23 @@ Checkpoints:
       audit, incomplete verification, unsupported or blocked items and a
       forced stop. An unknown outcome, lost updates and a refused Close
       are Needs attention too.
-    - The existing filter menu, a trigger labelled Filter, a count per
-      group, and no separate line for tasks not started.
+    - The existing filter menu, a count per group, and no separate line
+      for tasks not started. The second set below replaces its label.
     - Publishing safe to close from the host moves to B10d, which rechecks
       each task on the host.
   - **From A11 via Unowned** (user direction, 2026-12-13). Offer Refresh
     inventory only when usable. Show actionable Check or Reload guidance
     when Plan or Inventory loses observation. Recommend Resume all only
     when it can release that particular task.
-  - **Shipped so far** (`7e251022`, `7ce56237`, `2f28275e`). The filter,
+  - **Shipped** (`7e251022`, `7ce56237`, `2f28275e`). The filter,
     rail cards that name only controls they can reach, and Check or
     Reload guidance when updates are lost. A pair batch with an unknown
     start and an unknown Acknowledge or Restore are Needs attention. A
     task holding only queued pairs stays Not started with Close allowed;
-    B10d must skip it by `batchState`.
+    B10d skips it by `batchState`. Then the colour rule (`42728c13`,
+    `8637a754`), what a scan left unread and a Verify cleared
+    (`f0b2e8ff`), and the Actions menu beside the compact filter
+    (`d7991556`).
   - **Decisions** (user, 2026-12-24, second set).
     - A user cancel is not an extraordinary event: the task inherits
       whatever happened in that run up to the cancel. Canceled before it
@@ -1573,7 +1579,7 @@ Checkpoints:
     `control_all_tasks` cancel (`d6173f65`); Pause all halts the pair
     batch and Resume all continues it (`17d643da`); the Stop all dialog,
     with confirmations shown one at a time (`ead07ead`). The Stop all
-    control moves into the rail's actions flyout under B10b.
+    control is in the rail's Actions menu (B10b).
   - **Accepted deviation** (user, 2026-12-24). Re-queueing a release the
     host refused as busy departs from "no automatic retry across an
     asynchronous step". It is the only automatic repeat. It applies only
@@ -1589,14 +1595,14 @@ Checkpoints:
   - **Fixed.** [BUG-0479](BUGS.md#bug-0479) shutdown could strand an idle
     paused session (`cb0896d9`); [BUG-0480](BUGS.md#bug-0480) a burst of
     finalizations could degrade audits on slow storage (`b179c0e7`).
-- **M2-B10d Close finished tasks** (active, accepted 2026-12-24). Offer
+- **M2-B10d Close finished tasks** (complete, 2026-12-24; accepted 2026-12-24). Offer
   Close finished tasks from the rail's actions flyout. One host command
   takes the page's proposed tasks and rechecks each; when in doubt it
   keeps the task, and a kept task can still be closed alone. Verify with
   a filter, the current task, a reviewed plan, an unknown outcome and a
   concurrent replacement. Recheck eligibility at Close and retain A13a's
   slot accounting through registry detachment.
-  - **Shipped so far.** `close_tasks` and `outcome_settled`
+  - **Shipped.** `close_tasks` and `outcome_settled`
     (`1963fc31`); a covering clean Verify clears a sync's mismatch
     (`e28a08e9`); a Close of a starting task is refused and leaves it
     whole, host and page ([BUG-0481](BUGS.md#bug-0481) `a9ce00c6`,
@@ -1606,20 +1612,18 @@ Checkpoints:
     the cleared-mismatch fact on release (`84199ad2`); acknowledged files
     leaving the selection (`45f1cb5c`); the full-rail headed journey with
     replacements and lost replies (`86c2daa8`); the page's use of
-    `check_unanswered` and `mismatch_cleared` (`bd0574bb`).
+    `check_unanswered` and `mismatch_cleared` (`bd0574bb`); a later
+    healthy scan or check answers a lost audit (`742536e1`); the rail's
+    focus ring (`e38c81e1`).
   - **Decisions** (user, 2026-12-24). Not started is eligible and
     unticked by default; "Keep the current task" is ticked. A task with a
     degraded audit stays open. A scan is incomplete only when something
     could not be read. A check's finding is forgotten only after a clean
     check covering the same files. "Close other finished tasks" is
     replaced by the "Keep the current task" box.
-  - **Deferred** (user, 2026-12-25; not accepted as final). A check
-    canceled part way owes every file it had not judged, so bulk close
-    keeps a task whose card is gray and Finished, and pausing before the
-    cancel owes nothing. Target: a canceled check owes only what it found
-    wrong or could not read. Nothing else in B10 depends on it. Also
-    deferred: [BUG-0483](BUGS.md#bug-0483), a sync's mismatched file that
-    is later deleted or moved.
+  - **Deferred** (user, 2026-12-25). What a check canceled part way owes
+    moved to [Unowned](#unowned) at closure;
+    [BUG-0483](BUGS.md#bug-0483) stays open.
   - **Decision** (user, 2026-12-25). A file acknowledged as missing
     leaves the selection when the Inventory view is rebuilt, so a hidden
     tick cannot make every later check report it missing.
@@ -1643,14 +1647,13 @@ Checkpoints:
     for a record lost several checks ago helps nobody. A sync does not
     change either: its lost audit stands, as a second sync is a second
     task. This narrows "a task with a degraded audit stays open" above.
-  - **Whole-checkpoint review** (at `bd0574bb`). Nothing blocks closure.
-    Since then: that host rule (`742536e1`) and the clipped focus ring on
-    the rail's controls (`e38c81e1`).
-  - **Decision** (user, 2026-12-24). Three older page defects the review
-    found are fixed here: the slow redraw of a full rail, a card that
-    keeps "Task setup could not be read" after the setup is read, and
-    Refresh inventory offered after a failed close.
-  - **Remaining.** Those three fixes.
+  - **Older defects fixed here** (user decision, 2026-12-24).
+    [BUG-0485](BUGS.md#bug-0485) slow redraw of a full rail (`1aad06b9`);
+    [BUG-0486](BUGS.md#bug-0486) a Setup error that never cleared
+    (`cc5aad82`); [BUG-0487](BUGS.md#bug-0487) actions offered after a
+    failed close (`2e54be3d`). Found and left open:
+    [BUG-0484](BUGS.md#bug-0484), [BUG-0488](BUGS.md#bug-0488) and
+    [BUG-0489](BUGS.md#bug-0489).
 - **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
   one trimmed plain-text note per run in History detail, in a dedicated
   History table keyed by the immutable run token. The ledger's generic
@@ -3461,6 +3464,11 @@ Deferred work that fits no row yet, under
 direction: items moved into M2-B4, B5, B9, B10, B12, B14 and C2, and items the
 user chose not to pursue moved to [Set Aside](#set-aside).
 
+- **What a canceled check owes** (M2-B10d, user decision, 2026-12-25; a
+  target, not accepted as final). A check canceled part way owes every file
+  it had not judged, so Close finished tasks keeps a task whose card is gray
+  and Finished, while pausing before the cancel owes nothing. Target: it owes
+  only what it found wrong or could not read. Single Close always works.
 - **Backups in `namisync check`** (M2-B23, 2026-12-20). `check` tells the user to restore a backup
   but does not list the maintenance backups beside the database, so the user has
   to find the file. The lister already returns them.
@@ -3921,7 +3929,7 @@ safety are settled here, and the rest are deferred to the owning segment.
 - **Drag-and-drop Setup.** Refines FEATURES' [Drag-and-Drop Setup](FEATURES.md#desktop-ui). Each path field is its own drop target, with no guessing of source or target order. One dropped folder fills that field and goes through the same admission as a picker choice. A dropped file shows the existing “not a folder” refusal, and several items are refused with guidance. The paths come from WebView2's native dropped-file objects, received by the host; the page only forwards the drop. pywebview's own drop helper matches paths by bare file name, so NamiSync needs its own bounded host handler instead. A spike confirms folder paths and the elevation boundary.
   - **Spike result** (M2-A2, 2026-11-24; [EV-0040](../evidence/EV-0040/README.md) `drop/`). With drops simulated through DevTools (not yet a real Explorer drag), the page forwards `dataTransfer.files` with `postMessageWithAdditionalObjects`. The host then receives `CoreWebView2File` objects whose `Path` is the full path, for folders, files, Unicode names and a 437-character path. `FileSystemHandle` objects arrive as null through pythonnet. The host can read the item count and message length before parsing, so the bound belongs there. A folder and a file look alike, so the host decides by its own stat before admission, and page-reported names and kinds are untrusted. pywebview reads dropped files only for its own `FilesDropped` message, which NamiSync never sends. Its handler does see every web message, so NamiSync's drop message must be an object, never a three-element list. Real Explorer drags ([EV-0041](../evidence/EV-0041/README.md), runtime 158.0.4370.33) match for folders, a file, two folders, another drive and Unicode names, and change three conclusions. Paths longer than about 260 characters arrive as an empty drop (251 arrived, 312 did not), elevated or not, so an empty drop needs guidance toward Browse. An unprevented drop never reaches `NavigationStarting`: WebView2 hands the item to Windows, which opens it in its default app, so the page must prevent dragover and drop on the whole window, not only on the fields. And an elevated window accepted drops from unelevated Explorer, so the expected elevation limitation did not appear on this machine (cause not investigated). pywebview's handler logs a caught `ValueError` for every NamiSync message, as predicted, which NamiSync must keep out of its log. UNC paths remain unchecked.
 - **Task rail filter.** Filter all admitted tasks, including a replacement in the reserved slot. A presentation-only filter by state group (active, ready for review, needs attention, finished), using existing snapshot facts. Each task status maps to exactly one group, by the precedence in Task rail batch actions. It never hides the current task, shows how many tasks are hidden, and resets for newly created tasks. Durable tasks make it more valuable.
-- **Task rail batch actions.** A rail context menu first: Close finished tasks, Close other finished tasks, Pause all, Resume all paused and Stop all. Batch Close acts only on tasks in the finished group; closing a running task stays a deliberate single-task cancel-then-close. A finished task whose page holds the only complete per-item account (degraded audit) closes like any other, as it does individually; Batch Close's count names such tasks (“2 of these have item details that History doesn't”) (user decision, 2026-11-20).
+- **Task rail batch actions.** Delivered by M2-B10 (2026-12-24), whose rows record the present rules. What follows is the earlier design: there is no context menu, “Close other finished tasks” became the “Keep the current task” box, and a task with a degraded audit stays open. A rail context menu first: Close finished tasks, Close other finished tasks, Pause all, Resume all paused and Stop all. Batch Close acts only on tasks in the finished group; closing a running task stays a deliberate single-task cancel-then-close. A finished task whose page holds the only complete per-item account (degraded audit) closes like any other, as it does individually; Batch Close's count names such tasks (“2 of these have item details that History doesn't”) (user decision, 2026-11-20).
   - **Eligibility** (user decisions, 2026-11-20). Bulk eligibility and filter groups come from the task's status, which every task already has, never from whether a session is live: a reviewed but uncommitted plan has no live session and is not finished. Each status maps to exactly one group, with the precedence needs attention, ready for review, active, finished, so Close finished tasks never reaches a plan awaiting review. The server derives three capabilities from status in the interface layer, never in page code: can pause, can stop, and safe to close. Safe to close is false while a task holds a resumable paused run, a reviewed plan (committed or not), a held or queued execution, a page with a degraded audit, or an unknown outcome. It does not change a task's group; it feeds Batch Close's count, the app-close dialog's counts and Edit setup's confirmation.
 
   User decisions (2026-11-18):

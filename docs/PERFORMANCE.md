@@ -2160,6 +2160,15 @@ figure is an observation on the reference machine; none is a limit.
 - **One task.** From the card's canceled title to an enabled button on the task's
   page, five windows each: Retry 19–21 ms before and after; Edit setup 3–4 ms
   before and 19–20 ms after, since its Setup read now follows the release.
+- **Redraw with a page open.** The runs above had one of the ending scans open.
+  Most other pages were slower, because each render laid the page out again.
+  A separate probe confirmed Stop all on 123 pending scans and timed the last
+  release answered, one window per run, with no other test process running.
+  At `dc33b9a0` a small Plan took 13.3 and 13.0 s; with the changes of
+  `1aad06b9` to `2e54be3d` it took 2.2 and 2.3 s, and a scan 1.7 s. An earlier
+  series on `aa2074b6` gave 9.3–9.6 s for a small Plan, 13.6–13.8 s for one of
+  5,000 files, 14.1 s for Setup, 10.1 s for Inventory and 1.9–2.2 s for a scan.
+  The host was not the cause: its 123 release handlers took about 0.5 s together.
 
 ### Plan string-sharing diagnostics — 2026-11-09
 

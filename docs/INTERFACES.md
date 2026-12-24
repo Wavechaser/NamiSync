@@ -967,7 +967,8 @@ is denied one of them still shows as incomplete:
 
 So the root of a system drive still counts as unread, and a bulk close keeps its task.
 
-The page reads the same three facts the recheck uses. `scan_unread` and
+The page reads three of the facts the recheck uses; a lost inventory audit is not one
+of them. `scan_unread` and
 `check_unanswered` are about the task: they are on every row of `list_tasks` and in
 the reply to `release_terminal_session`. Only the release of a completed scan
 changes `scan_unread`; the scans of planning and of a check do not.
