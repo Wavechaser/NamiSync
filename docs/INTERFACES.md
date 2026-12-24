@@ -961,7 +961,8 @@ changes `scan_unread`; the scans of planning and of a check do not.
 `check_unanswered` says that a standalone check has left a file unanswered. The
 release of a check changes it, and so does a new inventory view, so the reply to
 Acknowledge or Restore carries it too. `mismatch_cleared` is in the execution
-summary, and a change advances `execution_revision`.
+summary, where a change advances `execution_revision`, on every row of `list_tasks`
+and in the reply to a release.
 
 Everything else is kept, and so is every case in doubt. Being kept does not mean
 that the task needs an action, and its own Close still works.

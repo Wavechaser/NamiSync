@@ -1076,7 +1076,7 @@ def test_terminal_session_release_crosses_dispatch_as_exact_echo() -> None:
         ) -> TaskSessionReleaseView:
             assert revision == 7
             assert (received_task, received_session) == (task_id, session_id)
-            return TaskSessionReleaseView(received_task, received_session, True, True)
+            return TaskSessionReleaseView(received_task, received_session, True, True, False)
 
     dispatcher = _bridge_dispatcher(
         document=_Document(),
@@ -1102,7 +1102,7 @@ def test_terminal_session_release_crosses_dispatch_as_exact_echo() -> None:
         "request_id": REQUEST_ID,
         "ok": True,
         "result": {"task_id": task_id, "session_id": session_id, "scan_unread": True,
-                   "check_unanswered": True},
+                   "check_unanswered": True, "mismatch_cleared": False},
     }
 
 

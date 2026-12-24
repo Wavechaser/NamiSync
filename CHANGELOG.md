@@ -384,6 +384,12 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### A release says whether a sync's mismatch is cleared (2026-12-25)
+
+- `mismatch_cleared` is now also on every `list_tasks` row and in the reply to a
+  release, with the same value as the execution summary, so a page can learn of a
+  change without reading the Plan again.
+
 #### Bulk close remembers which files a check left unanswered (2026-12-25)
 
 - Bulk close keeps a task while any file one of its checks found mismatched, modified

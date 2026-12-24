@@ -342,6 +342,7 @@ class TaskSummaryView:
     predecessor: TaskPredecessorView | None = None
     scan_unread: bool = False
     check_unanswered: bool = False
+    mismatch_cleared: bool | None = None
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
@@ -372,6 +373,11 @@ class TaskSummaryView:
             raise TypeError("task summary check state is invalid")
         if self.check_unanswered and self.task_kind is None:
             raise ValueError("a blank task has no check state")
+        if self.mismatch_cleared is not None:
+            if type(self.mismatch_cleared) is not bool:
+                raise TypeError("task summary mismatch state is invalid")
+            if self.task_kind != "sync-plan":
+                raise ValueError("only a sync task has a mismatch state")
         if (self.session_state is None) != (self.session_id is None):
             raise ValueError("task summary session state is inconsistent")
         if self.session_released and self.session_state in {None, "active"}:
@@ -475,15 +481,16 @@ class TaskCloseView:
 class TaskSessionReleaseView:
     """An exact released session.
 
-    ``scan_unread`` and ``check_unanswered`` are the registry's facts about the
-    task as this release left it, equal to those its task list gives; the
-    lifecycle leaves them false.
+    ``scan_unread``, ``check_unanswered`` and ``mismatch_cleared`` are the
+    registry's facts about the task as this release left it, equal to those its
+    task list gives; the lifecycle leaves the defaults.
     """
 
     task_id: str
     session_id: str
     scan_unread: bool = False
     check_unanswered: bool = False
+    mismatch_cleared: bool | None = None
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
@@ -492,6 +499,8 @@ class TaskSessionReleaseView:
             raise TypeError("task release scan state is invalid")
         if type(self.check_unanswered) is not bool:
             raise TypeError("task release check state is invalid")
+        if self.mismatch_cleared is not None and type(self.mismatch_cleared) is not bool:
+            raise TypeError("task release mismatch state is invalid")
 
 
 @dataclass(frozen=True, slots=True)

@@ -557,7 +557,8 @@ class _Real:
         assert view == self.registry.release_terminal_session(
             start.task_id, start.session_id,
             self.registry._tasks[start.task_id].presentation_state.revision)
-        assert (view.scan_unread, view.check_unanswered) == (listed.scan_unread, listed.check_unanswered)
+        assert (view.scan_unread, view.check_unanswered, view.mismatch_cleared) == (
+            listed.scan_unread, listed.check_unanswered, listed.mismatch_cleared)
         return view
 
     def unanswered(self, start) -> bool:
@@ -1491,6 +1492,33 @@ def test_the_page_is_told_when_a_sync_mismatch_is_cleared_and_reopened(real: _Re
     step(cleared, True, False)
     real.rewrite("a.txt", "x")
     step(real.verified(cleared, "a.txt"), False, True)
+
+
+def test_a_release_tells_the_page_whether_a_sync_mismatch_is_cleared(real: _Real) -> None:
+    def cleared(start) -> bool | None:
+        released = real.released(start).mismatch_cleared
+        # The Plan's own reading of it.
+        assert released is real.execution(start)["mismatch_cleared"]
+        return released
+
+    scan = real.begin_scan()
+    assert real.released(scan).mismatch_cleared is None
+    plan = _start(real.registry, next(real.ids), source=str(real.folder / "source"), target=str(real.folder / "other"))
+    assert cleared(plan) is None
+    assert cleared(real.begin_execution(plan)) is False
+
+    run = real.synced()
+    listed = lambda: next(task.mismatch_cleared for task in real.registry.list_tasks().tasks
+                          if task.task_id == run.task_id)
+    assert listed() is False
+    assert cleared(real.begin_check(run, "verify", "b.txt")) is False
+    assert cleared(real.begin_check(run, "verify", "a.txt")) is True
+    assert cleared(real.begin_refresh(run)) is True
+    real.rewrite("a.txt", "x")
+    check = real.begin_check(run, "verify", "a.txt")
+    # It stands until the check that finds a new one is released.
+    assert listed() is True
+    assert cleared(check) is False
 
 
 def test_a_bulk_close_neither_cancels_nor_closes_a_scan_that_pause_all_reaches(real: _Real) -> None:

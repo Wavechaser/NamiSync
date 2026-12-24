@@ -1372,8 +1372,9 @@ def test_async_small_real_command_projections_have_exact_bounded_completion_shap
         (
             "release_terminal_session",
             {"task_id": TASK_ID, "session_id": SESSION_ID, "terminal_revision": 1},
-            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": False, "check_unanswered": False},
-            438,
+            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": False, "check_unanswered": False,
+             "mismatch_cleared": None},
+            462,
         ),
         (
             "close_task",
@@ -3647,6 +3648,18 @@ def test_a_task_view_refuses_a_scan_or_check_state_that_is_not_one(fact, state) 
         TaskSummaryView(TASK_ID, None, None, False, INVENTORY_KIND, "6" * 32, **{fact: 1})
     with pytest.raises(TypeError, match=state):
         TaskSessionReleaseView(TASK_ID, SESSION_ID, **{fact: 1})
+
+
+def test_a_task_view_refuses_a_mismatch_state_that_is_not_one() -> None:
+    for cleared in (None, False, True):
+        TaskSummaryView(TASK_ID, None, None, False, PLAN_KIND, "6" * 32, "7" * 32, mismatch_cleared=cleared)
+    for kind in ((), (INVENTORY_KIND, "6" * 32)):
+        with pytest.raises(ValueError, match="mismatch state"):
+            TaskSummaryView(TASK_ID, None, None, False, *kind, mismatch_cleared=False)
+    with pytest.raises(TypeError, match="mismatch state"):
+        TaskSummaryView(TASK_ID, None, None, False, PLAN_KIND, "6" * 32, "7" * 32, mismatch_cleared=1)
+    with pytest.raises(TypeError, match="mismatch state"):
+        TaskSessionReleaseView(TASK_ID, SESSION_ID, mismatch_cleared=1)
 
 
 @pytest.mark.parametrize("task_kind,session_kind,original", [

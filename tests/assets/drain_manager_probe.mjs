@@ -94,6 +94,7 @@ const releaseRefusalCodes = [];
 let inspectReleaseDispatch = null;
 let releaseScanUnread = false;
 let releaseCheckUnanswered = false;
+let releaseMismatchCleared = null;
 let releaseExtra = {};
 testWindow.pywebview = {
   api: {
@@ -152,7 +153,7 @@ testWindow.pywebview = {
                 result: {
                   task_id: request.payload.task_id,
                   session_id: request.payload.session_id,
-                  ...(isRelease ? { scan_unread: false, check_unanswered: false } : { disposition: "closed" }),
+                  ...(isRelease ? { scan_unread: false, check_unanswered: false, mismatch_cleared: null } : { disposition: "closed" }),
                 },
               },
             });
@@ -184,7 +185,8 @@ testWindow.pywebview = {
             result: {
               task_id: request.payload.task_id,
               session_id: request.payload.session_id,
-              ...(isRelease ? { scan_unread: releaseScanUnread, check_unanswered: releaseCheckUnanswered, ...releaseExtra }
+              ...(isRelease ? { scan_unread: releaseScanUnread, check_unanswered: releaseCheckUnanswered,
+                mismatch_cleared: releaseMismatchCleared, ...releaseExtra }
                 : { disposition: "closed" }),
             },
           });
@@ -508,13 +510,16 @@ assert.equal(retired.length, 0);
 assert.equal(releaseRequests.length, beforeClose);
 
 // A release passes on whether the task has a scan that left something unread, whether its checks
-// left a file unanswered, and nothing else.
-for (const [digit, scanUnread, checkUnanswered, told, extra] of [
-  ["1", true, false, true], ["2", false, true, true], ["3", undefined, false, false], ["4", null, false, false],
-  ["5", false, false, false, { extra: 1 }], ["6", false, undefined, false], ["7", false, null, false],
+// left a file unanswered, whether a Verify cleared its execution's mismatch, and nothing else.
+for (const [digit, scanUnread, checkUnanswered, mismatchCleared, told, extra] of [
+  ["1", true, false, null, true], ["2", false, true, true, true], ["3", undefined, false, null, false],
+  ["4", null, false, null, false], ["5", false, false, null, false, { extra: 1 }],
+  ["6", false, undefined, null, false], ["7", false, null, null, false], ["8", false, false, false, true],
+  ["9", false, false, undefined, false], ["a", false, false, 0, false],
 ]) {
   releaseScanUnread = scanUnread;
   releaseCheckUnanswered = checkUnanswered;
+  releaseMismatchCleared = mismatchCleared;
   releaseExtra = extra ?? {};
   const id = `task-${digit.repeat(31)}e`, sessionId = `${digit.repeat(31)}e`;
   let released = null;
@@ -523,10 +528,11 @@ for (const [digit, scanUnread, checkUnanswered, told, extra] of [
     (...facts) => { released = facts; });
   finish(await nextRequest(requests.length));
   await waitUntil(() => released !== null || refused.length > 0);
-  if (told) assert.deepEqual(released, [id, sessionId, scanUnread, checkUnanswered]);
+  if (told) assert.deepEqual(released, [id, sessionId, scanUnread, checkUnanswered, mismatchCleared]);
   else assert.equal(released, null, "a release without a fact, or with more, is refused");
 }
 releaseScanUnread = releaseCheckUnanswered = false;
+releaseMismatchCleared = null;
 releaseExtra = {};
 
 // A failed live callback does not advance the last adopted revision.
@@ -771,7 +777,7 @@ stopSaturation();
   list.resolve({schema_version:1, request_id:list.request.request_id, ok:true, result:{tasks:[{
     ...plan, plan_request_id:plan.request_id, task_kind:"sync-plan", session_kind:"sync-plan",
     execution_session_id:null, predecessor:null, session_state:"completed", session_released:true, scan_unread:false,
-    check_unanswered:false,
+    check_unanswered:false, mismatch_cleared:null,
   }]}});
   await listing;
   assert.equal(owner.snapshot.sessionReleased, true);

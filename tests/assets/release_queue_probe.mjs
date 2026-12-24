@@ -95,7 +95,7 @@ async function page() {
         return flush();
       },
       settle(result = { task_id: request.payload.task_id, session_id: request.payload.session_id, scan_unread: false,
-        check_unanswered: false }) {
+        check_unanswered: false, mismatch_cleared: null }) {
         return this.answer({ ok: true, result });
       },
       refuse(code, message) { return this.answer({ ok: false, error: { code, message } }); },

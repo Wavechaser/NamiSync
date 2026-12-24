@@ -3035,7 +3035,7 @@ function validateTaskSummary(value) {
     isExactObject(value, [
       "task_id", "session_id", "session_state", "session_released", "task_kind", "request_id",
       "plan_request_id", "session_kind", "execution_session_id", "predecessor", "scan_unread",
-      "check_unanswered",
+      "check_unanswered", "mismatch_cleared",
     ]) &&
     (value.predecessor === null || validateTaskPredecessor(value.predecessor, value.task_id)) &&
     typeof value.task_id === "string" &&
@@ -3050,6 +3050,8 @@ function validateTaskSummary(value) {
     !(value.scan_unread && value.task_kind === null) &&
     typeof value.check_unanswered === "boolean" &&
     !(value.check_unanswered && value.task_kind === null) &&
+    (value.mismatch_cleared === null
+      || (typeof value.mismatch_cleared === "boolean" && value.task_kind === "sync-plan")) &&
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
     ((value.task_kind === null) === (value.request_id === null)) &&
@@ -3492,7 +3494,8 @@ function settleTaskRelease(task, epoch, released) {
   task.sessionReleased = true;
   if (task.acceptRelease !== null) {
     try {
-      task.acceptRelease(task.taskId, task.sessionId, released.scan_unread, released.check_unanswered);
+      task.acceptRelease(task.taskId, task.sessionId, released.scan_unread, released.check_unanswered,
+        released.mismatch_cleared);
     } catch (_error) {
       reportTaskRefusal(
         task,
@@ -3532,11 +3535,12 @@ function isUncertainTaskCommandFailure(error) {
 
 function validateTaskReleaseResult(value, task) {
   return (
-    isExactObject(value, ["task_id", "session_id", "scan_unread", "check_unanswered"]) &&
+    isExactObject(value, ["task_id", "session_id", "scan_unread", "check_unanswered", "mismatch_cleared"]) &&
     value.task_id === task.taskId &&
     value.session_id === task.sessionId &&
     typeof value.scan_unread === "boolean" &&
-    typeof value.check_unanswered === "boolean"
+    typeof value.check_unanswered === "boolean" &&
+    [null, true, false].includes(value.mismatch_cleared)
   );
 }
 

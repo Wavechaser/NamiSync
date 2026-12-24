@@ -223,6 +223,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         "predecessor": None,
         "scan_unread": True,
         "check_unanswered": True,
+        "mismatch_cleared": True,
     }
     cases = []
     for session_kind in _TASK_RECORD_PAUSE_SUPPORT:
@@ -241,6 +242,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         task_kind=INVENTORY_KIND,
         plan_request_id=None,
         session_kind=INVENTORY_KIND,
+        mismatch_cleared=None,
     )
     cases.append({
         "name": "inventory-task-kind",
@@ -265,6 +267,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
             "predecessor": None,
             "scan_unread": False,
             "check_unanswered": False,
+            "mismatch_cleared": None,
         },
     })
     blank = cases[-1]["value"]
@@ -273,6 +276,12 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
                       "value": {**blank, fact: True}})
         cases.append({"name": f"{fact}-of-another-type", "kind": "task-summary", "expected": False,
                       "value": {**summary, fact: 1}})
+    for name, expected, base, cleared in (
+        ("sync-not", True, summary, False), ("sync-unknown", True, summary, None), ("blank", False, blank, False),
+        ("inventory", False, inventory, False), ("of-another-type", False, summary, 1),
+    ):
+        cases.append({"name": f"mismatch-cleared-{name}", "kind": "task-summary", "expected": expected,
+                      "value": {**base, "mismatch_cleared": cleared}})
     old_task = f"task-{'5' * 32}"
     for name, expected, predecessor in (
         ("unlinked", True, {"task_id": old_task, "run_token": None, "kept": None}),

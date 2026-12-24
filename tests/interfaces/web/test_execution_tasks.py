@@ -719,7 +719,7 @@ def test_m1_8_execution_release_retries_summary_capture_after_custody_release() 
     assert registry._tasks[planned.task_id].session_released is False
 
     released = registry.release_terminal_session(execution.task_id, execution.session_id, snapshot["revision"])
-    assert released == TaskSessionReleaseView(execution.task_id, execution.session_id)
+    assert released == TaskSessionReleaseView(execution.task_id, execution.session_id, mismatch_cleared=False)
     assert service.summary_reads == 2
     assert len([
         call for call in service.lifecycle_calls

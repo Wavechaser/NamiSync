@@ -349,7 +349,7 @@ class _TaskState:
     # Verify has since cleared the execution's mismatch, which files the
     # standalone checks left unanswered, and whether a completed scan could not
     # read something since the last one that read the whole location. The page is
-    # told the first, whether there are any of the second, and the last.
+    # told the first and last, and whether there are any of the second.
     execution_mismatch_cleared: bool = False
     unanswered: UnansweredFiles = UnansweredFiles()
     scan_unread: bool = False
@@ -667,7 +667,12 @@ class TaskRegistry:
                 ),
                 task.scan_unread,
                 bool(task.unanswered),
+                self._mismatch_cleared_locked(task),
             )
+
+    @staticmethod
+    def _mismatch_cleared_locked(task: _TaskState) -> bool | None:
+        return None if task.execution_summary is None else task.execution_mismatch_cleared
 
     @staticmethod
     def _execution_summary_locked(task: _TaskState) -> dict[str, object]:
@@ -689,7 +694,7 @@ class TaskRegistry:
             "execution_revision": task.execution_revision,
             "session_id": task.execution_session_id,
             "result": None if retained is None else retained.result,
-            "mismatch_cleared": None if retained is None else task.execution_mismatch_cleared,
+            "mismatch_cleared": TaskRegistry._mismatch_cleared_locked(task),
             "started_at": record.started_at if matching_record else None,
             "ended_at": record.ended_at if matching_record else None,
             "failed_operation_count": (
@@ -3036,7 +3041,8 @@ class TaskRegistry:
                 raise TaskUnavailableError("terminal revision does not match")
             if task.session_released:
                 return TaskSessionReleaseView(
-                    task_id, session_id, task.scan_unread, bool(task.unanswered))
+                    task_id, session_id, task.scan_unread, bool(task.unanswered),
+                    self._mismatch_cleared_locked(task))
             self._require_live_locked(task, session_id)
             delivery = self._terminal_delivery_locked(task)
             task.transition = True
@@ -3130,7 +3136,8 @@ class TaskRegistry:
             if task.task_kind == "sync-plan":
                 task.inventory_view_dirty = True
             released = TaskSessionReleaseView(
-                task_id, session_id, task.scan_unread, bool(unanswered))
+                task_id, session_id, task.scan_unread, bool(unanswered),
+                self._mismatch_cleared_locked(task))
             task.condition.notify_all()
         return released
 

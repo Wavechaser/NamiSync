@@ -1204,6 +1204,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "predecessor": None,
                 "scan_unread": False,
                 "check_unanswered": False,
+                "mismatch_cleared": None,
             },
         ),
         PublicViewWitness(
@@ -1225,6 +1226,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 },
                 "scan_unread": False,
                 "check_unanswered": False,
+                "mismatch_cleared": None,
             },
         ),
     ),
@@ -1254,6 +1256,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                         "predecessor": None,
                         "scan_unread": False,
                         "check_unanswered": False,
+                        "mismatch_cleared": None,
                     }
                 ]
             },
@@ -1290,8 +1293,9 @@ PUBLIC_VIEW_WITNESSES: dict[
     TaskSessionReleaseView: (
         PublicViewWitness(
             "task-session-release",
-            TaskSessionReleaseView(TASK_ID, SESSION_ID, True, True),
-            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": True, "check_unanswered": True},
+            TaskSessionReleaseView(TASK_ID, SESSION_ID, True, True, False),
+            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": True, "check_unanswered": True,
+             "mismatch_cleared": False},
         ),
     ),
 }

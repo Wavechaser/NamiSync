@@ -582,6 +582,7 @@ testWindow.queueResults("list_tasks", overCapacity, overCapacity);
 await assert.rejects(bridge.listTasks(), { name: "BridgeTransportError" });
 const blankTask = { ...releasedVerify, session_id: null, session_state: null, session_released: false,
   task_kind: null, request_id: null, plan_request_id: null, session_kind: null, execution_session_id: null };
+assert.equal(blankTask.mismatch_cleared, null);
 testWindow.queueResults("list_tasks", { tasks: [blankTask] });
 assert.deepEqual(await bridge.listTasks(), { tasks: [blankTask] });
 for (const invalidTask of [
@@ -597,6 +598,9 @@ for (const invalidTask of [
   { ...releasedVerify, check_unanswered: undefined },
   { ...releasedVerify, check_unanswered: null },
   { ...blankTask, check_unanswered: true },
+  { ...releasedVerify, mismatch_cleared: undefined },
+  { ...releasedVerify, mismatch_cleared: 0 },
+  { ...blankTask, mismatch_cleared: false },
   standalone,
 ]) {
   const invalid = { tasks: [invalidTask] };
@@ -618,6 +622,7 @@ const inconsistentTaskList = {
     predecessor: null,
     scan_unread: false,
     check_unanswered: false,
+    mismatch_cleared: null,
   }],
 };
 testWindow.queueResults("list_tasks", inconsistentTaskList, inconsistentTaskList);
