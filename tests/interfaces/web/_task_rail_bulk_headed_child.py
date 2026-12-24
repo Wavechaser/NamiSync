@@ -268,6 +268,8 @@ const action = (name) => part(`[data-action="${name}"]`);
 const control = (name) => part(`[data-control="${name}"]`);
 const text = (selector) => part(selector)?.textContent ?? "";
 const title = () => text(".nami-plan-review__status-title");
+// The status leads with "Refreshing the plan…" while the page reads its review again.
+const settled = () => !text(".nami-plan-review__status").startsWith("Refreshing");
 const facts = () => ({title: title(), status: text(".nami-plan-review__status"),
   cancel: usable(control("cancel")) ? control("cancel").ariaLabel : null,
   toggle: usable(control("pause-resume")) ? control("pause-resume").ariaLabel : null,
@@ -288,19 +290,19 @@ _COMMITMENT_STEPS = (
     ("queued", r"""
   (await until(card, "the planned task")).click();
   (await until(() => usable(action("execute")) && action("execute"), "Execute")).click();
-  await until(() => title() === "Execution waiting to start", "the queued execution");
+  await until(() => title() === "Execution waiting to start" && settled(), "the queued execution");
   return facts();
 """, None),
     ("held", r"""
   document.querySelector(".nami-task-rail__bulk").click();
-  await until(() => title() === "Execution paused, not started", "the held execution");
+  await until(() => title() === "Execution paused, not started" && settled(), "the held execution");
   return facts();
 """, COMMITMENT_SCREENSHOTS[0]),
     ("canceled", r"""
   control("cancel").click();
   const armed = facts();
   control("cancel").click();
-  await until(() => usable(action("retry")), "Retry");
+  await until(() => usable(action("retry")) && settled(), "Retry");
   return {...facts(), armed};
 """, COMMITMENT_SCREENSHOTS[1]),
     ("replaced", r"""
@@ -559,7 +561,7 @@ _STOP_ALL_STEPS = (
 """, STOP_ALL_SCREENSHOTS[1]),
     ("confirm", "return point(stop);", None),
     ("canceled", r"""
-  await until(() => !dialog.open && ["Task 1", "Task 2", "Task 3"].every((label) => /cancel+ed|did not start/i.test(titles()[label])),
+  await until(() => !dialog.open && ["Task 1", "Task 2", "Task 3"].every((label) => /canceled/i.test(titles()[label])),
     "the canceled executions");
   await until(() => /^Cancel requested/.test(notice()), "the answer");
   return {...facts(), seen: window.stopAllSeen.map((value) => JSON.parse(value))};

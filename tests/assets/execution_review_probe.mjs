@@ -64,7 +64,7 @@ const {
   taskStatusDigest,
   terminalStatusLine,
 } = await import(taskStatusUrl);
-const { createTaskRecord, lifecycleControlState } = await import(taskRecordUrl);
+const { createTaskRecord, executionSessionState, lifecycleControlState } = await import(taskRecordUrl);
 
 // The fixture factory places every field where the app's record keeps it:
 // each grouped part holds exactly the fields the factory lists for it.
@@ -386,6 +386,7 @@ assert.equal(terminalStatusLine(summary(null, {
 for (const [facts, state, line] of [
   [{ headline: "canceled", filesystem: "canceled", canceled: true }, "canceled", "Execution canceled · Canceled"],
   [{ headline: "canceled", filesystem: "completed", canceled: true }, "canceled", "Execution canceled · Canceled"],
+  [{ headline: "canceled", filesystem: "canceled", canceled: true, disposition: "unrun" }, "canceled", "Execution canceled · Canceled"],
   [{ headline: "partial", filesystem: "failed" }, "failed", "Execution needs review · Failed"],
   [{ headline: "mismatch", integrity: "mismatch" }, "completed", "Execution needs review · Completed"],
   [{ headline: "refused", filesystem: "refused", disposition: "unrun" }, "refused", "Execution did not start · Ended"],
@@ -438,6 +439,15 @@ assert.equal(projectExecutionSummary(summary(result({ headline: "canceled", file
 assert.equal(projectExecutionSummary(summary(result({
   headline: "refused", filesystem: "refused", integrity: "not-run", disposition: "unrun",
 }))).title, "Execution did not start");
+// Canceled while it waited: the user's own act, not a failure to start.
+assert.deepEqual(projectExecutionSummary(summary(result({
+  headline: "canceled", filesystem: "canceled", canceled: true, integrity: "not-run", disposition: "unrun",
+}))), { title: "Execution canceled", status: "canceled" });
+// Nor does it read refused from its retained result once a later session is current.
+for (const [facts, state] of [[{ headline: "canceled", canceled: true }, "canceled"], [{ headline: "refused" }, "refused"]]) {
+  assert.equal(executionSessionState(taskFixture({ sessionKind: "verify", planRequestId: "2".repeat(32), executionSessionId: "1".repeat(32),
+    originalExecutionFact: { planRequestId: "2".repeat(32), execution: summary(result({ ...facts, disposition: "unrun" })) } })), state);
+}
 for (const integrity of ["not-run", "verified", "baselined"]) {
   assert.deepEqual(projectExecutionSummary(summary(result({
     headline: "failed", filesystem: "failed", integrity,

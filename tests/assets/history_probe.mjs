@@ -590,6 +590,8 @@ const cases = {
       [summary({ activity_kind: "rebaseline", integrity_status: "baselined" }), "Rebaseline completed"],
       [summary({ activity_kind: "rebaseline", headline: "canceled", filesystem_status: "canceled", canceled: true }),
         "Rebaseline canceled"],
+      [summary({ started_at: null, disposition: "unrun", headline: "canceled", filesystem_status: "canceled", canceled: true }),
+        "Execution canceled"],
       [summary({ activity_kind: "inventory", filesystem_status: "refused", disposition: "unrun", headline: "refused" }),
         "Inventory scan did not start"],
       [summary({ activity_kind: "purge", item_count: 0, source_context: null, target_context: null }), "Purge completed"],
@@ -652,6 +654,19 @@ const cases = {
     const unstarted = byClass(view.list(), "nami-history__open");
     assert.equal(unstarted.title, "Created 2026-12-01 09:59");
     assert.match(unstarted.ariaLabel, /run created 2026-12-01 09:59/);
+
+    // One canceled before it started says so, and is not a failure.
+    view = await openedRun(summary({
+      started_at: null, disposition: "unrun", headline: "canceled", filesystem_status: "canceled", canceled: true,
+      item_count: 0, succeeded_count: 0,
+    }), 0);
+    assert.deepEqual([view.outcome().textContent, view.outcome().dataset.status, view.notes()],
+      ["Execution canceled", "canceled", ["Execution canceled before it started."]]);
+    // A canceled check notes what it had found, each sentence once.
+    for (const [integrity, note] of [["modified", "A checked file had been modified."], ["missing", "A checked file was missing."]]) {
+      assert.deepEqual(historyRunStatement(summary({ activity_kind: "verify", headline: "canceled", filesystem_status: "canceled",
+        canceled: true, integrity_status: integrity })).notes, [note]);
+    }
 
     // Notes come composed from the statement, each sentence once: a failed run
     // whose error is both its sentence and its advice, and created baselines.

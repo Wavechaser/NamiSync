@@ -1396,13 +1396,21 @@ an empty group included, and each item counts every task, hidden ones included.
 | Needs attention | Ended any other way than Finished; an unknown outcome, lost updates, a failed first read, or a Close that was refused, failed or must be retried |
 | Ready for review | A Plan ready to review or execute, read or not |
 | Active | A folder check, a start, a wait, a hold, a run and its end |
-| Finished | A green card, or the gray card of a run the user canceled |
+| Finished | A green card, or the gray card of a run the user canceled with nothing found by then |
 | Not started | Setup with nothing started |
 
 The group follows the card's title color: both read `cardTone`. What only the page
 knows can move a task into Needs attention, whatever its color. A forced stop ends
-failed or refused, so it is red and needs attention; a cancel is the user's own act
-and needs none.
+failed or refused, so it is red and needs attention.
+
+A cancel is the user's own act and no finding of its own: a canceled run keeps what
+happened in it by then. Canceled before it started, or part way with nothing found, it
+is gray. A mismatch or a failure keeps it red. A checked file found modified or missing,
+or a degraded recording or audit, makes it yellow. A check whose integrity is only
+incomplete stays gray, for its result cannot tell a file it could not read from the one
+the cancel stopped at; the host keeps that task out of a bulk close. This is about the
+card and its group, not about Retry, which asks whether the last attempt did what was
+asked.
 
 An unknown outcome is that of a start, Execute, Close, Acknowledge or Restore whose
 reply can no longer be recovered, also where Close stays open. Two are none: a Plan
@@ -2129,8 +2137,8 @@ Completed, Failed or Canceled only when the session ended that way, otherwise En
   (`checksStop`, `task_record.js`).
 
 A plan session that saved no plan reads Planning canceled, Planning failed or
-Planning did not start, then its error if it has one and "No plan was created.", with an
-empty table and Execute and Plan again unavailable: "Select Retry to plan these folders
+Planning did not start, then its error if it has one and "No plan was created.", and for
+a canceled one any recording or audit warning, with an empty table and Execute and Plan again unavailable: "Select Retry to plan these folders
 again, or Edit setup to change them first." A plan refused for its size says "Select
 Edit setup to choose a smaller folder pair." A first scan that was canceled, failed or
 refused reads "No scan was recorded. Select Retry to scan this folder again, or Edit
@@ -2297,8 +2305,9 @@ refusal, or canceling the folder check, returns Setup. Delayed start retains Che
 while retaining fence. A session a task list names later supplies the title in place of Outcome unknown;
 the fence and its guidance stay. Ready unexecuted Plan stays idle, not fabricated readiness.
 
-Execute needs commitment, dependency-closed selection and fresh preflight. Unrun/
-refused displays Execution did not start, retains committed review and fixed
+Execute needs commitment, dependency-closed selection and fresh preflight. One the
+user canceled before it started reads Execution canceled. Any other unrun or refused
+one displays Execution did not start. Both retain committed review; a refusal adds fixed
 actionable guidance rather than raw paths/exceptions. That guidance ends in "select
 Retry" where Retry is offered, otherwise "restart task with Plan Again", as when the
 review was refused before Execute; a full target reads "Free target space, then select
@@ -2347,8 +2356,12 @@ headline stays the classifier's. The integrity card, Plan's card in every
 terminal view, the rail and the [History page](#history-page) (which asks for
 it without actions) place that statement and do not decide by kind or
 view whether to state its warnings; a run with a warning never takes the
-completed tone. The rail line names a headline that is not a plain completion,
-then the short warnings (the tooltip keeps the full text). A run that completed
+completed or the canceled tone. A canceled check keeps what it had found: after a
+mismatch it reads Verification needs review, and otherwise names a checked file that
+had been modified or was missing. The rail and History add "It was canceled before it
+finished." after a mismatch; the Integrity card gives only the title. The rail line
+names a headline that is not a plain completion, then the short warnings (the tooltip
+keeps the full text). A run that completed
 and degraded only in recording or audit (headline degraded) is titled by what
 happened, such as Verification completed, in the degraded tone; only a
 verification that was incomplete reads incomplete. A Verify that created

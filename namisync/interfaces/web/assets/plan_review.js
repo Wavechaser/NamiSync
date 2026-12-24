@@ -10,6 +10,7 @@ import {
 import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 import {
+  canceledUnrun,
   changeSetupAdvice,
   endedRunStatement,
   executionHeadline,
@@ -137,7 +138,7 @@ export function projectExecutionSummary(execution) {
       ? { title: null, status: null }
       : { title: "Execution in progress", status: "executing" };
   }
-  if (result.disposition === "unrun") return { title: executionHeadline(result), status: "error" };
+  if (result.disposition === "unrun" && !canceledUnrun(result)) return { title: executionHeadline(result), status: "error" };
   const capacityOnly = isCapacityOnlyExecution(execution);
   if (capacityOnly) return { title: executionHeadline(result, capacityOnly), status: "attention" };
   const labels = {
@@ -1154,8 +1155,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       : terminalState && displayExecution.result === null
       ? "error" : record.executionExists(task) && !terminalState && ["paused", "held"].includes(control.state)
         ? "paused" : executionPresentation.status ?? (record.executionExists(task) ? "executing" : digest.state);
-    // A run with a warning never reads completed.
-    const tone = headlineTone === "completed" && runWarnings.length > 0 ? "attention" : headlineTone;
+    // A run with a warning never reads completed, nor plainly canceled.
+    const tone = ["completed", "canceled"].includes(headlineTone) && runWarnings.length > 0 ? "attention" : headlineTone;
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
       lifecycle: progressLifecycle(control.state, executionState), indeterminate: !record.drainUnavailable(task) && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,

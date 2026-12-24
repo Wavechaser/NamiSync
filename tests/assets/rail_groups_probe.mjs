@@ -2,7 +2,10 @@
 // card's colour (task_status.js cardTone, taskGroup): of the tasks that ended,
 // only a green card, or the gray one of a user's cancel, is Finished. The
 // filter hides cards and never removes one.
+// argv[3]: every way a session can end, with the host's own answer whether it is
+// settled (tests/workflows/_settled_outcomes.py).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { FakeElement, importAsset, installFakeDom } from "./fake_dom.mjs";
 import { liveSnapshot, taskFixture, taskWith, terminalSnapshot } from "./task_fixture.mjs";
 
@@ -86,8 +89,16 @@ const STATES = [
   ["planning canceled", ended("sync-plan", "canceled", { headline: "canceled", canceled: true }), "canceled", "finished"],
   ["scan canceled", ended("inventory", "canceled", { headline: "canceled", canceled: true }), "canceled", "finished"],
   ["verification canceled", ended("verify", "canceled", { headline: "canceled", canceled: true, integrity: "incomplete" }), "canceled", "finished"],
-  ["canceled, History recording degraded", execution("canceled", { canceled: true, audit: "degraded" }, "canceled"), "canceled", "finished"],
+  ["execution canceled before it started", execution("canceled", { canceled: true, disposition: "unrun", integrity: "not-run" }, "canceled"), "canceled", "finished"],
+  ["verification canceled before it started", ended("verify", "canceled", { headline: "canceled", canceled: true, disposition: "unrun", integrity: "not-run" }), "canceled", "finished"],
 
+  // A canceled run keeps what had happened in it by then.
+  ...["recording", "audit"].flatMap((axis) => [["execution", "sync-execution"], ["planning", "sync-plan"], ["scan", "inventory"], ["verification", "verify"]]
+    .flatMap(([name, kind]) => ["ran", "unrun"].map((disposition) => [`${name} canceled, ${disposition}, its ${axis} degraded`,
+      ended(kind, "canceled", { headline: "canceled", canceled: true, integrity: "not-run", disposition, [axis]: "degraded" }), "degraded", "attention"]))),
+  ["verification canceled after a mismatch", ended("verify", "canceled", { headline: "mismatch", canceled: true, integrity: "mismatch" }), "error", "attention"],
+  ...["modified", "missing"].map((integrity) => [`verification canceled, a file ${integrity}`,
+    ended("verify", "canceled", { headline: "canceled", canceled: true, integrity }), "degraded", "attention"]),
   ["execution failed", execution("failed", { filesystem: "failed" }, "failed"), "error", "attention"],
   // Unsupported and blocked items, and items a forced stop left, make a run partial or failed.
   ["execution partial", execution("partial"), "error", "attention"],
@@ -156,15 +167,35 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
           assert.equal(taskGroup(value), expected, [kind, state, headline, recording, audit].join(" "));
           assert.notEqual(tone === "canceled" && state !== "canceled" && headline !== "canceled", true,
             "only a cancel is gray");
-          if (state === "completed" && [recording, audit].includes("degraded")) {
-            assert.equal(expected === "finished" && headline !== "canceled", false, "a degraded run is not Finished");
-          }
+          if ([recording, audit].includes("degraded")) assert.notEqual(expected, "finished", "a degraded run is not Finished");
           seen.add(tone);
         }
       }
     }
   }
   assert.deepEqual([...seen].sort(), ["canceled", "completed", "degraded", "error", "plan"]);
+}
+
+{
+  // In step with the host (workflows/views.py outcome_settled): what it calls settled is
+  // Finished here, and only the results listed are Finished while the host keeps the task.
+  const KEPT = [
+    // A check stopped part way: the wire cannot say whether it had met an error.
+    ...["sync-execution", "baseline", "verify", "rebaseline"].map((kind) => `${kind} canceled incomplete ok ok`),
+  ].sort();
+  const cases = JSON.parse(readFileSync(process.argv[3], "utf8"));
+  const kept = new Set();
+  let settled = 0;
+  for (const value of cases) {
+    const { headline, integrity, recording, audit } = value.result;
+    const group = taskGroup(ended(value.kind, value.state, value.result));
+    if (value.settled) {
+      settled += 1;
+      assert.equal(group, "finished", `the host calls it settled: ${value.name}`);
+    } else if (group === "finished") kept.add([value.kind, headline, integrity, recording, audit].join(" "));
+  }
+  assert.ok(settled > 0 && settled < cases.length, "the host's table holds both answers");
+  assert.deepEqual([...kept].sort(), KEPT, "Finished here, but the host keeps the task");
 }
 
 // 127 tasks, five kinds in turn, then the changes a filtered rail goes through.

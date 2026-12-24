@@ -237,7 +237,7 @@ assert.deepEqual([status.loadingFacts(inconsistent("s"), { done: 3, total: 10 })
       const line = short.length ? [...(plain ? [] : [title]), ...short].join(" · ") + "." : null;
       const statement = endedRunStatement(result, "verify", lifecycle);
       assert.equal(statement.title, title, label);
-      assert.equal(statement.state, plain ? "degraded" : tone, label);
+      assert.equal(statement.state, ["completed", "canceled"].includes(tone) && short.length > 0 ? "degraded" : tone, label);
       assert.deepEqual(statement.warnings, {full, short}, label);
       assert.equal(statement.detail, [...(plain ? [] : [title + "."]), ...full].join(" "), label);
       assert.equal(statement.line, line, label);
@@ -246,5 +246,48 @@ assert.deepEqual([status.loadingFacts(inconsistent("s"), { done: 3, total: 10 })
       assert.equal(failed.advice.at(-1), "read failed", label);
     }
   }
+
+  // A cancel is no finding of its own: the run keeps what happened in it by then.
+  const canceled = (kind, facts, options) => endedRunStatement({headline:"canceled", disposition:"ran", filesystem:"canceled",
+    integrity:"not-run", recording:"ok", audit:"ok", canceled:true, error:null, ...facts}, kind, "canceled", null, options);
+  for (const [kind, subject] of [["baseline", "Baseline"], ["verify", "Verification"], ["rebaseline", "Rebaseline"]]) {
+    for (const [facts, title, tone, sentence, advice] of [
+      [{disposition:"unrun"}, "canceled", "canceled", "canceled before it started.", []],
+      [{}, "canceled", "canceled", "canceled.", []],
+      [{integrity:"verified"}, "canceled", "canceled", "canceled.", []],
+      // The wire cannot tell a file it could not read from the one the cancel stopped at.
+      [{integrity:"incomplete"}, "canceled", "canceled", "canceled.", []],
+      [{integrity:"modified"}, "canceled", "degraded", "canceled. A checked file had been modified.", ["A checked file had been modified."]],
+      [{integrity:"missing"}, "canceled", "degraded", "canceled. A checked file was missing.", ["A checked file was missing."]],
+      [{headline:"mismatch", integrity:"mismatch"}, "needs review", "error", "needs review. It was canceled before it finished.", []],
+    ]) {
+      const label = `${kind} ${JSON.stringify(facts)}`;
+      const statement = canceled(kind, facts);
+      assert.deepEqual([statement.title, statement.state, statement.detail, [...statement.advice], statement.line],
+        [`${subject} ${title}`, tone, `${subject} ${sentence}`, advice, null], label);
+      const warned = canceled(kind, {...facts, audit:"degraded"});
+      assert.deepEqual([warned.title, warned.state, warned.detail, warned.line], [statement.title, tone === "error" ? "error" : "degraded",
+        `${statement.detail} ${history}`, `${statement.title} · History recording degraded.`], `${label}, audit degraded`);
+    }
+  }
+  for (const [restart, again] of [[null, ""], ["Retry", " Retry is available."], ["Plan again", " Plan again is available."]]) {
+    const statement = canceled("sync-execution", {disposition:"unrun"}, {restart});
+    assert.deepEqual([statement.title, statement.state, statement.detail],
+      ["Execution canceled", "canceled", `Execution canceled before it started.${again}`]);
+    // Any other run that never ran did not start.
+    for (const headline of ["refused", "failed", "degraded"]) {
+      const refused = canceled("sync-execution", {disposition:"unrun", headline, canceled:false}, {restart});
+      assert.deepEqual([refused.title, refused.state, refused.detail],
+        ["Execution did not start", "error", `Execution did not start.${again}`], headline);
+    }
+  }
+  for (const integrity of ["modified", "missing"]) {
+    const finished = endedRunStatement({headline:"verification-incomplete", disposition:"ran", filesystem:"completed", integrity,
+      recording:"ok", audit:"ok", canceled:false, error:null}, "verify", "completed");
+    assert.deepEqual([finished.title, finished.state, finished.detail, [...finished.advice]],
+      ["Verification incomplete", "degraded", "Verification incomplete.", []], `${integrity}, not canceled`);
+  }
+  const scan = canceled("inventory", {audit:"degraded"});
+  assert.deepEqual([scan.title, scan.state], ["Inventory scan canceled", "degraded"]);
 }
 process.stdout.write("ok\n");

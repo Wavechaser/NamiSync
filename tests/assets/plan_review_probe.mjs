@@ -3043,6 +3043,18 @@ assert.match(findByClass(livePanel.element, "nami-plan-review__status-summary").
     "a settled Execute view with a warning does not read completed");
   assert.ok(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes(AUDIT),
     "the settled Execute view states the run's History warning");
+  // Nor does a canceled run with a warning read plainly canceled, whichever view shows it.
+  const cardStatus = () => findByClass(livePanel.element, "nami-plan-review__summary").dataset.status;
+  const canceled = {headline:"canceled", filesystem:"canceled", canceled:true, integrity:"not-run",
+    phases:[{...degraded.phases[0], status:"canceled"}]};
+  for (const settled of [true, false]) {
+    liveTask.snapshot.linkedVerificationStarted = settled;
+    withAxes(canceled);
+    assert.equal(cardStatus(), "canceled", `settled ${settled}`);
+    withAxes({...canceled, audit:"degraded"});
+    assert.equal(cardStatus(), "attention", `settled ${settled}`);
+    assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution canceled");
+  }
 }
 liveTask.snapshot.snapshot = beforeFinalSnapshot;
 liveTask.snapshot.linkedVerificationStarted = false;

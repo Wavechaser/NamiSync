@@ -546,6 +546,37 @@ for (const page of [false, true, "Settings"]) {
       audit: "degraded"}), {sessionKind: mode});
     assert.equal(taskStatusDigest(modeTask).title, `${mode === "baseline" ? "Baseline" : "Rebaseline"} completed`);
   }
+  // An execution canceled before it started names the restart its page offers, unless a warning leads the line.
+  const waited = (facts, form, view = {}) => {
+    const task = taskWith(headlineTask, {sessionState:"canceled", sessionReleased:true, form,
+      review:{window:{execution:{session_id:headlineTask.snapshot.sessionId, result:{...baselineVerifyResult, headline:"canceled",
+        filesystem:"canceled", integrity:"not-run", disposition:"unrun", canceled:true, ...facts}}}}});
+    headlineRail.render([task], task.id, null, "task", null, new Map([[task.id, view]]));
+    const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
+    const line = card.children[1];
+    return [card.children[0].textContent, card.dataset.headlineStatus, line.textContent, line.title];
+  };
+  const both = {canPlanAgain:true, setup:{can_edit:true}};
+  for (const [facts, form, view, tone, line, tooltip] of [
+    [{}, both, {}, "canceled", "Retry is available.", "Execution canceled before it started. Retry is available."],
+    [{}, both, {replaced:true}, "canceled", "Plan again to retry.", "Execution canceled before it started. Plan again is available."],
+    [{}, {canPlanAgain:false}, {}, "canceled", "Execution canceled before it started.", "Execution canceled before it started."],
+    [recording, both, {}, "degraded", "Execution canceled · Item recording degraded.",
+      `Execution canceled before it started. Retry is available. ${RECORDING}`],
+  ]) assert.deepEqual(waited(facts, form, view), ["Execution canceled", tone, line, tooltip]);
+  {
+    // A canceled plan's warnings are said on its card and its page's facts.
+    const planned = taskFixture({taskId:"planned", label:"Planned", taskKind:"sync-plan", sessionKind:"sync-plan",
+      sessionId:"5".repeat(32), sessionState:"canceled", snapshot:{session_id:"5".repeat(32), session_state:"canceled", phase:null,
+        terminal_result:{...baselineVerifyResult, headline:"canceled", filesystem:"canceled", integrity:"not-run", canceled:true, audit:"degraded"},
+        presentation:{value:0, determinate:false, indeterminate:false, items_done:null, items_total:null}}});
+    const digest = taskStatusDigest(planned);
+    assert.deepEqual([digest.title, digest.state, digest.detail], ["Planning canceled", "degraded", `No plan was created. ${AUDIT}`]);
+    assert.equal(railOf(planned).textContent, "Planning canceled · History recording degraded.");
+    const failed = taskWith(planned, {sessionState:"failed", snapshot:{...planned.snapshot.snapshot, session_state:"failed",
+      terminal_result:{...planned.snapshot.snapshot.terminal_result, headline:"failed", filesystem:"failed", canceled:false}}});
+    assert.deepEqual([taskStatusDigest(failed).state, railOf(failed).textContent], ["error", "No plan was created."]);
+  }
   assert.deepEqual(resultWarnings(null), {full: [], short: []}, "a missing result has no warnings");
   assert.deepEqual(resultWarnings({...baselineVerifyResult}), {full: [], short: []});
   // M2-B7 O5 (F6): a scan whose History recording degraded says so in the

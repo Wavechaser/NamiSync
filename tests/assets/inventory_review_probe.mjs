@@ -2421,7 +2421,16 @@ assert.match(presentationPane.element.querySelector('.nami-plan-review__status')
     ["completed", {headline:"degraded", audit:"degraded"}, "Verification completed",
       "degraded", [AUDIT], "Item recording: OK · Audit: Degraded", ""],
     ["canceled", {headline:"canceled", canceled:true, ...recording, audit:"degraded"}, "Verification canceled",
-      "canceled", [RECORDING, AUDIT], "Item recording: Degraded · Audit: Degraded", issues],
+      "degraded", [RECORDING, AUDIT], "Item recording: Degraded · Audit: Degraded", issues],
+    // A canceled run says what it had found by then.
+    ["canceled", {headline:"canceled", canceled:true, integrity:"modified"}, "Verification canceled",
+      "degraded", ["A checked file had been modified."], "Item recording: OK · Audit: OK", ""],
+    ["canceled", {headline:"canceled", canceled:true, integrity:"missing"}, "Verification canceled",
+      "degraded", ["A checked file was missing."], "Item recording: OK · Audit: OK", ""],
+    ["canceled", {headline:"mismatch", canceled:true, integrity:"mismatch"}, "Verification needs review",
+      "error", [], "Item recording: OK · Audit: OK", ""],
+    ["canceled", {headline:"canceled", canceled:true, integrity:"incomplete"}, "Verification canceled",
+      "canceled", [], "Item recording: OK · Audit: OK", ""],
     ["completed", {headline:"verification-incomplete", integrity:"incomplete"}, "Verification incomplete",
       "degraded", [], "Item recording: OK · Audit: OK", ""],
   ]) {

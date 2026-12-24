@@ -117,7 +117,7 @@ def test_a_held_execution_is_canceled_and_its_edited_setup_replaces_the_task(
         assert not waiting["retry"] and not waiting["edit_setup"]
     # The first click only arms.
     assert (canceled["armed"]["title"], canceled["armed"]["cancel"]) == (held["title"], "Confirm cancellation")
-    assert canceled["title"] == "Execution did not start"
+    assert canceled["title"] == "Execution canceled"
     assert canceled["status"] == "Select Retry to plan these folders again, or Edit setup to change them first."
     assert canceled["edit_setup"] is True and canceled["cancel"] is None
 
@@ -228,11 +228,11 @@ def test_stop_all_keeps_everything_paused_until_confirmed_and_then_cancels_it(
     assert (smallest["dialog_within"], smallest["text_within"], smallest["scrolls"]) == (True, True, False)
     assert canceled["notice"] == "Cancel requested for 3 tasks."
     assert canceled["titles"] == {
-        "Task 1": "Execution canceled", "Task 2": "Execution did not start", "Task 3": "Execution did not start",
+        "Task 1": "Execution canceled", "Task 2": "Execution canceled", "Task 3": "Execution canceled",
         "Task 4": "Inventory scan completed", "Task 5": "Inventory scan completed"}
     # Nothing read canceled before the cancel was asked for.
     for notice, titles in canceled["seen"]:
-        if any("ancel" in title or "did not start" in title for title in titles.values()):
+        if any("ancel" in title for title in titles.values()):
             assert notice in ("Requesting cancel…", "Cancel requested for 3 tasks."), titles
     zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling"), 0)
     assert host["controls"] == [

@@ -213,7 +213,7 @@ export function executionSessionState(task) {
   if (sessionKind(task) === "sync-execution") return sessionState(task);
   const result = originalExecution(task)?.result ?? null;
   if (result === null) return null;
-  return result.disposition === "unrun" ? "refused" : result.canceled ? "canceled"
+  return result.canceled ? "canceled" : result.disposition === "unrun" ? "refused"
     : ["failed", "partial", "mismatch", "refused"].includes(result.headline) ? "failed" : "completed";
 }
 

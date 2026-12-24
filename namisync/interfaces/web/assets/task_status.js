@@ -436,8 +436,12 @@ export function selectTaskExecution(task) {
   };
 }
 
+// Whether the user canceled a run before it started. Any other run that never ran was
+// refused, or failed first.
+export const canceledUnrun = (result) => result?.disposition === "unrun" && result.headline === "canceled";
+
 export function executionHeadline(result, capacityOnly = false) {
-  if (result.disposition === "unrun") return "Execution did not start";
+  if (result.disposition === "unrun" && !canceledUnrun(result)) return "Execution did not start";
   if (capacityOnly) return "Needs target space";
   return ({
     failed: "Execution failed", partial: "Execution needs review",
@@ -450,16 +454,25 @@ export function executionHeadline(result, capacityOnly = false) {
 
 const BASELINE_CREATED = "Files without prior checksums received new baselines, not verification. Any existing baselines matched.";
 
+// What a canceled check had found of its files by then, which its headline does not
+// say. A mismatch has its own headline; an incomplete check cannot tell a file it
+// could not read from the one the cancel stopped at, so it says nothing.
+const CANCELED_FINDINGS = Object.freeze({
+  modified: "A checked file had been modified.", missing: "A checked file was missing.",
+});
+
 // What an ended run says, for every surface: one statement per run, whatever
 // session or view now shows it. result: the run's terminal result (null when
 // unknown); kind: its session kind; state: its terminal lifecycle state. Null
 // for a run that has not ended, or an execution without its result.
 // title and state (the tone) follow the headline, which the classifier owns
 // (event_v5); warnings follow the recording and audit axes whatever the
-// headline, and the tone is never completed while there are any. detail is
-// the headline's sentence, then the full warnings. advice: lines a page keeps
-// beside its other messages (a Verify that created baselines, the result's
-// error). line: the rail's short form, the headline unless it is a plain
+// headline, and the tone is never completed or canceled while there are any. A
+// cancel is no finding of its own: the run keeps what it had found by then
+// (CANCELED_FINDINGS). detail is the headline's sentence, that finding, then the
+// full warnings. advice: lines a page keeps beside its other messages (a Verify
+// that created baselines, a canceled check's finding, the result's error). line:
+// the rail's short form, the headline unless it is a plain
 // completion, then the short warnings. For a page whose current session is a
 // later one, last names this run and when it ended (endedAt, when known), so
 // what it found reads as that run's, not the file's current condition;
@@ -479,13 +492,15 @@ export function endedRunStatement(result, kind, state, endedAt = null, { actions
   const warnings = resultWarnings(value);
   const [title, headlineState, sentence, code = null, outcome = title, restates = false] =
     endedRunHeadline(value, kind, state, subject, warnings, actions, restart);
-  const tone = headlineState === "completed" && warnings.full.length > 0 ? "degraded" : headlineState;
-  const advice = [kind === "verify" && value?.integrity === "baselined" ? BASELINE_CREATED : null,
+  const found = headlineState === "canceled" ? CANCELED_FINDINGS[value?.integrity] ?? null : null;
+  const tone = ["completed", "canceled"].includes(headlineState) && (warnings.full.length > 0 || found !== null)
+    ? "degraded" : headlineState;
+  const advice = [kind === "verify" && value?.integrity === "baselined" ? BASELINE_CREATED : null, found,
     kind === "sync-execution" ? null : value?.error].filter(Boolean);
   const last = lastRunLabel(kind, endedAt);
   return Object.freeze({
     title, state: tone, kind: code, warnings, advice: Object.freeze(advice),
-    detail: [sentence, ...warnings.full].filter(Boolean).join(" "),
+    detail: [sentence, found, ...warnings.full].filter(Boolean).join(" "),
     line: warnings.short.length === 0 ? null
       : `${[headlineState === "completed" ? null : title, ...warnings.short].filter(Boolean).join(" · ")}.`,
     last,
@@ -513,9 +528,13 @@ export function lastRunLabel(kind, endedAt = null) {
 // run that completed and only its axes degraded, so it reads completed.
 function endedRunHeadline(result, kind, state, subject, warnings, actions, restart) {
   if (kind === "sync-execution") {
+    const again = restart === null ? "" : ` ${restart} is available.`;
+    if (canceledUnrun(result)) {
+      return [executionHeadline(result), "canceled", `Execution canceled before it started.${again}`];
+    }
     if (result.disposition === "unrun") {
       return [executionHeadline(result), "error",
-        actions ? `Execution did not start.${restart === null ? "" : ` ${restart} is available.`}`
+        actions ? `Execution did not start.${again}`
           : result.error ?? "Execution did not start."];
     }
     const labels = {
@@ -539,14 +558,20 @@ function endedRunHeadline(result, kind, state, subject, warnings, actions, resta
     const error = result?.error ?? null;
     return run(outcome, tone, error ?? `${subject} ${outcome}.`, error === null);
   };
+  if (canceledUnrun(result)) {
+    return run("canceled", "canceled", `${subject} canceled before it started.`, false);
+  }
   if (result?.disposition === "unrun" || state === "refused") {
     return run("did not start", "error", `${subject} did not start.`, true);
   }
+  // Before the cancel: a canceled run keeps what it had found.
+  if (state === "failed" || ["failed", "partial", "mismatch"].includes(result?.headline)) {
+    return state === "canceled"
+      ? run("needs review", "error", `${subject} needs review. It was canceled before it finished.`, false)
+      : own("needs review", "error");
+  }
   if (state === "canceled" || result?.headline === "canceled") {
     return run("canceled", "canceled", `${subject} canceled.`, true);
-  }
-  if (state === "failed" || ["failed", "partial", "mismatch"].includes(result?.headline)) {
-    return own("needs review", "error");
   }
   if (kind === "verify" && result?.headline === "verification-incomplete" && result.integrity === "baselined") {
     return ["Baseline created", "completed", BASELINE_CREATED,
@@ -671,8 +696,8 @@ export function terminalStatusLine(execution, sessionState = null) {
       refused: "Execution did not start", canceled: "Execution canceled" })[sessionState]
     : result.headline === "failed" ? "Execution failed"
     : result.headline === "partial" || result.headline === "mismatch" ? "Execution needs review"
-      : result.headline === "refused" || result.disposition === "unrun" ? "Execution did not start"
-        : result.headline === "canceled" ? "Execution canceled"
+      : result.headline === "canceled" ? "Execution canceled"
+        : result.headline === "refused" || result.disposition === "unrun" ? "Execution did not start"
           : result.recording === "degraded" ? "Recording degraded"
             : result.headline === "success" || result.headline === "all-noop" ? "Execution OK"
               : "Execution needs review";
@@ -832,8 +857,13 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (planning) [title, state] = ["Planning", "planning"];
   else if (summary !== null && !record.executionExists(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
-  else if (planningEnded(task) !== null) [title, state] = ({ canceled: ["Planning canceled", "canceled"],
-    failed: ["Planning failed", "error"], refused: ["Planning did not start", "error"] })[planningEnded(task)];
+  else if (planningEnded(task) !== null) {
+    [title, state] = ({ canceled: ["Planning canceled", "canceled"],
+      failed: ["Planning failed", "error"], refused: ["Planning did not start", "error"] })[planningEnded(task)];
+    // As any canceled run (endedRunStatement), it keeps its warnings.
+    if (state === "canceled") warnings = resultWarnings(snapshot?.terminal_result);
+    if (warnings.full.length > 0) [state, line] = ["degraded", `${[title, ...warnings.short].join(" · ")}.`];
+  }
   else if (terminal !== null) ({ title, state, kind, warnings, advice, line } = terminal);
   else if (ordinaryTerminal !== null) ({ title, state, kind, warnings, advice, line } = ordinaryTerminal);
   else if (isTerminalState(executionState)) {
@@ -872,7 +902,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (summary !== null && !record.executionExists(task)) detail = "Review the plan before execution.";
   else if (unreadPlan) detail = unselected && record.reviewLoading(task) !== true
     ? "Select the task to review the plan." : "Loading the plan…";
-  else if (planningEnded(task) !== null) detail = [snapshot?.terminal_result?.error, "No plan was created."].filter(Boolean).join(" ");
+  else if (planningEnded(task) !== null) detail = [snapshot?.terminal_result?.error, "No plan was created.", ...warnings.full]
+    .filter(Boolean).join(" ");
   else if (terminal !== null) detail = terminal.detail;
   else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
   else if (isTerminalState(executionState)) detail = `${title}.`;
@@ -930,8 +961,9 @@ export const TASK_GROUPS = Object.freeze([
   ["attention", "Needs attention"], ["ready", "Ready for review"], ["active", "Active"],
   ["finished", "Finished"], ["not-started", "Not started"],
 ].map(Object.freeze));
-// Finished is a green card, or the gray one of a run the user canceled: only a
-// cancel ends a session canceled, and any other stop ends it failed or refused.
+// Finished is a green card, or the gray one of a run the user canceled with nothing
+// found by then: only a cancel ends a session canceled, and any other stop ends it
+// failed or refused.
 const TONE_GROUPS = Object.freeze({
   new: "not-started", plan: "ready", completed: "finished", canceled: "finished",
   planning: "active", waiting: "active", paused: "active", executing: "active", verifying: "active",

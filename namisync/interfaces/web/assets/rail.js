@@ -277,6 +277,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const unclosed = wording(view?.unclosedNotice);
       const detail = recovery.message ?? unclosed ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
           : record.executionExists(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
+            && runWarning === ""
             ? offers.retry ? "Retry is available." : offers.planAgain ? "Plan again to retry." : digest.detail
             : runWarning !== "" ? `${runWarning}${result?.error ? " Select task to review issues." : ""}`
             : result?.error ? "Select task to review issues."

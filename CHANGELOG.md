@@ -384,6 +384,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Show what a canceled run had found (2026-12-24)
+
+- An execution, Baseline, Verify or Rebaseline canceled before it started now
+  reads canceled, in gray, and counts as Finished. It used to read "did not
+  start", in red. History says the same. Retry is offered as before.
+- A canceled run keeps what happened in it. A check canceled after a mismatch
+  needs review; one that had found a modified or missing file, and any canceled
+  run whose recording or History audit was degraded, needs attention and says why.
+
 #### Close reliably with paused tasks (2026-12-24)
 
 - Closing NamiSync while tasks are paused or held no longer sometimes leaves one
