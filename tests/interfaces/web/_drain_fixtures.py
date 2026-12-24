@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from threading import Condition, Event
 from time import monotonic, sleep
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 
 from namisync.core.events import (
     CORE_EVENT_SCHEMA_VERSION,
@@ -310,6 +310,9 @@ class _Service:
 
     def recover_task_execution(self, *args, **kwargs):
         return None
+
+    def read_task_scan_details(self, task_id, request_id):
+        return SimpleNamespace(complete=True, selected_paths=(), subtree_roots=())
 
     def get_plan_selection_phase(self, request_id, expected_revision):
         return "committed" if request_id in self.committed_plans else "reviewing"

@@ -17,6 +17,8 @@ from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 from namisync.interfaces.task_port import (
     _TASK_RECORD_PAUSE_SUPPORT,
     _validate_task_observation,
+    BulkTaskCloseItemView,
+    BulkTaskCloseView,
     TaskCloseRequestView,
     TaskCloseView,
     TaskDeliveryFactory,
@@ -48,6 +50,7 @@ from namisync.workflows.views import (
     OperationItemView,
     SessionEventView,
     SessionRecordView,
+    outcome_settled,
     result_item_view,
     SetupOptionsView,
     validate_session_record_view,
@@ -333,6 +336,11 @@ class _TaskState:
     execution_membership: Mapping[str, str] | None = None
     presentation_state: TaskPresentationState | None = None
     ordinary_integrity: _InventoryIntegrityState | None = None
+    # What a bulk close still has to judge once a later session ended: the last
+    # standalone check with something to report, and whether a folder went
+    # unread since the last scan that read the whole location.
+    check_terminal_record: SessionRecordView | None = None
+    scan_incomplete: bool = False
     inventory_view_loading: bool = False
     inventory_visibility_pending: bool = False
     inventory_view_dirty: bool = False
@@ -3040,6 +3048,9 @@ class TaskRegistry:
                     "task lifecycle returned invalid retained execution summary"
                 )
         retained_ordinary = self._lifecycle.read_task_inventory_integrity(task_id) if ordinary_release else None
+        scan_completed = delivery.record.kind == "inventory" and delivery.record.state == "completed"
+        scan = (self._lifecycle.read_task_scan_details(task_id, task.request_id)
+                if scan_completed else None)
         with task.condition:
             self._require_live_locked(task, session_id)
             if retained_summary is not None and task.execution_summary != retained_summary:
@@ -3065,6 +3076,16 @@ class TaskRegistry:
                 replacement.result = asdict(retained_ordinary.result)
                 replacement.ended_at = delivery.record.ended_at
                 task.ordinary_integrity = replacement
+            # One that judged no file and has nothing to report replaces nothing.
+            if (ordinary_release and delivery.record.result.disposition == "ran"
+                    and not (delivery.record.result.integrity == "not-run" and outcome_settled(
+                        delivery.record.kind, delivery.record.state, delivery.record.result))):
+                task.check_terminal_record = delivery.record
+            if scan_completed:
+                if scan is None or not scan.complete:
+                    task.scan_incomplete = True
+                elif not scan.selected_paths and not scan.subtree_roots:
+                    task.scan_incomplete = False
             self._note_run_locked(task, delivery.record)
             task.session_released = True
             task.closing = True
@@ -3110,6 +3131,75 @@ class TaskRegistry:
         result = self.close_task(task_id, session_id)
         return TaskCloseRequestView(result.task_id, result.session_id, "closed")
 
+    def close_tasks(
+        self, proposed: tuple[tuple[str, str | None], ...],
+    ) -> BulkTaskCloseView:
+        """Close, in order, each proposed task that is safe to close.
+
+        It never cancels a session and never waits for one to start or end:
+        a task that is not ready is kept.
+        """
+
+        return BulkTaskCloseView(tuple(
+            BulkTaskCloseItemView(task_id, session_id, self._close_if_safe(task_id, session_id))
+            for task_id, session_id in proposed
+        ))
+
+    def _close_if_safe(self, task_id: str, session_id: str | None) -> str:
+        with self._condition:
+            # Another Close that has detached this task still holds its slot.
+            self._close_receipt_locked((task_id, session_id))
+            task = self._tasks.get(task_id)
+            if task is None:
+                return "closed"  # Task ids are never reused.
+            with task.condition:
+                if self._closing or not self._safe_to_close_locked(task, session_id):
+                    return "kept"
+                # Claimed in the hold that found it safe, so no start or
+                # replacement can take the task in between.
+                if session_id is None:
+                    self._claim_shell_locked(task)
+                else:
+                    delivery = self._retire_task_locked(task)
+        try:
+            if session_id is None:
+                self._close_claimed_shell(task)
+            else:
+                self._close_retired_task(task, session_id, delivery)
+        except Exception as error:
+            _retire_exception_graph(error)
+            _LOG.error("a task in a bulk close could not be closed")
+            return "failed"
+        return "closed"
+
+    @staticmethod
+    def _safe_to_close_locked(task: _TaskState, session_id: str | None) -> bool:
+        """Whether closing loses nothing the user may still have to act on.
+
+        Workflows decide which outcomes are settled. What the task retains of
+        its earlier sessions counts too, as a later one replaces only the
+        session. ``closing`` says nothing of a released task, as release sets
+        it too; on a blank one it means that another Close has it.
+        """
+
+        if task.session_id != session_id or task.transition or task.retiring:
+            return False
+        if session_id is None:
+            return not task.closing
+        current, retained = task.terminal_record, (
+            task.execution_terminal_record, task.check_terminal_record,
+        )
+        return (
+            task.session_released
+            and current is not None
+            and not task.run_degraded
+            and not task.scan_incomplete
+            and all(
+                outcome_settled(record.kind, record.state, record.result)
+                for record in (current, *retained) if record is not None
+            )
+        )
+
     def _close_task_shell(self, task_id: str) -> TaskCloseRequestView:
         if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
             raise TaskUnavailableError("task is unavailable")
@@ -3126,10 +3216,18 @@ class TaskRegistry:
         with task.condition:
             if task.session_id is not None:
                 raise TaskUnavailableError("task is unavailable")
-            task.closing = True
-            task.generation += 1
-            task.condition.notify_all()
+            self._claim_shell_locked(task)
+        return self._close_claimed_shell(task)
 
+    @staticmethod
+    def _claim_shell_locked(task: _TaskState) -> None:
+        task.closing = True
+        task.generation += 1
+        task.condition.notify_all()
+
+    def _close_claimed_shell(self, task: _TaskState) -> TaskCloseRequestView:
+        task_id = task.task_id
+        receipt_key = (task_id, None)
         detached = False
 
         def detach() -> None:

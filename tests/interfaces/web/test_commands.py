@@ -44,6 +44,8 @@ from namisync.interfaces.service import (
     SetupOptionsView,
 )
 from namisync.interfaces.web.bridge import (
+    AdmissionGranted,
+    BridgeDispatcher,
     BridgeResponseTooLargeError,
     snapshot_bridge_response_result,
 )
@@ -77,7 +79,9 @@ from namisync.interfaces.web.drain import (
 )
 from namisync.interfaces.web.slots import FolderSlotTable, SlotUnavailableError
 from namisync.interfaces.web.task_snapshot import TaskPresentationState
-from namisync.interfaces.task_port import TaskSetupLocationView
+from namisync.interfaces.task_port import (
+    TASK_EFFECT_CAPACITY, BulkTaskCloseItemView, BulkTaskCloseView, TaskSetupLocationView,
+)
 from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.workflows import (
     BASELINE_KIND,
@@ -577,6 +581,12 @@ class _Service:
     ) -> TaskCloseRequestView:
         self.calls.append(("close", task_id, session_id))
         return TaskCloseRequestView(task_id, session_id, "closed")
+
+    def close_tasks(self, proposed) -> BulkTaskCloseView:
+        self.calls.append(("close-tasks", proposed))
+        return BulkTaskCloseView(tuple(
+            BulkTaskCloseItemView(task_id, session_id, "kept") for task_id, session_id in proposed
+        ))
 
     def release_terminal_session(
         self,
@@ -1256,6 +1266,81 @@ def test_bulk_control_command_refuses_malformed_registry_result(action, result) 
     with pytest.raises(RuntimeError, match="invalid bulk control data"):
         _invoke(commands["control_all_tasks"], {"action": action})
     assert registry.calls == [("control-all-tasks", action)]
+
+
+def _dispatch_close_tasks(tasks: object, **extra: object):
+    """Send one bulk close as the page would, and return the answer and the registry."""
+
+    commands, _slots, service = _commands()
+    dispatcher = BridgeDispatcher(
+        document=SimpleNamespace(require_trusted=lambda: None), commands=commands,
+        admit=lambda _name: AdmissionGranted(OPEN_CONTEXT))
+    raw = json.dumps({"schema_version": 1, "request_id": "a1" * 16, "command": "close_tasks",
+                      "payload": {"tasks": tasks, **extra}})
+    return dispatcher.dispatch(raw), service, raw
+
+
+def test_bulk_close_carries_every_listed_task_within_both_message_bounds() -> None:
+    tasks = [{"task_id": f"task-{index:032x}", "session_id": f"{index:032x}" if index % 2 else None}
+             for index in range(TASK_EFFECT_CAPACITY)]
+    response, service, raw = _dispatch_close_tasks(tasks)
+
+    assert response["result"] == {"tasks": [{**task, "disposition": "kept"} for task in tasks]}
+    assert service.calls == [("close-tasks", tuple((task["task_id"], task["session_id"]) for task in tasks))]
+    assert len(raw.encode()) < 65_536 and len(json.dumps(response).encode()) < 65_536
+
+
+@pytest.mark.parametrize("tasks", [
+    None, {}, [], "task", [None], [[TASK_ID, SESSION_ID]],
+    [{"task_id": TASK_ID}], [{"session_id": None}],
+    [{"task_id": TASK_ID, "session_id": None, "accept_loss": True}],
+    [{"task_id": SESSION_ID, "session_id": None}], [{"task_id": 1, "session_id": None}],
+    [{"task_id": TASK_ID, "session_id": TASK_ID}], [{"task_id": TASK_ID, "session_id": ""}],
+    [{"task_id": TASK_ID, "session_id": 0}], [{"task_id": TASK_ID, "session_id": False}],
+    [{"task_id": [TASK_ID], "session_id": None}],
+    # A valid task does not carry an invalid one, nor a second proposal for itself.
+    [{"task_id": TASK_ID, "session_id": None}, {"task_id": "task-x", "session_id": None}],
+    [{"task_id": TASK_ID, "session_id": None}, {"task_id": TASK_ID, "session_id": SESSION_ID}],
+    [{"task_id": f"task-{index:032x}", "session_id": None} for index in range(TASK_EFFECT_CAPACITY + 1)],
+])
+def test_bulk_close_refuses_a_malformed_request_before_the_registry(tasks) -> None:
+    response, service, _raw = _dispatch_close_tasks(tasks)
+    assert response["ok"] is False and response["error"]["code"] == "invalid_payload"
+    assert service.calls == []
+
+
+def test_bulk_close_refuses_extra_fields_and_an_oversized_request() -> None:
+    tasks = [{"task_id": TASK_ID, "session_id": None}]
+    for extra in ({"command_id": COMMAND_ID}, {"revision": 0}):
+        response, service, _raw = _dispatch_close_tasks(tasks, **extra)
+        assert response["error"]["code"] == "invalid_payload" and service.calls == []
+    oversized = [{"task_id": f"task-{index:032x}", "session_id": f"{index:032x}"} for index in range(700)]
+    response, service, raw = _dispatch_close_tasks(oversized)
+    assert len(raw.encode()) > 65_536
+    assert response["error"]["code"] == "request_too_large" and service.calls == []
+
+
+@pytest.mark.parametrize("result", [
+    object(),
+    SimpleNamespace(tasks=()),
+    BulkTaskCloseView(()),
+    BulkTaskCloseView([BulkTaskCloseItemView(TASK_ID, SESSION_ID, "closed")]),
+    BulkTaskCloseView((SimpleNamespace(task_id=TASK_ID, session_id=SESSION_ID, disposition="closed"),)),
+    BulkTaskCloseView((BulkTaskCloseItemView("task-" + "9" * 32, SESSION_ID, "closed"),)),
+    BulkTaskCloseView((BulkTaskCloseItemView(TASK_ID, None, "closed"),)),
+    BulkTaskCloseView((BulkTaskCloseItemView(TASK_ID, SESSION_ID, "closed"),) * 2),
+])
+def test_bulk_close_refuses_invalid_or_mismatched_registry_result(result) -> None:
+    commands, _slots, service = _commands()
+    service.close_tasks = lambda _proposed: result
+    with pytest.raises(RuntimeError, match="invalid bulk close data"):
+        _invoke(commands["close_tasks"], {"tasks": [{"task_id": TASK_ID, "session_id": SESSION_ID}]})
+
+
+def test_bulk_close_item_admits_only_its_three_dispositions() -> None:
+    for disposition in ("pending", "canceled", None):
+        with pytest.raises(ValueError):
+            BulkTaskCloseItemView(TASK_ID, SESSION_ID, disposition)
 
 
 def test_async_small_real_command_projections_have_exact_bounded_completion_shapes() -> None:
@@ -3576,6 +3661,8 @@ def test_br_g_33_codec_approves_only_exact_adapter_task_views() -> None:
         TaskPredecessorView,
         TaskSummaryView,
         TaskListView,
+        BulkTaskCloseItemView,
+        BulkTaskCloseView,
         TaskCloseRequestView,
         TaskCloseView,
         TaskSessionReleaseView,

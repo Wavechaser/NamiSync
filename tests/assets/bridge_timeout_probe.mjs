@@ -335,7 +335,7 @@ let delivery = (exchange) => {
   return exchange.admission;
 };
 let cleanupPolicy = null;
-let bulkResult = null;
+let bulkResult = null; let closeTasksResult = null;
 let observationPolicy =(exchange) => exchange === undefined ? "unavailable" : "ready";
 
 function send(message) {
@@ -375,6 +375,8 @@ function success(request) {
     result = { ...request.payload, disposition: "closed" };
   } else if (request.command === "control_all_tasks") {
     result = bulkResult;
+  } else if (request.command === "close_tasks") {
+    result = closeTasksResult(request.payload.tasks);
   } else {
     assert.equal(request.command, "release_terminal_session");
     assert.equal(request.payload.terminal_revision, 7);
@@ -632,6 +634,101 @@ for (const [action, counts] of [
   assert.equal(asyncTimers.size, 0);
 }
 bulkResult = null;
+
+// A bulk close answers for every proposed task in the order proposed, and settles once.
+{
+  const proposal = ["1", "2", "3"].map((digit, index) => ({
+    task_id: `task-${digit.repeat(32)}`, session_id: index === 1 ? null : digit.repeat(32),
+  }));
+  const [first] = proposal;
+  for (const invalid of [
+    undefined, null, {}, [], [null], [{ task_id: first.task_id }], [{ ...first, extra: 1 }],
+    [{ ...first, task_id: "task-1" }], [{ ...first, session_id: undefined }], [{ ...first, session_id: 1 }],
+    [first, { ...first, session_id: null }],
+    Array.from({ length: 129 }, (_, index) => ({
+      task_id: `task-${index.toString(16).padStart(32, "0")}`, session_id: null })),
+  ]) {
+    const requestCount = asyncRequests.length;
+    await assert.rejects(asyncBridge.closeTasks(invalid), TypeError);
+    assert.equal(asyncRequests.length, requestCount, "an invalid proposal is never sent");
+  }
+
+  let settledCount = 0;
+  asyncBridge.onTaskSettled(() => { settledCount += 1; });
+  const answer = (...dispositions) => (tasks) => ({
+    tasks: tasks.map((task, index) => ({ ...task, disposition: dispositions[index] })),
+  });
+  delivery = immediate;
+  for (const [dispositions, settles] of [
+    [["closed", "kept", "failed"], 1], [["closed", "closed", "closed"], 1], [["kept", "failed", "kept"], 0],
+  ]) {
+    closeTasksResult = answer(...dispositions);
+    const [requestCount, settledBefore] = [asyncRequests.length, settledCount];
+    const result = await asyncBridge.closeTasks(proposal);
+    assert.deepEqual(result, answer(...dispositions)(proposal));
+    assert.equal(asyncRequests.length, requestCount + 1);
+    assert.deepEqual(asyncRequests.at(-1).payload, { tasks: proposal });
+    assert.equal(settledCount, settledBefore + settles);
+    assert.equal(asyncTimers.size, 0);
+  }
+
+  // Only a closed task loses its retained drain: the others still answer to their own Close.
+  delivery = immediate;
+  const retained = proposal.map((task, index) => ({ ...task, session_id: String(index + 1).repeat(32) }));
+  for (const { task_id, session_id } of retained) {
+    asyncBridge.startTaskDrain(task_id, session_id, () => {}, (error) => { throw error; },
+      { terminal: true, sessionReleased: true });
+  }
+  closeTasksResult = answer("closed", "kept", "failed");
+  await asyncBridge.closeTasks(retained);
+  const [closed, ...others] = retained;
+  await assert.rejects(asyncBridge.closeTask(closed.task_id, closed.session_id), TypeError,
+    "a closed task's drain is stopped");
+  for (const { task_id, session_id } of others) {
+    assert.equal((await asyncBridge.closeTask(task_id, session_id)).disposition, "closed",
+      "a kept or failed task's drain is retained");
+  }
+  assert.equal(asyncTimers.size, 0);
+
+  // A malformed answer leaves the command unconfirmed: no success, and nothing sent again.
+  const good = answer("closed", "kept", "failed");
+  for (const malformed of [
+    () => null, () => [], () => ({}), () => ({ tasks: {} }), () => ({ tasks: [] }),
+    (tasks) => ({ ...good(tasks), extra: 0 }),
+    (tasks) => ({ tasks: good(tasks).tasks.slice(1) }),
+    (tasks) => ({ tasks: [...good(tasks).tasks, good(tasks).tasks[0]] }),
+    (tasks) => ({ tasks: good(tasks).tasks.reverse() }),
+    (tasks) => ({ tasks: [null, ...good(tasks).tasks.slice(1)] }),
+    (tasks) => ({ tasks: good(tasks).tasks.map((task) => ({ ...task, extra: 0 })) }),
+    (tasks) => ({ tasks: good(tasks).tasks.map(({ session_id, ...task }) => task) }),
+    (tasks) => ({ tasks: good(tasks).tasks.map((task) => ({ ...task, session_id: "f".repeat(32) })) }),
+    answer("closed", "pending", "kept"), answer("closed", null, "kept"), answer("closed", ["closed"], "kept"),
+  ]) {
+    closeTasksResult = malformed;
+    const [requestCount, settledBefore] = [asyncRequests.length, settledCount];
+    await assert.rejects(asyncBridge.closeTasks(proposal),
+      (error) => !(error instanceof TypeError) && error.name !== "AssertionError");
+    await flush();
+    assert.equal(asyncRequests.length, requestCount + 1, "a malformed answer cannot replay the close");
+    assert.equal(settledCount, settledBefore, "a malformed answer settles nothing");
+    assert.equal(asyncTimers.size, 0);
+  }
+
+  // A lost completion is read back once from the original command.
+  closeTasksResult = good;
+  let lost;
+  delivery = (exchange) => { lost = exchange; return exchange.admission; };
+  const [requestCount, observationCount] = [asyncRequests.length, asyncObservations.length];
+  const work = asyncBridge.closeTasks(proposal);
+  await flush();
+  await expireAsync(5000);
+  assert.deepEqual(await work, good(proposal));
+  assert.equal(asyncRequests.length, requestCount + 1);
+  assert.deepEqual(asyncObservations.slice(observationCount),
+    [`observe:${lost.request.request_id}:close_tasks`]);
+  assert.equal(asyncTimers.size, 0);
+  asyncBridge.onTaskSettled(null);
+}
 
 for (const phase of ["native", "completion"]) {
   let captured;

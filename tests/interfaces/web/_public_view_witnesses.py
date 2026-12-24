@@ -34,6 +34,8 @@ from namisync.interfaces.service import (
     ShutdownView,
 )
 from namisync.interfaces.task_port import (
+    BulkTaskCloseItemView,
+    BulkTaskCloseView,
     TaskCloseRequestView,
     TaskCloseView,
     TaskSessionReleaseView,
@@ -1256,6 +1258,20 @@ PUBLIC_VIEW_WITNESSES: dict[
             "task-close-request",
             TaskCloseRequestView(TASK_ID, None, "closed"),
             {"task_id": TASK_ID, "session_id": None, "disposition": "closed"},
+        ),
+    ),
+    BulkTaskCloseItemView: (
+        PublicViewWitness(
+            "bulk-task-close-item",
+            BulkTaskCloseItemView(TASK_ID, None, "kept"),
+            {"task_id": TASK_ID, "session_id": None, "disposition": "kept"},
+        ),
+    ),
+    BulkTaskCloseView: (
+        PublicViewWitness(
+            "bulk-task-close",
+            BulkTaskCloseView((BulkTaskCloseItemView(TASK_ID, SESSION_ID, "failed"),)),
+            {"tasks": [{"task_id": TASK_ID, "session_id": SESSION_ID, "disposition": "failed"}]},
         ),
     ),
     TaskCloseView: (

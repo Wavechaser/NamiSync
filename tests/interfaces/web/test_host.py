@@ -23,6 +23,7 @@ from _startup_test_support import (
 )
 
 import namisync.interfaces.web.host as host
+from namisync.interfaces.task_port import BulkTaskCloseItemView, BulkTaskCloseView
 from namisync.interfaces.web.drain import TaskCloseRequestView, TaskSessionReleaseView
 from namisync.core.models import VolumeId
 from namisync.db.schema import HISTORY_SCHEMA_VERSION
@@ -115,6 +116,32 @@ def test_failed_settlement_does_not_collect(command: str) -> None:
              **({"terminal_revision": 1} if command == "release_terminal_session" else {})},
             context=_OPEN_CONTEXT,
         )
+
+
+@pytest.mark.parametrize("dispositions,collects", [
+    (("closed", "kept", "closed", "failed"), True),
+    (("kept", "failed"), False),
+])
+def test_bulk_close_collects_once_however_many_tasks_it_closed(dispositions, collects) -> None:
+    proposed = tuple((f"task-{index:032x}", None) for index in range(len(dispositions)))
+    calls = []
+
+    def close(tasks):
+        assert tasks == proposed
+        calls.append("settled")
+        return BulkTaskCloseView(tuple(
+            BulkTaskCloseItemView(*task, disposition)
+            for task, disposition in zip(tasks, dispositions, strict=True)))
+
+    commands = host._production_commands(
+        picker=lambda: None, slots=host._folder_slots(), registry=SimpleNamespace(close_tasks=close),
+        cosmetics=_unused_cosmetics(), startup_gate=_startup_gate(),
+        task_settled=lambda: calls.append("collect"),
+    )
+    commands["close_tasks"].invoke(
+        {"tasks": [{"task_id": task_id, "session_id": None} for task_id, _ in proposed]},
+        context=_OPEN_CONTEXT)
+    assert calls == ["settled", *(["collect"] if collects else [])]
 
 
 def test_packaged_app_icon_frames_decode_on_windows() -> None:

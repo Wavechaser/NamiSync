@@ -54,8 +54,9 @@ releases [wait their turn](#small-asynchronous-native-commands).
 Terminal release and explicit task close are distinct operations. Releasing an exact terminal session unsubscribes/closes that session after terminal delivery while retaining the reviewed task; closing explicitly retires the task. No uncertainty route disposes of a task implicitly. Implemented ownership and cleanup sequencing are in `INTERFACES.md`.
 
 The Windows host may collect renderer garbage after either operation succeeds,
-before returning its result, only while the backend holds an idle admission
-reservation. This adds no bridge command or GC authority to the page. Failed or
+once for a whole `close_tasks` that closed any, before returning its result,
+only while the backend holds an idle admission reservation. This adds no bridge
+command or GC authority to the page. Failed or
 pending settlement does not trigger collection, and collection failure does not
 rewrite successful settlement. [INTERFACES.md](INTERFACES.md#session-and-worker-boundary)
 owns the idle criterion and native lifetime.
@@ -308,7 +309,7 @@ admitted native and command worker.
 
 Only `create_task`, `start_plan`, `start_inventory`, `refresh_inventory`,
 `acknowledge_inventory`, `restore_inventory`, `plan_again`, `replace_task`, `start_execution`,
-`control_all_tasks`, `release_terminal_session`, `close_task`,
+`control_all_tasks`, `release_terminal_session`, `close_task`, `close_tasks`,
 `probe_recent_pairs`, and the preset commands `probe_presets`, `save_preset`,
 `rename_preset`, `delete_preset`, `reorder_presets` and `recover_presets` select the
 `CommandSpec` small asynchronous work class.
@@ -415,7 +416,7 @@ Original-result retention applies to `create_task`, `start_plan`,
 `acknowledge_inventory`, `restore_inventory`,
 `plan_again`, `replace_task`, `start_execution`, `mutate_plan_selection`,
 `mutate_plan_scope`, `mutate_plan_highlighted_selection`, `control_execution`,
-`cancel_task_session`, `control_all_tasks`, `release_terminal_session` and `close_task`. Existing domain receipts do not
+`cancel_task_session`, `control_all_tasks`, `release_terminal_session`, `close_task` and `close_tasks`. Existing domain receipts do not
 provide a complete replacement: they can expire with retirement, replay a current
 projection or omit a no-effect disposition. No identical resend is introduced.
 
@@ -720,6 +721,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v7 | 30 s client / 25 s server, repeatable read |
 | `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `close_task` | `{task_id:TaskId,session_id:null\|HexId}` | `{task_id:TaskId,session_id:null\|HexId,disposition:"pending"\|"closed"}` | observed original result; 5 s feedback; no mutation replay |
+| `close_tasks` | `{tasks:[{task_id:TaskId,session_id:null\|HexId}]}`, 1 to 128 entries with distinct task ids | `{tasks:[{task_id:TaskId,session_id:null\|HexId,disposition:"closed"\|"kept"\|"failed"}]}`, one per entry in request order. `closed`: closed now, or no longer listed. `kept`: not [safe to close](INTERFACES.md#closing-several-tasks), and nothing was done to it. `failed`: its close began and did not finish; the others went on | async-small; observed original result; 5 s feedback; no mutation replay |
 | `read_cosmetic_section` | `{section:"appearance",value_version:1,applied_presentation_revision:SafeInt\|null}` | `{section:"appearance",value_version:1,revision:SafeInt,dirty:boolean,value:{theme:Theme}}` | 5 s; one identical-payload retry |
 | `replace_cosmetic_section` | `{section:"appearance",value_version:1,expected_revision:SafeInt,value:{theme:Theme}}` | same cosmetic snapshot plus `disposition:"applied"\|"noop"\|"conflict"` | current-state recovery; 5 s feedback; no mutation replay |
 

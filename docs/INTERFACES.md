@@ -780,9 +780,9 @@ activity after admission conditions change. Other start refusals are not cached.
 reads, preparation and default commits; task-bound starts (Setup plan and
 inventory, inventory refresh and integrity, Plan again, replacement and execution) and
 execution recovery; task-bound reads of plan setup, projections, selection
-membership, inventory detail, execution summary, items and evidence, integrity
-items and copied paths; inventory visibility changes; cancellation, pause and
-resume, Pause all, Resume all and Cancel all across task sessions,
+membership, inventory detail, a released scan's details, execution summary, items
+and evidence, integrity items and copied paths; inventory visibility changes;
+cancellation, pause and resume, Pause all, Resume all and Cancel all across task sessions,
 exact task/session reobservation, terminal-session release,
 and task close. A shell owns only its task id; it creates no request, plan,
 session, observer, or domain result. The application mints the task id and
@@ -870,6 +870,69 @@ exact retained Plan-again response is resolved before source-task lookup; it
 therefore remains replayable after the source task closes without repeating
 location resolution, planning, or native work. Fresh intent never uses that
 exception: a retiring source or another source transition is unavailable.
+
+#### Closing several tasks
+
+`close_tasks` proposes tasks by the session the page last saw. The registry
+rechecks each in turn and closes only those that are safe to close, through the
+same Close and drop path as a single one, so each slot frees only after its own
+detach. A task is safe to close when all of these hold:
+
+- its session is still the proposed one, or it still has none;
+- no start, replacement, visibility change or other Close holds it;
+- its session, if any, has ended and was released, and that outcome is settled;
+- the outcomes of an execution and of the retained standalone check are settled
+  too, even after a later Refresh has completed;
+- no scan, execution or check of the task that ran lost its audit
+  (`run_degraded`, which also keeps a replaced task listed), even if a later one
+  was sound. Planning and a canceled scan never set it, so they count only while
+  they are the task's current outcome;
+- no completed scan was incomplete since the last complete one of the whole
+  location. Such a scan still completes, so its result cannot show it.
+
+`outcome_settled` in `workflows/views.py` decides what is settled. Nothing is
+unless its recording and audit are clean, a canceled run included, because the
+task may hold the only account of what it did. Beyond that:
+
+- planning is settled only when canceled, as a completed plan awaits its review;
+- a completed scan, execution or check is when its headline is success or
+  all-noop, and so is a Verify that only took new baselines;
+- a canceled session is when it had found nothing wrong: no partial result and no
+  mismatched, modified or missing file. A check canceled while it reads files
+  reports those it did not reach as canceled, hence an incomplete integrity. That
+  does not say whether it had met an error, so it is not settled. One canceled
+  while paused reports only the files it reached, so if all of those verified, it
+  is settled.
+
+A scan is incomplete not only when a folder cannot be read. A junction, a link to
+a folder or a cloud placeholder folder anywhere in the location makes it so too, as
+the scan does not enter one. While the location contains one, every scan of the
+whole location is incomplete, and a task that completed one is never closed in bulk.
+
+Everything else is kept, and so is every case in doubt. Being kept does not mean
+that the task needs an action, and its own Close still works.
+
+The retained check is the last one that ended with disposition `ran` and had
+something to report: a result for at least one file, or an outcome that is not
+settled. One canceled in the queue or during its own scan with a clean recording
+and audit, one refused before it ran, or a Baseline that found nothing to baseline
+therefore replaces nothing. Any other replaces the retained one by design, whatever
+its kind and selection: a Verify of other files only, or a Baseline that took one,
+lets a task with an earlier mismatch close. That loses only the task's own display:
+the ledger row keeps `mismatched`, and History keeps the run that found it.
+
+The recheck and the claim share one hold of the task condition, so a replacement
+or an attached start either finds the task taken or has it kept. A start of a
+blank task is claimed in the lifecycle shortly before it attaches to the registry,
+and a close cannot see it in that window. Then either the start wins and the
+answer for the task is `failed`, or the start is refused and the task closes, or
+both fail and the blank task stays usable.
+
+A bulk close cancels nothing and waits for no session to start or end: such a
+task is kept. Shutdown keeps the tasks it has not reached, and one it overtakes
+between the claim and the close answers `failed`. One failed close leaves the
+others unaffected. As after a failed single Close, an ended task is then left only
+its own Close.
 
 #### Replacing a task
 
@@ -1274,8 +1337,8 @@ for asynchronous commands; asynchronous completion does not remove that race.
 The native bridge separates admission from completion only for `create_task`,
 `start_plan`, `start_inventory`, `refresh_inventory`, `acknowledge_inventory`,
 `restore_inventory`, `plan_again`, `replace_task`, `start_execution`,
-`probe_recent_pairs`, `release_terminal_session` and
-`close_task`. CommandSpec owns that
+`probe_recent_pairs`, `release_terminal_session`, `close_task` and
+`close_tasks`. CommandSpec owns that
 classification; custom commands and ordinary Python dispatch retain synchronous
 results. The host binds the dispatcher to its existing DocumentChannel after
 construction. A genuine document replacement permanently retires command and

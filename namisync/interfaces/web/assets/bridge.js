@@ -94,7 +94,8 @@ const COMMAND_POLICY_JSON = `{
   "control_all_tasks": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "read_task_snapshot": {"response_policy": "drain-30-seconds", "retry": "none", "phase": "open"},
   "release_terminal_session": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
-  "close_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"}
+  "close_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "close_tasks": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"}
 }`;
 export const COMMAND_POLICY_CONTRACT = freezeCommandPolicies(
   JSON.parse(COMMAND_POLICY_JSON),
@@ -814,6 +815,26 @@ export async function closeTask(taskId, sessionId = null, onDelayed = null) {
     (value) => validateTaskCloseResult(value, taskId, sessionId),
     TASK_CLOSE_TIMEOUT_MS, true, onDelayed,
   ));
+}
+
+// Proposes [{ task_id, session_id | null }]. The host rechecks each task and closes
+// only those that are safe to close: it cancels nothing and never answers pending.
+export async function closeTasks(proposed, onDelayed = null) {
+  if (!isTaskProposal(proposed)) {
+    throw new TypeError("closeTasks requires 1 to 128 distinct task identities");
+  }
+  const tasks = freezeJson(proposed.map(({ task_id, session_id }) => ({ task_id, session_id })));
+  const result = await dispatchAttempt(
+    "close_tasks", Object.freeze({ tasks }), (value) => validateTasksCloseResult(value, tasks),
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.close_tasks.response_policy], true, onDelayed,
+  );
+  const closed = result.tasks.filter((task) => task.disposition === "closed");
+  for (const { task_id } of closed) {
+    const drain = taskDrains.get(task_id);
+    if (drain !== undefined) stopTask(drain);
+  }
+  if (closed.length > 0) taskSettled?.();
+  return result;
 }
 
 function submitStart(payload, command, timeoutMs, onDelayed = null) {
@@ -3059,6 +3080,23 @@ function validateTaskCloseResult(value, taskId, sessionId) {
     ["pending", "closed"].includes(value.disposition) &&
     !(sessionId === null && value.disposition !== "closed")
   );
+}
+
+function isTaskProposal(value) {
+  return Array.isArray(value) && value.length >= 1 && value.length <= TASK_CAPACITY
+    && value.every((task) => isExactObject(task, ["task_id", "session_id"])
+      && typeof task.task_id === "string" && TASK_PATTERN.test(task.task_id)
+      && (task.session_id === null
+        || (typeof task.session_id === "string" && ID_PATTERN.test(task.session_id))))
+    && new Set(value.map((task) => task.task_id)).size === value.length;
+}
+
+function validateTasksCloseResult(value, proposed) {
+  return isExactObject(value, ["tasks"]) && Array.isArray(value.tasks)
+    && value.tasks.length === proposed.length
+    && value.tasks.every((task, index) => isExactObject(task, ["task_id", "session_id", "disposition"])
+      && task.task_id === proposed[index].task_id && task.session_id === proposed[index].session_id
+      && ["closed", "kept", "failed"].includes(task.disposition));
 }
 
 function rearmTask(task, delayMs = 0) {

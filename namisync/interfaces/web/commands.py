@@ -23,6 +23,9 @@ from namisync.interfaces.ui_state import (
     ThemeMode,
 )
 from namisync.interfaces.task_port import (
+    TASK_EFFECT_CAPACITY,
+    BulkTaskCloseItemView,
+    BulkTaskCloseView,
     TaskCloseRequestView,
     TaskCloseView,
     TaskIntentConflictError,
@@ -200,6 +203,8 @@ NESTED_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
 )
 ADAPTER_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
     {
+        BulkTaskCloseItemView,
+        BulkTaskCloseView,
         TaskCloseRequestView,
         TaskCloseView,
         TaskSessionReleaseView,
@@ -484,6 +489,10 @@ class TaskAuthority(Protocol):
         task_id: str,
         session_id: str | None,
     ) -> TaskCloseRequestView: ...
+
+    def close_tasks(
+        self, proposed: tuple[tuple[str, str | None], ...],
+    ) -> BulkTaskCloseView: ...
 
 
 class CosmeticStateAuthority(Protocol):
@@ -831,6 +840,11 @@ class _ReadTaskSnapshotPayload:
 class _CloseTaskPayload:
     task_id: str
     session_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _CloseTasksPayload:
+    tasks: tuple[tuple[str, str | None], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -2226,6 +2240,21 @@ def production_command_specs(
         result.__post_init__()
         return result
 
+    def close_tasks(payload: object) -> object:
+        if type(payload) is not _CloseTasksPayload:
+            raise TypeError("close_tasks received an unvalidated payload")
+        result = registry.close_tasks(payload.tasks)
+        if (
+            type(result) is not BulkTaskCloseView
+            or type(result.tasks) is not tuple
+            or any(type(item) is not BulkTaskCloseItemView for item in result.tasks)
+            or tuple((item.task_id, item.session_id) for item in result.tasks) != payload.tasks
+        ):
+            raise RuntimeError("task registry returned invalid bulk close data")
+        for item in result.tasks:
+            item.__post_init__()
+        return result
+
     def release_terminal_session(payload: object) -> object:
         if not isinstance(payload, _ReleaseTerminalSessionPayload):
             raise TypeError(
@@ -2953,6 +2982,16 @@ def production_command_specs(
             "close_task": CommandSpec(
                 validate_payload=_validate_close_task,
                 handler=close_task,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
+            "close_tasks": CommandSpec(
+                validate_payload=_validate_close_tasks,
+                handler=close_tasks,
                 access=CommandAccess.MUTATING,
                 command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN,
@@ -4320,6 +4359,26 @@ def _validate_close_task(value: object) -> _CloseTaskPayload:
     ):
         raise CommandPayloadError("close_task payload is invalid")
     return _CloseTaskPayload(task_id, session_id)
+
+
+def _validate_close_tasks(value: object) -> _CloseTasksPayload:
+    if (
+        type(value) is not dict or set(value) != {"tasks"}
+        or type(value["tasks"]) is not list
+        or not 1 <= len(value["tasks"]) <= TASK_EFFECT_CAPACITY
+        or not all(
+            type(item) is dict and set(item) == {"task_id", "session_id"}
+            and type(item["task_id"]) is str and _TASK_ID.fullmatch(item["task_id"])
+            and (item["session_id"] is None or (
+                type(item["session_id"]) is str and _OPAQUE_ID.fullmatch(item["session_id"])))
+            for item in value["tasks"]
+        )
+        or len({item["task_id"] for item in value["tasks"]}) != len(value["tasks"])
+    ):
+        raise CommandPayloadError("close_tasks payload is invalid")
+    return _CloseTasksPayload(tuple(
+        (item["task_id"], item["session_id"]) for item in value["tasks"]
+    ))
 
 
 def _validate_release_terminal_session(

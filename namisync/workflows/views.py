@@ -798,3 +798,36 @@ def classify_result_facts(
     else:
         headline = ResultCategory.SUCCESS
     return integrity, headline
+
+
+def outcome_settled(
+    kind: str, state: str, result: OperationResultView | None,
+) -> bool:
+    """Whether an ended session left nothing for the user to act on.
+
+    A task whose outcome is settled may be closed without asking, so a doubtful
+    one is not. A completed plan awaits its review: planning settles only by
+    cancellation. An outcome whose recording or audit is degraded never settles,
+    as the task may hold the only account of it.
+    """
+
+    if result is None or kind not in {
+        "sync-plan", "inventory", "sync-execution", "baseline", "verify", "rebaseline",
+    }:
+        return False
+    if result.recording != RecordingStatus.OK or result.audit != RecordingStatus.OK:
+        return False
+    headline, integrity = result.headline, result.integrity
+    if state == "canceled":
+        # The headline puts a cancel before what a check had found by then, and
+        # an incomplete one cannot say whether it stopped or met an error.
+        return headline == ResultCategory.CANCELED and integrity in {
+            "not-run", "verified", "baselined",
+        }
+    if state != "completed" or kind == "sync-plan":
+        return False
+    return headline in {ResultCategory.SUCCESS, ResultCategory.ALL_NOOP} or (
+        kind == "verify"
+        and headline == ResultCategory.VERIFICATION_INCOMPLETE
+        and integrity == "baselined"
+    )

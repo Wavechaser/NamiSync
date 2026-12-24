@@ -1366,6 +1366,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "start_task_inventory_refresh",
         "start_task_inventory_integrity",
         "read_task_inventory_integrity",
+        "read_task_scan_details",
         "read_task_copied_paths",
         "change_task_inventory_visibility",
         "start_task_plan_again",

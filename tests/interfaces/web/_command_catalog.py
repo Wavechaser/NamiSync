@@ -168,6 +168,8 @@ COMMAND_POLICY = MappingProxyType({
         "mutation-observed", "none", "open"),
     "close_task": CommandPolicy("mutating", "forbidden", "forbidden", "async-small",
         "mutation-observed", "none", "open"),
+    "close_tasks": CommandPolicy("mutating", "forbidden", "forbidden", "async-small",
+        "mutation-observed", "none", "open"),
     "read_cosmetic_section": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "local-5-seconds", "same-payload-once", "open"),
     "replace_cosmetic_section": CommandPolicy("mutating", "forbidden", "required", "direct",

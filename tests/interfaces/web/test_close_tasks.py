@@ -1,0 +1,771 @@
+"""A bulk close: the registry rechecks every proposed task and closes the settled ones."""
+
+from __future__ import annotations
+
+from collections import Counter
+from contextlib import contextmanager
+import os
+from dataclasses import replace
+from pathlib import Path
+from threading import Barrier, Event, Thread
+from time import monotonic, sleep
+from types import SimpleNamespace
+
+import pytest
+
+from namisync.core.evidence import RecordingStatus
+from namisync.core.session import Disposition, OperationResult, SessionState
+from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.task_port import (
+    TASK_EFFECT_CAPACITY, TaskCloseRequestView, TaskCloseView, TaskStartOutcome, TaskStartView,
+    TaskUnavailableError,
+)
+from namisync.interfaces.web.drain import TaskRegistry
+from namisync.modules.scanner import WalkingScanner
+from namisync.workflows import EXECUTION_KIND, PLAN_KIND, VERIFY_KIND, LocationCandidate, inventory
+from namisync.workflows.views import operation_result_view
+from tests.interfaces.web._drain_fixtures import (
+    REQUEST, SESSION, SETUP_OPTIONS, _make_registry, _publish_terminal, _record, _release_terminal, _Service,
+    _setup_folders, _start, _wait_terminal_snapshot,
+)
+
+
+WAIT_SECONDS = 20.0
+CANCELED = OperationResult(SessionState.CANCELED, canceled=True)
+COMPLETED = OperationResult(SessionState.COMPLETED)
+FAILED = OperationResult(SessionState.FAILED)
+
+
+def _ended_record(result: OperationResult, session_id: str = SESSION, kind: str = PLAN_KIND):
+    return replace(
+        _record(kind=kind), session_id=session_id, result=operation_result_view(result),
+        state="canceled" if result.canceled else result.status.value)
+
+
+class _Fake:
+    """The registry over a scripted lifecycle, with a distinct id for every task."""
+
+    def __init__(self, service: type[_Service] = _Service) -> None:
+        tokens = iter(f"{value:032x}" for value in range(1, 1000))
+        self.service = service(task_token=lambda: next(tokens))
+        self.registry = _make_registry(self.service)
+        self.commands = iter(f"{value:032x}" for value in range(0x1000, 0x9000))
+
+    def shell(self) -> str:
+        return self.registry.create_task_shell(next(self.commands)).task_id
+
+    def started(self):
+        return _start(self.registry, next(self.commands))
+
+    def ended(self, result: OperationResult = CANCELED):
+        """A planning task that ended so, and was released by the page."""
+
+        start = self.started()
+        _publish_terminal(self.registry, start, _ended_record(result))
+        _release_terminal(self.registry, start.task_id, start.session_id)
+        return start
+
+    def close(self, *tasks) -> list[str]:
+        """Close them together, and return what the bulk close did with each."""
+
+        proposed = tuple(task if type(task) is tuple else (task, None) if type(task) is str
+                         else (task.task_id, task.session_id) for task in tasks)
+        result = self.registry.close_tasks(proposed)
+        assert tuple((item.task_id, item.session_id) for item in result.tasks) == proposed
+        return [item.disposition for item in result.tasks]
+
+    def calls(self, name: str) -> list[str]:
+        """The tasks this lifecycle operation was asked for, in order."""
+
+        return [call[1] for call in self.service.lifecycle_calls if call[0] == name]
+
+    def listed(self) -> set[str]:
+        return {task.task_id for task in self.registry.list_tasks().tasks}
+
+
+@contextmanager
+def _thread(target):
+    """Run it beside the block, and re-raise here what it raised."""
+
+    outcome: list[object] = []
+
+    def run() -> None:
+        try:
+            outcome.append(target())
+        except BaseException as error:
+            outcome.append(error)
+
+    worker = Thread(target=run)
+    worker.start()
+    try:
+        yield outcome
+    finally:
+        worker.join(WAIT_SECONDS)
+        assert not worker.is_alive()
+
+
+def test_one_command_closes_the_settled_tasks_and_keeps_the_rest_in_the_order_proposed() -> None:
+    fake = _Fake()
+    canceled, reviewed, failed = fake.ended(), fake.ended(COMPLETED), fake.ended(FAILED)
+    running, shell, stale = fake.started(), fake.shell(), fake.ended()
+    gone = fake.ended()
+    fake.registry.request_task_close(gone.task_id, gone.session_id)
+    fake.service.lifecycle_calls.clear()
+
+    assert fake.close(
+        reviewed, canceled, running, shell, failed, (stale.task_id, "9" * 32), (stale.task_id, None),
+        gone, "task-" + "f" * 32, (shell, "9" * 32),
+    ) == ["kept", "closed", "kept", "closed", "kept", "kept", "kept", "closed", "closed", "closed"]
+
+    # What it kept it left alone: nothing was canceled, and each still closes by itself.
+    assert [call[0] for call in fake.service.lifecycle_calls] == ["close_task", "close_task_shell"]
+    assert fake.listed() == {start.task_id for start in (reviewed, running, failed, stale)}
+    assert fake.registry.request_task_close(
+        reviewed.task_id, reviewed.session_id).disposition == "closed"
+    # A closed task leaves the tombstone a repeated Close reads.
+    assert fake.registry.request_task_close(
+        canceled.task_id, canceled.session_id) == TaskCloseRequestView(canceled.task_id, SESSION, "closed")
+    assert fake.registry.request_task_close(shell, None).disposition == "closed"
+    assert fake.calls("close_task") == [canceled.task_id, reviewed.task_id]
+
+
+def test_an_ended_session_the_page_has_not_released_is_kept_and_not_canceled() -> None:
+    fake = _Fake()
+    start = fake.started()
+    _publish_terminal(fake.registry, start, _ended_record(CANCELED))
+    assert fake.close(start) == ["kept"]
+    assert fake.service.lifecycle_calls == []
+
+
+@pytest.mark.parametrize("execution,settled", [
+    (COMPLETED, True), (CANCELED, True),
+    (replace(CANCELED, disposition=Disposition.UNRUN), True),
+    # Undecided for the page: a later Refresh does not settle these.
+    (FAILED, False), (OperationResult(SessionState.REFUSED, disposition=Disposition.UNRUN), False),
+    (replace(COMPLETED, audit=RecordingStatus.DEGRADED), False),
+])
+def test_a_retained_execution_has_to_be_settled_too(execution, settled) -> None:
+    fake = _Fake()
+    start = fake.ended()
+    task = fake.registry._tasks[start.task_id]
+    task.execution_terminal_record = _ended_record(execution, "b" * 32, EXECUTION_KIND)
+    assert fake.close(start) == ["closed" if settled else "kept"]
+
+
+@pytest.mark.parametrize("check,settled", [
+    (COMPLETED, True), (CANCELED, True), (FAILED, False),
+    (replace(COMPLETED, audit=RecordingStatus.DEGRADED), False),
+])
+def test_a_retained_standalone_check_has_to_be_settled_too(check, settled) -> None:
+    fake = _Fake()
+    start = fake.ended()
+    fake.registry._tasks[start.task_id].check_terminal_record = _ended_record(check, "b" * 32, VERIFY_KIND)
+    assert fake.close(start) == ["closed" if settled else "kept"]
+
+
+@pytest.mark.parametrize("fact,value", [
+    ("run_degraded", True), ("scan_incomplete", True), ("terminal_record", None),
+])
+def test_a_doubt_keeps_a_task_whose_last_outcome_was_settled(fact, value) -> None:
+    fake = _Fake()
+    start = fake.ended()
+    setattr(fake.registry._tasks[start.task_id], fact, value)
+    assert fake.close(start) == ["kept"]
+
+
+def test_a_task_that_a_start_or_replacement_holds_is_kept_without_waiting() -> None:
+    fake = _Fake()
+    ended, shell = fake.ended(), fake.shell()
+    for task_id in (ended.task_id, shell):
+        fake.registry._tasks[task_id].transition = True
+    began = monotonic()
+    assert fake.close(ended, shell) == ["kept", "kept"]
+    assert monotonic() - began < 1
+    for task_id in (ended.task_id, shell):
+        fake.registry._tasks[task_id].transition = False
+    fake.registry._tasks[ended.task_id].retiring = True
+    fake.registry._tasks[shell].closing = True
+    assert fake.close(ended, shell) == ["kept", "kept"]
+
+
+def test_one_failed_close_leaves_the_others_and_only_its_own_close_retries_it(caplog) -> None:
+    class Failing(_Service):
+        failing: tuple[str, ...] = ()
+
+        def close_task(self, task_id, session_id, delivery, detach):
+            if task_id in self.failing:
+                raise OSError("secret")
+            return super().close_task(task_id, session_id, delivery, detach)
+
+        def close_task_shell(self, task_id, detach):
+            if task_id in self.failing:
+                raise OSError("secret")
+            return super().close_task_shell(task_id, detach)
+
+    fake = _Fake(Failing)
+    first, broken, shell, last = fake.ended(), fake.ended(), fake.shell(), fake.ended()
+    fake.service.failing = (broken.task_id, shell)
+    assert fake.close(first, broken, shell, last) == ["closed", "failed", "failed", "closed"]
+    assert fake.listed() == {broken.task_id, shell}
+    assert "secret" not in caplog.text
+
+    fake.service.failing = ()
+    # As after a failed single Close, the ended task is left only its own Close.
+    assert fake.close(broken, shell) == ["kept", "closed"]
+    assert fake.registry.request_task_close(broken.task_id, broken.session_id).disposition == "closed"
+
+
+def test_shutdown_midway_keeps_the_rest() -> None:
+    class Closing(_Service):
+        def close_task(self, task_id, session_id, delivery, detach):
+            result = super().close_task(task_id, session_id, delivery, detach)
+            if len([call for call in self.lifecycle_calls if call[0] == "close_task"]) == 2:
+                registry.begin_close()
+            return result
+
+    fake = _Fake(Closing)
+    registry = fake.registry
+    tasks = [fake.ended() for _ in range(4)]
+    shell = fake.shell()
+    assert fake.close(*tasks, shell) == ["closed", "closed", "kept", "kept", "kept"]
+    assert len(fake.calls("close_task")) == 2 and fake.calls("close_task_shell") == []
+    assert not any(registry._tasks[task.task_id].retiring for task in tasks[2:])
+
+
+def test_a_task_is_claimed_in_the_same_hold_that_found_it_safe(monkeypatch: pytest.MonkeyPatch) -> None:
+    events: list[str] = []
+
+    class Watched:
+        def __init__(self, condition) -> None:
+            self._condition = condition
+
+        def __enter__(self):
+            return self._condition.__enter__()
+
+        def __exit__(self, *error):
+            events.append("let go")
+            return self._condition.__exit__(*error)
+
+        def __getattr__(self, name: str):
+            return getattr(self._condition, name)
+
+    fake = _Fake()
+
+    def watch(name: str, event: str) -> None:
+        step = getattr(fake.registry, name)
+
+        def run(*args):
+            events.append(event)
+            return step(*args)
+
+        monkeypatch.setattr(fake.registry, name, run)
+
+    ended, shell = fake.ended(), fake.shell()
+    for task_id in (ended.task_id, shell):
+        task = fake.registry._tasks[task_id]
+        task.condition = Watched(task.condition)
+    watch("_safe_to_close_locked", "judged")
+    watch("_retire_task_locked", "claimed")
+    watch("_claim_shell_locked", "claimed")
+    for task in (ended, shell):
+        events.clear()
+        assert fake.close(task) == ["closed"]
+        assert events[:2] == ["judged", "claimed"]
+
+
+def test_a_start_and_a_bulk_close_of_one_blank_task_never_both_win() -> None:
+    class Held(_Service):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.closing, self.finish = Event(), Event()
+
+        def close_task_shell(self, task_id, detach):
+            self.closing.set()
+            assert self.finish.wait(WAIT_SECONDS)
+            return super().close_task_shell(task_id, detach)
+
+    def begin(fake: _Fake, shell: str):
+        return fake.registry.start_setup_plan(
+            shell, LocationCandidate.literal("source"), LocationCandidate.literal("target"),
+            SETUP_OPTIONS, command_id=next(fake.commands), wire_intent=("start-plan", shell))
+
+    # Start first: the close keeps the task while the start is still at work.
+    fake = _Fake(Held)
+    shell = fake.shell()
+    fake.service.release_start.clear()
+    fake.service.start_entered.clear()
+    with _thread(lambda: begin(fake, shell)) as outcome:
+        assert fake.service.start_entered.wait(WAIT_SECONDS)
+        assert fake.close(shell) == ["kept"]
+        fake.service.release_start.set()
+    assert outcome == [TaskStartView(shell, REQUEST, SESSION)]
+    assert not fake.service.closing.is_set() and fake.listed() == {shell}
+
+    # Close first: the start is refused and submits nothing.
+    fake = _Fake(Held)
+    shell = fake.shell()
+    with _thread(lambda: fake.close(shell)) as outcome:
+        assert fake.service.closing.wait(WAIT_SECONDS)
+        with pytest.raises(TaskUnavailableError):
+            begin(fake, shell)
+        fake.service.finish.set()
+    assert outcome == [["closed"]] and fake.service.start_calls == [] and fake.listed() == set()
+
+
+def test_a_replacement_and_a_bulk_close_of_one_task_never_both_win() -> None:
+    child = "task-" + "c" * 32
+
+    class Held(_Service):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.replacing, self.replace = Event(), Event()
+            self.closing, self.finish = Event(), Event()
+            self.finish.set()
+
+        def start_task_replacement(self, *_args, delivery_factory, **_kwargs):
+            self.replacing.set()
+            assert self.replace.wait(WAIT_SECONDS)
+            delivery_factory(child)
+            return TaskStartOutcome(
+                TaskStartView(child, REQUEST, SESSION), PLAN_KIND, _setup_folders("source", "target"))
+
+        def close_task(self, task_id, session_id, delivery, detach):
+            self.closing.set()
+            assert self.finish.wait(WAIT_SECONDS)
+            return super().close_task(task_id, session_id, delivery, detach)
+
+    def begin(fake: _Fake, start):
+        return fake.registry.start_replacement(
+            start.task_id, start.session_id, None, None, accept_loss=False,
+            command_id=next(fake.commands), wire_intent=("replace", start.task_id))
+
+    # Replacement first: the bulk close keeps the task, and the replacement closes it.
+    fake = _Fake(Held)
+    start = fake.ended()
+    with _thread(lambda: begin(fake, start)) as outcome:
+        assert fake.service.replacing.wait(WAIT_SECONDS)
+        assert fake.close(start) == ["kept"]
+        fake.service.replace.set()
+    assert outcome == [TaskStartView(child, REQUEST, SESSION)]
+    assert fake.calls("close_task") == [start.task_id] and fake.listed() == {child}
+
+    # Close first: the replacement is refused and starts nothing.
+    fake = _Fake(Held)
+    start = fake.ended()
+    fake.service.finish.clear()
+    with _thread(lambda: fake.close(start)) as outcome:
+        assert fake.service.closing.wait(WAIT_SECONDS)
+        with pytest.raises(TaskUnavailableError):
+            begin(fake, start)
+        fake.service.finish.set()
+    assert outcome == [["closed"]] and not fake.service.replacing.is_set() and fake.listed() == set()
+
+
+def test_a_bulk_and_a_single_close_of_one_task_close_it_once() -> None:
+    class Held(_Service):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.before, self.detached = Event(), Event()
+            self.detach_now, self.finish = Event(), Event()
+
+        def close_task(self, task_id, session_id, delivery, detach):
+            self.before.set()
+            assert self.detach_now.wait(WAIT_SECONDS)
+            result = super().close_task(task_id, session_id, delivery, detach)
+            self.detached.set()
+            assert self.finish.wait(WAIT_SECONDS)
+            return result
+
+    def single(fake: _Fake, start) -> TaskCloseView:
+        return fake.registry.close_task(start.task_id, start.session_id)
+
+    # Single first: kept while it is at work, closed once its slot is free.
+    fake = _Fake(Held)
+    start = fake.ended()
+    with _thread(lambda: single(fake, start)) as first:
+        assert fake.service.before.wait(WAIT_SECONDS)
+        assert fake.close(start) == ["kept"]
+        fake.service.detach_now.set()
+        assert fake.service.detached.wait(WAIT_SECONDS)
+        with _thread(lambda: fake.close(start)) as second:
+            sleep(0.1)
+            assert second == []
+            fake.service.finish.set()
+    assert first == [TaskCloseView(start.task_id, SESSION)] and second == [["closed"]]
+    assert fake.calls("close_task") == [start.task_id]
+
+    # Bulk first: the single Close waits for it and answers closed.
+    fake = _Fake(Held)
+    start = fake.ended()
+    with _thread(lambda: fake.close(start)) as first:
+        assert fake.service.before.wait(WAIT_SECONDS)
+        with _thread(lambda: single(fake, start)) as second:
+            fake.service.detach_now.set()
+            fake.service.finish.set()
+    assert first == [["closed"]] and second == [TaskCloseView(start.task_id, SESSION)]
+    assert fake.calls("close_task") == [start.task_id]
+
+
+def test_unordered_closes_of_the_same_tasks_detach_each_once() -> None:
+    fake = _Fake()
+    for _ in range(40):
+        ended, shell = fake.ended(), fake.shell()
+        gate = Barrier(3)
+
+        def bulk():
+            gate.wait(WAIT_SECONDS)
+            return fake.close(ended, shell)
+
+        def single():
+            gate.wait(WAIT_SECONDS)
+            return fake.registry.request_task_close(ended.task_id, ended.session_id).disposition
+
+        with _thread(bulk) as first, _thread(bulk) as second, _thread(single) as third:
+            pass
+        assert third == ["closed"]
+        for outcome in (*first, *second):
+            assert set(outcome) <= {"closed", "kept"}
+        assert fake.listed() == set()
+    assert set(Counter(fake.calls("close_task")).values()) == {1}
+    assert set(Counter(fake.calls("close_task_shell")).values()) == {1}
+
+
+class _Real:
+    """The registry over the real service and databases."""
+
+    def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.folder = folder
+        self.ids = iter(f"{value:032x}" for value in range(0x1000, 0x100000))
+        self.entered, self.go = Event(), Event()
+        # Whether the next scans leave a folder unread.
+        self.unread = False
+        # Whose scans wait for ``go``.
+        self.held = "held"
+        scan = WalkingScanner.scan
+
+        def scanned(scanner, root, *args, **kwargs):
+            name = Path(root.path).name
+            if name == "broken":
+                raise OSError("injected")
+            if name == self.held:
+                self.entered.set()
+                assert self.go.wait(WAIT_SECONDS)
+            result = scan(scanner, root, *args, **kwargs)
+            return replace(result, complete=False) if self.unread else result
+
+        monkeypatch.setattr(WalkingScanner, "scan", scanned)
+        for name in ("source", "target", "other", "broken", "held"):
+            (folder / name).mkdir()
+        (folder / "source" / "a.txt").write_text("a", encoding="utf-8")
+        self.service = NamiSyncService(folder / "ledger.db", folder / "history.db")
+        self.service.initialize_database_contracts()
+        self.registry = TaskRegistry(self.service)
+        # Whether History now loses every event of the sessions that start.
+        self.degraded = False
+        history = self.service._dispatcher._audit_factory
+
+        def audit(record):
+            observer = history(record)
+            if not self.degraded:
+                return observer
+
+            def lose(_envelope):
+                raise OSError("history write failed")
+
+            return SimpleNamespace(**{
+                name: getattr(observer, name) for name in dir(observer) if not name.startswith("_")
+            } | {"on_event": lose})
+
+        self.service._dispatcher._audit_factory = audit
+
+    def occupied(self) -> int:
+        lifecycle = self.service._lifecycle
+        return len(lifecycle._tasks) + len(lifecycle._retired_slots)
+
+    def shell(self) -> str:
+        return self.registry.create_task_shell(next(self.ids)).task_id
+
+    def begin_scan(self, name: str = "source"):
+        shell = self.shell()
+        return self.registry.start_setup_inventory(
+            shell, LocationCandidate.literal(str(self.folder / name)),
+            command_id=next(self.ids), wire_intent=("start-inventory", shell))
+
+    def ended(self, start, state: str = "completed"):
+        assert _wait_terminal_snapshot(
+            self.registry, start.task_id, start.session_id)["session_state"] == state
+        _release_terminal(self.registry, start.task_id, start.session_id)
+        return start
+
+    def scanned(self):
+        return self.ended(self.begin_scan())
+
+    def planned(self, target: str = "target"):
+        return self.ended(_start(
+            self.registry, next(self.ids), source=str(self.folder / "source"), target=str(self.folder / target)))
+
+    def executed(self, plan, state: str = "completed"):
+        return self.ended(self.registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0, destructive_acknowledged=False,
+            command_id=next(self.ids), wire_intent=("execute", plan.task_id)), state)
+
+    def refreshed(self, start, name: str | None = None):
+        """Scan the location again, or only the file of this name."""
+
+        view = self.registry.open_inventory_view(start.task_id)
+        return self.ended(self.registry.refresh_inventory(
+            start.task_id, view["request_id"], expected_revision=view["view_revision"],
+            node_id=None if name is None else next(
+                node.node_id for node in self.registry._inventory_views[start.task_id].projection.nodes
+                if node.rel_path == name),
+            command_id=next(self.ids), wire_intent=("refresh", start.task_id)))
+
+    def begin_check(self, start, mode: str):
+        """Check every file of the task."""
+
+        view = self.registry.open_inventory_view(start.task_id)
+        view = self.registry.set_inventory_selection(
+            start.task_id, view["request_id"], expected_revision=view["view_revision"], node_id=None, selected=True)
+        return self.registry.start_inventory_integrity(
+            start.task_id, view["request_id"], expected_revision=view["view_revision"], mode=mode,
+            accept_current_evidence=False, command_id=next(self.ids), wire_intent=(mode, start.task_id))
+
+    def close(self, *starts) -> list[str]:
+        return [item.disposition for item in self.registry.close_tasks(tuple(
+            (start.task_id, start.session_id) for start in starts)).tasks]
+
+
+@pytest.fixture
+def real(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    value = _Real(tmp_path, monkeypatch)
+    try:
+        yield value
+    finally:
+        value.go.set()
+        value.registry.begin_close()
+        value.service.close()
+
+
+def test_only_settled_tasks_of_a_real_service_close(real: _Real) -> None:
+    scans = [real.scanned() for _ in range(10)]
+    plans = [real.planned() for _ in range(3)]
+    executed = real.executed(real.planned("other"))
+    broken = real.ended(real.begin_scan("broken"), "failed")
+    everything = [plans[0], *scans[:5], broken, plans[1], executed, *scans[5:], plans[2]]
+
+    kept = {start.task_id for start in (*plans, broken)}
+    assert real.close(*everything) == [
+        "kept" if start.task_id in kept else "closed" for start in everything]
+    assert {task.task_id for task in real.registry.list_tasks().tasks} == kept
+    assert real.occupied() == len(kept)
+    # A kept plan is still there to review and to run.
+    assert real.close(real.executed(plans[0])) == ["closed"]
+
+
+def test_a_failed_execution_is_kept_after_a_later_refresh_completes(real: _Real, monkeypatch) -> None:
+    plan = real.planned()
+
+    def fail(*_args, **_kwargs):
+        raise OSError("injected")
+
+    dependencies = real.service._runtime._deps
+    real.service._runtime._deps = replace(dependencies, executor=fail)
+    failed = real.executed(plan, "failed")
+    real.service._runtime._deps = dependencies
+    refreshed = real.refreshed(failed)
+    assert real.registry.list_tasks().tasks[0].session_state == "completed"
+    assert real.close(refreshed) == ["kept"]
+
+
+def test_a_mismatch_is_kept_after_a_refresh_until_a_later_check_replaces_it(real: _Real, monkeypatch) -> None:
+    file = real.folder / "source" / "a.txt"
+    stat = file.stat()
+
+    def written(text: str) -> None:
+        file.write_text(text, encoding="utf-8")
+        os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    def headline(start) -> str:
+        return real.registry._tasks[start.task_id].terminal_record.result.headline
+
+    baseline = real.ended(real.begin_check(real.scanned(), "baseline"))
+    written("b")
+    mismatch = real.ended(real.begin_check(baseline, "verify"))
+    assert headline(mismatch) == "mismatch" and real.close(mismatch) == ["kept"]
+    refreshed = real.refreshed(mismatch)
+    assert headline(refreshed) == "success" and real.close(refreshed) == ["kept"]
+
+    # A check that is refused before it starts replaces nothing.
+    def refuse(*_args, **_kwargs):
+        raise TaskUnavailableError("refused")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(real.service, "start_task_inventory_integrity", refuse)
+        with pytest.raises(TaskUnavailableError):
+            real.begin_check(refreshed, "verify")
+    assert real.close(refreshed) == ["kept"]
+
+    written("a")
+    clean = real.ended(real.begin_check(refreshed, "verify"))
+    assert headline(clean) == "success"
+    assert real.close(real.refreshed(clean)) == ["closed"]
+
+
+@pytest.mark.parametrize("canceled", ["in-the-queue", "before-it-reached-a-file"])
+def test_a_check_that_reached_no_file_does_not_replace_the_mismatch(real: _Real, canceled: str) -> None:
+    file = real.folder / "source" / "a.txt"
+    stat = file.stat()
+    baseline = real.ended(real.begin_check(real.scanned(), "baseline"))
+    file.write_text("b", encoding="utf-8")
+    os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    mismatch = real.ended(real.begin_check(baseline, "verify"))
+
+    if canceled == "in-the-queue":
+        held = real.begin_scan("held")
+        assert real.entered.wait(WAIT_SECONDS)
+        check = real.begin_check(mismatch, "verify")
+    else:
+        real.held = "source"
+        check = real.begin_check(mismatch, "verify")
+        assert real.entered.wait(WAIT_SECONDS)
+    assert real.registry.control_integrity(check.task_id, check.session_id, "cancel").accepted
+    if canceled == "in-the-queue":
+        real.ended(check, "canceled")
+        real.go.set()
+        real.ended(held)
+    else:
+        real.go.set()
+        real.ended(check, "canceled")
+    result = real.registry._tasks[check.task_id].terminal_record.result
+    assert (result.headline, result.integrity, result.disposition) == (
+        "canceled", "not-run", "unrun" if canceled == "in-the-queue" else "ran")
+    assert real.close(check) == ["kept"]
+
+
+def test_a_baseline_with_nothing_to_baseline_does_not_replace_the_mismatch(real: _Real) -> None:
+    file = real.folder / "source" / "a.txt"
+    stat = file.stat()
+    baseline = real.ended(real.begin_check(real.scanned(), "baseline"))
+    file.write_text("b", encoding="utf-8")
+    os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    mismatch = real.ended(real.begin_check(baseline, "verify"))
+    empty = real.ended(real.begin_check(mismatch, "baseline"))
+    result = real.registry._tasks[empty.task_id].terminal_record.result
+    assert (result.headline, result.integrity, result.disposition) == ("success", "not-run", "ran")
+    assert real.close(empty) == ["kept"]
+
+
+def test_a_check_that_reached_no_file_but_lost_its_recording_still_counts(real: _Real, monkeypatch) -> None:
+    sound = real.ended(real.begin_check(real.scanned(), "baseline"))
+    close = inventory.LedgerRecorder.close
+
+    def fail(recorder) -> None:
+        close(recorder)
+        raise OSError("injected")
+
+    real.held = "source"
+    with monkeypatch.context() as patched:
+        patched.setattr(inventory.LedgerRecorder, "close", fail)
+        check = real.begin_check(sound, "verify")
+        assert real.entered.wait(WAIT_SECONDS)
+        assert real.registry.control_integrity(check.task_id, check.session_id, "cancel").accepted
+        real.go.set()
+        real.ended(check, "canceled")
+    result = real.registry._tasks[check.task_id].terminal_record.result
+    assert (result.headline, result.integrity, result.recording) == ("canceled", "not-run", "degraded")
+    assert real.close(check) == ["kept"]
+    assert real.close(real.refreshed(check)) == ["kept"]
+
+
+def test_a_check_refused_before_it_ran_does_not_replace_a_sound_one(real: _Real) -> None:
+    sound = real.ended(real.begin_check(real.scanned(), "baseline"))
+    source, away = real.folder / "source", real.folder / "away"
+    held = real.begin_scan("held")
+    assert real.entered.wait(WAIT_SECONDS)
+    refused = real.begin_check(sound, "verify")
+    source.rename(away)
+    real.go.set()
+    real.ended(held)
+    real.ended(refused, "refused")
+    away.rename(source)
+    assert real.registry._tasks[refused.task_id].terminal_record.result.disposition == "unrun"
+    assert real.close(refused) == ["kept"]
+    assert real.close(real.refreshed(refused)) == ["closed"]
+
+
+def test_a_run_whose_audit_was_lost_is_kept_even_canceled_or_followed_by_a_sound_one(real: _Real) -> None:
+    real.degraded = True
+    lost = real.scanned()
+    canceled = real.begin_scan("held")
+    assert real.entered.wait(WAIT_SECONDS)
+    real.degraded = False
+    assert real.registry.cancel_task_session(canceled.task_id, canceled.session_id).accepted
+    real.go.set()
+    real.ended(canceled, "canceled")
+
+    def outcome(start) -> tuple[str, str]:
+        result = real.registry._tasks[start.task_id].terminal_record.result
+        return result.headline, result.audit
+
+    assert outcome(lost) == ("degraded", "degraded") and outcome(canceled) == ("canceled", "degraded")
+    assert real.close(lost, canceled) == ["kept", "kept"]
+    sound = real.refreshed(lost)
+    assert outcome(sound) == ("success", "ok") and real.close(sound) == ["kept"]
+
+
+def test_a_scan_that_left_a_folder_unread_is_kept_until_the_whole_location_is_read(real: _Real) -> None:
+    real.unread = True
+    unread = real.scanned()
+    assert real.registry._tasks[unread.task_id].terminal_record.result.headline == "success"
+    assert real.close(unread) == ["kept"]
+    real.unread = False
+    one_file = real.refreshed(unread, "a.txt")
+    assert real.close(one_file) == ["kept"]
+    checked = real.ended(real.begin_check(one_file, "baseline"))
+    assert real.close(checked) == ["kept"]
+    assert real.close(real.refreshed(checked)) == ["closed"]
+
+
+def test_a_bulk_close_neither_cancels_nor_closes_a_scan_that_pause_all_reaches(real: _Real) -> None:
+    ended = [real.scanned() for _ in range(6)]
+    held = real.begin_scan("held")
+    assert real.entered.wait(WAIT_SECONDS)
+    gate = Barrier(2)
+
+    def pause():
+        gate.wait(WAIT_SECONDS)
+        return real.registry.control_all_tasks("pause")
+
+    with _thread(pause) as paused:
+        gate.wait(WAIT_SECONDS)
+        assert real.close(*ended, held) == ["closed"] * 6 + ["kept"]
+    assert paused[0].canceling == 0
+    assert [task.task_id for task in real.registry.list_tasks().tasks] == [held.task_id]
+    real.go.set()
+    real.registry.control_all_tasks("resume")
+    assert real.close(real.ended(held)) == ["closed"]
+
+
+def test_every_listed_task_closes_in_one_command_and_frees_its_slot_only_after_detach(
+    real: _Real, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The last slot is a replacement's: 127 blank tasks, and one that is not listed.
+    tasks = [real.shell() for _ in range(TASK_EFFECT_CAPACITY - 1)]
+    assert real.occupied() == len(tasks)
+    drop = TaskRegistry._drop_task
+    held_at_detach = []
+
+    def dropped(registry, task, *args):
+        held_at_detach.append(real.occupied())
+        drop(registry, task, *args)
+        assert task.task_id not in registry._tasks
+        held_at_detach.append(real.occupied())
+
+    monkeypatch.setattr(TaskRegistry, "_drop_task", dropped)
+    result = real.registry.close_tasks((*((task_id, None) for task_id in tasks), ("task-" + "f" * 32, None)))
+
+    assert [item.disposition for item in result.tasks] == ["closed"] * TASK_EFFECT_CAPACITY
+    # Each slot is still counted when its task is detached, and right after.
+    assert held_at_detach == [count for count in range(len(tasks), 0, -1) for _ in range(2)]
+    assert real.occupied() == 0 and real.registry.list_tasks().tasks == ()
+    assert real.shell()

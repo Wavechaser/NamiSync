@@ -1562,6 +1562,14 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.read_inventory_integrity(task_id)
 
+    def read_task_scan_details(self, task_id: str, request_id: str) -> InventoryDetails | None:
+        """What this released scan of the task recorded, or None if nothing."""
+
+        self._require_open()
+        with self._lock:
+            captured = self._task_inventory_details.get(task_id)
+        return captured[1] if captured is not None and captured[0] == request_id else None
+
     def change_task_inventory_visibility(
         self, task_id: str, request_id: str, *, action: str, location_id: int,
         ledger_instance: str, row_ids: tuple[str, ...], expected_revision: int, command_id: str,

@@ -427,6 +427,31 @@ class TaskCloseRequestView:
 
 
 @dataclass(frozen=True, slots=True)
+class BulkTaskCloseItemView:
+    """What a bulk close did with one proposed task.
+
+    ``closed``: closed now, or no longer listed. ``kept``: not safe to close,
+    and nothing was done to it. ``failed``: its close began and did not finish.
+    """
+
+    task_id: str
+    session_id: str | None
+    disposition: str
+
+    def __post_init__(self) -> None:
+        _require_task_id(self.task_id)
+        if self.session_id is not None:
+            _require_opaque_id(self.session_id, "task session id")
+        if self.disposition not in {"closed", "kept", "failed"}:
+            raise ValueError("bulk task close disposition is invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class BulkTaskCloseView:
+    tasks: tuple[BulkTaskCloseItemView, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TaskCloseView:
     task_id: str
     session_id: str
@@ -619,6 +644,8 @@ class TaskLifecyclePort(Protocol):
 
     def read_task_inventory_integrity(self, task_id: str) -> RetainedInventoryIntegrity: ...
 
+    def read_task_scan_details(self, task_id: str, request_id: str) -> InventoryDetails | None: ...
+
     def read_task_copied_paths(self, task_id: str) -> tuple[str, ...]: ...
 
     def change_task_inventory_visibility(
@@ -787,6 +814,8 @@ def _require_task_id(value: object) -> None:
 
 
 __all__ = [
+    "BulkTaskCloseItemView",
+    "BulkTaskCloseView",
     "TASK_EFFECT_CAPACITY",
     "TaskCapacityError",
     "TaskCloseView",

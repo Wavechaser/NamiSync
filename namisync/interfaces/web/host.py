@@ -1801,10 +1801,12 @@ def _production_commands(
     if task_settled is None:
         return commands
 
-    def after_settlement(handler: Callable[[object], object], *, closing: bool):
+    def after_settlement(
+        handler: Callable[[object], object], settled: Callable[[object], bool],
+    ):
         def invoke(payload: object) -> object:
             result = handler(payload)
-            if not closing or result.disposition == "closed":
+            if settled(result):
                 try:
                     task_settled()
                 except Exception as error:
@@ -1814,11 +1816,16 @@ def _production_commands(
         return invoke
 
     commands = dict(commands)
-    for name in ("release_terminal_session", "close_task"):
+    for name, settled in (
+        ("release_terminal_session", lambda _result: True),
+        ("close_task", lambda result: result.disposition == "closed"),
+        # Once for the whole command, however many tasks it closed.
+        ("close_tasks", lambda result: any(
+            task.disposition == "closed" for task in result.tasks
+        )),
+    ):
         spec = commands[name]
-        commands[name] = replace(spec, handler=after_settlement(
-            spec.handler, closing=name == "close_task",
-        ))
+        commands[name] = replace(spec, handler=after_settlement(spec.handler, settled))
     return MappingProxyType(commands)
 
 
