@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from threading import Event, Thread
 from time import monotonic, sleep
 from weakref import ref
 
 import pytest
 
-from namisync.core.events import PhaseChanged, Terminal, TerminalSummary
+from namisync.core.events import PhaseChanged, StateChanged, Terminal, TerminalSummary
+from namisync.core.evidence import RecordingStatus
 from namisync.core.session import (
     Disposition,
     FailureDetail,
@@ -14,11 +16,20 @@ from namisync.core.session import (
     ResourceId,
     SessionState,
 )
-from namisync.dispatcher import ControlCode, Dispatcher, SessionCleanupPending
+from namisync.dispatcher import (
+    AdmissionClosed,
+    ControlCode,
+    Dispatcher,
+    SessionCleanupPending,
+)
+from namisync.dispatcher.custody import InProcessResourceLockProvider
 from tests.dispatcher._dispatcher_fixtures import (
+    HANG_GUARD,
     GatedAcquireProvider,
+    checkpoint_loop,
     completed,
     registration,
+    unique_resource,
     wait_for,
 )
 
@@ -542,3 +553,269 @@ def test_canceling_a_resumed_unstarted_worker_preserves_ran_settlement(
     finally:
         release_start.set()
         dispatcher.shutdown(2)
+
+
+class IdleSessions:
+    """Leave one session idle: neither queued nor owned by a worker.
+
+    ``settled`` lists the retained-checkpoint cancellations and ``audits`` every
+    event and finalized result per session.
+    """
+
+    def __init__(self, *, settle=None) -> None:
+        self.settled: list[Disposition] = []
+        self.audits: dict[str, list[object]] = {}
+        self.finalized: dict[str, list[OperationResult]] = {}
+        self.entered = Event()
+        self.blocking = Event()
+        self.unblock = Event()
+        self.running = Event()
+        resource = unique_resource("idle-shutdown")
+
+        def settle_canceled(checkpoint, disposition):
+            del checkpoint
+            self.settled.append(disposition)
+            if settle is not None:
+                settle()
+            return OperationResult(
+                SessionState.CANCELED, disposition=disposition, canceled=True
+            )
+
+        def block(context):
+            del context
+            self.blocking.set()
+            assert self.unblock.wait(HANG_GUARD)
+            return OperationResult(SessionState.COMPLETED)
+
+        self.dispatcher = Dispatcher(
+            {
+                "idle": registration(
+                    lambda payload: checkpoint_loop(self.entered),
+                    supports_pause=True,
+                    resources=(resource,),
+                    settle_canceled=settle_canceled,
+                ),
+                "blocker": registration(lambda payload: block, resources=(resource,)),
+                "running": registration(lambda payload: checkpoint_loop(self.running)),
+            },
+            lock_provider=InProcessResourceLockProvider(),
+            audit_observer_factory=self._audit,
+        )
+
+    def _audit(self, record):
+        events = self.audits.setdefault(record.session_id, [])
+        finalized = self.finalized.setdefault(record.session_id, [])
+
+        class Audit:
+            def on_event(self, envelope) -> RecordingStatus:
+                events.append(envelope.body)
+                return RecordingStatus.OK
+
+            def flush(self) -> None:
+                pass
+
+            def finalize(self, result) -> RecordingStatus:
+                finalized.append(result)
+                return RecordingStatus.OK
+
+            def close(self) -> None:
+                pass
+
+        return Audit()
+
+    def place(self, name: str):
+        """Return the idle session, and the running one for ``mixed``."""
+
+        dispatcher = self.dispatcher
+        running = None
+        if name == "mixed":
+            # Admitted first, so shutdown cancels it first and its worker can
+            # retire while the idle session still waits for its own cancel.
+            running = dispatcher.submit("running", b"running")
+            assert self.running.wait(HANG_GUARD)
+        if name == "held":
+            self._hold_behind_blocker(lambda: dispatcher.submit("idle", b"idle"))
+            return self.held, running
+        target = dispatcher.submit("idle", b"idle")
+        assert self.entered.wait(HANG_GUARD)
+        assert dispatcher.pause(target).accepted
+        wait_for(dispatcher, target, SessionState.PAUSED, HANG_GUARD)
+        if name == "resumed-held":
+
+            def resume():
+                assert dispatcher.resume(target).accepted
+                return target
+
+            self._hold_behind_blocker(resume)
+        if name == "interrupted":
+            # No running dispatcher produces this state yet, so it is placed.
+            with dispatcher._condition:
+                record = dispatcher._records[target]
+                dispatcher._records[target] = type(record)._from_stored(
+                    replace(record.stored, state=SessionState.INTERRUPTED),
+                    record.checkpoint,
+                )
+        return target, running
+
+    def _hold_behind_blocker(self, queue) -> None:
+        """Hold a pending session, then let the blocker that queued it finish."""
+
+        blocker = self.dispatcher.submit("blocker", b"blocker")
+        assert self.blocking.wait(HANG_GUARD)
+        self.held = queue()
+        self.dispatcher.pause_all()
+        assert self.dispatcher.get(self.held).state is SessionState.PAUSED
+        self.unblock.set()
+        wait_for(self.dispatcher, blocker, SessionState.COMPLETED, HANG_GUARD)
+
+    def delay_idle_cancel(self, target) -> list[bool]:
+        """Hold shutdown's cancel of ``target`` until the scheduler has decided.
+
+        Admission is closed and no worker is left when the hold ends, and the
+        scheduler has either gone back to waiting or exited. The returned list
+        says, per hold, whether admission still refused a new session.
+        """
+
+        dispatcher = self.dispatcher
+        select = dispatcher._select_locked
+        cancel = dispatcher._cancel_before_deadline
+        alone = Event()
+        refused: list[bool] = []
+
+        def selecting(readings):
+            selection = select(readings)
+            if not dispatcher._accepting and not dispatcher._workers:
+                alone.set()
+            return selection
+
+        def canceling(session_id, deadline, *, wait):
+            if session_id == target and not refused:
+                assert alone.wait(HANG_GUARD)
+                # The pass keeps the condition until it waits or exits.
+                with dispatcher._condition:
+                    pass
+                with pytest.raises(AdmissionClosed):
+                    dispatcher.submit("idle", b"late")
+                refused.append(True)
+            return cancel(session_id, deadline, wait=wait)
+
+        dispatcher._select_locked = selecting
+        dispatcher._cancel_before_deadline = canceling
+        return refused
+
+
+@pytest.mark.parametrize(
+    ("name", "disposition"),
+    (
+        ("paused", Disposition.RAN),
+        ("held", Disposition.UNRUN),
+        ("resumed-held", Disposition.RAN),
+        ("interrupted", Disposition.RAN),
+        ("mixed", Disposition.RAN),
+    ),
+)
+def test_shutdown_settles_an_idle_session_canceled_after_the_queue_is_empty(
+    name: str, disposition: Disposition
+) -> None:
+    sessions = IdleSessions()
+    dispatcher = sessions.dispatcher
+    target, running = sessions.place(name)
+    refused = sessions.delay_idle_cancel(target)
+
+    result = dispatcher.shutdown(HANG_GUARD)
+
+    assert refused == [True]
+    assert result.complete
+    assert result.custody_released
+    assert result.unfinished == ()
+    assert not dispatcher._scheduler.is_alive()
+    assert not dispatcher._workers
+    expected = [(target, disposition)]
+    if running is not None:
+        expected.append((running, Disposition.RAN))
+    for session_id, ended in expected:
+        record = dispatcher.get(session_id)
+        assert record.state is SessionState.CANCELED
+        assert record.result.canceled
+        assert record.result.disposition is ended
+        assert sessions.finalized[session_id] == [record.result]
+        states = [
+            body.state
+            for body in sessions.audits[session_id]
+            if isinstance(body, StateChanged)
+        ]
+        assert states[-2:] == [SessionState.CANCELING, SessionState.CANCELED]
+        assert states.count(SessionState.CANCELING) == 1
+        assert states.count(SessionState.CANCELED) == 1
+    assert sessions.settled == (
+        [Disposition.RAN] if disposition is Disposition.RAN else []
+    )
+    assert dispatcher.shutdown(HANG_GUARD).complete
+
+
+def test_shutdown_that_expired_before_canceling_an_idle_session_can_be_retried() -> None:
+    sessions = IdleSessions()
+    dispatcher = sessions.dispatcher
+    target, _ = sessions.place("paused")
+    refused = sessions.delay_idle_cancel(target)
+
+    expired = dispatcher.shutdown(0)
+
+    # Nothing can settle the untouched session, and the deadline still holds.
+    assert not expired.complete
+    assert expired.unfinished == (target,)
+    assert refused == []
+    assert dispatcher.get(target).state is SessionState.PAUSED
+
+    assert dispatcher.shutdown(HANG_GUARD).complete
+    assert refused == [True]
+    assert dispatcher.get(target).state is SessionState.CANCELED
+    assert sessions.settled == [Disposition.RAN]
+    assert not dispatcher._scheduler.is_alive()
+
+
+def test_shutdown_deadline_bounds_an_idle_session_whose_settlement_hangs() -> None:
+    settling = Event()
+    release = Event()
+
+    def hang() -> None:
+        settling.set()
+        assert release.wait(HANG_GUARD)
+
+    sessions = IdleSessions(settle=hang)
+    dispatcher = sessions.dispatcher
+    target, _ = sessions.place("paused")
+    sessions.delay_idle_cancel(target)
+    try:
+        started = monotonic()
+        incomplete = dispatcher.shutdown(1.0)
+        assert monotonic() - started < HANG_GUARD / 2
+        assert not incomplete.complete
+        assert incomplete.unfinished == (target,)
+        assert settling.wait(HANG_GUARD)
+        assert dispatcher.get(target).state is SessionState.CANCELING
+    finally:
+        release.set()
+
+    assert dispatcher.shutdown(HANG_GUARD).complete
+    assert sessions.settled == [Disposition.RAN]
+    assert dispatcher.get(target).state is SessionState.CANCELED
+    assert not dispatcher._scheduler.is_alive()
+
+
+def test_shutdown_completes_when_an_idle_session_settlement_raises() -> None:
+    def fail() -> None:
+        raise OSError("settlement failed")
+
+    sessions = IdleSessions(settle=fail)
+    dispatcher = sessions.dispatcher
+    target, _ = sessions.place("paused")
+    sessions.delay_idle_cancel(target)
+
+    assert dispatcher.shutdown(HANG_GUARD).complete
+    record = dispatcher.get(target)
+    assert record.state is SessionState.FAILED
+    assert record.result.disposition is Disposition.RAN
+    assert sessions.settled == [Disposition.RAN]
+    assert sessions.finalized[target] == [record.result]
+    assert not dispatcher._scheduler.is_alive()

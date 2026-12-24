@@ -1499,7 +1499,17 @@ class Dispatcher:
                     readings = None
                     if launches:
                         break
-                    if not self._accepting and not self._pending and not self._workers:
+                    # An idle paused session is in neither collection, but the
+                    # cancel that shutdown still owes it needs this thread.
+                    if (
+                        not self._accepting
+                        and not self._pending
+                        and not self._workers
+                        and all(
+                            is_terminal(record.state)
+                            for record in self._records.values()
+                        )
+                    ):
                         return
                     if not selected and not unread:
                         self._condition.wait(

@@ -766,7 +766,12 @@ learning domain meaning or inferring from an empty operation list.
 
 Stop admission, request drain/cancel under policy, continue event delivery,
 flush session store/required observers, wait without blocking the presentation
-thread's terminal dispatch, and verify all locks released. A deadline produces
+thread's terminal dispatch, and verify all locks released. After admission
+closes, the scheduler thread exits only when nothing is queued, no worker is
+left and no session is nonterminal: an idle paused or held session is in
+neither collection, and its cancel still needs the scheduler to settle it. A
+shutdown that expires first leaves the scheduler waiting, so a later call can
+still complete. A deadline produces
 an explicit incomplete-shutdown result; it never kills unrelated user Office or
 application processes. Terminal state alone is insufficient for a complete
 shutdown: every generation must also retire and both lease/reservation maps must
