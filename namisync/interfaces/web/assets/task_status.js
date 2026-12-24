@@ -955,18 +955,21 @@ function scanDigest(task, digest) {
     detail: [SCAN_UNREAD.detail, ...digest.warnings.full].join(" ") };
 }
 
+// A completed check whose files are answered, with only its lost History audit left.
+const historyLost = (result) => ({ ...result, headline: "degraded", integrity: "verified", recording: "ok" });
+
 // What an earlier run of the task found that no later one has answered, for the
 // card alone: the task's pages word their own session. Null while the current
 // session has not ended, or has a finding of its own at least as bad: over a yellow
 // one only a red one stands, and the line then ends in the yellow one's own words.
 // A failed, partial or refused execution, or one left incomplete or with a degraded
 // recording or audit, stands for good, as only a new run answers it. A mismatch stands
-// until the host says that a Verify cleared it (mismatchCleared), a check until the
-// next one that completes (endedChecks), and an unread scan until one reads the whole
-// location (scanUnread).
+// until the host says that a Verify cleared it (mismatchCleared). The record holds
+// the checks that still stand (endedChecks) and the task's unread scan (scanUnread).
 function heldFinding(task, digest) {
   if (!["completed", "canceled", "degraded"].includes(digest.state)) return null;
-  const found = record.endedChecks(task).map((check) => endedRunStatement(check.result, check.kind, check.state));
+  const found = record.endedChecks(task).map(({ result, kind, state, answered }) =>
+    endedRunStatement(answered && state === "completed" ? historyLost(result) : result, kind, state));
   const { sessionState, execution } = selectTaskExecution(task);
   const run = endedRunStatement(execution.result, "sync-execution", sessionState);
   if (run !== null && !record.mismatchCleared(task)) found.unshift(run);
@@ -1050,7 +1053,7 @@ const stoppedChecking = (result) => result?.headline === "canceled" && result.in
 // A task's group, and why Close finished tasks does not propose the task, or null when it
 // does: "open" for any other group than Finished and Not started, "queued" for unsent batch
 // pairs, "busy" while anything of the task is under way, "canceled" for a check stopped part
-// way. The page may only withhold a task here: the host decides on each one proposed.
+// way, "unanswered" for a file still to check. The host decides on each task proposed.
 export function closeFinishedRule(task, view = null, digest = undefined) {
   const group = taskGroup(task, view, digest);
   let withheld = null;
@@ -1060,5 +1063,6 @@ export function closeFinishedRule(task, view = null, digest = undefined) {
     || (record.sessionId(task) != null && record.sessionReleased(task) !== true)) withheld = "busy";
   else if (stoppedChecking(record.currentSnapshot(task)?.terminal_result)
     || stoppedChecking(selectTaskExecution(task).execution.result)) withheld = "canceled";
+  else if (record.checkUnanswered(task)) withheld = "unanswered";
   return Object.freeze({ group, withheld });
 }

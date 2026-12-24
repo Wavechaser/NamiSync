@@ -397,6 +397,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - `mismatch_cleared` is now also on every `list_tasks` row and in the reply to a
   release, with the same value as the execution summary, so a page can learn of a
   change without reading the Plan again.
+- The card and its rail group now reflect a covering Verify as soon as it is
+  released, even when the task stays on Integrity.
 
 #### Bulk close remembers which files a check left unanswered (2026-12-25)
 
@@ -412,6 +414,11 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   those files need a check.
 - `check_unanswered` is published in the task list and in the replies to a release,
   Acknowledge and Restore.
+- The card keeps a check's finding while files remain unanswered. Close finished
+  tasks leaves these tasks out of its count even after a later scan or check.
+  A check canceled part way whose result names no problem stays gray and Finished.
+- When Acknowledge answers the files of a check that also lost its History record, the
+  card still says so, until the next check that completes and takes files.
 
 #### Do not count Windows' own folders at a drive root as unread (2026-12-25)
 
@@ -457,8 +464,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   "Inventory scan incomplete", under Needs attention. It used to be green. It stays
   so through later checks until a scan reads the whole location.
 - A mismatched execution's card turns green only when a later Verify covered the
-  mismatched files. A Verify of other files used to clear it too. The card changes
-  when the task's Sync page is next shown.
+  mismatched files. A Verify of other files used to clear it too.
 
 #### Keep an earlier run's finding on the task card (2026-12-24)
 
@@ -469,8 +475,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - An execution with a degraded recording or audit or an incomplete verification,
   and a Baseline, Verify or Rebaseline that found something, no longer turn green
   after a later Refresh either.
-- A later clean Verify of the mismatched files clears an execution's mismatch, and
-  the next check that completes clears a check's finding. Only a new run clears the
+- A later clean Verify of the mismatched files clears an execution's mismatch. A
+  check's finding stands until its files are answered. Only a new run clears the
   rest. The Sync and Integrity pages still show their own run.
 
 #### Show what a canceled run had found (2026-12-24)

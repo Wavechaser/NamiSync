@@ -196,7 +196,7 @@ function end(key, result = {}, state = "completed", released = true) {
 function release(key) {
   const task = listed.get(id(key));
   task.session_released = true;
-  drains.get(id(key)).onRelease(task.task_id, task.session_id, false);
+  drains.get(id(key)).onRelease(task.task_id, task.session_id, false, task.check_unanswered ?? false, null);
 }
 const CANCELED = { headline: "canceled", canceled: true };
 
@@ -279,6 +279,8 @@ await settled();
 assert.deepEqual([controls, stopDialog.open, dialog.open], [["pause"], false, false]);
 
 // The mixed rail. Withheld: queued pairs, a check canceled part way, one running, one to look at.
+// The host also reports a file unanswered after a check canceled part way.
+listed.get(id("3")).check_unanswered = listed.get(id("4")).check_unanswered = true;
 end("2");
 end("3");
 end("4", { ...CANCELED, integrity: "incomplete" }, "canceled");
@@ -286,6 +288,13 @@ end("7", { headline: "mismatch", integrity: "mismatch" });
 end("8");
 probe.select(id("8"));
 await settled();
+open();
+assert.deepEqual([labels()[0], count(), notes().at(-1)], ["x Finished (2)", "1 task can be closed.",
+  "1 task stays open because some files still need to be checked or acknowledged. You can still close it on its own."]);
+press(cancel);
+await closed();
+listed.get(id("3")).check_unanswered = false;
+await refreshTasks();
 open();
 assert.equal(document.activeElement, cancel, "it opens on Cancel");
 assert.deepEqual([part("title").textContent, part("consequence").textContent, cancel.textContent, confirm.textContent], ["Close finished tasks",

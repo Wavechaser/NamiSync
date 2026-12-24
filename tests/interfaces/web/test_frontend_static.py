@@ -1314,7 +1314,7 @@ def test_execution_review_projects_independent_terminal_and_row_axes() -> None:
 # task_status.js (endedRunStatement); pages place its statement. bridge.js
 # validates the wire shape and words nothing. Per-item recording is a row
 # fact, not the run's axis, and stays outside this scan. task_record.js words
-# nothing either: checkFoundNothing alone reads both, to drop a check without a finding.
+# nothing either: checkFinding alone reads both, to distinguish a History audit from a file finding.
 _RUN_AXIS_READ = re.compile(
     r"\bresultWarnings\b|\.\s*audit\b|\b(?:terminal_result|result)\s*\??\.\s*(?:recording|audit)\b")
 
@@ -1328,7 +1328,7 @@ def _run_axis_readers(sources: dict[str, str]) -> list[str]:
 def test_only_task_status_words_an_ended_runs_recording_and_audit() -> None:
     assert _run_axis_readers(_source_assets()) == []
     code = _js_code(_source_assets()["task_record.js"])
-    start, end = _js_spans(code)["checkFoundNothing"]
+    start, end = _js_spans(code)["checkFinding"]
     assert len(_RUN_AXIS_READ.findall(code[start:end])) == 2
 
 

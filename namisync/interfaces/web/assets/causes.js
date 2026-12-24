@@ -334,6 +334,9 @@ const CAUSES = Object.freeze({
   close_note_canceled: { text: ({ count }) => count === 1
     ? "1 run canceled while checking files stays open. It may have found a problem before it stopped."
     : `${count} runs canceled while checking files stay open. They may have found a problem before they stopped.` },
+  close_note_unanswered: { text: ({ count }) => count === 1
+    ? "1 task stays open because some files still need to be checked or acknowledged. You can still close it on its own."
+    : `${count} tasks stay open because some files still need to be checked or acknowledged. You can still close them on their own.` },
   close_note_queued: { text: ({ count }) => `${counted(count, "task")} with queued pairs ${count === 1 ? "stays" : "stay"} open.` },
   close_note_busy: { text: ({ count }) => count === 1 ? "1 task that is busy, new or changed since this opened stays open."
     : `${count} tasks that are busy, new or changed since this opened stay open.` },

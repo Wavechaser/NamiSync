@@ -192,7 +192,7 @@ export function createTaskCommands(commands) {
         terminal: taskSessionState(task) !== "active",
         sessionReleased: task.snapshot.sessionReleased,
       },
-      (_taskId, sessionId, scanUnread) => acceptTaskRelease(task, sessionId, scanUnread),
+      (_taskId, sessionId, ...facts) => acceptTaskRelease(task, sessionId, ...facts),
       (_taskId, sessionId) => acceptTaskRecovery(task, sessionId),
       (_taskId, sessionId, feedback) => {
         acceptTaskReleaseDelay(task, sessionId, feedback);
@@ -574,7 +574,7 @@ export function createTaskCommands(commands) {
     if (nav.location.taskId !== null) current.add(nav.location.taskId);
     for (const id of offered.keys()) if (!tasks.has(id)) offered.delete(id);
     const counts = { finished: 0, "not-started": 0 };
-    const left = { open: 0, canceled: 0, queued: 0, busy: 0 };
+    const left = { open: 0, canceled: 0, unanswered: 0, queued: 0, busy: 0 };
     const chosen = [];
     for (const task of tasks.values()) {
       const { group, withheld } = closeRule(task);
@@ -595,7 +595,8 @@ export function createTaskCommands(commands) {
       keep: chosen.some((task) => current.has(task.id)) ? keep : null,
       message: proposed.length > 0 ? cause("close_count", { count: proposed.length })
         : cause(offered.size > 0 ? "close_none_chosen" : "close_nothing"),
-      notes: [some("close_note_open", left.open), some("close_note_canceled", left.canceled), some("close_note_queued", left.queued),
+      notes: [some("close_note_open", left.open), some("close_note_canceled", left.canceled),
+        some("close_note_unanswered", left.unanswered), some("close_note_queued", left.queued),
         some("close_note_busy", left.busy), some("close_note_setup", proposed.filter((task) => closeRule(task).group === "not-started").length),
         some("close_note_hidden", proposed.filter((task) => filterHides(task.id)).length)].filter(Boolean),
     });
@@ -872,8 +873,8 @@ export function createTaskCommands(commands) {
     }
   }
 
-  function acceptTaskRelease(task, sessionId, scanUnread) {
-    if (!current(task, sessionId) || !observeRelease(task, sessionId, scanUnread)) return;
+  function acceptTaskRelease(task, sessionId, scanUnread, checkUnanswered, mismatchCleared) {
+    if (!current(task, sessionId) || !observeRelease(task, sessionId, scanUnread, checkUnanswered, mismatchCleared)) return;
     task.attempts.drain.releaseRecovery = null;
     clearRecovery(task);
     taskMutation.renew();

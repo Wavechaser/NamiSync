@@ -443,8 +443,24 @@ def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: d
 
 
 def test_a_verify_changes_the_card_only_by_what_the_host_said(probe_runs: dict[str, dict]) -> None:
-    kept = {"planReads": 0, "card": ["Verification mismatch", "error"]}
     assert probe_runs["inventory"]["witnesses"]["factsAfterVerify"] == [
-        {"released": kept, "onSync": ["Verification completed", "completed"]},
-        {"released": kept, "onSync": ["Inventory scan incomplete", "degraded"]},
+        {"released": {"planReads": 0, "card": card}, "onSync": card}
+        for card in (["Verification completed", "completed"], ["Inventory scan incomplete", "degraded"])
+    ]
+
+
+def test_visibility_answers_files_but_the_check_keeps_its_own_words(probe_runs: dict[str, dict]) -> None:
+    answered = {"answered": [0, "attention", False], "refreshed": "finished", "released": "finished"}
+    assert probe_runs["inventory"]["witnesses"]["visibilityAnswer"] == [
+        answered, answered, {"answered": [1, "attention", True], "refreshed": "attention", "released": "attention"},
+    ]
+
+
+def test_plan_read_crossing_a_release_keeps_its_execution_but_cannot_change_the_answer(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["crossing"] == [
+        {"read": [7, False], "released": False, "later": [8, False]},
+        {"read": [7, False], "released": False, "later": [8, False]},
+        {"read": [7, False], "released": False, "later": [8, False]},
+        {"read": [7, True], "released": True, "later": [8, True]},
+        {"read": [7, False], "released": True, "later": [8, True]},
     ]

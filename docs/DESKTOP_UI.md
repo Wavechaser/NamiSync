@@ -1431,13 +1431,23 @@ canceled."
 
 - An execution that failed, was partial or refused, was left incomplete by its own
   verification, or lost its recording or audit stands for good: only a new run answers
-  it. A mismatch stands until the host says that a later Verify cleared it
-  (`mismatch_cleared`, [rule](INTERFACES.md#closing-several-tasks)). Only a read of the
-  Plan brings that word, and a Verify ends on the Integrity page, which reads none: the
-  card stays red until the task's Sync page is next shown. A check that finds a new
-  mismatch takes the word back at once.
-- A standalone check's finding stands until the next check that completes and takes
-  files. One that was canceled, failed or took no file answers none.
+  it. A mismatch stands until the host says that a later Verify cleared it, which it never
+  does for a run that also lost its recording or audit
+  (`mismatch_cleared`, [rule](INTERFACES.md#closing-several-tasks)). The card
+  takes that answer from the release reply or a released task list row, even
+  on the Integrity page. A Plan read can arrive late and never changes the
+  answer. A check that finds a new mismatch takes it back at once.
+- A standalone check's finding stands while the host says that any file still needs
+  an answer (`check_unanswered`, same rule). A clean check of other files answers
+  none, and answers from separate checks add up. Acknowledge and Restore also say
+  what is left. The current check still shows its own result until another session
+  follows it. A degraded History audit stands until the next check that completes and
+  takes files. A check that left both keeps its card until each has its answer; with
+  only the audit left, a completed check's card names only that.
+- The answers come with a session's release, so between its end and its release the card
+  still shows an earlier finding. A file left unanswered adds no finding of its own: a
+  check canceled part way stays gray and Finished when its result names no problem, even
+  if it had found a file missing or changed.
 - A scan that completed but left something unread (`scan_unread`, same rule) makes the
   card yellow, Inventory scan incomplete, "Part of this location could not be scanned."
   The host says so as the scan's session is released, so until then the card keeps what
@@ -1546,10 +1556,8 @@ then leave out, so also when only the current task or one that has not started c
 otherwise it says "Nothing to close." `closeFinishedRule` in `task_status.js` proposes a
 task that is Finished or Not started, with its own Close open, nothing of it under way,
 no batch pair and its session released. It withholds a run canceled while checking
-files, for the host keeps those. Once a later scan or check of the task follows such a
-check, the page can no longer tell, so it may propose a task that the host keeps: the count
-is then one too high for each, and the notice says that it was kept. The rule may only
-withhold: the host decides again on each task proposed
+files, and any task with a file still unanswered, even after a later scan or check.
+The rule may only withhold. The host decides again on each task proposed
 ([Closing several tasks](INTERFACES.md#closing-several-tasks)).
 
 The click opens the dialog and settles which tasks it can close. While it is open that set
@@ -1564,10 +1572,11 @@ Its boxes choose from it, and its count and notes are read again at each render:
 | 11 tasks can be closed. | | "No tasks are chosen to close." when only the boxes leave none, "Nothing to close." when none is left; both disable Close tasks |
 
 Its notes say, where they apply, that tasks of the other groups stay open, how many of
-the ticked groups stay open and why (canceled while checking files, queued pairs, or busy, new or
-changed since it opened), that closing a task that has not started discards what was
-entered in it, and that hidden tasks are included. Cancel has the focus at first; the
-boxes come before it and Close tasks after it. It is built when first asked for.
+the ticked groups stay open and why (canceled while checking files, files still to check,
+queued pairs, or busy, new or changed since it opened), that closing a task that
+has not started discards what was entered in it, and that hidden tasks are included.
+Cancel has the focus at first. The boxes come before it and Close tasks after it.
+The dialog is built when first asked for.
 
 Close tasks reads the proposal once and sends one request, never sent again. No card says
 closing meanwhile. The tasks the host closed leave together, then the selection moves

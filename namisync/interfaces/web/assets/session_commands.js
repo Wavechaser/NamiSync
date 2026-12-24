@@ -6,7 +6,7 @@ import {
 } from "./bridge.js";
 import {
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
-  closeHoldsReview, controlState as taskControlState,
+  closeHoldsReview, controlState as taskControlState, observeVisibility,
   executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists,
   executionControlsCurrent, originalExecution, planCommand, planScopeReady, selectionCommitted, sessionState as taskSessionState, startRecovery,
 } from "./task_record.js";
@@ -30,7 +30,7 @@ function inventoryResultMessage(result, unconfirmed = false) {
 
 export function createSessionCommands({
   ownsTask, renderTasks, currentReviewTask, currentInventoryTask, taskShown,
-  executionConfirmation, rebaselineConfirmation, adoptTaskStart, refreshTasks,
+  executionConfirmation, rebaselineConfirmation, adoptTaskStart, refreshTasks, renewTaskList,
   followEligible, executionRefusalMessage, renewReviewAction, retainReviewOutcome,
   cancelReviewWindow, retireInventoryDetail, invalidateInventoryReview,
   readInventory, readPlan, readUncertainExecution, flushInventorySearch, abandonFolderCheck,
@@ -592,6 +592,8 @@ export function createSessionCommands({
           // The admitted identity and its live drain already own current task status.
         }
       } else {
+        observeVisibility(task, result.check_unanswered);
+        renewTaskList();
         attempt.message = inventoryResultMessage(result);
         invalidateInventoryReview(task);
         if (taskShown(task) && task.snapshot.requestId === requestId) {

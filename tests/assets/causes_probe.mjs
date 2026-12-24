@@ -8,6 +8,7 @@ const { cause, causeCodes, wording, ERROR_MESSAGES } = await import(pathToFileUR
 
 const examples = [
   ["close_wait", {}, null, "Wait for this Close request to finish."],
+  ["close_note_unanswered", { count: 2 }, null, "2 tasks stay open because some files still need to be checked or acknowledged. You can still close them on their own."],
   ["inventory_view_changed", {}, null, "View changed. Current inventory view shown."],
   ["plan_view_changed", {}, null, "View changed. Current view restored."],
   ["inventory_refused_scan", {}, null, "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory."],

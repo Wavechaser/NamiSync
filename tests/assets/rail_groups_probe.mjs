@@ -11,8 +11,8 @@ import { liveSnapshot, taskFixture, taskWith, terminalSnapshot } from "./task_fi
 
 const document = installFakeDom();
 const assets = new Map();
-const { TASK_GROUPS, cardTone, railDigest, taskGroup, taskStatusDigest } = await importAsset(process.argv[2], "task_status.js", assets);
-const { createTaskRecord, endedChecks, observeDrain, observeExecution, mismatchCleared, observeRelease, observeSession, scanUnread } = await importAsset(process.argv[2], "task_record.js", assets);
+const { TASK_GROUPS, cardTone, closeFinishedRule, railDigest, taskGroup, taskStatusDigest } = await importAsset(process.argv[2], "task_status.js", assets);
+const { createTaskRecord, endedChecks, observeDrain, observeExecution, mismatchCleared, observeRelease, observeSession, observeVisibility, scanUnread } = await importAsset(process.argv[2], "task_record.js", assets);
 const { createTaskRail } = await importAsset(process.argv[2], "rail.js", assets);
 const { cause } = await importAsset(process.argv[2], "causes.js", assets);
 
@@ -190,6 +190,9 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   for (const value of cases) {
     const { headline, integrity, recording, audit } = value.result;
     const group = taskGroup(ended(value.kind, value.state, value.result));
+    const owing = closeFinishedRule(ended(value.kind, value.state, value.result, { checkUnanswered: true }));
+    assert.equal(owing.group, group, value.name);
+    assert.notEqual(owing.withheld, null, value.name);
     // A task with an unread scan is kept whatever its session's result; none is Finished.
     assert.notEqual(taskGroup(ended(value.kind, value.state, value.result, { scanUnread: true })), "finished", value.name);
     if (value.settled) {
@@ -209,17 +212,10 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   const summary = (taskKind, kind, id, state, released, read = {}) => ({ task_id: "task", session_id: id, session_state: state,
     session_released: released, task_kind: taskKind, session_kind: kind, request_id: "9".repeat(32), predecessor: null,
     plan_request_id: taskKind === "sync-plan" ? PLAN : null, execution_session_id: taskKind === "sync-plan" ? EXECUTION : null, ...read });
-  // Beside sessions, a run holds reads of the Plan, each with the host's word on the
-  // execution's mismatch. unread: what the release of a session said of the task's scans.
-  const planRead = (mismatch_cleared, execution_revision) => ({ mismatch_cleared, execution_revision });
+  // Each release and the following list reads report the same task facts.
   const run = (taskKind, ...sessions) => {
-    let value = null, scans = false;
-    sessions.forEach((step, index) => {
-      if (!Array.isArray(step)) {
-        observeExecution(value, PLAN, { session_id: EXECUTION, result: value.snapshot.executionSnapshot.terminal_result, ...step });
-        return;
-      }
-      const [kind, state, fields, unread = scans] = step;
+    let value = null, facts = { scan_unread: false, check_unanswered: false, mismatch_cleared: false };
+    sessions.forEach(([kind, state, fields, changes], index) => {
       const id = kind === "sync-execution" ? EXECUTION : String(index).repeat(32);
       const admitted = summary(taskKind, kind, id, "active", false);
       if (value === null) value = createTaskRecord(admitted, "Task");
@@ -227,9 +223,10 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
       const snapshot = { ...terminalSnapshot("task", id, 3), session_state: state, lifecycle_state: state, terminal_result: result(fields) };
       // The same end, read twice.
       for (let read = 0; read < 2; read += 1) assert.equal(observeDrain(value, id, snapshot), true);
-      scans = unread;
-      observeRelease(value, id, unread);
-      for (let read = 0; read < 2; read += 1) observeSession(value, summary(taskKind, kind, id, state, true, { scan_unread: unread }));
+      facts = { ...facts, ...changes };
+      if (taskKind === "inventory") facts.mismatch_cleared = null;
+      observeRelease(value, id, facts.scan_unread, facts.check_unanswered, facts.mismatch_cleared);
+      for (let read = 0; read < 2; read += 1) observeSession(value, summary(taskKind, kind, id, state, true, facts));
     });
     return value;
   };
@@ -237,15 +234,21 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   const verify = (headline, integrity, fields = {}) => ["verify", "completed", { headline, integrity, ...fields }];
   const stopped = (kind, fields = {}) => [kind, "canceled", { headline: "canceled", canceled: true, integrity: "not-run", ...fields }];
   const refresh = ["inventory", "completed", { integrity: "not-run" }], refreshStopped = stopped("inventory");
-  const clean = verify("success", "verified"), wrong = verify("mismatch", "mismatch");
-  const partly = [...refresh, true], whole = [...refresh, false], UNREAD = "Part of this location could not be scanned.";
+  const owing = { check_unanswered: true }, answered = { check_unanswered: false };
+  const clean = [...verify("success", "verified"), answered], other = [...verify("success", "verified"), owing];
+  const wrong = [...verify("mismatch", "mismatch"), { ...owing, mismatch_cleared: false }];
+  const covers = [...verify("success", "verified"), { ...answered, mismatch_cleared: true }];
+  const partly = [...refresh, { scan_unread: true }], whole = [...refresh, { scan_unread: false }];
+  const UNREAD = "Part of this location could not be scanned.";
   const baseline = ["baseline", "completed", { integrity: "baselined" }];
   const queued = stopped("verify", { disposition: "unrun" }), midway = stopped("verify", { integrity: "incomplete" });
   const failed = sync("failed", "failed", { filesystem: "failed", error: "Disk error." }), partial = sync("partial", "completed", { filesystem: "partial" });
   const refused = sync("refused", "refused", { disposition: "unrun" }), mismatch = sync("mismatch", "completed", { integrity: "mismatch", phases: [{ phase: "verify", status: "completed" }] });
   const incomplete = sync("verification-incomplete", "completed", { integrity: "incomplete" });
+  // Lost History beside a finding on files.
+  const mismatchLost = sync("mismatch", "completed", { ...mismatch[2], audit: "degraded" });
+  const missingLost = [...verify("verification-incomplete", "missing", { audit: "degraded" }), owing];
   const audit = sync("degraded", "completed", { audit: "degraded" });
-  const cleared = planRead(true, 2);
   const later = (subject, how = "completed") => `A later ${subject} ${how}.`;
   const degradedScan = ["inventory", "completed", { headline: "degraded", integrity: "not-run", audit: "degraded" }];
   const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
@@ -263,22 +266,17 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     ...[[failed, "Execution failed", "error"], [partial, "Execution needs review", "error"], [refused, "Execution did not start", "error"],
       [incomplete, "Verification incomplete", "degraded"]].flatMap(([first, title, tone]) => [
       [[first, clean], title, tone, later("verification"), null], [[first, clean, refresh], title, tone, scanned, null]]),
-    // A mismatch takes the host's word, which only a read of the Plan brings.
+    // A clean Verify that did not clear the execution's mismatch.
     [[mismatch, clean], "Verification mismatch", "error", later("verification"), null],
     [[mismatch, clean, refresh], "Verification mismatch", "error", scanned, null],
-    [[mismatch, planRead(false, 1), clean, planRead(false, 1)], "Verification mismatch", "error", later("verification"), null],
-    // A check that finds a new one takes it back, though the Plan is not read again.
-    [[mismatch, clean, cleared, wrong, clean], "Verification mismatch", "error", later("verification"), null],
-    [[mismatch, clean, cleared, wrong, cleared, clean], "Verification mismatch", "error", later("verification"), null],
-    [[mismatch, clean, cleared, wrong, planRead(false, 3), clean], "Verification mismatch", "error", later("verification"), null],
+    [[mismatch, covers, wrong, clean], "Verification mismatch", "error", later("verification"), null],
     [[mismatch, queued], "Verification mismatch", "error", later("verification", "was canceled"), null],
     [[mismatch, midway, refresh], "Verification mismatch", "error", scanned, null],
     [[mismatch, baseline, refresh], "Verification mismatch", "error", scanned, null],
     [[mismatch, ["baseline", "completed", { integrity: "verified" }], refresh], "Verification mismatch", "error", scanned, null],
     [[mismatch, verify("degraded", "verified", { audit: "degraded" }), refresh], "Verification mismatch", "error", scanned, null],
     [[mismatch, verify("success", "not-run")], "Verification mismatch", "error", later("verification"), null],
-    [[sync("mismatch", "completed", { ...mismatch[2], audit: "degraded" }), clean], "Verification mismatch", "error",
-      `History recording degraded. ${later("verification")}`, null],
+    [[mismatchLost, clean], "Verification mismatch", "error", `History recording degraded. ${later("verification")}`, null],
     // A Verify of the task has its own finding, beside the execution's.
     [[failed, wrong, refresh], "Execution failed", "error", scanned, null],
     [[sync("success"), wrong, refresh], "Verification needs review", "error", scanned, null],
@@ -287,29 +285,39 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     [[sync("success"), partly, clean], "Inventory scan incomplete", "degraded", later("verification"), `${UNREAD} ${later("verification")}`],
     [[sync("success"), partly, refreshStopped], "Inventory scan incomplete", "degraded", scanStopped, `${UNREAD} ${scanStopped}`],
     [[audit, partly, clean], "Execution completed with issues", "degraded", `History recording degraded. ${later("verification")}`, null],
-    [[mismatch, clean, cleared, partly, clean], "Inventory scan incomplete", "degraded", later("verification"), null],
+    [[mismatch, covers, partly, clean], "Inventory scan incomplete", "degraded", later("verification"), null],
   ];
   const CHECKS = [
+    [[wrong, other], "Verification needs review", "error", later("verification"), null],
+    [[wrong, baseline, refresh], "Verification needs review", "error", scanned, null],
     [[wrong, refresh], "Verification needs review", "error", scanned, `Verification needs review. ${scanned}`],
     [[wrong, refresh, refreshStopped], "Verification needs review", "error", scanStopped, null],
     [[wrong, queued], "Verification needs review", "error", later("verification", "was canceled"), null],
     [[wrong, midway, refresh], "Verification needs review", "error", scanned, null],
     [[wrong, ["baseline", "completed", { integrity: "not-run" }]], "Verification needs review", "error", later("baseline"), null],
-    [[stopped("verify", { headline: "mismatch", integrity: "mismatch" }), refresh], "Verification needs review", "error", scanned,
+    [[[...stopped("verify", { headline: "mismatch", integrity: "mismatch" }), owing], refresh], "Verification needs review", "error", scanned,
       `Verification needs review. It was canceled before it finished. ${scanned}`],
     [[verify("degraded", "verified", { audit: "degraded" }), refresh], "Verification completed", "degraded", `History recording degraded. ${scanned}`, null],
+    // The files of a check and its lost History each stand until their own answer.
+    [[missingLost, [...refresh, answered]], "Verification completed", "degraded", `History recording degraded. ${scanned}`, `${AUDIT} ${scanned}`],
+    [[missingLost, [...refresh, answered], midway, refresh], "Verification completed", "degraded", `History recording degraded. ${scanned}`, null],
+    [[[...verify("verification-incomplete", "missing", { audit: "degraded", recording: "degraded" }), owing], [...refresh, answered]],
+      "Verification completed", "degraded", `History recording degraded. ${scanned}`, `${AUDIT} ${scanned}`],
+    // One that did not complete keeps its own words.
+    [[[...stopped("verify", { headline: "mismatch", integrity: "mismatch", audit: "degraded" }), owing], [...refresh, answered]],
+      "Verification needs review", "error", `History recording degraded. ${scanned}`, null],
+    [[missingLost, other], "Verification incomplete", "degraded", `History recording degraded. ${later("verification")}`, null],
     // Nor does one that took no file, whatever it reports.
     [[wrong, ["baseline", "completed", { headline: "degraded", integrity: "not-run", audit: "degraded" }], refresh], "Verification needs review", "error", scanned, null],
     // A canceled check answers none, whatever it had found; the worse finding shows.
     [[wrong, stopped("verify", { integrity: "modified" }), refresh], "Verification needs review", "error", scanned, null],
-    [[stopped("verify", { integrity: "modified" }), midway, refresh], "Verification canceled", "degraded", scanned,
+    [[[...stopped("verify", { integrity: "modified" }), owing], midway, refresh], "Verification canceled", "degraded", scanned,
       `Verification canceled. A checked file had been modified. ${scanned}`],
   ];
   const ANSWERED = [
-    ["sync-plan", [mismatch, clean, cleared], "Verification completed"], ["sync-plan", [mismatch, clean, cleared, refresh], "Inventory scan completed"],
-    ["sync-plan", [mismatch, clean, refresh, cleared], "Inventory scan completed"],
-    ["sync-plan", [mismatch, clean, cleared, baseline, refresh], "Inventory scan completed"], ["sync-plan", [mismatch, wrong, clean, cleared, refresh], "Inventory scan completed"],
-    ["sync-plan", [mismatch, clean, cleared, wrong, clean, planRead(true, 4)], "Verification completed"],
+    ["sync-plan", [mismatch, covers], "Verification completed"], ["sync-plan", [mismatch, covers, refresh], "Inventory scan completed"],
+    ["sync-plan", [mismatch, covers, baseline, refresh], "Inventory scan completed"], ["sync-plan", [mismatch, wrong, covers, refresh], "Inventory scan completed"],
+    ["sync-plan", [mismatch, covers, wrong, covers], "Verification completed"],
     ["sync-plan", [sync("success"), partly, whole], "Inventory scan completed"], ["inventory", [partly, whole], "Inventory scan completed"],
     ["sync-plan", [sync("canceled", "canceled", { canceled: true }), refresh], "Inventory scan completed"],
     ["sync-plan", [sync("canceled", "canceled", { canceled: true, disposition: "unrun" }), refresh], "Inventory scan completed"],
@@ -318,17 +326,19 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     // A check that never ran says nothing of the files, and a scan answers a scan.
     ["inventory", [refresh, ["verify", "refused", { headline: "refused", disposition: "unrun" }], refresh], "Inventory scan completed"],
     ["inventory", [["inventory", "failed", { headline: "failed" }], refresh], "Inventory scan completed"],
-    ["inventory", [refresh, wrong, baseline], "Baseline completed"], ["inventory", [refresh, midway, refresh], "Inventory scan completed"],
+    ["inventory", [refresh, wrong, other, clean], "Verification completed"],
+    ["inventory", [refresh, midway, refresh], "Inventory scan completed"],
+    ["inventory", [refresh, missingLost, clean], "Verification completed"], ["inventory", [refresh, missingLost, other, [...refresh, answered]], "Inventory scan completed"],
   ];
   for (const [taskKind, sessions, title, tone, line, detail] of [...FINDINGS.map((row) => ["sync-plan", ...row]),
     ...CHECKS.map(([sessions, ...row]) => ["inventory", [refresh, ...sessions], ...row])]) {
-    const name = sessions.map((step) => Array.isArray(step) ? `${step[0]} ${step[2].headline ?? "success"}` : `read ${step.mismatch_cleared}`).join(", ");
+    const name = sessions.map(([kind, , fields]) => `${kind} ${fields.headline ?? "success"}`).join(", ");
     const value = run(taskKind, ...sessions);
     const digest = railDigest(value, true), own = taskStatusDigest(value, true);
     assert.deepEqual([digest.title, cardTone(value, digest), digest.line, taskGroup(value)], [title, tone, line, "attention"], name);
     if (detail !== null) assert.equal(digest.detail, detail, name);
     assert.ok(digest.detail.endsWith(line.slice(line.indexOf("A later"))), name);
-    const [lastKind, lastState] = sessions.findLast(Array.isArray);
+    const [lastKind, lastState] = sessions.at(-1);
     assert.deepEqual([own.title, own.state], [`${{ inventory: "Inventory scan", verify: "Verification", baseline: "Baseline" }[lastKind]} ${lastState}`,
       lastState], `${name}: its own session's words do not change`);
     const rail = createTaskRail(callbacks);
@@ -369,7 +379,7 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   for (const [taskKind, sessions, title, tone, line, detail] of [
     ["inventory", [partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
     ["inventory", [refresh, wrong, clean, partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
-    ["inventory", [[...degradedScan, true]], "Inventory scan incomplete", "degraded", `${UNREAD} ${auditLine}`, `${UNREAD} ${AUDIT}`],
+    ["inventory", [[...degradedScan, { scan_unread: true }]], "Inventory scan incomplete", "degraded", `${UNREAD} ${auditLine}`, `${UNREAD} ${AUDIT}`],
     ["sync-plan", [incomplete, partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
     ["sync-plan", [failed, partly], "Execution failed", "error", `${scanned} ${UNREAD}`, `Disk error. ${scanned} ${UNREAD}`],
   ]) {
@@ -412,7 +422,86 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   assert.equal(railDigest(run("sync-plan", incomplete, degradedScan), true).title, "Inventory scan completed");
   for (const [taskKind, sessions, title] of ANSWERED) {
     const value = run(taskKind, ...sessions), digest = railDigest(value, true);
-    assert.deepEqual([digest.title, taskGroup(value)], [title, "finished"], sessions.map((step) => step[0] ?? "read").join(", "));
+    assert.deepEqual([digest.title, taskGroup(value)], [title, "finished"], sessions.map(([kind]) => kind).join(", "));
+  }
+  {
+    // A partial observation says nothing about any field it leaves out.
+    const value = run("sync-plan", mismatch, covers, [...verify("verification-incomplete", "missing"), owing], partly);
+    const row = summary("sync-plan", "inventory", SESSION, "completed", true);
+    const facts = () => [scanUnread(value), value.snapshot.checkUnanswered, mismatchCleared(value), endedChecks(value).length];
+    observeSession(value, { ...row, session_released: false });
+    observeRelease(value, SESSION);
+    assert.deepEqual(facts(), [true, true, true, 1], "omitted release fields");
+    observeSession(value, row);
+    assert.deepEqual(facts(), [true, true, true, 1], "omitted list fields");
+    observeRelease(value, SESSION, false, undefined, null);
+    assert.deepEqual(facts(), [false, true, false, 1], "null and false are answers");
+    assert.equal(value.snapshot.mismatchCleared, null);
+    observeSession(value, { ...row, check_unanswered: false });
+    assert.deepEqual(facts(), [false, false, false, 0]);
+  }
+  {
+    // Two checks together answer both files. Until release a clean check says
+    // nothing about the earlier files, even if a list read arrives meanwhile.
+    const value = run("inventory", refresh, wrong, other);
+    const row = summary("inventory", "verify", SESSION, "completed", false, { check_unanswered: false });
+    observeSession(value, row);
+    observeDrain(value, SESSION, terminalSnapshot("task", SESSION, 3));
+    observeSession(value, row);
+    assert.deepEqual([value.snapshot.checkUnanswered, endedChecks(value).length, taskGroup(value)], [true, 1, "attention"]);
+    const prior = value.snapshot;
+    observeRelease(value, SESSION, false, false, null);
+    assert.deepEqual([prior.endedChecks.length, endedChecks(value).length, taskGroup(value)], [1, 0, "finished"]);
+    assert.ok(Object.isFrozen(value.snapshot) && Object.isFrozen(value.snapshot.endedChecks));
+  }
+  {
+    // A lost release reply: the next released row answers both findings.
+    const value = run("sync-plan", mismatch, wrong);
+    const row = summary("sync-plan", "verify", SESSION, "completed", false, { mismatch_cleared: true, check_unanswered: false });
+    observeSession(value, row);
+    observeDrain(value, SESSION, terminalSnapshot("task", SESSION, 3));
+    assert.deepEqual([mismatchCleared(value), taskGroup(value)], [false, "attention"]);
+    observeSession(value, { ...row, session_released: true });
+    assert.deepEqual([mismatchCleared(value), taskGroup(value)], [true, "finished"]);
+    // A new mismatch takes it back before release, even without a Plan read.
+    const next = { ...row, session_id: "7".repeat(32) };
+    observeSession(value, next);
+    observeDrain(value, next.session_id, { ...terminalSnapshot("task", next.session_id, 3), terminal_result: result(wrong[2]) });
+    assert.equal(mismatchCleared(value), false);
+    observeSession(value, next);
+    assert.equal(mismatchCleared(value), false, "an unreleased row cannot take back a new mismatch");
+    const execution = { session_id: EXECUTION, result: result(mismatch[2]), mismatch_cleared: true, execution_revision: 7 };
+    assert.equal(observeExecution(value, PLAN, execution), true);
+    assert.equal(mismatchCleared(value), false, "a Plan read cannot take it back either");
+    observeRelease(value, next.session_id, false, false, false);
+    assert.equal(endedChecks(value).length, 1, "the released session itself stays");
+    const prior = run("sync-plan", mismatch, covers, [...verify("verification-incomplete", "missing"), owing]);
+    const replacement = createTaskRecord({ ...next, task_id: "new", predecessor: { task_id: prior.id } }, prior.label);
+    assert.deepEqual([mismatchCleared(replacement), replacement.snapshot.checkUnanswered, endedChecks(replacement).length], [false, false, 0]);
+  }
+  {
+    const canceled = run("inventory", refresh, [...midway, owing]);
+    assert.deepEqual([railDigest(canceled).state, taskGroup(canceled)], ["canceled", "finished"]);
+    const after = run("inventory", refresh, [...midway, owing], refresh);
+    assert.deepEqual(closeFinishedRule(after), { group: "finished", withheld: "unanswered" });
+    const history = verify("degraded", "verified", { audit: "degraded" });
+    assert.equal(taskGroup(run("inventory", refresh, history, midway, refresh)), "attention");
+    assert.equal(taskGroup(run("inventory", refresh, history, verify("success", "not-run"), refresh)), "attention");
+    assert.equal(taskGroup(run("inventory", refresh, history, clean)), "finished");
+    const recorded = verify("degraded", "verified", { recording: "degraded" });
+    assert.equal(taskGroup(run("inventory", refresh, [...recorded, owing], other)), "attention");
+    assert.equal(taskGroup(run("inventory", refresh, [...recorded, owing], [...refresh, answered])), "finished");
+    const baselined = verify("verification-incomplete", "baselined");
+    const created = run("inventory", refresh, baselined);
+    assert.deepEqual([endedChecks(created).length, railDigest(created).title, taskGroup(created)], [0, "Baseline created", "finished"]);
+    assert.equal(taskGroup(run("inventory", refresh, wrong, baselined)), "attention");
+    assert.equal(taskGroup(run("inventory", refresh, wrong, history)), "attention");
+  }
+  // An Acknowledge that answers the last file leaves the lost History.
+  for (const check of [missingLost, verify("degraded", "verified", { audit: "degraded" })]) {
+    const value = run("inventory", refresh, check, [...refresh, owing]);
+    observeVisibility(value, false);
+    assert.deepEqual([railDigest(value, true).title, taskGroup(value)], ["Verification completed", "attention"]);
   }
   const kept = (...sessions) => endedChecks(run("inventory", refresh, ...sessions)).map(({ state }) => state);
   assert.deepEqual(kept(wrong, stopped("verify", { integrity: "modified" })), ["canceled", "completed"], "an end read twice counts once");
@@ -431,16 +520,13 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     assert.deepEqual([endedChecks(value).length, railDigest(value, true).title], [1, "Verification needs review"]);
   }
   // A Verify answers the execution before it, not one that follows.
-  const again = run("sync-plan", mismatch, clean, cleared);
+  const again = run("sync-plan", mismatch, covers);
   observeSession(again, { ...summary("sync-plan", "sync-execution", SESSION, "active", false), execution_session_id: SESSION });
   observeDrain(again, SESSION, { ...terminalSnapshot("task", SESSION, 3), terminal_result: result({ headline: "mismatch", integrity: "mismatch" }) });
   observeSession(again, { ...summary("sync-plan", "inventory", "8".repeat(32), "active", false), execution_session_id: SESSION });
   observeDrain(again, "8".repeat(32), terminalSnapshot("task", "8".repeat(32), 3));
   assert.equal(railDigest(again, true).title, "Verification mismatch");
-  // The host's word is about one execution and says nothing of another.
-  const stale = (id) => ended("sync-execution", "completed", { headline: "mismatch", integrity: "mismatch" }, { executionSessionId: SESSION,
-    originalExecutionFact: { planRequestId: PLAN, execution: { session_id: id, execution_revision: 1, result: null, mismatch_cleared: true } } });
-  assert.deepEqual([SESSION, EXECUTION].map((id) => mismatchCleared(stale(id))), [true, false]);
+  assert.equal(mismatchCleared(again), false);
   // A session with a finding of its own, or one still running, words the card itself.
   const own = run("sync-plan", failed, ["inventory", "failed", { headline: "failed" }]);
   assert.equal(railDigest(own, true).title, "Inventory scan failed");

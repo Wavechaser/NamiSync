@@ -404,6 +404,7 @@ function showData(page) {
 
 const session = createSessionCommands({
   ownsTask: task => tasks.get(task.id) === task, renderTasks, currentReviewTask, currentInventoryTask,
+  renewTaskList: taskCommands.setupActions.renewTaskList,
   executionConfirmation, rebaselineConfirmation, adoptTaskStart, refreshTasks, followEligible,
   executionRefusalMessage, renewReviewAction, retainReviewOutcome, cancelReviewWindow, retireInventoryDetail,
   invalidateInventoryReview, taskShown: task => currentTask() === task && taskPageShown(),

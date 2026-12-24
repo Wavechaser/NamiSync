@@ -44,6 +44,10 @@ export function observeSession(task, summary) {
     originalExecutionFact: keepExecution ? previous.originalExecutionFact : null,
     linkedVerificationStarted: keepExecution ? previous.linkedVerificationStarted : false,
     endedChecks: previous?.endedChecks ?? NO_CHECKS,
+    checkUnanswered: previous?.checkUnanswered ?? false,
+    mismatchCleared: keepExecution ? previous.mismatchCleared : null,
+    // Until release the row still describes the preceding check.
+    ...summary.session_released && releasedFacts(task, summary.session_id, summary.check_unanswered, summary.mismatch_cleared),
     // About the task, not its session; a start's receipt does not say.
     scanUnread: summary.scan_unread ?? previous?.scanUnread ?? false,
     // The task this one replaced, as of the last list read; a start's receipt names none.
@@ -65,17 +69,31 @@ export function observeExecution(task, planId, execution) {
   return true;
 }
 
-// Whether an ended check has nothing to keep: it succeeded without taking a file,
-// or was canceled before it had found anything.
-function checkFoundNothing(result) {
-  return result.headline === "success" ? result.integrity === "not-run"
-    : result.headline === "canceled" && !["modified", "missing"].includes(result.integrity)
-      && result.recording !== "degraded" && result.audit !== "degraded";
+// What an ended check left: files the host may want an answer for, and a lost
+// History audit, which no file answers. Each part stands until its own answer.
+function checkFinding(result) {
+  const clean = ["success", "degraded"].includes(result.headline)
+    || result.headline === "verification-incomplete" && result.integrity === "baselined"
+    || result.headline === "canceled" && !["modified", "missing"].includes(result.integrity);
+  return { files: !clean || result.recording === "degraded", history: result.audit === "degraded" };
 }
 
-// Whether a check answers the task's checks before it: it completed and took files,
-// whichever they were. The one place to read the host's word on that instead.
-const answersEarlierChecks = (state, result) => state === "completed" && result.integrity !== "not-run";
+const standing = (checks) => Object.freeze(checks.filter((check) => check.files || check.history));
+
+function checkFacts(task, checkUnanswered, current = null) {
+  if (checkUnanswered === undefined) return {};
+  const checks = endedChecks(task);
+  return { checkUnanswered, endedChecks: checkUnanswered ? checks : standing(checks.map((check) =>
+    check.sessionId === current || !check.files ? check : Object.freeze({ ...check, files: false, answered: true }))) };
+}
+
+function releasedFacts(task, id, checkUnanswered, mismatchCleared) {
+  return { ...checkFacts(task, checkUnanswered, id), ...mismatchCleared !== undefined && { mismatchCleared } };
+}
+
+export function observeVisibility(task, checkUnanswered) {
+  publish(task, checkFacts(task, checkUnanswered));
+}
 
 export function observeDrain(task, id, value) {
   const facts = task.snapshot;
@@ -96,24 +114,22 @@ export function observeDrain(task, id, value) {
   }
   const result = value.terminal_result;
   const checked = ["baseline", "verify", "rebaseline"].includes(facts.sessionKind);
-  // A new mismatch reopens the execution's, before the Plan is read again to say so.
-  if (checked && result?.integrity === "mismatch" && facts.originalExecutionFact?.execution.mismatch_cleared) {
-    changes.originalExecutionFact = { ...facts.originalExecutionFact,
-      execution: { ...facts.originalExecutionFact.execution, mismatch_cleared: false } };
-  }
-  // One that answers none is kept beside them only for what it found itself.
-  if (checked && result?.disposition === "ran" && !checkFoundNothing(result)) {
-    const check = Object.freeze({ sessionId: id, kind: facts.sessionKind, state: value.session_state, result });
-    changes.endedChecks = Object.freeze([check, ...answersEarlierChecks(value.session_state, result) ? []
-      : facts.endedChecks.filter((earlier) => earlier.sessionId !== id)]);
+  // A new mismatch reopens the execution's even before release.
+  if (checked && result?.integrity === "mismatch") changes.mismatchCleared = false;
+  if (checked && result?.disposition === "ran") {
+    const tookFiles = value.session_state === "completed" && result.integrity !== "not-run";
+    const earlier = facts.endedChecks.filter((check) => check.sessionId !== id);
+    changes.endedChecks = standing([
+      Object.freeze({ sessionId: id, kind: facts.sessionKind, state: value.session_state, result, ...checkFinding(result) }),
+      ...tookFiles ? earlier.map((check) => check.history ? Object.freeze({ ...check, history: false }) : check) : earlier]);
   }
   publish(task, changes);
   return true;
 }
 
-export function observeRelease(task, id, scanUnread = task.snapshot.scanUnread) {
+export function observeRelease(task, id, scanUnread = task.snapshot.scanUnread, checkUnanswered, mismatchCleared) {
   if (task.snapshot.sessionId !== id) return false;
-  publish(task, { sessionReleased: true, scanUnread });
+  publish(task, { sessionReleased: true, scanUnread, ...releasedFacts(task, id, checkUnanswered, mismatchCleared) });
   return true;
 }
 
@@ -379,16 +395,15 @@ export function shownFunction(task) {
 }
 export const originalExecutionFact = (task) => task?.snapshot.originalExecutionFact;
 export const linkedVerificationStarted = (task) => task?.snapshot.linkedVerificationStarted;
-// Whether a later Verify cleared the execution's mismatch: the host's word, known
-// only from a Plan read since. Unknown is false.
-export const mismatchCleared = (task) => originalExecution(task)?.mismatch_cleared === true;
+// Release and the released list row carry the answer. A Plan read may predate both.
+export const mismatchCleared = (task) => task?.snapshot.mismatchCleared === true;
+export const checkUnanswered = (task) => task?.snapshot.checkUnanswered === true;
 // Whether a completed scan of the task left something unread that no later scan of
 // the whole location has read: the host's word, as of its last list or release reply.
 export const scanUnread = (task) => task?.snapshot.scanUnread === true;
-// The task's standalone checks that no later one has answered, newest first, each
-// {sessionId, kind, state, result}: the last that completed and took files, and
-// those since that did not but had something to report.
-export const endedChecks = (task) => task?.snapshot.endedChecks ?? NO_CHECKS;
+// Standalone checks with findings that still stand, newest first. One is answered
+// when its files are and only its lost History audit stands.
+export const endedChecks = (task) => task?.snapshot?.endedChecks ?? NO_CHECKS;
 export const reviewLoading = (task) => task?.review.reviewLoading;
 export function executionControlsCurrent(task) {
   const reviewed = task?.review.reviewSessionId;

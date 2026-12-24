@@ -100,6 +100,8 @@ const inventorySummary = () => ({ ...inventory.summary, task_id: TASK,
 const NEVER = () => new Promise(() => {});
 // What the host answers each command, read when the command is sent.
 const replies = {
+  acknowledgeInventory: () => ({ action: "acknowledge", check_unanswered: server.unanswered }),
+  restoreInventory: () => ({ action: "restore", check_unanswered: server.unanswered }),
   openPlanView: () => planSummary(),
   getPlanWindow: (_task, revision, offset) => planWindow(revision, offset),
   getPlanAnchor: () => ({ disposition: "current", index: 0 }),
@@ -135,7 +137,12 @@ globalThis.flowBridge = (name, args) => {
   if (name === "echoReadiness") return { acknowledged: true };
   if (name === "listTasks") {
     cell.listed = true;
-    return { tasks: [cell.summary, OTHER_SUMMARY, ...cell.others] };
+    const value = { tasks: [cell.summary, OTHER_SUMMARY, ...cell.others] };
+    if (cell.holdList) {
+      cell.holdList = false;
+      return new Promise(resolve => { cell.finishList = () => resolve(value); });
+    }
+    return value;
   }
   if (name === "readSetup") return args[0] === undefined || args[0] === OTHER ? NEVER() : { snapshot: {
     setup_state: "frozen", task_kind: "sync-plan", options: null, source: null, target: null, plan_again: {},
@@ -202,7 +209,8 @@ const modules = await assetModules(assetRoot, {
 });
 const { causeCodes } = await modules.load("causes.js");
 const { TaskCloseUncertainError } = await modules.load("bridge.js");
-const { railDigest } = await modules.load("task_status.js");
+const { railDigest, taskGroup } = await modules.load("task_status.js");
+const { endedChecks, mismatchCleared } = await modules.load("task_record.js");
 installCauseHolderCheck(causeCodes());
 
 async function settle() {
@@ -1499,9 +1507,61 @@ async function hiddenRelease() {
   return { whileAway, released, opens: loadsSince(returning), windows: windowVersionsSince(returning) };
 }
 
-// A Verify of a mismatched sync task ends on its Integrity page. The release's reply
-// says what the task's scans left unread; only a Plan read says whether the mismatch is
-// cleared, so the card keeps it until the Sync page is shown.
+// A revision 7 response can still predate the release, even on the first Plan read.
+async function crossingRead(command, releaseFirst, cleared) {
+  const { app, task } = await freshReview({ ...SESSION_CHANGE, session_released: false }, call => call.name === command);
+  const late = cell.held;
+  const result = { headline: "mismatch", integrity: "mismatch", disposition: "ran", recording: "ok", audit: "ok",
+    canceled: false, error: null };
+  const execution = { ...EXECUTION, execution_revision: 7, result, mismatch_cleared: !cleared };
+  // Isolate the held response from any later read.
+  cell.refuseAll = call => call.name.includes("Plan");
+  const release = () => cell.acceptRelease(TASK, SESSION_CHANGE.session_id, false, !cleared, cleared);
+  if (releaseFirst) release();
+  late.resolve({ ...late.value, execution });
+  await settle();
+  const read = [task.snapshot.originalExecutionFact?.execution.execution_revision, mismatchCleared(task)];
+  if (!releaseFirst) release();
+  await settle();
+  const released = mismatchCleared(task);
+  cell.refuseAll = null;
+  server.execution = { ...execution, execution_revision: 8 };
+  await app.readPlan(task);
+  await settle();
+  return { read, released, later: [task.snapshot.originalExecutionFact?.execution.execution_revision, mismatchCleared(task)] };
+}
+
+// An answer about missing files changes what a later scan carries, while the
+// check itself still words its own result.
+async function visibilityAnswer(kind, unanswered) {
+  const check = { ...SCAN_ONLY, session_kind: "verify", session_released: false };
+  const { task } = await freshReview(check, null, 2);
+  const finish = (session_id, terminal_result) => cell.update({ session_id, session_state: "completed",
+    lifecycle_state: "completed", session_progress: null, phase: null, active_item: null, terminal_result,
+    presentation: { item_percent: null } });
+  const result = { disposition: "ran", recording: "ok", audit: "ok", canceled: false, error: null };
+  finish(check.session_id, { ...result, headline: "verification-incomplete", integrity: "missing" });
+  cell.acceptRelease(TASK, check.session_id, false, true, null);
+  await settle();
+  cell.holdList = true;
+  await listAgain({ ...check, session_released: true, check_unanswered: true });
+  server.unanswered = unanswered;
+  pages().onVisibility(review(task), kind, null);
+  await settle();
+  cell.summary = { ...cell.summary, check_unanswered: unanswered };
+  cell.finishList();
+  await settle();
+  const answered = [endedChecks(task).length, taskGroup(task), task.snapshot.checkUnanswered];
+  const scan = { ...SCAN_ONLY, session_id: "8".repeat(32), session_state: "active", session_released: false };
+  await listAgain(scan);
+  finish(scan.session_id, { ...result, headline: "success", integrity: "not-run" });
+  const refreshed = taskGroup(task);
+  cell.acceptRelease(TASK, scan.session_id, false, unanswered, null);
+  await settle();
+  return { answered, refreshed, released: taskGroup(task) };
+}
+
+// A Verify on Integrity clears the execution's mismatch without visiting Sync.
 async function factsAfterVerify(scanUnread) {
   const { task } = await freshReview(TASK_SUMMARY, null, 1);
   const card = () => { const { title, state } = railDigest(task, true); return [title, state]; };
@@ -1517,7 +1577,7 @@ async function factsAfterVerify(scanUnread) {
   await settle();
   server.execution = { ...server.execution, execution_revision: 3, mismatch_cleared: true };
   const mark = cell.calls.length;
-  cell.acceptRelease(TASK, SESSION_CHANGE.session_id, scanUnread);
+  cell.acceptRelease(TASK, SESSION_CHANGE.session_id, scanUnread, false, true);
   await settle();
   const released = { planReads: reviewCallsSince(mark).filter(call => call.name.includes("Plan")).length, card: card() };
   probe.pane("plan"); await settle();
@@ -1660,6 +1720,9 @@ const witnesses = {
     planReturnWhileAppliedViewReplyIsHeld: await planReturnWhileAppliedViewReplyIsHeld(),
     searchDuringRevealAndFailedReturn: await searchDuringRevealAndFailedReturn(),
     failureDuringLoad: await failureDuringLoad(),
+    crossing: [await crossingRead("openPlanView", true, false), await crossingRead("openPlanView", false, false),
+      await crossingRead("getPlanWindow", true, false), await crossingRead("getPlanWindow", true, true),
+      await crossingRead("getPlanWindow", false, true)],
     staleWindowFailure: await staleWindowFailure(),
     firstReadFailure: await firstReadFailure(), endedUnreleasedReloadFails: await endedUnreleasedReloadFails(),
     paneBounceDuringRecovery: await paneBounceDuringRecovery(), reloadAfterFailedLoad: await reloadAfterFailedLoad(),
@@ -1677,6 +1740,8 @@ const witnesses = {
     overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose(),
     closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead(),
     priorInventoryPublication: await priorInventoryPublication(),
+    visibilityAnswer: [await visibilityAnswer("acknowledge", false), await visibilityAnswer("restore", false),
+      await visibilityAnswer("acknowledge", true)],
     factsAfterVerify: [await factsAfterVerify(false), await factsAfterVerify(true)] }),
   newerSearchWins: await newerSearchWins(),
   searchDuringPendingViewLeavesFollow: await searchDuringPendingViewLeavesFollow(),
