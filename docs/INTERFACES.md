@@ -925,15 +925,33 @@ decides, over the whole scan result, as each scan is recorded:
 | Names that differ only in case | Yes: the inventory cannot tell them apart |
 | A folder it had already met under another path (`duplicate_identity`) | Yes: it did not enter it there |
 | Hard links of one file (`duplicate_identity`, `multi_link`) | No: each was recorded |
+| One of Windows' own folders at the root of the volume, or anything beneath it, that Windows denied | No: see below |
 | A junction, other link or cloud placeholder | No |
 
 An incomplete scan with no warning that accounts for it counts as unread, and so
 does a completed one whose details are gone. Warnings are never cut short: a scan
 over their limit is refused.
 
-The root of an NTFS drive holds a folder that Windows protects and NamiSync cannot
-list, `System Volume Information`. Every whole-location scan of such a location
-therefore counts as unread, and a bulk close keeps its task.
+Windows keeps some folders at the root of a drive for itself, and denies them or
+the folders of other accounts beneath them. A scan of a volume's root is not unread
+for these: `System Volume Information`, `$RECYCLE.BIN`, `WindowsApps`, `WpSystem`,
+`Recovery`, `Config.Msi`, and the folders a disk check leaves, `found.000` to
+`found.999`. The list is fixed, and case does not matter. Only a denial (Windows
+error 5) is excused; any other failure there counts, and so does a denied path that
+the scan was asked for by name. The scan itself stays incomplete and still reports
+the folder, so planning and recording withhold what they did before.
+
+The same names anywhere else count as unread, also directly under a location that is
+not the root of its volume. These cases are known and left as they are, so a scan that
+is denied one of them still shows as incomplete:
+
+- `WindowsApps` under `Program Files`, and `WpSystem` or `ModifiableWindowsApps` there
+  if Windows denies them;
+- folders inside `Windows`, such as `System32\config`, `CSC`, `Prefetch` and `Temp`;
+- protected folders under a user profile, and the profiles of other accounts;
+- `PerfLogs` at the root of the system drive.
+
+So the root of a system drive still counts as unread, and a bulk close keeps its task.
 
 The page reads the same two facts the recheck uses. `scan_unread` is about the
 task: it is on every row of `list_tasks` and in the reply to

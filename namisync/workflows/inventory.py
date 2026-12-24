@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -1823,7 +1824,7 @@ def run_inventory(
             request.subtree_roots,
             recall=scan_recall_summary(scan),
             ledger_instance=ledger_instance,
-            unread=scan_left_unread(scan),
+            unread=scan_left_unread(scan, at_volume_root=not resolution.binding.volume_relative_path),
         )
     )
     return OperationResult(SessionState.COMPLETED)
@@ -1934,7 +1935,7 @@ def run_integrity(
                     _inventory_publication_warnings(scan, location_id, scope_token, deps),
                     recall=scan_recall_summary(scan),
                     ledger_instance=ledger_instance,
-                    unread=scan_left_unread(scan),
+                    unread=scan_left_unread(scan, at_volume_root=not resolution.binding.volume_relative_path),
                 )
             )
             if not scan.complete and not (
@@ -3176,12 +3177,42 @@ def _require_integrity_candidate_rows(
     return rows
 
 
-def scan_left_unread(scan: ScanResult) -> bool:
+# Folders that Windows creates at the root of a drive and keeps from the user,
+# as path keys. Windows denies some of them whole. Of others it denies only the
+# folders of other accounts, so a denial anywhere beneath counts as theirs.
+_WINDOWS_ROOT_FOLDERS = frozenset({
+    "SYSTEM VOLUME INFORMATION", "$RECYCLE.BIN", "WINDOWSAPPS", "WPSYSTEM", "RECOVERY", "CONFIG.MSI",
+})
+# A disk check puts what it recovers in FOUND.000, FOUND.001 and so on.
+_DISK_CHECK_FOLDER = re.compile(r"FOUND\.[0-9]{3}")
+
+
+def _denied_by_windows(warning: ScanWarning, key: str | None) -> bool:
+    """Whether a scan of a volume root was denied one of Windows' own folders.
+
+    The scanner reports a folder it could not list as an enumeration error, for
+    whatever cause. Only the detail names that cause: Python begins it with the
+    Windows error number, in every language. A detail without it is no denial.
+    """
+
+    folder = "" if key is None else key.split("\\", 1)[0]
+    return (
+        (folder in _WINDOWS_ROOT_FOLDERS or _DISK_CHECK_FOLDER.fullmatch(folder) is not None)
+        and warning.code in {ScanWarningCode.ACCESS_DENIED, ScanWarningCode.ENUMERATION_ERROR}
+        and warning.detail.startswith("[WinError 5] ")
+    )
+
+
+def scan_left_unread(scan: ScanResult, *, at_volume_root: bool = False) -> bool:
     """Whether a scan failed to read something that it was asked to read.
 
     An incomplete scan is not enough: the scanner never enters a junction, a
     link to a folder or a cloud placeholder folder, and that alone makes it
-    incomplete. Any other cause counts, a kind of warning not named here too.
+    incomplete. Nor does a folder count that Windows keeps for itself, if the
+    scan's root is that of its volume and it was not asked for that folder by
+    name. Any other cause counts, a kind of warning not named here too. This
+    says nothing of what is missing: planning and recording go by
+    ``scan.complete``.
     """
 
     if scan.complete:
@@ -3197,7 +3228,10 @@ def scan_left_unread(scan: ScanResult) -> bool:
             None if warning.rel_path is None
             else normalize_relative_path(warning.rel_path, allow_root=True)
         )
-        if warning.code in {ScanWarningCode.REPARSE_POINT, ScanWarningCode.PLACEHOLDER}:
+        if (
+            warning.code in {ScanWarningCode.REPARSE_POINT, ScanWarningCode.PLACEHOLDER}
+            or (at_volume_root and key not in requested and _denied_by_windows(warning, key))
+        ):
             left_out = True
         elif not (
             warning.code is ScanWarningCode.MULTI_LINK

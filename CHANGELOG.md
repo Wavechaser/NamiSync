@@ -384,6 +384,17 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Do not count Windows' own folders at a drive root as unread (2026-12-25)
+
+- A scan of a whole drive no longer turns its card yellow, or keeps its task from
+  a bulk close, only because Windows denies its own folders there: `System Volume
+  Information`, `$RECYCLE.BIN`, `WindowsApps`, `WpSystem`, `Recovery`, `Config.Msi`
+  and the `found.000` series a disk check leaves. The Inventory page still lists
+  them as not read.
+- Anything else that could not be read still counts, and so do these names
+  anywhere but the root of a drive, such as `WindowsApps` under `Program Files`.
+  The root of a system drive therefore still shows as incomplete.
+
 #### Close finished tasks together (2026-12-24)
 
 - The rail's Actions menu has a new action, Close finished tasks. A dialog says how many
@@ -483,8 +494,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   uses it yet.
 - A completed scan counts against a task only when something could not be read
   or represented, until a later scan reads the whole location. A junction, a
-  folder link or a cloud placeholder does not count. The root of an NTFS drive
-  always holds a folder Windows will not list, so its scans do count.
+  folder link or a cloud placeholder does not count.
 - A sync whose verification found a mismatch is closed once one later Verify
   has found all of those files correct; a new mismatch keeps the task again. A
   failed, partial or refused sync, or one with a lost recording, is still kept.

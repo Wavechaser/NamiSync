@@ -216,7 +216,10 @@ a plan session canceled before it saves nothing, and one canceled during or afte
 it completes. The inventory workflow
 retains `InventoryDetails` after scan and recording. Its `unread` is judged on the
 whole scan result, as the retained warnings omit the absence of a file that was
-already recorded missing. The local runtime owns
+already recorded missing, and on whether the binding's root is that of its volume,
+where Windows' own denied folders do not count
+([rule](INTERFACES.md#closing-several-tasks)). It decides no effect: planning,
+recording and checks go by `ScanResult.complete`. The local runtime owns
 these retained values; the service's `get_plan_projection` and
 `get_task_inventory_projection` compose the workflow-owned projection builders
 with the admitted plan or current ledger rows and retained scan warnings.

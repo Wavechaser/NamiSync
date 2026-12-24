@@ -1770,6 +1770,28 @@ def test_details_say_that_a_scan_left_something_unread_even_if_its_warning_is_om
     assert omitted.warnings == (link,) and omitted.unread
 
 
+@pytest.mark.parametrize("relative", ["", "managed"])
+def test_details_excuse_a_denied_folder_of_windows_only_in_a_scan_of_the_volume_root(
+    tmp_path: Path, relative: str,
+) -> None:
+    prepared, deps = _seeded_integrity_case(tmp_path)
+    details: list[InventoryDetails] = []
+    deps = replace(deps, save_details=details.append)
+    binding = _binding(tmp_path / "mount", relative)
+    denied = ScanWarning(
+        ScanWarningCode.ENUMERATION_ERROR, "System Volume Information", "[WinError 5] Access is denied: 'x'")
+    deps.scanner.warnings, deps.scanner.complete = (denied,), False
+
+    run_inventory(InventoryWorkflowRequest("scan", binding), _context(), deps)
+    # A check goes by the scan's own completeness and still refuses.
+    checked = run_integrity(
+        IntegrityWorkflowRequest("check", binding, IntegrityMode.VERIFY),
+        _context(), _integrity_dependencies(deps, _complete_integrity_selection))
+    assert checked.status is SessionState.FAILED and checked.error.type_name == "InventoryScopeIncomplete"
+    # The scan still reports the folder, whether or not it counts.
+    assert [(item.complete, item.warnings, item.unread) for item in details] == [
+        (False, (denied,), relative != "")] * 2
+
 def test_a_scan_with_more_warnings_than_the_limit_is_refused_and_not_cut_short(tmp_path: Path, monkeypatch) -> None:
     prepared, deps = _seeded_integrity_case(tmp_path)
     details: list[InventoryDetails] = []

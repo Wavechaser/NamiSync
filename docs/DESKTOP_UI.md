@@ -1445,7 +1445,7 @@ canceled."
   incomplete for one that has now read everything. It describes the task, not one
   session: it stands behind any other finding, across later checks and canceled scans,
   until the host says that a scan read the whole location. The card names no Refresh, for
-  one does not always help: the root of an NTFS drive never reads whole.
+  one does not always help: the root of a system drive never reads whole.
 - A later session with a red finding of its own words the card itself. One with a
   yellow finding does too, unless an earlier red one stands: the card keeps that one,
   and its line ends in the later session's own words, such as "A later inventory scan
