@@ -1616,7 +1616,12 @@ Checkpoints:
     is later deleted or moved.
   - **Decision** (user, 2026-12-25). A file acknowledged as missing
     leaves the selection when the Inventory view is rebuilt, so a hidden
-    tick cannot make every later check report it missing.
+    tick cannot make every later check report it missing.  - **Decision** (user, 2026-12-25). Windows' own protected folders at a
+    drive root do not count as "could not be read": `System Volume
+    Information`, `$RECYCLE.BIN`, `WindowsApps`, `WpSystem` and the like,
+    as a bounded list, only at the volume root and only when access is
+    denied. The same names elsewhere, commonly `WindowsApps` under
+    `Program Files`, are documented and left as they are for B10.
   - **Remaining.** The covering-check rule for standalone checks; the
     cleared-mismatch fact on release; acknowledged files leaving the
     selection; the dialog; the full-rail checkpoint with B9 replacements.
