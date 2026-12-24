@@ -94,7 +94,7 @@ async function page() {
         resolve({ transport_version: 1, response_token: request.request_id, response: this.kept });
         return flush();
       },
-      settle(result = { task_id: request.payload.task_id, session_id: request.payload.session_id }) {
+      settle(result = { task_id: request.payload.task_id, session_id: request.payload.session_id, scan_unread: false }) {
         return this.answer({ ok: true, result });
       },
       refuse(code, message) { return this.answer({ ok: false, error: { code, message } }); },

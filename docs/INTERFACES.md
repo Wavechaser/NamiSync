@@ -893,8 +893,8 @@ detach. A task is safe to close when all of these hold:
   (`run_degraded`, which also keeps a replaced task listed), even if a later one
   was sound. Planning and a canceled scan never set it, so they count only while
   they are the task's current outcome;
-- no completed scan was incomplete since the last complete one of the whole
-  location. Such a scan still completes, so its result cannot show it.
+- no completed scan has left something unread since the last one that read the
+  whole location. Such a scan still completes, so its result cannot show it.
 
 `outcome_settled` in `workflows/views.py` decides what is settled. Nothing is
 unless its recording and audit are clean, a canceled run included, because the
@@ -910,10 +910,36 @@ task may hold the only account of what it did. Beyond that:
   while paused reports only the files it reached, so if all of those verified, it
   is settled.
 
-A scan is incomplete not only when a folder cannot be read. A junction, a link to
-a folder or a cloud placeholder folder anywhere in the location makes it so too, as
-the scan does not enter one. While the location contains one, every scan of the
-whole location is incomplete, and a task that completed one is never closed in bulk.
+An incomplete scan has not always left something unread. A junction, a link to a
+folder or a cloud placeholder folder makes a scan incomplete too, as the scan does
+not enter one, but nothing failed. `scan_left_unread` in `workflows/inventory.py`
+decides, over the whole scan result, as each scan is recorded:
+
+| What an incomplete scan warned of | Unread |
+| --- | --- |
+| A folder it could not list, an entry it was refused or got an error for, a root or volume it could not reach | Yes |
+| An entry it listed and could not find a moment later (`disappeared`) | Yes: its state is unknown |
+| A path it was asked for and found absent (`disappeared`) | No: that is the answer |
+| A name, size or time it cannot represent, or an entry that is neither a file nor a folder | Yes: the inventory lacks it |
+| A file it was asked for whose former parent folder is now a file (`unknown_type`) | Yes, until a whole-location Refresh |
+| Names that differ only in case | Yes: the inventory cannot tell them apart |
+| A folder it had already met under another path (`duplicate_identity`) | Yes: it did not enter it there |
+| Hard links of one file (`duplicate_identity`, `multi_link`) | No: each was recorded |
+| A junction, other link or cloud placeholder | No |
+
+An incomplete scan with no warning that accounts for it counts as unread, and so
+does a completed one whose details are gone. Warnings are never cut short: a scan
+over their limit is refused.
+
+The root of an NTFS drive holds a folder that Windows protects and NamiSync cannot
+list, `System Volume Information`. Every whole-location scan of such a location
+therefore counts as unread, and a bulk close keeps its task.
+
+The page reads the same two facts the recheck uses. `scan_unread` is about the
+task: it is on every row of `list_tasks` and in the reply to
+`release_terminal_session`. Only the release of a completed scan changes it; the
+scans of planning and of a check do not. `mismatch_cleared` is in the execution
+summary, and a change advances `execution_revision`.
 
 Everything else is kept, and so is every case in doubt. Being kept does not mean
 that the task needs an action, and its own Close still works.

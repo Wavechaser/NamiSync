@@ -676,6 +676,9 @@ class InventoryDetails:
     # The ledger the run recorded in, read under its recorder claim: the one
     # ``location_id`` names a folder in. None exactly while ``location_id`` is.
     ledger_instance: str | None = None
+    # What ``scan_left_unread`` said of the whole scan result, as ``warnings``
+    # leaves some out. A run that recorded no scan read nothing.
+    unread: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -1820,6 +1823,7 @@ def run_inventory(
             request.subtree_roots,
             recall=scan_recall_summary(scan),
             ledger_instance=ledger_instance,
+            unread=scan_left_unread(scan),
         )
     )
     return OperationResult(SessionState.COMPLETED)
@@ -1930,6 +1934,7 @@ def run_integrity(
                     _inventory_publication_warnings(scan, location_id, scope_token, deps),
                     recall=scan_recall_summary(scan),
                     ledger_instance=ledger_instance,
+                    unread=scan_left_unread(scan),
                 )
             )
             if not scan.complete and not (
@@ -3169,6 +3174,42 @@ def _require_integrity_candidate_rows(
             IntegrityCandidateLimitExceeded.rows()
         )
     return rows
+
+
+def scan_left_unread(scan: ScanResult) -> bool:
+    """Whether a scan failed to read something that it was asked to read.
+
+    An incomplete scan is not enough: the scanner never enters a junction, a
+    link to a folder or a cloud placeholder folder, and that alone makes it
+    incomplete. Any other cause counts, a kind of warning not named here too.
+    """
+
+    if scan.complete:
+        return False
+    requested = {
+        normalize_relative_path(path)
+        for path in (*scan.scope.selected_paths, *scan.scope.subtree_roots)
+    }
+    directories = {record.rel_path_key for record in scan.directories}
+    left_out = False
+    for warning in scan.warnings:
+        key = (
+            None if warning.rel_path is None
+            else normalize_relative_path(warning.rel_path, allow_root=True)
+        )
+        if warning.code in {ScanWarningCode.REPARSE_POINT, ScanWarningCode.PLACEHOLDER}:
+            left_out = True
+        elif not (
+            warning.code is ScanWarningCode.MULTI_LINK
+            # Hard links of one file share an identity and are all recorded. A
+            # folder met a second time is not entered there.
+            or (warning.code is ScanWarningCode.DUPLICATE_IDENTITY and key not in directories)
+            # The absence of a path the scan was asked for is its answer. One
+            # that the scan listed and then lost was never read.
+            or (warning.code is ScanWarningCode.DISAPPEARED and key in requested)
+        ):
+            return True
+    return not left_out
 
 
 def _subject_local_incompleteness(scan: ScanResult) -> bool:

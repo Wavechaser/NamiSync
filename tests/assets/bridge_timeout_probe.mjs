@@ -380,7 +380,7 @@ function success(request) {
   } else {
     assert.equal(request.command, "release_terminal_session");
     assert.equal(request.payload.terminal_revision, 7);
-    result = { task_id: request.payload.task_id, session_id: request.payload.session_id };
+    result = { task_id: request.payload.task_id, session_id: request.payload.session_id, scan_unread: false };
   }
   return { schema_version: 1, request_id: request.request_id, ok: true, result };
 }

@@ -340,11 +340,12 @@ class _TaskState:
     ordinary_integrity: _InventoryIntegrityState | None = None
     # What a bulk close still has to judge once a later session ended: whether a
     # Verify has since cleared the execution's mismatch, the last standalone
-    # check with something to report, and whether a folder went unread since the
-    # last scan that read the whole location.
+    # check with something to report, and whether a completed scan could not read
+    # something since the last one that read the whole location. The page is told
+    # the first and the last.
     execution_mismatch_cleared: bool = False
     check_terminal_record: SessionRecordView | None = None
-    scan_incomplete: bool = False
+    scan_unread: bool = False
     inventory_view_loading: bool = False
     inventory_visibility_pending: bool = False
     inventory_view_dirty: bool = False
@@ -657,6 +658,7 @@ class TaskRegistry:
                     prior.task_id, prior.run_token,
                     prior.reason if prior.task_id in self._tasks else None,
                 ),
+                task.scan_unread,
             )
 
     @staticmethod
@@ -679,6 +681,7 @@ class TaskRegistry:
             "execution_revision": task.execution_revision,
             "session_id": task.execution_session_id,
             "result": None if retained is None else retained.result,
+            "mismatch_cleared": None if retained is None else task.execution_mismatch_cleared,
             "started_at": record.started_at if matching_record else None,
             "ended_at": record.ended_at if matching_record else None,
             "failed_operation_count": (
@@ -3012,7 +3015,7 @@ class TaskRegistry:
                     or task.presentation_state.revision != terminal_revision):
                 raise TaskUnavailableError("terminal revision does not match")
             if task.session_released:
-                return TaskSessionReleaseView(task_id, session_id)
+                return TaskSessionReleaseView(task_id, session_id, task.scan_unread)
             self._require_live_locked(task, session_id)
             delivery = self._terminal_delivery_locked(task)
             task.transition = True
@@ -3062,9 +3065,15 @@ class TaskRegistry:
                 if scan_completed else None)
         with task.condition:
             self._require_live_locked(task, session_id)
-            if retained_summary is not None and task.execution_summary != retained_summary:
+            # A new mismatch reopens it, as a later check of other files would
+            # otherwise replace the only record that keeps the task.
+            cleared = mismatch_cleared or (task.execution_mismatch_cleared and not (
+                ordinary_release and delivery.record.result.integrity == "mismatch"))
+            if (retained_summary is not None and task.execution_summary != retained_summary
+                    or cleared != task.execution_mismatch_cleared):
                 next_revision = _next_execution_revision(task.execution_revision)
-                task.execution_summary = retained_summary
+                task.execution_summary = retained_summary or task.execution_summary
+                task.execution_mismatch_cleared = cleared
                 task.execution_revision = next_revision
             if execution_release:
                 task.execution_terminal_record = task.terminal_record
@@ -3085,28 +3094,24 @@ class TaskRegistry:
                 replacement.result = asdict(retained_ordinary.result)
                 replacement.ended_at = delivery.record.ended_at
                 task.ordinary_integrity = replacement
-            # A new mismatch reopens it, as a later check of other files would
-            # otherwise replace the only record that keeps the task.
-            if ordinary_release and delivery.record.result.integrity == "mismatch":
-                task.execution_mismatch_cleared = False
-            task.execution_mismatch_cleared |= mismatch_cleared
             # One that judged no file and has nothing to report replaces nothing.
             if (ordinary_release and delivery.record.result.disposition == "ran"
                     and not (delivery.record.result.integrity == "not-run" and outcome_settled(
                         delivery.record.kind, delivery.record.state, delivery.record.result))):
                 task.check_terminal_record = delivery.record
             if scan_completed:
-                if scan is None or not scan.complete:
-                    task.scan_incomplete = True
+                if scan is None or scan.unread:
+                    task.scan_unread = True
                 elif not scan.selected_paths and not scan.subtree_roots:
-                    task.scan_incomplete = False
+                    task.scan_unread = False
             self._note_run_locked(task, delivery.record)
             task.session_released = True
             task.closing = True
             if task.task_kind == "sync-plan":
                 task.inventory_view_dirty = True
+            released = TaskSessionReleaseView(task_id, session_id, task.scan_unread)
             task.condition.notify_all()
-        return result
+        return released
 
     def _clears_execution_mismatch(
         self, task: _TaskState, check: SessionRecordView, items: tuple[IntegrityOutcomeView, ...],
@@ -3223,7 +3228,7 @@ class TaskRegistry:
             task.session_released
             and current is not None
             and not task.run_degraded
-            and not task.scan_incomplete
+            and not task.scan_unread
             and all(
                 outcome_settled(record.kind, record.state, record.result)
                 for record in (current, *retained) if record is not None

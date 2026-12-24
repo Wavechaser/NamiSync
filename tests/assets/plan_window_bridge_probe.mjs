@@ -47,6 +47,7 @@ const execution = {
   execution_revision: 0,
   session_id: null,
   result: null,
+  mismatch_cleared: null,
   failed_operation_count: null,
   disk_capacity_failure_count: null,
   has_successful_copied_files: null,
@@ -113,7 +114,7 @@ const terminalResult = {
   presentation_omitted_detail_count: 0, review_refusal: null,
 };
 const terminalExecution = {
-  ...execution, session_id: "1".repeat(32), result: terminalResult,
+  ...execution, session_id: "1".repeat(32), result: terminalResult, mismatch_cleared: false,
   failed_operation_count: 0, disk_capacity_failure_count: 0,
   has_successful_copied_files: true,
   trash_location: "D:\\.synctrash",
@@ -130,6 +131,8 @@ for (const invalid of [
     ...terminalExecution, has_successful_copied_files,
   })),
   ...[false, true].map(has_successful_copied_files => ({...execution, has_successful_copied_files})),
+  ...[undefined, null, 1, true].map(mismatch_cleared => ({ ...terminalExecution, mismatch_cleared })),
+  { ...execution, mismatch_cleared: false },
   { ...terminalExecution, ended_at: null },
   { ...terminalExecution, started_at: "2026-08-12T10:00:00+05:30" },
   { ...terminalExecution, started_at: undefined },
@@ -146,7 +149,13 @@ responseResult = { ...baseWindow(null), execution: { ...terminalExecution, has_s
 if ((await bridge.getPlanWindow(taskId, 0, 0, 1)).execution.has_successful_copied_files !== false) {
   throw new Error("known-empty terminal copied scope was not preserved");
 }
-if (requests.length !== 28 || requests.some((request) => request.command !== "get_plan_window")) {
+const clearedExecution = { ...terminalExecution, mismatch_cleared: true,
+  result: { ...terminalResult, headline: "mismatch", integrity: "mismatch" } };
+responseResult = { ...baseWindow(null), execution: clearedExecution };
+if ((await bridge.getPlanWindow(taskId, 0, 0, 1)).execution.mismatch_cleared !== true) {
+  throw new Error("cleared mismatch was not preserved");
+}
+if (requests.length !== 39 || requests.some((request) => request.command !== "get_plan_window")) {
   throw new Error(`unexpected bridge command receipt: ${requests.length}`);
 }
 const refusedExecution = {

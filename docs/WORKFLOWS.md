@@ -214,7 +214,9 @@ service/interface concerns rather than tree-builder policy.
 after scan, planning and review-preflight admission. That save publishes the plan:
 a plan session canceled before it saves nothing, and one canceled during or after
 it completes. The inventory workflow
-retains `InventoryDetails` after scan and recording. The local runtime owns
+retains `InventoryDetails` after scan and recording. Its `unread` is judged on the
+whole scan result, as the retained warnings omit the absence of a file that was
+already recorded missing. The local runtime owns
 these retained values; the service's `get_plan_projection` and
 `get_task_inventory_projection` compose the workflow-owned projection builders
 with the admitted plan or current ledger rows and retained scan warnings.

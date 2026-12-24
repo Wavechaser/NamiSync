@@ -340,6 +340,7 @@ class TaskSummaryView:
     session_kind: str | None = None
     execution_session_id: str | None = None
     predecessor: TaskPredecessorView | None = None
+    scan_unread: bool = False
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
@@ -362,6 +363,10 @@ class TaskSummaryView:
             raise ValueError("task summary state is invalid")
         if type(self.session_released) is not bool:
             raise TypeError("task summary release state is invalid")
+        if type(self.scan_unread) is not bool:
+            raise TypeError("task summary scan state is invalid")
+        if self.scan_unread and self.task_kind is None:
+            raise ValueError("a blank task has no scan state")
         if (self.session_state is None) != (self.session_id is None):
             raise ValueError("task summary session state is inconsistent")
         if self.session_released and self.session_state in {None, "active"}:
@@ -463,12 +468,21 @@ class TaskCloseView:
 
 @dataclass(frozen=True, slots=True)
 class TaskSessionReleaseView:
+    """An exact released session.
+
+    ``scan_unread`` is the registry's fact about the task as this release left
+    it, equal to the one its task list gives; the lifecycle leaves it false.
+    """
+
     task_id: str
     session_id: str
+    scan_unread: bool = False
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
         _require_opaque_id(self.session_id, "task session id")
+        if type(self.scan_unread) is not bool:
+            raise TypeError("task release scan state is invalid")
 
 
 @dataclass(frozen=True, slots=True)

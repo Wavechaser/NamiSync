@@ -8,10 +8,12 @@ from collections import Counter
 from contextlib import contextmanager
 import os
 from dataclasses import replace
+import subprocess
 from pathlib import Path
 from threading import Barrier, Event, Thread
 from time import monotonic, sleep
 from types import SimpleNamespace
+import _winapi
 
 import pytest
 
@@ -170,7 +172,7 @@ def test_a_retained_standalone_check_has_to_be_settled_too(check, settled) -> No
 
 
 @pytest.mark.parametrize("fact,value", [
-    ("run_degraded", True), ("scan_incomplete", True), ("terminal_record", None),
+    ("run_degraded", True), ("scan_unread", True), ("terminal_record", None),
 ])
 def test_a_doubt_keeps_a_task_whose_last_outcome_was_settled(fact, value) -> None:
     fake = _Fake()
@@ -443,8 +445,6 @@ class _Real:
         self.folder = folder
         self.ids = iter(f"{value:032x}" for value in range(0x1000, 0x100000))
         self.entered, self.go = Event(), Event()
-        # Whether the next scans leave a folder unread.
-        self.unread = False
         # Whose scans wait for ``go``.
         self.held = "held"
         scan = WalkingScanner.scan
@@ -456,8 +456,7 @@ class _Real:
             if name == self.held:
                 self.entered.set()
                 assert self.go.wait(WAIT_SECONDS)
-            result = scan(scanner, root, *args, **kwargs)
-            return replace(result, complete=False) if self.unread else result
+            return scan(scanner, root, *args, **kwargs)
 
         monkeypatch.setattr(WalkingScanner, "scan", scanned)
         for name in ("source", "target", "other", "broken", "held"):
@@ -519,15 +518,18 @@ class _Real:
         return self.ended(self.begin_execution(plan), state)
 
     def refreshed(self, start, name: str | None = None):
-        """Scan the location again, or only the file of this name."""
+        """Scan the location again, or only the file or folder of this name."""
 
+        return self.ended(self.begin_refresh(start, name))
+
+    def begin_refresh(self, start, name: str | None = None):
         view = self.registry.open_inventory_view(start.task_id)
-        return self.ended(self.registry.refresh_inventory(
+        return self.registry.refresh_inventory(
             start.task_id, view["request_id"], expected_revision=view["view_revision"],
             node_id=None if name is None else next(
                 node.node_id for node in self.registry._inventory_views[start.task_id].projection.nodes
                 if node.rel_path == name),
-            command_id=next(self.ids), wire_intent=("refresh", start.task_id)))
+            command_id=next(self.ids), wire_intent=("refresh", start.task_id))
 
     def begin_check(self, start, mode: str, name: str | None = None, scope: str = "selected"):
         """Check every file of the task, or only the file of this name."""
@@ -550,6 +552,45 @@ class _Real:
 
     def result(self, start):
         return self.registry._tasks[start.task_id].terminal_record.result
+
+    def released(self, start):
+        """End it as ``ended`` does, and return what its release told the page."""
+
+        assert _wait_terminal_snapshot(
+            self.registry, start.task_id, start.session_id)["session_state"] == "completed"
+        view = _release_terminal(self.registry, start.task_id, start.session_id)
+        listed, = (task for task in self.registry.list_tasks().tasks if task.task_id == start.task_id)
+        # A repeated release repeats the fact.
+        assert view == self.registry.release_terminal_session(
+            start.task_id, start.session_id,
+            self.registry._tasks[start.task_id].presentation_state.revision)
+        assert view.scan_unread == listed.scan_unread
+        return view
+
+    def execution(self, start) -> dict[str, object]:
+        return self.registry.open_plan_view(start.task_id)["execution"]
+
+    def junction(self, name: str = "link") -> Path:
+        outside = self.folder / "outside"
+        outside.mkdir(exist_ok=True)
+        _winapi.CreateJunction(str(outside), str(self.folder / "source" / name))
+        return self.folder / "source" / name
+
+    @contextmanager
+    def denied(self, name: str = "denied"):
+        """A folder of the source that this user may not list."""
+
+        folder, user = self.folder / "source" / name, os.environ["USERNAME"]
+        folder.mkdir()
+
+        def icacls(*arguments: str) -> None:
+            subprocess.run(["icacls", str(folder), *arguments], check=True, capture_output=True, timeout=30)
+
+        icacls("/deny", f"{user}:(RD)")
+        try:
+            yield folder
+        finally:
+            icacls("/remove:d", user)
 
     def rewrite(self, name: str, text: str) -> None:
         """Change a target file's bytes, and nothing a scan reads."""
@@ -973,17 +1014,103 @@ def test_a_run_whose_audit_was_lost_is_kept_even_canceled_or_followed_by_a_sound
     assert outcome(sound) == ("success", "ok") and real.close(sound) == ["kept"]
 
 
-def test_a_scan_that_left_a_folder_unread_is_kept_until_the_whole_location_is_read(real: _Real) -> None:
-    real.unread = True
-    unread = real.scanned()
-    assert real.registry._tasks[unread.task_id].terminal_record.result.headline == "success"
-    assert real.close(unread) == ["kept"]
-    real.unread = False
+def test_a_scan_that_only_left_out_a_junction_closes(real: _Real) -> None:
+    real.junction()
+    scan = real.begin_scan()
+    assert not real.released(scan).scan_unread
+    assert not real.service.read_task_scan_details(scan.task_id, scan.request_id).complete
+    assert real.close(scan) == ["closed"]
+
+
+@pytest.mark.parametrize("junction", [False, True])
+def test_a_scan_that_could_not_read_a_folder_is_kept_until_the_whole_location_is_read(
+    real: _Real, junction: bool,
+) -> None:
+    if junction:
+        real.junction()
+    (real.folder / "source" / "folder").mkdir()
+    (real.folder / "source" / "folder" / "c.txt").write_text("c", encoding="utf-8")
+    with real.denied():
+        unread = real.begin_scan()
+        assert real.released(unread).scan_unread
+        assert real.result(unread).headline == "success" and real.close(unread) == ["kept"]
     one_file = real.refreshed(unread, "a.txt")
-    assert real.close(one_file) == ["kept"]
-    checked = real.ended(real.begin_check(one_file, "baseline"))
-    assert real.close(checked) == ["kept"]
-    assert real.close(real.refreshed(checked)) == ["closed"]
+    assert real.registry.list_tasks().tasks[0].scan_unread and real.close(one_file) == ["kept"]
+    one_folder = real.refreshed(one_file, "folder")
+    details = real.service.read_task_scan_details(one_folder.task_id, one_folder.request_id)
+    assert details.complete and details.subtree_roots == ("folder",)
+    assert real.registry.list_tasks().tasks[0].scan_unread and real.close(one_folder) == ["kept"]
+    checked = real.ended(real.begin_check(one_folder, "baseline"))
+    assert real.registry.list_tasks().tasks[0].scan_unread and real.close(checked) == ["kept"]
+    read = real.refreshed(checked)
+    assert not real.registry.list_tasks().tasks[0].scan_unread and real.close(read) == ["closed"]
+
+
+def test_a_refresh_of_a_deleted_file_reads_its_absence(real: _Real) -> None:
+    scan = real.scanned()
+    (real.folder / "source" / "a.txt").unlink()
+    gone = real.refreshed(scan, "a.txt")
+    assert not real.registry.list_tasks().tasks[0].scan_unread and real.close(gone) == ["closed"]
+
+
+def test_a_canceled_refresh_says_nothing_of_what_was_read(real: _Real) -> None:
+    scan = real.scanned()
+    real.held = "source"
+    canceled = real.begin_refresh(scan)
+    assert real.entered.wait(WAIT_SECONDS)
+    assert real.registry.cancel_task_session(canceled.task_id, canceled.session_id).accepted
+    real.go.set()
+    real.ended(canceled, "canceled")
+    assert not real.registry.list_tasks().tasks[0].scan_unread and real.close(canceled) == ["closed"]
+
+
+def test_what_the_own_scan_of_a_check_could_not_read_is_not_the_last_scan_s(real: _Real) -> None:
+    folder = real.folder / "source" / "folder"
+    folder.mkdir()
+    (folder / "c.txt").write_text("c", encoding="utf-8")
+    scan = real.scanned()
+    (folder / "c.txt").unlink()
+    folder.rmdir()
+    folder.write_text("now a file", encoding="utf-8")
+    checked = real.begin_check(scan, "baseline")
+    assert not real.released(checked).scan_unread
+    # The check itself reports the file it could not judge, and is kept for that.
+    assert real.service.read_task_scan_details(checked.task_id, checked.request_id).unread
+    assert real.result(checked).headline == "verification-incomplete" and real.close(checked) == ["kept"]
+
+
+def test_a_scan_whose_details_are_gone_counts_as_unread(real: _Real, monkeypatch) -> None:
+    monkeypatch.setattr(real.service, "read_task_scan_details", lambda *_args: None)
+    scan = real.begin_scan()
+    assert real.released(scan).scan_unread and real.close(scan) == ["kept"]
+
+
+def test_the_page_is_told_when_a_sync_mismatch_is_cleared_and_reopened(real: _Real) -> None:
+    plan = real.planned("other")
+    assert real.execution(plan)["result"] is None and real.execution(plan)["mismatch_cleared"] is None
+    clean = real.execution(real.executed(plan))
+    assert clean["result"].headline == "success" and clean["mismatch_cleared"] is False
+
+    run = real.synced()
+    revision = real.execution(run)["execution_revision"]
+
+    def step(start, cleared: bool, changed: bool) -> None:
+        nonlocal revision
+        execution = real.execution(start)
+        assert execution["result"].headline == "mismatch" and execution["mismatch_cleared"] is cleared
+        # The page takes a changed summary only at a later revision.
+        assert (execution["execution_revision"] > revision) is changed
+        revision = execution["execution_revision"]
+
+    step(run, False, False)
+    other = real.verified(run, "b.txt")
+    step(other, False, False)
+    cleared = real.verified(other, "a.txt")
+    step(cleared, True, True)
+    cleared = real.verified(real.refreshed(cleared), "a.txt")
+    step(cleared, True, False)
+    real.rewrite("a.txt", "x")
+    step(real.verified(cleared, "a.txt"), False, True)
 
 
 def test_a_bulk_close_neither_cancels_nor_closes_a_scan_that_pause_all_reaches(real: _Real) -> None:

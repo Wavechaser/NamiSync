@@ -1723,6 +1723,7 @@ def test_targeted_absence_notice_is_retained_only_for_new_missing_rows(
         )
     assert result.status is SessionState.COMPLETED
     assert details[-1].warnings == (unknown, unlocated, denied)
+    assert details[-1].complete and not details[-1].unread
     assert scanner.warnings == (missing, unknown, unlocated, denied)
     with LedgerRepository(ledger_path) as repository:
         row, = repository.get_inventory(details[-1].location_id, ("file.txt",))
@@ -1746,6 +1747,41 @@ def test_incomplete_absence_does_not_hide_notice_for_present_row(tmp_path: Path)
         row, = repository.get_inventory(details[-1].location_id, ("file.txt",))
     assert row.presence.value == "present"
     assert row.scope_token == "seed"
+
+
+def test_details_say_that_a_scan_left_something_unread_even_if_its_warning_is_omitted(tmp_path: Path) -> None:
+    prepared, deps = _seeded_integrity_case(tmp_path)
+    details: list[InventoryDetails] = []
+    deps = replace(deps, save_details=details.append)
+    link = ScanWarning(ScanWarningCode.REPARSE_POINT, "link")
+    lost = ScanWarning(ScanWarningCode.DISAPPEARED, "file.txt", "raw missing")
+    deps.scanner.records = ()
+
+    def scan(request_id: str, *warnings: ScanWarning) -> InventoryDetails:
+        deps.scanner.warnings, deps.scanner.complete = warnings, not warnings
+        run_inventory(InventoryWorkflowRequest(request_id, prepared.binding), _context(), deps)
+        return details[-1]
+
+    # The first scan records the file missing, so the last omits its loss.
+    assert not scan("missing").unread
+    only_link = scan("link", link)
+    assert not only_link.complete and not only_link.unread
+    omitted = scan("lost", link, lost)
+    assert omitted.warnings == (link,) and omitted.unread
+
+
+def test_a_scan_with_more_warnings_than_the_limit_is_refused_and_not_cut_short(tmp_path: Path, monkeypatch) -> None:
+    prepared, deps = _seeded_integrity_case(tmp_path)
+    details: list[InventoryDetails] = []
+    exceeds = inventory_workflow.exceeds_population_wall
+    monkeypatch.setattr(inventory_workflow, "exceeds_population_wall", lambda count, *, limit, field_name: exceeds(
+        count, limit=1 if "informational" in field_name else limit, field_name=field_name))
+    deps.scanner.complete = False
+    deps.scanner.warnings = (
+        ScanWarning(ScanWarningCode.REPARSE_POINT, "a"), ScanWarning(ScanWarningCode.ACCESS_DENIED, "b"))
+    result = run_inventory(
+        InventoryWorkflowRequest("many", prepared.binding), _context(), replace(deps, save_details=details.append))
+    assert result.status is SessionState.REFUSED and result.review_fact_limit is not None and details == []
 
 
 def test_incomplete_inventory_retains_typed_scan_warnings(
@@ -1910,6 +1946,8 @@ def test_five_volume_states_are_distinct_and_only_resolved_reconciles(
     )
 
     assert details[-1].resolution.state is state
+    # A run that recorded no scan read nothing.
+    assert details[-1].unread is (state is not VolumeResolutionState.RESOLVED)
     with LedgerRepository(ledger_path) as repository:
         row = repository.get_inventory(details[0].location_id or 0)[0]
     if state is VolumeResolutionState.RESOLVED:

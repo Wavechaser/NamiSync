@@ -92,6 +92,8 @@ let releaseObservationUnavailable = false;
 let closeObservationUnavailable = false;
 const releaseRefusalCodes = [];
 let inspectReleaseDispatch = null;
+let releaseScanUnread = false;
+let releaseExtra = {};
 testWindow.pywebview = {
   api: {
     dispatch(requestJson) {
@@ -149,7 +151,7 @@ testWindow.pywebview = {
                 result: {
                   task_id: request.payload.task_id,
                   session_id: request.payload.session_id,
-                  ...(isRelease ? {} : { disposition: "closed" }),
+                  ...(isRelease ? { scan_unread: false } : { disposition: "closed" }),
                 },
               },
             });
@@ -181,7 +183,7 @@ testWindow.pywebview = {
             result: {
               task_id: request.payload.task_id,
               session_id: request.payload.session_id,
-              ...(isRelease ? {} : { disposition: "closed" }),
+              ...(isRelease ? { scan_unread: releaseScanUnread, ...releaseExtra } : { disposition: "closed" }),
             },
           });
         });
@@ -503,6 +505,25 @@ await turns();
 assert.equal(retired.length, 0);
 assert.equal(releaseRequests.length, beforeClose);
 
+// A release passes on whether the task has a scan that left something unread, and nothing else.
+for (const [digit, scanUnread, told, extra] of [
+  ["1", true, true], ["2", false, false], ["3", undefined, null], ["4", null, null], ["5", false, null, { extra: 1 }],
+]) {
+  releaseScanUnread = scanUnread;
+  releaseExtra = extra ?? {};
+  const id = `task-${digit.repeat(31)}e`, sessionId = `${digit.repeat(31)}e`;
+  let released = null;
+  const refused = [];
+  bridge.startTaskDrain(id, sessionId, () => {}, (error) => refused.push(error), null,
+    (taskId, session, unread) => { released = [taskId, session, unread]; });
+  finish(await nextRequest(requests.length));
+  await waitUntil(() => released !== null || refused.length > 0);
+  if (told === null) assert.equal(released, null, "a release without the fact, or with more, is refused");
+  else assert.deepEqual(released, [id, sessionId, told]);
+}
+releaseScanUnread = false;
+releaseExtra = {};
+
 // A failed live callback does not advance the last adopted revision.
 const callbackRefusals = [];
 const callbackRetries = [];
@@ -744,7 +765,7 @@ stopSaturation();
   releaseObservationUnavailable = false;
   list.resolve({schema_version:1, request_id:list.request.request_id, ok:true, result:{tasks:[{
     ...plan, plan_request_id:plan.request_id, task_kind:"sync-plan", session_kind:"sync-plan",
-    execution_session_id:null, predecessor:null, session_state:"completed", session_released:true,
+    execution_session_id:null, predecessor:null, session_state:"completed", session_released:true, scan_unread:false,
   }]}});
   await listing;
   assert.equal(owner.snapshot.sessionReleased, true);

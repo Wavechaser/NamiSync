@@ -580,6 +580,10 @@ const overCapacity = { tasks: [...fullList.tasks, ...validInventory.tasks] };
 assert.equal(new Set(overCapacity.tasks.map((task) => task.task_id)).size, overCapacity.tasks.length);
 testWindow.queueResults("list_tasks", overCapacity, overCapacity);
 await assert.rejects(bridge.listTasks(), { name: "BridgeTransportError" });
+const blankTask = { ...releasedVerify, session_id: null, session_state: null, session_released: false,
+  task_kind: null, request_id: null, plan_request_id: null, session_kind: null, execution_session_id: null };
+testWindow.queueResults("list_tasks", { tasks: [blankTask] });
+assert.deepEqual(await bridge.listTasks(), { tasks: [blankTask] });
 for (const invalidTask of [
   { ...releasedVerify, execution_session_id: undefined },
   { ...releasedVerify, execution_session_id: null },
@@ -587,6 +591,9 @@ for (const invalidTask of [
   { ...releasedVerify, execution_session_id: releasedVerify.session_id },
   { ...releasedVerify, session_kind: "sync-execution" },
   { ...releasedVerify, session_kind: "sync-plan" },
+  { ...releasedVerify, scan_unread: undefined },
+  { ...releasedVerify, scan_unread: null },
+  { ...blankTask, scan_unread: true },
   standalone,
 ]) {
   const invalid = { tasks: [invalidTask] };
@@ -605,6 +612,8 @@ const inconsistentTaskList = {
     plan_request_id: null,
     session_kind: null,
     execution_session_id: null,
+    predecessor: null,
+    scan_unread: false,
   }],
 };
 testWindow.queueResults("list_tasks", inconsistentTaskList, inconsistentTaskList);

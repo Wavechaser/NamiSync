@@ -221,6 +221,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         "session_kind": PLAN_KIND,
         "execution_session_id": None,
         "predecessor": None,
+        "scan_unread": True,
     }
     cases = []
     for session_kind in _TASK_RECORD_PAUSE_SUPPORT:
@@ -261,7 +262,20 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
             "session_kind": None,
             "execution_session_id": None,
             "predecessor": None,
+            "scan_unread": False,
         },
+    })
+    cases.append({
+        "name": "blank-task-scan-unread",
+        "kind": "task-summary",
+        "expected": False,
+        "value": {**cases[-1]["value"], "scan_unread": True},
+    })
+    cases.append({
+        "name": "scan-unread-of-another-type",
+        "kind": "task-summary",
+        "expected": False,
+        "value": {**summary, "scan_unread": 1},
     })
     old_task = f"task-{'5' * 32}"
     for name, expected, predecessor in (

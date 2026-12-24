@@ -3033,7 +3033,7 @@ function validateTaskSummary(value) {
   return (
     isExactObject(value, [
       "task_id", "session_id", "session_state", "session_released", "task_kind", "request_id",
-      "plan_request_id", "session_kind", "execution_session_id", "predecessor",
+      "plan_request_id", "session_kind", "execution_session_id", "predecessor", "scan_unread",
     ]) &&
     (value.predecessor === null || validateTaskPredecessor(value.predecessor, value.task_id)) &&
     typeof value.task_id === "string" &&
@@ -3044,6 +3044,8 @@ function validateTaskSummary(value) {
       value.session_state,
     ) &&
     typeof value.session_released === "boolean" &&
+    typeof value.scan_unread === "boolean" &&
+    !(value.scan_unread && value.task_kind === null) &&
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
     ((value.task_kind === null) === (value.request_id === null)) &&
@@ -3442,7 +3444,7 @@ function runTaskRelease(task) {
     control = createDispatchAttempt(
       "release_terminal_session",
       Object.freeze({ task_id: task.taskId, session_id: task.sessionId, terminal_revision: task.snapshotRevision }),
-      (value) => validateTaskIdentityResult(value, task),
+      (value) => validateTaskReleaseResult(value, task),
       SESSION_RELEASE_TIMEOUT_MS,
       whenBridgeReady,
       true,
@@ -3462,7 +3464,7 @@ function runTaskRelease(task) {
   void control.promise.then(leave, leave);
   task.releaseControl = control;
   void control.promise.then(
-    () => settleTaskRelease(task, epoch),
+    (value) => settleTaskRelease(task, epoch, value.scan_unread),
     (error) => refuseTaskRelease(task, epoch, error),
   );
 }
@@ -3477,7 +3479,7 @@ function isCurrentTaskRelease(task, epoch) {
   );
 }
 
-function settleTaskRelease(task, epoch) {
+function settleTaskRelease(task, epoch, scanUnread) {
   taskSettled?.();
   if (!isCurrentTaskRelease(task, epoch)) {
     return;
@@ -3486,7 +3488,7 @@ function settleTaskRelease(task, epoch) {
   task.sessionReleased = true;
   if (task.acceptRelease !== null) {
     try {
-      task.acceptRelease(task.taskId, task.sessionId);
+      task.acceptRelease(task.taskId, task.sessionId, scanUnread);
     } catch (_error) {
       reportTaskRefusal(
         task,
@@ -3524,11 +3526,12 @@ function isUncertainTaskCommandFailure(error) {
   );
 }
 
-function validateTaskIdentityResult(value, task) {
+function validateTaskReleaseResult(value, task) {
   return (
-    isExactObject(value, ["task_id", "session_id"]) &&
+    isExactObject(value, ["task_id", "session_id", "scan_unread"]) &&
     value.task_id === task.taskId &&
-    value.session_id === task.sessionId
+    value.session_id === task.sessionId &&
+    typeof value.scan_unread === "boolean"
   );
 }
 
@@ -4179,7 +4182,7 @@ function validatePlanViewSummary(value) {
 
 function validateExecutionSummary(value) {
   if (!isExactObject(value, [
-    "execution_revision", "session_id", "result", "failed_operation_count",
+    "execution_revision", "session_id", "result", "mismatch_cleared", "failed_operation_count",
     "disk_capacity_failure_count", "has_successful_copied_files", "gap", "trash_location", "started_at", "ended_at", "refusal",
   ]) || !isNonnegativeInteger(value.execution_revision)
       || !(value.session_id === null
@@ -4187,6 +4190,7 @@ function validateExecutionSummary(value) {
     return false;
   }
   const terminalAbsent = value.result === null
+    && value.mismatch_cleared === null
     && value.failed_operation_count === null
     && value.disk_capacity_failure_count === null
     && value.has_successful_copied_files === null
@@ -4194,6 +4198,8 @@ function validateExecutionSummary(value) {
     && value.started_at === null
     && value.ended_at === null && value.refusal === null;
   const terminalPresent = validateOperationResultView(value.result)
+    && typeof value.mismatch_cleared === "boolean"
+    && (!value.mismatch_cleared || value.result.headline === "mismatch")
     && isNonnegativeInteger(value.failed_operation_count)
     && isNonnegativeInteger(value.disk_capacity_failure_count)
     && typeof value.has_successful_copied_files === "boolean"

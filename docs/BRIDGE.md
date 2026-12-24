@@ -71,6 +71,21 @@ neither time is inferred from event receipt or a local clock.
 The same execution summary carries `has_successful_copied_files`: null before
 retained terminal capture, then an exact Boolean. It describes original selected
 copy-like successes, not current verification eligibility or filesystem state.
+`mismatch_cleared` is null and Boolean over the same span. It is true once a later
+Verify has cleared the mismatch this result reports, and false again after a check
+finds a new one ([rule](INTERFACES.md#closing-several-tasks)). The browser refuses
+true beside any headline but `mismatch`. A change advances `execution_revision`,
+as a reader keeps the summary it holds until a later revision. The reply to a
+release does not carry it: a page learns of it only from its next Plan summary or
+window read.
+
+`scan_unread` says that a completed scan of the task could not read something, and
+that no later scan has read the whole location ([rule](INTERFACES.md#closing-several-tasks)).
+It is about the task, not its current session: it stays while a later session runs,
+and a task list and the reply to a release give the same value. It is always present.
+False also means that no scan of the task has completed and been released yet, and a
+task without a kind is always false. Planning never sets it, as the Plan carries its
+own scan warnings. The reply for a task that is closed already gives false.
 
 ### M1-8-R0 active-operation anchor contract
 
@@ -688,7 +703,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,predecessor:null\|TaskPredecessor}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,predecessor:null\|TaskPredecessor,scan_unread:boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -719,7 +734,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `cancel_task_session` | `{task_id:TaskId,session_id:HexId}` | as `control_execution`; a session that is no longer the task's own answers `code:"not-found"`, `accepted:false` | observed original result; 5 s feedback; no mutation replay |
 | `control_all_tasks` | `{action:"pause"\|"resume"\|"cancel"}` | `{paused:SafeInt,held:SafeInt,already_pausing:SafeInt,still_running:SafeInt,resumed:SafeInt,canceling:SafeInt}`; every key is always present. Resume all reports only `resumed`, Cancel all only `canceling`, and Pause all neither; a nonzero count another action owns is malformed. `canceling` counts the sessions this call asked to cancel, not ones that ended `canceled` | async-small; observed original result; 5 s feedback; no mutation replay |
 | `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v7 | 30 s client / 25 s server, repeatable read |
-| `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
+| `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId,scan_unread:boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `close_task` | `{task_id:TaskId,session_id:null\|HexId}` | `{task_id:TaskId,session_id:null\|HexId,disposition:"pending"\|"closed"}` | observed original result; 5 s feedback; no mutation replay |
 | `close_tasks` | `{tasks:[{task_id:TaskId,session_id:null\|HexId}]}`, 1 to 128 entries with distinct task ids | `{tasks:[{task_id:TaskId,session_id:null\|HexId,disposition:"closed"\|"kept"\|"failed"}]}`, one per entry in request order. `closed`: closed now, or no longer listed. `kept`: not [safe to close](INTERFACES.md#closing-several-tasks), and nothing was done to it. `failed`: its close began and did not finish; the others went on | async-small; observed original result; 5 s feedback; no mutation replay |
 | `read_cosmetic_section` | `{section:"appearance",value_version:1,applied_presentation_revision:SafeInt\|null}` | `{section:"appearance",value_version:1,revision:SafeInt,dirty:boolean,value:{theme:Theme}}` | 5 s; one identical-payload retry |
@@ -993,7 +1008,8 @@ validated by the command table. Path sort admits ascending only, and a collapse
 node and Boolean state are either both null or both present.
 
 `execution` is exactly `{execution_revision:SafeInt,session_id:null|HexId,
-result:null|OperationResultView,failed_operation_count:null|SafeInt,
+result:null|OperationResultView,mismatch_cleared:null|Boolean,
+failed_operation_count:null|SafeInt,
 disk_capacity_failure_count:null|SafeInt,has_successful_copied_files:null|Boolean,
 gap:null|{minimum_first_missed_seq:
 PositiveSafeInt,maximum_first_missed_seq:PositiveSafeInt},trash_location:null|

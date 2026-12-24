@@ -312,7 +312,7 @@ class _Service:
         return None
 
     def read_task_scan_details(self, task_id, request_id):
-        return SimpleNamespace(complete=True, selected_paths=(), subtree_roots=())
+        return SimpleNamespace(unread=False, selected_paths=(), subtree_roots=())
 
     def get_plan_selection_phase(self, request_id, expected_revision):
         return "committed" if request_id in self.committed_plans else "reviewing"

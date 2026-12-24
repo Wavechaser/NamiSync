@@ -1371,8 +1371,8 @@ def test_async_small_real_command_projections_have_exact_bounded_completion_shap
         (
             "release_terminal_session",
             {"task_id": TASK_ID, "session_id": SESSION_ID, "terminal_revision": 1},
-            {"task_id": TASK_ID, "session_id": SESSION_ID},
-            393,
+            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": False},
+            413,
         ),
         (
             "close_task",
@@ -3635,6 +3635,16 @@ def test_task_summary_accepts_complete_task_and_session_kind_domains() -> None:
             "7" * 32,
             "invented",
         )
+
+
+def test_a_task_view_refuses_a_scan_state_that_is_not_one() -> None:
+    TaskSummaryView(TASK_ID, None, None, False, INVENTORY_KIND, "6" * 32, scan_unread=True)
+    with pytest.raises(ValueError, match="scan state"):
+        TaskSummaryView(TASK_ID, None, None, False, scan_unread=True)
+    with pytest.raises(TypeError, match="scan state"):
+        TaskSummaryView(TASK_ID, None, None, False, INVENTORY_KIND, "6" * 32, scan_unread=1)
+    with pytest.raises(TypeError, match="scan state"):
+        TaskSessionReleaseView(TASK_ID, SESSION_ID, 1)
 
 
 @pytest.mark.parametrize("task_kind,session_kind,original", [

@@ -1202,6 +1202,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "session_kind": None,
                 "execution_session_id": None,
                 "predecessor": None,
+                "scan_unread": False,
             },
         ),
         PublicViewWitness(
@@ -1221,6 +1222,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "predecessor": {
                     "task_id": f"task-{'5' * 32}", "run_token": REQUEST_ID, "kept": "audit-degraded",
                 },
+                "scan_unread": False,
             },
         ),
     ),
@@ -1248,6 +1250,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                         "session_kind": None,
                         "execution_session_id": None,
                         "predecessor": None,
+                        "scan_unread": False,
                     }
                 ]
             },
@@ -1284,8 +1287,8 @@ PUBLIC_VIEW_WITNESSES: dict[
     TaskSessionReleaseView: (
         PublicViewWitness(
             "task-session-release",
-            TaskSessionReleaseView(TASK_ID, SESSION_ID),
-            {"task_id": TASK_ID, "session_id": SESSION_ID},
+            TaskSessionReleaseView(TASK_ID, SESSION_ID, True),
+            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": True},
         ),
     ),
 }
