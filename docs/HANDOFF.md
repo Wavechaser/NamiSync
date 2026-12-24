@@ -5,27 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## C and D design — 2026-12-25, against `37a18825`
+## C1–C5 design — 2026-12-25, against `343edbba`
 
-**Done** — The user confirmed B is closed. [M2_PLAN](M2_PLAN.md) now
-proposes C1–C11 and D1–D8 and [work between check-ins](M2_PLAN.md#work-between-check-ins).
-No implementation, delegation or automation was started.
+**Done** — Traced the desktop and CLI paths at `aeffd817` and proposed
+[recovery decisions and gates](M2_PLAN.md#c1c5-design-for-review).
+All rows remain proposed. No implementation or automation started.
 
-**Verified** — Plan and architecture pages built without warnings, all
-137 checkpoints parsed and the board showed C1, C6 and C9 next. Checked
-numbering, local links and diffs. All 17 page tests passed.
+**Next** — The user decides on the maintenance read and unavailable-store
+behavior before C1. Explicitly include dispatcher and service reconciliation
+in the scope. C3 needs proof of writer lifetime beyond audit failure. C4
+needs a decision about old recovery copies before enabling restored authority.
+No fallback work has been selected.
 
-**Next** — Resolve [C1](M2_PLAN.md#segment-c--work-survives-the-app)'s
-maintenance and write-failure decisions before accepting it. The user has
-not selected a batch or fallback work. D4 can be designed independently.
+**Verified** — 88 focused baseline tests and 17 page tests passed. The plan
+built with 137 unchanged checkpoint ids and statuses. Checked the named test
+files, local links and diffs.
 
-**In flight** — No planning work remains uncommitted. Separate documentation
-servicing has three surveys and their brief in `build/m2-servicing/`.
-The earlier handoff at `724edd29` describes them. Check the reported errors
-against source before cutting shared material. Update backups and title
-selector styling remain in [Unowned](M2_PLAN.md#unowned).
+**In flight** — None for this design. Separate documentation servicing
+has three surveys and their brief in `build/m2-servicing/` (see `724edd29`).
+Check reported errors against source before cutting shared material.
 
-**Not verified** — No product or headed tests, unattended run or full design
-review. [R1](M2_PLAN.md#release) keeps the earlier coverage gaps. The survey
-estimates and the probe limitations for BUG-0492 through BUG-0499 in the
-earlier handoff still apply.
+**Not verified** — No prototypes, new process-kill cases, headed tests,
+full suite or unattended trial. [R1](M2_PLAN.md#release) keeps the earlier
+coverage gaps. The survey estimates and probe limitations for BUG-0492
+through BUG-0499 in the earlier handoff still apply.
