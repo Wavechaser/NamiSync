@@ -566,7 +566,8 @@ One existing view revision fences selection, windows and details. A stale reques
 or revision changes nothing; selection changes advance the revision. Selection
 requires a current released, clean publication and cannot race admission or a
 pending visibility effect. Replacements retain only surviving exact file row IDs and leave new rows
-unselected. Replacements retain surviving exact highlighted node identities,
+unselected. They also deselect files acknowledged as missing, as a scan's first view
+does; one restored or found again later stays unselected. Replacements retain surviving exact highlighted node identities,
 anchor and focus within the same location, and invalidate prior gestures through
 advancing revisions. Removed identities are pruned. A retained focus suppressed
 by the current filter/collapse has no visible index and shows no stale details.

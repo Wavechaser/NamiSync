@@ -779,7 +779,9 @@ and off-window subjects. Current search/facets constrain the gesture, not the
 complete selection later frozen by an integrity start. Warnings are inert and directories supply
 membership rather than becoming selected files. Exact request and view revisions
 fence the gesture; conflict changes nothing, and an unchanged assignment is a
-no-op. Selection advances the existing view revision. There is no new receipt,
+no-op. Selection advances the existing view revision. A rebuilt view, such as the one
+that follows `acknowledge_inventory`, no longer selects files acknowledged as missing;
+its new revision refuses a start confirmed on the older selection. There is no new receipt,
 session, filesystem effect or mode-eligibility decision.
 
 `InventoryViewSummary` additionally supplies `selected_file_count`,

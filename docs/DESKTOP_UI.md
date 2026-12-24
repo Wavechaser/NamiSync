@@ -2553,7 +2553,8 @@ under new view without stealing focus or reviving an old result.
 
 Refresh selected is file/folder context action, usable with Details hidden; notices
 offer none. Folder scope includes hidden/off-window descendants. Acknowledge hides
-missing subjects from default matches; Restore reverses acknowledgement, not files.
+missing subjects from default matches and unticks them; Restore reverses
+acknowledgement, not files, and does not tick them again.
 Visibility needs confirmed current publication/released-session eligibility; a
 currently missing domain folder qualifies on its own presence, not its descendants.
 

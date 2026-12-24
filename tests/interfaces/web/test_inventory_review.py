@@ -194,6 +194,42 @@ def test_replacement_retains_checked_unchecked_and_missing_rows_but_drops_remove
     }
 
 
+def test_a_rebuilt_view_unticks_a_file_acknowledged_as_missing():
+    gone = _row("2", "gone.txt", presence=InventoryPresence.MISSING)
+    hidden = replace(gone, acknowledged_at=NOW)
+
+    def built(row, view=None):
+        projection = build_inventory_projection(1, (_row("1", "kept.txt"), row, _row("3", "missing.txt",
+            presence=InventoryPresence.MISSING)))
+        if view is not None:
+            return view.replacement(view.request_id, projection, view.root_path, True, 1, 2, scan_scope=("location", None))
+        return InventoryReviewState("task-" + "1" * 32, "2" * 32, projection, r"C:\root", True, 1, 2,
+            selected_row_ids=frozenset({"1", "2", "3"}))
+
+    def counts(view):
+        summary = view.summary()
+        return tuple(summary[name] for name in (
+            "selected_file_count", "hidden_selected_file_count", "selectable_file_count", "selection"))
+
+    # Whether it was acknowledged before the first view or since.
+    first = built(gone)
+    assert counts(first) == (3, 0, 3, "all")
+    for view in (built(hidden), built(hidden, first)):
+        assert view.selected_row_ids == {"1", "3"}
+        assert counts(view) == (2, 0, 3, "all")
+    assert view.view_revision == first.view_revision + 1
+    assert _select(view, expected_revision=first.view_revision)["disposition"] == "conflict"
+    # Selecting all still reaches only what the filters show.
+    assert _select(view)["disposition"] == "noop"
+    # Shown again, or found again, it is as unticked as a new file.
+    for row in (gone, _row("2", "gone.txt", reappeared_at=NOW)):
+        assert counts(built(row, view)) == (2, 0, 3, "partial")
+    # The user may tick it on purpose, which lasts until the view is built again.
+    _update(view, filters=frozenset({"acknowledged"}))
+    assert _select(view, view.projection.node_id_by_row_id["2"])["selected_file_count"] == 3
+    assert built(hidden, view).selected_row_ids == {"1", "3"}
+
+
 def test_initial_selection_survives_filtered_offwindow_replacement():
     projection = build_inventory_projection(1, (
         _row(str(i), rf"folder\{i:03}.txt") for i in range(300)))

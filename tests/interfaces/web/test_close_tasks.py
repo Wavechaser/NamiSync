@@ -498,6 +498,13 @@ class _Real:
     def scanned(self):
         return self.ended(self.begin_scan())
 
+    def scanned_target(self):
+        """A new task of the target, which has it view."""
+
+        start = self.ended(self.begin_scan("target"))
+        self.registry.open_inventory_view(start.task_id)
+        return start
+
     def planned(self, target: str = "target"):
         return self.ended(_start(
             self.registry, next(self.ids), source=str(self.folder / "source"), target=str(self.folder / target)))
@@ -1195,14 +1202,68 @@ def test_acknowledging_one_file_answers_for_no_other(real: _Real) -> None:
     restore = real.spoil("mismatched", "b.txt")
     (real.folder / "target" / "a.txt").unlink()
     refreshed = real.refreshed(real.verified(task))
-    # A tick on a file outlives its acknowledgment, and each check would find that one missing.
-    view = real.registry.open_inventory_view(refreshed.task_id)
-    real.registry.set_inventory_selection(
-        refreshed.task_id, view["request_id"], expected_revision=view["view_revision"], node_id=None, selected=False)
     assert real.change_visibility(refreshed, "acknowledge", "a.txt")["check_unanswered"]
     assert real.close(refreshed) == ["kept"]
     restore()
     assert real.close(real.verified(refreshed, "b.txt")) == ["closed"]
+
+
+def _verified_as_ticked(real: _Real, start):
+    """Verify what the task's view has selected, as the page's Verify does."""
+
+    view = real.registry.open_inventory_view(start.task_id)
+    return real.ended(real.registry.start_inventory_integrity(
+        start.task_id, view["request_id"], expected_revision=view["view_revision"], mode="verify",
+        accept_current_evidence=False, command_id=next(real.ids), wire_intent=("verify", start.task_id)))
+
+
+def _ticked(real: _Real, start) -> tuple[set[str], int, str]:
+    view = real.registry._inventory_views[start.task_id]
+    summary = real.registry.open_inventory_view(start.task_id)
+    paths = {view.projection.row_for_id(row_id).rel_path for row_id in view.selected_row_ids}
+    assert summary["selected_file_count"] == len(paths)
+    return paths, summary["hidden_selected_file_count"], summary["selection"]
+
+
+def test_a_file_acknowledged_as_missing_spoils_no_later_check_of_the_selection(real: _Real) -> None:
+    baseline = real.baselined()
+    restore = real.spoil("mismatched", "b.txt")
+    away = real.spoil("missing", "a.txt")
+    # Its first scan ticks every file.
+    task = real.scanned_target()
+    assert _ticked(real, task) == ({"a.txt", "b.txt"}, 0, "all")
+    task = _verified_as_ticked(real, task)
+    before = real.registry.open_inventory_view(task.task_id)
+    assert real.change_visibility(task, "acknowledge", "a.txt")["check_unanswered"]
+    assert _ticked(real, task) == ({"b.txt"}, 0, "all")
+    # What was confirmed on the older selection starts nothing.
+    with pytest.raises(TaskUnavailableError):
+        real.registry.start_inventory_integrity(
+            task.task_id, before["request_id"], expected_revision=before["view_revision"], mode="verify",
+            accept_current_evidence=False, command_id=next(real.ids), wire_intent=("verify", task.task_id))
+    restore()
+    task = _verified_as_ticked(real, task)
+    assert real.result(task).headline == "success" and not real.unanswered(task)
+    # Shown again it stays unticked, and so it does when a scan finds the file.
+    real.change_visibility(task, "restore", "a.txt")
+    assert _ticked(real, task) == ({"b.txt"}, 0, "partial")
+    real.change_visibility(task, "acknowledge", "a.txt")
+    away()
+    task = real.refreshed(task)
+    assert _ticked(real, task) == ({"b.txt"}, 0, "partial")
+    assert real.close(task, baseline) == ["closed", "closed"]
+
+
+def test_a_new_task_does_not_tick_a_file_acknowledged_before_it(real: _Real) -> None:
+    task = real.baselined()
+    away = real.spoil("missing", "a.txt")
+    task = real.refreshed(task)
+    real.change_visibility(task, "acknowledge", "a.txt")
+    later = real.scanned_target()
+    assert _ticked(real, later) == ({"b.txt"}, 0, "all")
+    # A first scan that finds it ticks it as any other file.
+    away()
+    assert _ticked(real, real.scanned_target()) == ({"a.txt", "b.txt"}, 0, "all")
 
 
 @pytest.mark.parametrize("became", ["acknowledged", "purged", "folder"])

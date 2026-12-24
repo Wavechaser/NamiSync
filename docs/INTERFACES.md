@@ -694,6 +694,9 @@ includes hidden files; starts freeze that complete selection. Independent
 revisioned highlights reuse Plan's range reducer, without its operation policy.
 Replacement retains surviving exact file selection and highlighted node identities,
 including anchor/focus, within the same location; advancing revisions reject old gestures.
+No view, first or replacement, starts with a file acknowledged as missing selected:
+hidden by default, it would make every check of the selection report it missing. The
+user can still select it under the Acknowledged filter, until the next replacement.
 Inventory tasks also admit ordinary baseline, verify and confirmed rebaseline
 sessions after exact prior release. They retain task kind `inventory` and have no
 Plan token. `task-integrity` associations can be followed by another ordinary
@@ -1000,10 +1003,9 @@ such a restore two tasks are left only their own Close: one that owes a file whi
 gone and which the restored ledger does not list, and one whose view was already read
 from the replaced ledger, as every action on that view is then refused.
 
-A tick outlives the acknowledgment of its file. While such a file stays selected each
-check finds it missing, so none is settled and none answers another file. To clear it,
-show the Acknowledged filter and untick the file, or Restore it, untick it and
-acknowledge it again.
+A file acknowledged as missing also leaves the selection as the view is built, so that
+a check of the other selected files can settle and answer for them. It stays unselected
+after Restore, and when a later scan finds it again.
 
 An execution's mismatch is judged apart, as a whole. One later Verify must have
 completed with a settled outcome and verified every file the execution found

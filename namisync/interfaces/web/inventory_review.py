@@ -44,6 +44,10 @@ def inventory_rollup_wire(rollup: InventoryRollup) -> dict[str, object]:
     return value
 
 
+def _acknowledged_missing(node: InventoryProjectionNode) -> bool:
+    return node.row.presence.value == "missing" and node.row.acknowledged_at is not None
+
+
 def _categories(node: InventoryProjectionNode) -> frozenset[str]:
     if node.warning is not None:
         return frozenset({"notice"})
@@ -51,7 +55,7 @@ def _categories(node: InventoryProjectionNode) -> frozenset[str]:
     if row is None:
         return frozenset()
     categories = {row.presence.value, row.verification_state.value}
-    if row.presence.value == "missing" and row.acknowledged_at is not None:
+    if _acknowledged_missing(node):
         categories.discard("missing")
         categories.add("acknowledged")
     if row.reappeared_at is not None:
@@ -92,6 +96,10 @@ class InventoryReviewState:
     def __post_init__(self) -> None:
         if (self.scan_request_id is None) != (self.recall is None):
             raise ValueError("inventory scan identity and recall summary must agree")
+        # The view hides these files, and any check of one finds it missing.
+        self.selected_row_ids = frozenset(
+            row_id for row_id in self.selected_row_ids
+            if not _acknowledged_missing(self.projection.node_for_id(self.projection.node_id_by_row_id[row_id])))
         order = self._sort(self.sort_column, self.sort_direction)
         self._view = ReviewView(
             order, self._derive(order, self.search_query, self.filters, self.collapsed_node_ids),

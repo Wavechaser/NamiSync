@@ -384,6 +384,14 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Acknowledging a missing file unticks it (2026-12-25)
+
+- A file acknowledged as missing leaves the Inventory selection when the view is
+  rebuilt, and a new task's first scan does not tick it. Its hidden tick used to make
+  every later check of the selection report it missing, so the task could not close in
+  bulk.
+- Restore, or a later scan that finds the file again, leaves it unticked.
+
 #### A release says whether a sync's mismatch is cleared (2026-12-25)
 
 - `mismatch_cleared` is now also on every `list_tasks` row and in the reply to a
