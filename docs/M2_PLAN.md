@@ -1601,7 +1601,11 @@ Checkpoints:
     (`e28a08e9`); a Close of a starting task is refused and leaves it
     whole, host and page ([BUG-0481](BUGS.md#bug-0481) `a9ce00c6`,
     [BUG-0482](BUGS.md#bug-0482) `a6eaea1b`); the dialog
-    (`8cf09513`); the drive-root exemption (`7a289620`).
+    (`8cf09513`); the drive-root exemption (`7a289620`);
+    the covering-check rule, file by file and per ledger (`d42645fc`);
+    the cleared-mismatch fact on release (`84199ad2`); acknowledged files
+    leaving the selection (`45f1cb5c`); the full-rail headed journey with
+    replacements and lost replies (`86c2daa8`).
   - **Decisions** (user, 2026-12-24). Not started is eligible and
     unticked by default; "Keep the current task" is ticked. A task with a
     degraded audit stays open. A scan is incomplete only when something
@@ -1632,9 +1636,8 @@ Checkpoints:
     `Recovery` and the numbered `found.000` series of a disk check are
     on the list too: a user is unlikely to make a folder under Windows'
     naming scheme and deny access to it.
-  - **Remaining.** The covering-check rule for standalone checks; the
-    cleared-mismatch fact on release; acknowledged files leaving the
-    selection; the full-rail checkpoint with B9 replacements.
+  - **Remaining.** The page's use of `check_unanswered` and
+    `mismatch_cleared`; the whole-checkpoint review.
 - **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
   one trimmed plain-text note per run in History detail, in a dedicated
   History table keyed by the immutable run token. The ledger's generic
