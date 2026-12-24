@@ -1643,7 +1643,14 @@ Checkpoints:
     for a record lost several checks ago helps nobody. A sync does not
     change either: its lost audit stands, as a second sync is a second
     task. This narrows "a task with a degraded audit stays open" above.
-  - **Remaining.** That host rule; the whole-checkpoint review.
+  - **Whole-checkpoint review** (at `bd0574bb`). Nothing blocks closure.
+    Since then: that host rule (`742536e1`) and the clipped focus ring on
+    the rail's controls (`e38c81e1`).
+  - **Decision** (user, 2026-12-24). Three older page defects the review
+    found are fixed here: the slow redraw of a full rail, a card that
+    keeps "Task setup could not be read" after the setup is read, and
+    Refresh inventory offered after a failed close.
+  - **Remaining.** Those three fixes.
 - **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
   one trimmed plain-text note per run in History detail, in a dedicated
   History table keyed by the immutable run token. The ledger's generic
