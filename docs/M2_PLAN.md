@@ -1605,7 +1605,8 @@ Checkpoints:
     the covering-check rule, file by file and per ledger (`d42645fc`);
     the cleared-mismatch fact on release (`84199ad2`); acknowledged files
     leaving the selection (`45f1cb5c`); the full-rail headed journey with
-    replacements and lost replies (`86c2daa8`).
+    replacements and lost replies (`86c2daa8`); the page's use of
+    `check_unanswered` and `mismatch_cleared` (`bd0574bb`).
   - **Decisions** (user, 2026-12-24). Not started is eligible and
     unticked by default; "Keep the current task" is ticked. A task with a
     degraded audit stays open. A scan is incomplete only when something
@@ -1636,8 +1637,13 @@ Checkpoints:
     `Recovery` and the numbered `found.000` series of a disk check are
     on the list too: a user is unlikely to make a folder under Windows'
     naming scheme and deny access to it.
-  - **Remaining.** The page's use of `check_unanswered` and
-    `mismatch_cleared`; the whole-checkpoint review.
+  - **Decision** (user). A later healthy inventory operation clears a lost
+    audit of an earlier one for bulk close, so the host follows the rule
+    the card already has. The card does not change: one stuck at yellow
+    for a record lost several checks ago helps nobody. A sync does not
+    change either: its lost audit stands, as a second sync is a second
+    task. This narrows "a task with a degraded audit stays open" above.
+  - **Remaining.** That host rule; the whole-checkpoint review.
 - **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
   one trimmed plain-text note per run in History detail, in a dedicated
   History table keyed by the immutable run token. The ledger's generic
