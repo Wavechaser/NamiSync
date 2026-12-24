@@ -2572,6 +2572,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0481"></a>
+
+- MODERATE - OPEN (2026-12-24). Single Close and task start race. Closing a blank
+  task whose start has attached but is not yet published refuses the Close and
+  strands the started session: it runs and completes, but its terminal never
+  reaches the task. Each later Close answers `pending`, the task stays listed and
+  its slot stays held until the app exits. No file is affected. Cause:
+  `TaskRegistry._close_task_shell` checks for a session but not for `transition`,
+  so it advances the generation, which ends the delivery sink the start had just
+  taken; the lifecycle then refuses the Close, and nothing restores the sink.
+  Reproduced on the real service with the start held before its publication, and
+  under stress, which left 4 to 14 stranded tasks with the race allowed and none
+  with it excluded. It predates `close_tasks`, which checks `transition` and keeps
+  the task. Not fixed. Suggested correction: refuse the Close while
+  `task.transition` is set.
+
 <a id="bug-0432"></a>
 
 - MINOR - FIXED (2026-12-18). Observer repair omission. After its host
