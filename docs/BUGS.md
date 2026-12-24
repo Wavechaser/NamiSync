@@ -2575,6 +2575,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0484"></a>
+
+- MINOR - OPEN (2026-12-24). New task and close move conflation. If the selected
+  task closes while a New task is still being created, the new task appears on the
+  rail but its Setup does not open; the page shows another task and nothing says
+  why. Selecting the new task opens it, and no task or file is affected. Cause:
+  `createBlankTask` opens its task only while `nav.userMove` is unchanged, so that
+  a user's own move wins, and `removeClosedTasks` replaces the closed selection
+  through `nav.go` without `automatic`, which counts as a user's move. Close
+  finished tasks and a single Close share that path. Found by reading the source;
+  not reproduced. Suggested correction: make that replacement an automatic move.
+
 <a id="bug-0483"></a>
 
 - MINOR - OPEN (2026-12-25). Sync mismatch clearing gap. A sync task whose
