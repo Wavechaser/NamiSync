@@ -43,8 +43,9 @@ export function observeSession(task, summary) {
     executionPresentation: keepExecutionLive ? previous.executionPresentation : null,
     originalExecutionFact: keepExecution ? previous.originalExecutionFact : null,
     linkedVerificationStarted: keepExecution ? previous.linkedVerificationStarted : false,
-    verifiedSince: keepExecution ? previous.verifiedSince : false,
     endedChecks: previous?.endedChecks ?? NO_CHECKS,
+    // About the task, not its session; a start's receipt does not say.
+    scanUnread: summary.scan_unread ?? previous?.scanUnread ?? false,
     // The task this one replaced, as of the last list read; a start's receipt names none.
     predecessor: summary.predecessor === undefined ? previous?.predecessor ?? null : summary.predecessor,
   });
@@ -72,6 +73,10 @@ function checkFoundNothing(result) {
       && result.recording !== "degraded" && result.audit !== "degraded";
 }
 
+// Whether a check answers the task's checks before it: it completed and took files,
+// whichever they were. The one place to read the host's word on that instead.
+const answersEarlierChecks = (state, result) => state === "completed" && result.integrity !== "not-run";
+
 export function observeDrain(task, id, value) {
   const facts = task.snapshot;
   if (facts.sessionId !== id || value.session_id !== id
@@ -90,25 +95,25 @@ export function observeDrain(task, id, value) {
     if (value.verify_entered) changes.linkedVerificationStarted = true;
   }
   const result = value.terminal_result;
-  if (facts.sessionKind === "verify" && result?.headline === "success" && result.integrity === "verified") {
-    changes.verifiedSince = true;
+  const checked = ["baseline", "verify", "rebaseline"].includes(facts.sessionKind);
+  // A new mismatch reopens the execution's, before the Plan is read again to say so.
+  if (checked && result?.integrity === "mismatch" && facts.originalExecutionFact?.execution.mismatch_cleared) {
+    changes.originalExecutionFact = { ...facts.originalExecutionFact,
+      execution: { ...facts.originalExecutionFact.execution, mismatch_cleared: false } };
   }
-  // A check that completed and took files answers the ones before it. Any other
-  // answers none, and is kept beside them only for what it found itself.
-  if (["baseline", "verify", "rebaseline"].includes(facts.sessionKind) && result?.disposition === "ran"
-      && !checkFoundNothing(result)) {
+  // One that answers none is kept beside them only for what it found itself.
+  if (checked && result?.disposition === "ran" && !checkFoundNothing(result)) {
     const check = Object.freeze({ sessionId: id, kind: facts.sessionKind, state: value.session_state, result });
-    const answersNone = value.session_state !== "completed" || result.integrity === "not-run";
-    changes.endedChecks = Object.freeze([check,
-      ...answersNone ? facts.endedChecks.filter((earlier) => earlier.sessionId !== id) : []]);
+    changes.endedChecks = Object.freeze([check, ...answersEarlierChecks(value.session_state, result) ? []
+      : facts.endedChecks.filter((earlier) => earlier.sessionId !== id)]);
   }
   publish(task, changes);
   return true;
 }
 
-export function observeRelease(task, id) {
+export function observeRelease(task, id, scanUnread = task.snapshot.scanUnread) {
   if (task.snapshot.sessionId !== id) return false;
-  publish(task, { sessionReleased: true });
+  publish(task, { sessionReleased: true, scanUnread });
   return true;
 }
 
@@ -374,8 +379,12 @@ export function shownFunction(task) {
 }
 export const originalExecutionFact = (task) => task?.snapshot.originalExecutionFact;
 export const linkedVerificationStarted = (task) => task?.snapshot.linkedVerificationStarted;
-// Whether a Verify after the task's execution found every file it checked verified.
-export const verifiedSince = (task) => task?.snapshot.verifiedSince === true;
+// Whether a later Verify cleared the execution's mismatch: the host's word, known
+// only from a Plan read since. Unknown is false.
+export const mismatchCleared = (task) => originalExecution(task)?.mismatch_cleared === true;
+// Whether a completed scan of the task left something unread that no later scan of
+// the whole location has read: the host's word, as of its last list or release reply.
+export const scanUnread = (task) => task?.snapshot.scanUnread === true;
 // The task's standalone checks that no later one has answered, newest first, each
 // {sessionId, kind, state, result}: the last that completed and took files, and
 // those since that did not but had something to report.

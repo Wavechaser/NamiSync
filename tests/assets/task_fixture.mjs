@@ -22,7 +22,7 @@ export function taskFieldGroups() {
     snapshot: ["sessionId", "sessionKind", "taskKind", "requestId", "planRequestId", "sessionReleased",
       "sessionState", "snapshot", "progressPresentation", "executionSessionId",
       "executionSnapshot", "executionPresentation", "originalExecutionFact", "linkedVerificationStarted",
-      "verifiedSince", "endedChecks", "predecessor"],
+      "endedChecks", "scanUnread", "predecessor"],
     attempts: ["close", "executionAttempt", "executionControlAttempt", "inventoryAction", "planSelection", "reviewOutcome", "stop"],
     "attempts.start": ["form", "setupRead"],
     "attempts.drain": ["stopDrain", "drainUnavailable", "recoveryRetry", "recoverySessionId",

@@ -440,3 +440,11 @@ def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: d
     assert probe_runs["plan"]["witnesses"]["closeFailureResumes"] == {
         "loadInFlight": {"retired": True, "reloads": 1, "loading": False, "current": True},
         "refreshDuringClose": {"duringClose": 0, "reloads": 1, "shown": True}}
+
+
+def test_a_verify_changes_the_card_only_by_what_the_host_said(probe_runs: dict[str, dict]) -> None:
+    kept = {"planReads": 0, "card": ["Verification mismatch", "error"]}
+    assert probe_runs["inventory"]["witnesses"]["factsAfterVerify"] == [
+        {"released": kept, "onSync": ["Verification completed", "completed"]},
+        {"released": kept, "onSync": ["Inventory scan incomplete", "degraded"]},
+    ]

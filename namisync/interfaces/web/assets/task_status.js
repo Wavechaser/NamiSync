@@ -939,22 +939,38 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   });
 }
 
+// What the card says of a task whose scans left something unread. It holds for all
+// that the host counts: what a scan could not list or open, what vanished under it, and
+// names the inventory cannot hold or tell apart.
+const SCAN_UNREAD = Object.freeze({ title: "Inventory scan incomplete", state: "degraded", warnings: NO_WARNINGS,
+  detail: "Part of this location could not be scanned." });
+const scannedUnread = (task) => record.scanUnread(task) && record.sessionKind(task) === "inventory"
+  && record.sessionState(task) === "completed";
+
+// A completed scan's digest with that finding, which its result cannot show.
+function scanDigest(task, digest) {
+  if (!scannedUnread(task) || !["completed", "degraded"].includes(digest.state)) return digest;
+  return { ...digest, title: SCAN_UNREAD.title, state: SCAN_UNREAD.state,
+    line: [SCAN_UNREAD.detail, digest.line].filter(Boolean).join(" "),
+    detail: [SCAN_UNREAD.detail, ...digest.warnings.full].join(" ") };
+}
+
 // What an earlier run of the task found that no later one has answered, for the
 // card alone: the task's pages word their own session. Null while the current
 // session has not ended, or has a finding of its own at least as bad: over a yellow
 // one only a red one stands, and the line then ends in the yellow one's own words.
 // A failed, partial or refused execution, or one left incomplete or with a degraded
-// recording or audit, stands for good, as only a new run answers it. So does a
-// mismatch, unless its own verification judged every file: then until a Verify
-// found the files it checked verified (verifiedSince). A check stands until the next
-// one that completes (endedChecks).
+// recording or audit, stands for good, as only a new run answers it. A mismatch stands
+// until the host says that a Verify cleared it (mismatchCleared), a check until the
+// next one that completes (endedChecks), and an unread scan until one reads the whole
+// location (scanUnread).
 function heldFinding(task, digest) {
   if (!["completed", "canceled", "degraded"].includes(digest.state)) return null;
   const found = record.endedChecks(task).map((check) => endedRunStatement(check.result, check.kind, check.state));
   const { sessionState, execution } = selectTaskExecution(task);
   const run = endedRunStatement(execution.result, "sync-execution", sessionState);
-  if (run !== null && !(execution.result.headline === "mismatch" && run.warnings.full.length === 0
-      && linkedVerifyOutcome(execution.result)?.phase.status === "completed" && record.verifiedSince(task))) found.unshift(run);
+  if (run !== null && !record.mismatchCleared(task)) found.unshift(run);
+  if (record.scanUnread(task)) found.push(SCAN_UNREAD);
   const held = found.find((run) => run.state === "error")
     ?? (digest.state === "degraded" ? undefined : found.find((run) => run.state === "degraded"));
   if (held === undefined) return null;
@@ -962,7 +978,7 @@ function heldFinding(task, digest) {
   const canceled = record.sessionState(task) === "canceled";
   const later = `A later ${sessionSubject(record.sessionKind(task)).toLowerCase()} ${canceled ? "was canceled"
     : headline === "verification-incomplete" && integrity !== "baselined" ? "was incomplete" : "completed"}`;
-  const own = [canceled ? CANCELED_FINDINGS[integrity] : null].filter(Boolean);
+  const own = [canceled ? CANCELED_FINDINGS[integrity] : null, scannedUnread(task) ? SCAN_UNREAD.detail : null].filter(Boolean);
   const short = held.warnings.short.length === 0 ? "" : `${held.warnings.short.join(" · ")}. `;
   return { title: held.title, state: held.state, kind: null,
     line: [`${short}${[later, ...digest.warnings.short].join(" · ")}.`, ...own].join(" "),
@@ -971,7 +987,7 @@ function heldFinding(task, digest) {
 
 // The digest as the rail's card shows it.
 export function railDigest(task, unselected = false, view = null) {
-  const digest = taskStatusDigest(task, unselected, view);
+  const digest = scanDigest(task, taskStatusDigest(task, unselected, view));
   return Object.freeze({ ...digest, ...heldFinding(task, digest) });
 }
 

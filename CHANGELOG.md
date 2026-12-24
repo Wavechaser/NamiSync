@@ -384,6 +384,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Say on the card what a scan left unread and what a Verify cleared (2026-12-24)
+
+- A task whose scan completed but could not read everything now has a yellow card,
+  "Inventory scan incomplete", under Needs attention. It used to be green. It stays
+  so through later checks until a scan reads the whole location.
+- A mismatched execution's card turns green only when a later Verify covered the
+  mismatched files. A Verify of other files used to clear it too. The card changes
+  when the task's Sync page is next shown.
+
 #### Keep an earlier run's finding on the task card (2026-12-24)
 
 - A failed, partial, refused or mismatched execution no longer turns green after
@@ -393,9 +402,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - An execution with a degraded recording or audit or an incomplete verification,
   and a Baseline, Verify or Rebaseline that found something, no longer turn green
   after a later Refresh either.
-- A later clean Verify clears an execution's mismatch, and the next check that
-  completes clears a check's finding. Only a new run clears the rest. The Sync
-  and Integrity pages still show their own run.
+- A later clean Verify of the mismatched files clears an execution's mismatch, and
+  the next check that completes clears a check's finding. Only a new run clears the
+  rest. The Sync and Integrity pages still show their own run.
 
 #### Show what a canceled run had found (2026-12-24)
 

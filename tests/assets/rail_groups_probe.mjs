@@ -12,7 +12,7 @@ import { liveSnapshot, taskFixture, taskWith, terminalSnapshot } from "./task_fi
 const document = installFakeDom();
 const assets = new Map();
 const { TASK_GROUPS, cardTone, railDigest, taskGroup, taskStatusDigest } = await importAsset(process.argv[2], "task_status.js", assets);
-const { createTaskRecord, endedChecks, observeDrain, observeRelease, observeSession } = await importAsset(process.argv[2], "task_record.js", assets);
+const { createTaskRecord, endedChecks, observeDrain, observeExecution, observeRelease, observeSession, scanUnread } = await importAsset(process.argv[2], "task_record.js", assets);
 const { createTaskRail } = await importAsset(process.argv[2], "rail.js", assets);
 const { cause } = await importAsset(process.argv[2], "causes.js", assets);
 
@@ -190,6 +190,8 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   for (const value of cases) {
     const { headline, integrity, recording, audit } = value.result;
     const group = taskGroup(ended(value.kind, value.state, value.result));
+    // A task with an unread scan is kept whatever its session's result; none is Finished.
+    assert.notEqual(taskGroup(ended(value.kind, value.state, value.result, { scanUnread: true })), "finished", value.name);
     if (value.settled) {
       settled += 1;
       assert.equal(group, "finished", `the host calls it settled: ${value.name}`);
@@ -203,12 +205,21 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   // What an earlier run found stands on the card until a later run answers it, through
   // later scans, cancels and list reads; the task's pages word their own session.
   const EXECUTION = "e".repeat(32);
-  const summary = (taskKind, kind, id, state, released) => ({ task_id: "task", session_id: id, session_state: state,
+  // read: one row of the task list; a start's receipt says nothing of the task's scans.
+  const summary = (taskKind, kind, id, state, released, read = {}) => ({ task_id: "task", session_id: id, session_state: state,
     session_released: released, task_kind: taskKind, session_kind: kind, request_id: "9".repeat(32), predecessor: null,
-    plan_request_id: taskKind === "sync-plan" ? PLAN : null, execution_session_id: taskKind === "sync-plan" ? EXECUTION : null });
+    plan_request_id: taskKind === "sync-plan" ? PLAN : null, execution_session_id: taskKind === "sync-plan" ? EXECUTION : null, ...read });
+  // Beside sessions, a run holds reads of the Plan, each with the host's word on the
+  // execution's mismatch. unread: what the release of a session said of the task's scans.
+  const planRead = (mismatch_cleared, execution_revision) => ({ mismatch_cleared, execution_revision });
   const run = (taskKind, ...sessions) => {
-    let value = null;
-    sessions.forEach(([kind, state, fields], index) => {
+    let value = null, scans = false;
+    sessions.forEach((step, index) => {
+      if (!Array.isArray(step)) {
+        observeExecution(value, PLAN, { session_id: EXECUTION, result: value.snapshot.executionSnapshot.terminal_result, ...step });
+        return;
+      }
+      const [kind, state, fields, unread = scans] = step;
       const id = kind === "sync-execution" ? EXECUTION : String(index).repeat(32);
       const admitted = summary(taskKind, kind, id, "active", false);
       if (value === null) value = createTaskRecord(admitted, "Task");
@@ -216,8 +227,9 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
       const snapshot = { ...terminalSnapshot("task", id, 3), session_state: state, lifecycle_state: state, terminal_result: result(fields) };
       // The same end, read twice.
       for (let read = 0; read < 2; read += 1) assert.equal(observeDrain(value, id, snapshot), true);
-      observeRelease(value, id);
-      for (let read = 0; read < 2; read += 1) observeSession(value, summary(taskKind, kind, id, state, true));
+      scans = unread;
+      observeRelease(value, id, unread);
+      for (let read = 0; read < 2; read += 1) observeSession(value, summary(taskKind, kind, id, state, true, { scan_unread: unread }));
     });
     return value;
   };
@@ -226,12 +238,14 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   const stopped = (kind, fields = {}) => [kind, "canceled", { headline: "canceled", canceled: true, integrity: "not-run", ...fields }];
   const refresh = ["inventory", "completed", { integrity: "not-run" }], refreshStopped = stopped("inventory");
   const clean = verify("success", "verified"), wrong = verify("mismatch", "mismatch");
+  const partly = [...refresh, true], whole = [...refresh, false], UNREAD = "Part of this location could not be scanned.";
   const baseline = ["baseline", "completed", { integrity: "baselined" }];
   const queued = stopped("verify", { disposition: "unrun" }), midway = stopped("verify", { integrity: "incomplete" });
   const failed = sync("failed", "failed", { filesystem: "failed", error: "Disk error." }), partial = sync("partial", "completed", { filesystem: "partial" });
   const refused = sync("refused", "refused", { disposition: "unrun" }), mismatch = sync("mismatch", "completed", { integrity: "mismatch", phases: [{ phase: "verify", status: "completed" }] });
   const incomplete = sync("verification-incomplete", "completed", { integrity: "incomplete" });
   const audit = sync("degraded", "completed", { audit: "degraded" });
+  const cleared = planRead(true, 2);
   const later = (subject, how = "completed") => `A later ${subject} ${how}.`;
   const degradedScan = ["inventory", "completed", { headline: "degraded", integrity: "not-run", audit: "degraded" }];
   const AUDIT = "History recording degraded: some or all of this run may be missing from History. This does not affect your files.";
@@ -249,15 +263,19 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     ...[[failed, "Execution failed", "error"], [partial, "Execution needs review", "error"], [refused, "Execution did not start", "error"],
       [incomplete, "Verification incomplete", "degraded"]].flatMap(([first, title, tone]) => [
       [[first, clean], title, tone, later("verification"), null], [[first, clean, refresh], title, tone, scanned, null]]),
-    // A mismatch takes a Verify that found files verified.
+    // A mismatch takes the host's word, which only a read of the Plan brings.
+    [[mismatch, clean], "Verification mismatch", "error", later("verification"), null],
+    [[mismatch, clean, refresh], "Verification mismatch", "error", scanned, null],
+    [[mismatch, planRead(false, 1), clean, planRead(false, 1)], "Verification mismatch", "error", later("verification"), null],
+    // A check that finds a new one takes it back, though the Plan is not read again.
+    [[mismatch, clean, cleared, wrong, clean], "Verification mismatch", "error", later("verification"), null],
+    [[mismatch, clean, cleared, wrong, cleared, clean], "Verification mismatch", "error", later("verification"), null],
+    [[mismatch, clean, cleared, wrong, planRead(false, 3), clean], "Verification mismatch", "error", later("verification"), null],
     [[mismatch, queued], "Verification mismatch", "error", later("verification", "was canceled"), null],
     [[mismatch, midway, refresh], "Verification mismatch", "error", scanned, null],
     [[mismatch, baseline, refresh], "Verification mismatch", "error", scanned, null],
     [[mismatch, ["baseline", "completed", { integrity: "verified" }], refresh], "Verification mismatch", "error", scanned, null],
     [[mismatch, verify("degraded", "verified", { audit: "degraded" }), refresh], "Verification mismatch", "error", scanned, null],
-    // Nor one whose own verification left files unjudged.
-    ...["incomplete", "canceled"].map((status) => [[sync("mismatch", "completed", { integrity: "mismatch", phases: [{ phase: "verify", status }] }), clean, refresh],
-      "Verification mismatch", "error", scanned, null]),
     [[mismatch, verify("success", "not-run")], "Verification mismatch", "error", later("verification"), null],
     [[sync("mismatch", "completed", { ...mismatch[2], audit: "degraded" }), clean], "Verification mismatch", "error",
       `History recording degraded. ${later("verification")}`, null],
@@ -265,6 +283,11 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     [[failed, wrong, refresh], "Execution failed", "error", scanned, null],
     [[sync("success"), wrong, refresh], "Verification needs review", "error", scanned, null],
     [[incomplete, wrong, refresh], "Verification needs review", "error", scanned, null],
+    // An unread scan stands across the task's later sessions, behind any other finding.
+    [[sync("success"), partly, clean], "Inventory scan incomplete", "degraded", later("verification"), `${UNREAD} ${later("verification")}`],
+    [[sync("success"), partly, refreshStopped], "Inventory scan incomplete", "degraded", scanStopped, `${UNREAD} ${scanStopped}`],
+    [[audit, partly, clean], "Execution completed with issues", "degraded", `History recording degraded. ${later("verification")}`, null],
+    [[mismatch, clean, cleared, partly, clean], "Inventory scan incomplete", "degraded", later("verification"), null],
   ];
   const CHECKS = [
     [[wrong, refresh], "Verification needs review", "error", scanned, `Verification needs review. ${scanned}`],
@@ -283,8 +306,11 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
       `Verification canceled. A checked file had been modified. ${scanned}`],
   ];
   const ANSWERED = [
-    ["sync-plan", [mismatch, clean], "Verification completed"], ["sync-plan", [mismatch, clean, refresh], "Inventory scan completed"],
-    ["sync-plan", [mismatch, clean, baseline, refresh], "Inventory scan completed"], ["sync-plan", [mismatch, wrong, clean, refresh], "Inventory scan completed"],
+    ["sync-plan", [mismatch, clean, cleared], "Verification completed"], ["sync-plan", [mismatch, clean, cleared, refresh], "Inventory scan completed"],
+    ["sync-plan", [mismatch, clean, refresh, cleared], "Inventory scan completed"],
+    ["sync-plan", [mismatch, clean, cleared, baseline, refresh], "Inventory scan completed"], ["sync-plan", [mismatch, wrong, clean, cleared, refresh], "Inventory scan completed"],
+    ["sync-plan", [mismatch, clean, cleared, wrong, clean, planRead(true, 4)], "Verification completed"],
+    ["sync-plan", [sync("success"), partly, whole], "Inventory scan completed"], ["inventory", [partly, whole], "Inventory scan completed"],
     ["sync-plan", [sync("canceled", "canceled", { canceled: true }), refresh], "Inventory scan completed"],
     ["sync-plan", [sync("canceled", "canceled", { canceled: true, disposition: "unrun" }), refresh], "Inventory scan completed"],
     ["sync-plan", [sync("success"), refresh], "Inventory scan completed"],
@@ -296,13 +322,13 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   ];
   for (const [taskKind, sessions, title, tone, line, detail] of [...FINDINGS.map((row) => ["sync-plan", ...row]),
     ...CHECKS.map(([sessions, ...row]) => ["inventory", [refresh, ...sessions], ...row])]) {
-    const name = sessions.map(([kind, , fields]) => `${kind} ${fields.headline ?? "success"}`).join(", ");
+    const name = sessions.map((step) => Array.isArray(step) ? `${step[0]} ${step[2].headline ?? "success"}` : `read ${step.mismatch_cleared}`).join(", ");
     const value = run(taskKind, ...sessions);
     const digest = railDigest(value, true), own = taskStatusDigest(value, true);
     assert.deepEqual([digest.title, cardTone(value, digest), digest.line, taskGroup(value)], [title, tone, line, "attention"], name);
     if (detail !== null) assert.equal(digest.detail, detail, name);
     assert.ok(digest.detail.endsWith(line.slice(line.indexOf("A later"))), name);
-    const [lastKind, lastState] = sessions.at(-1);
+    const [lastKind, lastState] = sessions.findLast(Array.isArray);
     assert.deepEqual([own.title, own.state], [`${{ inventory: "Inventory scan", verify: "Verification", baseline: "Baseline" }[lastKind]} ${lastState}`,
       lastState], `${name}: its own session's words do not change`);
     const rail = createTaskRail(callbacks);
@@ -338,11 +364,42 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     rail.render([value], null, null);
     assert.ok(walk(cardsOf(rail)[0]).some((node) => node.textContent === line), name);
   }
+  // The unread scan itself is the current session's own finding: its card says so from its
+  // release, beside its warnings, and an earlier red one still shows before it.
+  for (const [taskKind, sessions, title, tone, line, detail] of [
+    ["inventory", [partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
+    ["inventory", [refresh, wrong, clean, partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
+    ["inventory", [[...degradedScan, true]], "Inventory scan incomplete", "degraded", `${UNREAD} ${auditLine}`, `${UNREAD} ${AUDIT}`],
+    ["sync-plan", [incomplete, partly], "Inventory scan incomplete", "degraded", UNREAD, UNREAD],
+    ["sync-plan", [failed, partly], "Execution failed", "error", `${scanned} ${UNREAD}`, `Disk error. ${scanned} ${UNREAD}`],
+  ]) {
+    const value = run(taskKind, ...sessions), digest = railDigest(value, true);
+    assert.deepEqual([digest.title, cardTone(value, digest), digest.line, digest.detail, taskGroup(value)], [title, tone, line, detail, "attention"], `${title}, ${line}`);
+    assert.equal(taskStatusDigest(value, true).title, "Inventory scan completed", "the task's pages word their own session");
+    const rail = createTaskRail(callbacks);
+    rail.render([value], null, null);
+    assert.ok(walk(cardsOf(rail)[0]).some((node) => node.textContent === line), line);
+  }
+  {
+    // While a later session runs the card shows it, and the fact stays through its receipt.
+    const value = run("inventory", partly);
+    observeSession(value, summary("inventory", "verify", SESSION, "active", false));
+    assert.deepEqual([scanUnread(value), railDigest(value, true).title, taskGroup(value)], [true, "Verifying", "active"]);
+    observeDrain(value, SESSION, terminalSnapshot("task", SESSION, 3));
+    observeRelease(value, SESSION, true);
+    assert.equal(taskGroup(value), "attention");
+    // A release whose reply was lost: the next list read says it instead.
+    const late = run("inventory", refresh);
+    observeSession(late, summary("inventory", "inventory", "0".repeat(32), "completed", true, { scan_unread: true }));
+    assert.equal(railDigest(late, true).title, "Inventory scan incomplete");
+    // A failed scan is red on its own.
+    assert.equal(railDigest(run("inventory", partly, ["inventory", "failed", { headline: "failed" }]), true).title, "Inventory scan failed");
+  }
   // Of two yellow ones the current session's own shows.
   assert.equal(railDigest(run("sync-plan", incomplete, degradedScan), true).title, "Inventory scan completed");
   for (const [taskKind, sessions, title] of ANSWERED) {
     const value = run(taskKind, ...sessions), digest = railDigest(value, true);
-    assert.deepEqual([digest.title, taskGroup(value)], [title, "finished"], sessions.map(([kind]) => kind).join(", "));
+    assert.deepEqual([digest.title, taskGroup(value)], [title, "finished"], sessions.map((step) => step[0] ?? "read").join(", "));
   }
   const kept = (...sessions) => endedChecks(run("inventory", refresh, ...sessions)).map(({ state }) => state);
   assert.deepEqual(kept(wrong, stopped("verify", { integrity: "modified" })), ["canceled", "completed"], "an end read twice counts once");
@@ -361,7 +418,7 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     assert.deepEqual([endedChecks(value).length, railDigest(value, true).title], [1, "Verification needs review"]);
   }
   // A Verify answers the execution before it, not one that follows.
-  const again = run("sync-plan", mismatch, clean);
+  const again = run("sync-plan", mismatch, clean, cleared);
   observeSession(again, { ...summary("sync-plan", "sync-execution", SESSION, "active", false), execution_session_id: SESSION });
   observeDrain(again, SESSION, { ...terminalSnapshot("task", SESSION, 3), terminal_result: result({ headline: "mismatch", integrity: "mismatch" }) });
   observeSession(again, { ...summary("sync-plan", "inventory", "8".repeat(32), "active", false), execution_session_id: SESSION });

@@ -202,6 +202,7 @@ const modules = await assetModules(assetRoot, {
 });
 const { causeCodes } = await modules.load("causes.js");
 const { TaskCloseUncertainError } = await modules.load("bridge.js");
+const { railDigest } = await modules.load("task_status.js");
 installCauseHolderCheck(causeCodes());
 
 async function settle() {
@@ -1498,6 +1499,31 @@ async function hiddenRelease() {
   return { whileAway, released, opens: loadsSince(returning), windows: windowVersionsSince(returning) };
 }
 
+// A Verify of a mismatched sync task ends on its Integrity page. The release's reply
+// says what the task's scans left unread; only a Plan read says whether the mismatch is
+// cleared, so the card keeps it until the Sync page is shown.
+async function factsAfterVerify(scanUnread) {
+  const { task } = await freshReview(TASK_SUMMARY, null, 1);
+  const card = () => { const { title, state } = railDigest(task, true); return [title, state]; };
+  const mismatch = { headline: "mismatch", integrity: "mismatch", disposition: "ran", recording: "ok", audit: "ok",
+    canceled: false, error: null };
+  const verified = { ...mismatch, headline: "success", integrity: "verified" };
+  server.execution = { ...EXECUTION, execution_revision: 2, result: mismatch, mismatch_cleared: false };
+  probe.pane("plan"); await settle();
+  probe.pane("verify"); await settle();
+  await listAgain({ ...SESSION_CHANGE, session_state: "active", session_released: false });
+  cell.update({ session_id: SESSION_CHANGE.session_id, session_state: "completed", lifecycle_state: "completed",
+    session_progress: null, phase: null, active_item: null, terminal_result: verified, presentation: { item_percent: null } });
+  await settle();
+  server.execution = { ...server.execution, execution_revision: 3, mismatch_cleared: true };
+  const mark = cell.calls.length;
+  cell.acceptRelease(TASK, SESSION_CHANGE.session_id, scanUnread);
+  await settle();
+  const released = { planReads: reviewCallsSince(mark).filter(call => call.name.includes("Plan")).length, card: card() };
+  probe.pane("plan"); await settle();
+  return { released, onSync: card() };
+}
+
 // Bounce to the same task before its first open resolves. The second open
 // belongs to the location the user can see and wins whichever old reply lands.
 async function lateFirstOpen(failure) {
@@ -1650,7 +1676,8 @@ const witnesses = {
     closeDuringSelection: await closeDuringSelection(), gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
     overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose(),
     closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead(),
-    priorInventoryPublication: await priorInventoryPublication() }),
+    priorInventoryPublication: await priorInventoryPublication(),
+    factsAfterVerify: [await factsAfterVerify(false), await factsAfterVerify(true)] }),
   newerSearchWins: await newerSearchWins(),
   searchDuringPendingViewLeavesFollow: await searchDuringPendingViewLeavesFollow(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),

@@ -1421,12 +1421,20 @@ canceled."
 
 - An execution that failed, was partial or refused, was left incomplete by its own
   verification, or lost its recording or audit stands for good: only a new run answers
-  it. So does a mismatch beside files its verification did not judge. A mismatch
-  alone stands until a Verify ends with every file it checked verified. The
-  page is not told which files those were, so a Verify of other files clears the card
-  too, while the host keeps the task out of a bulk close.
+  it. A mismatch stands until the host says that a later Verify cleared it
+  (`mismatch_cleared`, [rule](INTERFACES.md#closing-several-tasks)). Only a read of the
+  Plan brings that word, and a Verify ends on the Integrity page, which reads none: the
+  card stays red until the task's Sync page is next shown. A check that finds a new
+  mismatch takes the word back at once.
 - A standalone check's finding stands until the next check that completes and takes
   files. One that was canceled, failed or took no file answers none.
+- A scan that completed but left something unread (`scan_unread`, same rule) makes the
+  card yellow, Inventory scan incomplete, "Part of this location could not be scanned."
+  The host says so as the scan's session is released, so the card can read Inventory
+  scan completed for a moment first. It describes the task, not one session: it stands
+  behind any other finding, across later checks and canceled scans, until the host says
+  that a scan read the whole location. The card names no Refresh, for one does not
+  always help: the root of an NTFS drive never reads whole.
 - A later session with a red finding of its own words the card itself. One with a
   yellow finding does too, unless an earlier red one stands: the card keeps that one,
   and its line ends in the later session's own words, such as "A later inventory scan
@@ -1437,7 +1445,7 @@ canceled."
 
 Only the card, its group and what names the task by its card read this. The task's
 pages word their own session, so Integrity reads Inventory scan completed while the
-card reads Execution failed. Both are kept for as long as the page.
+card reads Execution failed. The findings are kept for as long as the page.
 
 An unknown outcome is that of a start, Execute, Close, Acknowledge or Restore whose
 reply can no longer be recovered, also where Close stays open. Two are none: a Plan

@@ -188,7 +188,7 @@ export function createTaskCommands(commands) {
         terminal: taskSessionState(task) !== "active",
         sessionReleased: task.snapshot.sessionReleased,
       },
-      (_taskId, sessionId) => acceptTaskRelease(task, sessionId),
+      (_taskId, sessionId, scanUnread) => acceptTaskRelease(task, sessionId, scanUnread),
       (_taskId, sessionId) => acceptTaskRecovery(task, sessionId),
       (_taskId, sessionId, feedback) => {
         acceptTaskReleaseDelay(task, sessionId, feedback);
@@ -746,8 +746,8 @@ export function createTaskCommands(commands) {
     }
   }
 
-  function acceptTaskRelease(task, sessionId) {
-    if (!current(task, sessionId) || !observeRelease(task, sessionId)) return;
+  function acceptTaskRelease(task, sessionId, scanUnread) {
+    if (!current(task, sessionId) || !observeRelease(task, sessionId, scanUnread)) return;
     task.attempts.drain.releaseRecovery = null;
     clearRecovery(task);
     taskMutation.renew();
