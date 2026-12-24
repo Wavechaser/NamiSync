@@ -122,13 +122,13 @@ globalThis.inventoryHarness = {
     args[5]?.(recovery);
     return delayedVisibility?.promise ?? Promise.resolve({ task_id: args[0], request_id: args[1],
       action: "restore", expected_revision: args[3], total: 3, applied: 1, noop: 0,
-      stale: 1, conflict: 1, unresolved_count: 0, disposition: "completed" });
+      stale: 1, conflict: 1, unresolved_count: 0, disposition: "completed", check_unanswered: false });
   },
   acknowledgeInventory(...args) {
     calls.push(["acknowledge", ...args.slice(0, 5)]);
     return Promise.resolve({ task_id: args[0], request_id: args[1], action: "acknowledge",
       expected_revision: args[3], total: 3, applied: 1, noop: 0, stale: 1,
-      conflict: 0, unresolved_count: 1, disposition: "partial" });
+      conflict: 0, unresolved_count: 1, disposition: "partial", check_unanswered: false });
   },
   setInventorySelection(taskId, requestId, revision, nodeId, selected) {
     calls.push(["select", taskId, requestId, revision, nodeId, selected]);
@@ -828,7 +828,7 @@ assert.equal(calls.filter(([name]) => name === "restore").length, 1, "Check cann
 probe.settings();
 const restoreResult = { task_id: taskId, request_id: task.snapshot.requestId, action: "restore",
   expected_revision: review.summary.view_revision, total: 3, applied: 1, noop: 0,
-  stale: 1, conflict: 1, unresolved_count: 0, disposition: "completed" };
+  stale: 1, conflict: 1, unresolved_count: 0, disposition: "completed", check_unanswered: false };
 delayedVisibility.resolve(restoreResult);
 await tick(false);
 delayedVisibility = null;

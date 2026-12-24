@@ -886,9 +886,10 @@ detach. A task is safe to close when all of these hold:
 - its session is still the proposed one, or it still has none;
 - no start, replacement, visibility change or other Close holds it;
 - its session, if any, has ended and was released, and that outcome is settled;
-- the outcomes of an execution and of the retained standalone check are settled
-  too, even after a later Refresh has completed. An execution whose only finding
-  was a mismatch counts as settled once a later Verify has cleared it;
+- the outcome of an execution is settled too, even after a later Refresh has
+  completed. An execution whose only finding was a mismatch counts as settled once
+  a later Verify has cleared it;
+- no standalone check of the task has left a file unanswered, whatever ran since;
 - no scan, execution or check of the task that ran lost its audit
   (`run_degraded`, which also keeps a replaced task listed), even if a later one
   was sound. Planning and a canceled scan never set it, so they count only while
@@ -953,31 +954,63 @@ is denied one of them still shows as incomplete:
 
 So the root of a system drive still counts as unread, and a bulk close keeps its task.
 
-The page reads the same two facts the recheck uses. `scan_unread` is about the
-task: it is on every row of `list_tasks` and in the reply to
-`release_terminal_session`. Only the release of a completed scan changes it; the
-scans of planning and of a check do not. `mismatch_cleared` is in the execution
+The page reads the same three facts the recheck uses. `scan_unread` and
+`check_unanswered` are about the task: they are on every row of `list_tasks` and in
+the reply to `release_terminal_session`. Only the release of a completed scan
+changes `scan_unread`; the scans of planning and of a check do not.
+`check_unanswered` says that a standalone check has left a file unanswered. The
+release of a check changes it, and so does a new inventory view, so the reply to
+Acknowledge or Restore carries it too. `mismatch_cleared` is in the execution
 summary, and a change advances `execution_revision`.
 
 Everything else is kept, and so is every case in doubt. Being kept does not mean
 that the task needs an action, and its own Close still works.
 
-The retained check is the last one that ended with disposition `ran` and had
-something to report: a result for at least one file, or an outcome that is not
-settled. One canceled in the queue or during its own scan with a clean recording
-and audit, one refused before it ran, or a Baseline that found nothing to baseline
-therefore replaces nothing. Any other replaces the retained one by design, whatever
-its kind and selection: a Verify of other files only, or a Baseline that took one,
-lets a task with an earlier mismatch close. That loses only the task's own display:
-the ledger row keeps `mismatched`, and History keeps the run that found it.
+For its standalone checks a task remembers the files that still need an answer, not
+the last check. A check whose outcome is not settled adds the files it did not find
+sound, and only a later check that completed with a settled outcome answers any,
+each file for itself: a check of other files answers nothing, and two checks of one
+file each answer both. `unanswered_after_check` in `workflows/views.py` decides as
+each check is released, by path without regard to case:
 
-An execution's mismatch needs more. One later Verify must have completed with a
-settled outcome and verified every file the execution found mismatched, whatever
-its scope: those files, the whole location or Verify copied. The registry asks
-`verify_clears_mismatch` in `workflows/views.py` as the Verify is released; it
-compares by path the results that workflows retain of both runs. A later Refresh
-does not undo it, but a check that finds a new mismatch in any file reopens the
-execution's finding, so its files need one more clean Verify.
+| What a check left behind | What answers it |
+| --- | --- |
+| A Verify found the file mismatched, modified or missing | A Verify that finds it verified. A Baseline or Rebaseline accepts the bytes unchecked, so it needs a Verify after it |
+| It could not read or judge the file, or a Baseline or Rebaseline found it changed or gone | A Verify, Baseline or Rebaseline that verifies it or takes its baseline |
+| It failed, or was canceled and reported a file it did not find sound: every file it was asked for and did not find sound | The same, file by file, or the same check again |
+| It lost its recording: every file it was asked for, except those it found mismatched, modified or missing | The same |
+
+A check that never ran, or had nothing to baseline, adds and answers nothing. Nor does
+one whose canceled outcome is settled, even for the files it verified: one canceled
+while it reads files reports the rest as canceled, so it is not settled, but one
+canceled while paused reports only the files it had reached.
+
+A file that is gone can never be verified, so the inventory answers for it once the
+user has: when the task's next inventory view shows it acknowledged as missing, no
+longer listed, or replaced by a folder (`unanswered_in_inventory`). That a scan finds
+it missing or changed is no answer, and Restore does not bring a finding back. A file
+that a sync moved is still owed, at its new path. A link or cloud placeholder that a
+check could not judge is not owed, as no check can, unless a Verify had found the file
+different before. Each file is remembered with the ledger instance its check ran on, and
+only a view of that same ledger answers for it: after a restore the restored rows
+answer for nothing that was found before, however many views follow. A check still does,
+as it reads the file, and what one finds on the restored ledger is that ledger's. After
+such a restore two tasks are left only their own Close: one that owes a file which is
+gone and which the restored ledger does not list, and one whose view was already read
+from the replaced ledger, as every action on that view is then refused.
+
+A tick outlives the acknowledgment of its file. While such a file stays selected each
+check finds it missing, so none is settled and none answers another file. To clear it,
+show the Acknowledged filter and untick the file, or Restore it, untick it and
+acknowledge it again.
+
+An execution's mismatch is judged apart, as a whole. One later Verify must have
+completed with a settled outcome and verified every file the execution found
+mismatched, whatever its scope: those files, the whole location or Verify copied. The
+registry asks `verify_clears_mismatch` in `workflows/views.py` as the Verify is
+released; it compares by path the results that workflows retain of both runs. A later
+Refresh does not undo it, but a check that finds a new mismatch in any file reopens
+the execution's finding, so its files need one more clean Verify.
 
 A Verify of other files or one canceled part way clears nothing. Nor does a
 Rebaseline by itself, as it accepts the bytes unchecked, but a Verify after it

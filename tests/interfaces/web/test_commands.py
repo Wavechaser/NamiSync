@@ -462,7 +462,8 @@ class _Service:
         self.calls.append(("inventory-visibility", task_id, request_id, kwargs))
         return {"task_id": task_id, "request_id": request_id, "action": kwargs["action"],
             "expected_revision": kwargs["expected_revision"], "total": 0, "applied": 0,
-            "noop": 0, "stale": 0, "conflict": 0, "unresolved_count": 0, "disposition": "completed"}
+            "noop": 0, "stale": 0, "conflict": 0, "unresolved_count": 0, "disposition": "completed",
+            "check_unanswered": False}
 
     def update_inventory_view(self, task_id, **kwargs):
         self.calls.append(("update-inventory-view", task_id, kwargs))
@@ -1371,8 +1372,8 @@ def test_async_small_real_command_projections_have_exact_bounded_completion_shap
         (
             "release_terminal_session",
             {"task_id": TASK_ID, "session_id": SESSION_ID, "terminal_revision": 1},
-            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": False},
-            413,
+            {"task_id": TASK_ID, "session_id": SESSION_ID, "scan_unread": False, "check_unanswered": False},
+            438,
         ),
         (
             "close_task",
@@ -3637,14 +3638,15 @@ def test_task_summary_accepts_complete_task_and_session_kind_domains() -> None:
         )
 
 
-def test_a_task_view_refuses_a_scan_state_that_is_not_one() -> None:
-    TaskSummaryView(TASK_ID, None, None, False, INVENTORY_KIND, "6" * 32, scan_unread=True)
-    with pytest.raises(ValueError, match="scan state"):
-        TaskSummaryView(TASK_ID, None, None, False, scan_unread=True)
-    with pytest.raises(TypeError, match="scan state"):
-        TaskSummaryView(TASK_ID, None, None, False, INVENTORY_KIND, "6" * 32, scan_unread=1)
-    with pytest.raises(TypeError, match="scan state"):
-        TaskSessionReleaseView(TASK_ID, SESSION_ID, 1)
+@pytest.mark.parametrize("fact,state", [("scan_unread", "scan state"), ("check_unanswered", "check state")])
+def test_a_task_view_refuses_a_scan_or_check_state_that_is_not_one(fact, state) -> None:
+    TaskSummaryView(TASK_ID, None, None, False, INVENTORY_KIND, "6" * 32, **{fact: True})
+    with pytest.raises(ValueError, match=state):
+        TaskSummaryView(TASK_ID, None, None, False, **{fact: True})
+    with pytest.raises(TypeError, match=state):
+        TaskSummaryView(TASK_ID, None, None, False, INVENTORY_KIND, "6" * 32, **{fact: 1})
+    with pytest.raises(TypeError, match=state):
+        TaskSessionReleaseView(TASK_ID, SESSION_ID, **{fact: 1})
 
 
 @pytest.mark.parametrize("task_kind,session_kind,original", [

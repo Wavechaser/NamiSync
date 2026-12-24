@@ -917,7 +917,8 @@ function changeInventoryVisibility(action, taskId, requestId, commandId, expecte
   }
   const validate = (value) => {
     if (!isExactObject(value, ["task_id", "request_id", "action", "expected_revision", "total",
-      "applied", "noop", "stale", "conflict", "unresolved_count", "disposition"])
+      "applied", "noop", "stale", "conflict", "unresolved_count", "disposition", "check_unanswered"])
+        || typeof value.check_unanswered !== "boolean"
         || value.task_id !== taskId || value.request_id !== requestId
         || value.action !== action || value.expected_revision !== expectedRevision
         || ![value.total, value.applied, value.noop, value.stale, value.conflict,
@@ -3034,6 +3035,7 @@ function validateTaskSummary(value) {
     isExactObject(value, [
       "task_id", "session_id", "session_state", "session_released", "task_kind", "request_id",
       "plan_request_id", "session_kind", "execution_session_id", "predecessor", "scan_unread",
+      "check_unanswered",
     ]) &&
     (value.predecessor === null || validateTaskPredecessor(value.predecessor, value.task_id)) &&
     typeof value.task_id === "string" &&
@@ -3046,6 +3048,8 @@ function validateTaskSummary(value) {
     typeof value.session_released === "boolean" &&
     typeof value.scan_unread === "boolean" &&
     !(value.scan_unread && value.task_kind === null) &&
+    typeof value.check_unanswered === "boolean" &&
+    !(value.check_unanswered && value.task_kind === null) &&
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
     ((value.task_kind === null) === (value.request_id === null)) &&
@@ -3464,7 +3468,7 @@ function runTaskRelease(task) {
   void control.promise.then(leave, leave);
   task.releaseControl = control;
   void control.promise.then(
-    (value) => settleTaskRelease(task, epoch, value.scan_unread),
+    (value) => settleTaskRelease(task, epoch, value),
     (error) => refuseTaskRelease(task, epoch, error),
   );
 }
@@ -3479,7 +3483,7 @@ function isCurrentTaskRelease(task, epoch) {
   );
 }
 
-function settleTaskRelease(task, epoch, scanUnread) {
+function settleTaskRelease(task, epoch, released) {
   taskSettled?.();
   if (!isCurrentTaskRelease(task, epoch)) {
     return;
@@ -3488,7 +3492,7 @@ function settleTaskRelease(task, epoch, scanUnread) {
   task.sessionReleased = true;
   if (task.acceptRelease !== null) {
     try {
-      task.acceptRelease(task.taskId, task.sessionId, scanUnread);
+      task.acceptRelease(task.taskId, task.sessionId, released.scan_unread, released.check_unanswered);
     } catch (_error) {
       reportTaskRefusal(
         task,
@@ -3528,10 +3532,11 @@ function isUncertainTaskCommandFailure(error) {
 
 function validateTaskReleaseResult(value, task) {
   return (
-    isExactObject(value, ["task_id", "session_id", "scan_unread"]) &&
+    isExactObject(value, ["task_id", "session_id", "scan_unread", "check_unanswered"]) &&
     value.task_id === task.taskId &&
     value.session_id === task.sessionId &&
-    typeof value.scan_unread === "boolean"
+    typeof value.scan_unread === "boolean" &&
+    typeof value.check_unanswered === "boolean"
   );
 }
 

@@ -222,6 +222,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         "execution_session_id": None,
         "predecessor": None,
         "scan_unread": True,
+        "check_unanswered": True,
     }
     cases = []
     for session_kind in _TASK_RECORD_PAUSE_SUPPORT:
@@ -263,20 +264,15 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
             "execution_session_id": None,
             "predecessor": None,
             "scan_unread": False,
+            "check_unanswered": False,
         },
     })
-    cases.append({
-        "name": "blank-task-scan-unread",
-        "kind": "task-summary",
-        "expected": False,
-        "value": {**cases[-1]["value"], "scan_unread": True},
-    })
-    cases.append({
-        "name": "scan-unread-of-another-type",
-        "kind": "task-summary",
-        "expected": False,
-        "value": {**summary, "scan_unread": 1},
-    })
+    blank = cases[-1]["value"]
+    for fact in ("scan_unread", "check_unanswered"):
+        cases.append({"name": f"blank-task-{fact}", "kind": "task-summary", "expected": False,
+                      "value": {**blank, fact: True}})
+        cases.append({"name": f"{fact}-of-another-type", "kind": "task-summary", "expected": False,
+                      "value": {**summary, fact: 1}})
     old_task = f"task-{'5' * 32}"
     for name, expected, predecessor in (
         ("unlinked", True, {"task_id": old_task, "run_token": None, "kept": None}),

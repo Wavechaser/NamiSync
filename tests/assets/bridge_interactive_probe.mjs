@@ -594,6 +594,9 @@ for (const invalidTask of [
   { ...releasedVerify, scan_unread: undefined },
   { ...releasedVerify, scan_unread: null },
   { ...blankTask, scan_unread: true },
+  { ...releasedVerify, check_unanswered: undefined },
+  { ...releasedVerify, check_unanswered: null },
+  { ...blankTask, check_unanswered: true },
   standalone,
 ]) {
   const invalid = { tasks: [invalidTask] };
@@ -614,6 +617,7 @@ const inconsistentTaskList = {
     execution_session_id: null,
     predecessor: null,
     scan_unread: false,
+    check_unanswered: false,
   }],
 };
 testWindow.queueResults("list_tasks", inconsistentTaskList, inconsistentTaskList);

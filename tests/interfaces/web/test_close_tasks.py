@@ -8,6 +8,8 @@ from collections import Counter
 from contextlib import contextmanager
 import os
 from dataclasses import replace
+from datetime import datetime, timezone
+import sqlite3
 import subprocess
 from pathlib import Path
 from threading import Barrier, Event, Thread
@@ -29,9 +31,9 @@ from namisync.interfaces.web import drain
 from namisync.interfaces.web.drain import TaskRegistry
 from namisync.modules.scanner import WalkingScanner
 from namisync.workflows import (
-    EXECUTION_KIND, PLAN_KIND, VERIFY_KIND, LocationCandidate, execution_review, inventory,
+    EXECUTION_KIND, PLAN_KIND, LocationCandidate, execution_review, inventory,
 )
-from namisync.workflows.views import operation_result_view
+from namisync.workflows.views import UnansweredFiles, operation_result_view
 from tests.interfaces.web._drain_fixtures import (
     REQUEST, SESSION, SETUP_OPTIONS, _make_registry, _publish_terminal, _record, _release_terminal, _Service,
     _setup_folders, _start, _wait_terminal_snapshot,
@@ -160,19 +162,10 @@ def test_a_retained_execution_has_to_be_settled_too(execution, settled) -> None:
     assert fake.close(start) == ["closed" if settled else "kept"]
 
 
-@pytest.mark.parametrize("check,settled", [
-    (COMPLETED, True), (CANCELED, True), (FAILED, False),
-    (replace(COMPLETED, audit=RecordingStatus.DEGRADED), False),
-])
-def test_a_retained_standalone_check_has_to_be_settled_too(check, settled) -> None:
-    fake = _Fake()
-    start = fake.ended()
-    fake.registry._tasks[start.task_id].check_terminal_record = _ended_record(check, "b" * 32, VERIFY_KIND)
-    assert fake.close(start) == ["closed" if settled else "kept"]
-
-
 @pytest.mark.parametrize("fact,value", [
     ("run_degraded", True), ("scan_unread", True), ("terminal_record", None),
+    ("unanswered", UnansweredFiles(differing={"A.TXT": None})),
+    ("unanswered", UnansweredFiles(unjudged={"A.TXT": None})),
 ])
 def test_a_doubt_keeps_a_task_whose_last_outcome_was_settled(fact, value) -> None:
     fake = _Fake()
@@ -564,8 +557,87 @@ class _Real:
         assert view == self.registry.release_terminal_session(
             start.task_id, start.session_id,
             self.registry._tasks[start.task_id].presentation_state.revision)
-        assert view.scan_unread == listed.scan_unread
+        assert (view.scan_unread, view.check_unanswered) == (listed.scan_unread, listed.check_unanswered)
         return view
+
+    def unanswered(self, start) -> bool:
+        """What the page's task list says of it."""
+
+        listed, = (task for task in self.registry.list_tasks().tasks if task.task_id == start.task_id)
+        return listed.check_unanswered
+
+    def baselined(self):
+        """A task that has taken a baseline of the target's a.txt and b.txt."""
+
+        for name in ("a.txt", "b.txt"):
+            (self.folder / "target" / name).write_text(name[0], encoding="utf-8")
+        return self.ended(self.begin_check(self.ended(self.begin_scan("target")), "baseline"))
+
+    def spoil(self, finding: str, name: str = "a.txt"):
+        """Make a Verify find this of the target's file; return what puts it right."""
+
+        file, away = self.folder / "target" / name, self.folder / f"away-{name}"
+        if finding == "mismatched":
+            self.rewrite(name, "x")
+            return lambda: self.rewrite(name, name[0])
+        if finding == "modified":
+            stat = file.stat()
+            file.write_text("longer", encoding="utf-8")
+
+            def restore() -> None:
+                file.write_text(name[0], encoding="utf-8")
+                os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+            return restore
+        if finding == "missing":
+            file.rename(away)
+            return lambda: away.rename(file)
+        # Held open by something that shares it with no one, so a scan still sees it.
+        handle = _winapi.CreateFile(str(file), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+        return lambda: _winapi.CloseHandle(handle)
+
+    def found(self, start, finding: str, name: str = "a.txt"):
+        """A Verify of only this file finds this; return the check and what puts the file right."""
+
+        restore = self.spoil(finding, name)
+        check = self.verified(start, name)
+        task = self.registry._tasks[check.task_id]
+        assert [item["result"] for item in task.ordinary_integrity.items.values()] == [
+            "error" if finding == "unreadable" else finding]
+        assert self.close(check) == ["kept"] and self.unanswered(check)
+        return check, restore
+
+    def canceled_in_the_queue(self, start, mode: str, name: str | None = None):
+        self.entered.clear()
+        self.go.clear()
+        held = self.begin_scan("held")
+        assert self.entered.wait(WAIT_SECONDS)
+        check = self.begin_check(start, mode, name)
+        assert self.registry.control_integrity(check.task_id, check.session_id, "cancel").accepted
+        self.ended(check, "canceled")
+        self.go.set()
+        self.ended(held)
+        return check
+
+    @contextmanager
+    def runner(self, mode: str, wrap):
+        """Checks of this mode run through ``wrap`` meanwhile."""
+
+        runners, key = self.service._runtime._integrity_deps.runners, IntegrityMode(mode)
+        runner = runners[key]
+        runners[key] = lambda *args: wrap(runner, *args)
+        try:
+            yield
+        finally:
+            runners[key] = runner
+
+    def change_visibility(self, start, action: str, name: str):
+        view = self.registry.open_inventory_view(start.task_id)
+        return self.registry.change_inventory_visibility(
+            start.task_id, view["request_id"], action=action, expected_revision=view["view_revision"],
+            node_id=next(node.node_id for node in self.registry._inventory_views[start.task_id].projection.nodes
+                         if node.rel_path == name),
+            command_id=next(self.ids), wire_intent=(action, start.task_id, name))
 
     def execution(self, start) -> dict[str, object]:
         return self.registry.open_plan_view(start.task_id)["execution"]
@@ -682,7 +754,7 @@ def test_a_failed_execution_is_kept_after_a_later_refresh_completes(real: _Real,
     assert real.close(refreshed) == ["kept"]
 
 
-def test_a_mismatch_is_kept_after_a_refresh_until_a_later_check_replaces_it(real: _Real, monkeypatch) -> None:
+def test_a_mismatch_is_kept_after_a_refresh_until_a_later_verify_answers_it(real: _Real, monkeypatch) -> None:
     file = real.folder / "source" / "a.txt"
     stat = file.stat()
 
@@ -700,7 +772,7 @@ def test_a_mismatch_is_kept_after_a_refresh_until_a_later_check_replaces_it(real
     refreshed = real.refreshed(mismatch)
     assert headline(refreshed) == "success" and real.close(refreshed) == ["kept"]
 
-    # A check that is refused before it starts replaces nothing.
+    # A check that is refused before it starts answers nothing.
     def refuse(*_args, **_kwargs):
         raise TaskUnavailableError("refused")
 
@@ -755,7 +827,7 @@ def test_a_new_mismatch_reopens_one_that_a_verify_had_cleared(real: _Real) -> No
     real.rewrite("a.txt", "x")
     again = real.verified(cleared, "a.txt")
     assert real.result(again).headline == "mismatch" and real.close(again) == ["kept"]
-    # This replaces what that check found, though a.txt is still wrong.
+    # A clean check of another file answers nothing, though a.txt is still wrong.
     other = real.verified(real.refreshed(again), "b.txt")
     assert real.result(other).integrity == "verified" and real.close(other) == ["kept"]
     real.rewrite("a.txt", "a")
@@ -801,8 +873,9 @@ def test_a_verify_that_also_found_something_does_not_clear_a_sync_mismatch(real:
     found = real.verified(run)
     assert real.result(found).headline == "mismatch" and real.close(found) == ["kept"]
     real.rewrite("b.txt", "b")
-    # This replaces what that check found, but covers only its own file.
-    assert real.close(real.verified(found, "b.txt")) == ["kept"]
+    # This answers what that check found, but covers only its own file.
+    answered = real.verified(found, "b.txt")
+    assert not real.unanswered(answered) and real.close(answered) == ["kept"]
 
 
 @pytest.mark.parametrize("canceled", ["in-the-queue", "after-it-verified-the-file"])
@@ -913,7 +986,7 @@ def test_a_clean_verify_clears_nothing_else_of_a_sync(real: _Real, monkeypatch, 
 
 
 @pytest.mark.parametrize("canceled", ["in-the-queue", "before-it-reached-a-file"])
-def test_a_check_that_reached_no_file_does_not_replace_the_mismatch(real: _Real, canceled: str) -> None:
+def test_a_check_that_reached_no_file_does_not_answer_the_mismatch(real: _Real, canceled: str) -> None:
     file = real.folder / "source" / "a.txt"
     stat = file.stat()
     baseline = real.ended(real.begin_check(real.scanned(), "baseline"))
@@ -943,7 +1016,7 @@ def test_a_check_that_reached_no_file_does_not_replace_the_mismatch(real: _Real,
     assert real.close(check) == ["kept"]
 
 
-def test_a_baseline_with_nothing_to_baseline_does_not_replace_the_mismatch(real: _Real) -> None:
+def test_a_baseline_with_nothing_to_baseline_does_not_answer_the_mismatch(real: _Real) -> None:
     file = real.folder / "source" / "a.txt"
     stat = file.stat()
     baseline = real.ended(real.begin_check(real.scanned(), "baseline"))
@@ -978,7 +1051,7 @@ def test_a_check_that_reached_no_file_but_lost_its_recording_still_counts(real: 
     assert real.close(real.refreshed(check)) == ["kept"]
 
 
-def test_a_check_refused_before_it_ran_does_not_replace_a_sound_one(real: _Real) -> None:
+def test_a_check_refused_before_it_ran_leaves_nothing_unanswered(real: _Real) -> None:
     sound = real.ended(real.begin_check(real.scanned(), "baseline"))
     source, away = real.folder / "source", real.folder / "away"
     held = real.begin_scan("held")
@@ -993,6 +1066,313 @@ def test_a_check_refused_before_it_ran_does_not_replace_a_sound_one(real: _Real)
     assert real.close(refused) == ["kept"]
     assert real.close(real.refreshed(refused)) == ["closed"]
 
+
+FINDINGS = ["mismatched", "modified", "missing", "unreadable"]
+
+
+@pytest.mark.parametrize("later", [
+    "verified", "others-verified", "found-again", "refreshed", "canceled", "baseline", "rebaselined",
+    "rebaselined-then-verified",
+])
+@pytest.mark.parametrize("finding", FINDINGS)
+def test_what_a_check_found_is_answered_only_by_a_later_check_of_that_file(
+    real: _Real, finding: str, later: str,
+) -> None:
+    check, restore = real.found(real.baselined(), finding)
+    if later != "found-again":
+        restore()
+    if later == "rebaselined-then-verified":
+        check = real.ended(real.begin_check(check, "rebaseline", "a.txt"))
+    check = {
+        "verified": lambda: real.verified(check, "a.txt"),
+        "others-verified": lambda: real.verified(check, "b.txt"),
+        "found-again": lambda: real.verified(check, "a.txt"),
+        "refreshed": lambda: real.refreshed(check),
+        "canceled": lambda: real.canceled_in_the_queue(check, "verify", "a.txt"),
+        "baseline": lambda: real.ended(real.begin_check(check, "baseline")),
+        "rebaselined": lambda: real.ended(real.begin_check(check, "rebaseline", "a.txt")),
+        "rebaselined-then-verified": lambda: real.verified(check, "a.txt"),
+    }[later]()
+    closes = later in {"verified", "rebaselined-then-verified"} or (
+        # Nothing had compared a file that could not be read, so any sound check of it will do.
+        finding == "unreadable" and later == "rebaselined")
+    assert real.unanswered(check) is not closes
+    if closes:
+        assert real.close(check) == ["closed"]
+        return
+    assert real.close(check) == ["kept"]
+    refreshed = real.refreshed(check)
+    assert real.result(refreshed).headline == "success" and real.close(refreshed) == ["kept"]
+    if later == "found-again":
+        restore()
+    assert real.close(real.verified(refreshed, "a.txt")) == ["closed"]
+
+
+def test_the_page_is_told_whether_a_check_left_a_file_unanswered(real: _Real) -> None:
+    task = real.baselined()
+    assert not real.unanswered(task)
+    restore = real.spoil("mismatched")
+    check = real.begin_check(task, "verify")
+    assert real.released(check).check_unanswered
+    restore()
+    assert real.released(real.begin_check(check, "verify", "b.txt")).check_unanswered
+    assert not real.released(real.begin_check(check, "verify", "a.txt")).check_unanswered
+
+
+@pytest.mark.parametrize("finding", FINDINGS)
+def test_a_clean_verify_of_another_file_hides_no_finding_after_a_cleared_sync_mismatch(
+    real: _Real, finding: str,
+) -> None:
+    cleared = real.verified(real.synced(), "a.txt")
+    assert not real.unanswered(cleared)
+    check, restore = real.found(cleared, finding)
+    # Only a new mismatch reopens the sync's own.
+    assert real.registry._tasks[check.task_id].execution_mismatch_cleared is (finding != "mismatched")
+    other = real.verified(check, "b.txt")
+    assert real.result(other).integrity == "verified" and real.close(other) == ["kept"]
+    restore()
+    assert real.close(real.verified(other, "a.txt")) == ["closed"]
+
+
+@pytest.mark.parametrize("mode", ["baseline", "rebaseline"])
+def test_a_clean_baseline_of_another_file_does_not_answer_the_mismatch(real: _Real, mode: str) -> None:
+    check, restore = real.found(real.baselined(), "mismatched")
+    if mode == "baseline":
+        (real.folder / "target" / "c.txt").write_text("c", encoding="utf-8")
+        check = real.refreshed(check)
+    other = real.ended(real.begin_check(check, mode, "c.txt" if mode == "baseline" else "b.txt"))
+    assert (real.result(other).headline, real.result(other).integrity) == ("success", "baselined")
+    assert real.close(other) == ["kept"]
+    restore()
+    assert real.close(real.verified(other, "a.txt")) == ["closed"]
+
+
+def test_every_file_a_check_found_wrong_has_to_be_answered_by_one_check_or_several(real: _Real) -> None:
+    task = real.baselined()
+    restores = [real.spoil("mismatched", name) for name in ("a.txt", "b.txt")]
+    check = real.verified(task)
+    for restore in restores:
+        restore()
+    one = real.verified(check, "a.txt")
+    assert real.result(one).integrity == "verified" and real.close(one) == ["kept"]
+    both = real.verified(one, "b.txt")
+    assert not real.unanswered(both)
+    # A new finding after every earlier one was answered keeps it again.
+    again, restore = real.found(both, "mismatched")
+    assert real.close(real.verified(again, "b.txt")) == ["kept"]
+    restore()
+    assert real.close(real.verified(again, "a.txt")) == ["closed"]
+
+
+def test_a_verify_answers_a_file_whose_name_changed_case(real: _Real) -> None:
+    check, restore = real.found(real.baselined(), "mismatched")
+    restore()
+    target = real.folder / "target"
+    (target / "a.txt").rename(target / "between")
+    (target / "between").rename(target / "A.TXT")
+    refreshed = real.refreshed(check)
+    assert real.close(refreshed) == ["kept"]
+    assert real.close(real.verified(refreshed, "A.TXT")) == ["closed"]
+
+
+def test_acknowledging_a_file_as_missing_answers_for_it(real: _Real) -> None:
+    task = real.baselined()
+    (real.folder / "target" / "a.txt").unlink()
+    refreshed = real.refreshed(real.verified(task))
+    # That a scan finds it gone is no answer yet.
+    assert real.unanswered(refreshed) and real.close(refreshed) == ["kept"]
+    reply = real.change_visibility(refreshed, "acknowledge", "a.txt")
+    assert (reply["applied"], reply["check_unanswered"]) == (1, False)
+    assert not real.unanswered(refreshed)
+    # Its answer stands though it is shown again.
+    assert not real.change_visibility(refreshed, "restore", "a.txt")["check_unanswered"]
+    assert real.close(refreshed) == ["closed"]
+
+
+def test_acknowledging_one_file_answers_for_no_other(real: _Real) -> None:
+    task = real.baselined()
+    restore = real.spoil("mismatched", "b.txt")
+    (real.folder / "target" / "a.txt").unlink()
+    refreshed = real.refreshed(real.verified(task))
+    # A tick on a file outlives its acknowledgment, and each check would find that one missing.
+    view = real.registry.open_inventory_view(refreshed.task_id)
+    real.registry.set_inventory_selection(
+        refreshed.task_id, view["request_id"], expected_revision=view["view_revision"], node_id=None, selected=False)
+    assert real.change_visibility(refreshed, "acknowledge", "a.txt")["check_unanswered"]
+    assert real.close(refreshed) == ["kept"]
+    restore()
+    assert real.close(real.verified(refreshed, "b.txt")) == ["closed"]
+
+
+@pytest.mark.parametrize("became", ["acknowledged", "purged", "folder"])
+def test_a_file_that_is_gone_is_answered_for_outside_its_task(real: _Real, became: str) -> None:
+    task = real.baselined()
+    file = real.folder / "target" / "a.txt"
+    file.unlink()
+    check = real.verified(task)
+    if became == "folder":
+        file.mkdir()
+    else:
+        location = real.registry._inventory_views[check.task_id].projection.location_id
+        assert real.service.change_missing_visibility(
+            "acknowledge", location, ("a.txt",), changed_at=datetime.now(timezone.utc)).applied == 1
+        if became == "purged":
+            # As another process may; this one refuses while the task is open.
+            with sqlite3.connect(real.folder / "ledger.db") as ledger:
+                ledger.execute("PRAGMA foreign_keys = ON")
+                assert ledger.execute("DELETE FROM inventory WHERE acknowledged_at IS NOT NULL").rowcount == 1
+            ledger.close()
+    refreshed = real.refreshed(check)
+    real.registry.open_inventory_view(refreshed.task_id)
+    assert not real.unanswered(refreshed) and real.close(refreshed) == ["closed"]
+
+
+def test_a_view_of_a_task_that_changed_meanwhile_answers_for_no_file(real: _Real, monkeypatch) -> None:
+    task = real.baselined()
+    (real.folder / "target" / "a.txt").unlink()
+    refreshed = real.refreshed(real.verified(task))
+    state, judge = real.registry._tasks[refreshed.task_id], drain.unanswered_in_inventory
+    real.registry.open_inventory_view(refreshed.task_id)
+    assert real.service.change_missing_visibility(
+        "acknowledge", real.registry._inventory_views[refreshed.task_id].projection.location_id, ("a.txt",),
+        changed_at=datetime.now(timezone.utc)).applied == 1
+
+    def changed(*args):
+        state.generation += 1  # As every start and release does.
+        return judge(*args)
+
+    state.inventory_view_dirty = True
+    with monkeypatch.context() as patched:
+        patched.setattr(drain, "unanswered_in_inventory", changed)
+        with pytest.raises(TaskUnavailableError):
+            real.registry.open_inventory_view(refreshed.task_id)
+    assert real.unanswered(refreshed)
+    real.registry.open_inventory_view(refreshed.task_id)
+    assert not real.unanswered(refreshed)
+
+
+@pytest.mark.parametrize("command", ["acknowledge", "refresh"])
+def test_a_command_beside_a_loading_view_is_refused(real: _Real, monkeypatch, command: str) -> None:
+    task = real.baselined()
+    (real.folder / "target" / "a.txt").unlink()
+    refreshed = real.refreshed(real.verified(task))
+    view = real.registry.open_inventory_view(refreshed.task_id)
+    state, judge = real.registry._tasks[refreshed.task_id], drain.unanswered_in_inventory
+    inside, go = Event(), Event()
+
+    def held(*args):
+        inside.set()
+        assert go.wait(WAIT_SECONDS)
+        return judge(*args)
+
+    def ask():
+        shared = {"expected_revision": view["view_revision"], "node_id": None,
+                  "command_id": next(real.ids), "wire_intent": (command,)}
+        if command == "refresh":
+            return real.registry.refresh_inventory(refreshed.task_id, view["request_id"], **shared)
+        return real.registry.change_inventory_visibility(
+            refreshed.task_id, view["request_id"], action=command, **shared)
+
+    monkeypatch.setattr(drain, "unanswered_in_inventory", held)
+    state.inventory_view_dirty = True
+    with _thread(lambda: real.registry.open_inventory_view(refreshed.task_id)) as opened:
+        assert inside.wait(WAIT_SECONDS)
+        # That the view is loading has to be reason enough.
+        state.inventory_view_dirty = False
+        with _thread(ask) as answered:
+            deadline = monotonic() + 1
+            while not answered and monotonic() < deadline:
+                sleep(0.01)
+            go.set()
+    assert type(answered[0]) is TaskUnavailableError
+    assert opened[0]["disposition"] == "opened" and real.unanswered(refreshed)
+
+
+@pytest.mark.parametrize("mode", ["verify", "baseline", "rebaseline"])
+def test_a_check_that_failed_is_answered_by_one_of_all_it_was_asked(real: _Real, mode: str) -> None:
+    task = real.baselined()
+    (real.folder / "target" / "c.txt").write_text("c", encoding="utf-8")
+
+    def fail(*_args):
+        raise OSError("injected")
+
+    with real.runner(mode, fail):
+        failed = real.ended(real.begin_check(real.refreshed(task), mode), "failed")
+    owed = real.registry._tasks[failed.task_id].unanswered
+    # A Baseline leaves out what has one.
+    assert (set(owed.differing), set(owed.unjudged)) == (
+        set(), {"C.TXT"} if mode == "baseline" else {"A.TXT", "B.TXT", "C.TXT"})
+    part = real.verified(failed, "b.txt")
+    assert real.result(part).headline == "success" and real.close(part) == ["kept"]
+    assert real.close(real.ended(real.begin_check(part, mode))) == ["closed"]
+
+
+def test_a_failed_verify_of_the_copied_files_is_answered_by_one_of_them_all(real: _Real) -> None:
+    (real.folder / "source" / "b.txt").write_text("b", encoding="utf-8")
+    run = real.executed(real.planned())
+
+    def fail(*_args):
+        raise OSError("injected")
+
+    with real.runner("verify", fail):
+        failed = real.ended(real.begin_check(run, "verify", scope="copied"), "failed")
+    one = real.verified(failed, "a.txt")
+    assert real.unanswered(one) and real.close(one) == ["kept"]
+    assert real.close(real.verified(one, "b.txt")) == ["closed"]
+
+
+def test_a_check_canceled_between_files_owes_only_what_it_did_not_judge(real: _Real) -> None:
+    task = real.baselined()
+
+    def after_one(verify, selection, context, recorder):
+        def checkpoint() -> None:
+            if selection.completed_count == 1:
+                real.registry.control_integrity(
+                    task.task_id, real.registry._tasks[task.task_id].session_id, "cancel")
+            context.run.checkpoint()
+
+        return verify(selection, replace(context, run=RunContext(context.run.emit, checkpoint)), recorder)
+
+    with real.runner("verify", after_one):
+        canceled = real.ended(real.begin_check(task, "verify"), "canceled")
+    results = [item["result"] for item in real.registry._tasks[canceled.task_id].ordinary_integrity.items.values()]
+    assert results == ["verified", "canceled"]
+    one = real.verified(canceled, "a.txt")
+    assert real.unanswered(one) and real.close(one) == ["kept"]
+    assert real.close(real.verified(one, "b.txt")) == ["closed"]
+
+
+def test_a_check_that_lost_its_recording_is_answered_by_another_of_its_files(real: _Real) -> None:
+    task = real.baselined()
+
+    def fail(_command):
+        raise OSError("injected")
+
+    def unrecorded(verify, selection, context, recorder):
+        return verify(selection, context, SimpleNamespace(**{
+            name: getattr(recorder, name) for name in dir(recorder) if not name.startswith("_")
+        } | {"record_integrity": fail}))
+
+    with real.runner("verify", unrecorded):
+        lost = real.verified(task, "a.txt")
+    assert (real.result(lost).integrity, real.result(lost).recording) == ("verified", "degraded")
+    assert real.close(real.verified(lost, "b.txt")) == ["kept"]
+    assert real.close(real.verified(lost, "a.txt")) == ["closed"]
+
+
+def test_a_link_that_a_check_could_not_judge_keeps_a_task_only_until_a_later_session(real: _Real) -> None:
+    file = real.folder / "source" / "link"
+    file.write_text("a file yet", encoding="utf-8")
+    scan = real.scanned()
+    file.unlink()
+    real.junction()
+    checked = real.ended(real.begin_check(scan, "baseline"))
+    assert real.result(checked).headline == "verification-incomplete"
+    assert real.unanswered(checked) and real.close(checked) == ["kept"]
+    # The page reads the inventory after every run, and that says what it is now.
+    real.registry.open_inventory_view(checked.task_id)
+    assert not real.unanswered(checked) and real.close(checked) == ["kept"]
+    assert real.close(real.refreshed(checked)) == ["closed"]
 
 def test_a_run_whose_audit_was_lost_is_kept_even_canceled_or_followed_by_a_sound_one(real: _Real) -> None:
     real.degraded = True

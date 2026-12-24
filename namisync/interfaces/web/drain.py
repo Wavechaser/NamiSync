@@ -53,6 +53,9 @@ from namisync.workflows.views import (
     outcome_settled,
     result_item_view,
     SetupOptionsView,
+    unanswered_after_check,
+    unanswered_in_inventory,
+    UnansweredFiles,
     validate_session_record_view,
     verify_clears_mismatch,
 )
@@ -198,6 +201,10 @@ class _InventoryIntegrityState:
     gap: bool = False
     items: dict[str, dict[str, object]] = field(default_factory=dict)
     copied_scope: CopiedSubjectScope | None = None
+    # The path keys the run was to judge, and the ledger it ran on; read as it
+    # is released.
+    asked: frozenset[str] = frozenset()
+    ledger_instance: str | None = None
     # row_paths: the path key each row named when the run admitted it (a
     # selected scope at its start, a copied scope as each result arrives);
     # path_rows: its copied-scope inverse.
@@ -339,12 +346,12 @@ class _TaskState:
     presentation_state: TaskPresentationState | None = None
     ordinary_integrity: _InventoryIntegrityState | None = None
     # What a bulk close still has to judge once a later session ended: whether a
-    # Verify has since cleared the execution's mismatch, the last standalone
-    # check with something to report, and whether a completed scan could not read
-    # something since the last one that read the whole location. The page is told
-    # the first and the last.
+    # Verify has since cleared the execution's mismatch, which files the
+    # standalone checks left unanswered, and whether a completed scan could not
+    # read something since the last one that read the whole location. The page is
+    # told the first, whether there are any of the second, and the last.
     execution_mismatch_cleared: bool = False
-    check_terminal_record: SessionRecordView | None = None
+    unanswered: UnansweredFiles = UnansweredFiles()
     scan_unread: bool = False
     inventory_view_loading: bool = False
     inventory_visibility_pending: bool = False
@@ -659,6 +666,7 @@ class TaskRegistry:
                     prior.reason if prior.task_id in self._tasks else None,
                 ),
                 task.scan_unread,
+                bool(task.unanswered),
             )
 
     @staticmethod
@@ -1297,6 +1305,7 @@ class TaskRegistry:
                 raise TaskUnavailableError("inventory terminal session is not released")
             identity = (task.session_id, task.request_id, task.generation)
             scan_activity = task.session_kind == "inventory"
+            unanswered = task.unanswered
             prior_revision = None if existing is None else existing.view_revision
             task.inventory_view_loading = True
         try:
@@ -1329,6 +1338,9 @@ class TaskRegistry:
                 ledger_instance=ledger_instance,
                 **selection,
             )
+            if unanswered:  # So a check ran, which needs an earlier view.
+                unanswered = unanswered_in_inventory(
+                    unanswered, existing.projection, projection, ledger_instance)
         except BaseException:
             with task.condition:
                 task.inventory_view_loading = False
@@ -1350,6 +1362,7 @@ class TaskRegistry:
                     task.ordinary_integrity = None
                 self._inventory_views[task_id] = view
                 task.inventory_view_dirty = False
+                task.unanswered = unanswered
                 return view.summary(disposition="opened")
 
     def _require_inventory_view(self, task_id: str) -> tuple[_TaskState, InventoryReviewState]:
@@ -1529,6 +1542,11 @@ class TaskRegistry:
                 if mode is not None:
                     task.ordinary_integrity = _InventoryIntegrityState(mode, view.projection.location_id,
                         frozenset(membership), copied_scope=copied_scope,
+                        # A Baseline leaves out what has one.
+                        asked=copied_scope.path_keys if copied_scope is not None else frozenset(
+                            row.rel_path_key for row in map(view.projection.row_for_id, membership)
+                            if mode != "baseline" or row.attestation is None),
+                        ledger_instance=view.ledger_instance,
                         row_paths={} if copied_scope is not None else {
                             row_id: view.projection.row_for_id(row_id).rel_path_key for row_id in membership})
                 return task.sink(task.generation)
@@ -1613,6 +1631,8 @@ class TaskRegistry:
             except BaseException as error:
                 # A failed complete replacement preserves the prior readable publication.
                 _retire_exception_graph(error)
+            with self._condition:
+                response.result["check_unanswered"] = bool(task.unanswered)
             return response.result
 
         def clear_transition() -> None:
@@ -3015,7 +3035,8 @@ class TaskRegistry:
                     or task.presentation_state.revision != terminal_revision):
                 raise TaskUnavailableError("terminal revision does not match")
             if task.session_released:
-                return TaskSessionReleaseView(task_id, session_id, task.scan_unread)
+                return TaskSessionReleaseView(
+                    task_id, session_id, task.scan_unread, bool(task.unanswered))
             self._require_live_locked(task, session_id)
             delivery = self._terminal_delivery_locked(task)
             task.transition = True
@@ -3060,13 +3081,16 @@ class TaskRegistry:
         retained_ordinary = self._lifecycle.read_task_inventory_integrity(task_id) if ordinary_release else None
         mismatch_cleared = retained_ordinary is not None and self._clears_execution_mismatch(
             task, delivery.record, retained_ordinary.items)
+        # Release holds the task's transition, so nothing else changes this.
+        unanswered = task.unanswered if retained_ordinary is None else unanswered_after_check(
+            task.unanswered, delivery.record, retained_ordinary.items, ordinary.asked,
+            ordinary.ledger_instance)
         scan_completed = delivery.record.kind == "inventory" and delivery.record.state == "completed"
         scan = (self._lifecycle.read_task_scan_details(task_id, task.request_id)
                 if scan_completed else None)
         with task.condition:
             self._require_live_locked(task, session_id)
-            # A new mismatch reopens it, as a later check of other files would
-            # otherwise replace the only record that keeps the task.
+            # A new mismatch reopens it.
             cleared = mismatch_cleared or (task.execution_mismatch_cleared and not (
                 ordinary_release and delivery.record.result.integrity == "mismatch"))
             if (retained_summary is not None and task.execution_summary != retained_summary
@@ -3094,11 +3118,7 @@ class TaskRegistry:
                 replacement.result = asdict(retained_ordinary.result)
                 replacement.ended_at = delivery.record.ended_at
                 task.ordinary_integrity = replacement
-            # One that judged no file and has nothing to report replaces nothing.
-            if (ordinary_release and delivery.record.result.disposition == "ran"
-                    and not (delivery.record.result.integrity == "not-run" and outcome_settled(
-                        delivery.record.kind, delivery.record.state, delivery.record.result))):
-                task.check_terminal_record = delivery.record
+            task.unanswered = unanswered
             if scan_completed:
                 if scan is None or scan.unread:
                     task.scan_unread = True
@@ -3109,7 +3129,8 @@ class TaskRegistry:
             task.closing = True
             if task.task_kind == "sync-plan":
                 task.inventory_view_dirty = True
-            released = TaskSessionReleaseView(task_id, session_id, task.scan_unread)
+            released = TaskSessionReleaseView(
+                task_id, session_id, task.scan_unread, bool(unanswered))
             task.condition.notify_all()
         return released
 
@@ -3209,9 +3230,10 @@ class TaskRegistry:
     def _safe_to_close_locked(task: _TaskState, session_id: str | None) -> bool:
         """Whether closing loses nothing the user may still have to act on.
 
-        Workflows decide which outcomes are settled. What the task retains of
-        its earlier sessions counts too, as a later one replaces only the
-        session, less an execution's mismatch that a Verify has cleared.
+        Workflows decide which outcomes are settled, and which files the task's
+        checks still owe an answer for. The execution counts too, as a later
+        session replaces only the session, unless a Verify has cleared the
+        mismatch that was all it found.
         ``closing`` says nothing of a released task, as release sets it too; on
         a blank one it means that another Close has it.
         """
@@ -3220,18 +3242,17 @@ class TaskRegistry:
             return False
         if session_id is None:
             return not task.closing
-        current, retained = task.terminal_record, (
-            None if task.execution_mismatch_cleared else task.execution_terminal_record,
-            task.check_terminal_record,
-        )
+        current = task.terminal_record
+        execution = None if task.execution_mismatch_cleared else task.execution_terminal_record
         return (
             task.session_released
             and current is not None
             and not task.run_degraded
             and not task.scan_unread
+            and not task.unanswered
             and all(
                 outcome_settled(record.kind, record.state, record.result)
-                for record in (current, *retained) if record is not None
+                for record in (current, execution) if record is not None
             )
         )
 

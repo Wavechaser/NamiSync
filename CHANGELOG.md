@@ -384,6 +384,21 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Bulk close remembers which files a check left unanswered (2026-12-25)
+
+- Bulk close keeps a task while any file one of its checks found mismatched, modified
+  or missing, or could not judge, is unanswered. A clean check of other files no longer
+  releases it; answers from separate checks add up.
+- A file found different needs a clean Verify. A Baseline answers only for a file no
+  check had judged.
+- A file that is gone is answered once the inventory shows it acknowledged as missing,
+  no longer listed, or replaced by a folder. Links and cloud placeholders that no check
+  can judge are not owed, unless a Verify had found them different.
+- After the ledger is replaced by a restore, its rows answer for nothing found before;
+  those files need a check.
+- `check_unanswered` is published in the task list and in the replies to a release,
+  Acknowledge and Restore.
+
 #### Do not count Windows' own folders at a drive root as unread (2026-12-25)
 
 - A scan of a whole drive no longer turns its card yellow, or keeps its task from

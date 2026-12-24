@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -566,7 +567,7 @@ def test_a_restore_during_a_visibility_change_keeps_the_rest_from_the_restored_l
             "task_id": task, "request_id": view["request_id"], "action": action,
             "expected_revision": view["view_revision"], "total": 3, "applied": confirmed,
             "noop": 0, "stale": 0, "conflict": 0, "unresolved_count": 3 - confirmed,
-            "disposition": "ledger-replaced",
+            "disposition": "ledger-replaced", "check_unanswered": False,
         }
         assert window.change_visibility(task, view, action, command) == result
         assert len(calls) == confirmed + 1
@@ -681,6 +682,75 @@ def test_a_check_that_recorded_no_scan_never_republishes_the_replaced_ledger(
             assert "error" in window.change_visibility(task, current, action, uuid4().hex), action
         assert scanned == []
         assert (window.records(), window.visibility()) == restored
+
+def _refreshed(window: _Window, task: str, name: str) -> dict[str, object]:
+    """Refresh this file alone, and return the view that follows."""
+
+    view = window.call("open_inventory_view", task_id=task)
+    node = next(node.node_id for node in window.registry._inventory_views[task].projection.nodes
+                if node.rel_path == name)
+    window.finish(task, window.call(
+        "refresh_inventory", task_id=task, request_id=view["request_id"], command_id=uuid4().hex,
+        expected_revision=view["view_revision"], node_id=node))
+    return window.call("open_inventory_view", task_id=task)
+
+
+def _bulk_close(window: _Window, task: str) -> str:
+    closed = window.call("close_tasks", tasks=[
+        {"task_id": task, "session_id": window.registry._tasks[task].session_id}])
+    return closed["tasks"][0]["disposition"]
+
+
+@pytest.mark.parametrize("found_after", (False, True))
+@pytest.mark.parametrize("restored_row", ("absent", "acknowledged"))
+def test_the_replaced_ledger_never_answers_for_a_file_a_check_found_wrong(
+    tmp_path: Path, restored_row: str, found_after: bool,
+) -> None:
+    """The restored ledger has no row of the mismatched file, or has it acknowledged as missing."""
+
+    window = _Window(tmp_path)
+    first, target = window.folders["first"], window.folders["target"]
+    file, other = target / "first.txt", target / "other.txt"
+
+    def rewrite(path: Path, text: str) -> None:
+        stat = path.stat()
+        path.write_text(text, encoding="utf-8")
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    with window.service:
+        other.write_text("other", encoding="utf-8")
+        shutil.copy2(other, first / "other.txt")
+        if restored_row == "acknowledged":
+            shutil.copy2(first / "first.txt", file)
+            _scan(window, "target")
+            file.unlink()
+        _scan(window, "target")
+        if restored_row == "acknowledged":
+            assert window.service.change_missing_visibility(
+                "acknowledge", 1, ("first.txt",), changed_at=datetime.now(timezone.utc)).applied == 1
+        backup = window.backup()
+        task = window.synced()
+        rewrite(file, "xxxxx")
+        window.finish(task, window.activity(task, window.selected_view(task), "verify", uuid4().hex))
+        assert set(window.registry._tasks[task].unanswered.differing) == {"FIRST.TXT"}
+
+        window.restore_elsewhere(backup)
+        # Two views of the restored ledger, so that the second compares its own rows.
+        view = _refreshed(window, task, "other.txt")
+        assert _bulk_close(window, task) == "kept"
+        if found_after:
+            view = window.selected_view(task)
+            window.finish(task, window.activity(task, view, "baseline", uuid4().hex))
+            window.call("open_inventory_view", task_id=task)
+            rewrite(other, "wrong")
+            view = window.selected_view(task)
+            window.finish(task, window.activity(task, view, "verify", uuid4().hex))
+            assert "OTHER.TXT" in window.registry._tasks[task].unanswered.differing
+            rewrite(other, "other")
+        for _ in range(2):
+            _refreshed(window, task, "other.txt")
+        owed = window.registry._tasks[task].unanswered
+        assert "FIRST.TXT" in owed.differing and _bulk_close(window, task) == "kept"
 
 class _Unrecording:
     """Every ledger write of the run fails, so its results are not recorded."""

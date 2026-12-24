@@ -87,6 +87,17 @@ False also means that no scan of the task has completed and been released yet, a
 task without a kind is always false. Planning never sets it, as the Plan carries its
 own scan warnings. The reply for a task that is closed already gives false.
 
+`check_unanswered` says that a standalone check of the task left a file that no later
+one has answered ([rule](INTERFACES.md#closing-several-tasks)). It follows
+`scan_unread` in all of the above, and is also in the reply to `acknowledge_inventory`
+and `restore_inventory`, as acknowledging a missing file answers for it. It never
+speaks of an execution's own finding, nor does `mismatch_cleared` of a standalone
+check's. So a task whose execution reports a mismatch has nothing left of either kind
+only if `mismatch_cleared` is true and `check_unanswered` is false. True does not say
+that a file is wrong: a check that failed, or was canceled part way, leaves files
+unanswered too. A new inventory view may also turn it false when a file proves gone;
+no reply to a view command says so, and the next release or task list does.
+
 ### M1-8-R0 active-operation anchor contract
 
 `get_plan_anchor` admits exactly one
@@ -703,7 +714,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,predecessor:null\|TaskPredecessor,scan_unread:boolean}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -734,7 +745,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `cancel_task_session` | `{task_id:TaskId,session_id:HexId}` | as `control_execution`; a session that is no longer the task's own answers `code:"not-found"`, `accepted:false` | observed original result; 5 s feedback; no mutation replay |
 | `control_all_tasks` | `{action:"pause"\|"resume"\|"cancel"}` | `{paused:SafeInt,held:SafeInt,already_pausing:SafeInt,still_running:SafeInt,resumed:SafeInt,canceling:SafeInt}`; every key is always present. Resume all reports only `resumed`, Cancel all only `canceling`, and Pause all neither; a nonzero count another action owns is malformed. `canceling` counts the sessions this call asked to cancel, not ones that ended `canceled` | async-small; observed original result; 5 s feedback; no mutation replay |
 | `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v7 | 30 s client / 25 s server, repeatable read |
-| `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId,scan_unread:boolean}` | observed original result; 5 s feedback; no mutation replay |
+| `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId,scan_unread:boolean,check_unanswered:boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `close_task` | `{task_id:TaskId,session_id:null\|HexId}` | `{task_id:TaskId,session_id:null\|HexId,disposition:"pending"\|"closed"}` | observed original result; 5 s feedback; no mutation replay |
 | `close_tasks` | `{tasks:[{task_id:TaskId,session_id:null\|HexId}]}`, 1 to 128 entries with distinct task ids | `{tasks:[{task_id:TaskId,session_id:null\|HexId,disposition:"closed"\|"kept"\|"failed"}]}`, one per entry in request order. `closed`: closed now, or no longer listed. `kept`: not [safe to close](INTERFACES.md#closing-several-tasks), and nothing was done to it. `failed`: its close began and did not finish; the others went on | async-small; observed original result; 5 s feedback; no mutation replay |
 | `read_cosmetic_section` | `{section:"appearance",value_version:1,applied_presentation_revision:SafeInt\|null}` | `{section:"appearance",value_version:1,revision:SafeInt,dirty:boolean,value:{theme:Theme}}` | 5 s; one identical-payload retry |
@@ -959,7 +970,8 @@ rows and subjects outside the visible window or current search/facets/collapse.
 Warnings refuse before ledger work. Each row uses the existing conditional write,
 so a reappeared or removed subject is stale rather than changed.
 `InventoryVisibilityResult` has task/request/action identity, `expected_revision`,
-`total`, `applied`, `noop`, `stale`, `conflict`, `unresolved_count`, and
+`total`, `applied`, `noop`, `stale`, `conflict`, `unresolved_count`,
+`check_unanswered` as the rebuilt view leaves it, and
 `disposition:"completed"|"partial"|"ledger-replaced"`. Counts describe confirmed outcomes and sum
 to total; a failed row may have committed and joins the unresolved suffix.
 `ledger-replaced` means another process restored the ledger after the command

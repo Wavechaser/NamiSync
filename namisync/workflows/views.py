@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
-from typing import Iterable, Mapping, cast
+from typing import TYPE_CHECKING, Iterable, Mapping, cast
 
 from namisync.core.event_v5 import (
     validate_operation_result_view_v5,
@@ -23,6 +23,7 @@ from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityResult,
 )
+from namisync.core.models import EntryKind, UnsupportedReason
 from namisync.core.pathing import normalize_relative_path
 from namisync.core.planning import OperationKind, PreservationPolicy, SyncOptions
 from namisync.core.session import (
@@ -33,10 +34,13 @@ from namisync.core.session import (
     SessionRecord,
 )
 from namisync.core.scalars import bounded_utf8_text, scalar_64_to_text
-from namisync.db.repositories import InventorySnapshot
+from namisync.db.repositories import InventoryPresence, InventorySnapshot
 from namisync.db.settings import SemanticSettings
 
 from .selection import SELECTION_EXCLUSION_REASONS
+
+if TYPE_CHECKING:
+    from .inventory_projection import InventoryProjection
 
 
 class ResultCategory(StrEnum):
@@ -867,8 +871,119 @@ def verify_clears_mismatch(
             return False
     # By path, as a check leaves out a file the ledger no longer lists. Only a
     # Verify reports a file verified: a Rebaseline accepts its bytes unchecked.
-    verified = {
-        normalize_relative_path(item.path) for item in checked
-        if item.result == IntegrityResult.VERIFIED.value
-    }
-    return bool(mismatched) and mismatched <= verified
+    return bool(mismatched) and mismatched <= _files_reported(checked, IntegrityResult.VERIFIED)
+
+
+@dataclass(frozen=True, slots=True)
+class UnansweredFiles:
+    """The files that a task's standalone checks still owe an answer for.
+
+    A Verify found each ``differing`` file mismatched, modified or missing. No
+    check has judged an ``unjudged`` one. Both map a path key to the ledger
+    instance that the check which last left the file so ran on.
+    """
+
+    differing: Mapping[str, str | None] = field(default_factory=dict)
+    unjudged: Mapping[str, str | None] = field(default_factory=dict)
+
+    def __bool__(self) -> bool:
+        return bool(self.differing or self.unjudged)
+
+
+def unanswered_after_check(
+    owed: UnansweredFiles, check: SessionRecordView, checked: Iterable[IntegrityOutcomeView],
+    asked: frozenset[str], ledger_instance: str | None,
+) -> UnansweredFiles:
+    """What a task still owes once this standalone check has ended.
+
+    ``checked`` is what it reported of its files, ``asked`` the path keys it was
+    to judge, and ``ledger_instance`` the ledger it ran on. A settled check that
+    completed answers the files it verified, and those it took a baseline of if
+    no check had judged them. Any other answers nothing, and one that found or
+    missed something adds those files.
+    """
+
+    result = check.result
+    if result is None or result.disposition != "ran":
+        return owed
+    if outcome_settled(check.kind, check.state, result):
+        if check.state != "completed" or not owed:
+            return owed
+        checked = tuple(checked)
+        verified = _files_reported(checked, IntegrityResult.VERIFIED)
+        judged = verified | _files_reported(checked, IntegrityResult.BASELINED)
+        return UnansweredFiles(
+            {key: ledger for key, ledger in owed.differing.items() if key not in verified},
+            {key: ledger for key, ledger in owed.unjudged.items() if key not in judged},
+        )
+    # Only a Verify compares a file with what was recorded of it.
+    differs = {IntegrityResult.MISMATCHED.value} | (
+        {IntegrityResult.MODIFIED.value, IntegrityResult.MISSING.value}
+        if check.kind == IntegrityMode.VERIFY.value else set()
+    )
+    differing, unjudged, sound, unreached = set(), set(), set(), frozenset()
+    for item in checked:
+        key = normalize_relative_path(item.path)
+        if item.result in differs:
+            differing.add(key)
+        elif item.result in {IntegrityResult.VERIFIED.value, IntegrityResult.BASELINED.value}:
+            sound.add(key)
+        else:
+            unjudged.add(key)
+    if result.recording != RecordingStatus.OK:
+        unreached = asked - differing
+    elif check.state != "completed":
+        # It may have ended before it reached a file. A completed one leaves out
+        # only what the inventory no longer lists as a file.
+        unreached = asked - differing - sound
+    # A file it reported is owed on its ledger, for whichever cause it was owed
+    # before. It says nothing new of one that it did not report.
+    return UnansweredFiles(
+        {**owed.differing,
+         **dict.fromkeys(differing | (owed.differing.keys() & unjudged), ledger_instance)},
+        {**dict.fromkeys(unreached, ledger_instance), **owed.unjudged,
+         **dict.fromkeys(unjudged | (owed.unjudged.keys() & differing), ledger_instance)},
+    )
+
+
+def unanswered_in_inventory(
+    owed: UnansweredFiles, before: InventoryProjection, now: InventoryProjection,
+    ledger_instance: str | None,
+) -> UnansweredFiles:
+    """What a task still owes once its inventory view turned from ``before`` into ``now``.
+
+    A file that a sync moved is owed at its new path. No check can judge one
+    that is gone: the user has answered for it by acknowledging it as missing,
+    also if its row was purged since, or by putting a folder in its place. Nor
+    can one judge a link or a cloud placeholder, but a file that differed before
+    it became one is still owed. ``now`` is of ``ledger_instance``, whose rows
+    answer only for what a check on that same ledger left.
+    """
+
+    def row_at(inventory: InventoryProjection, key: str) -> InventorySnapshot | None:
+        position = inventory.position_by_path_key.get(key)
+        return None if position is None else inventory.nodes[position].row
+
+    def remaining(files: Mapping[str, str | None], *, judged: bool) -> dict[str, str | None]:
+        remain = {key: ledger for key, ledger in files.items() if ledger != ledger_instance}
+        for key in files.keys() - remain.keys():
+            row, known = row_at(now, key), row_at(before, key)
+            if known is not None and known.row_id in now.node_id_by_row_id:
+                row = now.row_for_id(known.row_id)
+            if (
+                row is not None and row.entry_kind is not EntryKind.DIRECTORY
+                and (row.presence is not InventoryPresence.MISSING or row.acknowledged_at is None)
+                and (judged or row.unsupported_reason not in {
+                    UnsupportedReason.PLACEHOLDER.value, UnsupportedReason.REPARSE_POINT.value})
+            ):
+                remain.setdefault(row.rel_path_key, ledger_instance)
+        return remain
+
+    return UnansweredFiles(
+        remaining(owed.differing, judged=True), remaining(owed.unjudged, judged=False))
+
+
+def _files_reported(
+    checked: Iterable[IntegrityOutcomeView], result: IntegrityResult,
+) -> set[str]:
+    return {normalize_relative_path(item.path) for item in checked if item.result == result.value}

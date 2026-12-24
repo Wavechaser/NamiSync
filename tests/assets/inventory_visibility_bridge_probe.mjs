@@ -30,7 +30,7 @@ window.pywebview.api = {async dispatch(raw) {
 bridge.markBridgeOperational();
 const complete = {task_id: taskId, request_id: requestId, action: "acknowledge",
   expected_revision: 7, total: 120000, applied: 119997, noop: 1, stale: 1,
-  conflict: 1, unresolved_count: 0, disposition: "completed"};
+  conflict: 1, unresolved_count: 0, disposition: "completed", check_unanswered: true};
 result = complete;
 assert.deepEqual(await bridge.acknowledgeInventory(taskId, requestId, "4".repeat(32), 7, nodeId), complete);
 assert.equal(requests.length, 1);
@@ -48,7 +48,7 @@ await assert.rejects(bridge.acknowledgeInventory(taskId, requestId, "5".repeat(3
   {code: "invalid_result"}, "a completed change was not stopped by a restore");
 for (const patch of [{total: 119999}, {applied: true}, {unresolved_count: -1},
   {disposition: "completed"}, {expected_revision: 8}, {request_id: "9".repeat(32)},
-  {row_ids: ["1"]}]) {
+  {row_ids: ["1"]}, {check_unanswered: undefined}, {check_unanswered: 1}]) {
   result = {...complete, action: "restore", applied: 5, noop: 0, stale: 0, conflict: 0,
     unresolved_count: 119995, disposition: "partial", ...patch};
   let error;

@@ -565,11 +565,13 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         finish(newer)
         assert _visibility(registry, current, revision=1, node_id=folder) == result
         receipt = service._visibility_receipts["6" * 32]
-        assert service.change_task_inventory_visibility(current.task_id, current.request_id,
+        # What the task's checks left unanswered is the registry's fact, not the service's.
+        assert {**service.change_task_inventory_visibility(current.task_id, current.request_id,
             action="acknowledge", location_id=location_id,
             ledger_instance=registry._inventory_views[current.task_id].ledger_instance,
             row_ids=tuple(item[1] for item in calls),
-            expected_revision=1, command_id="6" * 32, signature=receipt.signature[-1]) == result
+            expected_revision=1, command_id="6" * 32, signature=receipt.signature[-1]),
+            "check_unanswered": False} == result
         service._visibility_receipts["independent-cli"] = ("retained",)
         registry.close_task(current.task_id, newer.session_id)
         assert registry._start_responses == {}
@@ -633,10 +635,11 @@ def test_inventory_visibility_rerun_writes_nothing_and_a_replay_never_applies_la
             command_id="other-actor", changed_at=runtime.clock.now())
         assert counts.applied == 3 and acknowledged() == [False] * 3
         receipt = service._visibility_receipts["7" * 32]
-        assert service.change_task_inventory_visibility(current.task_id, current.request_id,
+        assert {**service.change_task_inventory_visibility(current.task_id, current.request_id,
             action="acknowledge", location_id=location_id,
             ledger_instance=registry._inventory_views[current.task_id].ledger_instance, row_ids=receipt.signature[4],
-            expected_revision=2, command_id="7" * 32, signature=receipt.signature[-1]) == again
+            expected_revision=2, command_id="7" * 32, signature=receipt.signature[-1]),
+            "check_unanswered": False} == again
         assert acknowledged() == [False] * 3
     finally:
         service.close()
@@ -1617,6 +1620,7 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
             view = finish(started)
             assert registry.list_tasks().tasks[0] == replace(
                 live, session_state="completed", session_released=True,
+                check_unanswered=state in {"changed", "missing"},
             )
             assert registry.start_inventory_integrity(planned.task_id, current_request,
                 expected_revision=prior_revision, mode="verify", scope="copied",
