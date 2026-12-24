@@ -1624,6 +1624,9 @@ Checkpoints:
     as a bounded list, only at the volume root and only when access is
     denied. The same names elsewhere, commonly `WindowsApps` under
     `Program Files`, are documented and left as they are for B10.
+    `Recovery` and the numbered `found.000` series of a disk check are
+    on the list too: a user is unlikely to make a folder under Windows'
+    naming scheme and deny access to it.
   - **Remaining.** The covering-check rule for standalone checks; the
     cleared-mismatch fact on release; acknowledged files leaving the
     selection; the drive-root exemption; the full-rail checkpoint with B9
