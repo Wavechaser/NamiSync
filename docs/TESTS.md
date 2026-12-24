@@ -163,11 +163,11 @@ staged wheel builds and Node directories. Shared constraints remain:
   queue behind each other.
 - `tests/dispatcher/test_custody.py` uses fixed mutex names. They can collide
   only between two suite runs at the same time, never within one run.
-- Dispatcher settlement normally gets five seconds. Allow ten seconds for
-  the repeated capacity Refresh and copied Verify admission that can queue
-  for volume custody. The latter waits separately for the injected Gap to
-  reach the observer. These containment deadlines leave product timing and
-  all outcome assertions unchanged.
+- A test gives a session up to 60 seconds to settle (`_drain_fixtures.py`), as
+  it queues for volume custody behind every other suite on the machine; waits
+  of 25 seconds were measured (2026-12-25). Copied Verify admission waits
+  separately for the injected Gap to reach the observer. These containment
+  deadlines leave product timing and all outcome assertions unchanged.
 - Workers send reports as strict UTF-8. `tests/conftest.py` therefore escapes
   lone surrogates in captured output on workers, but a failure message that
   contains one can still end a worker.

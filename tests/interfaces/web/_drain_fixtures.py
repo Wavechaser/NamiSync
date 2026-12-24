@@ -448,7 +448,11 @@ def _start(
     )
 
 
-def _wait_terminal(dispatcher: Dispatcher, session_id: str, *, timeout: float = 5) -> None:
+# A session waits for the mutex of its volume, which every suite on the machine shares.
+_TERMINAL_SECONDS = 60.0
+
+
+def _wait_terminal(dispatcher: Dispatcher, session_id: str, *, timeout: float = _TERMINAL_SECONDS) -> None:
     deadline = monotonic() + timeout
     while monotonic() < deadline:
         record = dispatcher.get(session_id)
@@ -460,7 +464,7 @@ def _wait_terminal(dispatcher: Dispatcher, session_id: str, *, timeout: float = 
 
 def _wait_terminal_snapshot(registry: TaskRegistry, task_id: str, session_id: str):
     revision = None
-    deadline = monotonic() + 10
+    deadline = monotonic() + _TERMINAL_SECONDS
     while monotonic() < deadline:
         snapshot = registry.read_task_snapshot(task_id, session_id, after_revision=revision)
         if snapshot["terminal_result"] is not None:

@@ -2003,7 +2003,7 @@ class _Checks:
     def end(self, start):
         """The session's terminal snapshot, once the page released it."""
 
-        _wait_terminal(self.service._dispatcher, start.session_id, timeout=20)
+        _wait_terminal(self.service._dispatcher, start.session_id)
         snapshot = _wait_terminal_snapshot(self.registry, start.task_id, start.session_id)
         _release_terminal(self.registry, start.task_id, start.session_id)
         return snapshot
