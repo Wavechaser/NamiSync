@@ -13,7 +13,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
-import { bulkControlAvailability, keptNotice, taskStatusDigest, unclosedNotice } from "./task_status.js";
+import { bulkControlAvailability, keptNotice, railDigest, unclosedNotice } from "./task_status.js";
 import { createNavigation } from "./navigation.js";
 import { taskLabel } from "./task_record.js";
 import { renderText } from "./render.js";
@@ -267,7 +267,7 @@ function afterRestore(role) {
 // An open task as its rail card is announced: the card shows only the status.
 function taskName(id) {
   const task = tasks.get(id);
-  return task === undefined ? null : `${taskLabel(task)}: ${taskStatusDigest(task, true).title}`;
+  return task === undefined ? null : `${taskLabel(task)}: ${railDigest(task, true).title}`;
 }
 // The Data page and its one owner (M2-B3a); the page builds its elements when first shown.
 const dataPage = createDataPage((render, confirm) => createDataCommands({

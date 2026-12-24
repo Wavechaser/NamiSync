@@ -939,6 +939,42 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   });
 }
 
+// What an earlier run of the task found that no later one has answered, for the
+// card alone: the task's pages word their own session. Null while the current
+// session has not ended, or has a finding of its own at least as bad: over a yellow
+// one only a red one stands, and the line then ends in the yellow one's own words.
+// A failed, partial or refused execution, or one left incomplete or with a degraded
+// recording or audit, stands for good, as only a new run answers it. So does a
+// mismatch, unless its own verification judged every file: then until a Verify
+// found the files it checked verified (verifiedSince). A check stands until the next
+// one that completes (endedChecks).
+function heldFinding(task, digest) {
+  if (!["completed", "canceled", "degraded"].includes(digest.state)) return null;
+  const found = record.endedChecks(task).map((check) => endedRunStatement(check.result, check.kind, check.state));
+  const { sessionState, execution } = selectTaskExecution(task);
+  const run = endedRunStatement(execution.result, "sync-execution", sessionState);
+  if (run !== null && !(execution.result.headline === "mismatch" && run.warnings.full.length === 0
+      && linkedVerifyOutcome(execution.result)?.phase.status === "completed" && record.verifiedSince(task))) found.unshift(run);
+  const held = found.find((run) => run.state === "error")
+    ?? (digest.state === "degraded" ? undefined : found.find((run) => run.state === "degraded"));
+  if (held === undefined) return null;
+  const { headline, integrity } = record.currentSnapshot(task)?.terminal_result ?? {};
+  const canceled = record.sessionState(task) === "canceled";
+  const later = `A later ${sessionSubject(record.sessionKind(task)).toLowerCase()} ${canceled ? "was canceled"
+    : headline === "verification-incomplete" && integrity !== "baselined" ? "was incomplete" : "completed"}`;
+  const own = [canceled ? CANCELED_FINDINGS[integrity] : null].filter(Boolean);
+  const short = held.warnings.short.length === 0 ? "" : `${held.warnings.short.join(" · ")}. `;
+  return { title: held.title, state: held.state, kind: null,
+    line: [`${short}${[later, ...digest.warnings.short].join(" · ")}.`, ...own].join(" "),
+    detail: [held.detail, `${later}.`, ...own, ...digest.warnings.full].join(" ") };
+}
+
+// The digest as the rail's card shows it.
+export function railDigest(task, unselected = false, view = null) {
+  const digest = taskStatusDigest(task, unselected, view);
+  return Object.freeze({ ...digest, ...heldFinding(task, digest) });
+}
+
 // The colour of a task's card title (app.css data-headline-status): the
 // digest's state, unless a failed read, a missing result or an unknown Close
 // says otherwise. taskGroup reads it too, so a card and its group agree.
@@ -983,7 +1019,7 @@ function visibilityUnknown(task) {
 // none: it touches only the review. The start of a batch pair, which no card shows yet,
 // makes its origin and its child Active while they are Not started.
 // view: the task's render view from app.js.
-export function taskGroup(task, view = null, digest = taskStatusDigest(task, true, view)) {
+export function taskGroup(task, view = null, digest = railDigest(task, true, view)) {
   if (record.inventoryError(task) != null || record.closeFailed(task) || view?.unclosedNotice != null
     || view?.closeBlockReason?.code === "outcome_unconfirmed" || view?.batchState === "unknown"
     || visibilityUnknown(task)) return "attention";

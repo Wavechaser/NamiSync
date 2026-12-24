@@ -10,6 +10,7 @@ import { slot } from "./read_token.js";
 // Only these transitions publish observations. A retained render can read
 // the record, but cannot replace its facts or mutate a previous publication.
 const observations = new WeakMap();
+const NO_CHECKS = Object.freeze([]);
 
 function publish(task, changes) {
   observations.set(task, Object.freeze({ ...observations.get(task), ...changes }));
@@ -42,6 +43,8 @@ export function observeSession(task, summary) {
     executionPresentation: keepExecutionLive ? previous.executionPresentation : null,
     originalExecutionFact: keepExecution ? previous.originalExecutionFact : null,
     linkedVerificationStarted: keepExecution ? previous.linkedVerificationStarted : false,
+    verifiedSince: keepExecution ? previous.verifiedSince : false,
+    endedChecks: previous?.endedChecks ?? NO_CHECKS,
     // The task this one replaced, as of the last list read; a start's receipt names none.
     predecessor: summary.predecessor === undefined ? previous?.predecessor ?? null : summary.predecessor,
   });
@@ -61,6 +64,14 @@ export function observeExecution(task, planId, execution) {
   return true;
 }
 
+// Whether an ended check has nothing to keep: it succeeded without taking a file,
+// or was canceled before it had found anything.
+function checkFoundNothing(result) {
+  return result.headline === "success" ? result.integrity === "not-run"
+    : result.headline === "canceled" && !["modified", "missing"].includes(result.integrity)
+      && result.recording !== "degraded" && result.audit !== "degraded";
+}
+
 export function observeDrain(task, id, value) {
   const facts = task.snapshot;
   if (facts.sessionId !== id || value.session_id !== id
@@ -77,6 +88,19 @@ export function observeDrain(task, id, value) {
     changes.executionSnapshot = value;
     changes.executionPresentation = progressPresentation;
     if (value.verify_entered) changes.linkedVerificationStarted = true;
+  }
+  const result = value.terminal_result;
+  if (facts.sessionKind === "verify" && result?.headline === "success" && result.integrity === "verified") {
+    changes.verifiedSince = true;
+  }
+  // A check that completed and took files answers the ones before it. Any other
+  // answers none, and is kept beside them only for what it found itself.
+  if (["baseline", "verify", "rebaseline"].includes(facts.sessionKind) && result?.disposition === "ran"
+      && !checkFoundNothing(result)) {
+    const check = Object.freeze({ sessionId: id, kind: facts.sessionKind, state: value.session_state, result });
+    const answersNone = value.session_state !== "completed" || result.integrity === "not-run";
+    changes.endedChecks = Object.freeze([check,
+      ...answersNone ? facts.endedChecks.filter((earlier) => earlier.sessionId !== id) : []]);
   }
   publish(task, changes);
   return true;
@@ -350,6 +374,12 @@ export function shownFunction(task) {
 }
 export const originalExecutionFact = (task) => task?.snapshot.originalExecutionFact;
 export const linkedVerificationStarted = (task) => task?.snapshot.linkedVerificationStarted;
+// Whether a Verify after the task's execution found every file it checked verified.
+export const verifiedSince = (task) => task?.snapshot.verifiedSince === true;
+// The task's standalone checks that no later one has answered, newest first, each
+// {sessionId, kind, state, result}: the last that completed and took files, and
+// those since that did not but had something to report.
+export const endedChecks = (task) => task?.snapshot.endedChecks ?? NO_CHECKS;
 export const reviewLoading = (task) => task?.review.reviewLoading;
 export function executionControlsCurrent(task) {
   const reviewed = task?.review.reviewSessionId;

@@ -3,7 +3,7 @@ import { createIcon } from "./icons.js";
 import { createFilterMenu } from "./filter_menu.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { cause, wording } from "./causes.js";
-import { TASK_GROUPS, bulkControlAvailability, cardTone, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskGroup, taskRecoveryActions, taskStatusDigest, taskWording } from "./task_status.js";
+import { TASK_GROUPS, bulkControlAvailability, cardTone, railDigest, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskGroup, taskRecoveryActions, taskWording } from "./task_status.js";
 
 const BULK_ACTIONS = Object.freeze({
   pause: Object.freeze({ label: "Pause all", glyph: "pause", running: wording(cause("pausing_all")) }),
@@ -248,7 +248,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const current = (page === "task" || page === "draft") && record.taskId(task) === selectedTaskId;
       entry.select.ariaCurrent = current ? "page" : "false";
       const view = views.get(record.taskId(task));
-      const digest = taskStatusDigest(task, !current, view);
+      const digest = railDigest(task, !current, view);
       entry.group = taskGroup(task, view, digest);
       const offers = restartOffers(task, view?.replaced === true);
       const errorText = taskErrorText(task, !current);
@@ -268,7 +268,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         : record.currentSnapshot(task)?.terminal_result;
       // An ended run's statement words its line when its recording or audit
       // degraded: the headline unless a plain completion, then the warnings; the
-      // tooltip below carries the full text (endedRunStatement).
+      // tooltip below carries the full text (endedRunStatement). So does an
+      // earlier run's finding that still stands (railDigest).
       const runWarning = digest.line ?? "";
       // A live run's audit warning leads its line ahead of its progress; the
       // tooltip below states it in full (liveWarnings).

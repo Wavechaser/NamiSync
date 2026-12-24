@@ -384,6 +384,19 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Keep an earlier run's finding on the task card (2026-12-24)
+
+- A failed, partial, refused or mismatched execution no longer turns green after
+  a later Refresh or a canceled check, nor yellow after one whose recording
+  degraded. The card keeps its title and color, says "A later inventory scan
+  completed.", with what that scan has to report, and stays under Needs attention.
+- An execution with a degraded recording or audit or an incomplete verification,
+  and a Baseline, Verify or Rebaseline that found something, no longer turn green
+  after a later Refresh either.
+- A later clean Verify clears an execution's mismatch, and the next check that
+  completes clears a check's finding. Only a new run clears the rest. The Sync
+  and Integrity pages still show their own run.
+
 #### Show what a canceled run had found (2026-12-24)
 
 - An execution, Baseline, Verify or Rebaseline canceled before it started now

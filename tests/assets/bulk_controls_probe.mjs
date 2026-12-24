@@ -181,8 +181,8 @@ if (process.argv[3] === "rail") {
     "theme.js": 'export const installCombobox = () => ({}); export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({invalidate(){},refresh(){return Promise.resolve();},open(){}});',
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
     "history.js": 'export const createHistoryPage = () => ({element: new HTMLElement("section"), enter(){}, tasksChanged(){}});',
-    "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = () => ({element: new HTMLElement("section"), enter(){}});',
-    "data_commands.js": 'export const createDataCommands = () => ({});',
+    "data.js": 'export const DATA_CONFIRMATIONS = {}; export const createDataPage = (commands) => { commands(() => {}, {}); return {element: new HTMLElement("section"), enter(){}}; };',
+    "data_commands.js": 'export const createDataCommands = (deps) => { globalThis.dataDeps = deps; return {}; };',
     "about.js": 'export const installAboutNotices = () => ({element: new HTMLElement("dialog")});',
     "execution_confirmation.js": 'export const createExecutionConfirmation = () => ({element:new HTMLElement("dialog"),show(){}});',
   });
@@ -264,6 +264,16 @@ if (process.argv[3] === "rail") {
   probe.select(paused.id);
   assert.equal(appResumeAll.disabled, true);
   assert.equal(appNotice.textContent, "Resume all could not be confirmed. Check the task statuses.");
+
+  // The Data page names a task as its card does, an earlier run's finding included.
+  const [execution, scan] = ["1".repeat(32), "3".repeat(32)];
+  const ended = terminalSnapshot(paused.id, execution, 3);
+  observeDrain(paused, execution, { ...ended, session_state: "failed", lifecycle_state: "failed",
+    terminal_result: { ...ended.terminal_result, headline: "failed", filesystem: "failed", integrity: "not-run" } });
+  observeSession(paused, { session_id: scan, session_state: "active", session_released: false, task_kind: "sync-plan",
+    request_id: null, plan_request_id: null, session_kind: "inventory", execution_session_id: execution });
+  observeDrain(paused, scan, terminalSnapshot(paused.id, scan, 3));
+  assert.equal(globalThis.dataDeps.taskName(paused.id), `${paused.label}: Execution failed`);
 }
 } else {
   // Stop all through the real app, rail, causes and dialog. Four scans: two paused, one

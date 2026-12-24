@@ -1360,7 +1360,7 @@ Retry accessible name. Forced-color enabled current cards use Highlight/Highligh
 and opposing marker; disabled GrayText; focus stays visible. Current selection is
 explicit aria-current/selected, not inferred from running state.
 
-Cards show current status digest rather than visible Task N, brief status detail, source/target paths or -, and progress; internal ID is unchanged.
+Cards show current status digest, or a [finding that still stands](#findings-that-stand), rather than visible Task N, brief status detail, source/target paths or -, and progress; internal ID is unchanged.
 Labels reserve 3.5 em tracks with 2 px gaps, detail/path/progress end 18 px inside
 the right edge below close, with equal progress spacing. Subject-only activity never
 invents a source→target pair. Ready Plan progress is inert, planning indeterminate,
@@ -1411,6 +1411,33 @@ incomplete stays gray, for its result cannot tell a file it could not read from 
 the cancel stopped at; the host keeps that task out of a bulk close. This is about the
 card and its group, not about Retry, which asks whether the last attempt did what was
 asked.
+
+<a id="findings-that-stand"></a>
+A finding stays on the card until a later run answers it (`railDigest`). When a later
+Refresh, Baseline, Verify or Rebaseline of the task completed or was canceled with
+nothing to report, the card keeps the earlier run's title and tone. Its line gives that
+run's short warnings, if any, then "A later inventory scan completed." or "… was
+canceled."
+
+- An execution that failed, was partial or refused, was left incomplete by its own
+  verification, or lost its recording or audit stands for good: only a new run answers
+  it. So does a mismatch beside files its verification did not judge. A mismatch
+  alone stands until a Verify ends with every file it checked verified. The
+  page is not told which files those were, so a Verify of other files clears the card
+  too, while the host keeps the task out of a bulk close.
+- A standalone check's finding stands until the next check that completes and takes
+  files. One that was canceled, failed or took no file answers none.
+- A later session with a red finding of its own words the card itself. One with a
+  yellow finding does too, unless an earlier red one stands: the card keeps that one,
+  and its line ends in the later session's own words, such as "A later inventory scan
+  completed · History recording degraded." or "A later verification was incomplete."
+- Of several that stand, a red one shows before a yellow one, and the execution's
+  before a check's. Lost updates, a failed read and a Close that was refused, failed
+  or is unknown show as on any card.
+
+Only the card, its group and what names the task by its card read this. The task's
+pages word their own session, so Integrity reads Inventory scan completed while the
+card reads Execution failed. Both are kept for as long as the page.
 
 An unknown outcome is that of a start, Execute, Close, Acknowledge or Restore whose
 reply can no longer be recovered, also where Close stays open. Two are none: a Plan

@@ -1311,18 +1311,23 @@ def test_execution_review_projects_independent_terminal_and_row_axes() -> None:
 # M2-B7 O5: an ended run's recording and audit axes are worded once, by
 # task_status.js (endedRunStatement); pages place its statement. bridge.js
 # validates the wire shape and words nothing. Per-item recording is a row
-# fact, not the run's axis, and stays outside this scan.
+# fact, not the run's axis, and stays outside this scan. task_record.js words
+# nothing either: checkFoundNothing alone reads both, to drop a check without a finding.
 _RUN_AXIS_READ = re.compile(
     r"\bresultWarnings\b|\.\s*audit\b|\b(?:terminal_result|result)\s*\??\.\s*(?:recording|audit)\b")
 
 
 def _run_axis_readers(sources: dict[str, str]) -> list[str]:
     return sorted(name for name, source in sources.items()
-                  if name not in {"task_status.js", "bridge.js"} and _RUN_AXIS_READ.search(_js_code(source)))
+                  if name not in {"task_status.js", "bridge.js"} and len(_RUN_AXIS_READ.findall(_js_code(source)))
+                  > (2 if name == "task_record.js" else 0))
 
 
 def test_only_task_status_words_an_ended_runs_recording_and_audit() -> None:
     assert _run_axis_readers(_source_assets()) == []
+    code = _js_code(_source_assets()["task_record.js"])
+    start, end = _js_spans(code)["checkFoundNothing"]
+    assert len(_RUN_AXIS_READ.findall(code[start:end])) == 2
 
 
 @pytest.mark.parametrize("mutation", (
