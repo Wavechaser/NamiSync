@@ -680,55 +680,282 @@ the first writer in C1, its queue and waits to C5 and C6. Former C5's opening
 mark moves to the first heavy load in C4, its lineage to C9. Closing moves
 from C3 to C10. None of the old rows had been accepted.
 
-**Before accepting C1.** Decide how maintenance sees stored work even while
-the desktop is closed. B8 keeps the CLI out of the queue. An owner lock
-alone cannot tell a CLI restore which plans survive. Trace desktop and CLI
-restore, reset, forget and purge against the same pair and against another
-pair. Revisit the [B3 limit](DATABASE.md#forget) on other processes' plans,
-Setup and Inventory views here. Specify what a failed admission, selection
-save, pause or Close leaves visible and recoverable. A required mark that
-fails to commit must prevent the effect it protects. Today's dispatcher can
-continue after a metadata write fails.
+#### C1–C5 design for review
+
+Proposed against `aeffd817` on 2026-12-25. Preserve the
+[B8 contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
+and [launch rules](#for-segment-c) except where a decision below explicitly
+changes the boundary. Each row needs acceptance. Recheck the named paths
+against its integrated predecessor.
+
+**Decisions for the user**
+
+1. **Maintenance.** Allow db to answer “what prevents this replacement?”
+   for both desktop and CLI maintenance, including while the desktop is
+   closed. This narrows B8's ban on CLI reads. Return only a refusal with
+   counts by kind, scoped to the target. No task contents or queue control.
+   Derive it from the same committed rows. A second file could disagree
+   after a crash. A lifetime lock alone says nothing after exit.
+2. **Unavailable recovery.** Refuse new desktop admissions that cannot be
+   saved. Keep existing work visible and let already running work settle.
+   A transient access or space failure never means an empty store. For an
+   incompatible or damaged store, explain the loss of tabs and queue before
+   starting fresh. Only the desktop owner may retire it. Offer the same
+   explicit discard before database readiness when a broken pair prevents
+   opening the tasks that block its repair. Without this escape, “close the
+   tasks first” can deadlock recovery. Restrict it to blockers of that
+   repair in a readable store. For a rejected store, name the whole store
+   at risk. Confirm against the exact set or rejected image, warn about lost
+   reviews and resumable work, and refuse a changed target. Never discard
+   through a CLI maintenance command.
+3. **History alone.** When an abandoned run has no saved Setup, offer to
+   prepare a new Setup from usable History evidence. Require the user to
+   supply missing choices and review a new plan. Do not silently substitute
+   today's defaults for the original request. Without proof the writer has
+   gone, keep the run unfinished and withhold recovery Retry.
+4. **Orderly exit.** Move preservation of unstarted work on desktop shutdown
+   into C5. C10 keeps the close dialog, pausing running work and OS shutdown.
+   Today's blanket cancellation would otherwise consume the queue C5 saves.
+5. **Old recovery copies.** Treat a user putting yesterday's recovery file
+   back after Execute as a plausible mistake. Recommend testing a single
+   protected current-generation record outside that file before C4. This
+   adds a second durable location. If rejected, settle the supported
+   rollback boundary explicitly. An old file cannot certify its own age.
+
+**Assignment.** Design C1 and C2 together. C1 must cover both sides of
+the dispatcher and service admission gap, including retirement of the old
+plan. Give C3, C4 and C5 separate workers and reviews. Resolve the C3
+writer and C4 freshness questions with read-only design while C1 is in
+progress. A new authority outside the recovery store needs a decision
+before implementation. A blocked C row leaves C6 and C9 independent.
+
+**One owner per fact**
+
+| Owner | Responsibility |
+| --- | --- |
+| Core | Define a separate recovery protocol. Keep the [metadata store](DISPATCHER.md#session-store) checkpoint-free. |
+| db | Own protected placement, the lifetime writer lock, transactions, format checks and the maintenance read. History owns the audit and its terminal independently of the tab. |
+| Service and task lifecycle | Task identity, admitted Setup, plan revision and command outcome. The host registry supplies B9's order and predecessor disposition. Page state cannot authorize recovery. |
+| Dispatcher | Admission order, hold, release, cancellation and permission to start an attempt. Pass opaque workflow data. No plan decoding. |
+| Workflows | Encode and validate domain evidence, bind it to the ledger, and reconcile run identity, custody and execution preflight. |
+
+**Write ordering.** Prepare and validate first. Commit one change against the
+expected task, run and prior revision or state before publishing the change
+or allowing the effect. A definite refusal preserves the previous state.
+If commit acknowledgement is lost, read back that identity under the owner
+before replying. If still uncertain, keep the affected action unavailable
+and report uncertainty. Never compensate with a second admission or a blind
+delete. An error saving a terminal cannot turn a real filesystem outcome
+into a different one.
+
+| Boundary | Last durable fact before commit | After commit, even if the reply is lost |
+| --- | --- | --- |
+| Admission or replacement | No child. Old task and selection intact. | One child in its rail position. Retained predecessor or Close-only cleanup as B9 requires. |
+| Explicit task Close | Task remains, or retry its pending cleanup. | Absent on relaunch. Releasing a session alone never closes a task. |
+| Selection edit | Previous selection and revision. | Exact new selection and revision together. |
+| Execute admitted | Review remains available only on proven non-admission. | One frozen commitment and run. C4 offers attention if interrupted. C5 can restore it held only with proof it never started. |
+| First start | C5 may still restore an unstarted hold. | Used before work. No terminal and owner gone means Retry, even if no file changed. |
+| Cancel or discard before start | No accepted cancellation yet. | Ineligible for release, even if killed before the discard audit finishes. |
+| Deliberate pause and later resume (C7–C8) | A failed pause save keeps the live pause with an explicit warning that restart cannot resume it. A failed resuming mark forbids work. | Only the last still-paused continuation can resume. A resuming mark rules out replay. |
+
+For each row inject definite failure and lost acknowledgement. Kill a real
+test child on both sides of its durable transitions, relaunch twice and
+compare the rail, available actions, operation counts, files, ledger and
+History where applicable. Use isolated test roots. A simulated exception
+alone cannot show what a new owner sees. Keep existing
+[headed requirements](TESTS.md#5-complete-and-headed-release) and
+[review rules](procedures/CLOSEOUT.md#review). A missing proof of identity,
+death or durable withdrawal blocks the corresponding action. Changes to
+ownership, effect or acceptance go back to the user under [SCOPE](procedures/SCOPE.md).
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 Carry B3c's interrupted replacement forward for launch review. The instances
 were fixed together at `a24f3d5b`, without the reorganization test. Compare
 also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-and-act-on-what-happened).
 
-- **M2-C1 One recovery writer and durable admission** (proposed). The desktop
-  takes B8's lifetime lock before the first write. The dispatcher uses a core
-  protocol implemented by db in a separate protected SQLite store. Save a
-  task's settings and admitted bindings on admission. Read them back on cold
-  start. Test two owners, owner death, failed writes, rejection of a damaged
-  or incompatible store without losing History, and the maintenance decision
-  above. Each later row extends the maintenance checks to its new records.
-- **M2-C2 Reopen tasks and Edit setup** (proposed, after C1). Restore light
-  rail entries in order. Let the user reopen Setup or explicitly scan again.
-  Test changed letters, ambiguous and absent drives, Back, Close, a replaced
-  task and a lost admission reply. Neither launch nor selecting a tab starts
-  work. No saved binding authorizes access.
+#### Recovery checkpoints
+
+- **M2-C1 One recovery writer and durable admission** (proposed).
+  - **First consumer.** Commit Setup and admitted bindings for a desktop
+    task and read them on cold start. Retire on explicit task Close, never
+    on session release or process teardown. Only admitted tasks count.
+    Unsaved drafts, unsubmitted batch rows, transport buffers and CLI
+    sessions stay out. The proposed SQLite store lives beside the pair in
+    `AppPaths`. Cover development, release and explicit roots, path aliases,
+    leases, managed-root exclusion, claims, sidecars and existing placement
+    and output checks. Take the recovery owner's lock before creation or
+    repair and hold through writer shutdown, independently of window identity.
+    In the host's `prepare_databases`, inspect recovery before a missing
+    main can be mistaken for a fresh installation. Preserve B3c's kept
+    original checks. Enable recovered actions only after pair adoption.
+  - **Admission.** In `Dispatcher._admit_owned` the metadata put precedes
+    attachment, which can still fail. In `NamiSyncService._submit_session`,
+    `TaskLifecycle.publish_start` follows scheduler publication. Neither is
+    the commit point. Explicitly cover the [current gap](ARCHITECTURE.md#410-interfaces)
+    for desktop tasks. Stage the association and attach the sink, serialize
+    final acceptance against shutdown, commit, then expose PENDING and
+    schedule. Failure after commit recovers the original admission. Keep
+    rollback and `_AdmissionCleanup` on the pre-commit side only. Include
+    B9's retirement move here, before adding a fallible commit. Save the
+    successor and the old task's disposition together. Keep the old plan
+    intact on refusal. No page call or unbounded storage wait inside the
+    scheduler lock.
+  - **Maintenance.** Resolve the database being replaced by its own physical
+    placement. CLI overrides can pair a desktop ledger with a different
+    History or vice versa. Check the affected desktop store under
+    [exclusive claims](DATABASE.md#maintenance-claim) in
+    `reset_one_database` and `restore_database_from_backup` before replacement.
+    Serialize creation of blockers under corresponding shared claims in
+    ledger then History order, including plan publication without an audit
+    observer. Keep local task checks. A maintenance reader cannot create,
+    repair or write sidecars. Refuse if it cannot establish the answer.
+    Test an absent store separately from a busy or unreadable one. A hot
+    journal requiring recovery goes to the desktop writer. CLI-only paths
+    with no corresponding desktop main must not create or scan for stores.
+  - **Scope.** C4 first blocks restore and reset for stored reviews. C5 adds
+    held and queued commitments and integrity work, C7 and C8 paused work.
+    Read-only Setup and rescan-only records alone do not block replacement.
+    Test both roles, desktop and CLI
+    restore, CLI reset, an unrelated pair and an alias. For forget and purge
+    derive a yes/no answer for the reviewed location in db and preserve
+    the existing exclusion of queued, running and paused sessions across
+    exit. Recheck the stored blockers inside the ledger claim in
+    `_commit_location_maintenance` for both routes. Keep live local checks.
+    No general ban on reads, check or backup.
+  - **Gate.** Race two owners, owner death, failed attach, shutdown during
+    admission, commit before the first event and a lost service publication.
+    Check one admission or none. Prove a denied write creates no runnable
+    task. Exercise the pre-readiness repair path with damaged databases and
+    a rejected store without losing History. Extend `test_claims`,
+    `test_database_maintenance`, `test_cli_maintenance`, web `test_paths`,
+    `test_dispatcher`, `test_service` and `test_task_lifecycle`.
+- **M2-C2 Reopen tasks and Edit setup** (proposed, after C1).
+  - **Restore.** Rebuild the service and host registry from bounded light
+    records before opening normal commands. Count restored tasks against the
+    existing 127+1 rule. Preserve order, options, admitted volume identities,
+    relative paths and B9's retained predecessor facts. Rebuild live
+    associations only when needed. Never manufacture an old delivery,
+    terminal or live session. Until C3 resolves an unknown run, withhold
+    actions that could overlap it. Scans return with Scan. Edit setup
+    re-admits folders. Launch and tab selection start nothing.
+  - **Replacement and Close.** C1 moves `start_task_replacement`'s
+    irreversible `on_attached` retirement behind durable acceptance. Reopen
+    the child and predecessor from that one decision. Preserve
+    [B9's degraded and failed-Close cases](INTERFACES.md#replacing-a-task).
+    Explicit Close removes the durable task before reporting success or
+    freeing the slot. A failed Close leaves a visible retry. On a lost
+    acknowledgement, reconcile that exact task before offering Close again.
+  - **Gate.** Test offline, ambiguous and reassigned drives, Back, canceled
+    scans, full rail, rejected and accepted replacement, lost replies,
+    interrupted cleanup and repeated Close. Extend web `test_edit_setup`,
+    `test_replace_task`, `test_close_tasks` and `test_task_shell_headed`.
 - **M2-C3 Distinguish interrupted runs from live work** (proposed, after C2).
-  Use recovery evidence before a missing History terminal. Require proof the
-  writer is gone. Test a live CLI writer, a killed desktop and a lost store.
-  Offer fresh Retry for interrupted work. Reconcile A5's single Resume,
-  Resume all, progress, task capabilities and rail labels against the same
-  cases. Neither Resume path may restart an interrupted run. Each subsequent
-  record type adds its own crash cases here.
+  - **Ownership.** For a saved desktop run prove prior owner exit through
+    its store lock and exact ownership binding. For History alone propose
+    a run-specific lifetime claim for participating writers, including CLI,
+    established before any observable History record and held through worker
+    settlement and audit retirement. Check it against the exact run and
+    re-read terminal evidence before deciding. A broken audit pump can close
+    `HistoryObserver` while work continues. An available database claim,
+    elapsed time or a bare process id cannot prove death. Older records
+    without evidence of participation stay unfinished. Prototype the claim
+    first with an isolated CLI writer. Require an unambiguous participating
+    run identity and proof that the probe distinguishes absence from denial.
+    A live or uncertain writer always vetoes Retry, including after store
+    rejection. No new History terminal is written by recovery.
+  - **Reconcile.** A matching terminal excludes release. Contradictory
+    evidence requires attention. Otherwise use the most specific valid
+    recovery record, then [unfinished History](HISTORY.md#incomplete-runs).
+    Keep History unchanged. Resolve fallback on bounded reads, never by
+    turning all old runs into tabs. Exclude maintenance runs. Reconcile
+    `control_decision`, single and bulk Resume, unknown progress, Close
+    eligibility and rail labels. Retry requires a new attempt. Neither
+    Resume path releases `INTERRUPTED`.
+  - **Gate.** Race a live CLI run, audit loss while still running, actual
+    death, late terminal, denied ownership probe, restored History and a
+    missing store. Show Retry cannot overlap the old writer or execute its
+    commitment. Extend `test_history`, `test_event_bus`, `test_dispatcher`,
+    `test_bulk_controls`, web `test_task_snapshot` and the real CLI/desktop
+    composition. Stop for design review if writer lifetime cannot be proven.
 - **M2-C4 Reopen and consume a reviewed plan once** (proposed, after C3).
-  Restore review and selection lazily through a bounded, versioned format.
-  Mark opening before loading and used before the first effect. A committed
-  plan must never reappear as available, even before C5 restores the queue.
-  Keep commitment and run identity together through lost replies,
-  refusal, cancellation and discard. Exercise B3 restore refusal, B8's
-  ledger-instance check on load and fresh preflight. Kill on both sides of
-  each mark. A bad tab cannot loop launch, a consumed plan cannot run again
-  and an unexplained used mark needs attention.
-- **M2-C5 Restore the queue held** (proposed, after C4). Persist pending,
-  held and queued admissions and transitions in the dispatcher. Kill before
-  and after release and first start. Check original order and run identity,
-  no automatic start, explicit Resume, Pause all, Stop all and cancellation
-  across execution, Verify, Baseline and scans. Keep a restored scan behind
-  Scan. Recheck maintenance against waiting work.
+  - **Review.** Persist the workflow's validated `PlanArtifact` evidence,
+    including both scans, options, coverage, verdict and ledger binding.
+    Save the immutable body once before making the review executable.
+    Keep a failed save visible with a retry. Commit edits with the revision
+    before `mutate_selection` reports them. Re-derive the effective selection
+    through workflows. Refuse changed membership or safety exclusions.
+    No checkpoint objects, Python object loading or page-owned authority.
+  - **Load.** Before enabling saved authority, specify and test protection
+    of provenance and freshness against corrupt, copied and stale records.
+    Bind protected content to this store, task, revision and ledger. Reject
+    swapped bodies and edited selections. Do not offer recovery-store
+    import or backup restoration. Distinguish an old row in a current
+    store from replacement of the entire store by an older valid image.
+    A fingerprint inside that image cannot detect the latter.
+  - **Freshness study before acceptance.** Compare the proposed independent
+    generation with existing evidence under [DEFENSE](DEFENSE.md#22-threat-and-fault-classes).
+    Test a missing History tail, same-ledger rollback after start and after
+    discard, and loss of either write. A candidate must bind the exact
+    protected state, advance before acknowledging or acting, and leave
+    mismatched generations inert. Measure the effect of a crash between
+    writes on other tabs. No claim about restoring both locations together.
+    If a supported case lacks proof of freshness, withhold Execute and
+    Resume and bring the design back. No new authority is accepted here.
+  - **Lazy loading.** Bound decoding before allocation using core review
+    and scalar limits. Mark opening before heavy reads and clear the mark
+    after successful installation.
+    Kill mid-open, check Open anyway and Close and open a healthy sibling.
+    Recheck ledger identity on load and at fresh execution preflight.
+    A plan made with no ledger follows the first-recorder rule. Changed
+    roots or a failed check must never silently retarget an operation.
+  - **Execute.** Keep `_freeze_execution` and `commit_plan` provisional.
+    C1's acceptance binds the exact reviewed revision, selection, commitment,
+    run id and session together. `_settle_execution` must consult admission
+    truth even when no session reply returned. Retain the review read-only.
+    Until C5, conservatively mark used at admission. Refusal after admission,
+    cancellation or discard never reopens the plan. Close or replacement
+    retires the body with the task. No general persistent command cache.
+  - **Gate.** Include both maintenance races from C1, stale ids, malformed
+    and oversized bodies, incomplete scans, concurrent selection and Execute,
+    destructive confirmation, a lost Execute reply and repeated start after
+    restart. Extend `test_plan_review_limits`, `test_selection`,
+    `test_execution_authority`, web `test_execution_tasks`,
+    `test_transport_headed` and `test_task_execution_review_headed`.
+    Review the diff and integrated admission independently.
+- **M2-C5 Restore the queue held** (proposed, after C4).
+  - **Admission and start.** Refine C4's frozen commitment with an explicit
+    never-started state. Store the original request evidence, run, session,
+    admission order and holds. Rebuild once into the dispatcher without
+    calling fresh submit. Restore execution, Verify and Baseline variants
+    held. Preserve the bound integrity mode and original selection, including
+    a restricted rebaseline. Never broaden it when an item disappears.
+    Restored scans still require Scan. Reload no leases or disk keys.
+    Resume rechecks the exact original scope, current scheduling, custody
+    and preflight. Serialize the used mark against hold and cancel before
+    entering RUNNING or any effect. A failed mark cannot fall through
+    `_persist_locked`'s best-effort path.
+  - **Audit.** Preserve `history._context_payload` identity and the ledger
+    stamp. Continue event numbering above the committed watermark, including
+    rejected receipts. A fresh `EventHub` starts at zero today. Never reopen
+    a finalized or mismatched run. Test no prior event and a committed
+    PENDING event. Keep degraded recording explicit.
+  - **Controls and exit.** Preserve B10's atomic bulk decisions. Commit
+    changes for the affected unstarted set together before reporting them.
+    If a write fails, never start a held item, report a stop as accepted
+    before withdrawal, or hide running work that has already paused.
+    Preserve accepted cancellation across worker retirement. On desktop
+    exit stop scheduling, retain unstarted holds and release live resources
+    without `Dispatcher.shutdown` canceling those runs. Keep explicit Stop
+    distinct. Running continuations belong to C7 and C8.
+  - **Gate.** Test normal exit and kill while queued, held, waiting for
+    custody, released, canceling and just starting. Race Resume all with
+    Stop all and launch twice. Check original order, no spontaneous start,
+    exactly one run and a continuous audit or an explicit gap. Extend
+    `test_dispatcher`, `test_bulk_controls`, `test_history`, `test_event_bus`,
+    `test_inventory_tasks`, `test_task_rail_bulk_headed` and `test_host`.
+
+#### Further recovery work
+
 - **M2-C6 Show cross-process waits** (proposed, after B8). Report volume
   contention through the dispatcher to the rail and CLI. Test both holder
   directions, cancellation, owner exit, stderr and one JSON wait event.
@@ -763,7 +990,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
   show host counts and wait for settlement. Confirm, regret and close when
   idle in the real host. Test cancellation of scans, retention of paused
   and held work, and best-effort sign-out and shutdown. Close adds no second
-  save path.
+  save path. Reuse C5's shutdown handling for unstarted work.
 - **M2-C11 Recovery across a restart** (proposed, after C1–C10). Review the
   integrated process boundaries. In a mixed queue interrupt replacement,
   execution, verification and close in separate runs. Compare files, ledger,

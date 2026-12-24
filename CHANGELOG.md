@@ -389,6 +389,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Recorded the user's closure of B. Split the proposed work into C1–C11
   and D1–D8 in [M2_PLAN](docs/M2_PLAN.md), with dependencies, verification
   and a proposal for assigning work between check-ins. No row was activated.
+- Refined C1–C5 around admission, maintenance, writer lifetime, reviewed
+  plans and queued work. Proposed the decisions and crash cases to settle
+  before implementation.
 
 #### Condense the M2 plan into a delivery record (2026-12-25)
 
