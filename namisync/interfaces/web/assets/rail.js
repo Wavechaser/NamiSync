@@ -1,7 +1,7 @@
 import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
 import { createActionMenu, createFilterMenu } from "./filter_menu.js";
-import { paintProgress, renderFilesystemText, renderText } from "./render.js";
+import { paintProgress, renderText, updateText } from "./render.js";
 import { cause, wording } from "./causes.js";
 import { TASK_GROUPS, bulkControlAvailability, cardTone, closeFinishedRule, railDigest, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskRecoveryActions, taskWording } from "./task_status.js";
 
@@ -235,7 +235,6 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         const retry = document.createElement("button");
         retry.classList.add("nami-button", "nami-task-rail__retry");
         retry.type = "button";
-        renderText(retry, "Retry updates");
         retry.addEventListener("click", () => onRetryUpdates(record.taskId(task)));
         row.append(select, retry, close);
         entry = { row, select, title, status, source, target, progress, retry, close };
@@ -254,7 +253,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const errorText = taskErrorText(task, !current);
       const recovery = taskRecoveryActions(task);
       const {checkRelease, checkClose, closeUnavailable} = recovery;
-      renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
+      updateText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = wording(view?.closeBlockReason);
       // A card names no control of the task's page. Selecting a task reads its
       // Inventory again, a sync task's only from its Integrity pane.
@@ -286,13 +285,13 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const closeStatus = record.closePending(task)
         ? recovery.message
         : closeReason ?? detail;
-      renderText(entry.status, closeStatus);
+      updateText(entry.status, closeStatus);
       entry.status.title = record.closePending(task)
         ? wording(record.closeRecovery(task)?.message ?? record.closeMessage(task)) ?? closeStatus
         : closeReason ?? wording(record.releaseRecovery(task)?.message) ?? unclosed ?? errorText ?? inventoryErrorText
           ?? (liveWarning === "" ? digest.detail : [...digest.liveWarnings.full, digest.detail].join(" "));
-      renderFilesystemText(entry.source, digest.sourcePath);
-      renderFilesystemText(entry.target, digest.targetPath);
+      updateText(entry.source, digest.sourcePath, true);
+      updateText(entry.target, digest.targetPath, true);
       entry.source.title = digest.sourcePath;
       entry.target.title = digest.targetPath;
       entry.select.dataset ??= {};
@@ -305,7 +304,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       else entry.progress.ariaValueNow = String(digest.progress.value);
       entry.retry.hidden = !recovery.retryVisible;
       entry.retry.disabled = recovery.retryDisabled;
-      renderText(entry.retry, checkRelease ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Check outcome"
+      updateText(entry.retry, checkRelease ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Check outcome"
         : record.recoveryRunning(task) ? "Retrying updates…" : "Retry updates");
       entry.retry.ariaLabel = `${checkRelease ? "Check release outcome for"
         : record.recoveryRunning(task) ? "Retrying updates for" : "Retry updates for"} ${record.taskLabel(task)}`;

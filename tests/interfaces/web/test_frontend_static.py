@@ -1412,7 +1412,7 @@ def test_startup_notice_is_static_markup_that_hides_the_shell_while_shown() -> N
         re.S,
     )
     assert notice is not None
-    assert index.index("</main>") < notice.start()
+    assert notice.end() < index.index('<main id="app">')
     assert re.findall(r"<(?:h2|p|div)\b[^>]*>", notice.group("body")) == [
         '<h2 id="startup-notice-heading">',
         '<p id="startup-notice-status" role="status" aria-live="polite">',
@@ -1433,8 +1433,8 @@ def test_startup_notice_is_static_markup_that_hides_the_shell_while_shown() -> N
     }
     assert "display: none;" in rules[".nami-startup-notice[hidden]"]
     assert "visibility: hidden;" in rules[
-        "body:has(> .nami-startup-notice:not([hidden])) #app > :not(.nami-shell__header),"
-        ' body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting"]'
+        ".nami-startup-notice:not([hidden]) ~ #app > :not(.nami-shell__header),"
+        ' .nami-startup-notice:not([hidden]) ~ #app #host-status[data-state="starting"]'
     ]
     # The page never writes the notice; it only removes it, once.
     for name, source in assets.items():

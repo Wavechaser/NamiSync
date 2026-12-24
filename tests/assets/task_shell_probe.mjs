@@ -235,9 +235,8 @@ const iconsSource = `
 `;
 const assetRoot = dirname(process.argv[2]);
 const realModules = await assetModules(assetRoot);
-const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };'
-  // The rail paints its bar with the real painter.
-  + `export { paintProgress } from ${JSON.stringify(realModules.url("render.js"))};`;
+globalThis.Element = ElementFake;
+const renderSource = `export * from ${JSON.stringify(realModules.url("render.js"))};`;
 const taskStatusUrl = realModules.url("task_status.js");
 const { progressFacts, railProgressFacts, resultWarnings, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await realModules.load("causes.js");
@@ -411,10 +410,23 @@ const {createTaskRail} = await railModules.load("rail.js");
   rail.render([newer, older], newer.id, null);
   const [newerRow, olderRow] = list.children;
   let detachments = 0;
+  const writes = [];
   for (const row of [newerRow, olderRow]) {
     row.remove = () => { detachments += 1; ElementFake.prototype.remove.call(row); };
+    const [select, retry] = row.children;
+    const [title, status, paths] = select.children;
+    for (const field of [title, status, ...paths.children.map(path => path.children[1]), retry]) {
+      let text = field.textContent;
+      Object.defineProperty(field, "textContent", {
+        get() { return text; },
+        set(value) { writes.push(value); text = value; },
+      });
+    }
   }
   rail.render([taskWith(newer), taskWith(older)], newer.id, null);
+  assert.deepEqual(writes, [], "a render leaves unchanged cards' text alone");
+  rail.render([taskWith(newer, { error: cause("setup_unreadable") }), older], newer.id, null);
+  assert.ok(writes.includes(wording(cause("setup_unreadable"))), "a changed card gets its new status");
   rail.render([newest, newer, older], newest.id, null);
   const [newestRow] = list.children;
   assertSameNodes(list.children, [newestRow, newerRow, olderRow], "prepend preserves newest-first row identities");

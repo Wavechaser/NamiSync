@@ -545,7 +545,7 @@ late answer replaces the host's text. The host removes it when the user cancels
 an incomplete close; the line then keeps its text until the page writes again.
 
 The startup notice (M2-B21 O2b) is `index.html`'s hidden
-`.nami-startup-notice` section after `#app`: a heading, a `role="status"` line,
+`.nami-startup-notice` section before `#app`: a heading, a `role="status"` line,
 the indeterminate progress component (`aria-hidden`; reduced motion stills it
 as it does every bar) and a secondary advisory line. The host
 reveals it and writes its fixed text on every start

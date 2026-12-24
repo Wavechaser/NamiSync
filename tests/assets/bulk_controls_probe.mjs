@@ -11,11 +11,9 @@ const pageSnapshot = pageSnapshots();
 const real = await assetModules(process.argv[2]);
 const { taskStatusDigest } = await real.load("task_status.js");
 const { cause, causeCodes } = await real.load("causes.js");
-const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };'
-  // The rail paints its bar with the real painter.
-  + `export { paintProgress } from ${JSON.stringify(real.url("render.js"))};`;
+globalThis.Element = HTMLElement;
 const overrides = {
-  "render.js": renderSource,
+  "render.js": `export * from ${JSON.stringify(real.url("render.js"))};`,
   "icons.js": 'export const createIcon = (document) => document.createElement("svg");',
   "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,
 };

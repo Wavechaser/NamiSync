@@ -10,6 +10,12 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <section class="nami-startup-notice" id="startup-notice" aria-labelledby="startup-notice-heading" hidden>
+    <h2 id="startup-notice-heading">Starting NamiSync</h2>
+    <p id="startup-notice-status" role="status" aria-live="polite"></p>
+    <div class="nami-progress nami-progress--indeterminate nami-startup-notice__progress" aria-hidden="true"><div class="nami-progress__bar"></div></div>
+    <p class="nami-startup-notice__advisory" id="startup-notice-advisory" hidden></p>
+  </section>
   <main id="app">
     <header class="nami-shell__header">
       <div class="nami-shell__title">
@@ -57,12 +63,6 @@
       </section>
     </div>
   </main>
-  <section class="nami-startup-notice" id="startup-notice" aria-labelledby="startup-notice-heading" hidden>
-    <h2 id="startup-notice-heading">Starting NamiSync</h2>
-    <p id="startup-notice-status" role="status" aria-live="polite"></p>
-    <div class="nami-progress nami-progress--indeterminate nami-startup-notice__progress" aria-hidden="true"><div class="nami-progress__bar"></div></div>
-    <p class="nami-startup-notice__advisory" id="startup-notice-advisory" hidden></p>
-  </section>
   <div class="nami-combobox__popup" id="theme-options" role="listbox" aria-labelledby="theme-mode-label" hidden>
     <div class="nami-combobox__option" id="theme-option-system" role="option" data-value="system" aria-selected="true"><span class="nami-combobox__selection" aria-hidden="true"></span><span>System</span></div>
     <div class="nami-combobox__option" id="theme-option-light" role="option" data-value="light" aria-selected="false"><span class="nami-combobox__selection" aria-hidden="true"></span><span>Light</span></div>

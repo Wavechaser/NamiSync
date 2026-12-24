@@ -159,8 +159,8 @@ body {
   color: var(--color-neutral-foreground-secondary);
 }
 
-body:has(> .nami-startup-notice:not([hidden])) #app > :not(.nami-shell__header),
-body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting"] {
+.nami-startup-notice:not([hidden]) ~ #app > :not(.nami-shell__header),
+.nami-startup-notice:not([hidden]) ~ #app #host-status[data-state="starting"] {
   visibility: hidden;
 }
 
