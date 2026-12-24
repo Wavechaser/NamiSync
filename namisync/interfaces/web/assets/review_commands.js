@@ -8,7 +8,7 @@ import {
 } from "./bridge.js";
 import { planningEnded, planReviewRefusal } from "./task_status.js";
 import {
-  admissionUncertain, bindReview, closeHoldsReview, closePending, controlState as taskControlState,
+  admissionUncertain, bindReview, closeBlocksRead, closeHoldsReview, closePending, controlState as taskControlState,
   executeAttemptOpen as taskExecuteAttemptOpen,
   executionExists as taskExecutionExists, lifecycleControlState, linkedRun, selectionCommitted,
   planCommandRecovery, sessionState as taskSessionState, shownFunction,
@@ -1161,7 +1161,7 @@ export function createReviewCommands({
 
   async function requestReviewRead(surface, task, reason) {
     if (!task || tasks.get(task.id) !== task) return "refused";
-    if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closePending(task)) return "deferred";
+    if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closeBlocksRead(task)) return "deferred";
     const gate = surface.gate(task, reason);
     if (gate !== "start") return gate;
     const prior = reviewLoadFor(surface, task);
@@ -1475,7 +1475,7 @@ export function createReviewCommands({
 
   async function readReviewDetail(kind, review, target) {
     const task = kind.owner(review);
-    if (task === null || !taskPageShown() || closePending(task)) return;
+    if (task === null || !taskPageShown() || closeBlocksRead(task)) return;
     if (target === null) {
       review[kind.key] = null;
       renderTasks();

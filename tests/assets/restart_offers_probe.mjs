@@ -22,7 +22,7 @@ const { createInventoryReviewPanel } = await importAsset(assetRoot, "inventory_r
 const { createTaskRail } = await importAsset(assetRoot, "rail.js", modules);
 const { cause, wording } = await importAsset(assetRoot, "causes.js", modules);
 const { bindReview, planCommand } = await importAsset(assetRoot, "task_record.js", modules);
-const { keptNotice, restartOffers, taskStatusDigest } = await importAsset(assetRoot, "task_status.js", modules);
+const { keptNotice, restartOffers, taskStatusDigest, unclosedNotice } = await importAsset(assetRoot, "task_status.js", modules);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 const walk = (root) => [root, ...root.children.flatMap(walk)];
 const SESSION = "5".repeat(32);
@@ -411,7 +411,7 @@ for (const [page, value] of [
   ["plan", executed("completed", null, { sessionKind: "verify" })],
   ["plan", sync("completed", { error: cause("plan_unavailable") })],
   ["plan", sync("canceled")],
-  ["integrity", inventory("inventory", "completed", null, { inventoryReview: earlierScan() })],
+  ["integrity", inventory("inventory", "completed", null, { requestId: CURRENT, inventoryReview: earlierScan() })],
   ["integrity", inventory("inventory", "completed", null,
     { inventoryError: cause("inventory_unavailable", { sessionId: SESSION }), inventoryReloadAvailable: true })],
   ["integrity", inventory("inventory", "canceled")],
@@ -423,6 +423,29 @@ for (const [page, value] of [
   const reads = review !== null || value.causes.error !== null || value.causes.inventoryError !== null;
   pages[page].render(value, { replaced: true });
   assert.equal(reload.hidden, !reads, "a task the host kept reads again as before");
+  if (page === "integrity" && value.snapshot.taskKind === "inventory" && review !== null) {
+    const busy = taskWith(value, { close: { state: "failed", retired: false }, error: cause("close_refused") });
+    busy.review.inventoryReview = bindReview(busy, { ...review });
+    pages[page].render(busy, view);
+    for (const name of ["inventory-refresh", "inventory-verify", "inventory-baseline", "inventory-select-location"]) {
+      assert.ok(usable(name), `busy before Close leaves ${name} usable`);
+    }
+  }
+  const retired = taskWith(value, { close: { state: "failed", retired: true }, error: cause("close_refused") });
+  if (review !== null) {
+    const key = page === "plan" ? "review" : "inventoryReview";
+    retired.review[key] = bindReview(retired, { ...review });
+  }
+  pages[page].render(retired, { unclosedNotice: unclosedNotice(retired, null, null) });
+  assert.equal(reload.hidden, true);
+  assert.match(status(page), /^Close was refused\. Retry close\./);
+  if (review !== null) {
+    const detail = walk(pages[page].element).find((node) => node.classList.contains("nami-plan-review__detail-status"));
+    assert.doesNotMatch(detail.textContent, /Highlight an item/);
+  }
+  for (const name of ["retry", "edit-setup", "plan-again", "execute", "inventory-select-location", ...PAGE_NAMES.map(([name]) => name)]) {
+    assert.equal(usable(name, page), false, `retired ${page} withholds ${name}`);
+  }
   for (const act of ["Close", "Retry close"]) {
     const says = `This task was replaced but could not be closed. Select ${act} to try again.`;
     const given = { replaced: true, closeBlockReason: null, unclosedNotice: cause("replace_unclosed", { action: act }) };

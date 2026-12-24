@@ -2272,7 +2272,12 @@ remain distinct, with unresolved Close's fence first.
 
 Busy Close says Closing, requests cooperative cancellation and retains the task
 until settlement/release. Incomplete Close stays actionable, never domain retry or
-force-close. Close/publication fault retires rail/panel/tree generations before
+force-close. A `task_unavailable` reply for the same session already released when
+Close was sent, a failed bulk close of a session or a replacement's `close-failed`
+leaves only Close or Retry close for that task. The page keeps the displayed review
+and can still read Setup. A busy refusal, a refused live cancellation or a failed
+Close of a blank task preserves its controls. A busy retry cannot undo retirement.
+Close/publication fault retires rail/panel/tree generations before
 clearing cached values. Task Close never purges trash. Explicit session cleanup
 remains M2; ordinary owned-temp/read/operation retries
 and pause/transport/shutdown recovery keep their separate policies.

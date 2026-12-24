@@ -4112,6 +4112,49 @@ for (const order of ["reply-first", "lifecycle-first", "round-trip", "fixed-canc
   await closeControlOrderTask(task);
 }
 
+{
+  const { BridgeCommandError } = await import(bridgeUrl);
+  const session = "3".repeat(32);
+  const id = `task-${session}`;
+  planSetups.add(id);
+  const task = await showListed({ task_id: id, session_id: session, session_kind: "sync-plan",
+    session_state: "completed", session_released: true, task_kind: "sync-plan",
+    request_id: session, plan_request_id: session });
+  probe.select(id);
+  const summary = planSummary({ task_id: id, request_id: session });
+  planOpens.at(-1).resolve(summary);
+  await turns();
+  planWindows.at(-1).resolve(planWindow(summary));
+  await until(() => task.review.review !== null);
+  const refuse = async (code) => {
+    const before = closes.length;
+    probe.close(id);
+    assert.equal(closes.length, before + 1, "Retry close remains usable");
+    closes.at(-1).reject(new BridgeCommandError(code, code));
+    await turns();
+  };
+  const controls = () => [task.review.review.pending, renderedView(task).canPlanAgain, renderedView(task).canEditSetup];
+  await refuse("bridge_busy");
+  planOpens.at(-1).resolve(summary);
+  await turns();
+  assert.deepEqual(controls(), [null, true, true], "busy before Close leaves the task usable");
+  const opens = planOpens.length;
+  await refuse("task_unavailable");
+  assert.deepEqual(controls(), ["close", false, false], "a released session failed after retirement");
+  await refuse("bridge_busy");
+  assert.deepEqual(controls(), ["close", false, false], "a busy retry cannot undo retirement");
+  const details = executionDetails.length;
+  globalThis.planReviewHarness.callbacks.onExecutionDetail(task.review.review, detailRow);
+  assert.equal(executionDetails.length, details, "a retired task cannot read more details");
+  const form = task.attempts.start.form;
+  probe.select(id);
+  await turns();
+  assert.notEqual(task.attempts.start.form, form, "selecting a retired task still reads Setup");
+  assert.equal(planOpens.length, opens, "a retired task cannot reopen its Plan");
+  assert.equal(renderedView(task).unclosedNotice?.code, "close_refused");
+  planSetups.delete(id);
+}
+
 const closeRaceTaskId = `task-${"2".repeat(32)}`;
 const closeRaceSessionId = "2".repeat(32);
 const closeRaceTask = await showListed({
@@ -4121,6 +4164,16 @@ const closeRaceTask = await showListed({
   plan_request_id: null, session_kind: "inventory",
 });
 await until(() => drains.has(closeRaceTaskId));
+{
+  const { BridgeCommandError } = await import(bridgeUrl);
+  probe.select(closeRaceTaskId);
+  await turns();
+  probe.close(closeRaceTaskId);
+  closes.at(-1).reject(new BridgeCommandError("task_unavailable", "cancel refused"));
+  await turns();
+  assert.equal(renderedView(closeRaceTask).unclosedNotice, null, "a refused live Cancel has not retired the task");
+  assert.equal(renderedView(closeRaceTask).setup?.closePending, false);
+}
 const closeRaceBase = closes.length;
 probe.close(closeRaceTaskId);
 await until(() => closes.length === closeRaceBase + 1);

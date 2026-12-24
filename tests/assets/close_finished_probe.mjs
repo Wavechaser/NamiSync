@@ -434,7 +434,9 @@ let reads = lists;
 await confirmAll({ keep: false });
 await respond(dispositions(closes.at(-1).request, (task) => task === id("d") ? "failed" : "kept"));
 assert.deepEqual([lists - reads, notice()], [1, `No task was closed. 1 was kept open. 1 could not be closed.${RULE}${ALONE}`]);
-assert.deepEqual([probe.task(id("d")).attempts.close.state, probe.task(id("d")).causes.error.code], ["failed", "close_refused"]);
+assert.deepEqual([probe.task(id("d")).attempts.close?.state, probe.task(id("d")).causes.error?.code], ["failed", "close_refused"]);
+assert.equal(probe.views.get(id("d")).unclosedNotice?.code, "close_refused", "failed after retirement");
+assert.equal(probe.views.get(id("e")).unclosedNotice, null, "a kept task remains usable");
 assert.ok(walk(rail).some((element) => element.ariaLabel === `Retry close for ${probe.task(id("d")).label}`));
 // That it now needs attention keeps it out of the next one.
 await confirmAll({ keep: false });
@@ -548,4 +550,15 @@ await respond(dispositions(closes.at(-1).request, () => "closed"));
 for (const key of ["a", "c"]) listed.delete(id(key));
 assert.deepEqual([notice(), probe.page, probe.selected, cards(), moves], ["Closed 2 tasks.", "settings", null, 0, [null]]);
 assert.equal(reason(), "Nothing to close.");
+// A separate Close sent before the bulk answer still owns its own reply.
+await finished(["a", "b"]);
+await confirmAll();
+let refuse;
+taskHarness.closeTask = () => new Promise((_, reject) => { refuse = reject; });
+probe.close(id("b"));
+await respond(dispositions(closes.at(-1).request, () => "failed"));
+assert.equal(probe.task(id("b")).attempts.close.state, "sending");
+refuse(Object.assign(new Error("busy"), { code: "bridge_busy" }));
+await settled();
+assert.equal(probe.views.get(id("b")).unclosedNotice?.code, "close_refused", "the bulk failure still holds");
 console.log("ok");

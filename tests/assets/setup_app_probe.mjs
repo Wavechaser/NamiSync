@@ -5095,11 +5095,11 @@ for (const [kept, says] of [
         "This task was replaced but could not be closed. Select Retry close to try again.");
       harness.closeTask = closeTask;
     }
-    // The host replaces a task once. Plan again starts another task and stays.
+    // Plan again stays only when the host kept the task for its audit.
     harness.probe.select(TASK_A);
     await turns();
     assert.deepEqual([scenario.view().replaced, scenario.view().canRetry, scenario.view().canEditSetup, scenario.view().canPlanAgain],
-      [true, false, false, true]);
+      [true, false, false, kept === "audit-degraded"]);
     await scenario.retry();
     scenario.page.onEditSetup(task, button());
     await turns();

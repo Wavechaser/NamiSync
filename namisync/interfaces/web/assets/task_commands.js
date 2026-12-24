@@ -5,7 +5,7 @@ import {
 } from "./bridge.js";
 import {
   controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain,
-  sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, startRecovery,
+  sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, closeRetired, startRecovery,
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
   currentSnapshot,
@@ -259,6 +259,11 @@ export function createTaskCommands(commands) {
     // The host's order: a new task stands where the one it replaced did.
     for (const id of retainedIds) {
       const task = tasks.get(id);
+      const previous = task.snapshot.predecessor;
+      if (previous?.kept === "close-failed") {
+        const old = tasks.get(previous.task_id);
+        if (old) noteRetirement(old, "replaced");
+      }
       tasks.delete(id);
       tasks.set(id, task);
     }
@@ -625,13 +630,23 @@ export function createTaskCommands(commands) {
     for (const { task_id, session_id } of failed) {
       const task = tasks.get(task_id);
       // Its own Close can be tried again; a blank task may be usable as it is.
-      if (session_id === null || task === undefined || !current(task, session_id) || task.attempts.close !== null) continue;
-      task.attempts.close = { sessionId: session_id, state: "failed", recovery: null };
-      task.causes.error = cause("close_refused");
+      if (session_id === null || task === undefined || !current(task, session_id)) continue;
+      noteRetirement(task, "failed");
     }
     endBulk(attempt, { code: "bulk_result", kept: kept.map((item) => item.task_id),
       counts: { closed: closed.length, kept: kept.length, failed: failed.length } });
     if (failed.length > 0) await reconcileCreation(cause("list_unread_closed"));
+  }
+
+  // A bulk close or replacement can answer while the task's own Close is in flight.
+  function noteRetirement(task, state) {
+    if (task.attempts.close !== null) {
+      task.attempts.close.retired = true;
+      return;
+    }
+    prepareReviewClose(task);
+    task.attempts.close = { sessionId: task.snapshot.sessionId, state, recovery: null, retired: true };
+    if (state === "failed") task.causes.error = cause("close_refused");
   }
 
   function prepareClose(task) {
@@ -733,9 +748,10 @@ export function createTaskCommands(commands) {
   }
 
   async function sendClose(task, continuation) {
-    const attempt = { sessionId: task.snapshot.sessionId, state: "sending", recovery: null };
+    const released = task.snapshot.sessionReleased;
+    const attempt = { sessionId: task.snapshot.sessionId, state: "sending", recovery: null, retired: closeRetired(task) };
     // A release that settles under a Close leaves the ended task's Setup unread.
-    const setupUnread = continuation || !task.snapshot.sessionReleased;
+    const setupUnread = continuation || !released;
     task.attempts.close = attempt;
     task.causes.closeMessage = null;
     task.causes.error = null;
@@ -756,6 +772,8 @@ export function createTaskCommands(commands) {
       } else {
         attempt.state = "failed";
         attempt.recovery = null;
+        // The same refusal on a live session can be its Cancel, before retirement.
+        if (released && error?.code === "task_unavailable") attempt.retired = true;
         task.causes.error = cause("close_refused");
         if (setupUnread && task.snapshot.sessionReleased) readEndedSetup(task, attempt.sessionId);
       }

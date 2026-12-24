@@ -109,9 +109,9 @@ export function createReviewDetails({ paneClass = "", itemClass = "", statusClas
     return status;
   }
   // No highlighted item: the heading and the placeholder; paint adds no facts.
-  function placeholder() {
+  function placeholder(canHighlight) {
     write(title, "Item details");
-    setStatus(ITEM_DETAILS_PLACEHOLDER);
+    setStatus(canHighlight ? ITEM_DETAILS_PLACEHOLDER : "");
   }
 
   return Object.freeze({ element: pane, task, item, paint, fact, factSlot, setTitle, setStatus, statusSlot, placeholder });

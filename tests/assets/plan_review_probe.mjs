@@ -2264,6 +2264,15 @@ executionPanel.render(executionTask);
 assert.ok(findText(executionDetailCard, "Plan changed. Select Reload view to read current details."),
   "planned-detail failures remain visible alongside a current execution detail");
 assert.ok(findText(detailBody, "Operation recording"), "execution facts remain available during planned-detail failure");
+executionPanel.render(taskWith(executionTask, { close: { state: "failed", retired: true } }));
+assert.ok(!findText(executionDetailCard, "Plan changed. Select Reload view to read current details."),
+  "a retired task no longer directs to Reload view in Details");
+assert.ok(findText(detailBody, "Operation recording"), "retirement keeps the facts already read");
+const operationRead = executionReviewState.executionDetail;
+executionReviewState.executionDetail = { ...operationRead, state: "error", message: cause("operation_detail_retry") };
+executionPanel.render(taskWith(executionTask, { close: { state: "failed", retired: true } }));
+assert.ok(!findText(executionDetailCard, "Highlight the item again to retry operation detail."));
+executionReviewState.executionDetail = operationRead;
 executionReviewState.planDetail = retainedPlanDetail;
 executionPanel.render(executionTask);
 detailsToggle.dispatch("click");

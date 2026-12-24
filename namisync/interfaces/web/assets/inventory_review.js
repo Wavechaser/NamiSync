@@ -656,7 +656,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   function paintDetails() {
     const selected = current?.detail ?? null;
     if (selected === null) {
-      details.placeholder();
+      details.placeholder(!record.closeRetired(task));
       return;
     }
     details.setTitle(selected.row.display);

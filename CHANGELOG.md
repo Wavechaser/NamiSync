@@ -431,6 +431,11 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   anywhere but the root of a drive, such as `WindowsApps` under `Program Files`.
   The root of a system drive therefore still shows as incomplete.
 
+#### Keep Retry close available after cleanup fails (2026-12-24)
+
+- When only Close can work, the task stops offering actions such as Refresh
+  inventory. A busy refusal leaves the task's controls available.
+
 #### Clear a task's Setup warning after a successful read (2026-12-24)
 
 - Selecting the task again clears the warning once Setup can be read.

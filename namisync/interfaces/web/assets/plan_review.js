@@ -691,8 +691,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     details.paint(() => paintDetail(detail, row));
   }
   function paintDetail(detail, row) {
+    const retired = record.closeRetired(currentTask);
     if (row === null) {
-      details.placeholder();
+      details.placeholder(!retired);
       updateDiagnostics();
       return;
     }
@@ -733,7 +734,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const planned = current.planDetail;
     let plannedStatus = "Planned details are unavailable.";
     if (planned?.nodeId === row.node_id) {
-      plannedStatus = planned.state === "loading" ? "Loading planned details…"
+      plannedStatus = retired ? "" : planned.state === "loading" ? "Loading planned details…"
         : planned.state === "error" ? wording(planned.message) : "";
       if (planned.state === "current") {
         const paths = planned.response.detail;
@@ -768,7 +769,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       updateDiagnostics();
       return;
     }
-    const executionStatus = detail.state === "loading" ? "Loading operation detail…"
+    const executionStatus = retired ? "" : detail.state === "loading" ? "Loading operation detail…"
       : detail.state === "not-retained" ? "Detail will be available after terminal release."
         : detail.state === "error" ? wording(detail.message) : "";
     details.setStatus([plannedStatus, executionStatus].filter(Boolean).join(" "));

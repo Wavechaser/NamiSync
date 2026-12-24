@@ -331,7 +331,9 @@ export const closeRecovery = (task) => task?.attempts.close?.recovery ?? null;
 export const closeAwaitingTerminal = (task) => task?.attempts.close?.state === "waiting";
 export const closeManualReady = (task) => task?.attempts.close?.state === "retry";
 export const closeFailed = (task) => ["failed", "retry"].includes(task?.attempts.close?.state);
-export const closeHoldsReview = (task) => closePending(task) || task?.attempts.close?.state === "uncertain";
+export const closeRetired = (task) => task?.attempts.close?.retired === true;
+export const closeBlocksRead = (task) => closePending(task) || closeRetired(task);
+export const closeHoldsReview = (task) => closeBlocksRead(task) || task?.attempts.close?.state === "uncertain";
 
 // The command holding Plan actions, even without a loaded review. An
 // independent Cancel can coexist with the original fixed outcome.
