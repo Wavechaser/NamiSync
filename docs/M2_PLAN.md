@@ -1514,13 +1514,22 @@ Checkpoints:
     start and an unknown Acknowledge or Restore are Needs attention. A
     task holding only queued pairs stays Not started with Close allowed;
     B10d must skip it by `batchState`.
-  - **Open** (user, asked 2026-12-24). Whether these move to Needs
-    attention, and whether their cards change: a failed, partial, refused
-    or mismatched sync followed by a completed Refresh (green); a
-    standalone Verify canceled after a mismatch (gray); a canceled run
-    with degraded recording (gray); a scan completed with inaccessible
-    folders (green). The page holds an execution's result in memory, so
-    after a reload the first case needs a host fact.
+  - **Decisions** (user, 2026-12-24, second set).
+    - A user cancel is not an extraordinary event: the task inherits
+      whatever happened in that run up to the cancel. Canceled before it
+      started is gray and Finished; canceled after a mismatch, a failure
+      or a degraded recording shows that. This is per run, not across
+      sessions, and it governs task state, not Retry.
+    - Needs attention, with the card changed to match: a failed, partial,
+      refused or mismatched sync followed by a completed Refresh; a scan
+      completed with inaccessible folders. A later clean Verify clears a
+      mismatch; only a new run clears a failed, partial or refused sync.
+    - Rail header: no "Tasks" title. An actions flyout, left-aligned,
+      holds the rail actions; the filter sits to its right as an icon
+      with "shown/all", or the full count when no filter is applied.
+    - Bulk close keeps doubtful tasks open, and Not started is unticked
+      by default. The Stop all choices recorded under B10c stand.
+    - Fix BUG-0479, BUG-0480 and BUG-0481 in this segment.
 - **M2-B10c Stop all and terminal releases** (active, accepted 2026-12-23).
   Pause all before showing the count for confirmation. Pause the batch
   runner between submissions and leave unsubmitted rows queued. On
