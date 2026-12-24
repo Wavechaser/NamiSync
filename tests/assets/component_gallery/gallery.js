@@ -317,7 +317,7 @@ window.addEventListener("unhandledrejection", (event) => {
     dispatchInteractive,
     readCosmeticSection,
     replaceCosmeticSection,
-  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel: createRawPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent, { cause, wording }] = await Promise.all([
+  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createCloseFinishedConfirmation }, { createPlanReviewPanel: createRawPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent, { cause, wording }] = await Promise.all([
     import("/bridge.js"),
     import("/render.js"),
     import("/icons.js"),
@@ -326,6 +326,7 @@ window.addEventListener("unhandledrejection", (event) => {
     import("/data_table.js"),
     import("/rail.js"),
     import("/execution_confirmation.js"),
+    import("/close_finished.js"),
     import("/plan_review.js"),
     import("/inventory_review.js"),
     import("/panels.js"),
@@ -666,6 +667,29 @@ window.addEventListener("unhandledrejection", (event) => {
       onCancel: () => {}, onConfirm: () => {} });
   });
   galleryActions.append(stopAllButton);
+  // Each press shows the next state of the Close finished tasks dialog; a box only ticks.
+  const closePreview = createCloseFinishedConfirmation([app, document.querySelector("#theme-options")]);
+  document.body.append(closePreview.element);
+  const closeState = (finished, blank, count, notes, more = {}) => ({ counts: { finished, "not-started": blank }, finished: true,
+    "not-started": false, keep: true, proposed: { length: count }, message: cause("close_count", { count }), notes, ...more });
+  const closeStates = [
+    closeState(12, 3, 11, [cause("close_note_open")]),
+    closeState(12, 3, 14, [cause("close_note_open"), cause("close_note_canceled", { count: 2 }), cause("close_note_queued", { count: 1 }),
+      cause("close_note_busy", { count: 1 }), cause("close_note_setup"), cause("close_note_hidden")], { "not-started": true }),
+    closeState(0, 3, 0, [], { keep: null, message: cause("close_none_chosen") }),
+    closeState(0, 0, 0, [cause("close_note_busy", { count: 1 })], { keep: null, message: cause("close_nothing") }),
+  ];
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "nami-button nami-button--secondary";
+  renderText(closeButton, "Preview Close finished tasks states");
+  closeButton.addEventListener("click", () => {
+    let view = closeStates[0];
+    closeStates.push(closeStates.shift());
+    closePreview.show({ view, returnFocus: closeButton, onCancel: () => {}, onConfirm: () => {},
+      onChoose: (box, ticked) => { view = { ...view, [box]: ticked }; closePreview.update(view); } });
+  });
+  galleryActions.append(closeButton);
   document.querySelector("#about-notice-dialog")?.remove();
   const aboutPreview = createAboutNotices([app, document.querySelector("#theme-options")]);
   document.body.append(aboutPreview.element);
@@ -690,6 +714,7 @@ window.addEventListener("unhandledrejection", (event) => {
     onPauseAll() {},
     onResumeAll() {},
     onStopAll() {},
+    onCloseFinished() {},
   });
   galleryRail.render([
     taskFixture({
@@ -4427,7 +4452,7 @@ window.addEventListener("unhandledrejection", (event) => {
     },
   });
   const controlRail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll"].map(name => [name, () => {}])));
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
   recentSection.append(controlRail.element);
   const actionGeometry = { plan: {}, inventory: {} };
   function actionSnapshot(action) {

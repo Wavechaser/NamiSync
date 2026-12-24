@@ -1317,8 +1317,9 @@ tests-only exit-animation barrier proves background blocking, not product latenc
 zero-motion may close in one frame. Preview uses the same dialog with no effects,
 not a second production command. Plan Again eligibility follows dispatch blockers;
 an unsubmitted click never displays a completed-request message.
-A `live` confirmation, so far only Stop all's, can restate its count, notes, dismiss
-label and readiness while open (`update`). Its confirm stays disabled until it is
+A `live` confirmation, Stop all's and Close finished tasks', can restate its count, notes,
+dismiss label and readiness while open (`update`), and can show an element of its owner's
+before the count (`content`). Its confirm stays disabled until it is
 ready, its count is a `role="status"`, and unchanged text is not written again. A
 confirm that is withdrawn passes its focus to the dismiss button.
 
@@ -1466,25 +1467,25 @@ child are Active while it is made and need attention when its outcome is unknown
 Pairs not sent yet leave their origin Not started and its Close open, those of a
 halted batch included.
 
-The filter hides cards and removes none: Pause all, Resume all and Stop all still
-reach every task. The current task always shows. A card that leaves the chosen groups hides at
+The filter hides cards and removes none: Pause all, Resume all, Stop all and Close
+finished tasks still reach every task. The current task always shows. A card that leaves the chosen groups hides at
 once, unless it holds the focus; then it hides when the focus leaves it. A press in
 the rail moves no card before its click lands. A task new to the rail, whatever
 created it, returns the filter to All; a refused creation does not. The line under
 the row, "101 tasks hidden by the filter.", is not a live region. The choice lasts
 as long as the page.
 
-Pause all, Resume all and Stop all are the entries of the Actions menu
+Pause all, Resume all, Stop all and Close finished tasks are the entries of the Actions menu
 (`createActionMenu`, built from one array in `rail.js`), each with its Regular icon.
 Enter, Space, a click or Down on the trigger opens it at the first entry and Up at the
 last; Up and Down wrap, Home and End go to the ends, Escape returns to the trigger and
 Tab closes it. An entry that cannot be used keeps its place and its focus, is
 `aria-disabled`, and says why under its label and in its name: "Nothing can be paused
-now.", with resumed or stopped for the others, or "Waiting for Pause all to answer."
-while that request runs. Pressing it does nothing. Pressing one that can be used closes
+now.", with resumed or stopped for the next two, "Nothing to close.", or "Waiting for
+Pause all to answer." while that request runs. Pressing it does nothing. Pressing one that can be used closes
 the menu, moves the focus to the trigger, then acts. The trigger is never disabled.
 
-Each is enabled from the live snapshots' lifecycle and server capabilities, never
+Pause all and Resume all are enabled from the live snapshots' lifecycle and server capabilities, never
 from labels: Pause all when some session has `can_pause` or is waiting to start
 (`lifecycle_state` `pending`, not yet run or released after a pause), Resume all
 when some session has `can_resume`. The page's own pair batch, which no session
@@ -1539,6 +1540,47 @@ tasks."). Only a task's own snapshots move its card to Canceling and Canceled, o
 the result it had reached. After an unconfirmed reply Stop all can be used again: it
 asks only sessions not already canceling. As the dialog closes the focus returns to
 the Actions trigger.
+
+Close finished tasks is enabled while a task could be closed whatever its dialog's boxes
+then leave out, so also when only the current task or one that has not started could go;
+otherwise it says "Nothing to close." `closeFinishedRule` in `task_status.js` proposes a
+task that is Finished or Not started, with its own Close open, nothing of it under way,
+no batch pair and its session released. It withholds a run canceled while checking
+files, for the host keeps those. Once a later scan or check of the task follows such a
+check, the page can no longer tell, so it may propose a task that the host keeps: the count
+is then one too high for each, and the notice says that it was kept. The rule may only
+withhold: the host decides again on each task proposed
+([Closing several tasks](INTERFACES.md#closing-several-tasks)).
+
+The click opens the dialog and settles which tasks it can close. While it is open that set
+only shrinks, so a task that finishes meanwhile is not closed before its result was seen.
+Its boxes choose from it, and its count and notes are read again at each render:
+
+| In the dialog | At first | |
+| --- | --- | --- |
+| Finished (12) | Ticked | The current task is counted too |
+| Not started (3) | Not ticked | |
+| Keep the current task | Ticked | Shown only while the ticked groups would close the task shown, now or at any time since the dialog opened |
+| 11 tasks can be closed. | | "No tasks are chosen to close." when only the boxes leave none, "Nothing to close." when none is left; both disable Close tasks |
+
+Its notes say, where they apply, that tasks of the other groups stay open, how many of
+the ticked groups stay open and why (canceled while checking files, queued pairs, or busy, new or
+changed since it opened), that closing a task that has not started discards what was
+entered in it, and that hidden tasks are included. Cancel has the focus at first; the
+boxes come before it and Close tasks after it. It is built when first asked for.
+
+Close tasks reads the proposal once and sends one request, never sent again. No card says
+closing meanwhile. The tasks the host closed leave together, then the selection moves
+once, to the newest task left, if the current one was among them; Settings and History
+stay shown. The focus returns to the Actions trigger.
+
+| The host's answer | The notice | Also |
+| --- | --- | --- |
+| Closed, some kept | "Closed 5 tasks. 2 were kept open.", or "No task was closed.", then the general rule for keeping one, for the reply gives no reason, and "You can still close it on its own." while a kept task's Close is open | |
+| Some failed | Adds "1 could not be closed." | A failed task with a session offers Retry close. The task list is read once |
+| Refused before it ran | Close finished tasks did not run. | "Try again in a moment." while it can be used |
+| Late | As for Pause all, with Check Close finished tasks outcome | |
+| Lost | Close finished tasks could not be confirmed. | The task list is read once; the notice then adds "The list shows the tasks that are still open." If that read fails, the line beside Retry task list says that it may still show closed tasks |
 
 The notice counts accepted pause requests as Paused while those tasks still read
 Pausing (a known wording gap). The rail title and detail project pausing,

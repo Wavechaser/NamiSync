@@ -10,6 +10,7 @@ import { createDataCommands } from "./data_commands.js";
 import { createThemeCommands } from "./theme_commands.js";
 import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
+import { createCloseFinishedConfirmation } from "./close_finished.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
@@ -135,6 +136,9 @@ const {
 const taskCommands = createTaskCommands({
   tasks, nav, currentTask, renderTasks, renderHostCause,
   confirmStopAll: ({ view, ...request }) => stopAllConfirmation.show({ ...stopAllText(view), ...request }),
+  confirmCloseFinished,
+  taskView,
+  filterHides: (taskId) => rail.hides(taskId),
   clearCapacityNotice() {
     // Only a full-rail cause carries isHeld.
     if (typeof hostStatusCause?.params.isHeld === "function") renderHostCause(HOST_IDLE);
@@ -147,8 +151,8 @@ const taskCommands = createTaskCommands({
   get session() { return session; },
 });
 const {
-  openTasks, taskArray, createBlankTask, controlAllRailTasks, stopAllTasks, stopAllView, refreshTasks,
-  closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
+  openTasks, taskArray, createBlankTask, controlAllRailTasks, stopAllTasks, stopAllView,
+  closeFinishedTasks, closeFinishedView, refreshTasks, closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
   adoptTaskStart, readUncertainExecution,
 } = taskCommands;
 const setup = createSetupCommands({
@@ -212,6 +216,7 @@ const rail = createTaskRail({
   onPauseAll: () => { void controlAllRailTasks("pause"); },
   onResumeAll: () => { void controlAllRailTasks("resume"); },
   onStopAll: stopAllTasks,
+  onCloseFinished: closeFinishedTasks,
 });
 app.append(rail.element, panel.element);
 const executionConfirmation = createExecutionConfirmation([app, themeOptions]);
@@ -252,6 +257,16 @@ const stopAllText = ({ count, message, notes, ready, keepsPaused }) => ({
   destructiveOperationCount: count, countDetail: wording(message), notes: notes.map((note) => wording(note)), ready,
   dismiss: keepsPaused ? "Keep paused" : "Close",
 });
+// Close finished tasks: open and restated in the same way, and built when first asked for; its
+// boxes choose what it closes.
+let closeFinishedConfirmation = null;
+function confirmCloseFinished(request) {
+  if (closeFinishedConfirmation === null) {
+    closeFinishedConfirmation = createCloseFinishedConfirmation([app, themeOptions]);
+    document.body.append(closeFinishedConfirmation.element);
+  }
+  closeFinishedConfirmation.show(request);
+}
 const dataConfirmations = Object.fromEntries(Object.entries(DATA_CONFIRMATIONS).map(([kind, presentation]) => {
   const confirmation = createExecutionConfirmation([app, themeOptions], presentation);
   document.body.append(confirmation.element);
@@ -319,6 +334,8 @@ function renderTasks() {
   );
   const stopping = stopAllView();
   if (stopping !== null) stopAllConfirmation.update(stopAllText(stopping));
+  const closing = closeFinishedView();
+  if (closing !== null) closeFinishedConfirmation.update(closing);
   let task = null;
   if (nav.location.page === "settings") panel.renderSettings();
   else if (nav.location.page === "history") {

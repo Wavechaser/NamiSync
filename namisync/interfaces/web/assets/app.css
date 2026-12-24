@@ -1776,6 +1776,28 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   margin-block-start: var(--space-6);
 }
 
+.nami-execution-confirmation__choices {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  margin-block-start: var(--space-5);
+}
+
+.nami-execution-confirmation__choice {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-3);
+}
+
+.nami-execution-confirmation__choice .nami-checkbox {
+  margin: 0;
+}
+
+.nami-execution-confirmation__choice[hidden] {
+  display: none;
+}
+
 .nami-execution-confirmation__count {
   color: var(--color-neutral-foreground-secondary);
   font-weight: var(--font-weight-semibold);

@@ -384,6 +384,19 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Close finished tasks together (2026-12-24)
+
+- The rail's Actions menu has a new action, Close finished tasks. A dialog says how many
+  can be closed before anything is. Tasks that have not started can be included, and the
+  current task is kept unless its box is cleared.
+- Tasks that are active, ready for review or need attention stay open, and so do a run
+  canceled while checking files and a task with queued pairs. A task that finishes while
+  the dialog is open is not closed. Tasks hidden by the filter are included, and the
+  dialog says so.
+- NamiSync checks each task again and keeps one that changed, is busy or may hold
+  something you need. The rail then says how many were closed and kept; a kept task can
+  still be closed on its own once it is not busy. Files and History do not change.
+
 #### Put the rail's actions in one menu beside a short filter (2026-12-24)
 
 - The task rail's title is gone. Its first row now holds an Actions menu with Pause all,

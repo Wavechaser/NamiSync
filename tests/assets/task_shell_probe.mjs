@@ -403,7 +403,7 @@ const railModules = await assetModules(assetRoot, {
 const {createTaskRail} = await railModules.load("rail.js");
 {
   const rail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll"].map(name => [name, () => {}])));
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
   const list = walk(rail.element).find(element => element.classList.values.has("nami-task-rail__items"));
   const older = taskFixture({taskId: TASK_A, label: "Task 1"});
   const newer = taskFixture({taskId: TASK_B, label: "Task 2"});
@@ -424,7 +424,7 @@ const {createTaskRail} = await railModules.load("rail.js");
   assert.equal(newestRow.parentNode, null, "removed task row is detached");
 }
 const headlineRail = createTaskRail(Object.fromEntries(
-  ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll"].map(name => [name, () => {}])));
+  ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
 const headlineTask = taskFixture({taskId:"headline", label:"Headline", taskKind:"sync-plan", workPane:"plan",
   sessionId:"8".repeat(32), sessionKind:"sync-execution", sessionState:"active",
   executionExists:true, error:null,
@@ -719,7 +719,7 @@ for (const page of [false, true, "Settings"]) {
 {
   // The rail words an unread Plan and a failed first read by whether the card is current.
   const unreadRail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll"].map(name => [name, () => {}])));
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll", "onCloseFinished"].map(name => [name, () => {}])));
   const unread = taskFixture({taskId: "unread", label: "Unread", taskKind: "sync-plan", sessionKind: "sync-plan",
     sessionId: "8".repeat(32), sessionState: "completed", sessionReleased: false, executionExists: false,
     review: null, reviewLoading: false, error: null, workPane: "plan"});
@@ -903,6 +903,7 @@ const appModules = await assetModules(assetRoot, {
   }`,
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": executionConfirmationSource,
+  "close_finished.js": 'export const createCloseFinishedConfirmation = () => { throw new Error("unused close dialog"); };',
   "view_selector.js": viewSelectorSource,
   "task_status.js": `export * from ${JSON.stringify(taskStatusUrl)};`,
   "icons.js": iconsSource, "render.js": renderSource,

@@ -43,6 +43,8 @@ function button(label, className) {
 // dialog ends. presentation.live is for a dialog whose text changes while it is
 // open: update() then restates its count, notes, dismiss label and whether it can
 // be confirmed yet (ready), and the count is announced.
+// presentation.content is an element of the caller's, such as choices, shown before the
+// count; the caller keeps it up to date.
 // onTurn is asked as one that waited is about to open: false, and it never does.
 // show() returns what ends the dialog, or its wait to open, with neither answer.
 export function createExecutionConfirmation(backgroundRoots, presentation = {}) {
@@ -61,9 +63,10 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
     `${value} selected destructive operation${value === 1 ? "" : "s"}`);
   const live = presentation.live === true;
   const least = presentation.least ?? 1;
+  const content = presentation.content ?? null;
   if (typeof id !== "string" || id === "" || typeof headingText !== "string"
       || typeof consequenceText !== "string" || typeof confirmText !== "string"
-      || typeof countText !== "function") {
+      || typeof countText !== "function" || !(content === null || content instanceof HTMLElement)) {
     throw new TypeError("execution confirmation presentation is invalid");
   }
 
@@ -101,7 +104,7 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
   const confirm = button(confirmText, "nami-button nami-button--primary");
   confirm.dataset.confirmExecution = "";
   actions.append(cancel, confirm);
-  dialog.append(heading, subjectLine, consequence, count, noteLines, actions);
+  dialog.append(heading, subjectLine, consequence, ...content === null ? [] : [content], count, noteLines, actions);
 
   let current = null;
 

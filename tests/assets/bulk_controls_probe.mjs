@@ -21,7 +21,7 @@ const overrides = {
 };
 // The header's Actions menu: its trigger, its entries, and whether each can be used.
 const byAction = (root, id) => walk(root).find((element) => element.dataset.action === id);
-const bulkEntries = (root) => ["pause-all", "resume-all", "stop-all"].map((id) => byAction(root, id));
+const bulkEntries = (root) => ["pause-all", "resume-all", "stop-all", "close-finished"].map((id) => byAction(root, id));
 const usable = (entry) => entry.ariaDisabled !== "true";
 const checkButton = (root) => walk(root).find((element) => element.classList.values.has("nami-task-rail__check"));
 // Press a control's listeners as if it could be used, so that the handler's own guard is
@@ -43,19 +43,20 @@ if (process.argv[3] === "rail") {
   const bulkRail = createTaskRail({ ...Object.fromEntries(
     ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings"].map(name => [name, () => {}])),
   onPauseAll: () => bulkCalls.push("pause"), onResumeAll: () => bulkCalls.push("resume"),
-  onStopAll: (returnFocus) => bulkCalls.push(["stop", returnFocus]) });
+  onStopAll: (returnFocus) => bulkCalls.push(["stop", returnFocus]),
+  onCloseFinished: (returnFocus) => bulkCalls.push(["close", returnFocus]) });
   const header = walk(bulkRail.element).find(element => element.classList.values.has("nami-task-rail__header"));
-  const [pauseAll, resumeAll, stopAll] = bulkEntries(header);
+  const [pauseAll, resumeAll, stopAll, closeFinished] = bulkEntries(header);
   const trigger = byAction(header, "action-menu"), menu = pauseAll.parentNode, check = checkButton(header);
   const reason = (entry) => entry.children[2].hidden ? null : entry.children[2].textContent;
-  const reasons = () => [pauseAll, resumeAll, stopAll].map(reason);
+  const reasons = () => [pauseAll, resumeAll, stopAll, closeFinished].map(reason);
   const notice = walk(header).find(element => element.classList.values.has("nami-task-rail__notice"));
   assert.equal(notice.role, "status", "bulk results are announced");
   assert.deepEqual([trigger.children[0].textContent, menu.role, menu.ariaLabel, menu.hidden, trigger.ariaExpanded],
     ["Actions", "menu", "Actions", true, "false"]);
   assert.deepEqual(menu.children.map((entry) => [entry.role, entry.children[1].textContent]),
-    [["menuitem", "Pause all"], ["menuitem", "Resume all"], ["menuitem", "Stop all"]]);
-  const NONE = ["Nothing can be paused now.", "Nothing can be resumed now.", "Nothing can be stopped now."];
+    [["menuitem", "Pause all"], ["menuitem", "Resume all"], ["menuitem", "Stop all"], ["menuitem", "Close finished tasks"]]);
+  const NONE = ["Nothing can be paused now.", "Nothing can be resumed now.", "Nothing can be stopped now.", "Nothing to close."];
   assert.deepEqual(reasons(), NONE, "before the first render nothing is offered");
   const session = "6".repeat(32);
   const live = (patch, label = "Bulk") => taskFixture({ taskId: `task-${label}`, label, sessionId: session,
@@ -120,7 +121,7 @@ if (process.argv[3] === "rail") {
   // Before its first snapshot a task may be running or paused: nothing says it cannot be used.
   const unseen = (fields = {}) => taskWith(live({}), { sessionKind: "inventory", taskKind: "inventory", executionExists: false, snapshot: null, ...fields });
   renderBulk([unseen()]);
-  assert.deepEqual([cardTexts().includes("Scanning"), reasons()], [true, [null, null, null]]);
+  assert.deepEqual([cardTexts().includes("Scanning"), reasons()], [true, [null, null, null, "Nothing to close."]]);
   renderBulk([unseen({ stop: { pending: true } })]);
   assert.deepEqual(reasons(), NONE, "one already being canceled offers nothing");
   renderBulk([unseen({ sessionState: "completed" })]);
@@ -129,7 +130,7 @@ if (process.argv[3] === "rail") {
   const key = (value) => menu.dispatch("keydown", { key: value });
   const focused = () => document.activeElement?.dataset.action;
   for (const [open, entry] of [[() => trigger.click(), "pause-all"], [() => trigger.dispatch("keydown", { key: "ArrowDown" }), "pause-all"],
-    [() => trigger.dispatch("keydown", { key: "ArrowUp" }), "stop-all"]]) {
+    [() => trigger.dispatch("keydown", { key: "ArrowUp" }), "close-finished"]]) {
     open();
     assert.deepEqual([menu.hidden, trigger.ariaExpanded, focused()], [false, "true", entry]);
     key("Escape");
@@ -137,8 +138,8 @@ if (process.argv[3] === "rail") {
   }
   trigger.click();
   const visited = [];
-  for (const value of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) { key(value); visited.push(focused()); }
-  assert.deepEqual(visited, ["resume-all", "stop-all", "pause-all", "stop-all", "pause-all", "stop-all"]);
+  for (const value of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) { key(value); visited.push(focused()); }
+  assert.deepEqual(visited, ["resume-all", "stop-all", "close-finished", "pause-all", "close-finished", "pause-all", "close-finished"]);
   // Tab moves on: the focus leaves for another control, which closes it.
   trigger.parentNode.dispatch("focusout", { relatedTarget: resumeAll });
   assert.equal(menu.hidden, false, "between its own entries it stays open");
@@ -174,7 +175,7 @@ if (process.argv[3] === "rail") {
   }
   // An entry that cannot be used does nothing and keeps the menu; one that can closes it, hands the focus back, then acts.
   renderBulk([live({ lifecycle_state: "running", can_pause: true })]);
-  assert.deepEqual(reasons(), [null, "Nothing can be resumed now.", null]);
+  assert.deepEqual(reasons(), [null, "Nothing can be resumed now.", null, "Nothing to close."]);
   trigger.click();
   resumeAll.click();
   assert.deepEqual([bulkCalls, menu.hidden], [[], false]);
@@ -187,7 +188,7 @@ if (process.argv[3] === "rail") {
   pauseAll.click();
   assert.deepEqual(bulkCalls, ["pause"]);
   const attempt = { action: "pause", running: true, recovery: null, message: null };
-  const WAITING = Array(3).fill("Waiting for Pause all to answer.");
+  const WAITING = Array(4).fill("Waiting for Pause all to answer.");
   resumeAll.focus();
   renderBulk(both, attempt);
   assert.equal(document.activeElement, resumeAll, "an entry that can no longer be used keeps the focus");
@@ -224,10 +225,24 @@ if (process.argv[3] === "rail") {
   // Its own cancel in flight, then a check of its outcome.
   const cancel = { action: "cancel", running: true, recovery: null, message: null };
   renderBulk(both, cancel);
-  assert.deepEqual([reasons(), notice.textContent, trigger.disabled], [Array(3).fill("Waiting for Stop all to answer."), "Requesting cancel…", false]);
+  assert.deepEqual([reasons(), notice.textContent, trigger.disabled], [Array(4).fill("Waiting for Stop all to answer."), "Requesting cancel…", false]);
   cancel.recovery = { canCheck: true, checking: false, message: cause("outcome_pending") };
   renderBulk(both, cancel);
   assert.equal(check.textContent, "Check Stop all outcome");
+  // Close finished tasks needs one task to close, a blank one too, and works in the same way.
+  const setup = { source: null, target: null, attempt: null, setup: { can_edit: false } };
+  renderBulk([taskWith(blank, { form: setup })]);
+  assert.deepEqual([usable(closeFinished), reason(closeFinished)], [true, null]);
+  closeFinished.click();
+  assert.deepEqual(bulkCalls.at(-1), ["close", trigger]);
+  const closing = { action: "close", running: true, recovery: null, message: null };
+  renderBulk(both, closing);
+  assert.deepEqual([reasons(), notice.textContent], [Array(4).fill("Waiting for Close finished tasks to answer."), "Closing tasks…"]);
+  closing.recovery = { canCheck: true, checking: false, message: cause("outcome_pending") };
+  renderBulk(both, closing);
+  assert.equal(check.textContent, "Check Close finished tasks outcome");
+  check.click();
+  assert.deepEqual(bulkCalls.at(-1), ["close", trigger]);
   // A key held down is one press: the focus moves between these controls meanwhile.
   const controls = walk(header).find((element) => element.classList.values.has("nami-task-rail__controls"));
   assert.ok(controls.contains(stopAll) && controls.contains(trigger));
@@ -266,6 +281,7 @@ if (process.argv[3] === "rail") {
     "data_commands.js": 'export const createDataCommands = (deps) => { globalThis.dataDeps = deps; return {}; };',
     "about.js": 'export const installAboutNotices = () => ({element: new HTMLElement("dialog")});',
     "execution_confirmation.js": 'export const createExecutionConfirmation = () => ({element:new HTMLElement("dialog"),show(){}});',
+    "close_finished.js": 'export const createCloseFinishedConfirmation = () => { throw new Error("unused close dialog"); };',
   });
   const modules = await assetModules(process.argv[2], overrides);
   const { OutcomeUnavailableError: OutcomeUnavailableErrorType } = await modules.load("bridge.js");

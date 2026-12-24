@@ -31,6 +31,7 @@ const names = [
   "BridgeTransportError",
   "cancelTaskSession",
   "closeTask",
+  "closeTasks",
   "controlAllTasks",
   "controlIntegrity",
   "controlExecution",

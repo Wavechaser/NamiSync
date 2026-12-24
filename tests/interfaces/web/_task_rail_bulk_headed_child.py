@@ -9,6 +9,9 @@ first releases as busy and holds another one (M2-B10c).
 
 With --stop-all the rail's Stop all is left once and confirmed once, over scans
 and three executions, one of them stopped inside its copy (M2-B10c).
+
+With --close-finished the rail's Close finished tasks closes scans that finished; the
+host keeps one of them the first time (M2-B10d).
 """
 
 from __future__ import annotations
@@ -692,6 +695,126 @@ class _StopAll(_Queue):
         drive_page_steps(window, _STOP_ALL_STEPS, step_script, {}, recorder, retained, screenshots)
 
 
+CLOSE_SCANS = ("scan-1", "scan-2", "scan-3", "scan-4")
+CLOSE_SCREENSHOTS = ("close-finished-open", "close-finished-notes", "close-finished-kept", "close-finished-nothing")
+_CLOSE_HELPERS = _STOP_ALL_HELPERS.replace("stop-all-confirmation", "close-finished-confirmation").replace(
+    'const dialog = document.querySelector("#close-finished-confirmation");',
+    # Built when it is first asked for.
+    'const built = document.querySelector("#close-finished-confirmation"), dialog = built ?? document.createElement("dialog");') + r"""
+const entry = bulk("Close finished"), boxes = () => [...dialog.querySelectorAll("input")].filter(shown);
+const box = (name) => dialog.querySelector(`[data-choice="${name}"]`);
+const selected = () => cards().find((value) => value.ariaCurrent === "page")?.dataset.taskLabel ?? null;
+const within = (inner, outer) => inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5
+  && inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
+const shows = () => {
+  const area = dialog.getBoundingClientRect();
+  return {count: count(), ready: !stop.disabled, selected: selected(), focused: document.activeElement?.dataset?.choice ?? document.activeElement?.textContent,
+    boxes: boxes().map((value) => [value.parentElement.textContent, value.checked]),
+    notes: [...dialog.querySelectorAll("#close-finished-confirmation-notes p")].map((line) => line.textContent),
+    window: [innerWidth, innerHeight], scrolls: dialog.scrollHeight > dialog.clientHeight,
+    dialog_within: within(area, {left: 0, top: 0, right: innerWidth, bottom: innerHeight}),
+    text_within: [...dialog.querySelectorAll("h2, p, label, button")].filter(shown).every((element) =>
+      within(element.getBoundingClientRect(), area) && element.scrollWidth <= element.clientWidth + 1)};
+};
+"""
+# Task 1 is a plan to review, Tasks 2 to 5 are scans that finished and Task 6 has not started.
+_CLOSE_STEPS = (
+    ("smallest", 'return {resize: [1024, 640]};', None),
+    ("finished", r"""
+  await until(() => innerWidth <= 1024 && innerHeight <= 640, "the smallest window");
+  // A card names its folder once its session is released.
+  await until(() => cards().length === 6 && ["Task 2", "Task 3", "Task 4", "Task 5"].every((label) =>
+    titles()[label] === "Inventory scan completed" && card(label).querySelector(".nami-task-card__paths").textContent.includes("scan-"))
+    && titles()["Task 1"] === "Plan ready", "the finished and released scans");
+  card("Task 3").click();
+  await until(() => selected() === "Task 3" && offered("Close finished"), "the current task");
+  document.querySelector('.nami-task-rail [data-filter="ready"]').click();
+  return {titles: titles(), hidden: document.querySelector(".nami-task-rail__hidden").textContent};
+""", None),
+    ("open_first", "return point(menu);", None),
+    ("press_first", 'return point(await until(() => usable(entry) && entry, "the menu"));', None),
+    ("opened", 'await until(() => dialog.open, "the dialog"); await sleep(400); return shows();', CLOSE_SCREENSHOTS[0]),
+    # By keyboard: from Cancel the focus goes to Close tasks, and round to the boxes.
+    ("tab_1", 'return {key: "Tab"};', None),
+    ("tabbed_1", "return shows();", None),
+    ("focus_box", 'box("finished").focus(); return {key: "Tab"};', None),
+    ("tabbed_2", "return shows();", None),
+    ("space", 'return {key: " "};', None),
+    ("noted", "await sleep(100); return shows();", CLOSE_SCREENSHOTS[1]),
+    ("tab_3", 'return {key: "Tab"};', None),
+    ("tabbed_3", "return shows();", None),
+    ("tab_4", 'return {key: "Tab"};', None),
+    ("tabbed_4", "return shows();", None),
+    # The host keeps Task 4 (step_script).
+    ("confirm", "const kept = \"Task 4\"; return point(stop);", None),
+    ("kept", r"""
+  await until(() => !dialog.open && notice().startsWith("Closed"), "the answer");
+  await sleep(300);
+  document.querySelector('.nami-task-rail [data-filter="all"]').click();
+  const line = document.querySelector(".nami-task-rail__notice"), rail = document.querySelector(".nami-task-rail").getBoundingClientRect();
+  return {titles: titles(), notice: notice(), selected: selected(), focused: document.activeElement.dataset.action,
+    within: within(line.getBoundingClientRect(), rail)};
+""", CLOSE_SCREENSHOTS[2]),
+    ("open_second", "return point(menu);", None),
+    ("press_second", 'return point(await until(() => usable(entry) && entry, "the menu"));', None),
+    ("all_ticked", r"""
+  await until(() => dialog.open, "the dialog");
+  await sleep(400);
+  box("keep").click();
+  return shows();
+""", None),
+    # The host lets Task 4 go.
+    ("confirm_all", "return point(stop);", None),
+    ("closed", r"""
+  await until(() => !dialog.open && cards().length === 1, "the answer");
+  await until(() => selected() !== null, "the selection");
+  return {titles: titles(), notice: notice(), selected: selected()};
+""", None),
+    ("open_third", "return point(menu);", None),
+    ("nothing", r"""
+  await until(() => shown(entry), "the menu");
+  return {name: entry.ariaLabel, disabled: entry.ariaDisabled};
+""", CLOSE_SCREENSHOTS[3]),
+)
+
+
+class _CloseFinished(_Queue):
+    """A plan and four scans that finished, and a task that has not started; the host keeps Task 4 once."""
+
+    def __init__(self, source: Path, target: Path) -> None:
+        super().__init__(source, CLOSE_SCANS, target)
+        self.release.set()
+        self.closes: list[dict[str, object]] = []
+
+    def bind(self, registry: object) -> None:
+        super().bind(registry)
+        registry.create_task_shell(f"{len(CLOSE_SCANS) + 1:032x}")
+        self.task = registry._tasks[self.sessions[2]["task_id"]]
+        close = registry.close_tasks
+
+        def observed(proposed: tuple[tuple[str, str | None], ...]) -> object:
+            result = close(proposed)
+            with self.lock:
+                self.closes.append({"proposed": [list(item) for item in proposed],
+                                    "answered": [item.disposition for item in result.tasks]})
+            return result
+
+        registry.close_tasks = observed
+
+    def drive(self, window: object, recorder: StepRecorder, retained: list[object], screenshots: Path) -> None:
+        keep, let_go = (next(body for name, body, _capture in _CLOSE_STEPS if name == step) for step in ("confirm", "confirm_all"))
+
+        def step_script(body: str, _paths: dict[str, object]) -> str:
+            # As a start that has attached to the task holds it, which the page cannot see yet.
+            if body in (keep, let_go):
+                with self.task.condition:
+                    self.task.transition = body == keep
+            return ("(async () => {" + _CLOSE_HELPERS + "\ntry {" + body
+                    + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
+
+        drive_page_steps(window, _CLOSE_STEPS, step_script, {}, recorder, retained, screenshots)
+
+
 def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, object]) -> None:
     facts = value.get("facts") if type(value) is dict else None
     screenshot.with_name("rail-bulk-timeout.json").write_text(
@@ -707,14 +830,15 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
 
     commitment = arguments.commitment is not None
     stop_all = _StopAll(arguments.source, arguments.stop_all) if arguments.stop_all is not None else None
-    queue = stop_all or (_Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment
+    close = _CloseFinished(arguments.source, arguments.close_finished) if arguments.close_finished is not None else None
+    queue = stop_all or close or (_Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment
              else _Queue(arguments.source, BURST_FOLDERS if arguments.burst else _FOLDERS))
     burst = _Burst(queue) if arguments.burst else None
     retained: list[object] = []
 
     def drive(window: object) -> None:
-        if stop_all is not None:
-            stop_all.drive(window, recorder, retained, arguments.screenshot.parent)
+        if stop_all is not None or close is not None:
+            (stop_all or close).drive(window, recorder, retained, arguments.screenshot.parent)
         elif burst is not None:
             burst.drive(window, recorder, retained, arguments.screenshot.parent)
         elif commitment:
@@ -751,6 +875,9 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
     if stop_all is not None:
         arguments.screenshot.with_name("stop-all.json").write_text(json.dumps({
             **stop_all.snapshot(), "copied": stop_all.copied}), encoding="utf-8")
+    if close is not None:
+        arguments.screenshot.with_name("close-finished.json").write_text(json.dumps({
+            "sessions": close.sessions, "closes": close.closes}), encoding="utf-8")
     recorder.finish(code, True)
     return code
 
@@ -766,8 +893,11 @@ def main() -> int:
     parser.add_argument("--commitment", type=Path, help="the target of the commitment journey")
     parser.add_argument("--burst", action="store_true", help="run the journey of many scans canceled together")
     parser.add_argument("--stop-all", type=Path, help="the folder of targets of the Stop all journey")
+    parser.add_argument("--close-finished", type=Path, help="the target of the Close finished tasks journey")
     arguments = parser.parse_args()
-    recorder = (_Recorder if arguments.commitment is None and arguments.stop_all is None and not arguments.burst else StepRecorder)(
+    steps = arguments.burst or any(
+        value is not None for value in (arguments.commitment, arguments.stop_all, arguments.close_finished))
+    recorder = (StepRecorder if steps else _Recorder)(
         EvidencePaths(arguments.evidence_dir.resolve()))
     try:
         return _run(arguments, recorder)

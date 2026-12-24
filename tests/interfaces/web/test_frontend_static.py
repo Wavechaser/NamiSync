@@ -327,7 +327,7 @@ def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]
         "state": "task_record task_status",
         "shared": "causes format read_token legal_content row_highlight",
         "component": (
-            "about calendar data data_table execution_confirmation file_row filter_menu history icons integrity "
+            "about calendar close_finished data data_table execution_confirmation file_row filter_menu history icons integrity "
             "inventory_review page_parts panels plan plan_review presets rail render review_details "
             "review_status review_surface review_toolbar row_menu settings setup "
             "table_columns table_controller theme view_selector"
@@ -383,6 +383,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./theme_commands.js",
             "./about.js",
             "./execution_confirmation.js",
+            "./close_finished.js",
             "./panels.js",
             "./rail.js",
             "./view_selector.js",
@@ -403,6 +404,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "legal_content.js": [],
         "bridge.js": ["./causes.js"],
         "causes.js": [],
+        "close_finished.js": ["./execution_confirmation.js", "./render.js", "./causes.js"],
         "execution_confirmation.js": ["./render.js"],
         "file_row.js": ["./render.js"],
         "icons.js": [],

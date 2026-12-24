@@ -1,6 +1,6 @@
 // Task list, starts, drain and custody. The bridge owns delivery and Check.
 import {
-  closeTask, controlAllTasks, createTask, listTasks, OutcomeUnavailableError, startTaskDrain,
+  closeTask, closeTasks, controlAllTasks, createTask, listTasks, OutcomeUnavailableError, startTaskDrain,
   TaskCloseUncertainError, TaskCreateUncertainError, TerminalPresentationError, TerminalSessionReleaseError,
 } from "./bridge.js";
 import {
@@ -10,7 +10,7 @@ import {
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
   currentSnapshot,
 } from "./task_record.js";
-import { bulkControlAvailability, startUnanswered, stoppableCount, taskCanStop, taskRecoveryActions } from "./task_status.js";
+import { bulkControlAvailability, closeFinishedRule, startUnanswered, stoppableCount, taskCanStop, taskRecoveryActions } from "./task_status.js";
 import { cause, causeCodes } from "./causes.js";
 import { slot } from "./read_token.js";
 
@@ -37,7 +37,7 @@ export function checkableOutcome(recovery) {
 
 export function createTaskCommands(commands) {
   const {
-    tasks, nav, currentTask, renderTasks, renderHostCause, clearCapacityNotice, confirmStopAll,
+    tasks, nav, currentTask, renderTasks, renderHostCause, clearCapacityNotice, confirmStopAll, confirmCloseFinished, taskView, filterHides,
     resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
     cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
     readInventory, resumeReviewReads,
@@ -77,6 +77,10 @@ export function createTaskCommands(commands) {
   let bulkControl = null;
   // The open Stop all dialog, or null; pause: its own Pause all request.
   let stopAll = null;
+  // The open Close finished tasks dialog, or null. offered: the tasks it may close, by id,
+  // with their sessions at the click; one that changes since only leaves. current: the task
+  // shown then, and any shown since. The rest is what its boxes say.
+  let closeFinished = null;
   let nextTaskNumber = 1;
   const TASK_RECOVERY_CODES = new Set(causeCodes("task-recovery"));
 
@@ -400,15 +404,46 @@ export function createTaskCommands(commands) {
     if (ended && result.code === "bulk_result" && Object.values(result.counts).every((count) => count === 0)) return null;
     return cause(result.code, { action, name, counts: result.counts ?? null, batch: batch && !ended, checks,
       usable: action === "cancel" ? stoppableCount(tasks.values()) > 0
-        : bulkControlAvailability(tasks.values(), control)[action] });
+        : action === "close" ? closeUsable(result)
+        : bulkControlAvailability(tasks.values(), control)[action],
+      listed: result.list !== undefined && result.list !== listRecovery });
   }
 
-  const BULK_NAMES = Object.freeze({ pause: "Pause all", resume: "Resume all", cancel: "Stop all" });
+  // After a reply, whether a task it kept can be closed by its own Close; else whether
+  // Close finished tasks can be used again.
+  function closeUsable({ kept }) {
+    return kept === undefined ? [...tasks.values()].some((task) => closeRule(task).withheld === null)
+      : kept.some((id) => tasks.has(id) && taskCloseBlockReason(tasks.get(id)) === null);
+  }
+
+  const BULK_NAMES = Object.freeze({ pause: "Pause all", resume: "Resume all", cancel: "Stop all", close: "Close finished tasks" });
 
   function bulkAttempt(action, batch, checks) {
     const attempt = { action, name: BULK_NAMES[action], batch, checks, running: true, recovery: null, result: null,
       get message() { return bulkMessage(attempt); } };
     return attempt;
+  }
+
+  function beginBulk(attempt) {
+    bulkControl = attempt;
+    renderTasks();
+    return (recovery) => {
+      if (bulkControl !== attempt) return;
+      attempt.recovery = recovery;
+      renderTasks();
+    };
+  }
+
+  function endBulk(attempt, result) {
+    Object.assign(attempt, { result, running: false, recovery: null });
+    if (bulkControl === attempt) renderTasks();
+  }
+
+  const bulkFailure = (error) => ({ code: error instanceof OutcomeUnavailableError ? "bulk_unconfirmed" : "bulk_not_run" });
+
+  function checkBulk(action) {
+    if (bulkControl.action === action && checkableOutcome(bulkControl.recovery)
+        && !bulkControl.recovery.checking) return bulkControl.recovery.check();
   }
 
   // One bulk request at a time: the rail disables every bulk entry while it is in
@@ -417,38 +452,35 @@ export function createTaskCommands(commands) {
   // checks: the folder checks Stop all ended with this request.
   async function controlAllRailTasks(action, checks = 0) {
     if (bulkControl?.running) {
-      if (bulkControl.action === action && checkableOutcome(bulkControl.recovery)
-          && !bulkControl.recovery.checking) await bulkControl.recovery.check();
+      await checkBulk(action);
       return;
     }
     const batch = action === "pause" ? commands.setup.haltBatch()
       : action === "resume" && commands.setup.resumeBatch();
     const attempt = bulkAttempt(action, batch, checks);
-    bulkControl = attempt;
-    renderTasks();
+    const onDelayed = beginBulk(attempt);
+    let result;
     try {
-      const counts = await controlAllTasks(action, (recovery) => {
-        if (bulkControl !== attempt) return;
-        attempt.recovery = recovery;
-        renderTasks();
-      });
-      attempt.result = { code: "bulk_result", counts };
+      result = { code: "bulk_result", counts: await controlAllTasks(action, onDelayed) };
     } catch (error) {
       // Bulk control is safe to repeat: a second request acts only on sessions
       // that still need it, so an unconfirmed outcome guides a retry, not a reopen.
-      attempt.result = { code: error instanceof OutcomeUnavailableError ? "bulk_unconfirmed" : "bulk_not_run" };
-    } finally {
-      attempt.running = false;
-      attempt.recovery = null;
-      if (bulkControl === attempt) renderTasks();
+      result = bulkFailure(error);
     }
+    endBulk(attempt, result);
+  }
+
+  // Its dialog could not open, so nothing was sent.
+  function refuseBulk(action) {
+    bulkControl = Object.assign(bulkAttempt(action, false, 0), { running: false, result: { code: "bulk_not_run" } });
+    renderTasks();
   }
 
   // Stop all pauses everything first and always asks. Its dialog is open from the
   // click, so the page keeps no choice across Pause all's answer: only the dialog's
   // own confirm, offered once that answer is in, cancels anything.
   function stopAllTasks(returnFocus) {
-    if (stopAll !== null) return;
+    if (stopAll !== null || closeFinished !== null) return;
     // While its cancel is in flight Check comes here for that; during another request it does nothing.
     if (bulkControl?.running) return void controlAllRailTasks("cancel");
     if (stoppableCount(tasks.values()) === 0) return;
@@ -457,8 +489,7 @@ export function createTaskCommands(commands) {
       confirmStopAll({ view: stopAllView(), returnFocus, onCancel: () => { stopAll = null; }, onConfirm: cancelAllTasks });
     } catch (_error) {
       stopAll = null;
-      bulkControl = Object.assign(bulkAttempt("cancel", false, 0), { running: false, result: { code: "bulk_not_run" } });
-      renderTasks();
+      refuseBulk("cancel");
       return;
     }
     void controlAllRailTasks("pause");
@@ -509,6 +540,99 @@ export function createTaskCommands(commands) {
     });
   }
 
+  const closeRule = (task) => closeFinishedRule(task, taskView(task));
+
+  // Close finished tasks always asks. What it may close is settled at the click: a task
+  // that finishes while the dialog is open is not closed before its result was seen.
+  function closeFinishedTasks(returnFocus) {
+    if (closeFinished !== null || stopAll !== null) return;
+    if (bulkControl?.running) return void checkBulk("close");
+    const offered = new Map();
+    for (const task of tasks.values()) {
+      if (closeRule(task).withheld === null) offered.set(task.id, task.snapshot.sessionId);
+    }
+    if (offered.size === 0) return;
+    closeFinished = { offered, current: new Set(), finished: true, "not-started": false, keep: true };
+    try {
+      confirmCloseFinished({ view: closeFinishedView(), returnFocus, onCancel: () => { closeFinished = null; },
+        onConfirm: closeOffered,
+        onChoose: (box, ticked) => {
+          if (closeFinished === null) return;
+          closeFinished[box] = ticked;
+          renderTasks();
+        } });
+    } catch (_error) {
+      closeFinished = null;
+      refuseBulk("close");
+    }
+  }
+
+  // What the open dialog says and would close, read again at each render, or null.
+  function closeFinishedView() {
+    if (closeFinished === null) return null;
+    const { offered, current, keep } = closeFinished;
+    if (nav.location.taskId !== null) current.add(nav.location.taskId);
+    for (const id of offered.keys()) if (!tasks.has(id)) offered.delete(id);
+    const counts = { finished: 0, "not-started": 0 };
+    const left = { open: 0, canceled: 0, queued: 0, busy: 0 };
+    const chosen = [];
+    for (const task of tasks.values()) {
+      const { group, withheld } = closeRule(task);
+      if (withheld === null && offered.get(task.id) === task.snapshot.sessionId) {
+        counts[group] += 1;
+        if (closeFinished[group]) chosen.push(task);
+      } else {
+        offered.delete(task.id);
+        // Of a group whose box is not ticked, nothing would close anyway.
+        if (withheld === "open" || closeFinished[group]) left[withheld ?? "busy"] += 1;
+      }
+    }
+    const proposed = keep ? chosen.filter((task) => !current.has(task.id)) : chosen;
+    const some = (code, count) => count > 0 ? cause(code, { count }) : null;
+    return Object.freeze({
+      counts, proposed, finished: closeFinished.finished, "not-started": closeFinished["not-started"],
+      // Offered only while the ticked groups would close the current task.
+      keep: chosen.some((task) => current.has(task.id)) ? keep : null,
+      message: proposed.length > 0 ? cause("close_count", { count: proposed.length })
+        : cause(offered.size > 0 ? "close_none_chosen" : "close_nothing"),
+      notes: [some("close_note_open", left.open), some("close_note_canceled", left.canceled), some("close_note_queued", left.queued),
+        some("close_note_busy", left.busy), some("close_note_setup", proposed.filter((task) => closeRule(task).group === "not-started").length),
+        some("close_note_hidden", proposed.filter((task) => filterHides(task.id)).length)].filter(Boolean),
+    });
+  }
+
+  // The proposal is read once, here. No task is marked as closing meanwhile: the host
+  // rechecks each one, and one that it finds changed stays as it is.
+  async function closeOffered() {
+    const proposed = closeFinishedView().proposed.map(({ id, snapshot }) => ({ task_id: id, session_id: snapshot.sessionId }));
+    closeFinished = null;
+    const attempt = bulkAttempt("close", false, 0);
+    const onDelayed = beginBulk(attempt);
+    let answered;
+    try {
+      answered = (await closeTasks(proposed, onDelayed)).tasks;
+    } catch (error) {
+      const lost = error instanceof OutcomeUnavailableError;
+      // Never sent again: once read, the task list says what is still open.
+      endBulk(attempt, { ...bulkFailure(error), ...lost && { list: listRecovery } });
+      if (lost) await reconcileCreation(cause("list_unread_closed"));
+      return;
+    }
+    const [closed, kept, failed] = ["closed", "kept", "failed"].map((disposition) =>
+      answered.filter((item) => item.disposition === disposition));
+    removeClosedTasks(closed.map((item) => tasks.get(item.task_id)).filter(Boolean));
+    for (const { task_id, session_id } of failed) {
+      const task = tasks.get(task_id);
+      // Its own Close can be tried again; a blank task may be usable as it is.
+      if (session_id === null || task === undefined || !current(task, session_id) || task.attempts.close !== null) continue;
+      task.attempts.close = { sessionId: session_id, state: "failed", recovery: null };
+      task.causes.error = cause("close_refused");
+    }
+    endBulk(attempt, { code: "bulk_result", kept: kept.map((item) => item.task_id),
+      counts: { closed: closed.length, kept: kept.length, failed: failed.length } });
+    if (failed.length > 0) await reconcileCreation(cause("list_unread_closed"));
+  }
+
   function prepareClose(task) {
     commands.setup.prepareBatchClose(task.id);
     prepareReviewClose(task);
@@ -525,11 +649,13 @@ export function createTaskCommands(commands) {
     freeTaskSlot();
   }
 
-  function removeClosedTask(task) {
-    const taskId = task.id;
+  const removeClosedTask = (task) => removeClosedTasks([task]);
+
+  // All go before the selection moves, once, so that it never rests on one about to go.
+  function removeClosedTasks(closed) {
     taskMutation.renew();
-    removeTask(task);
-    if (nav.location.taskId === taskId) {
+    for (const task of closed) removeTask(task);
+    if (closed.some((task) => task.id === nav.location.taskId)) {
       nav.go({ taskId: tasks.size === 0 ? null : taskArray()[0].id });
       void resumeReviewReads(currentTask());
       if (currentTask()?.snapshot.taskKind === null) void commands.setup.loadDefaultSetup();
@@ -765,8 +891,8 @@ export function createTaskCommands(commands) {
   }
 
   return {
-    openTasks, taskArray, createBlankTask, controlAllRailTasks, stopAllTasks, stopAllView, refreshTasks,
-    closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
+    openTasks, taskArray, createBlankTask, controlAllRailTasks, stopAllTasks, stopAllView,
+    closeFinishedTasks, closeFinishedView, refreshTasks, closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
     adoptTaskStart, readUncertainExecution, observeOriginalExecution,
     setupActions: {
       createTaskShell, currentBlankTask, removalToken, reconcileCreation, listedSessionStale,

@@ -38,6 +38,7 @@ INITIAL_ASSETS = {
     "bridge.js",
     "calendar.js",
     "causes.js",
+    "close_finished.js",
     "components.css",
     "execution_confirmation.js",
     "file_row.js",

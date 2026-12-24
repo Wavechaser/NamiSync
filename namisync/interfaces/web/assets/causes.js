@@ -116,7 +116,16 @@ const checksEnded = (checks) => checks > 0 ? `Stopped ${counted(checks, "folder 
 
 // batch: whether the page's pair batch stopped or went on at the same click.
 // checks: the folder checks Stop all ended itself, whose starts were never sent.
-function bulkResult({ action, counts, batch, checks }) {
+// usable: whether a task that a bulk close kept can be closed by its own Close now.
+function bulkResult({ action, counts, batch, checks, usable }) {
+  if (action === "close") {
+    const { closed, kept, failed } = counts;
+    return [closed === 0 ? "No task was closed." : `Closed ${counted(closed, "task")}.`,
+      kept === 0 ? "" : `${kept} ${kept === 1 ? "was" : "were"} kept open.`,
+      failed === 0 ? "" : `${failed} could not be closed.`,
+      kept === 0 ? "" : "A task is kept when closing it could lose something you may need, or when it is busy or has changed.",
+      kept > 0 && usable ? "You can still close it on its own." : ""].filter(Boolean).join(" ");
+  }
   if (action === "cancel") {
     const ended = checksEnded(checks);
     if (counts.canceling === 0) return ended === "" ? "Nothing was left to stop." : `${ended} Nothing else was left to stop.`;
@@ -292,14 +301,18 @@ const CAUSES = Object.freeze({
   // Asking again is safe: a stop that did arrive is already being followed.
   stop_unconfirmed: { text: "Cancel could not be confirmed. Follow live status, or cancel again." },
   bulk_result: { text: bulkResult },
-  bulk_unconfirmed: { text: ({ name, usable, ...click }) => {
+  // listed: whether the task list was read since a bulk close was lost.
+  bulk_unconfirmed: { text: ({ name, usable, listed, ...click }) => {
+    if (click.action === "close") {
+      return `${name} could not be confirmed.${listed ? " The list shows the tasks that are still open." : ""}`;
+    }
     const done = doneAtClick(click);
     return `${done === "" ? `${name} could not be confirmed` : `${done} ${name} could not be confirmed for other tasks`}.`
       + ` ${checkStatuses(name, usable)}`;
   } },
   bulk_not_run: { text: ({ name, usable, ...click }) => {
     const done = doneAtClick(click);
-    return done === "" ? `${name} did not run.${click.action === "cancel" && !usable ? "" : " Try again in a moment."}`
+    return done === "" ? `${name} did not run.${["cancel", "close"].includes(click.action) && !usable ? "" : " Try again in a moment."}`
       : `${done} ${name} did not run for other tasks. ${checkStatuses(name, usable)}`;
   } },
   // The Stop all dialog: its state line, then its notes. usable: whether Stop all is offered once it closes.
@@ -312,6 +325,20 @@ const CAUSES = Object.freeze({
     + `Close this and check the task statuses${usable ? ", then select Stop all again" : ""}.` },
   stop_all_queued: { text: ({ resume }) => `Queued pairs stay queued.${resume ? " Resume all would create them." : ""}` },
   stop_all_starting: { text: "A task still starting is not counted. If it starts after the stop, use its own Cancel." },
+
+  // The Close finished tasks dialog: its count, then its notes.
+  close_count: { text: ({ count }) => `${counted(count, "task")} can be closed.` },
+  close_nothing: { text: "Nothing to close." },
+  close_none_chosen: { text: "No tasks are chosen to close." },
+  close_note_open: { text: "Tasks that are active, ready for review or need attention stay open." },
+  close_note_canceled: { text: ({ count }) => count === 1
+    ? "1 run canceled while checking files stays open. It may have found a problem before it stopped."
+    : `${count} runs canceled while checking files stay open. They may have found a problem before they stopped.` },
+  close_note_queued: { text: ({ count }) => `${counted(count, "task")} with queued pairs ${count === 1 ? "stays" : "stay"} open.` },
+  close_note_busy: { text: ({ count }) => count === 1 ? "1 task that is busy, new or changed since this opened stays open."
+    : `${count} tasks that are busy, new or changed since this opened stay open.` },
+  close_note_setup: { text: "Closing a task that has not started discards the folders and settings entered in it." },
+  close_note_hidden: { text: "This includes tasks hidden by the filter." },
 
   // Integrity and inventory actions.
   integrity_confirm_rebaseline: { text: "Confirm Rebaseline in the dialog." },
@@ -376,6 +403,8 @@ const CAUSES = Object.freeze({
   // A start whose new task the page has, while the list that says the rest is unread.
   list_unread_created: { text: "Task created. Could not confirm whether it is still open." },
   list_unread_replaced: { text: "Task started again. Could not confirm whether the previous one closed." },
+  // The same after a bulk close whose reply was lost, or that could not close a task.
+  list_unread_closed: { text: "The task list could not be read, so it may still show closed tasks." },
   // An inventory start's one folder choice expired or was evicted.
   folder_choice_unavailable: { text: "That folder selection is no longer available. Choose it again." },
   folder_pending: { text: "Folder choice is still pending. Wait, or edit this folder to choose again." },

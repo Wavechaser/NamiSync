@@ -3,7 +3,7 @@ import { createIcon } from "./icons.js";
 import { createActionMenu, createFilterMenu } from "./filter_menu.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { cause, wording } from "./causes.js";
-import { TASK_GROUPS, bulkControlAvailability, cardTone, railDigest, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskGroup, taskRecoveryActions, taskWording } from "./task_status.js";
+import { TASK_GROUPS, bulkControlAvailability, cardTone, closeFinishedRule, railDigest, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskRecoveryActions, taskWording } from "./task_status.js";
 
 // The bulk requests, by the action each sends. unusable: why its entry cannot be used while none runs.
 const BULK_ACTIONS = Object.freeze({
@@ -11,13 +11,16 @@ const BULK_ACTIONS = Object.freeze({
   resume: Object.freeze({ label: "Resume all", running: "Resuming all tasks…", unusable: "Nothing can be resumed now." }),
   // Always confirmed first (task_commands.js stopAllTasks); this words the cancel it then sends.
   cancel: Object.freeze({ label: "Stop all", running: "Requesting cancel…", unusable: "Nothing can be stopped now." }),
+  // Always confirmed first too (task_commands.js closeFinishedTasks).
+  close: Object.freeze({ label: "Close finished tasks", running: "Closing tasks…", unusable: wording(cause("close_nothing")) }),
 });
 
 // The pages a render can name; any other value is a caller's mistake.
 const PAGES = Object.freeze(["task", "draft", "settings", "history", "locations", "database"]);
 
-export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll, onStopAll }) {
-  if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll, onStopAll]
+export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll, onStopAll,
+  onCloseFinished }) {
+  if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll, onStopAll, onCloseFinished]
     .every((callback) => typeof callback === "function")) {
     throw new TypeError("task rail callbacks must be callable");
   }
@@ -38,6 +41,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     { id: "pause-all", label: BULK_ACTIONS.pause.label, glyph: "pause", run: onPauseAll },
     { id: "resume-all", label: BULK_ACTIONS.resume.label, glyph: "play", run: onResumeAll },
     { id: "stop-all", label: BULK_ACTIONS.cancel.label, glyph: "stop", run: () => onStopAll(actions.trigger) },
+    { id: "close-finished", label: BULK_ACTIONS.close.label, glyph: "dismiss", run: () => onCloseFinished(actions.trigger) },
   ]);
   // The bulk result stays readable until the next bulk request replaces it.
   const notice = document.createElement("p");
@@ -126,18 +130,22 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     if (!rail.matches(":active")) applyFilter(event.relatedTarget ?? document.activeElement);
   });
 
-  function renderBulkControl(tasks, bulkControl, batch) {
-    const available = { ...bulkControlAvailability(tasks, batch), cancel: stoppableCount(tasks) > 0 };
+  // closable: whether some task can be proposed to be closed with others, whatever the
+  // dialog's boxes then leave out.
+  function renderBulkControl(tasks, bulkControl, batch, closable) {
+    const available = { ...bulkControlAvailability(tasks, batch), cancel: stoppableCount(tasks) > 0, close: closable };
     const running = bulkControl?.running === true;
     const waiting = running ? `Waiting for ${BULK_ACTIONS[bulkControl.action].label} to answer.` : null;
     const reason = (action) => waiting ?? (available[action] ? null : BULK_ACTIONS[action].unusable);
-    actions.render({ "pause-all": reason("pause"), "resume-all": reason("resume"), "stop-all": reason("cancel") });
+    actions.render({ "pause-all": reason("pause"), "resume-all": reason("resume"), "stop-all": reason("cancel"),
+      "close-finished": reason("close") });
     const checkable = running && bulkControl.recovery?.canCheck === true;
     if (!checkable && document.activeElement === check) actions.trigger.focus();
     check.hidden = !checkable;
     check.ariaDisabled = String(checkable && bulkControl.recovery.checking === true);
     renderText(check, checkable ? `Check ${BULK_ACTIONS[bulkControl.action].label} outcome` : "");
-    checkOutcome = checkable ? { pause: onPauseAll, resume: onResumeAll, cancel: () => onStopAll(actions.trigger) }[bulkControl.action] : null;
+    checkOutcome = checkable ? { pause: onPauseAll, resume: onResumeAll, cancel: () => onStopAll(actions.trigger),
+      close: () => onCloseFinished(actions.trigger) }[bulkControl.action] : null;
     renderText(notice, running ? wording(bulkControl.recovery?.message) ?? BULK_ACTIONS[bulkControl.action].running
       : wording(bulkControl?.message) ?? "");
   }
@@ -158,7 +166,6 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     emptySlot.title = create.title;
     history.ariaCurrent = page === "history" || page === "locations" || page === "database" ? "page" : "false";
     settings.ariaCurrent = page === "settings" ? "page" : "false";
-    renderBulkControl(tasks, bulkControl, batch);
     recovery = listRecovery;
     membership.hidden = recovery === null;
     renderText(membership, wording(recovery?.message) ?? "");
@@ -173,6 +180,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         list.append(emptySlot);
       }
       applyFilter();
+      renderBulkControl(tasks, bulkControl, batch, false);
       return;
     }
     emptySlot.remove();
@@ -183,6 +191,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         entries.delete(taskId);
       }
     }
+    let closable = false;
     for (const [index, task] of tasks.entries()) {
       let entry = entries.get(record.taskId(task));
       if (entry === undefined) {
@@ -238,7 +247,9 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.select.ariaCurrent = current ? "page" : "false";
       const view = views.get(record.taskId(task));
       const digest = railDigest(task, !current, view);
-      entry.group = taskGroup(task, view, digest);
+      const { group, withheld } = closeFinishedRule(task, view, digest);
+      entry.group = group;
+      closable ||= withheld === null;
       const offers = restartOffers(task, view?.replaced === true);
       const errorText = taskErrorText(task, !current);
       const recovery = taskRecoveryActions(task);
@@ -307,8 +318,10 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     }
     currentId = selectedTaskId;
     applyFilter();
+    renderBulkControl(tasks, bulkControl, batch, closable);
   }
 
-  renderBulkControl([], null, null);
-  return Object.freeze({ element: rail, render });
+  renderBulkControl([], null, null, false);
+  // hides: whether the filter hides a task's card.
+  return Object.freeze({ element: rail, render, hides: (taskId) => entries.get(taskId)?.row.hidden === true });
 }

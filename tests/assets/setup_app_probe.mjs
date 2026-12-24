@@ -236,6 +236,7 @@ async function loadScenario({
     export const acknowledgeShellReady = () => Promise.resolve({ acknowledged: true });
     export const admitLocation = (...args) => harness.admitLocation(...args);
     export const closeTask = (...args) => harness.closeTask(...args);
+    export const closeTasks = () => Promise.reject(new Error("unused bulk close"));
     export const createTask = (...args) => harness.createTask(...args);
     export const echoReadiness = () => Promise.resolve({ acknowledged: true });
     export const listTasks = () => harness.listTasks();
@@ -362,6 +363,7 @@ async function loadScenario({
     "bridge.js": bridgeSource, "panels.js": panelSource, "rail.js": railSource,
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
+    "close_finished.js": 'export const createCloseFinishedConfirmation = () => { throw new Error("unused close dialog"); };',
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
     "history.js": 'export const createHistoryPage = (createCommands) => { createCommands(() => {}); return {element:new HTMLElement("section",document),enter(){ globalThis.setupAppHarness.historyEntries = (globalThis.setupAppHarness.historyEntries ?? 0) + 1; },enterRun(origin){ globalThis.setupAppHarness.historyOrigins = [...globalThis.setupAppHarness.historyOrigins ?? [], origin]; },tasksChanged(){ globalThis.setupAppHarness.historyTasks = globalThis.setupAppHarness.historyOrigins?.map((taskId) => globalThis.setupAppHarness.history.taskOpen(taskId)); }}; };',
     // History's owner as app.js composes it: the probe acts as History's Open in Setup.

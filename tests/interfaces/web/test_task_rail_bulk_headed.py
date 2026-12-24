@@ -1,4 +1,4 @@
-"""Installed-wheel headed journeys for the rail's Pause all, Resume all and Stop all, a commitment it holds, and many scans ending together."""
+"""Installed-wheel headed journeys for the rail's Actions menu, a commitment it holds, and many scans ending together."""
 
 from __future__ import annotations
 
@@ -235,7 +235,8 @@ def test_stop_all_keeps_everything_paused_until_confirmed_and_then_cancels_it(
 
     # Again, inside the first copy, in the smallest window and with every task to stop filtered out.
     menu, smallest, canceled = report["menu_smallest"], report["counted_smallest"], report["canceled"]
-    assert menu["items"] == [["Pause all", "false"], ["Resume all. Nothing can be resumed now.", "true"], ["Stop all", "false"]]
+    assert menu["items"] == [["Pause all", "false"], ["Resume all. Nothing can be resumed now.", "true"], ["Stop all", "false"],
+                             ["Close finished tasks", "false"]]
     assert (menu["focused"], menu["reason"], menu["left"]) == ("pause-all", "Nothing can be resumed now.", 0)
     assert menu["unclipped"] is True and menu["reached"] is True and menu["fits"] is True
     assert smallest["window"][0] <= 1024 and smallest["window"][1] <= 640
@@ -264,3 +265,75 @@ def test_stop_all_keeps_everything_paused_until_confirmed_and_then_cancels_it(
     assert 0 < len(host["copied"]) < child.STOP_ALL_FILES
     assert sorted(path.relative_to(first).as_posix() for path in first.rglob("*") if path.is_file()) == host["copied"]
     assert [list(target.iterdir()) for target in others] == [[], []]
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_close_finished_tasks_closes_what_the_host_finds_settled_and_keeps_the_rest(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
+) -> None:
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    evidence, data, source, target = (
+        require_absolute_local_test_root(root / name) for name in ("evidence", "data", "source", "target"))
+    for directory in (evidence, data, target):
+        directory.mkdir(parents=True, exist_ok=True)
+    token = uuid4().hex
+    title = f"NamiSync Close Finished {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
+        "--source", source, "--screenshot", evidence / "unused.png", "--close-finished", target,
+        "--mutex", rf"Local\NamiSync.CloseFinished.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(180.0)) as (_, initial):
+        report = initial["report"]
+    (evidence / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+    host = json.loads((evidence / "close-finished.json").read_text(encoding="utf-8"))
+    for name in child.CLOSE_SCREENSHOTS:
+        assert (evidence / f"{name}.png").is_file(), name
+
+    # Every scan is hidden by the filter and still counted; Task 3 is the current one.
+    active = "Tasks that are active, ready for review or need attention stay open."
+    hidden = "This includes tasks hidden by the filter."
+    opened, noted = report["opened"], report["noted"]
+    assert opened["selected"] == "Task 3"
+    assert opened["boxes"] == [["Finished (4)", True], ["Not started (1)", False], ["Keep the current task", True]]
+    assert (opened["count"], opened["ready"], opened["focused"]) == ("3 tasks can be closed.", True, "Cancel")
+    assert opened["notes"] == [active, hidden]
+    assert [report[f"tabbed_{index}"]["focused"] for index in range(1, 5)] == [
+        "Close tasks", "not-started", "keep", "Cancel"]
+    assert noted["boxes"][1] == ["Not started (1)", True] and noted["count"] == "4 tasks can be closed."
+    assert noted["notes"] == [
+        active, "Closing a task that has not started discards the folders and settings entered in it.", hidden]
+    for shown in (opened, noted):
+        assert shown["window"][0] <= 1024 and shown["window"][1] <= 640
+        assert (shown["dialog_within"], shown["text_within"], shown["scrolls"]) == (True, True, False)
+
+    # One request; the task the host kept and the current one are still there, and nothing moved.
+    kept, closed = report["kept"], report["closed"]
+    assert kept["titles"] == {
+        "Task 1": "Plan ready", "Task 3": "Inventory scan completed", "Task 4": "Inventory scan completed"}
+    assert kept["notice"] == (
+        "Closed 3 tasks. 1 was kept open. A task is kept when closing it could lose something you may need, "
+        "or when it is busy or has changed. You can still close it on its own.")
+    assert (kept["selected"], kept["focused"], kept["within"]) == ("Task 3", "action-menu", True)
+    # Then both go, and the plan left is selected.
+    assert report["all_ticked"]["count"] == "2 tasks can be closed."
+    assert closed == {"titles": {"Task 1": "Plan ready"}, "notice": "Closed 2 tasks.", "selected": "Task 1"}
+    assert report["nothing"] == {"name": "Close finished tasks. Nothing to close.", "disabled": "true"}
+
+    first, second = host["closes"]
+    sessions = [[item["task_id"], item["session_id"]] for item in host["sessions"]]
+    assert sorted(item for item in first["proposed"] if item[1] is not None) == sorted(sessions[index] for index in (0, 2, 3))
+    assert sorted(first["answered"]) == ["closed", "closed", "closed", "kept"]
+    assert first["answered"][first["proposed"].index(sessions[2])] == "kept"
+    assert sorted(second["proposed"]) == sorted([sessions[1], sessions[2]]) and second["answered"] == ["closed"] * 2
+
+    # The files stay, and so does what History recorded of the closed tasks.
+    assert sorted(path.name for path in source.rglob("*.txt")) == ["item.txt"] * len(child.CLOSE_SCANS)
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.paths import AppPaths
+
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        runs = [run for run in service.list_history() if run.activity_kind == "inventory"]
+    assert [run.current_state for run in runs] == ["completed"] * len(child.CLOSE_SCANS)

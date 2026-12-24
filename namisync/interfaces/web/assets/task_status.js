@@ -1042,3 +1042,23 @@ export function taskGroup(task, view = null, digest = railDigest(task, true, vie
   const group = TONE_GROUPS[cardTone(task, digest)];
   return group === "not-started" && view?.batchState === "submitting" ? "active" : group;
 }
+
+// Whether a run was canceled part way through checking files. Its result cannot say
+// whether it had met an error, so the host keeps its task (INTERFACES.md, Closing several tasks).
+const stoppedChecking = (result) => result?.headline === "canceled" && result.integrity === "incomplete";
+
+// A task's group, and why Close finished tasks does not propose the task, or null when it
+// does: "open" for any other group than Finished and Not started, "queued" for unsent batch
+// pairs, "busy" while anything of the task is under way, "canceled" for a check stopped part
+// way. The page may only withhold a task here: the host decides on each one proposed.
+export function closeFinishedRule(task, view = null, digest = undefined) {
+  const group = taskGroup(task, view, digest);
+  let withheld = null;
+  if (!["finished", "not-started"].includes(group)) withheld = "open";
+  else if (view?.batchState === "queued") withheld = "queued";
+  else if (view?.closeBlockReason != null || view?.batchState != null || startUnanswered(task)
+    || (record.sessionId(task) != null && record.sessionReleased(task) !== true)) withheld = "busy";
+  else if (stoppedChecking(record.currentSnapshot(task)?.terminal_result)
+    || stoppedChecking(selectTaskExecution(task).execution.result)) withheld = "canceled";
+  return Object.freeze({ group, withheld });
+}
