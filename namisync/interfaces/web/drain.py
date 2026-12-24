@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field, replace
 from threading import Condition, Lock
 from time import monotonic
 from types import MappingProxyType
-from typing import Never
+from typing import Literal, Never
 
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 from namisync.interfaces.task_port import (
@@ -353,6 +353,8 @@ class _TaskState:
     execution_mismatch_cleared: bool = False
     unanswered: UnansweredFiles = UnansweredFiles()
     scan_unread: bool = False
+    # Only bulk close reads this. An answer to a check also answers a scan.
+    lost_inventory_audit: Literal["scan", "check"] | None = None
     inventory_view_loading: bool = False
     inventory_visibility_pending: bool = False
     inventory_view_dirty: bool = False
@@ -1255,7 +1257,7 @@ class TaskRegistry:
 
     @staticmethod
     def _note_run_locked(task: _TaskState, record: SessionRecordView) -> None:
-        """Note a released session's run for a later replacement.
+        """Note a released session's run for a later replacement or bulk close.
 
         A plan and a canceled scan are no run, nor is what never started.
         """
@@ -1266,12 +1268,25 @@ class TaskRegistry:
             or (record.kind == "inventory" and record.state == "canceled")
         ):
             return
-        task.run_degraded |= record.result.audit == "degraded"
+        degraded = record.result.audit == "degraded"
+        task.run_degraded |= degraded
         execution = task.execution_summary
         if execution is not None and execution.result.disposition == "ran":
             task.last_run_token = execution.run_id
         else:
             task.last_run_token = task.request_id
+
+        if record.kind == "sync-execution":
+            return
+        if degraded:
+            if record.kind == "inventory":
+                task.lost_inventory_audit = task.lost_inventory_audit or "scan"
+            else:
+                task.lost_inventory_audit = "check"
+        elif record.state == "completed" and (
+            task.lost_inventory_audit == "scan" or record.result.integrity != "not-run"
+        ):
+            task.lost_inventory_audit = None
 
     def _require_inventory_task_locked(self, task: _TaskState) -> None:
         if (self._closing or task.task_kind not in {"inventory", "sync-plan"} or task.request_id is None
@@ -3254,7 +3269,7 @@ class TaskRegistry:
         return (
             task.session_released
             and current is not None
-            and not task.run_degraded
+            and task.lost_inventory_audit is None
             and not task.scan_unread
             and not task.unanswered
             and all(

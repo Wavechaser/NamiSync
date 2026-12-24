@@ -893,12 +893,22 @@ detach. A task is safe to close when all of these hold:
   completed. An execution whose only finding was a mismatch counts as settled once
   a later Verify has cleared it;
 - no standalone check of the task has left a file unanswered, whatever ran since;
-- no scan, execution or check of the task that ran lost its audit
-  (`run_degraded`, which also keeps a replaced task listed), even if a later one
-  was sound. Planning and a canceled scan never set it, so they count only while
-  they are the task's current outcome;
+- no scan or standalone check that ran lost its History audit without a later
+  answer (`lost_inventory_audit`);
 - no completed scan has left something unread since the last one that read the
   whole location. Such a scan still completes, so its result cannot show it.
+
+On either kind of task, a scan or standalone check that completes with a clean
+audit answers a scan's lost audit. Only a standalone check that also took files
+(`integrity` other than `not-run`) answers a check's lost audit. What that check
+found counts separately. A canceled, failed or refused session answers neither.
+Planning and a canceled scan count only as the current outcome. Replacement
+still remembers every lost run audit (`run_degraded`).
+
+The [card](DESKTOP_UI.md#findings-that-stand) can forget a scan's lost audit
+after a canceled, failed or refused scan or check, miss an earlier check's lost
+audit when built afresh from the task list, or still show an answered audit in
+a check's warning while files remain unanswered.
 
 `outcome_settled` in `workflows/views.py` decides what is settled. Nothing is
 unless its recording and audit are clean, a canceled run included, because the

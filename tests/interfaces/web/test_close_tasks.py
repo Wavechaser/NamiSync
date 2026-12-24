@@ -163,7 +163,7 @@ def test_a_retained_execution_has_to_be_settled_too(execution, settled) -> None:
 
 
 @pytest.mark.parametrize("fact,value", [
-    ("run_degraded", True), ("scan_unread", True), ("terminal_record", None),
+    ("lost_inventory_audit", "scan"), ("scan_unread", True), ("terminal_record", None),
     ("unanswered", UnansweredFiles(differing={"A.TXT": None})),
     ("unanswered", UnansweredFiles(unjudged={"A.TXT": None})),
 ])
@@ -438,13 +438,13 @@ class _Real:
         self.folder = folder
         self.ids = iter(f"{value:032x}" for value in range(0x1000, 0x100000))
         self.entered, self.go = Event(), Event()
-        # Whose scans wait for ``go``.
-        self.held = "held"
+        # Whose scans wait for ``go``, and whose fail.
+        self.held, self.broken = "held", "broken"
         scan = WalkingScanner.scan
 
         def scanned(scanner, root, *args, **kwargs):
             name = Path(root.path).name
-            if name == "broken":
+            if name == self.broken:
                 raise OSError("injected")
             if name == self.held:
                 self.entered.set()
@@ -856,7 +856,8 @@ def test_a_cleared_mismatch_hides_no_later_doubt(real: _Real, later: str) -> Non
         assert real.result(run).integrity == "missing"
     sound = real.refreshed(run)
     assert real.registry._tasks[sound.task_id].execution_mismatch_cleared
-    assert real.result(sound).headline == "success" and real.close(sound) == ["kept"]
+    assert real.result(sound).headline == "success"
+    assert real.close(sound) == ["closed" if later == "audit-lost" else "kept"]
 
 
 def test_a_verify_covers_a_mismatched_file_whose_name_changed_case(real: _Real) -> None:
@@ -989,6 +990,7 @@ def test_a_clean_verify_clears_nothing_else_of_a_sync(real: _Real, monkeypatch, 
     assert ending == "refused" or real.result(run).integrity == "mismatch"
     clean = real.verified(run, "a.txt")
     assert (real.result(clean).headline, real.result(clean).integrity) == ("success", "verified")
+    assert real.execution(clean)["mismatch_cleared"] is False
     assert real.close(clean) == ["kept"]
     assert real.close(real.refreshed(clean)) == ["kept"]
 
@@ -1059,12 +1061,16 @@ def test_a_check_that_reached_no_file_but_lost_its_recording_still_counts(real: 
     assert real.close(real.refreshed(check)) == ["kept"]
 
 
-def test_a_check_refused_before_it_ran_leaves_nothing_unanswered(real: _Real) -> None:
-    sound = real.ended(real.begin_check(real.scanned(), "baseline"))
+@pytest.mark.parametrize("lost_audit", [False, True])
+def test_a_refused_check_leaves_earlier_audits_alone(real: _Real, lost_audit: bool) -> None:
+    scan = real.scanned()
+    real.degraded = lost_audit
+    baseline = real.ended(real.begin_check(scan, "baseline"))
+    real.degraded = False
     source, away = real.folder / "source", real.folder / "away"
     held = real.begin_scan("held")
     assert real.entered.wait(WAIT_SECONDS)
-    refused = real.begin_check(sound, "verify")
+    refused = real.begin_check(baseline, "verify")
     source.rename(away)
     real.go.set()
     real.ended(held)
@@ -1072,7 +1078,8 @@ def test_a_check_refused_before_it_ran_leaves_nothing_unanswered(real: _Real) ->
     away.rename(source)
     assert real.registry._tasks[refused.task_id].terminal_record.result.disposition == "unrun"
     assert real.close(refused) == ["kept"]
-    assert real.close(real.refreshed(refused)) == ["closed"]
+    assert not real.unanswered(refused)
+    assert real.close(real.refreshed(refused)) == ["kept" if lost_audit else "closed"]
 
 
 FINDINGS = ["mismatched", "modified", "missing", "unreadable"]
@@ -1183,8 +1190,15 @@ def test_a_verify_answers_a_file_whose_name_changed_case(real: _Real) -> None:
     assert real.close(real.verified(refreshed, "A.TXT")) == ["closed"]
 
 
-def test_acknowledging_a_file_as_missing_answers_for_it(real: _Real) -> None:
+@pytest.mark.parametrize("lost_audit", [False, True])
+def test_acknowledging_a_file_as_missing_answers_for_it(real: _Real, lost_audit: bool) -> None:
     task = real.baselined()
+    if lost_audit:
+        real.degraded = True
+        task = real.verified(task)
+        real.degraded = False
+        assert real.result(task).audit == "degraded"
+    # Finding a missing file still answers an earlier lost audit.
     (real.folder / "target" / "a.txt").unlink()
     refreshed = real.refreshed(real.verified(task))
     # That a scan finds it gone is no answer yet.
@@ -1436,7 +1450,8 @@ def test_a_link_that_a_check_could_not_judge_keeps_a_task_only_until_a_later_ses
     assert not real.unanswered(checked) and real.close(checked) == ["kept"]
     assert real.close(real.refreshed(checked)) == ["closed"]
 
-def test_a_run_whose_audit_was_lost_is_kept_even_canceled_or_followed_by_a_sound_one(real: _Real) -> None:
+
+def test_a_sound_scan_answers_a_lost_scan_audit(real: _Real) -> None:
     real.degraded = True
     lost = real.scanned()
     canceled = real.begin_scan("held")
@@ -1453,7 +1468,103 @@ def test_a_run_whose_audit_was_lost_is_kept_even_canceled_or_followed_by_a_sound
     assert outcome(lost) == ("degraded", "degraded") and outcome(canceled) == ("canceled", "degraded")
     assert real.close(lost, canceled) == ["kept", "kept"]
     sound = real.refreshed(lost)
-    assert outcome(sound) == ("success", "ok") and real.close(sound) == ["kept"]
+    assert outcome(sound) == ("success", "ok") and real.close(sound) == ["closed"]
+
+
+@pytest.mark.parametrize("lost_audit", [False, True])
+def test_a_failed_scan_answers_no_lost_audit(real: _Real, lost_audit: bool) -> None:
+    real.degraded = lost_audit
+    scan = real.scanned()
+    real.degraded, real.broken = False, "source"
+    failed = real.ended(real.begin_refresh(scan), "failed")
+    # A canceled scan is settled, and leaves only what was lost before it.
+    real.broken, real.held = "broken", "source"
+    canceled = real.registry.refresh_inventory(
+        failed.task_id, failed.request_id, node_id=None,
+        expected_revision=real.registry._inventory_views[failed.task_id].view_revision,
+        command_id=next(real.ids), wire_intent=("refresh", failed.task_id))
+    assert real.entered.wait(WAIT_SECONDS)
+    assert real.registry.cancel_task_session(canceled.task_id, canceled.session_id).accepted
+    real.go.set()
+    real.ended(canceled, "canceled")
+    assert real.close(canceled) == ["kept" if lost_audit else "closed"]
+
+
+@pytest.mark.parametrize("mode,integrity", [("baseline", "not-run"), ("verify", "verified")])
+def test_a_check_answers_a_lost_scan_audit_even_without_files(real: _Real, mode, integrity) -> None:
+    task = real.baselined()
+    real.degraded = True
+    lost = real.refreshed(task)
+    assert real.result(lost).audit == "degraded"
+    real.degraded = False
+    check = real.ended(real.begin_check(lost, mode))
+    assert real.result(check).integrity == integrity and real.close(check) == ["closed"]
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize("losses", [("check",), ("scan", "check"), ("check", "scan"), ("check", "check")])
+def test_only_a_check_of_files_answers_a_lost_check_audit(real: _Real, sync, losses) -> None:
+    task = real.executed(real.planned()) if sync else real.baselined()
+    real.degraded = True
+    for loss in losses:
+        task = real.refreshed(task) if loss == "scan" else real.verified(task)
+        assert real.result(task).audit == "degraded"
+    real.degraded = False
+    scan = real.refreshed(task)
+    assert not real.unanswered(scan) and real.close(scan) == ["kept"]
+    empty = real.ended(real.begin_check(scan, "baseline"))
+    assert real.result(empty).integrity == "not-run" and real.close(empty) == ["kept"]
+    answer = real.ended(real.begin_check(empty, "rebaseline"))
+    assert real.result(answer).integrity == "baselined" and real.close(answer) == ["closed"]
+
+
+@pytest.mark.parametrize("state", ["canceled", "failed"])
+def test_a_check_that_stopped_after_verifying_files_answers_no_audit(real: _Real, state) -> None:
+    task = real.baselined()
+    real.degraded = True
+    lost = real.verified(task)
+    real.degraded = False
+
+    def stop(verify, selection, context, recorder):
+        verify(selection, context, recorder)
+        if state == "failed":
+            raise OSError("injected")
+        assert real.registry.control_integrity(
+            task.task_id, real.registry._tasks[task.task_id].session_id, "cancel").accepted
+        context.run.checkpoint()
+
+    with real.runner("verify", stop):
+        stopped = real.ended(real.begin_check(lost, "verify"), state)
+    assert real.result(stopped).integrity == "verified" and not real.unanswered(stopped)
+    assert real.close(real.refreshed(stopped)) == ["kept"]
+
+
+def test_a_lost_execution_audit_stands_after_a_scan_and_a_check(real: _Real) -> None:
+    plan = real.planned()
+    real.degraded = True
+    run = real.executed(plan)
+    real.degraded = False
+    assert real.result(run).audit == "degraded"
+    assert real.registry._tasks[run.task_id].lost_inventory_audit is None
+    scan = real.refreshed(run)
+    assert real.close(scan) == ["kept"]
+    check = real.verified(scan)
+    assert not real.unanswered(check) and real.close(check) == ["kept"]
+
+
+def test_replacement_still_keeps_the_task_after_a_check_answers_a_lost_audit(real: _Real) -> None:
+    task = real.scanned()
+    real.degraded = True
+    lost = real.ended(real.begin_check(task, "baseline"))
+    real.degraded = False
+    answer = real.verified(lost)
+    assert real.result(answer).integrity == "verified"
+    child = real.registry.start_replacement(
+        answer.task_id, answer.session_id, None, None, accept_loss=False,
+        command_id=next(real.ids), wire_intent=("replace", answer.task_id))
+    listed = {item.task_id: item for item in real.registry.list_tasks().tasks}
+    assert answer.task_id in listed and listed[child.task_id].predecessor.kept == "audit-degraded"
+    assert real.close(answer) == ["closed"]
 
 
 def test_a_scan_that_only_left_out_a_junction_closes(real: _Real) -> None:
@@ -1495,15 +1606,19 @@ def test_a_refresh_of_a_deleted_file_reads_its_absence(real: _Real) -> None:
     assert not real.registry.list_tasks().tasks[0].scan_unread and real.close(gone) == ["closed"]
 
 
-def test_a_canceled_refresh_says_nothing_of_what_was_read(real: _Real) -> None:
+@pytest.mark.parametrize("lost_audit", [False, True])
+def test_a_canceled_refresh_says_nothing_of_what_was_read(real: _Real, lost_audit: bool) -> None:
+    real.degraded = lost_audit
     scan = real.scanned()
+    real.degraded = False
     real.held = "source"
     canceled = real.begin_refresh(scan)
     assert real.entered.wait(WAIT_SECONDS)
     assert real.registry.cancel_task_session(canceled.task_id, canceled.session_id).accepted
     real.go.set()
     real.ended(canceled, "canceled")
-    assert not real.registry.list_tasks().tasks[0].scan_unread and real.close(canceled) == ["closed"]
+    assert not real.registry.list_tasks().tasks[0].scan_unread
+    assert real.close(canceled) == ["kept" if lost_audit else "closed"]
 
 
 def test_what_the_own_scan_of_a_check_could_not_read_is_not_the_last_scan_s(real: _Real) -> None:

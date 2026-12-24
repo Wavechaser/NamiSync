@@ -431,6 +431,13 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   anywhere but the root of a drive, such as `WindowsApps` under `Program Files`.
   The root of a system drive therefore still shows as incomplete.
 
+#### Let a later scan or check answer a lost History record (2026-12-24)
+
+- Close finished tasks can close a task whose scan or check lost its History record,
+  once a later scan or check completes and is recorded. If a check lost it, only a
+  later check that covered at least one file counts. A sync that lost its record
+  still stays open.
+
 #### Close finished tasks together (2026-12-24)
 
 - The rail's Actions menu has a new action, Close finished tasks. A dialog says how many
