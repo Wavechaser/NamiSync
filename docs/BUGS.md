@@ -200,8 +200,10 @@ entries to fit a batch; use explicit record offsets/limits.
 - MINOR - OPEN (2026-12-23). Fixed-wait session synchronization. Under machine
   load, tests in `test_ledger_replaced.py`, `test_inventory_tasks.py` and
   `test_execution_tasks.py` fail with "session did not reach terminal truth".
-  Cause: `_wait_terminal` in `tests/interfaces/web/_drain_fixtures.py` gives a
-  real session a fixed 5 seconds, which a loaded machine can exceed. No product
+  Cause: `_wait_terminal` in `tests/interfaces/web/_drain_fixtures.py` gave a
+  real session a fixed 5 seconds, which a loaded machine can exceed. It allows
+  60 since `f4a52aa1`. The copied-dispatcher cases in `test_inventory_tasks.py`
+  keep their own 5 and 10 second waits, so the entry stays open. No product
   defect was found. Four runs each at `3d95b263` and with the M2-B22 command
   line fixes gave 102 and 111 of these timeouts and no other failure; at `-n 4`
   both `ledger_replaced` files passed. Same mechanism as [BUG-0011](#bug-0011).
@@ -1374,6 +1376,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### History
 
+<a id="bug-0497"></a>
+
+- MINOR - OPEN (2026-12-25). History capacity refusal retention. When Open in
+  Setup is refused because every task slot is in use and a slot is then freed
+  from the rail, History keeps the refusal until its next read. The host line
+  clears its own copy, and the next press works. Cause: History keeps the
+  message in `opening` and `tasksChanged` (`history_commands.js`) publishes only
+  when its Back task has gone. Display only. Found at the M2-B6 O3 review; read
+  from source.
+
 <a id="bug-0435"></a>
 
 - MINOR - FIXED (2026-12-19). History timestamp conflation. A refused run
@@ -1407,6 +1419,15 @@ entries to fit a batch; use explicit record offsets/limits.
   guidance. Found by the M2-B1 checkpoint review; pre-existing.
 
 ### Review read and action flows
+
+<a id="bug-0498"></a>
+
+- MINOR - OPEN (2026-12-25). Rail plan retry misdirection. When a task's first
+  Plan read failed and the task was left on its Integrity pane, its card says
+  "Plan unavailable. Select the task to retry.", but selecting it reads
+  Inventory and the card stays. Opening its Plan pane retries. Cause:
+  `taskErrorText` (`task_status.js`) does not look at the pane, as `rail.js` does
+  for Inventory's error. Found at M2-A13c; read from source.
 
 <a id="bug-0477"></a>
 
@@ -1529,6 +1550,16 @@ entries to fit a batch; use explicit record offsets/limits.
   that one fact at render time.
 
 ### Live execution rendering
+
+<a id="bug-0499"></a>
+
+- MINOR - OPEN (2026-12-25). Rail progress paint suppression. While Settings,
+  History, Locations, Database or a new task's draft is shown, a running task's
+  card keeps its old progress, counts and time remaining until its phase or state
+  changes or something else redraws the rail. Cause: `scheduleAutomaticReview`
+  (`review_commands.js`) schedules nothing off task pages, and `acceptTaskUpdate`
+  leaves the redraw to it. Reproduced under Settings with a page probe: five
+  updates drew nothing. Noted in part at M2-A13c.
 
 <a id="bug-0434"></a>
 
@@ -1662,6 +1693,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0496"></a>
+
+- MINOR - OPEN (2026-12-25). Missing folder raw error exposure. A folder that no
+  longer exists shows in Setup as "Source: [WinError 2] The system cannot find
+  the file specified: 'C:\\\\…'", with doubled backslashes and no next step; Open
+  in Setup reaches it for a deleted source. Cause: `admit_location_candidate`
+  (`workflows/inventory.py`) passes the OS error's text as the folder's detail,
+  and `setup.js` shows any detail as it is. The host text was reproduced. Found
+  at the M2-B6 checkpoint review. [BUG-0475](#bug-0475) and
+  [BUG-0476](#bug-0476) are siblings.
+
 <a id="bug-0490"></a>
 
 - MODERATE - OPEN (2026-12-25). Swapped drive admission. If another drive takes the
@@ -1740,11 +1782,13 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0402"></a>
 
-- MINOR - OPEN (2026-12-15). Batch row lapsed folder choice. A batch row
+- MINOR - FIXED (2026-12-20). Batch row lapsed folder choice. A batch row
   sends the folder choice ids it captured; if one has expired or been evicted,
   the row says "That pair could not be created. Review its folders and
   settings…" rather than naming the folder to choose again, as Create does
-  since M2-B19. Nothing starts. Found at M2-B19's build.
+  since M2-B19. Nothing started. Found at M2-B19's build. `pairRefusal`
+  (`setup_commands.js`) now gives a queued pair Create's guidance for the same
+  refusals (`a32ecc7d`).
 
 <a id="bug-0400"></a>
 
@@ -4929,6 +4973,46 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database admission presentation
 
+<a id="bug-0495"></a>
+
+- MINOR - OPEN (2026-12-25). Missing ledger run verification misdirection. With
+  the ledger missing, `namisync verify --run` says to create one with a sync or
+  by starting NamiSync, then try again. The new ledger then refuses the run as
+  an earlier ledger's, so the advice cannot work; restoring a ledger backup
+  could. Cause: `_database_refusal` (`cli.py`) gives `--run` the direction meant
+  for `--location-id`. Nothing is verified or changed. Found by M2-B3a's
+  reviews; read from source.
+
+<a id="bug-0494"></a>
+
+- MINOR - OPEN (2026-12-25). Claim file access misdirection. `namisync check`
+  cannot start when a database's `.claim` file is read-only or a folder has its
+  name, and says to check that both folders exist and are writable, which they
+  are. Cause: the claim opens for writing (`claims.py`), both cases raise
+  `PermissionError`, and `_maintenance_os_error` (`cli.py`) words every such
+  error as a folder problem. The open's failure was reproduced; the text was
+  read. Found by M2-B3a's reviews. [BUG-0471](#bug-0471) is a sibling.
+
+<a id="bug-0493"></a>
+
+- MINOR - OPEN (2026-12-25). Upgrade in progress misdirection. While the desktop
+  upgrades the databases, `namisync recent` and other commands that take no claim
+  say the databases must be updated and to start NamiSync or run a sync once.
+  Doing so is refused as in use or starts a second instance; waiting is enough.
+  Cause: without a claim they cannot see the upgrade, and the older-version
+  direction (`database_guidance.py`) does not allow for one. Nothing is changed.
+  Found at the M2-B21 checkpoint review.
+
+<a id="bug-0492"></a>
+
+- MODERATE - OPEN (2026-12-25). Moved-in backup recovery misdirection. When a
+  backup was moved, not copied, over the live ledger, the direction to run
+  `namisync restore ledger <backup file>` is refused if a `-wal` lies beside the
+  file: "Use a backup file NamiSync wrote", which it is. Moved aside, it meets a
+  refusal over the sidecars left behind. Cause: the direction (`cli.py`,
+  `database_guidance.py`) ignores the sidecars that restore refuses. Refusing is
+  safe. Found by the M2-B21 O3 review; read from source.
+
 <a id="bug-0471"></a>
 
 - MINOR - OPEN (2026-12-23). History claim holder misclassification. While
@@ -5085,7 +5169,9 @@ entries to fit a batch; use explicit record offsets/limits.
   the pair. Display only: each command refuses or finishes as it should and
   nothing is changed. Cause: `database-unavailable`, `inconsistent-pair` and a
   backup that could not be written each have one direction for every cause
-  (`workflows/database_pair.py`, `db/contracts.py`, `db/maintenance.py`). Found
+  (`workflows/database_pair.py`, `db/contracts.py`, `db/maintenance.py`). Any
+  other command, and the desktop at start, say the same of a database that
+  another process holds exclusively. Found
   at M2-B23's checkpoint review.
   Low priority (user, 2026-12-20): few programs but NamiSync hold these files
   and a lock usually passes, so an error of some kind mostly suffices. Not
