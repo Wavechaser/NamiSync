@@ -663,6 +663,7 @@ export function createTaskCommands(commands) {
     if (changed) {
       task.attempts.close = null;
       task.causes.closeMessage = null;
+      if (task.causes.error?.code === "close_refused") task.causes.error = null;
       task.causes.startMessage = null;
     }
     if (changed || (task.snapshot.sessionReleased && !previous.sessionReleased)) {

@@ -406,6 +406,13 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   from its session on the host. The Close is refused, the task starts normally
   and can be closed afterwards (BUG-0481).
 
+- On the page, whichever answer comes first, or if the Close's never comes, the
+  task now shows its progress and can be closed; before, its card could stand
+  still with a Close that sent nothing (BUG-0482). A running task no longer
+  reads "Error" because an earlier Close of it was refused.
+- A question to replace a task that waited behind another dialog no longer opens
+  over another page. The task says that nothing was started.
+
 #### Close several finished tasks in one host command (2026-12-24)
 
 - `close_tasks` takes the tasks the page proposes, rechecks each on the host and

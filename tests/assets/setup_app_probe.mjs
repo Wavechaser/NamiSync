@@ -263,6 +263,7 @@ async function loadScenario({
     export const startInventory = (...args) => harness.startInventory(...args);
     export const startPlan = (...args) => harness.startPlan(...args);
     export const startTaskDrain = (...args) => {
+      if (harness.startTaskDrain) return harness.startTaskDrain(...args);
       const drain = { args, stopped: false };
       harness.drains.push(drain);
       return () => { drain.stopped = true; };
@@ -931,6 +932,111 @@ cases.set("close-fixed-unknown", async () => {
     false, "unresolved Close fences every start and batch replacement");
   assert.equal(harness.setup.batch.length, 1);
 });
+
+// A Close pressed while the blank task's start is out, over the bridge's own Close
+// and drain (bridge.js). The host answers each only as the case says.
+const RACED = "5".repeat(32);
+const passed = async () => { for (let step = 0; step < 5; step += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
+async function closeStartScenario() {
+  const harness = await loadScenario();
+  const start = deferred();
+  const sent = [];
+  window.pywebview = { api: { dispatch(raw) {
+    if (raw.startsWith("ack:")) return Promise.resolve(true);
+    const { request_id, command, payload } = JSON.parse(raw);
+    const reply = deferred();
+    const answer = async (response) => {
+      reply.resolve({ transport_version: 1, response_token: request_id, response: { schema_version: 1, request_id, ...response } });
+      await passed();
+    };
+    sent.push({ command, payload, settle: (result) => answer({ ok: true, result }),
+      refuse: (code) => answer({ ok: false, error: { code, message: ERROR_MESSAGES[code] } }) });
+    return reply.promise;
+  } } };
+  const bridge = await (await assetModules(process.argv[2])).load("bridge.js");
+  bridge.markBridgeOperational();
+  harness.startTaskDrain = bridge.startTaskDrain;
+  harness.closeTask = (...values) => bridge.closeTask(...values).catch((error) => {
+    throw error instanceof bridge.TaskCloseUncertainError ? new harness.TaskCloseUncertainError() : error;
+  });
+  let starts = 0;
+  harness.startPlan = () => { starts += 1; return start.promise; };
+  const listed = [summary()];
+  harness.listTasks = () => Promise.resolve({ tasks: structuredClone(listed) });
+  harness.callbacks.onEdit("source", "C:\\one");
+  harness.callbacks.onEdit("target", "D:\\one");
+  harness.callbacks.onStartPlan();
+  await until(() => starts === 1, "the start is sent");
+  harness.railCallbacks.onClose(TASK_A);
+  await until(() => sent.length === 1, "Close is sent under it");
+  assert.deepEqual([sent[0].command, sent[0].payload], ["close_task", { task_id: TASK_A, session_id: null }]);
+  const receipt = { task_id: TASK_A, request_id: "4".repeat(32), session_id: RACED };
+  return {
+    harness, sent, listed, close: sent[0], task: harness.probe.task(TASK_A),
+    of: (command) => sent.filter((entry) => entry.command === command),
+    async started() {
+      listed.splice(0, 1, { ...summary(), session_id: RACED, session_state: "active", session_kind: "sync-plan",
+        task_kind: "sync-plan", request_id: receipt.request_id, plan_request_id: receipt.request_id });
+      start.resolve(receipt);
+      await passed();
+    },
+    async startRefused() { start.reject(refusal("task_unavailable")); await passed(); },
+  };
+}
+
+// The host refuses that Close, or its answer is late or lost: the start won, and
+// the task follows its session with Close usable, whichever answer comes first.
+for (const [answer, code] of [["refused", "task_unavailable"], ["busy", "bridge_busy"], ["unknown", "internal_error"], ["late", null]]) {
+  for (const order of code === null ? ["start-first"] : ["start-first", "close-first"]) {
+    cases.set(`close-start-${answer}-${order}`, async () => {
+      const { taskGroup, taskRecoveryActions } = await import(
+        pathToFileURL(join(process.argv[2], "task_status.js")).href);
+      const s = await closeStartScenario();
+      const { harness, task, close } = s;
+      if (order === "close-first") await close.refuse(code);
+      await s.started();
+      if (order === "start-first" && code !== null) await close.refuse(code);
+      assert.equal(harness.probe.task(TASK_A), task);
+      assert.equal(task.snapshot.sessionId, RACED);
+      assert.deepEqual(s.of("read_task_snapshot").map(({ payload }) => payload.session_id), [RACED], "its session is followed, once");
+      await s.of("read_task_snapshot")[0].settle(liveSnapshot(RACED, "running", { task_id: TASK_A }));
+      assert.equal(task.snapshot.snapshot?.revision, 1, "its updates reach it");
+      assert.equal(s.of("read_task_snapshot").length, 2);
+      const view = harness.railViews.get(TASK_A);
+      assert.deepEqual([taskStatusDigest(task, false, view).title, taskGroup(task, view), taskRecoveryActions(task).message, view.closeBlockReason],
+        ["Planning", "active", null, null], "and it reads as the start it is");
+      harness.railCallbacks.onClose(TASK_A);
+      await passed();
+      assert.deepEqual(s.of("close_task").map(({ payload }) => payload.session_id), [null, RACED], "Close names the session");
+      if (code === null) {
+        await close.refuse("task_unavailable");
+        assert.equal(task.attempts.close.state, "sending", "the first answer, last, settles nothing of the second Close");
+      }
+      s.listed.length = 0;
+      await s.of("close_task")[1].settle({ task_id: TASK_A, session_id: RACED, disposition: "closed" });
+      assert.equal(harness.probe.task(TASK_A), undefined);
+      assert.equal(s.of("read_task_snapshot").length, 2, "nothing follows a closed task");
+    });
+  }
+}
+
+// The host closed the task instead: it goes, and no answer of its start brings it back.
+for (const order of ["start-first", "close-first", "receipt-last"]) {
+  cases.set(`close-start-closed-${order}`, async () => {
+    const s = await closeStartScenario();
+    if (order === "start-first") {
+      await s.startRefused();
+      assert.notEqual(s.harness.probe.task(TASK_A), undefined, "a refused start leaves the task to its Close");
+    }
+    s.listed.length = 0;
+    await s.close.settle({ task_id: TASK_A, session_id: null, disposition: "closed" });
+    assert.equal(s.harness.probe.task(TASK_A), undefined);
+    if (order === "close-first") await s.startRefused();
+    if (order === "receipt-last") await s.started();
+    assert.equal(s.harness.probe.task(TASK_A), undefined);
+    assert.deepEqual(s.of("read_task_snapshot"), []);
+  });
+}
 
 cases.set("page-wide-batch-cap", async () => {
   const harness = await loadScenario();
@@ -3762,6 +3868,29 @@ cases.set("replace-confirm-away", async () => {
   assert.equal(asked.open, false);
   asked.onConfirm();
   assert.equal(sent.length, 1);
+});
+
+// The question may wait behind another dialog: where the user is counts as its turn comes.
+cases.set("replace-confirm-waited", async () => {
+  for (const source of ["Retry", "Edit setup"]) {
+    const scenario = await replaceScenario();
+    const { harness, task, sent } = scenario;
+    if (source === "Edit setup") await scenario.draft();
+    await (source === "Retry" ? scenario.retry : scenario.start)();
+    sent[0].resolve({ disposition: "confirmation-required", revision: 4, state: "reviewing", session: null, refusal: null });
+    await turns();
+    const [asked] = harness.confirmations;
+    assert.equal(asked.onTurn(), true, "still here, it is asked");
+    assert.notEqual(task.attempts.start.form.attempt, null);
+    harness.probe.select(TASK_B);
+    assert.equal(asked.onTurn(), false, "its page left, it is not");
+    asked.onConfirm();
+    await turns();
+    assert.deepEqual([sent.length, harness.task.id], [1, TASK_B]);
+    assert.equal(wording(task.causes.startMessage),
+      `Nothing was started, because it would discard this task's changed selection. Select ${source} to start again.`);
+    assert.equal(scenario.view().canRetry, true);
+  }
 });
 
 const REFUSED = "This task could not be started again.";

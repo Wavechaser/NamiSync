@@ -380,6 +380,28 @@ withdraw();
 withdraw();
 leave();
 assert.deepEqual([dialog.open, page()], [false, FREE], "a withdrawn one never opens");
+// Those that wait open in the order asked for, and none is lost. onTurn is asked as
+// its turn comes: one that says false never opens, and the next takes the turn.
+const queue = [[confirmation, "execution"], [rebaseline, "rebaseline"], [forget, "forget"]];
+for (const skipped of [null, "execution", "rebaseline", "forget"]) {
+  const shown = [], asked = [], ended = [];
+  live.show({ ...waiting, ...silent, onCancel() {} });
+  for (const [owner, name] of queue) {
+    owner.show({ ...silent, destructiveOperationCount: 1, onCancel: () => ended.push(name),
+      onTurn: () => { asked.push(name); return name !== skipped; } });
+  }
+  assert.deepEqual([asked, queue.map(([owner]) => owner.element.open)], [[], [false, false, false]]);
+  live.element.dispatch("cancel");
+  frame(); frame(); frame();
+  for (let turn = queue.filter(([owner]) => owner.element.open); turn.length > 0; turn = queue.filter(([owner]) => owner.element.open)) {
+    assert.equal(turn.length, 1, "one at a time");
+    shown.push(turn[0][1]);
+    turn[0][0].element.dispatch("cancel");
+    frame(); frame(); frame();
+  }
+  const kept = queue.map(([, name]) => name).filter((name) => name !== skipped);
+  assert.deepEqual([shown, asked, ended, page()], [kept, queue.map(([, name]) => name), kept, FREE]);
+}
 confirmation.show({ ...silent, onCancel() {}, destructiveOperationCount: 1 });
 // One that cannot open once its turn comes is answered as canceled, and strands nothing.
 let refused = 0;

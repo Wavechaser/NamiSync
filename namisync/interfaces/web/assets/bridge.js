@@ -602,7 +602,9 @@ export function startTaskDrain(
   ) {
     throw new TypeError("startTaskDrain requires task and session ids");
   }
-  if (taskCloseFences.has(taskId)) {
+  // A Close that names no session closes only a task that has none. This session
+  // proves the start won, so that Close, still unanswered or lost, holds nothing.
+  if ((taskCloseFences.get(taskId) ?? null) !== null) {
     throw new TypeError("that task is retiring");
   }
   if (typeof acceptUpdate !== "function" || typeof acceptRefusal !== "function") {
@@ -662,6 +664,7 @@ export function startTaskDrain(
     recoveryPending: false,
     stopped: false,
   };
+  taskCloseFences.delete(taskId);
   taskDrains.set(taskId, task);
   if (!task.terminal) rearmTask(task);
 

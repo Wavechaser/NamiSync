@@ -1251,10 +1251,13 @@ export function createSetupCommands({
       sayReplacement(task, attempt, cause("replace_unconfirmed", { action: attempt.opened === null ? "Retry" : "Edit setup" }));
       renderTasks();
     };
-    if (nav.view.token !== attempt.view) {
+    // Asked as the reply arrives, and again if the question waits behind another dialog.
+    const here = () => {
+      if (nav.view.token === attempt.view) return true;
       refuse();
-      return;
-    }
+      return false;
+    };
+    if (!here()) return;
     attempt.confirming = true;
     attempt.recovery = null;
     renderTasks();
@@ -1262,6 +1265,7 @@ export function createSetupCommands({
       attempt.dismiss = confirmReplacement({
         destructiveOperationCount: 0,
         returnFocus,
+        onTurn: here,
         onCancel: () => {
           if (!owned()) return;
           form.attempt = null;

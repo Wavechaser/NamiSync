@@ -43,6 +43,7 @@ function button(label, className) {
 // dialog ends. presentation.live is for a dialog whose text changes while it is
 // open: update() then restates its count, notes, dismiss label and whether it can
 // be confirmed yet (ready), and the count is announced.
+// onTurn is asked as one that waited is about to open: false, and it never does.
 // show() returns what ends the dialog, or its wait to open, with neither answer.
 export function createExecutionConfirmation(backgroundRoots, presentation = {}) {
   if (!Array.isArray(backgroundRoots)
@@ -233,7 +234,7 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
     cancel.focus();
   }
 
-  function show({ subject = null, returnFocus, onCancel, onConfirm, ...text }) {
+  function show({ subject = null, returnFocus, onCancel, onConfirm, onTurn = () => true, ...text }) {
     if (
       current !== null
       || !validText(text)
@@ -250,7 +251,13 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
     current = state;
     if (background === null) open(state);
     else {
-      state.open = () => { try { open(state); } catch (_error) { onCancel(); } };
+      state.open = () => {
+        if (!onTurn()) {
+          current = null;
+          return;
+        }
+        try { open(state); } catch (_error) { onCancel(); }
+      };
       waiting.push(state.open);
     }
     return () => {

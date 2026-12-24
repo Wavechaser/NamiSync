@@ -2575,6 +2575,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0482"></a>
+
+- MODERATE - FIXED (2026-12-24). Blank Close and start receipt race. When Close
+  was pressed on a blank task whose start was out, and the start's reply reached
+  the page before the Close's, or the Close's outcome stayed unknown, the task had
+  a session but no updates: its card stood still, and a second Close said "Close
+  was refused" and sent nothing until something else read the task list. The
+  session itself ran normally and no file was affected. Cause: the bridge fences a
+  Close by task and session, but `startTaskDrain` refused any fenced task, so a
+  Close naming no session blocked the session that proved it had lost, and the
+  error skipped the start's own list read. Fixed at the fence's owner: only a
+  Close that names a session holds back a drain, and a named session retires the
+  blank Close's fence. In the other order the refusal's text outlived its Close,
+  so a running task read "Error"; it now ends with the attempt. Probes cover a
+  refused, busy, unknown, late and successful Close; both orders of the refused
+  one were also driven in a real window.
 <a id="bug-0481"></a>
 
 - MODERATE - FIXED (2026-12-24). Single Close and task start race. Closing a

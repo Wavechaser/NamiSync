@@ -1324,8 +1324,10 @@ A pointer confirms only with a press that began while the confirm was ready, and
 with the second click of a double-click. A key held down is one press, here and on the
 rail's header buttons. One confirmation shows at a time: one asked for while another is
 open or closing, such as a replacement's while Stop all's is, waits until that has
-closed. Waiting sends nothing, and it ends unshown if its task goes. The page behind is
-saved once, by the dialog that shows, and restored as it closes.
+closed. Those that wait open in the order they were asked for. Waiting sends nothing, and
+it ends unshown if its task goes or, for a replacement's, if the user has moved to another
+page when its turn comes. The page behind is saved once, by the dialog that shows, and
+restored as it closes.
 
 ### Shell layout and Settings
 
@@ -2172,6 +2174,8 @@ fences; uncertain Close blocks starts/replacement. Current-state view/highlight/
 Refresh has its own generations, not a sticky original-outcome fence; current state
 does not prove an old effect settled. Folder edits/clear/mount/recent changes retire
 older local admission replies; only one native picker stays owned. Check never mutates.
+A session the task did not have when Close was pressed ends that Close's text and hold: a
+start that wins shows as itself, and Close can be used again.
 
 A fixed unknown review does not prevent separately canceling the exact live execution
 unless Cancel itself was unknown; retain both warnings/attempts and do not repeat

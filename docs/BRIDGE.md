@@ -1183,6 +1183,12 @@ snapshot reads because cancellation has not yet retired the task. A `closed`
 receipt removes the task. Backend retirement independently rejects Plan view,
 selection, Execute and Plan-again admission after terminal retirement begins.
 
+A Close that names no session fences only a task without one. When a start's receipt or
+the task list names the task's first session, the start won: that session's snapshot
+reads begin even while the Close is unanswered or its outcome unknown, and a later Close
+names the session. The [host](INTERFACES.md#task-lifecycle-ownership) refuses the
+earlier one.
+
 The browser retains the existing exact create/start request after uncertain
 delivery. New task, Setup and its batch coordinator expose its observation-only
 retry closure. Retry queries that original request without another submission;
