@@ -5,52 +5,35 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment B: B22, B9, B10 and B11 — 2026-12-25, against `4e1b10b9`
+## Documentation servicing — 2026-12-25, against `ace3c703`
 
-**Done** — The four rows are complete; [B9, B10, B11 and
-B22](M2_PLAN.md#segment-b--see-and-act-on-what-happened) record their commits,
-decisions and what each left. Since the last handoff: Retry and changed setups
-in place (B9b to B9d), and the rail's groups and filter, Stop all and Close
-finished tasks (B10b to B10d). Three older page defects were fixed with B10:
-BUG-0485 to BUG-0487. Every row of Segment B is now complete.
+**Done** — [M2_PLAN](M2_PLAN.md) is a delivery record; its settled decisions moved
+to their owning documents, and the unowned items were rechecked against the
+source and gathered. An independent review compared old and new text and found
+one false added sentence, since corrected, and no lost decision. It did not read
+Segment G or most of late Segment S; for those the condensing ledgers were relied
+on. Every row still parses, all links in active documents resolve, and the 172
+tests in the files that read documents pass. No product code changed.
 
-**Verified** — At `2e54be3d`, the last product commit:
-- the ordinary suite: 11449 passed, 6 skipped; `lint-imports` kept 13 contracts;
-- the headed rail file: 6 passed, including the full-rail journey.
+**Next** — The user decides on shrinking the module documents. Three surveys
+propose cuts for 23 of them, by estimate from about 1,790 KB to 1,310 KB:
+`build/m2-servicing/survey-interfaces.md`, `survey-backend.md` and
+`survey-engine.md`. Each lists statements it found false today, with citations.
+**Those are not corrected yet**; do them first, checking each against the source.
+Then choose one owner per shared subject before cutting, so that two edits do not
+each delete a copy of the same rule.
 
-Each outcome had an independent review or, for small fixes, a reproducer that
-failed first. B9 and B10 each had a checkpoint review.
+Still the user's: closing Segment B and whether it needs its own review; removing
+update backups; whether the selector change covers the styling wish (both in
+[Unowned](M2_PLAN.md#unowned)). Segment C starts at M2-C1, which is proposed and
+needs a recheck.
 
-**Context**
-- When a bulk close is in doubt it keeps the task; a single Close always works.
-  The host decides and the page may only withhold.
-- The only automatic repeat across an asynchronous step is a release refused as
-  busy. B10c records why; do not copy the pattern.
-- The comments on audit offers in `event_bus.py` and `test_event_bus.py`
-  still describe the timing before `b179c0e7`.
-- Test sessions queue for their volume across every run on the machine, so two
-  suites at once are slow rather than stuck.
-
-**Next** — The user decides whether to close Segment B, whether that needs a
-segment review, and when to push. Segment C starts at M2-C1, which is proposed
-and needs a recheck. No user instruction is pending. The use of Codex builders
-was for B10 only.
-
-**In flight** — No agent or branch. Local commits are unpushed. Four folders
-under `build/worktrees/` are no longer git worktrees; they hold only test
-folders that the Codex sandbox locked, and removing them needs an elevated shell.
+**In flight** — None. `build/m2-servicing/` holds only the three surveys and their
+brief, and can go when the module work is decided.
 
 **Not verified**
-- Another process restoring the ledger during a bulk close.
-- The rail and its dialogs in high contrast, and what a screen reader says for
-  the startup notice after its move in the page.
-- In a real window: lost or refused replies to Pause all and Stop all, a
-  folder-pair batch during a bulk close, closing the app during a copy, and the
-  focus ring on Actions itself.
-- A full scan of a whole drive with the drive-root exemption; only the roots
-  were scanned, one level deep.
-- A physically reassigned, cloned or folder-mounted volume; identity was simulated.
-- Two headed starts failed with `DesktopStartupError` during B10 and passed on
-  rerun; the cause is unknown and an environment problem is inferred.
-- Open findings filed in this work: BUG-0462, 0463, 0465, 0467 to 0471, 0473 to
-  0478, 0483, 0484 and 0488 to 0491.
+- What M2 has never exercised is listed under
+  [M2-R1](M2_PLAN.md#release).
+- BUG-0492 to 0498 come from reading the source; parts of 0494 and 0496 and all
+  of 0499 were reproduced with probes, not in a real window.
+- The surveys' sizes are estimates, and not every duplicate they name was checked.
