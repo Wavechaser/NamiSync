@@ -495,7 +495,7 @@ alone:
 - A cross-process custody wait is explicit on both sides. The dispatcher
   exposes, domain-blind, that a session waits on a holder outside this process,
   so the desktop and the CLI each say they are waiting for another NamiSync
-  process, and both stay cancelable. Built by M2-C4; today the wait is silent
+  process, and both stay cancelable. Planned for M2-C6; today the wait is silent
   and reads as queued. Cross-process waits are not ordered: a later arrival in
   another process may acquire first.
 

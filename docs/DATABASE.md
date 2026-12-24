@@ -1064,8 +1064,9 @@ touched.
   plan while its forget runs ("A location is being forgotten in this window.
   Plan again when it finishes."), and reads admissions, then sessions, then
   retained plans, so none slips between the reads. Across processes a plan or
-  view holds no claim (accepted until M2-C4); a plan reviewed before a forget and executed
-  after it re-records the location under a new id, and a `sync --commit`
+  view holds no claim (accepted until the owner lock in M2-C1). A plan
+  reviewed before a forget and executed after it re-records the location
+  under a new id, and a `sync --commit`
   token printed before it no longer matches when the forget removed pairs the
   plan relied on.
 

@@ -263,7 +263,7 @@ combination plans and executes in one unreviewed invocation. The CLI has no flag
 that releases the desktop's queue, and its runs never join that queue. A
 mutating run that needs a volume another NamiSync process holds, the desktop or
 another command, waits rather than being refused, and Ctrl+C ends it unrun.
-From M2-C4 it says on standard error, and in one `--json` event line, that it
+From M2-C6 it says on standard error, and in one `--json` event line, that it
 is waiting for another NamiSync process; today the wait is silent
 ([Holds and waits](DISPATCHER.md#holds-and-waits)).
 

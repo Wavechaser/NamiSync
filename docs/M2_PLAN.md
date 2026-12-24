@@ -16,9 +16,9 @@ full record.
 
 ## Checkpoint Register
 
-**State (2026-12-25).** Segments A, G and S are closed. Every row of Segment B
-is complete, and the user has not closed it. Segments C and D and the release
-are proposed: no checkpoint is active.
+**Work order (2026-12-25).** Segments A, G, S and B are closed. C and D
+are in design. C1 starts recovery. C6, C9, D1, D4 and D7 can be designed
+independently. All C, D and release rows are proposed. None is active.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -72,6 +72,38 @@ v0.1.0 must really migrate, and doing so is part of M2's exit gate.
   listed under [Workspace Holds](#workspace-holds) until released.
 - **Ride-alongs.** Items outside the thesis become rows only when the user
   accepts them.
+
+### Work between check-ins
+
+**Proposal for C and D.** Agree on a short list of rows, their gates and
+any fallback work together. Only the user accepts them. A proposed row,
+an open bug or a gap in the schedule grants no authority.
+
+- One coordinator assigns a fresh worker one accepted row or two adjacent
+  rows with the same owners. For example, C1 and C2 can share a worker.
+  Give C4 its own worker because it controls whether Execute can run again.
+  Review and close each row separately. Give the worker the starting commit,
+  row, relevant owners, inherited findings, exclusions and gates. Keep
+  feature work, bug fixes and consolidation in separate threads. Only one
+  thread writes the checkout at a time.
+- Before advancing, check the integrated commit, review findings and gates
+  against the register. A fresh reviewer can read the change without the
+  builder's reasoning. A thread change never resets a review round or a
+  recurrence count. Use [HANDOFF](HANDOFF.md) for resumption and this
+  register for decisions. After a disconnect, check the branch, current
+  writer and uncommitted work before assigning anything again.
+- If a decision blocks a row, preserve it under [SCOPE](procedures/SCOPE.md).
+  Report the decision, consequence, recommendation and what can still run.
+  Choose an independent accepted feature first, then an explicitly accepted
+  fallback. Mandatory stops end the whole run. With nothing eligible, wait.
+- **Candidates only.** A consolidation study could trace which consumers
+  independently infer scan coverage before C4. Its output is a removal
+  proposal with the behavior that would disprove it. Any refactor needs
+  separate acceptance and must finish before dependent verification.
+  [BUG-0378](BUGS.md#bug-0378) and [BUG-0469](BUGS.md#bug-0469) are separate
+  candidates for focused fixes. The [long-path display issue](#unowned)
+  could use the existing Presets treatment. Leave [Set Aside](#set-aside)
+  and unselected deferrals alone.
 
 ### Segment A — Safe To Change The Databases
 
@@ -218,8 +250,8 @@ Mechanism ledger (Segment A, closed; under
   desktop, in-place retry and Edit setup, the recorded queue contract,
   rail actions and CLI parity's decided parts. Nothing survives a restart
   beyond M1's behavior; that is Segment C.
-- **State:** every row is complete (2026-12-24). The user has not closed the
-  segment.
+- **State.** Every row was complete on 2026-12-24. The user confirmed
+  segment closure on 2026-12-25.
 - **Old ids:** records from before 2026-12-13 use old B1 for B6 (History), B2 for
   B8 (queue), B4 for B11 (annotations), B5 for B9 (retry), B6 for B10 (rail
   actions), B7 for B12 (CLI parity) and B8 for B13 (presets). B3 kept its id;
@@ -298,7 +330,7 @@ Checkpoints:
 - **M2-B8 Queue ownership and policy** (complete, 2026-12-18; `566d8a8c` to
   `e883be1e`). Recorded the queue contract; documentation only.
   [ARCHITECTURE](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership) and
-  [DISPATCHER](DISPATCHER.md#holds-and-waits) own it; C1, C2 and C4 build the rest.
+  [DISPATCHER](DISPATCHER.md#holds-and-waits) own it. Segment C builds the rest.
 - **M2-B9 Same-task retry and Edit setup** (complete, 2026-12-24; `41a30096` to
   `57fae2d6`). A finished task can be started again in its own rail position, as
   it was or with an edited setup. The host decides whether and how.
@@ -633,110 +665,197 @@ mechanism was open at close.
 
 ### Segment C — Work Survives The App
 
-- **Aim:** tabs, reviewed plans, paused runs and the queue survive closing,
-  crashes and restarts, and nothing acts on stale authority.
-- **Entry:** the B8 contract, B9 and B10.
-- **Exit:** launch restores by the recorded rules, the crash rules are tested,
-  and `INTERRUPTED` has its first production use.
-- **Non-goals:** scheduling; resuming anything that was running when the process died.
+- **Aim.** Keep tasks, reviewed plans, paused runs and the queue across a
+  restart without acting on stale authority.
+- **Entry.** A3, A5, B8, B9 and B10 are complete. See the
+  [recovery rules](#for-segment-c).
+- **Exit.** C11 demonstrates recovery across processes, including the first
+  production use of `INTERRUPTED`.
+- **Non-goals.** Scheduling, resuming work that died running and the
+  [deferred replacements](#unowned).
 
-Checkpoints:
+**Numbering** (2026-12-25, reviewed against `724edd29`). Former C1 is now
+C1, C2 and C4. Former C2 is C3, C7 and C8. Former C4's owner lock moves to
+the first writer in C1, its queue and waits to C5 and C6. Former C5's opening
+mark moves to the first heavy load in C4, its lineage to C9. Closing moves
+from C3 to C10. None of the old rows had been accepted.
 
-- **M2-C1 Recovery store and stored plans** (proposed). A separate SQLite store
-  with one writer, reached through a core protocol that db implements. Commits
-  settings and admitted bindings at admission and keeps reviewed plans with
-  their selection and used mark; preflight checks the ledger instance. Consumer:
-  reviewed plans restored after a restart; held and queued sessions are C4's
-  (user decision, 2026-11-24). Depends on A3 and A5;
-  B3's restore refusal extends to stored plans here. Closes on: restore after restart, a corrupt or mismatched store losing only
-  tabs, and a used plan returning as needing attention.
-  - **From M2-B8** (user, 2026-12-18): a stored plan records the ledger
-    instance it was planned against, and loading it refuses a mismatch. C2
-    does the same for paused continuations. No consequence is accepted,
-    since neither store exists yet.
-  - **Inherited from the Segment A consolidation review** (user direction,
-    2026-12-03; design inputs for C1 and C2, no consequence accepted):
-    - Adding a session kind edits about six places (runtime constants and
-      prepare/open/settle, the audit observer, disk scheduling, the service's
-      registry, per-kind deps). A per-kind descriptor gives it one owner.
-    - Ledger-instance custody is held three ways: plans carry it in the
-      request and commitment, execution in runtime memory
-      (`LocalWorkflowRuntime._execution_ledger`), which cannot survive a
-      restart, and integrity in its checkpoint. Stored plans and continuations
-      need it carried in what they store.
-    - What a scan could not see has four decoders (`unenumerated_directory_keys`,
-      inventory's local-incompleteness and publication warnings, the planner),
-      and the incomplete-scan destructive rule is written in both selection
-      and preflight. The scanner should publish the coverage fact on its
-      result for every consumer to read.
-- **M2-C2 Paused continuations and crash rules** (proposed). Paused state saved
-  once at pause and marked resuming before filesystem work; launch reads the
-  most specific evidence first; interrupted runs offer Retry. Depends on C1 and
-  B9. Closes on: process-kill tests at each mark, with no resumed run behind the files.
-  - **From M2-B8** (user, 2026-12-18): a stored paused continuation
-    records the ledger instance, including one bound only at its first
-    recorder, and resume refuses a mismatch.
-  - **From M2-B3c** ([BUG-0459](BUGS.md#bug-0459)): History item paging relies
-    on a run's committed items never changing. Today no run can continue into
-    a restored History. A run resumed after a restart must keep that true.
-  - **Inherited from M2-A5** (deferred 2026-11-27, orchestrator decision):
-    Resume all releases only `PAUSED` sessions, while single resume and the
-    task snapshot's can resume also accept `INTERRUPTED`. When `INTERRUPTED`
-    gets its first production use here, the rail's Resume all enablement and
-    labels must agree with what Resume all releases.
-  - **From Unowned** (user direction, 2026-12-13):
-    - **Refused resume returning to paused** (user decision, 2026-11-27, at
-      M2-A5's design). A resume refused at preflight, for a missing drive or a
-      replaced ledger, ends the run `FAILED+RAN` with its partial counters and
-      loses the continuation; under Resume all that can end every paused run on
-      one unplugged drive. Accepted as an outcome. Returning a run refused for
-      a transient cause to paused with its reason is desirable, not required;
-      it changes workflow settlement and FEATURES' Resume Outcomes. A
-      pre-run failure of a resumed session (custody, `open`, worker start) is
-      now settled from its checkpoint through the registration's
-      `settle_failed` ([BUG-0327](BUGS.md#bug-0327)); that settlement path can
-      be reused when a refused or failed resume returns to paused instead.
-- **M2-C4 Durable queue** (proposed). Held, pending and queued sessions survive
-  closing, crashes and restarts from what the store records at admission and at
-  each transition: the queue-owner lock and persisted holds under B8's contract;
-  queued executions return held; CLI runs show as waiting. Depends on B8 and C1.
-  Closes on: queued and held tasks come back held and in order after a close or
-  a process kill, and none starts by itself.
-  - Revisit the limit that forget and purge do not see another process's reviewed
-    plans, Setup or Inventory views ([DATABASE](DATABASE.md#forget)).
-- **M2-C3 Closing the app** (proposed). The close flow only: Close applies
-  Pause all, confirms with counts and shows what it waits for; sign-out and
-  shutdown pause best effort. It saves nothing of its own, since paused state
-  is saved at pause (C2) and pending and held sessions at admission (C4) (user
-  decision, 2026-11-24). Depends on B10, C2 and C4.
-- **M2-C5 Lazy restore and lineage** (proposed). Light launch restore, the
-  opening mark that prevents launch loops, and the History lineage link. Depends
-  on C1 and B9. Closes on: a task killed while opening returning without its
-  heavy data, and Task-Grouped History whole across replacements.
+**Before accepting C1.** Decide how maintenance sees stored work even while
+the desktop is closed. B8 keeps the CLI out of the queue. An owner lock
+alone cannot tell a CLI restore which plans survive. Trace desktop and CLI
+restore, reset, forget and purge against the same pair and against another
+pair. Revisit the [B3 limit](DATABASE.md#forget) on other processes' plans,
+Setup and Inventory views here. Specify what a failed admission, selection
+save, pause or Close leaves visible and recoverable. A required mark that
+fails to commit must prevent the effect it protects. Today's dispatcher can
+continue after a metadata write fails.
+
+Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
+Carry B3c's interrupted replacement forward for launch review. The instances
+were fixed together at `a24f3d5b`, without the reorganization test. Compare
+also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-and-act-on-what-happened).
+
+- **M2-C1 One recovery writer and durable admission** (proposed). The desktop
+  takes B8's lifetime lock before the first write. The dispatcher uses a core
+  protocol implemented by db in a separate protected SQLite store. Save a
+  task's settings and admitted bindings on admission. Read them back on cold
+  start. Test two owners, owner death, failed writes, rejection of a damaged
+  or incompatible store without losing History, and the maintenance decision
+  above. Each later row extends the maintenance checks to its new records.
+- **M2-C2 Reopen tasks and Edit setup** (proposed, after C1). Restore light
+  rail entries in order. Let the user reopen Setup or explicitly scan again.
+  Test changed letters, ambiguous and absent drives, Back, Close, a replaced
+  task and a lost admission reply. Neither launch nor selecting a tab starts
+  work. No saved binding authorizes access.
+- **M2-C3 Distinguish interrupted runs from live work** (proposed, after C2).
+  Use recovery evidence before a missing History terminal. Require proof the
+  writer is gone. Test a live CLI writer, a killed desktop and a lost store.
+  Offer fresh Retry for interrupted work. Reconcile A5's single Resume,
+  Resume all, progress, task capabilities and rail labels against the same
+  cases. Neither Resume path may restart an interrupted run. Each subsequent
+  record type adds its own crash cases here.
+- **M2-C4 Reopen and consume a reviewed plan once** (proposed, after C3).
+  Restore review and selection lazily through a bounded, versioned format.
+  Mark opening before loading and used before the first effect. A committed
+  plan must never reappear as available, even before C5 restores the queue.
+  Keep commitment and run identity together through lost replies,
+  refusal, cancellation and discard. Exercise B3 restore refusal, B8's
+  ledger-instance check on load and fresh preflight. Kill on both sides of
+  each mark. A bad tab cannot loop launch, a consumed plan cannot run again
+  and an unexplained used mark needs attention.
+- **M2-C5 Restore the queue held** (proposed, after C4). Persist pending,
+  held and queued admissions and transitions in the dispatcher. Kill before
+  and after release and first start. Check original order and run identity,
+  no automatic start, explicit Resume, Pause all, Stop all and cancellation
+  across execution, Verify, Baseline and scans. Keep a restored scan behind
+  Scan. Recheck maintenance against waiting work.
+- **M2-C6 Show cross-process waits** (proposed, after B8). Report volume
+  contention through the dispatcher to the rail and CLI. Test both holder
+  directions, cancellation, owner exit, stderr and one JSON wait event.
+  Distinguish local scheduling and user holds. Requires no recovery store.
+- **M2-C7 Resume a paused execution** (proposed, after C5). Save once at
+  pause using C4's format. Include published copies, operation outcomes
+  and linked Verify candidates and progress. Mark resuming before work,
+  clear at settlement. Kill around each transition, including a second
+  pause and a pause while waiting to resume. Check fresh custody and
+  preflight, no replay, no temporary file needed by a paused run and no
+  loss of verification for earlier copies.
+  - **Inherited from B8 and B3c.** Persist the ledger instance even when
+    first bound at recording. Refuse mismatch. Preserve the committed
+    items behind a History page across restore and resume
+    ([BUG-0459](BUGS.md#bug-0459)). Apply both checks to C8 too.
+  - **Refused resume** (A5, user, 2026-11-27, assigned 2026-12-13).
+    Existing execute preflight refusal can settle `FAILED+RAN` with partial
+    counters and lose the continuation, including for every paused run on
+    one unplugged drive under Resume all. Returning transient refusals to
+    paused is optional and needs a settlement decision. Check the existing
+    pre-run failure path ([BUG-0327](BUGS.md#bug-0327)) before deciding.
+- **M2-C8 Resume standalone integrity checks** (proposed, after C7). Exercise
+  Verify, Baseline and rebaseline with their exact candidates, progress and
+  settled results. Repeat the relevant mark, maintenance and mismatch cases
+  with changed files and a missing drive. Verify that resuming never expands
+  the selected scope.
+- **M2-C9 Keep task lineage in History** (proposed, after B9). Link replaced
+  tasks in History, including attempts that never ran. Check Task-Grouped
+  History across several replacements, a refused replacement, loss of the
+  recovery store and migration of existing History. No recovery writer needed.
+- **M2-C10 Close the desktop** (proposed, after C8). Apply B10's Pause all,
+  show host counts and wait for settlement. Confirm, regret and close when
+  idle in the real host. Test cancellation of scans, retention of paused
+  and held work, and best-effort sign-out and shutdown. Close adds no second
+  save path.
+- **M2-C11 Recovery across a restart** (proposed, after C1–C10). Review the
+  integrated process boundaries. In a mixed queue interrupt replacement,
+  execution, verification and close in separate runs. Compare files, ledger,
+  History and the restored rail through a second launch and explicit user
+  action. Reuse unchanged kill evidence. Check that no row starts on launch,
+  no effect repeats and no surface offers stale authority.
+
+#### Inherited design inputs
+
+From the Segment A consolidation review (user, 2026-12-03, no consequence
+accepted). Recheck at first use. C1 and C8
+trace registration, preparation, opening, settlement, audit, disk scheduling,
+service registration and dependencies before adding another per-kind list.
+C4 and C7 reconcile the plan request and commitment, the runtime's
+`_execution_ledger` and integrity's checkpoint. C4 checks that incomplete
+coverage still blocks destructive choices at selection and preflight.
+Consider a single descriptor for each kind and scanner-owned coverage for
+`unenumerated_directory_keys`, Inventory's local incompleteness and
+publication warnings, and the planner. A wider consolidation needs its own
+scope.
 
 ### Segment D — Look Before Syncing
 
-- **Aim:** answer what exists where, what takes the space and how two places
-  differ, without planning a sync. Part of late M2 (user decision, 2026-11-23):
-  much of each page is GUI work over reads the backend already serves.
-- **Entry:** A7, A8 and B9's Setup prefill. D may overlap C; restored D tasks
-  keep only their paths once C5 lands.
-- **Exit:** the Browse page with both cards, disk usage, the volume overview and
-  shell actions.
-- **Non-goals:** any mutation; ledger writes with the switch off; recents from
-  read-only use.
+- **Aim.** See what exists, how two places differ and what uses the space
+  without planning a sync.
+- **Entry.** A7, A8 and B9's Setup prefill are complete. D may overlap C.
+  Only D8 needs C. See the [Browse rules](#for-segment-d).
+- **Exit.** Both cards, volume overview, comparison, disk usage and shell
+  actions work together and restore without scanning.
+- **Non-goals.** File changes, ledger access with the switch off and recents
+  from read-only use.
 
-Checkpoints:
+**Numbering** (2026-12-25). D1 keeps the page and overview. Former D3
+becomes D2 and D3, former D2 becomes D4 through D6, former D4 becomes D7.
+D8 checks both cards against restart. D4 and D7 can start independently.
 
-- **M2-D1 Browse page and volume overview** (proposed). One page with the Browse
-  and Storage cards, the volume list from A2's queries, and its tasks on the rail.
-- **M2-D2 Disk usage view** (proposed). The Storage card's view; the open
-  questions in its detail section are settled at its start. Depends on D1.
-- **M2-D3 Comparison** (proposed). The merged comparison table over the
-  planner's comparison as a pure function, the ledger switch, and Send to Sync.
-  Depends on D1.
-- **M2-D4 Shell actions** (proposed). Copy Path, Open in Explorer and Properties
-  for rows on every page. Depends on A6b, not on D1–D3.
+Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
+No pauses yet. Compare the shared table and stale replies in B's ledger.
+
+- **M2-D1 Browse page and volume overview** (proposed). Build the two-card
+  page with a working metadata-only volume list. Check refresh, unknown
+  media, no disc, a stalled network drive and exit during a query. Bind
+  each scan action only when its owning workflow lands.
+- **M2-D2 Compare two folders and send to Sync** (proposed, after D1).
+  Use the planner's metadata comparison for fresh in-memory scans. Check
+  the merged table against Plan on time granularity, changed case, type
+  conflicts and unreadable entries. Exercise the row limits, filtering,
+  sorting and a prefilled new Sync draft. Even a first visit leaves the
+  ledger absent.
+- **M2-D3 Record a comparison by choice** (proposed, after D2). Route both
+  scans through ordinary Inventory only when the user opts in. Check
+  evidence in Details, missing and stale rows, cancellation between sides
+  and switching back off. Decide what an incomplete pair reports and
+  reconcile the [unassigned checksum adoption](#ride-alongs-and-later)
+  before acceptance.
+- **M2-D4 Measure disk usage** (proposed). Before building the walk, run the
+  [size probes](#size) and [scale comparison](#scale) on agreed fixtures
+  and an authorized volume. Record missing cases, time and peak memory in
+  PERFORMANCE. Propose both walls and the walk method. Reopen logical size
+  on surprising divergence. This row authorizes no product changes.
+- **M2-D5 Inspect folder and volume totals** (proposed, after D4). Also
+  requires D1 and settled size and scale decisions. Deliver a read-only
+  walk, aggregate tree and flat table. Test custody, cancellation, trash,
+  temps, unreadable areas, the Windows exclusion and volume remainder.
+  Exercise both walls, subtree sorting, drift, a replaced folder and
+  vanished Back targets. No ledger, History run or recents.
+- **M2-D6 Navigate space by folder** (proposed, after D5). Add the settled
+  icicle to the same folder navigation. Verify that table and chart agree
+  on focus and totals, including the remainder, with keyboard navigation,
+  narrow windows and forced colors. Resolve the [chart decisions](#open-questions)
+  and whether to include the Plan link before acceptance.
+- **M2-D7 Shell actions across pages** (proposed, after A6b). Start with Plan
+  and Inventory. Settle the [side and missing-item rules](#shell-actions-detail)
+  first. Test bounded server-owned identities, both sides, a changed drive
+  letter, missing paths, clipboard and real native dialogs. Never launch a
+  file. Cover all existing path rows here. Later views include the actions
+  when they land.
+- **M2-D8 Reopen Browse tasks** (proposed, after D1–D7). Also requires C2.
+  Restore only paths and the comparison switch. Test both cards through
+  restart, tab selection, explicit Scan, moving between cards and Send to
+  Sync. Check shell actions across views and no unsolicited reads of file
+  contents, scan, ledger update or recent entry on restore.
+
+#### Shared by D2 and D5
+
+The first scan to land owns rail admission, replacement and release.
+The other reuses it and repeats the cases with
+its own workflow. Exercise a full rail, Back without submission, resubmission
+during a scan, a refused start, a lost reply and bulk controls. B9 currently
+requires the old session to be released before replacement. Cancel and
+observe release before admitting a successor. Never discard the previous
+snapshot on a refused admission.
 
 ### Release
 
@@ -931,7 +1050,7 @@ Ride-alongs never block M2. Each is specified under
 [Specified Ride-Alongs](#specified-ride-alongs). In priority order:
 
 1. The performance items: Verification open lookahead; Small-file copy batching,
-   with settlement rules that C2 must accept; Unbuffered source reads. They do
+   with settlement rules that C7 must accept; Unbuffered source reads. They do
    not fit the thesis and are not easy, but they touch the backend and recording
    stack M2 already opens, so later they could be harder or costlier.
 2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
@@ -961,7 +1080,7 @@ each recovery situation are in
 [ARCHITECTURE](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership) and
 [DISPATCHER](DISPATCHER.md#holds-and-waits). What follows is not there.
 
-**Durable task recovery** (C1, C2, C5; user, 2026-11-20)
+**Durable task recovery** (C1–C4, C7–C9, user, 2026-11-20)
 
 - **Recovery store.** A separate SQLite database that only the single-instance
   desktop process writes. It commits each task's settings and admitted bindings
@@ -1029,7 +1148,7 @@ each recovery situation are in
   ledger; stop them first"). The maintenance claim does not see this work,
   because it is not writing. Today a restore names only its own window's tasks.
 
-**Session progress and queue** (C2, C4; user, 2026-11-18 and 2026-11-20)
+**Session progress and queue** (C3, C5–C8, user, 2026-11-18 and 2026-11-20)
 
 - Everything in the queue is shown and acted on without distinction: a task
   from this session and one inherited from an earlier run look alike to Pause
@@ -1043,9 +1162,9 @@ each recovery situation are in
 - Temp recovery deletes other runs' temporary files in the target folders a run
   touches ([EXECUTOR](EXECUTOR.md)). That stays safe under a durable pause only
   if a paused run owns none. Today's pause at an operation boundary suggests
-  so; C2's design must confirm it.
+  so; C7's design must confirm it.
 
-**Closing the app** (C3; user, 2026-11-20 and 2026-11-24)
+**Closing the app** (C10, user, 2026-11-20 and 2026-11-24)
 
 - Today a window close cancels every session and shows "Closing safely…" until
   they settle. Instead, closing while anything runs immediately applies Pause
@@ -1063,7 +1182,7 @@ each recovery situation are in
 
 ### For Segment D
 
-**Browse page** (D1; user, 2026-11-19 to 2026-11-22). One page with two cards.
+**Browse page** (D1–D3, D5 and D8, user, 2026-11-19 to 2026-11-22). One page with two cards.
 
 - **Browse card.** Answers "what exists in A and B, and how do they differ?"
   without planning a sync: a title, two path boxes and one row with the button
@@ -1106,8 +1225,8 @@ each recovery situation are in
 - **While a scan runs** Browse home stays available, and submitting from it
   cancels that scan without confirmation, because stopping a read-only scan
   loses nothing. Today's replacement refuses until the old task's session is
-  released ([INTERFACES](INTERFACES.md#replacing-a-task)), so D1 has to add
-  that step.
+  released ([INTERFACES](INTERFACES.md#replacing-a-task)). The first Browse
+  workflow has to add that step.
 - **Snapshots go stale, harmlessly.** Rescan gives the current census. A
   comparison reads nothing again until Rescan. Disk usage keeps the folder tree
   and totals and lists the focused folder's files from disk.
@@ -1160,7 +1279,7 @@ ledger.
   SATA disk. The seek-penalty property told the machine's HDDs from its SSDs. A
   USB disk behind a bridge never entered standby, so USB is untested.
 
-**Comparison** (D3; user, 2026-11-20 to 2026-11-22)
+**Comparison** (D2 and D3, user, 2026-11-20 to 2026-11-22)
 
 - Difference means existence and metadata only. The data always comes from
   fresh scans. The verdict comes from the planner's own comparison, called as a
@@ -1178,7 +1297,7 @@ ledger.
 - Checksums are not a column. With the ledger switch on, Details says whether a
   pair's checksums agree or differ.
 
-**Disk usage view** (D2) and **Shell actions** (D4) are specified under
+**Disk usage view** (D4–D6) and **Shell actions** (D7) are specified under
 [Disk Usage View Detail](#disk-usage-view-detail).
 
 ### Specified Ride-Alongs
@@ -1562,6 +1681,4 @@ whether or not disk usage lands. The actions exist nowhere today.
 3. Level count, *N*, threshold and collapse width, tuned on real volumes.
 4. Wall values, after measurement.
 
-Suggested slices, not commitments: the size probes and walk measurement; the
-workflow, aggregate tree and table; the icicle; the Plan capacity link. Shell
-actions can ship before any of them.
+The proposed sequence is in [Segment D](#segment-d--look-before-syncing).

@@ -12,7 +12,7 @@ from pathlib import Path
 from ._common import source_figures
 
 # Review these two with the model whenever the architecture changes.
-STATUS = "with M2's Segments A, S and G complete and Segment B in progress"
+STATUS = "with M2's Segments A, G, S and B complete"
 REVIEWED = "22 Dec 2026"
 
 

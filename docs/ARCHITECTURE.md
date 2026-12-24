@@ -1217,8 +1217,8 @@ workflow authority/custody reconciliation; persisting current process-local
 checkpoints through the metadata store is not that design. Coordination remains
 domain-blind and workflow-owned continuation meaning remains outside dispatcher.
 
-**Queue contract** (M2-B8, accepted by the user 2026-12-18; built by M2-C1, C2
-and C4 unless marked current):
+**Queue contract** (M2-B8, accepted by the user 2026-12-18; built in
+[Segment C](M2_PLAN.md#segment-c--work-survives-the-app) unless marked current):
 
 - The queue is the dispatcher's set of admitted, nonterminal sessions. Queue
   logic stays in the dispatcher; persistence is reached through a core protocol
@@ -1251,11 +1251,11 @@ enforced now; a row named for a later checkpoint is built there.
 | User commits a reviewed plan | One run is created and admitted, then queued or started. | Current |
 | A start for an already committed plan, or a repeated command id after a lost reply | Answers with the existing run; never admits a second. | Current |
 | User resumes a held execution | Continues the original admitted run after fresh preflight. A hold that never started starts that run for the first time. | Current |
-| User resumes a paused execution | Continues the same run from its continuation after fresh preflight. | Current in process; across a restart, M2-C2 |
-| Queued or held execution survives a restart | Restored held, keeping its original commitment and run id; starts only on the user's Resume. | M2-C4 |
-| Execution interrupted after effects may have begun | Recovered only through the continuation contract. A run saved as paused, and still marked paused, may continue after fresh preflight. A run that was running, or marked resuming, comes back interrupted with an unknown outcome and never restarts from its commitment; Retry plans afresh. | M2-C2 |
+| User resumes a paused execution | Continues the same run from its continuation after fresh preflight. | Current in process; across a restart, M2-C7 |
+| Queued or held execution survives a restart | Restored held, keeping its original commitment and run id; starts only on the user's Resume. | M2-C5 |
+| Execution interrupted after effects may have begun | Recovered only through the continuation contract. A run saved as paused, and still marked paused, may continue after fresh preflight. A run that was running, or marked resuming, comes back interrupted with an unknown outcome and never restarts from its commitment; Retry plans afresh. | M2-C3 and M2-C7 |
 | Execution refused at preflight, canceled or discarded before it started, or ended | The commitment is consumed. Running again needs a new plan, review and commitment. | Current |
-| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current by run id; stored plans, M2-C1 |
+| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current by run id; stored plans, M2-C4 |
 | A CLI commit token is presented again | A token is not a commitment: the CLI plans afresh, and a match mints a new commitment and run under fresh preflight ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). | Current |
 | Same-task retry or Edit setup | A new plan, review, commitment and run. | M2-B9 |
 

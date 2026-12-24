@@ -401,7 +401,7 @@ A finished task can be retried or given a changed setup in place, with a link to
 its previous run, and a check, scan or plan can be canceled without closing the
 task. The task rail filters by state and offers Pause all, Resume all, Stop all and
 Close finished tasks. A recorded run can carry one note. Every row of the segment
-was complete on 2026-12-24.
+was complete on 2026-12-24. Segment B is closed.
 
 ### M2 Segment A
 
