@@ -1540,7 +1540,10 @@ Checkpoints:
       "Keep the current task" is ticked when the Close finished dialog
       opens. New task stays its own button at the top right, outside the
       actions flyout.
-- **M2-B10c Stop all and terminal releases** (active, accepted 2026-12-23).
+    - Bulk close forgets a standalone check's finding only after a later
+      clean check that covers the same files, as for a sync's mismatch;
+      a check of other files no longer replaces it.
+- **M2-B10c Stop all and terminal releases** (complete, 2026-12-24; accepted 2026-12-23).
   Pause all before showing the count for confirmation. Pause the batch
   runner between submissions and leave unsubmitted rows queued. On
   confirmation issue one server-side bulk cancellation, a new dispatcher
@@ -1564,30 +1567,49 @@ Checkpoints:
     single cancels lost cancels at the command limits, so the server-side
     operation stands. Unpaced, 38 to 63 of 127 tasks needed a manual
     Retry and Pause all did not stop the batch runner.
-  - **Shipped so far.** Paced releases and Setup reads, with a release
+  - **Shipped.** Paced releases and Setup reads, with a release
     refused as busy queued again on the polls' delay table
     (`0952ee72`); dispatcher `cancel_all` (`b16033f4`);
     `control_all_tasks` cancel (`d6173f65`); Pause all halts the pair
-    batch and Resume all continues it (`17d643da`). The Stop all button
-    and dialog remain.
-  - **Decisions** (orchestrator, 2026-12-24; open to the user). The busy
-    re-queue is the one automatic repeat: a busy refusal had no effect,
-    and an unknown outcome is still never repeated. A pair in flight at
-    Pause all may arrive unheld; a halted batch blocks other batches;
-    the batch continues if Resume all is refused. Stop all is built as a
-    third header button pending the user's word on placement.
-  - **Filed.** [BUG-0479](BUGS.md#bug-0479) shutdown can strand an idle
-    paused session; [BUG-0480](BUGS.md#bug-0480) a burst of
-    finalizations can degrade audits on slow storage, awaiting a
-    decision on fixing it at the History writer.
-- **M2-B10d Close finished tasks** (proposed, after B10c). Offer Close
-  finished tasks and Close other finished tasks. Tasks not started are
-  eligible too, and their count may be shown (user, 2026-12-23). One
-  host command takes the page's proposed tasks and rechecks each. Count finished tasks
-  with degraded audits explicitly before discarding their details. Verify
-  both actions with a filter, the current task, a reviewed plan, an unknown
-  outcome and a concurrent replacement. Recheck eligibility at Close and
-  retain A13a's slot accounting through registry detachment.
+    batch and Resume all continues it (`17d643da`); the Stop all dialog,
+    with confirmations shown one at a time (`ead07ead`). The Stop all
+    control moves into the rail's actions flyout under B10b.
+  - **Accepted deviation** (user, 2026-12-24). Re-queueing a release the
+    host refused as busy departs from "no automatic retry across an
+    asynchronous step". It is the only automatic repeat. It applies only
+    to `bridge_busy`, which the host answers before reading the request,
+    so nothing happened; an unknown outcome is never repeated. The repeat
+    names the same task and session at their terminal revision, the page
+    first rechecks that this drain is still current, terminal and
+    unreleased, and the host rechecks the release each time. It is
+    bounded by the polls' delay table, after which Retry is offered.
+  - **Decisions** (user, 2026-12-24). As built: a pair in flight at
+    Pause all may arrive unheld; a halted batch blocks other batches; the
+    batch continues if Resume all is refused.
+  - **Fixed.** [BUG-0479](BUGS.md#bug-0479) shutdown could strand an idle
+    paused session (`cb0896d9`); [BUG-0480](BUGS.md#bug-0480) a burst of
+    finalizations could degrade audits on slow storage (`b179c0e7`).
+- **M2-B10d Close finished tasks** (active, accepted 2026-12-24). Offer
+  Close finished tasks from the rail's actions flyout. One host command
+  takes the page's proposed tasks and rechecks each; when in doubt it
+  keeps the task, and a kept task can still be closed alone. Verify with
+  a filter, the current task, a reviewed plan, an unknown outcome and a
+  concurrent replacement. Recheck eligibility at Close and retain A13a's
+  slot accounting through registry detachment.
+  - **Shipped so far.** `close_tasks` and `outcome_settled`
+    (`1963fc31`); a covering clean Verify clears a sync's mismatch
+    (`e28a08e9`); a Close of a starting task is refused and leaves it
+    whole, host and page ([BUG-0481](BUGS.md#bug-0481) `a9ce00c6`,
+    [BUG-0482](BUGS.md#bug-0482) `a6eaea1b`).
+  - **Decisions** (user, 2026-12-24). Not started is eligible and
+    unticked by default; "Keep the current task" is ticked. A task with a
+    degraded audit stays open. A scan is incomplete only when something
+    could not be read. A check's finding is forgotten only after a clean
+    check covering the same files. "Close other finished tasks" is
+    replaced by the "Keep the current task" box.
+  - **Remaining.** The unread-scan rule and its two page facts; the
+    covering-check rule for standalone checks; the dialog; the full-rail
+    checkpoint with B9 replacements.
 - **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
   one trimmed plain-text note per run in History detail, in a dedicated
   History table keyed by the immutable run token. The ledger's generic
