@@ -317,7 +317,7 @@ window.addEventListener("unhandledrejection", (event) => {
     dispatchInteractive,
     readCosmeticSection,
     replaceCosmeticSection,
-  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel: createRawPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent, { cause }] = await Promise.all([
+  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel: createRawPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent, { cause, wording }] = await Promise.all([
     import("/bridge.js"),
     import("/render.js"),
     import("/icons.js"),
@@ -638,6 +638,34 @@ window.addEventListener("unhandledrejection", (event) => {
     });
   });
   galleryActions.append(previewButton, previewResult);
+  // Each press shows the next state of the Stop all dialog.
+  const stopAllPreview = createExecutionConfirmation([app, document.querySelector("#theme-options")], {
+    id: "stop-all-preview", heading: "Confirm stopping all tasks", confirm: "Stop all", least: 0, live: true,
+    consequence: "Stopped tasks are canceled and keep the changes they already made. "
+      + "If you do not stop them, what is paused stays paused until you resume it, and the rest goes on.",
+    count: (_value, message) => message,
+  });
+  document.body.append(stopAllPreview.element);
+  const stopAllStates = [
+    [cause("pausing_all"), [], false, "Keep paused"],
+    [cause("stop_all_count", { count: 12 }), [cause("stop_all_queued", { resume: true }), cause("stop_all_starting")], true, "Keep paused"],
+    [cause("stop_all_count", { count: 0 }), [], false, "Close"],
+    [cause("stop_all_delayed", { wait: true, check: true }), [], false, "Close"],
+    [cause("stop_all_unconfirmed", { usable: true }), [], false, "Close"],
+    [cause("stop_all_refused", { usable: true }), [], false, "Close"],
+  ];
+  const stopAllButton = document.createElement("button");
+  stopAllButton.type = "button";
+  stopAllButton.className = "nami-button nami-button--secondary";
+  renderText(stopAllButton, "Preview Stop all states");
+  stopAllButton.addEventListener("click", () => {
+    const [message, notes, ready, dismiss] = stopAllStates[0];
+    stopAllStates.push(stopAllStates.shift());
+    stopAllPreview.show({ destructiveOperationCount: 0, countDetail: wording(message),
+      notes: notes.map((note) => wording(note)), ready, dismiss, returnFocus: stopAllButton,
+      onCancel: () => {}, onConfirm: () => {} });
+  });
+  galleryActions.append(stopAllButton);
   document.querySelector("#about-notice-dialog")?.remove();
   const aboutPreview = createAboutNotices([app, document.querySelector("#theme-options")]);
   document.body.append(aboutPreview.element);
@@ -661,6 +689,7 @@ window.addEventListener("unhandledrejection", (event) => {
     onSettings() {},
     onPauseAll() {},
     onResumeAll() {},
+    onStopAll() {},
   });
   galleryRail.render([
     taskFixture({
@@ -3830,7 +3859,7 @@ window.addEventListener("unhandledrejection", (event) => {
     }
     const contentTop = Math.min(galleryRail.element.getBoundingClientRect().top,
       planSection.getBoundingClientRect().top);
-    const actions = [themeField, previewButton, previewResult, ...aboutButtons];
+    const actions = [themeField, previewButton, previewResult, stopAllButton, ...aboutButtons];
     const boxes = actions.map((node) => node.getBoundingClientRect());
     for (const [index, box] of boxes.entries()) {
       if (box.width <= 0 || box.height <= 0 || box.left < 0
@@ -4398,7 +4427,7 @@ window.addEventListener("unhandledrejection", (event) => {
     },
   });
   const controlRail = createTaskRail(Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings", "onPauseAll", "onResumeAll", "onStopAll"].map(name => [name, () => {}])));
   recentSection.append(controlRail.element);
   const actionGeometry = { plan: {}, inventory: {} };
   function actionSnapshot(action) {

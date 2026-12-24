@@ -15,7 +15,7 @@ const { cause } = await importAsset(process.argv[2], "causes.js", assets);
 const SESSION = "5".repeat(32), PLAN = "2".repeat(32);
 const walk = (node) => [node, ...node.children.flatMap(walk)];
 const callbacks = Object.fromEntries(["onCreate", "onSelect", "onClose", "onRetryUpdates", "onHistory", "onSettings",
-  "onPauseAll", "onResumeAll"].map((name) => [name, () => {}]));
+  "onPauseAll", "onResumeAll", "onStopAll"].map((name) => [name, () => {}]));
 
 const FORM = { source: null, target: null, attempt: null, canPlanAgain: false, setup: { can_edit: false } };
 const task = (fields = {}) => taskFixture({ taskId: "task", label: "Task", taskKind: null, sessionKind: null, sessionId: null,

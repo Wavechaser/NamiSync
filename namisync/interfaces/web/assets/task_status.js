@@ -281,30 +281,72 @@ export function taskControls(task) {
 // moment it is named; its own snapshot, once here, says when it no longer can.
 export function stopTarget(task) {
   const kinds = ["sync-plan", "inventory"];
-  let subject, able;
+  let subject;
   if (record.sessionId(task) == null) {
     const attempt = record.form(task)?.attempt;
     if (attempt?.running !== true || attempt.dispatched || !kinds.includes(attempt.kind)) return null;
-    [subject, able] = ["Folder check", true];
+    subject = "Folder check";
   } else {
     const kind = record.sessionKind(task);
     if (!kinds.includes(kind) || record.sessionState(task) !== "active") return null;
-    [subject, able] = [sessionSubject(kind), record.currentSnapshot(task) === null
-      ? !record.drainUnavailable(task) : taskControls(task).canStop];
+    subject = sessionSubject(kind);
   }
+  return Object.freeze({ subject, canStop: taskCanStop(task) });
+}
+
+// Whether a Close or a Cancel this page sent is already ending the task.
+function ending(task) {
   const stop = record.stopAttempt(task);
-  return Object.freeze({ subject, canStop: able && !stop?.pending && !stop?.accepted && !record.closeHoldsReview(task) });
+  return record.closeHoldsReview(task) || stop?.pending === true || stop?.accepted === true;
+}
+
+// Whether the task's updates stopped with its session last known active. Its own
+// controls are withheld, but a bulk request reaches it like any other.
+const unobserved = (task) => record.drainUnavailable(task) && record.sessionState(task) === "active" && !ending(task);
+
+// Whether a task of any kind can stop now: a folder check
+// whose start is not sent (an Edit setup draft's too), or an active session, by its
+// own snapshot once here, that no Close or earlier Cancel already ends.
+export function taskCanStop(task) {
+  const check = record.form(task)?.attempt;
+  if (ending(task)) return false;
+  if (check != null && !check.dispatched) return true;
+  if (record.sessionId(task) == null || record.sessionState(task) !== "active") return false;
+  return record.currentSnapshot(task) === null ? !record.drainUnavailable(task) : taskControls(task).canStop;
+}
+
+// What Stop all counts: also a task whose updates stopped, unless its last snapshot
+// said it could not stop.
+export const stoppableCount = (tasks) => [...tasks].filter((task) => taskCanStop(task)
+  || (unobserved(task) && record.currentSnapshot(task)?.can_stop !== false)).length;
+
+// A start this page has sent whose session it does not know yet: Stop all neither
+// counts it nor is sure to reach it.
+export function startUnanswered(task) {
+  const start = record.form(task)?.attempt;
+  const action = record.inventoryAction(task);
+  return record.sessionState(task) !== "active" && ((start?.dispatched === true && start.running && !start.confirming)
+    || record.executionAttempt(task)?.state === "submitting"
+    || (action?.pending === true && (action.kind === "refresh" || action.submissionStarted === true)));
 }
 
 // Pause all pauses running sessions and holds waiting ones; Resume all
 // releases paused ones. Each button is offered while some rail task shows a
-// session it would act on; the dispatcher decides at the moment of the call.
+// session it would act on; the dispatcher decides at the moment of the call. A task
+// whose updates stopped offers both, for it may have paused or resumed unseen, unless
+// its last snapshot was of work that cannot pause.
 // batch: what they can do to the page's pair batch, which no session shows
 // (setup_commands.js batchControl), or null.
 export function bulkControlAvailability(tasks, batch = null) {
   let pause = batch?.pause === true;
   let resume = batch?.resume === true;
   for (const task of tasks) {
+    if (unobserved(task)) {
+      const last = record.currentSnapshot(task);
+      if (last === null || last.can_pause || last.can_resume || ["pending", "pausing"].includes(last.lifecycle_state)) {
+        pause = resume = true;
+      }
+    }
     const snapshot = record.activeSnapshot(task);
     if (snapshot === null) continue;
     pause ||= snapshot.can_pause || snapshot.lifecycle_state === "pending";

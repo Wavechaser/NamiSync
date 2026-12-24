@@ -56,6 +56,9 @@ const { projectExecutionRow, projectExecutionSummary } = await import(moduleUrl(
 const {
   bulkControlAvailability,
   projectActiveOperationProgress,
+  startUnanswered,
+  stoppableCount,
+  taskCanStop,
   taskControls,
   taskRecoveryActions,
   taskStatusDigest,
@@ -237,6 +240,31 @@ assert.deepEqual({ ...bulkControlAvailability([railTask({ lifecycle_state: "paus
   { pause: false, resume: true });
 assert.deepEqual({ ...bulkControlAvailability([railTask({ lifecycle_state: "canceling", can_stop: false })]) },
   { pause: false, resume: false });
+// Stop all counts each kind of session the same way, and none a Close or Cancel already ends.
+const stoppable = taskWith(railTask({}), { sessionState: "active" });
+assert.equal(taskCanStop(stoppable), true);
+for (const [patch, expected] of [
+  [{ sessionKind: "integrity" }, true], [{ sessionKind: "sync-execution" }, true],
+  [{ stop: { pending: true } }, false], [{ stop: { pending: false, accepted: true } }, false],
+  [{ stop: { pending: false } }, true], [{ sessionState: "completed" }, false],
+  [{ drainUnavailable: true, recoveryRetry: () => {} }, false],
+  [{ close: { state: "waiting" } }, false], [{ close: { state: "uncertain" } }, false], [{ close: { state: "failed" } }, true],
+]) assert.equal(taskCanStop(taskWith(stoppable, patch)), expected, JSON.stringify(patch));
+assert.equal(taskCanStop(taskWith(railTask({ lifecycle_state: "canceling", can_stop: false }), { sessionState: "active" })), false);
+assert.equal(taskCanStop(taskFixture({ sessionId: digestSession, sessionState: "active", snapshot: null })), true, "not seen yet");
+assert.equal(stoppableCount([stoppable, taskFixture({}), stoppable]), 2);
+// A start sent and not answered yet, of any kind; not one still asking the user.
+for (const [fields, expected] of [
+  [{ executionAttempt: { state: "submitting" } }, true], [{ executionAttempt: { state: "confirming" } }, false],
+  [{ inventoryAction: { pending: true, kind: "refresh" } }, true],
+  [{ inventoryAction: { pending: true, submissionStarted: true } }, true], [{ inventoryAction: { pending: true } }, false],
+  [{ form: { attempt: { running: true, dispatched: true } } }, true],
+  [{ form: { attempt: { running: true, dispatched: true, confirming: true } } }, false],
+  [{ form: { attempt: { running: true, dispatched: false } } }, false],
+]) {
+  assert.equal(startUnanswered(taskFixture({ sessionState: "completed", ...fields })), expected, JSON.stringify(fields));
+  assert.equal(startUnanswered(taskFixture({ sessionState: "active", ...fields })), false, "its session is known and counted");
+}
 const heldDigest = taskStatusDigest(taskFixture({ sessionId: digestSession, sessionKind: "sync-execution", sessionState: "active",
   executionExists: true,
   snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) }));
@@ -250,15 +278,35 @@ const heldScan = taskStatusDigest(taskFixture({ sessionId: digestSession, taskKi
   { bulkResumeAvailable: true });
 assert.equal(heldScan.title, "Paused, not started");
 assert.equal(heldScan.detail, "Paused before it started. Use Resume all to start it.");
-// Lost observation preserves last progress while withdrawing session and bulk controls.
+// A bulk request reaches a task whose updates stopped, so the bulk buttons and Stop
+// all's count keep it, while its own controls are withheld.
+const active = (patch) => taskWith(railTask(patch), { sessionState: "active", drainUnavailable: true, recoveryRetry: () => {} });
+for (const [patch, both, stops] of [
+  [{ can_pause: true }, true, 1], [{ lifecycle_state: "pending" }, true, 1], [{ lifecycle_state: "pausing" }, true, 1],
+  [{ lifecycle_state: "paused", can_resume: true }, true, 1], [{}, false, 1],
+  [{ lifecycle_state: "canceling", can_stop: false }, false, 0],
+]) {
+  const task = active(patch);
+  assert.deepEqual([{ ...bulkControlAvailability([task]) }, stoppableCount([task]), taskCanStop(task)],
+    [{ pause: both, resume: both }, stops, false], JSON.stringify(patch));
+  assert.equal(taskControls(task).canStop, false);
+}
+const unseen = taskWith(active({ can_pause: true }), { snapshot: null });
+assert.deepEqual([{ ...bulkControlAvailability([unseen]) }, stoppableCount([unseen]), taskCanStop(unseen)],
+  [{ pause: true, resume: true }, 1, false]);
+for (const patch of [{ sessionState: "completed" }, { stop: { pending: true } }, { stop: { pending: false, accepted: true } },
+  { close: { state: "waiting" } }]) {
+  const task = taskWith(active({ can_pause: true }), patch);
+  assert.deepEqual([{ ...bulkControlAvailability([task]) }, stoppableCount([task])], [{ pause: false, resume: false }, 0], JSON.stringify(patch));
+}
+// Lost observation preserves last progress while withdrawing session controls.
 for (const state of ["running", "paused", "pending"]) {
   const current = railTask({lifecycle_state:state, session_progress:"continuation",
     can_pause:state === "running", can_resume:state === "paused"});
   const lost = taskWith(current, {drainUnavailable:true, recoveryRetry:() => {}});
   assert.deepEqual({...taskControls(lost)}, {state, canPause:false, canResume:false, canStop:false});
-  assert.deepEqual({...bulkControlAvailability([lost])}, {pause:false, resume:false});
   const healthy = railTask({can_pause:true});
-  assert.deepEqual({...bulkControlAvailability([lost, healthy])}, {pause:true, resume:false});
+  assert.deepEqual({...bulkControlAvailability([lost, healthy])}, {pause:true, resume:false}, "its session was not active");
   const digest = taskStatusDigest(lost);
   assert.equal(digest.title, "Updates unavailable");
   assert.equal(digest.progress.value, lost.snapshot.snapshot.presentation.value);

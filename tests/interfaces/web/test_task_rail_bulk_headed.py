@@ -1,4 +1,4 @@
-"""Installed-wheel headed journeys for the rail's Pause all and Resume all, a commitment it holds, and many scans ending together."""
+"""Installed-wheel headed journeys for the rail's Pause all, Resume all and Stop all, a commitment it holds, and many scans ending together."""
 
 from __future__ import annotations
 
@@ -180,3 +180,70 @@ def test_scans_canceled_together_all_release_although_the_host_refuses_some_as_b
     # The host saw each session's release once; the refused ones came again.
     assert len(host["refused"]) == child.BURST_REFUSED
     assert sorted(host["released"]) == sorted(host["sessions"])
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_stop_all_keeps_everything_paused_until_confirmed_and_then_cancels_it(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
+) -> None:
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    evidence, data, source, targets = (
+        require_absolute_local_test_root(root / name) for name in ("evidence", "data", "source", "targets"))
+    for directory in (evidence, data, targets):
+        directory.mkdir(parents=True, exist_ok=True)
+    token = uuid4().hex
+    title = f"NamiSync Stop All {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
+        "--source", source, "--screenshot", evidence / "unused.png", "--stop-all", targets,
+        "--mutex", rf"Local\NamiSync.StopAll.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(180.0)) as (_, initial):
+        report = initial["report"]
+    (evidence / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+    host = json.loads((evidence / "stop-all.json").read_text(encoding="utf-8"))
+    for name in child.STOP_ALL_SCREENSHOTS:
+        assert (evidence / f"{name}.png").is_file(), name
+
+    # Open: a scan that cannot pause, one waiting behind it and three executions are counted.
+    counted, dropped, kept = report["counted"], report["dropped"], report["kept"]
+    assert (counted["count"], counted["dismiss"], counted["notes"]) == ("5 tasks can be stopped.", "Keep paused", [])
+    # The scan ends while it is open: it is counted no more and keeps its result.
+    assert dropped["ready"] is True and dropped["titles"]["Task 4"] == "Inventory scan completed"
+    # Left with Escape, all the others stay held, and the focus is back on the button.
+    held = {"Task 1": "Paused, not started", "Task 2": "Paused, not started",
+            "Task 3": "Paused, not started", "Task 4": "Inventory scan completed", "Task 5": "Paused, not started"}
+    assert kept["titles"] == held
+    assert kept["bulk"] == {"Pause all": False, "Resume all": True, "Stop all": True}
+    assert kept["focused"] == "Stop all"
+    assert report["resumed"]["notice"] == "Resumed 4."
+
+    # Again, inside the first copy, in the smallest window and with every task to stop filtered out.
+    smallest, canceled = report["counted_smallest"], report["canceled"]
+    assert smallest["window"][0] <= 1024 and smallest["window"][1] <= 640
+    assert smallest["count"] == "3 tasks can be stopped."
+    assert smallest["hidden"].endswith("hidden by the filter.")
+    assert smallest["header_within"] == [True] * 4 and smallest["header_row"] == 1
+    assert (smallest["dialog_within"], smallest["text_within"], smallest["scrolls"]) == (True, True, False)
+    assert canceled["notice"] == "Cancel requested for 3 tasks."
+    assert canceled["titles"] == {
+        "Task 1": "Execution canceled", "Task 2": "Execution did not start", "Task 3": "Execution did not start",
+        "Task 4": "Inventory scan completed", "Task 5": "Inventory scan completed"}
+    # Nothing read canceled before the cancel was asked for.
+    for notice, titles in canceled["seen"]:
+        if any("ancel" in title or "did not start" in title for title in titles.values()):
+            assert notice in ("Requesting cancel…", "Cancel requested for 3 tasks."), titles
+    zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling"), 0)
+    assert host["controls"] == [
+        {"action": "pause", "result": {**zero, "held": 4, "still_running": 1}},
+        {"action": "resume", "result": {**zero, "resumed": 4}},
+        {"action": "pause", "result": {**zero, "held": 2, "already_pausing": 0, "paused": 1}},
+        {"action": "cancel", "result": {**zero, "canceling": 3}},
+    ]
+
+    # The copy keeps what it had published and publishes no more; the others wrote nothing.
+    first, *others = (targets / name for name in child.STOP_ALL_COPIES)
+    assert 0 < len(host["copied"]) < child.STOP_ALL_FILES
+    assert sorted(path.relative_to(first).as_posix() for path in first.rglob("*") if path.is_file()) == host["copied"]
+    assert [list(target.iterdir()) for target in others] == [[], []]

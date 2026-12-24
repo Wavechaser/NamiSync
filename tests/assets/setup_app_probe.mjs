@@ -332,7 +332,8 @@ async function loadScenario({
         const shown = { id: options.id, open: true, ...request };
         harness.confirmations.push(shown);
         return () => { shown.open = false; };
-      } });
+      },
+      update(request) { Object.assign(harness.confirmations.findLast(({ id }) => id === options.id), request); } });
     // scenario ${scenarioId}
   `;
   const real = await assetModules(process.argv[2]);
@@ -4758,6 +4759,151 @@ cases.set("batch-halt-cap", async () => {
   await s.resume();
   await until(() => s.started.length === 48, "all 48 are created");
   assert.deepEqual([s.created.length, new Set(s.states()).size, s.states()[0]], [48, 1, "created"]);
+});
+
+// Stop all halts the batch at its click and ends what the page has not sent; a pair
+// being created finishes, and what is queued waits for Resume all.
+async function stopAllScenario(pairs) {
+  const s = await haltScenario(pairs);
+  const says = () => {
+    const { countDetail, notes, ready, dismiss } = s.harness.confirmations.at(-1);
+    return [countDetail, notes, ready, dismiss];
+  };
+  return { ...s, says, sent: () => s.requests.map(({ action }) => action),
+    stop() { s.railCallbacks.onStopAll(() => null); return s.harness.confirmations.at(-1); } };
+}
+const QUEUED = "Queued pairs stay queued. Resume all would create them.";
+const STARTING = "A task still starting is not counted. If it starts after the stop, use its own Cancel.";
+
+cases.set("stop-all-batch", async () => {
+  const s = await stopAllScenario(3);
+  s.stop();
+  assert.deepEqual([s.harness.confirmations, s.sent()], [[], []], "queued pairs alone are nothing to stop");
+  const { startPlan } = s.harness;
+  let release = null;
+  s.harness.startPlan = (...values) => { release ??= s.hold("create"); return startPlan(...values); };
+  s.callbacks.onStartBatch();
+  await until(() => s.harness.drains.length === 1, "the first pair's task is listed");
+  await until(() => s.created.length === 2, "the second is being created");
+  const asked = s.stop();
+  assert.deepEqual([asked.id, s.requests[0].halted, s.sent()], ["stop-all-confirmation", true, ["pause"]],
+    "the batch is halted before Pause all is sent");
+  assert.deepEqual(s.says(), ["Pausing all tasks…", [QUEUED, STARTING], false, "Keep paused"]);
+  s.requests[0].reply.resolve({ ...NO_COUNTS, held: 1 });
+  await s.settle();
+  assert.deepEqual(s.says(), ["1 task can be stopped.", [QUEUED, STARTING], true, "Keep paused"]);
+  release();
+  await s.settle();
+  assert.deepEqual([s.says(), s.states()], [["2 tasks can be stopped.", [QUEUED], true, "Keep paused"], ["created", "created", "queued"]]);
+  asked.onConfirm();
+  s.requests[1].reply.resolve({ ...NO_COUNTS, canceling: 2 });
+  await s.settle();
+  assert.deepEqual([s.sent(), s.notice(), s.states()[2], s.offers().resume],
+    [["pause", "cancel"], "Cancel requested for 2 tasks.", "queued", true]);
+  await s.resume();
+  await until(() => s.started.length === 3, "Resume all creates it");
+});
+
+// The same folder check Cancel ends is ended by the confirm, and by nothing before it.
+cases.set("stop-all-folder-check", async () => {
+  for (const confirmed of [true, false]) {
+    const s = await stopAllScenario(0);
+    const { harness, callbacks } = s;
+    callbacks.onEdit("source", "C:\\one");
+    callbacks.onEdit("target", "D:\\one");
+    const release = s.hold("source");
+    callbacks.onStartPlan();
+    await until(() => s.admitted.length === 1, "a folder is being checked");
+    const asked = s.stop();
+    s.requests[0].reply.resolve(NO_COUNTS);
+    await s.settle();
+    assert.deepEqual([s.says(), harness.model.attempt === null], [["1 task can be stopped.", [], true, "Close"], false],
+      "nothing was paused, so nothing is kept so");
+    if (confirmed) {
+      asked.onConfirm();
+      assert.deepEqual([harness.model.attempt, wording(harness.model.actionMessage)], [null, "Folder check canceled. Nothing was started."]);
+      s.requests[1].reply.resolve(NO_COUNTS);
+    } else asked.onCancel();
+    release();
+    await s.settle();
+    assert.deepEqual([s.sent(), s.started.length], confirmed ? [["pause", "cancel"], 0] : [["pause"], 1]);
+    if (confirmed) assert.equal(s.notice(), "Stopped 1 folder check. Nothing else was left to stop.");
+  }
+  // Its cancel refused or lost, the notice still names the check it ended.
+  for (const [lost, said] of [
+    [false, "Stopped 1 folder check. Stop all did not run for other tasks. Check the task statuses."],
+    [true, "Stopped 1 folder check. Stop all could not be confirmed for other tasks. Check the task statuses."],
+  ]) {
+    const s = await stopAllScenario(0);
+    s.callbacks.onEdit("source", "C:\\one");
+    s.callbacks.onEdit("target", "D:\\one");
+    const release = s.hold("source");
+    s.callbacks.onStartPlan();
+    await until(() => s.admitted.length === 1, "a folder is being checked");
+    const asked = s.stop();
+    s.requests[0].reply.resolve(NO_COUNTS);
+    await s.settle();
+    asked.onConfirm();
+    s.requests[1].reply.reject(lost ? new s.harness.OutcomeUnavailableError() : new Error("bridge_busy"));
+    release();
+    await s.settle();
+    assert.deepEqual([s.notice(), s.started.length], [said, 0]);
+  }
+});
+
+// The dialog's note on a pair being created comes with the create, not its folder check.
+cases.set("stop-all-batch-creating", async () => {
+  const s = await stopAllScenario(1);
+  const folders = s.hold("source"), create = s.hold("create");
+  const creating = () => [s.states()[0], s.harness.batchControl.creating];
+  s.callbacks.onStartBatch();
+  await until(() => s.admitted.length === 1, "its folders are being checked");
+  assert.deepEqual(creating(), ["submitting", false]);
+  folders();
+  await until(() => s.created.length === 1, "its task is being created");
+  assert.deepEqual(creating(), ["submitting", true]);
+  create();
+  await s.settle();
+  assert.deepEqual(creating(), ["created", false]);
+});
+
+// A start already sent has no session to count, and is not abandoned.
+cases.set("stop-all-start-sent", async () => {
+  const s = await stopAllScenario(0);
+  const { harness, callbacks } = s;
+  const { startPlan } = harness;
+  const reply = deferred();
+  let sent = null;
+  harness.startPlan = (...values) => { sent = values; return reply.promise; };
+  callbacks.onEdit("source", "C:\\one");
+  callbacks.onEdit("target", "D:\\one");
+  callbacks.onStartPlan();
+  await until(() => sent !== null, "the start is sent");
+  const { startUnanswered, stoppableCount, taskCanStop } = await import(pathToFileURL(join(process.argv[2], "task_status.js")).href);
+  const task = harness.probe.task(TASK_A);
+  assert.deepEqual([startUnanswered(task), taskCanStop(task), stoppableCount([task])], [true, false, 0]);
+  reply.resolve(await startPlan(...sent));
+  await s.settle();
+  assert.deepEqual([startUnanswered(task), taskCanStop(task)], [false, true], "its session is counted once the page knows it");
+});
+
+// Pause all refused before it is sent is answered at once; a dialog that cannot open sends nothing.
+cases.set("stop-all-not-sent", async () => {
+  const s = await stopAllScenario(1);
+  s.callbacks.onStartBatch();
+  await until(() => s.harness.drains.length === 1, "the pair's task is listed");
+  const { controlAllTasks } = s.harness;
+  s.harness.controlAllTasks = () => { throw new Error("closed"); };
+  s.stop();
+  assert.equal(s.says()[0], "Pause all did not run. Nothing was stopped. Close this, then select Stop all again in a moment.");
+  s.harness.confirmations.at(-1).onCancel();
+  s.harness.controlAllTasks = controlAllTasks;
+  const push = s.harness.confirmations.push;
+  s.harness.confirmations.push = () => { throw new Error("no dialog"); };
+  s.railCallbacks.onStopAll(() => null);
+  s.harness.confirmations.push = push;
+  await s.settle();
+  assert.deepEqual([s.sent(), s.notice()], [[], "Stop all did not run. Try again in a moment."]);
 });
 
 // Why a start was refused ends with the task's next Close or session.

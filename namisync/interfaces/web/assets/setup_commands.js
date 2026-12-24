@@ -94,13 +94,15 @@ export function createSetupCommands({
     return true;
   }
 
-  // What Pause all and Resume all can do to the batch now, and whether it is halted.
+  // What Pause all and Resume all can do to the batch now, whether it is halted, and
+  // whether a pair's task is being created, which no halt stops.
   function batchControl() {
     const run = haltedBatch();
     return Object.freeze({
       pause: batchRunning() && batch.halted !== batch.running && hasUnsent(batch.running),
       resume: run !== null && canRunBatch(tasks.get(run.originTaskId)),
       halted: run !== null,
+      creating: batch.running?.row?.state === "submitting" && !unsentRow(batch.running.row),
     });
   }
 

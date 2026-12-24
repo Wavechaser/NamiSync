@@ -8,7 +8,7 @@ from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
 PROJECT_ROOT = Path(__file__).parents[3]
 
 
-@pytest.mark.parametrize("scenario", ("rail", "app"))
+@pytest.mark.parametrize("scenario", ("rail", "app", "stop"))
 def test_bulk_controls(scenario: str) -> None:
     node = _node_executable()
     assert node is not None, "Node.js is required for the bulk-control witness"

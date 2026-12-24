@@ -6,6 +6,9 @@ scan is held by Pause all and canceled, and its edited Setup replaces the task
 
 With --burst twelve queued scans are canceled together, the host refuses the
 first releases as busy and holds another one (M2-B10c).
+
+With --stop-all the rail's Stop all is left once and confirmed once, over scans
+and three executions, one of them stopped inside its copy (M2-B10c).
 """
 
 from __future__ import annotations
@@ -91,7 +94,7 @@ class _Queue:
             (self.source / name).mkdir()
             (self.source / name / "item.txt").write_bytes(_BYTES)
         if self.target is not None:
-            self._plan(registry)
+            self._plan(registry, self.folders[0], self.target, 1)
         for index, name in enumerate(self.folders):
             folder = self.source / name
             shell = registry.create_task_shell(f"{index + 1:032x}")
@@ -105,16 +108,16 @@ class _Queue:
                 self.release.set()
                 raise RuntimeError("first rail bulk scan did not enter")
 
-    def _plan(self, registry: object) -> None:
+    def _plan(self, registry: object, folder: str, target: Path, number: int) -> None:
         from namisync.workflows import LocationCandidate
         from namisync.workflows.views import PreservationSettingsView, SetupOptionsView
 
-        shell = registry.create_task_shell("a" * 32)
+        shell = registry.create_task_shell(f"{number + 200:032x}")
         started = registry.start_setup_plan(
-            shell.task_id, LocationCandidate.literal(str(self.source / self.folders[0])),
-            LocationCandidate.literal(str(self.target)),
+            shell.task_id, LocationCandidate.literal(str(self.source / folder)),
+            LocationCandidate.literal(str(target)),
             SetupOptionsView((), "trash", True, PreservationSettingsView(False, True, False), False, False),
-            command_id="b" * 32, wire_intent=("headed-commitment", str(self.target)),
+            command_id=f"{number + 300:032x}", wire_intent=("headed-commitment", str(target)),
         )
         deadline = time.monotonic() + 30
         while registry._lifecycle._dispatcher.get(started.session_id).result is None:
@@ -454,6 +457,177 @@ class _Burst:
         drive_page_steps(window, _BURST_STEPS, step_script, {}, recorder, retained, screenshots)
 
 
+STOP_ALL_SCANS = ("scan-1", "scan-2")
+STOP_ALL_COPIES = ("copy-1", "copy-2", "copy-3")
+STOP_ALL_FILES = 6
+STOP_ALL_SCREENSHOTS = ("stop-all-count", "stop-all-smallest", "stop-all-canceled")
+_STOP_ALL_HELPERS = r"""
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const shown = (element) => element instanceof Element && element.checkVisibility();
+const usable = (element) => shown(element) && !element.disabled && element.ariaDisabled !== "true";
+const cards = () => [...document.querySelectorAll(".nami-task-rail__items .nami-task-card[data-task-label]")];
+const card = (label) => cards().find((value) => value.dataset.taskLabel === label);
+const titles = () => Object.fromEntries(cards().map((value) =>
+  [value.dataset.taskLabel, value.querySelector(".nami-task-card__title")?.textContent ?? null]));
+const review = () => [...document.querySelectorAll(".nami-plan-review")].find(shown) ?? null;
+const bulk = (label) => document.querySelector(`.nami-task-rail__bulk[aria-label="${label}"]`);
+const notice = () => document.querySelector(".nami-task-rail__notice").textContent;
+const dialog = document.querySelector("#stop-all-confirmation");
+const count = () => dialog.querySelector("#stop-all-confirmation-count").textContent;
+const keep = dialog.querySelector("[data-cancel-execution]");
+const stop = dialog.querySelector("[data-confirm-execution]");
+const facts = () => ({titles: titles(), notice: notice(), open: dialog.open, count: count(), ready: usable(stop),
+  dismiss: keep.textContent, notes: [...dialog.querySelectorAll("#stop-all-confirmation-notes p")].map((line) => line.textContent),
+  focused: document.activeElement?.ariaLabel ?? document.activeElement?.textContent ?? null,
+  hidden: document.querySelector(".nami-task-rail__hidden").textContent,
+  bulk: Object.fromEntries(["Pause all", "Resume all", "Stop all"].map((label) => [label, usable(bulk(label))]))});
+const point = (element) => {
+  const rect = element.getBoundingClientRect();
+  return {click: {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2}};
+};
+async function until(condition, label) {
+  for (let attempt = 0; attempt < 1600; attempt += 1) {
+    const value = condition();
+    if (value) return value;
+    await sleep(25);
+  }
+  throw new Error(`timed out waiting for ${label}: ${JSON.stringify(facts())}`);
+}
+async function execute(label) {
+  card(label).click();
+  (await until(() => {
+    const button = review()?.querySelector('[data-action="execute"]');
+    return card(label).ariaCurrent === "page" && usable(button) && button;
+  }, `Execute for ${label}`)).click();
+  await until(() => titles()[label] === "Waiting to start", `${label} waiting`);
+}
+"""
+_STOP_ALL_STEPS = (
+    ("waiting", r"""
+  await until(() => cards().length === 5, "the tasks");
+  for (const label of ["Task 1", "Task 2", "Task 3"]) await execute(label);
+  return facts();
+""", None),
+    ("press_first", 'return point(await until(() => usable(bulk("Stop all")) && bulk("Stop all"), "Stop all"));', None),
+    ("counted", r"""
+  await until(() => stop.disabled === false, "Pause all's answer");
+  return facts();
+""", STOP_ALL_SCREENSHOTS[0]),
+    # The host lets the running scan finish before this one.
+    ("dropped", r"""
+  await until(() => count() === "4 tasks can be stopped." && titles()["Task 4"] === "Inventory scan completed", "the count to drop");
+  return facts();
+""", None),
+    ("leave", 'return {key: "Escape"};', None),
+    ("kept", r"""
+  await until(() => !dialog.open, "the dialog to close");
+  await sleep(500);
+  return facts();
+""", None),
+    ("press_resume", 'return point(bulk("Resume all"));', None),
+    # The host waits for the first execution to be inside its copy before the next.
+    ("resumed", r"""
+  await until(() => titles()["Task 5"] === "Inventory scan completed" && /^Execut/.test(titles()["Task 1"]), "the copy");
+  return facts();
+""", None),
+    ("smallest", 'return {resize: [1024, 640]};', None),
+    ("press_second", r"""
+  await until(() => innerWidth <= 1024 && innerHeight <= 640, "the smallest window");
+  document.querySelector('.nami-task-rail [data-filter="finished"]').click();
+  window.stopAllSeen = [];
+  setInterval(() => {
+    const now = JSON.stringify([notice(), titles()]);
+    if (window.stopAllSeen.at(-1) !== now) window.stopAllSeen.push(now);
+  }, 5);
+  return point(bulk("Stop all"));
+""", None),
+    ("counted_smallest", r"""
+  await until(() => stop.disabled === false, "Pause all's answer");
+  await sleep(400);
+  const rail = document.querySelector(".nami-task-rail").getBoundingClientRect();
+  const within = (inner, outer) => inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5
+    && inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
+  const header = [...document.querySelectorAll(".nami-task-rail__bulk"), document.querySelector('.nami-task-rail__actions button:last-child')];
+  const box = dialog.getBoundingClientRect();
+  return {...facts(), window: [innerWidth, innerHeight],
+    header_within: header.map((button) => within(button.getBoundingClientRect(), rail)),
+    header_row: new Set(header.map((button) => Math.round(button.getBoundingClientRect().top))).size,
+    dialog_within: within(box, {left: 0, top: 0, right: innerWidth, bottom: innerHeight}),
+    text_within: [...dialog.querySelectorAll("h2, p, button")].filter(shown).every((element) =>
+      within(element.getBoundingClientRect(), box) && element.scrollWidth <= element.clientWidth + 1),
+    scrolls: dialog.scrollHeight > dialog.clientHeight};
+""", STOP_ALL_SCREENSHOTS[1]),
+    ("confirm", "return point(stop);", None),
+    ("canceled", r"""
+  await until(() => !dialog.open && ["Task 1", "Task 2", "Task 3"].every((label) => /cancel+ed|did not start/i.test(titles()[label])),
+    "the canceled executions");
+  await until(() => /^Cancel requested/.test(notice()), "the answer");
+  return {...facts(), seen: window.stopAllSeen.map((value) => JSON.parse(value))};
+""", STOP_ALL_SCREENSHOTS[2]),
+)
+
+
+class _StopAll(_Queue):
+    """Two scans, the first gated, ahead of three planned copies; the first copy stops inside a file."""
+
+    def __init__(self, source: Path, targets: Path) -> None:
+        super().__init__(source, STOP_ALL_SCANS)
+        self.targets = targets
+        self.copying = threading.Event()
+        self.copied: list[str] = []
+
+    def bind(self, registry: object) -> None:
+        for number, name in enumerate(STOP_ALL_COPIES, 1):
+            folder = self.source.with_name("copies") / name
+            folder.mkdir(parents=True)
+            for index in range(STOP_ALL_FILES):
+                (folder / f"file-{index}.txt").write_bytes(_BYTES)
+            (self.targets / name).mkdir(parents=True)
+            self._plan(registry, str(folder), self.targets / name, number)
+        runtime = registry._lifecycle._runtime
+        execute = runtime._deps.executor
+
+        def gated(*args: object, **kwargs: object) -> object:
+            from namisync.core.events import Progress
+            from namisync.core.session import RunContext
+
+            context = args[1]
+            items: set[object] = set()
+
+            def emit(body: object) -> None:
+                if type(body) is Progress and body.item_id is not None:
+                    items.add(body.item_id)
+                    if len(items) == 3 and not self.copying.is_set():
+                        self.copied = self.published(STOP_ALL_COPIES[0])
+                        self.copying.set()
+                        while True:  # Until Pause all stops it here.
+                            context.checkpoint()
+                            time.sleep(0.01)
+                context.emit(body)
+
+            policies = replace(args[3], progress_interval_seconds=0)
+            return execute(args[0], RunContext(emit, context.checkpoint), args[2], policies, *args[4:], **kwargs)
+
+        runtime._deps = replace(runtime._deps, executor=gated)
+        super().bind(registry)
+
+    def published(self, name: str) -> list[str]:
+        return sorted(path.name for path in (self.targets / name).rglob("*") if path.name.startswith("file-"))
+
+    def drive(self, window: object, recorder: StepRecorder, retained: list[object], screenshots: Path) -> None:
+        names = {body: name for name, body, _capture in _STOP_ALL_STEPS}
+
+        def step_script(body: str, _paths: dict[str, object]) -> str:
+            if names[body] == "dropped":
+                self.release.set()
+            elif names[body] == "smallest" and not self.copying.wait(30):
+                raise RuntimeError("the first copy did not reach its third file")
+            return ("(async () => {" + _STOP_ALL_HELPERS + "\ntry {" + body
+                    + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
+
+        drive_page_steps(window, _STOP_ALL_STEPS, step_script, {}, recorder, retained, screenshots)
+
+
 def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, object]) -> None:
     facts = value.get("facts") if type(value) is dict else None
     screenshot.with_name("rail-bulk-timeout.json").write_text(
@@ -468,13 +642,16 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
     from namisync.interfaces.web.paths import AppPaths
 
     commitment = arguments.commitment is not None
-    queue = (_Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment
+    stop_all = _StopAll(arguments.source, arguments.stop_all) if arguments.stop_all is not None else None
+    queue = stop_all or (_Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment
              else _Queue(arguments.source, BURST_FOLDERS if arguments.burst else _FOLDERS))
     burst = _Burst(queue) if arguments.burst else None
     retained: list[object] = []
 
     def drive(window: object) -> None:
-        if burst is not None:
+        if stop_all is not None:
+            stop_all.drive(window, recorder, retained, arguments.screenshot.parent)
+        elif burst is not None:
             burst.drive(window, recorder, retained, arguments.screenshot.parent)
         elif commitment:
             _drive_commitment(window, queue, recorder, retained, arguments.screenshot.parent)
@@ -507,6 +684,9 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
         arguments.screenshot.with_name("burst.json").write_text(json.dumps({
             "sessions": [session["session_id"] for session in queue.sessions], "held": burst.held,
             "refused": burst.refused, "released": burst.released}), encoding="utf-8")
+    if stop_all is not None:
+        arguments.screenshot.with_name("stop-all.json").write_text(json.dumps({
+            **stop_all.snapshot(), "copied": stop_all.copied}), encoding="utf-8")
     recorder.finish(code, True)
     return code
 
@@ -521,8 +701,9 @@ def main() -> int:
     parser.add_argument("--title", required=True)
     parser.add_argument("--commitment", type=Path, help="the target of the commitment journey")
     parser.add_argument("--burst", action="store_true", help="run the journey of many scans canceled together")
+    parser.add_argument("--stop-all", type=Path, help="the folder of targets of the Stop all journey")
     arguments = parser.parse_args()
-    recorder = (_Recorder if arguments.commitment is None and not arguments.burst else StepRecorder)(
+    recorder = (_Recorder if arguments.commitment is None and arguments.stop_all is None and not arguments.burst else StepRecorder)(
         EvidencePaths(arguments.evidence_dir.resolve()))
     try:
         return _run(arguments, recorder)

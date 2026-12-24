@@ -2,19 +2,21 @@ import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
 import { createFilterMenu } from "./filter_menu.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
-import { wording } from "./causes.js";
-import { TASK_GROUPS, bulkControlAvailability, cardTone, restartOffers, selectTaskExecution, taskErrorText, taskGroup, taskRecoveryActions, taskStatusDigest, taskWording } from "./task_status.js";
+import { cause, wording } from "./causes.js";
+import { TASK_GROUPS, bulkControlAvailability, cardTone, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskGroup, taskRecoveryActions, taskStatusDigest, taskWording } from "./task_status.js";
 
 const BULK_ACTIONS = Object.freeze({
-  pause: Object.freeze({ label: "Pause all", glyph: "pause", running: "Pausing all tasks…" }),
+  pause: Object.freeze({ label: "Pause all", glyph: "pause", running: wording(cause("pausing_all")) }),
   resume: Object.freeze({ label: "Resume all", glyph: "play-filled", running: "Resuming all tasks…" }),
+  // Always confirmed first (task_commands.js stopAllTasks); this words the cancel it then sends.
+  cancel: Object.freeze({ label: "Stop all", glyph: "stop", running: "Requesting cancel…" }),
 });
 
 // The pages a render can name; any other value is a caller's mistake.
 const PAGES = Object.freeze(["task", "draft", "settings", "history", "locations", "database"]);
 
-export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll }) {
-  if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll]
+export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll, onStopAll }) {
+  if (![onCreate, onSelect, onClose, onRetryUpdates, onHistory, onSettings, onPauseAll, onResumeAll, onStopAll]
     .every((callback) => typeof callback === "function")) {
     throw new TypeError("task rail callbacks must be callable");
   }
@@ -34,7 +36,11 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   create.title = "New task";
   create.addEventListener("click", onCreate);
   const bulkButtons = new Map();
-  for (const [action, callback] of [["pause", onPauseAll], ["resume", onResumeAll]]) {
+  // Where the focus goes from a bulk button that cannot hold it.
+  const nextHeaderButton = () => [...bulkButtons.values(), create].find((button) => !button.disabled) ?? null;
+  // Asked as the Stop all dialog closes.
+  const afterStopAll = () => bulkButtons.get("cancel").disabled ? nextHeaderButton() : bulkButtons.get("cancel");
+  for (const [action, callback] of [["pause", onPauseAll], ["resume", onResumeAll], ["cancel", () => onStopAll(afterStopAll)]]) {
     const button = document.createElement("button");
     button.classList.add("nami-icon-button", "nami-button--clear", "nami-task-rail__bulk");
     button.type = "button";
@@ -47,7 +53,11 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   }
   const actions = document.createElement("div");
   actions.classList.add("nami-task-rail__actions");
-  actions.append(bulkButtons.get("pause"), bulkButtons.get("resume"), create);
+  actions.append(...bulkButtons.values(), create);
+  // One press is one action: the focus moves between these buttons while a key is held.
+  actions.addEventListener("keydown", (event) => {
+    if (event.repeat && ["Enter", " "].includes(event.key)) event.preventDefault();
+  });
   // The bulk result stays readable until the next bulk request replaces it.
   const notice = document.createElement("p");
   notice.classList.add("nami-task-rail__notice");
@@ -122,7 +132,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   });
 
   function renderBulkControl(tasks, bulkControl, batch) {
-    const available = bulkControlAvailability(tasks, batch);
+    const available = { ...bulkControlAvailability(tasks, batch), cancel: stoppableCount(tasks) > 0 };
     const running = bulkControl?.running === true;
     const focused = document.activeElement ?? null;
     for (const [action, button] of bulkButtons) {
@@ -137,8 +147,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       button.title = button.ariaLabel;
     }
     if (focused !== null && [...bulkButtons.values()].includes(focused) && focused.disabled) {
-      const next = [...bulkButtons.values(), create].find((button) => !button.disabled) ?? null;
-      next?.focus?.();
+      nextHeaderButton()?.focus?.();
     }
     renderText(notice, running ? wording(bulkControl.recovery?.message) ?? BULK_ACTIONS[bulkControl.action].running
       : wording(bulkControl?.message) ?? "");

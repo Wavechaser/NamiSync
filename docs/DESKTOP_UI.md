@@ -951,7 +951,7 @@ that origin but leaves Check available for a later submission in the running
 batch. Created tasks are not rolled back.
 
 Pause all also halts the running batch, at the click and before its command is
-sent (`haltBatch` in `setup_commands.js`, for any control that must stop it).
+sent (`haltBatch` in `setup_commands.js`), and Stop all does so through it.
 The batch checks the halt before each pair, after preparing its settings and after
 each folder check; a pair stopped there is queued again as it was. A pair whose task
 is being created finishes; if its scan reaches the host after the host's pause, it
@@ -1315,6 +1315,17 @@ tests-only exit-animation barrier proves background blocking, not product latenc
 zero-motion may close in one frame. Preview uses the same dialog with no effects,
 not a second production command. Plan Again eligibility follows dispatch blockers;
 an unsubmitted click never displays a completed-request message.
+A `live` confirmation, so far only Stop all's, can restate its count, notes, dismiss
+label and readiness while open (`update`). Its confirm stays disabled until it is
+ready, its count is a `role="status"`, and unchanged text is not written again. A
+confirm that is withdrawn passes its focus to the dismiss button.
+
+A pointer confirms only with a press that began while the confirm was ready, and not
+with the second click of a double-click. A key held down is one press, here and on the
+rail's header buttons. One confirmation shows at a time: one asked for while another is
+open or closing, such as a replacement's while Stop all's is, waits until that has
+closed. Waiting sends nothing, and it ends unshown if its task goes. The page behind is
+saved once, by the dialog that shows, and restored as it closes.
 
 ### Shell layout and Settings
 
@@ -1400,16 +1411,17 @@ child are Active while it is made and need attention when its outcome is unknown
 Pairs not sent yet leave their origin Not started and its Close open, those of a
 halted batch included.
 
-The filter hides cards and removes none: Pause all and Resume all still reach every
-task. The current task always shows. A card that leaves the chosen groups hides at
+The filter hides cards and removes none: Pause all, Resume all and Stop all still
+reach every task. The current task always shows. A card that leaves the chosen groups hides at
 once, unless it holds the focus; then it hides when the focus leaves it. A press in
 the rail moves no card before its click lands. A task new to the rail, whatever
 created it, returns the filter to All; a refused creation does not. The line under
 the menu, "101 tasks hidden by the filter.", is not a live region. The choice lasts
 as long as the page.
 
-Pause all and Resume all sit before New task in the rail header as transparent
-icon-only 32 px buttons (Regular Pause, Filled Play) named and titled by action.
+Pause all, Resume all and Stop all sit before New task in the rail header as
+transparent icon-only 32 px buttons (Regular Pause, Filled Play, Regular Stop) named
+and titled by action.
 Each is enabled from the live snapshots' lifecycle and server capabilities, never
 from labels: Pause all when some session has `can_pause` or is waiting to start
 (`lifecycle_state` `pending`, not yet run or released after a pause), Resume all
@@ -1417,9 +1429,11 @@ when some session has `can_resume`. The page's own pair batch, which no session
 shows, enables Pause all while it has a pair not being created yet and Resume all
 while it is halted
 ([Recent pairs and batches](#recent-pairs-and-batches)). A running scan or
-plan that cannot pause, or a session already pausing, enables nothing.
+plan that cannot pause, or a session already pausing, enables nothing. An active task
+whose updates stopped enables both, for the host still acts on it and it may have
+paused or resumed unseen, unless its last snapshot was of work that cannot pause.
 One bulk request runs at a time: the
-invoked button stays focusable but `aria-disabled` and ignores clicks, the other is
+invoked button stays focusable but `aria-disabled` and ignores clicks, the others are
 disabled, and a delayed reply turns the invoked button into Check outcome. A
 `role="status"` notice under the header shows the request, then its counts with
 zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running.), Nothing to
@@ -1428,6 +1442,40 @@ batch the click halted or continued is named with them ("Held 1; batch paused.",
 "Batch resumed.") and apart from a failure, which concerns only the other tasks.
 "Batch paused" leaves the notice when the halt ends, and after a failure the notice
 says to use the button again only while it is enabled.
+
+Stop all is enabled while a task can stop (`stoppableCount` in `task_status.js`): an
+active session with `can_stop`, one whose first snapshot has not come, a folder
+check not yet sent, or an active session whose updates stopped before a snapshot said
+it could not stop. That last task's own Cancel stays withheld, but the host cancels it
+with the rest. The click halts the batch, opens the dialog reading "Pausing all
+tasks…" and sends Pause all, in one turn, so the page never keeps a choice while it
+waits for a reply. Only the dialog's own Stop all cancels anything.
+
+| Pause all | The dialog says | Dismiss | Stop all |
+| --- | --- | --- | --- |
+| In flight | Pausing all tasks… | Keep paused | Disabled |
+| Answered | The count, read again at each render: 3 tasks can be stopped. | Keep paused; Close when no task is paused and no batch halted | Enabled |
+| Answered, none left | Nothing is left to stop. | Close | Disabled |
+| Late, refused or unconfirmed | What happened, that nothing was stopped, and what to use after closing: Check Pause all outcome while the rail offers it, or Stop all again | Close | Disabled |
+
+Dismissing it at any point, by its button or Escape, sends nothing: what is paused or
+held stays so until it is resumed, by Resume all or on its own page, and the batch
+stays halted until Resume all; the rest goes on. As after any Pause all, a folder
+check goes on and starts its task. The dialog says "Queued pairs stay queued." while a
+batch is halted, for Stop all leaves them and Resume all would create them. A pair
+being created at the click finishes and can join the count late. While a start is still
+unanswered, the dialog says that task is not counted: if it reaches the host after the
+cancel, it runs and keeps its own Cancel.
+
+Confirming ends the folder checks not yet sent, as Cancel does, then sends one cancel.
+The notice says "Cancel requested for 3 tasks." from the reply, which leaves out a
+session that ended first, and adds the folder checks it ended; a refused or lost
+cancel names those too ("Stopped 1 folder check. Stop all did not run for other
+tasks."). Only a task's own snapshots move its card to Canceling and Canceled, or to
+the result it had reached. After an unconfirmed reply Stop all can be used again: it
+asks only sessions not already canceling. As the dialog closes the focus returns to
+Stop all, or, if that is disabled, to the first enabled header button.
+
 The notice counts accepted pause requests as Paused while those tasks still read
 Pausing (a known wording gap). The rail title and detail project pausing,
 paused and canceling from the observed lifecycle. While a sync execution or an

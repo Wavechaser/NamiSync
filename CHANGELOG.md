@@ -384,6 +384,18 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Stop all on the task rail (2026-12-24)
+
+- Stop all, beside Pause all and Resume all, cancels every task after one
+  confirmation. It pauses everything first, then says how many tasks can be
+  stopped; the count follows the tasks while the dialog is open. Hidden tasks are
+  included.
+- Keep paused, or Escape, stops nothing: tasks and the pair batch stay paused
+  until you resume them. If Pause all is late, refused or unconfirmed, the dialog says
+  so and does not offer to stop.
+- Copies keep the files they finished, and a task that ended first keeps its
+  result. Queued pairs stay queued.
+
 #### Pause all stops a running batch (2026-12-24)
 
 - Pause all now also stops the pair batch at the click. The pair being created

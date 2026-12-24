@@ -8,8 +8,9 @@ import {
   sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, startRecovery,
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
+  currentSnapshot,
 } from "./task_record.js";
-import { bulkControlAvailability, taskRecoveryActions } from "./task_status.js";
+import { bulkControlAvailability, startUnanswered, stoppableCount, taskCanStop, taskRecoveryActions } from "./task_status.js";
 import { cause, causeCodes } from "./causes.js";
 import { slot } from "./read_token.js";
 
@@ -36,7 +37,7 @@ export function checkableOutcome(recovery) {
 
 export function createTaskCommands(commands) {
   const {
-    tasks, nav, currentTask, renderTasks, renderHostCause, clearCapacityNotice,
+    tasks, nav, currentTask, renderTasks, renderHostCause, clearCapacityNotice, confirmStopAll,
     resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
     cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
     readInventory, resumeReviewReads,
@@ -74,6 +75,8 @@ export function createTaskCommands(commands) {
   const taskMutation = slot("task-mutation");
   let createAttempt = null;
   let bulkControl = null;
+  // The open Stop all dialog, or null; pause: its own Pause all request.
+  let stopAll = null;
   let nextTaskNumber = 1;
   const TASK_RECOVERY_CODES = new Set(causeCodes("task-recovery"));
 
@@ -390,29 +393,37 @@ export function createTaskCommands(commands) {
 
   // Worded at each render, for the notice outlives its request: it says the batch is
   // paused only while it is, and names a button only while that can be used.
-  function bulkMessage({ action, name, batch, result }) {
+  function bulkMessage({ action, name, batch, checks, result }) {
     if (result === null) return null;
     const control = commands.setup.batchControl();
     const ended = batch && action === "pause" && !control.halted;
     if (ended && result.code === "bulk_result" && Object.values(result.counts).every((count) => count === 0)) return null;
-    return cause(result.code, { action, name, counts: result.counts ?? null, batch: batch && !ended,
-      usable: bulkControlAvailability(tasks.values(), control)[action] });
+    return cause(result.code, { action, name, counts: result.counts ?? null, batch: batch && !ended, checks,
+      usable: action === "cancel" ? stoppableCount(tasks.values()) > 0
+        : bulkControlAvailability(tasks.values(), control)[action] });
   }
 
-  // One bulk request at a time: the rail disables both buttons while it is in
+  const BULK_NAMES = Object.freeze({ pause: "Pause all", resume: "Resume all", cancel: "Stop all" });
+
+  function bulkAttempt(action, batch, checks) {
+    const attempt = { action, name: BULK_NAMES[action], batch, checks, running: true, recovery: null, result: null,
+      get message() { return bulkMessage(attempt); } };
+    return attempt;
+  }
+
+  // One bulk request at a time: the rail disables every bulk button while it is in
   // flight, except to check a delayed outcome of the same request. The page's own
   // pair batch stops or goes on at the click, whatever the request's outcome.
-  async function controlAllRailTasks(action) {
+  // checks: the folder checks Stop all ended with this request.
+  async function controlAllRailTasks(action, checks = 0) {
     if (bulkControl?.running) {
       if (bulkControl.action === action && checkableOutcome(bulkControl.recovery)
           && !bulkControl.recovery.checking) await bulkControl.recovery.check();
       return;
     }
-    const name = action === "pause" ? "Pause all" : "Resume all";
     const batch = action === "pause" ? commands.setup.haltBatch()
       : action === "resume" && commands.setup.resumeBatch();
-    const attempt = { action, name, batch, running: true, recovery: null, result: null,
-      get message() { return bulkMessage(attempt); } };
+    const attempt = bulkAttempt(action, batch, checks);
     bulkControl = attempt;
     renderTasks();
     try {
@@ -431,6 +442,71 @@ export function createTaskCommands(commands) {
       attempt.recovery = null;
       if (bulkControl === attempt) renderTasks();
     }
+  }
+
+  // Stop all pauses everything first and always asks. Its dialog is open from the
+  // click, so the page keeps no choice across Pause all's answer: only the dialog's
+  // own confirm, offered once that answer is in, cancels anything.
+  function stopAllTasks(returnFocus) {
+    if (stopAll !== null) return;
+    // While its cancel is in flight the button checks that; during another request it does nothing.
+    if (bulkControl?.running) return void controlAllRailTasks("cancel");
+    if (stoppableCount(tasks.values()) === 0) return;
+    stopAll = { pause: null };
+    try {
+      confirmStopAll({ view: stopAllView(), returnFocus, onCancel: () => { stopAll = null; }, onConfirm: cancelAllTasks });
+    } catch (_error) {
+      stopAll = null;
+      bulkControl = Object.assign(bulkAttempt("cancel", false, 0), { running: false, result: { code: "bulk_not_run" } });
+      renderTasks();
+      return;
+    }
+    void controlAllRailTasks("pause");
+    stopAll.pause = bulkControl;
+    // Refused before it was sent, it is already answered.
+    if (!bulkControl.running) renderTasks();
+  }
+
+  function cancelAllTasks() {
+    stopAll = null;
+    let checks = 0;
+    for (const task of tasks.values()) {
+      if (taskCanStop(task) && commands.setup.abandonFolderCheck(task)) checks += 1;
+    }
+    void controlAllRailTasks("cancel", checks);
+  }
+
+  // What the open dialog says and offers, read again at each render, or null. Its
+  // count is what this page sees; the host decides what the cancel stops.
+  function stopAllView() {
+    if (stopAll === null) return null;
+    const { recovery, result } = stopAll.pause ?? { recovery: null, result: null };
+    const count = stoppableCount(tasks.values());
+    const paused = result?.code === "bulk_result";
+    const delayed = result === null ? recovery?.message?.code ?? null : null;
+    const pausing = result === null && delayed === null;
+    const batch = commands.setup.batchControl();
+    const { halted, resume, creating } = batch;
+    const message = paused ? cause("stop_all_count", { count })
+      : pausing ? cause("pausing_all")
+      : delayed !== null ? cause("stop_all_delayed", { wait: !["outcome_pending", "outcome_unavailable"].includes(delayed),
+        check: recovery.canCheck && !recovery.checking })
+      : cause(result.code === "bulk_unconfirmed" ? "stop_all_unconfirmed" : "stop_all_refused", { usable: count > 0 });
+    const notes = [halted ? cause("stop_all_queued", { resume }) : null,
+      creating || [...tasks.values()].some(startUnanswered) ? cause("stop_all_starting") : null].filter(Boolean);
+    return Object.freeze({ count, message, notes, ready: paused && count > 0,
+      keepsPaused: pausing || (paused && count > 0 && (halted || somePaused(result.counts))) });
+  }
+
+  // Whether leaving the dialog keeps any task paused: one says so, or Pause all
+  // counted some and one that it can have paused has not said so yet.
+  function somePaused({ paused, held, already_pausing: already }) {
+    return [...tasks.values()].some((task) => {
+      if (["held", "paused", "pausing"].includes(taskControlState(task))) return true;
+      if (paused + held + already === 0 || taskSessionState(task) !== "active") return false;
+      const last = currentSnapshot(task);
+      return last === null || last.can_pause || last.lifecycle_state === "pending";
+    });
   }
 
   function prepareClose(task) {
@@ -688,7 +764,7 @@ export function createTaskCommands(commands) {
   }
 
   return {
-    openTasks, taskArray, createBlankTask, controlAllRailTasks, refreshTasks,
+    openTasks, taskArray, createBlankTask, controlAllRailTasks, stopAllTasks, stopAllView, refreshTasks,
     closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
     adoptTaskStart, readUncertainExecution, observeOriginalExecution,
     setupActions: {

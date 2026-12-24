@@ -134,6 +134,7 @@ const {
 });
 const taskCommands = createTaskCommands({
   tasks, nav, currentTask, renderTasks, renderHostCause,
+  confirmStopAll: ({ view, ...request }) => stopAllConfirmation.show({ ...stopAllText(view), ...request }),
   clearCapacityNotice() {
     // Only a full-rail cause carries isHeld.
     if (typeof hostStatusCause?.params.isHeld === "function") renderHostCause(HOST_IDLE);
@@ -146,7 +147,7 @@ const taskCommands = createTaskCommands({
   get session() { return session; },
 });
 const {
-  openTasks, taskArray, createBlankTask, controlAllRailTasks, refreshTasks,
+  openTasks, taskArray, createBlankTask, controlAllRailTasks, stopAllTasks, stopAllView, refreshTasks,
   closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
   adoptTaskStart, readUncertainExecution,
 } = taskCommands;
@@ -210,6 +211,7 @@ const rail = createTaskRail({
   onSettings: showSettings,
   onPauseAll: () => { void controlAllRailTasks("pause"); },
   onResumeAll: () => { void controlAllRailTasks("resume"); },
+  onStopAll: stopAllTasks,
 });
 app.append(rail.element, panel.element);
 const executionConfirmation = createExecutionConfirmation([app, themeOptions]);
@@ -234,6 +236,22 @@ const replaceConfirmation = createExecutionConfirmation([app, themeOptions], {
   least: 0,
 });
 document.body.append(replaceConfirmation.element);
+// Stop all: open from its click, and restated by every render until it is answered.
+const stopAllConfirmation = createExecutionConfirmation([app, themeOptions], {
+  id: "stop-all-confirmation",
+  heading: "Confirm stopping all tasks",
+  consequence: "Stopped tasks are canceled and keep the changes they already made. "
+    + "If you do not stop them, what is paused stays paused until you resume it, and the rest goes on.",
+  confirm: "Stop all",
+  count: (_value, message) => message,
+  least: 0,
+  live: true,
+});
+document.body.append(stopAllConfirmation.element);
+const stopAllText = ({ count, message, notes, ready, keepsPaused }) => ({
+  destructiveOperationCount: count, countDetail: wording(message), notes: notes.map((note) => wording(note)), ready,
+  dismiss: keepsPaused ? "Keep paused" : "Close",
+});
 const dataConfirmations = Object.fromEntries(Object.entries(DATA_CONFIRMATIONS).map(([kind, presentation]) => {
   const confirmation = createExecutionConfirmation([app, themeOptions], presentation);
   document.body.append(confirmation.element);
@@ -299,6 +317,8 @@ function renderTasks() {
     taskCommands.listRecovery,
     batchControl(),
   );
+  const stopping = stopAllView();
+  if (stopping !== null) stopAllConfirmation.update(stopAllText(stopping));
   let task = null;
   if (nav.location.page === "settings") panel.renderSettings();
   else if (nav.location.page === "history") {
