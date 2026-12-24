@@ -187,6 +187,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0491"></a>
+
+- MINOR - OPEN (2026-12-25). Plan review probe memory headroom. `plan_review_probe.mjs`
+  printed its result and then Node crashed on exit with 0xC0000409, failing one suite
+  run. Under the 512 MiB job limit it recurred in 1 of 160 runs, where peaks reached
+  about 500 MB; a later nine runs peaked at 379 to 396 MB without a crash. The
+  difference and the cause are unknown. No product code is involved.
+
 <a id="bug-0473"></a>
 
 - MINOR - OPEN (2026-12-23). Fixed-wait session synchronization. Under machine
@@ -1654,6 +1662,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0490"></a>
+
+- MODERATE - OPEN (2026-12-25). Swapped drive admission. If another drive takes the
+  same letter between adding a folder pair and starting it, the start uses the new
+  drive. Cause: Setup keeps a typed or browsed folder as a path and the host admits
+  that path afresh at start, without comparing the volume it saw first. Setup shows
+  the letter but no label or serial. Plan review still comes before any file change;
+  whether it names the volume was not checked. Found by reading the source; not
+  reproduced. It predates M2-B22.
+
 <a id="bug-0478"></a>
 
 - MINOR - OPEN (2026-12-24). Filter limit refusal misclassification. `start_plan`
@@ -2656,7 +2674,9 @@ entries to fit a batch; use explicit record offsets/limits.
   Reproduced on the real service. Deferred within M2-B10 by the user: a file
   deleted afterwards was changed outside NamiSync, and the user can close the
   task. Suggested correction: fold the sync's mismatched files into the per-file
-  owed set.
+  owed set. Sibling, from source: Verify copied takes its files from the sync, so it
+  reports a copied file missing each time after that file was deleted and
+  acknowledged. A Verify of the selected files does not.
 <a id="bug-0482"></a>
 
 - MODERATE - FIXED (2026-12-24). Blank Close and start receipt race. When Close

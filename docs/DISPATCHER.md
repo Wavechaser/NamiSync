@@ -139,7 +139,9 @@ is settled by the workflow and does not use it.
 Two latent defenses have no product trigger: an `open` raising `Canceled` while
 pending without a cancel request, and a `settle_canceled` raising
 `PauseRequested`, would each escape as an illegal transition. No registered
-`open` or settlement raises them.
+`open` or settlement raises them. From source, not run: a `settle_canceled`
+raising a `BaseException` that is not an `Exception` may start its session again
+and again.
 
 One optional registration reader,
 `read_scheduling_keys(checkpoint) -> frozenset`, returns opaque hashable

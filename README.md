@@ -397,6 +397,11 @@ open tasks that stand in its way. Old file details can be pruned from History in
 two stages while every run keeps its outcome and counts, and the command line can
 archive either database and start it empty.
 Database updates now run in stages behind a visible startup window.
+A finished task can be retried or given a changed setup in place, with a link to
+its previous run, and a check, scan or plan can be canceled without closing the
+task. The task rail filters by state and offers Pause all, Resume all, Stop all and
+Close finished tasks. A recorded run can carry one note. Every row of the segment
+was complete on 2026-12-24.
 
 ### M2 Segment A
 
