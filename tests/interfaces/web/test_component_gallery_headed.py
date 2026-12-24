@@ -2235,7 +2235,7 @@ def test_component_gallery_report_parser_is_exact_and_nested(
                     "popup_inside": True, "first_reachable": True, "end_reachable": True,
                     "rectangles": [[400, 200, 500, 232], [400, 236, 610, 450],
                                    [360, 80, 1000, 700], [406, 240, 604, 268], [406, 418, 604, 446]],
-                    "internal_scroll_preserved": True, "resize_closed": True, "outside_scroll_closed": True,
+                    "internal_scroll_preserved": True, "resize_kept": True, "outside_scroll_closed": True,
                 },
                 "row_menu": {
                     "shared_style": True, "popup_inside": True, "committed_inert": True,
@@ -4822,7 +4822,7 @@ def _assert_complete_gallery_matrix(report: dict[str, object]) -> None:
     filter_menu = minimum_window["filter_menu"]
     assert all(filter_menu[key] is True for key in (
         "accent_pair", "neutral_pair", "popup_inside", "first_reachable", "end_reachable",
-        "internal_scroll_preserved", "resize_closed", "outside_scroll_closed",
+        "internal_scroll_preserved", "resize_kept", "outside_scroll_closed",
     )), filter_menu
     row_menu = minimum_window["row_menu"]
     assert all(row_menu[key] is True for key in (

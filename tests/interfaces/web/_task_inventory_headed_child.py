@@ -668,9 +668,9 @@ _PAGE = r"""
         : name === 'verify-cancel' ? '[data-action="inventory-verify"]'
         : name === 'cancel-confirm' ? '[data-action="inventory-cancel"]'
         : name === 'follow-go' ? '[data-action="go-current-item"]'
-        : name === 'filter-open' || name === 'filter-reopen' ? '[data-action="filter-menu"]'
-        : name === 'filter-present' || name === 'filter-escape' ? '.nami-filter-menu__popup [data-filter="present"]'
-        : name === 'filter-all' ? '.nami-filter-menu__popup [data-filter="all"]'
+        : name === 'filter-open' || name === 'filter-reopen' ? '.nami-inventory-review [data-action="filter-menu"]'
+        : name === 'filter-present' || name === 'filter-escape' ? '.nami-inventory-review [data-filter="present"]'
+        : name === 'filter-all' ? '.nami-inventory-review [data-filter="all"]'
         : name === 'selected-hide-details' ? '[data-action="inventory-details"]'
         : name === 'context-open' ? `.nami-inventory-review__rows [data-node-id="${window.__inventoryFixture.missing_node_id}"]`
         : name === 'context-escape' || name === 'context-keyboard-escape' ? '.nami-row-menu [data-action="row-details"]'

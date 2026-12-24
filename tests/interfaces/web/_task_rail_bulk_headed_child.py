@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import threading
 import time
 from contextlib import ExitStack
@@ -136,12 +137,12 @@ class _Recorder(PageRecorder):
         self.failure({"failure": {"stage": stage, "type": reason}})
 
 
-# The rail facts every wait reads: card titles in rail order, the two bulk
-# buttons' effective availability and names, and the header notice.
+# The rail facts every wait reads: card titles in rail order, the header's
+# Actions menu with two of its entries, and the header notice.
 _RAIL_FACTS = r"""
 const railFacts = () => {
   const cards = [...document.querySelectorAll('.nami-task-rail__items .nami-task-card[data-task-label]')];
-  const button = (index) => document.querySelectorAll('.nami-task-rail__bulk')[index] ?? null;
+  const button = (action) => document.querySelector(`.nami-task-rail [data-action="${action}"]`);
   const usable = (value) => value instanceof HTMLButtonElement && !value.disabled
     && value.getAttribute('aria-disabled') !== 'true';
   const point = (value) => {
@@ -150,7 +151,7 @@ const railFacts = () => {
     const center = {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2};
     return document.elementFromPoint(center.x, center.y)?.closest('button') === value ? center : null;
   };
-  const pause = button(0), resume = button(1);
+  const trigger = button('action-menu'), pause = button('pause-all'), resume = button('resume-all');
   return {
     titles: cards.map((card) => card.querySelector('.nami-task-card__title')?.textContent ?? null),
     statuses: cards.map((card) => card.querySelector('.nami-task-card__status')?.textContent ?? null),
@@ -158,10 +159,10 @@ const railFacts = () => {
     hiddenLine: document.querySelector('.nami-task-rail__hidden')?.textContent ?? null,
     pauseEnabled: usable(pause), resumeEnabled: usable(resume),
     pauseName: pause?.getAttribute('aria-label') ?? null, resumeName: resume?.getAttribute('aria-label') ?? null,
-    pauseTooltip: pause?.title ?? null, resumeTooltip: resume?.title ?? null,
+    menuOpen: pause?.checkVisibility() ?? null, focused: document.activeElement?.dataset?.action ?? null,
     notice: document.querySelector('.nami-task-rail__notice')?.textContent ?? null,
     noticeRole: document.querySelector('.nami-task-rail__notice')?.getAttribute('role') ?? null,
-    pausePoint: point(pause), resumePoint: point(resume),
+    menuPoint: point(trigger), pausePoint: point(pause), resumePoint: point(resume),
   };
 };
 """
@@ -204,9 +205,18 @@ def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[ob
                  lambda _v: cdp.call("Input.dispatchMouseEvent", up, lambda _u: then(), step + "-up"),
                  step + "-down")
 
+    # Opens the Actions menu, then presses the entry at the named point.
+    def choose(facts: dict[str, object], entry: str, then: object, step: str) -> None:
+        def opened(open_facts: dict[str, object]) -> None:
+            report[step + "_menu"] = open_facts
+            click(open_facts[entry], then, step)
+
+        click(facts["menuPoint"], lambda: cdp.evaluate(_wait(f"facts.{entry} !== null"), checked(step, opened), step + "-open"),
+              step + "-menu")
+
     def queued(facts: dict[str, object]) -> None:
         report["queued"] = facts
-        click(facts["pausePoint"], lambda: cdp.evaluate(_wait(
+        choose(facts, "pausePoint", lambda: cdp.evaluate(_wait(
             f"facts.notice === {json.dumps(_HELD_NOTICE)}"
             f" && facts.titles.filter((title) => title === {json.dumps(_HELD_TITLE)}).length === 2"
             " && facts.resumeEnabled"), checked("held", held), "held"), "pause-all")
@@ -217,7 +227,7 @@ def _drive(window: object, queue: _Queue, recorder: _Recorder, retained: list[ob
 
     def captured(facts: dict[str, object]) -> None:
         report["capture_dimensions"] = list(decode_png(screenshot))
-        click(facts["resumePoint"], lambda: cdp.evaluate(_wait(
+        choose(facts, "resumePoint", lambda: cdp.evaluate(_wait(
             f"facts.notice === {json.dumps(_RESUMED_NOTICE)} && !facts.resumeEnabled"
             " && facts.titles.every((title) => !/paused/i.test(title ?? ''))"),
             checked("resumed", resumed), "resumed"), "resume-all")
@@ -286,6 +296,33 @@ async function until(condition, label) {
 """
 
 COMMITMENT_SCREENSHOTS = ("commitment-held", "commitment-canceled", "rail-filter")
+# The rail's header at each zoom of the smallest window, with the widest count the filter
+# can show: its controls, whether each keeps to the rail, and where each menu opens.
+HEADER_ZOOMS = (1.0, 1.1, 1.15, 1.25, 1.3, 1.5, 2.0)
+_HEADER_AT_ZOOM = r"""
+  await until(() => Math.abs(innerWidth * zoom - window.unzoomedWidth) < 8, "the zoom");
+  await sleep(100);
+  const rail = document.querySelector(".nami-task-rail"), edge = rail.getBoundingClientRect();
+  const right = edge.right - parseFloat(getComputedStyle(rail).paddingRight) + 0.5;
+  const within = (box) => box.left >= edge.left - 0.5 && box.right <= right && box.bottom <= innerHeight;
+  const [actions, filter, create] = ['[data-action="action-menu"]', '[data-action="filter-menu"]', ".nami-task-rail__create"]
+    .map((selector) => rail.querySelector(selector));
+  filter.querySelector(".nami-filter-count").textContent = "127/127";
+  const row = [actions, filter, create].map((control) => control.getBoundingClientRect());
+  const menus = [actions, filter].map((trigger) => {
+    trigger.click();
+    const popup = trigger.nextElementSibling, box = popup.getBoundingClientRect();
+    const facts = {within: within(box), gap: Math.round(box.top - trigger.getBoundingClientRect().bottom),
+      fits: [...popup.children].every((item) => item.scrollWidth <= item.clientWidth)};
+    trigger.click();
+    return {...facts, closed: popup.hidden};
+  });
+  return {within: row.map(within), whole: [actions, filter].every((trigger) => trigger.scrollWidth <= trigger.clientWidth),
+    apart: row.every((box, index) => row.every((other, at) => index === at
+      || box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top)),
+    create_top_right: Math.abs(row[2].right + 0.5 - right) <= 1 && Math.abs(row[2].top - row[0].top) <= 1,
+    filter_below: row[1].top >= row[0].bottom, menus};
+"""
 _COMMITMENT_STEPS = (
     ("queued", r"""
   (await until(card, "the planned task")).click();
@@ -294,7 +331,7 @@ _COMMITMENT_STEPS = (
   return facts();
 """, None),
     ("held", r"""
-  document.querySelector(".nami-task-rail__bulk").click();
+  document.querySelector('.nami-task-rail [data-action="pause-all"]').click();
   await until(() => title() === "Execution paused, not started" && settled(), "the held execution");
   return facts();
 """, COMMITMENT_SCREENSHOTS[0]),
@@ -345,6 +382,10 @@ _COMMITMENT_STEPS = (
   document.querySelector('.nami-task-rail [data-filter="all"]').click();
   return closed;
 """, None),
+    ("unzoomed", "window.unzoomedWidth = innerWidth; return {width: innerWidth};", None),
+    *((f"header_{round(zoom * 100)}", f"const zoom = {zoom};" + _HEADER_AT_ZOOM, f"rail-header-{round(zoom * 100)}")
+      for zoom in HEADER_ZOOMS),
+    ("zoom_reset", "const zoom = 1.0; await until(() => innerWidth === window.unzoomedWidth, \"no zoom\"); return {};", None),
     # The host lets the held scan go before this one (step_script).
     ("planned", r"""
   await until(() => title() === "Plan ready" && usable(action("execute")), "the new plan");
@@ -358,6 +399,9 @@ def _drive_commitment(window: object, queue: _Queue, recorder: StepRecorder, ret
     def step_script(body: str, _paths: dict[str, object]) -> str:
         if body == _COMMITMENT_STEPS[-1][1]:
             queue.release.set()
+        zoom = re.match(r"const zoom = ([\d.]+);", body)
+        if zoom is not None:
+            window.native.browser.webview.ZoomFactor = float(zoom[1])
         return ("(async () => {" + _COMMITMENT_HELPERS + "\ntry {" + body
                 + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
 
@@ -462,7 +506,7 @@ class _Burst:
 STOP_ALL_SCANS = ("scan-1", "scan-2")
 STOP_ALL_COPIES = ("copy-1", "copy-2", "copy-3")
 STOP_ALL_FILES = 6
-STOP_ALL_SCREENSHOTS = ("stop-all-count", "stop-all-smallest", "stop-all-canceled")
+STOP_ALL_SCREENSHOTS = ("stop-all-count", "stop-all-smallest", "stop-all-canceled", "rail-actions")
 _STOP_ALL_HELPERS = r"""
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const shown = (element) => element instanceof Element && element.checkVisibility();
@@ -472,7 +516,9 @@ const card = (label) => cards().find((value) => value.dataset.taskLabel === labe
 const titles = () => Object.fromEntries(cards().map((value) =>
   [value.dataset.taskLabel, value.querySelector(".nami-task-card__title")?.textContent ?? null]));
 const review = () => [...document.querySelectorAll(".nami-plan-review")].find(shown) ?? null;
-const bulk = (label) => document.querySelector(`.nami-task-rail__bulk[aria-label="${label}"]`);
+const menu = document.querySelector('.nami-task-rail [data-action="action-menu"]');
+const bulk = (label) => document.querySelector(`.nami-task-rail [data-action="${label.toLowerCase().replace(" ", "-")}"]`);
+const offered = (label) => bulk(label).ariaDisabled !== "true";
 const notice = () => document.querySelector(".nami-task-rail__notice").textContent;
 const dialog = document.querySelector("#stop-all-confirmation");
 const count = () => dialog.querySelector("#stop-all-confirmation-count").textContent;
@@ -482,7 +528,7 @@ const facts = () => ({titles: titles(), notice: notice(), open: dialog.open, cou
   dismiss: keep.textContent, notes: [...dialog.querySelectorAll("#stop-all-confirmation-notes p")].map((line) => line.textContent),
   focused: document.activeElement?.ariaLabel ?? document.activeElement?.textContent ?? null,
   hidden: document.querySelector(".nami-task-rail__hidden").textContent,
-  bulk: Object.fromEntries(["Pause all", "Resume all", "Stop all"].map((label) => [label, usable(bulk(label))]))});
+  bulk: Object.fromEntries(["Pause all", "Resume all", "Stop all"].map((label) => [label, offered(label)]))});
 const point = (element) => {
   const rect = element.getBoundingClientRect();
   return {click: {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2}};
@@ -510,7 +556,8 @@ _STOP_ALL_STEPS = (
   for (const label of ["Task 1", "Task 2", "Task 3"]) await execute(label);
   return facts();
 """, None),
-    ("press_first", 'return point(await until(() => usable(bulk("Stop all")) && bulk("Stop all"), "Stop all"));', None),
+    ("open_first", 'await until(() => offered("Stop all"), "Stop all"); return point(menu);', None),
+    ("press_first", 'return point(await until(() => usable(bulk("Stop all")) && bulk("Stop all"), "the menu"));', None),
     ("counted", r"""
   await until(() => stop.disabled === false, "Pause all's answer");
   return facts();
@@ -526,14 +573,15 @@ _STOP_ALL_STEPS = (
   await sleep(500);
   return facts();
 """, None),
-    ("press_resume", 'return point(bulk("Resume all"));', None),
+    ("open_resume", "return point(menu);", None),
+    ("press_resume", 'return point(await until(() => usable(bulk("Resume all")) && bulk("Resume all"), "the menu"));', None),
     # The host waits for the first execution to be inside its copy before the next.
     ("resumed", r"""
   await until(() => titles()["Task 5"] === "Inventory scan completed" && /^Execut/.test(titles()["Task 1"]), "the copy");
   return facts();
 """, None),
     ("smallest", 'return {resize: [1024, 640]};', None),
-    ("press_second", r"""
+    ("open_second", r"""
   await until(() => innerWidth <= 1024 && innerHeight <= 640, "the smallest window");
   document.querySelector('.nami-task-rail [data-filter="finished"]').click();
   window.stopAllSeen = [];
@@ -541,15 +589,29 @@ _STOP_ALL_STEPS = (
     const now = JSON.stringify([notice(), titles()]);
     if (window.stopAllSeen.at(-1) !== now) window.stopAllSeen.push(now);
   }, 5);
-  return point(bulk("Stop all"));
+  return point(menu);
 """, None),
+    # The menu in the smallest window, one entry of it with nothing to act on.
+    ("menu_smallest", r"""
+  await until(() => shown(bulk("Stop all")), "the menu");
+  const rail = document.querySelector(".nami-task-rail").getBoundingClientRect();
+  const popup = bulk("Stop all").parentElement, bounds = popup.getBoundingClientRect();
+  const items = [...popup.children];
+  const reached = (item) => { const rect = item.getBoundingClientRect(); return [rect.left + 2, rect.right - 2].every((x) =>
+    document.elementFromPoint(x, (rect.top + rect.bottom) / 2)?.closest("[data-action]") === item); };
+  return {items: items.map((item) => [item.ariaLabel, item.ariaDisabled]), focused: document.activeElement.dataset.action,
+    reason: bulk("Resume all").lastElementChild.innerText, left: bounds.left - menu.getBoundingClientRect().left,
+    unclipped: bounds.left >= rail.left && bounds.right <= rail.right && bounds.bottom <= innerHeight,
+    reached: items.every(reached), fits: items.every((item) => item.scrollWidth <= item.clientWidth)};
+""", STOP_ALL_SCREENSHOTS[3]),
+    ("press_second", 'return point(bulk("Stop all"));', None),
     ("counted_smallest", r"""
   await until(() => stop.disabled === false, "Pause all's answer");
   await sleep(400);
   const rail = document.querySelector(".nami-task-rail").getBoundingClientRect();
   const within = (inner, outer) => inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5
     && inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
-  const header = [...document.querySelectorAll(".nami-task-rail__bulk"), document.querySelector('.nami-task-rail__actions button:last-child')];
+  const header = [menu, document.querySelector('.nami-task-rail [data-action="filter-menu"]'), document.querySelector(".nami-task-rail__create")];
   const box = dialog.getBoundingClientRect();
   return {...facts(), window: [innerWidth, innerHeight],
     header_within: header.map((button) => within(button.getBoundingClientRect(), rail)),

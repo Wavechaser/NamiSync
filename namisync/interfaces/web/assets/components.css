@@ -280,11 +280,13 @@ body {
   color: var(--color-neutral-surface);
 }
 
+.nami-action-menu,
 .nami-filter-menu {
   position: relative;
   display: inline-flex;
 }
 
+.nami-action-menu__trigger,
 .nami-filter-menu__trigger {
   display: inline-flex;
   align-items: center;
@@ -305,6 +307,7 @@ body {
   background: var(--color-accent-fill-pressed);
 }
 
+.nami-action-menu__popup,
 .nami-filter-menu__popup {
   position: absolute;
   inset-inline-start: 0;
@@ -323,6 +326,22 @@ body {
   text-align: start;
 }
 
+/* The reason why an entry cannot be used stands under its label, in readable ink. */
+.nami-action-menu__item {
+  align-items: center;
+  column-gap: var(--space-3);
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  inline-size: 100%;
+}
+
+.nami-action-menu__reason {
+  color: var(--color-neutral-foreground-secondary);
+  font-size: var(--font-size-caption);
+  grid-column: 2;
+  line-height: var(--line-height-caption);
+}
+
 .nami-filter-menu__item[aria-checked="true"] {
   background: var(--color-neutral-surface-selected);
 }
@@ -332,8 +351,14 @@ body {
 }
 
 .nami-filter-menu__trigger[aria-disabled="true"],
-.nami-filter-menu__item[aria-disabled="true"] {
+.nami-filter-menu__item[aria-disabled="true"],
+.nami-action-menu__item[aria-disabled="true"] {
   color: var(--color-neutral-foreground-disabled);
+}
+
+.nami-action-menu__item[aria-disabled="true"]:is(:hover, :active) {
+  background: var(--color-neutral-surface);
+  cursor: default;
 }
 
 .nami-filter-count {
@@ -2562,6 +2587,10 @@ body {
   .nami-segmented__item:not(:disabled):hover,
   .nami-segmented__item:not(:disabled):active {
     color: var(--color-accent-fill-foreground);
+  }
+
+  .nami-action-menu__item[aria-disabled="true"]:is(:hover, :active) {
+    color: var(--color-neutral-foreground-disabled);
   }
 
   .nami-combobox__option:is(:hover, :active, [data-active], [aria-selected="true"]) {

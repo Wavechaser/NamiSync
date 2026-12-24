@@ -43,8 +43,10 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         # One scan runs behind a gate; two same-volume scans queue behind it.
         queued = report["queued"]
         assert queued["pauseEnabled"] is True and queued["resumeEnabled"] is False
-        assert (queued["pauseName"], queued["pauseTooltip"]) == ("Pause all", "Pause all")
-        assert (queued["resumeName"], queued["resumeTooltip"]) == ("Resume all", "Resume all")
+        assert (queued["pauseName"], queued["resumeName"]) == ("Pause all", "Resume all. Nothing can be resumed now.")
+        # The menu opens at its first entry; the entry pressed closes it and hands the focus back.
+        opened = report["pause-all_menu"]
+        assert (opened["menuOpen"], opened["focused"]) == (True, "pause-all")
         assert queued["noticeRole"] == "status"
         assert queued["notice"] == ""
 
@@ -52,6 +54,7 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         # cannot pause; held tasks read as not started.
         held = report["held"]
         assert held["notice"] == child._HELD_NOTICE
+        assert (held["menuOpen"], held["focused"]) == (False, "action-menu")
         assert sorted(held["titles"]).count(child._HELD_TITLE) == 2
         assert held["statuses"].count("Paused before it started. Use Resume all to start it.") == 2
         assert held["resumeEnabled"] is True
@@ -126,10 +129,21 @@ def test_a_held_execution_is_canceled_and_its_edited_setup_replaces_the_task(
     opened = report["filter_open"]
     assert opened["focused"] == "finished"
     assert opened["items"] == ["All 2", "Needs attention 0", "Ready for review 0", "Active 2", "Finished 0", "Not started 0"]
-    assert (opened["shown"], opened["name"]) == (["Task 1"], "Filter 1 of 2 tasks"), "the current task always shows"
+    assert (opened["shown"], opened["name"]) == (["Task 1"], "Filter, 1 of 2 tasks shown"), "the current task always shows"
     assert opened["unclipped"] is True and opened["one_line"] is True
     assert opened["window"][0] <= 1024 and opened["window"][1] <= 640
     assert report["filter_closed"] == {"hidden": True, "focused": "filter-menu"}
+
+    # The header fits at every zoom of that window. Where the rail is too narrow for one
+    # row, the filter goes under Actions; New task stays at the top right.
+    for zoom in child.HEADER_ZOOMS:
+        header = report[f"header_{round(zoom * 100)}"]
+        assert (evidence / f"rail-header-{round(zoom * 100)}.png").is_file()
+        assert header == {
+            "within": [True] * 3, "whole": True, "apart": True, "create_top_right": True,
+            "filter_below": zoom in (1.15, 1.25, 1.3),
+            "menus": [{"within": True, "gap": 2, "fits": True, "closed": True}] * 2,
+        }, zoom
 
     # The edited Setup's task stands where the old one did, and plans with the change.
     replaced, planned = report["replaced"], report["planned"]
@@ -211,20 +225,23 @@ def test_stop_all_keeps_everything_paused_until_confirmed_and_then_cancels_it(
     assert (counted["count"], counted["dismiss"], counted["notes"]) == ("5 tasks can be stopped.", "Keep paused", [])
     # The scan ends while it is open: it is counted no more and keeps its result.
     assert dropped["ready"] is True and dropped["titles"]["Task 4"] == "Inventory scan completed"
-    # Left with Escape, all the others stay held, and the focus is back on the button.
+    # Left with Escape, all the others stay held, and the focus is back on the menu's trigger.
     held = {"Task 1": "Paused, not started", "Task 2": "Paused, not started",
             "Task 3": "Paused, not started", "Task 4": "Inventory scan completed", "Task 5": "Paused, not started"}
     assert kept["titles"] == held
     assert kept["bulk"] == {"Pause all": False, "Resume all": True, "Stop all": True}
-    assert kept["focused"] == "Stop all"
+    assert kept["focused"] == "Actions"
     assert report["resumed"]["notice"] == "Resumed 4."
 
     # Again, inside the first copy, in the smallest window and with every task to stop filtered out.
-    smallest, canceled = report["counted_smallest"], report["canceled"]
+    menu, smallest, canceled = report["menu_smallest"], report["counted_smallest"], report["canceled"]
+    assert menu["items"] == [["Pause all", "false"], ["Resume all. Nothing can be resumed now.", "true"], ["Stop all", "false"]]
+    assert (menu["focused"], menu["reason"], menu["left"]) == ("pause-all", "Nothing can be resumed now.", 0)
+    assert menu["unclipped"] is True and menu["reached"] is True and menu["fits"] is True
     assert smallest["window"][0] <= 1024 and smallest["window"][1] <= 640
     assert smallest["count"] == "3 tasks can be stopped."
     assert smallest["hidden"].endswith("hidden by the filter.")
-    assert smallest["header_within"] == [True] * 4 and smallest["header_row"] == 1
+    assert smallest["header_within"] == [True] * 3 and smallest["header_row"] == 1
     assert (smallest["dialog_within"], smallest["text_within"], smallest["scrolls"]) == (True, True, False)
     assert canceled["notice"] == "Cancel requested for 3 tasks."
     assert canceled["titles"] == {

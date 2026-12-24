@@ -1660,11 +1660,11 @@ def _valid_control_contract(value: object) -> bool:
                 for rect in minimum_window["row_menu"]["raw_rectangles"])
         and set(minimum_window["filter_menu"]) == {
             "accent_pair", "neutral_pair", "active_fill", "inactive_fill", "popup_inside",
-            "first_reachable", "end_reachable", "rectangles", "internal_scroll_preserved", "resize_closed", "outside_scroll_closed",
+            "first_reachable", "end_reachable", "rectangles", "internal_scroll_preserved", "resize_kept", "outside_scroll_closed",
         }
         and all(type(minimum_window["filter_menu"][key]) is bool for key in (
             "accent_pair", "neutral_pair", "popup_inside", "first_reachable", "end_reachable",
-            "internal_scroll_preserved", "resize_closed", "outside_scroll_closed",
+            "internal_scroll_preserved", "resize_kept", "outside_scroll_closed",
         ))
         and all(type(minimum_window["filter_menu"][key]) is str and len(minimum_window["filter_menu"][key]) <= 100
                 for key in ("active_fill", "inactive_fill"))

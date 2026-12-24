@@ -332,20 +332,20 @@ export function startUnanswered(task) {
 
 // Pause all pauses running sessions and holds waiting ones; Resume all
 // releases paused ones. Each button is offered while some rail task shows a
-// session it would act on; the dispatcher decides at the moment of the call. A task
-// whose updates stopped offers both, for it may have paused or resumed unseen, unless
-// its last snapshot was of work that cannot pause.
+// session it would act on; the dispatcher decides at the moment of the call. An active
+// task whose first snapshot has not come offers both, for only that says its state. So
+// does one whose updates stopped, for it may have paused or resumed unseen, unless its
+// last snapshot was of work that cannot pause.
 // batch: what they can do to the page's pair batch, which no session shows
 // (setup_commands.js batchControl), or null.
 export function bulkControlAvailability(tasks, batch = null) {
   let pause = batch?.pause === true;
   let resume = batch?.resume === true;
   for (const task of tasks) {
-    if (unobserved(task)) {
-      const last = record.currentSnapshot(task);
-      if (last === null || last.can_pause || last.can_resume || ["pending", "pausing"].includes(last.lifecycle_state)) {
-        pause = resume = true;
-      }
+    const last = record.currentSnapshot(task);
+    if (last === null ? record.sessionState(task) === "active" && !ending(task)
+      : unobserved(task) && (last.can_pause || last.can_resume || ["pending", "pausing"].includes(last.lifecycle_state))) {
+      pause = resume = true;
     }
     const snapshot = record.activeSnapshot(task);
     if (snapshot === null) continue;

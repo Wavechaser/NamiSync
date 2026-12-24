@@ -4428,7 +4428,7 @@ cases.set("batch-halt-before-first", async () => {
   assert.deepEqual(s.admitted.filter((path) => path.startsWith("C:")), ["C:\\pair-1", "C:\\pair-2", "C:\\pair-3", "C:\\later-1"]);
   await until(() => !s.harness.setup.batchRunning, "the batch ends");
   assert.deepEqual([s.harness.setup.batchMessage, s.harness.setup.modeLocked], [null, false]);
-  assert.deepEqual(s.offers(), { pause: false, resume: false });
+  assert.deepEqual(s.offers(), { pause: true, resume: true }, "the tasks it made run, and none has sent a snapshot yet");
 });
 
 for (const purpose of ["source", "target"]) {
@@ -4522,10 +4522,10 @@ cases.set("batch-halt-last-pair", async () => {
 // The host's answer changes nothing here: the batch stays paused until Resume
 // all, and goes on at its click even if the host refuses that.
 for (const [outcome, paused, resumed] of [
-  ["refused", "Batch paused. Pause all did not run for other tasks. Check the task statuses.",
-    "Batch resumed. Resume all did not run for other tasks. Check the task statuses."],
-  ["unconfirmed", "Batch paused. Pause all could not be confirmed for other tasks. Check the task statuses.",
-    "Batch resumed. Resume all could not be confirmed for other tasks. Check the task statuses."],
+  ["refused", "Batch paused. Pause all did not run for other tasks. Check the task statuses, then use Pause all again if needed.",
+    "Batch resumed. Resume all did not run for other tasks. Check the task statuses, then use Resume all again if needed."],
+  ["unconfirmed", "Batch paused. Pause all could not be confirmed for other tasks. Check the task statuses, then use Pause all again if needed.",
+    "Batch resumed. Resume all could not be confirmed for other tasks. Check the task statuses, then use Resume all again if needed."],
 ]) {
   cases.set(`batch-halt-${outcome}`, async () => {
     const s = await haltScenario();
@@ -4544,7 +4544,8 @@ for (const [outcome, paused, resumed] of [
     s.requests[0].reply.reject(error());
     await s.settle();
     assert.deepEqual([s.notice(), s.states(), s.created.length], [paused, ["created", "queued", "queued"], 1]);
-    assert.deepEqual([s.card(), s.offers()], [PAUSED, { pause: false, resume: true }]);
+    // The task it had made may be running: no snapshot has come from it.
+    assert.deepEqual([s.card(), s.offers()], [PAUSED, { pause: true, resume: true }]);
     s.railCallbacks.onResumeAll();
     await until(() => s.started.length === 3, "the batch goes on at the click");
     s.requests[1].reply.reject(error());

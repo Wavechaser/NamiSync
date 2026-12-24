@@ -289,15 +289,15 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
         "pressed": ["not-started", "all", "not-started", "all", "attention"],
         # An empty group shows the current task alone.
         "empty": {
-            "name": "Filter 1 of 127 tasks",
+            "name": "Filter, 1 of 127 tasks shown",
             "items": ["All 127", "Needs attention 0", "Ready for review 0", "Active 0", "Finished 0", "Not started 127"],
             "shown": ["Task 127"], "rows": 127, "line": "126 tasks hidden by the filter.",
             "popupInRail": True, "itemsReachable": True, "fits": True,
         },
         "escaped": True,
-        "refused": {"shown": 1, "name": "Filter 1 of 127 tasks"},
+        "refused": {"shown": 1, "name": "Filter, 1 of 127 tasks shown"},
         "beforeCreate": 1,
-        "created": {"shown": 126, "name": "Filter", "visible": True},
+        "created": {"shown": 126, "name": "Filter, 126 tasks", "visible": True},
     }
 
     assert report["initial"] == {
@@ -316,6 +316,7 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
             "siblingDismiss": True,
             "dismissTransparent": True,
             "createAligned": True,
+            "headerOrder": True,
             "createLargeIcon": True,
         },
         "pointerFocusHidden": True,

@@ -250,7 +250,7 @@ captures; whole-surface blur needs host rasterization investigation.
 
 #### Clear buttons
 
-Use `nami-button--clear` for the rail header and Close, Setup folder controls,
+Use `nami-button--clear` for the rail's New task and Close, Setup folder controls,
 More options, batch removal and Clear results, preset icon actions, review
 search and Details. Keep the icon or label solid over a transparent fill and
 border. Hover adds the task-card highlight and a faint flat border. Press
@@ -1164,8 +1164,10 @@ gestures without adding a query queue. Scrollable popup clamps to work panel and
 viewport, opens above if room is better; label/count have a dedicated gap and
 right-aligned count. Up/Down/Home/End navigate, Enter/Space toggle, Escape returns
 trigger focus even pending. Pending trigger is focusable aria-disabled but cannot
-open. Outside interaction/focus loss/blur/hidden, outer scroll/resize or owner
-replacement closes and removes listeners; internal scrolling works, reuse restores.
+open. Outside interaction/focus loss/blur/hidden, a scroll that moves the trigger or
+owner replacement closes and removes listeners; internal scrolling works, reuse restores.
+A resize places it again and keeps its focus, and a list that scrolls beside it, as
+Follow does, leaves it open. The rail's two menus share this (`createPopupMenu`).
 
 #### Sorting and automatic Follow
 
@@ -1322,7 +1324,7 @@ confirm that is withdrawn passes its focus to the dismiss button.
 
 A pointer confirms only with a press that began while the confirm was ready, and not
 with the second click of a double-click. A key held down is one press, here and on the
-rail's header buttons. One confirmation shows at a time: one asked for while another is
+rail header's controls and menus. One confirmation shows at a time: one asked for while another is
 open or closing, such as a replacement's while Stop all's is, waits until that has
 closed. Those that wait open in the order they were asked for. Waiting sends nothing, and
 it ends unshown if its task goes or, for a replacement's, if the user has moved to another
@@ -1331,7 +1333,7 @@ restored as it closes.
 
 ### Shell layout and Settings
 
-Viewport bounds shell; tasks scroll independently between Tasks/New task and the
+Viewport bounds shell; tasks scroll independently between the rail header and the
 full-width bottom History and Settings buttons; work area scrolls separately. Landmarks are
 labeled, not gratuitous tab stops. Empty navigation/work explain no task selected.
 After first authoritative enumeration create one blank task only if no mutation or
@@ -1385,8 +1387,15 @@ stay attached during same-order repaint so trusted press/release survives.
 Rail keeps its 18 rem cap, compact 14 px headlines and one-line path/detail text;
 headlines may wrap at native minimum instead of forcing horizontal overflow.
 
-A **Filter** menu, the shared `createFilterMenu`, sits on its own row under the
-header's buttons, at the left so that the rail does not clip its popup. It is
+The rail header has no title. One row holds the **Actions** menu at the left, the
+filter beside it and New task at the right end. Both menus open under the row from its
+left edge, so that the rail does not clip them. A rail narrowed by zoom, between 110%
+and 133% in the smallest window, has no room for all three: there the filter stands on
+a second line, under Actions, and New task stays at the top right.
+
+The filter is the shared `createFilterMenu` in its compact form: the filter icon and
+the count, 127, or 25/127 while a group is chosen. Its name and tooltip say "Filter, 127
+tasks" or "Filter, 25 of 127 tasks shown". It is
 hidden while the rail is empty. All, or any set of the five groups, can be chosen,
 an empty group included, and each item counts every task, hidden ones included.
 `taskGroup` in `task_status.js` puts each task in exactly one group:
@@ -1430,11 +1439,12 @@ canceled."
   files. One that was canceled, failed or took no file answers none.
 - A scan that completed but left something unread (`scan_unread`, same rule) makes the
   card yellow, Inventory scan incomplete, "Part of this location could not be scanned."
-  The host says so as the scan's session is released, so the card can read Inventory
-  scan completed for a moment first. It describes the task, not one session: it stands
-  behind any other finding, across later checks and canceled scans, until the host says
-  that a scan read the whole location. The card names no Refresh, for one does not
-  always help: the root of an NTFS drive never reads whole.
+  The host says so as the scan's session is released, so until then the card keeps what
+  the scan before it left: Inventory scan completed for a first scan, and Inventory scan
+  incomplete for one that has now read everything. It describes the task, not one
+  session: it stands behind any other finding, across later checks and canceled scans,
+  until the host says that a scan read the whole location. The card names no Refresh, for
+  one does not always help: the root of an NTFS drive never reads whole.
 - A later session with a red finding of its own words the card itself. One with a
   yellow finding does too, unless an earlier red one stands: the card keeps that one,
   and its line ends in the later session's own words, such as "A later inventory scan
@@ -1461,12 +1471,19 @@ reach every task. The current task always shows. A card that leaves the chosen g
 once, unless it holds the focus; then it hides when the focus leaves it. A press in
 the rail moves no card before its click lands. A task new to the rail, whatever
 created it, returns the filter to All; a refused creation does not. The line under
-the menu, "101 tasks hidden by the filter.", is not a live region. The choice lasts
+the row, "101 tasks hidden by the filter.", is not a live region. The choice lasts
 as long as the page.
 
-Pause all, Resume all and Stop all sit before New task in the rail header as
-transparent icon-only 32 px buttons (Regular Pause, Filled Play, Regular Stop) named
-and titled by action.
+Pause all, Resume all and Stop all are the entries of the Actions menu
+(`createActionMenu`, built from one array in `rail.js`), each with its Regular icon.
+Enter, Space, a click or Down on the trigger opens it at the first entry and Up at the
+last; Up and Down wrap, Home and End go to the ends, Escape returns to the trigger and
+Tab closes it. An entry that cannot be used keeps its place and its focus, is
+`aria-disabled`, and says why under its label and in its name: "Nothing can be paused
+now.", with resumed or stopped for the others, or "Waiting for Pause all to answer."
+while that request runs. Pressing it does nothing. Pressing one that can be used closes
+the menu, moves the focus to the trigger, then acts. The trigger is never disabled.
+
 Each is enabled from the live snapshots' lifecycle and server capabilities, never
 from labels: Pause all when some session has `can_pause` or is waiting to start
 (`lifecycle_state` `pending`, not yet run or released after a pause), Resume all
@@ -1475,18 +1492,20 @@ shows, enables Pause all while it has a pair not being created yet and Resume al
 while it is halted
 ([Recent pairs and batches](#recent-pairs-and-batches)). A running scan or
 plan that cannot pause, or a session already pausing, enables nothing. An active task
-whose updates stopped enables both, for the host still acts on it and it may have
-paused or resumed unseen, unless its last snapshot was of work that cannot pause.
-One bulk request runs at a time: the
-invoked button stays focusable but `aria-disabled` and ignores clicks, the others are
-disabled, and a delayed reply turns the invoked button into Check outcome. A
+whose first snapshot has not come enables both, for only that says whether it runs or
+is paused. So does one whose updates stopped, for the host still acts on it and it may
+have paused or resumed unseen, unless its last snapshot was of work that cannot pause.
+One bulk request runs at a time, and every
+entry waits for it. A delayed reply shows a button under the notice, such as Check Pause
+all outcome, for as long as it can be checked; if it leaves with the focus, the focus
+goes to the menu's trigger. A
 `role="status"` notice under the header shows the request, then its counts with
 zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running.), Nothing to
 pause/resume, or a next step on failure; it stays until the next bulk request. A
 batch the click halted or continued is named with them ("Held 1; batch paused.",
 "Batch resumed.") and apart from a failure, which concerns only the other tasks.
 "Batch paused" leaves the notice when the halt ends, and after a failure the notice
-says to use the button again only while it is enabled.
+says to use the entry again only while it is enabled.
 
 Stop all is enabled while a task can stop (`stoppableCount` in `task_status.js`): an
 active session with `can_stop`, one whose first snapshot has not come, a folder
@@ -1519,7 +1538,7 @@ cancel names those too ("Stopped 1 folder check. Stop all did not run for other
 tasks."). Only a task's own snapshots move its card to Canceling and Canceled, or to
 the result it had reached. After an unconfirmed reply Stop all can be used again: it
 asks only sessions not already canceling. As the dialog closes the focus returns to
-Stop all, or, if that is disabled, to the first enabled header button.
+the Actions trigger.
 
 The notice counts accepted pause requests as Paused while those tasks still read
 Pausing (a known wording gap). The rail title and detail project pausing,
@@ -1750,7 +1769,7 @@ opening the run does not press the button, nor does Enter held from Back to task
 press Previous run.
 
 While a page reads, the paging button that started it keeps focus and is
-`aria-disabled`, ignoring activation, as the rail's bulk controls do; the other
+`aria-disabled`, ignoring activation, as the rail's bulk entries do; the other
 paging buttons wait disabled. A paint that hides or disables the focused
 control hands focus on: opening a run to the Back button, also from a task's Previous
 run, whose page leaves with the focus (at once, while the run is still being read;

@@ -4026,7 +4026,7 @@ window.addEventListener("unhandledrejection", (event) => {
   minimumFilterPopup.dispatchEvent(new Event('scroll'));
   filterMenuGeometry.internal_scroll_preserved = !minimumFilterPopup.hidden;
   window.dispatchEvent(new Event('resize'));
-  filterMenuGeometry.resize_closed = minimumFilterPopup.hidden;
+  filterMenuGeometry.resize_kept = !minimumFilterPopup.hidden && document.activeElement === finalFilter;
   if (!minimumFilterPopup.hidden) minimumFilterTrigger.click();
   minimumFilterTrigger.click();
   minimumWorkBody.dispatchEvent(new Event('scroll'));

@@ -1,15 +1,16 @@
 import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
-import { createFilterMenu } from "./filter_menu.js";
+import { createActionMenu, createFilterMenu } from "./filter_menu.js";
 import { paintProgress, renderFilesystemText, renderText } from "./render.js";
 import { cause, wording } from "./causes.js";
 import { TASK_GROUPS, bulkControlAvailability, cardTone, railDigest, restartOffers, selectTaskExecution, stoppableCount, taskErrorText, taskGroup, taskRecoveryActions, taskWording } from "./task_status.js";
 
+// The bulk requests, by the action each sends. unusable: why its entry cannot be used while none runs.
 const BULK_ACTIONS = Object.freeze({
-  pause: Object.freeze({ label: "Pause all", glyph: "pause", running: wording(cause("pausing_all")) }),
-  resume: Object.freeze({ label: "Resume all", glyph: "play-filled", running: "Resuming all tasks…" }),
+  pause: Object.freeze({ label: "Pause all", running: wording(cause("pausing_all")), unusable: "Nothing can be paused now." }),
+  resume: Object.freeze({ label: "Resume all", running: "Resuming all tasks…", unusable: "Nothing can be resumed now." }),
   // Always confirmed first (task_commands.js stopAllTasks); this words the cancel it then sends.
-  cancel: Object.freeze({ label: "Stop all", glyph: "stop", running: "Requesting cancel…" }),
+  cancel: Object.freeze({ label: "Stop all", running: "Requesting cancel…", unusable: "Nothing can be stopped now." }),
 });
 
 // The pages a render can name; any other value is a caller's mistake.
@@ -26,8 +27,6 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
 
   const header = document.createElement("div");
   header.classList.add("nami-task-rail__header");
-  const heading = document.createElement("h2");
-  renderText(heading, "Tasks");
   const create = document.createElement("button");
   create.classList.add("nami-button", "nami-button--clear", "nami-task-rail__create");
   create.type = "button";
@@ -35,33 +34,22 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   create.ariaLabel = "New task";
   create.title = "New task";
   create.addEventListener("click", onCreate);
-  const bulkButtons = new Map();
-  // Where the focus goes from a bulk button that cannot hold it.
-  const nextHeaderButton = () => [...bulkButtons.values(), create].find((button) => !button.disabled) ?? null;
-  // Asked as the Stop all dialog closes.
-  const afterStopAll = () => bulkButtons.get("cancel").disabled ? nextHeaderButton() : bulkButtons.get("cancel");
-  for (const [action, callback] of [["pause", onPauseAll], ["resume", onResumeAll], ["cancel", () => onStopAll(afterStopAll)]]) {
-    const button = document.createElement("button");
-    button.classList.add("nami-icon-button", "nami-button--clear", "nami-task-rail__bulk");
-    button.type = "button";
-    button.disabled = true;
-    button.append(createIcon(document, BULK_ACTIONS[action].glyph, "lg"));
-    button.ariaLabel = BULK_ACTIONS[action].label;
-    button.title = BULK_ACTIONS[action].label;
-    button.addEventListener("click", callback);
-    bulkButtons.set(action, button);
-  }
-  const actions = document.createElement("div");
-  actions.classList.add("nami-task-rail__actions");
-  actions.append(...bulkButtons.values(), create);
-  // One press is one action: the focus moves between these buttons while a key is held.
-  actions.addEventListener("keydown", (event) => {
-    if (event.repeat && ["Enter", " "].includes(event.key)) event.preventDefault();
-  });
+  const actions = createActionMenu("Actions", [
+    { id: "pause-all", label: BULK_ACTIONS.pause.label, glyph: "pause", run: onPauseAll },
+    { id: "resume-all", label: BULK_ACTIONS.resume.label, glyph: "play", run: onResumeAll },
+    { id: "stop-all", label: BULK_ACTIONS.cancel.label, glyph: "stop", run: () => onStopAll(actions.trigger) },
+  ]);
   // The bulk result stays readable until the next bulk request replaces it.
   const notice = document.createElement("p");
   notice.classList.add("nami-task-rail__notice");
   notice.setAttribute("role", "status");
+  // Beside the notice of a late answer, whose entry is in a closed menu.
+  const check = document.createElement("button");
+  check.type = "button";
+  check.classList.add("nami-button", "nami-task-rail__check");
+  check.hidden = true;
+  let checkOutcome = null;
+  check.addEventListener("click", () => { if (check.ariaDisabled !== "true") checkOutcome?.(); });
   const membership = document.createElement("p");
   membership.classList.add("nami-task-rail__notice");
   membership.setAttribute("role", "status");
@@ -75,10 +63,17 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   // place in the bulk controls. The choice lasts as long as the page.
   let groups = new Set();
   let currentId = null;
-  const filter = createFilterMenu(TASK_GROUPS, (next) => { groups = next; applyFilter(); }, "Filter", "tasks");
+  const filter = createFilterMenu(TASK_GROUPS, (next) => { groups = next; applyFilter(); }, "Filter", "task", true);
   const hiddenCount = document.createElement("p");
   hiddenCount.classList.add("nami-task-rail__hidden");
-  header.append(heading, actions, filter.element, hiddenCount, notice, membership, retryList);
+  const controls = document.createElement("div");
+  controls.classList.add("nami-task-rail__controls");
+  controls.append(actions.element, filter.element, create);
+  // One press is one action: the focus moves between these controls while a key is held.
+  controls.addEventListener("keydown", (event) => {
+    if (event.repeat && ["Enter", " "].includes(event.key)) event.preventDefault();
+  });
+  header.append(controls, hiddenCount, notice, check, membership, retryList);
 
   const list = document.createElement("div");
   list.classList.add("nami-task-rail__items");
@@ -134,21 +129,15 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   function renderBulkControl(tasks, bulkControl, batch) {
     const available = { ...bulkControlAvailability(tasks, batch), cancel: stoppableCount(tasks) > 0 };
     const running = bulkControl?.running === true;
-    const focused = document.activeElement ?? null;
-    for (const [action, button] of bulkButtons) {
-      const own = running && bulkControl.action === action;
-      const check = own && bulkControl.recovery?.canCheck === true;
-      const blocked = running ? !check || bulkControl.recovery.checking === true : !available[action];
-      // The invoked button keeps focus while its request is in flight; its
-      // click is ignored until the request settles or offers a check.
-      button.disabled = blocked && !own;
-      button.ariaDisabled = blocked && own ? "true" : null;
-      button.ariaLabel = check ? `Check ${BULK_ACTIONS[action].label} outcome` : BULK_ACTIONS[action].label;
-      button.title = button.ariaLabel;
-    }
-    if (focused !== null && [...bulkButtons.values()].includes(focused) && focused.disabled) {
-      nextHeaderButton()?.focus?.();
-    }
+    const waiting = running ? `Waiting for ${BULK_ACTIONS[bulkControl.action].label} to answer.` : null;
+    const reason = (action) => waiting ?? (available[action] ? null : BULK_ACTIONS[action].unusable);
+    actions.render({ "pause-all": reason("pause"), "resume-all": reason("resume"), "stop-all": reason("cancel") });
+    const checkable = running && bulkControl.recovery?.canCheck === true;
+    if (!checkable && document.activeElement === check) actions.trigger.focus();
+    check.hidden = !checkable;
+    check.ariaDisabled = String(checkable && bulkControl.recovery.checking === true);
+    renderText(check, checkable ? `Check ${BULK_ACTIONS[bulkControl.action].label} outcome` : "");
+    checkOutcome = checkable ? { pause: onPauseAll, resume: onResumeAll, cancel: () => onStopAll(actions.trigger) }[bulkControl.action] : null;
     renderText(notice, running ? wording(bulkControl.recovery?.message) ?? BULK_ACTIONS[bulkControl.action].running
       : wording(bulkControl?.message) ?? "");
   }
@@ -320,5 +309,6 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     applyFilter();
   }
 
+  renderBulkControl([], null, null);
   return Object.freeze({ element: rail, render });
 }

@@ -12,7 +12,7 @@ import { liveSnapshot, taskFixture, taskWith, terminalSnapshot } from "./task_fi
 const document = installFakeDom();
 const assets = new Map();
 const { TASK_GROUPS, cardTone, railDigest, taskGroup, taskStatusDigest } = await importAsset(process.argv[2], "task_status.js", assets);
-const { createTaskRecord, endedChecks, observeDrain, observeExecution, observeRelease, observeSession, scanUnread } = await importAsset(process.argv[2], "task_record.js", assets);
+const { createTaskRecord, endedChecks, observeDrain, observeExecution, mismatchCleared, observeRelease, observeSession, scanUnread } = await importAsset(process.argv[2], "task_record.js", assets);
 const { createTaskRail } = await importAsset(process.argv[2], "rail.js", assets);
 const { cause } = await importAsset(process.argv[2], "causes.js", assets);
 
@@ -392,6 +392,19 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
     const late = run("inventory", refresh);
     observeSession(late, summary("inventory", "inventory", "0".repeat(32), "completed", true, { scan_unread: true }));
     assert.equal(railDigest(late, true).title, "Inventory scan incomplete");
+    // And a list read after a scan that read everything takes it back.
+    observeSession(late, summary("inventory", "inventory", "0".repeat(32), "completed", true, { scan_unread: false }));
+    assert.deepEqual([scanUnread(late), railDigest(late, true).title], [false, "Inventory scan completed"]);
+    // A rescan that read everything keeps the earlier scan's word until its release.
+    const again = run("inventory", partly);
+    observeSession(again, summary("inventory", "inventory", SESSION, "active", false));
+    observeDrain(again, SESSION, { ...terminalSnapshot("task", SESSION, 3), terminal_result: result({ integrity: "not-run" }) });
+    assert.equal(railDigest(again, true).title, "Inventory scan incomplete");
+    observeRelease(again, SESSION, false);
+    assert.equal(railDigest(again, true).title, "Inventory scan completed");
+    // It says nothing over a card that is in trouble of its own.
+    const troubled = ended("inventory", "completed", { integrity: "not-run" }, { scanUnread: true, error: cause("close_refused") });
+    assert.deepEqual([railDigest(troubled, true).title, railDigest(troubled, true).state], ["Error", "error"]);
     // A failed scan is red on its own.
     assert.equal(railDigest(run("inventory", partly, ["inventory", "failed", { headline: "failed" }]), true).title, "Inventory scan failed");
   }
@@ -424,6 +437,10 @@ const cardsOf = (rail) => walk(rail.element).filter((node) => node.dataset.taskL
   observeSession(again, { ...summary("sync-plan", "inventory", "8".repeat(32), "active", false), execution_session_id: SESSION });
   observeDrain(again, "8".repeat(32), terminalSnapshot("task", "8".repeat(32), 3));
   assert.equal(railDigest(again, true).title, "Verification mismatch");
+  // The host's word is about one execution and says nothing of another.
+  const stale = (id) => ended("sync-execution", "completed", { headline: "mismatch", integrity: "mismatch" }, { executionSessionId: SESSION,
+    originalExecutionFact: { planRequestId: PLAN, execution: { session_id: id, execution_revision: 1, result: null, mismatch_cleared: true } } });
+  assert.deepEqual([SESSION, EXECUTION].map((id) => mismatchCleared(stale(id))), [true, false]);
   // A session with a finding of its own, or one still running, words the card itself.
   const own = run("sync-plan", failed, ["inventory", "failed", { headline: "failed" }]);
   assert.equal(railDigest(own, true).title, "Inventory scan failed");
@@ -458,23 +475,28 @@ rail.render([], null, null);
 assert.equal(trigger().parentElement.hidden, true, "an empty rail offers no filter");
 draw();
 assert.equal(trigger().parentElement.hidden, false);
-assert.deepEqual([trigger().ariaLabel, shown().length, line.hidden, line.textContent], ["Filter", 127, true, ""]);
+// The trigger is its icon and the count alone; its name says the rest.
+const count = () => [trigger().textContent, trigger().ariaLabel, trigger().title === trigger().ariaLabel];
+const NO_FILTER = ["127", "Filter, 127 tasks", true];
+assert.deepEqual([count(), shown().length, line.hidden, line.textContent], [NO_FILTER, 127, true, ""]);
 assert.deepEqual(counts(), [127, 0, 26, 50, 25, 26]);
 assert.equal(line.getAttribute("role"), null, "the hidden count is plain text");
 assert.equal(find((node) => node.classList.contains("nami-task-rail__notice")).textContent, "",
   "the first notice stays the bulk result");
 
+// The bulk entries act on every task, whatever the filter hides.
+const bulk = () => ["pause-all", "resume-all", "stop-all"].map((id) => find((node) => node.dataset.action === id).ariaLabel);
+assert.deepEqual(bulk(), ["Pause all", "Resume all", "Stop all"]);
 choose("finished");
-assert.deepEqual([trigger().ariaLabel, shown().length, line.textContent],
-  ["Filter 25 of 127 tasks", 25, "102 tasks hidden by the filter."]);
+assert.deepEqual([count(), shown().length, line.textContent],
+  [["25/127", "Filter, 25 of 127 tasks shown", true], 25, "102 tasks hidden by the filter."]);
 assert.deepEqual([rows().length, counts()], [127, [127, 0, 26, 50, 25, 26]], "counts and rows cover hidden tasks");
-for (const name of ["Pause all", "Resume all"]) {
-  assert.equal(find((node) => node.ariaLabel === name).disabled, false, `${name} still sees the hidden tasks`);
-}
+draw();
+assert.deepEqual(bulk(), ["Pause all", "Resume all", "Stop all"], "the bulk entries still see the hidden tasks");
 choose("ready");
 assert.equal(shown().length, 51, "groups add up");
 choose("all");
-assert.deepEqual([shown().length, trigger().ariaLabel, line.hidden], [127, "Filter", true]);
+assert.deepEqual([shown().length, count(), line.hidden], [127, NO_FILTER, true]);
 
 // The current task shows on every page; an empty group shows only it.
 choose("attention");
@@ -482,10 +504,10 @@ for (page of ["draft", "settings", "history", "locations", "database", "task"]) 
   draw();
   assert.deepEqual(shown(), ["Task 4"], page);
 }
-assert.deepEqual([trigger().ariaLabel, line.textContent], ["Filter 1 of 127 tasks", "126 tasks hidden by the filter."]);
+assert.deepEqual([trigger().ariaLabel, line.textContent], ["Filter, 1 of 127 tasks shown", "126 tasks hidden by the filter."]);
 current = null;
 draw();
-assert.deepEqual([shown(), trigger().ariaLabel], [[], "Filter 0 of 127 tasks"]);
+assert.deepEqual([shown(), trigger().ariaLabel], [[], "Filter, 0 of 127 tasks shown"]);
 current = "t4";
 
 // A card that leaves the group hides at once, unless it holds the focus.
@@ -565,5 +587,5 @@ draw();
 assert.deepEqual([trigger().parentElement.hidden, line.hidden], [true, true]);
 tasks = [make(3, "held")];
 draw();
-assert.deepEqual([isAll(), shown()], ["true", ["Task 3"]]);
+assert.deepEqual([isAll(), shown(), count()], ["true", ["Task 3"], ["1", "Filter, 1 task", true]]);
 process.stdout.write("ok\n");

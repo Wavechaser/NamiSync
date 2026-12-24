@@ -72,6 +72,20 @@ export class ElementFake {
     for (const callback of this.listeners.get("click") ?? []) callback();
   }
 
+  // name: with a key, and the element the focus goes to on focusout.
+  dispatch(name, event = {}) {
+    for (const callback of this.listeners.get(name) ?? []) callback({ target: this, preventDefault() {}, ...event });
+  }
+
+  removeEventListener(name, callback) {
+    this.listeners.set(name, (this.listeners.get(name) ?? []).filter((item) => item !== callback));
+  }
+
+  focus() { document.activeElement = this; }
+  contains(value) { return walk(this).includes(value); }
+  closest() { return null; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 32, width: 100, height: 32 }; }
+
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { if (name === "aria-valuenow") this.ariaValueNow = null; else delete this[name]; }
 }
@@ -96,7 +110,13 @@ export function installTaskShell() {
     ["#theme-mode", new ElementFake("div")], ["#theme-refresh", new ElementFake("button")],
     ["#theme-outcome-status", new ElementFake("div")],
   ]);
+  const events = new ElementFake("events"), view = new ElementFake("view");
+  view.innerHeight = 800;
   globalThis.document = {
+    addEventListener: (...value) => events.addEventListener(...value),
+    removeEventListener: (...value) => events.removeEventListener(...value),
+    dispatch: (...value) => events.dispatch(...value),
+    defaultView: view,
     documentElement: new ElementFake("html"), body,
     createElement(tagName) { return new ElementFake(tagName); },
     querySelector(selector) { return slots.get(selector) ?? null; },

@@ -411,8 +411,8 @@ export function createTaskCommands(commands) {
     return attempt;
   }
 
-  // One bulk request at a time: the rail disables every bulk button while it is in
-  // flight, except to check a delayed outcome of the same request. The page's own
+  // One bulk request at a time: the rail disables every bulk entry while it is in
+  // flight, and its Check button asks here for a delayed outcome of it. The page's own
   // pair batch stops or goes on at the click, whatever the request's outcome.
   // checks: the folder checks Stop all ended with this request.
   async function controlAllRailTasks(action, checks = 0) {
@@ -449,7 +449,7 @@ export function createTaskCommands(commands) {
   // own confirm, offered once that answer is in, cancels anything.
   function stopAllTasks(returnFocus) {
     if (stopAll !== null) return;
-    // While its cancel is in flight the button checks that; during another request it does nothing.
+    // While its cancel is in flight Check comes here for that; during another request it does nothing.
     if (bulkControl?.running) return void controlAllRailTasks("cancel");
     if (stoppableCount(tasks.values()) === 0) return;
     stopAll = { pause: null };

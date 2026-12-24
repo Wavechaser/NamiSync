@@ -286,13 +286,18 @@ function railGeometry(title) {
   const closeRect = close.getBoundingClientRect();
   const create = document.querySelector(".nami-task-rail__create");
   const createRect = create.getBoundingClientRect();
-  const headingRect = document.querySelector(".nami-task-rail__header h2").getBoundingClientRect();
+  const [actionsRect, filterRect] = [...document.querySelectorAll('.nami-task-rail :is([data-action="action-menu"], [data-action="filter-menu"])')]
+    .map((trigger) => trigger.getBoundingClientRect());
+  const railRect = document.querySelector(".nami-task-rail").getBoundingClientRect();
   return {
     fullWidth: Math.abs(cardRect.left - rowRect.left) <= 1 && Math.abs(cardRect.right - rowRect.right) <= 1,
     closeInset: closeRect.left > cardRect.left && closeRect.right < cardRect.right,
     siblingDismiss: close.parentElement === row && close.parentElement === card.parentElement,
     dismissTransparent: getComputedStyle(close).backgroundColor === "rgba(0, 0, 0, 0)",
-    createAligned: Math.abs((createRect.top + createRect.bottom) / 2 - (headingRect.top + headingRect.bottom) / 2) <= 1,
+    createAligned: [actionsRect, filterRect].every((rect) =>
+      Math.abs((createRect.top + createRect.bottom) / 2 - (rect.top + rect.bottom) / 2) <= 1),
+    headerOrder: railRect.left <= actionsRect.left && actionsRect.right < filterRect.left && filterRect.right < createRect.left
+      && createRect.right <= railRect.right && createRect.right >= closeRect.right,
     createLargeIcon: getComputedStyle(create.querySelector(".nami-icon")).width === "24px",
   };
 }

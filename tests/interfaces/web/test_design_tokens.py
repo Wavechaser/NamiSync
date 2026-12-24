@@ -1175,7 +1175,7 @@ def test_sh_g_11_components_cover_controls_states_and_non_color_cues() -> None:
         assert any(f"nami-setup__{part}" in names for names in clear)
     assert 'remove.classList.add("nami-button--clear", "nami-setup__batch-remove")' in setup
     rail = (ASSET_ROOT / "rail.js").read_text(encoding="utf-8")
-    for part in ("create", "bulk", "close"):
+    for part in ("create", "close"):
         assert f'"nami-button--clear", "nami-task-rail__{part}"' in rail
     presets = (ASSET_ROOT / "presets.js").read_text(encoding="utf-8")
     assert "nami-button--clear nami-icon-button nami-presets__action" in presets

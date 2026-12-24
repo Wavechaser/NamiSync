@@ -88,7 +88,6 @@ body {
 }
 
 .nami-shell__header h1,
-.nami-task-rail h2,
 .nami-shell__empty,
 .nami-shell__guidance,
 #host-status {
@@ -194,33 +193,60 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
 
 .nami-task-rail__header {
   flex-wrap: wrap;
-  justify-content: space-between;
 }
 
-.nami-task-rail__actions {
+/* Actions, the filter and New task. Both menus open under the row, not under their
+   own trigger, so that they keep to the rail, whose overflow would clip them. */
+.nami-task-rail__controls {
   align-items: center;
   display: flex;
-  gap: var(--space-1);
+  flex-basis: 100%;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  position: relative;
 }
 
-.nami-task-rail__create,
-.nami-task-rail__bulk {
+.nami-task-rail__controls :is(.nami-action-menu, .nami-filter-menu) {
+  position: static;
+}
+
+.nami-task-rail__controls :is(.nami-action-menu__popup, .nami-filter-menu__popup) {
+  max-inline-size: 100%;
+  min-inline-size: min(13rem, 100%);
+}
+
+.nami-task-rail__controls :is(.nami-action-menu__trigger, .nami-filter-menu__trigger) {
+  padding-inline: var(--space-3);
+}
+
+.nami-task-rail__create {
   block-size: 2rem;
+  flex: none;
   inline-size: 2rem;
+  margin-inline-start: auto;
   padding: 0;
 }
 
-.nami-task-rail__bulk {
-  justify-content: center;
+/* Zoomed in, the rail beside the work panel is too narrow for the row with 127/127: from
+   there to where the page stacks, the filter has a line of its own under Actions, whose
+   menu still opens under its trigger. */
+@container (48rem < width < 57rem) {
+  .nami-task-rail__controls {
+    flex-wrap: wrap;
+  }
+
+  .nami-task-rail__controls .nami-filter-menu {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .nami-task-rail__controls .nami-action-menu__popup {
+    margin-block-start: calc(-2rem - var(--space-2));
+  }
 }
 
-/* The popup keeps to the rail, whose overflow would clip it. */
-.nami-task-rail .nami-filter-menu {
-  flex-basis: 100%;
-}
-
-.nami-task-rail .nami-filter-menu__popup {
-  max-inline-size: 100%;
+.nami-task-rail__check {
+  margin-block-start: var(--space-1);
 }
 
 .nami-task-rail__hidden,

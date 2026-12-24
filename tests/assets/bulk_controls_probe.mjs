@@ -19,6 +19,19 @@ const overrides = {
   "icons.js": 'export const createIcon = (document) => document.createElement("svg");',
   "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,
 };
+// The header's Actions menu: its trigger, its entries, and whether each can be used.
+const byAction = (root, id) => walk(root).find((element) => element.dataset.action === id);
+const bulkEntries = (root) => ["pause-all", "resume-all", "stop-all"].map((id) => byAction(root, id));
+const usable = (entry) => entry.ariaDisabled !== "true";
+const checkButton = (root) => walk(root).find((element) => element.classList.values.has("nami-task-rail__check"));
+// Press a control's listeners as if it could be used, so that the handler's own guard is
+// tested where the control's state would hide it.
+const press = (control) => {
+  const shown = control.ariaDisabled;
+  control.ariaDisabled = "false";
+  for (const callback of control.listeners.get("click")) callback();
+  if (control.ariaDisabled === "false") control.ariaDisabled = shown;
+};
 assert.ok(["rail", "app", "stop"].includes(process.argv[3]), "a bulk scenario is required");
 if (process.argv[3] === "rail") {
   const modules = await assetModules(process.argv[2], overrides);
@@ -32,25 +45,29 @@ if (process.argv[3] === "rail") {
   onPauseAll: () => bulkCalls.push("pause"), onResumeAll: () => bulkCalls.push("resume"),
   onStopAll: (returnFocus) => bulkCalls.push(["stop", returnFocus]) });
   const header = walk(bulkRail.element).find(element => element.classList.values.has("nami-task-rail__header"));
-  const [pauseAll, resumeAll, stopAll] = walk(header).filter(element => element.classList.values.has("nami-task-rail__bulk"));
+  const [pauseAll, resumeAll, stopAll] = bulkEntries(header);
+  const trigger = byAction(header, "action-menu"), menu = pauseAll.parentNode, check = checkButton(header);
+  const reason = (entry) => entry.children[2].hidden ? null : entry.children[2].textContent;
+  const reasons = () => [pauseAll, resumeAll, stopAll].map(reason);
   const notice = walk(header).find(element => element.classList.values.has("nami-task-rail__notice"));
   assert.equal(notice.role, "status", "bulk results are announced");
-  assert.deepEqual([pauseAll.ariaLabel, pauseAll.title, resumeAll.ariaLabel, resumeAll.title],
-    ["Pause all", "Pause all", "Resume all", "Resume all"]);
-  assert.deepEqual([stopAll.ariaLabel, stopAll.title], ["Stop all", "Stop all"]);
-  assert.equal(pauseAll.classList.values.has("nami-button"), false, "bulk buttons stay distinct from New task");
+  assert.deepEqual([trigger.children[0].textContent, menu.role, menu.ariaLabel, menu.hidden, trigger.ariaExpanded],
+    ["Actions", "menu", "Actions", true, "false"]);
+  assert.deepEqual(menu.children.map((entry) => [entry.role, entry.children[1].textContent]),
+    [["menuitem", "Pause all"], ["menuitem", "Resume all"], ["menuitem", "Stop all"]]);
+  const NONE = ["Nothing can be paused now.", "Nothing can be resumed now.", "Nothing can be stopped now."];
+  assert.deepEqual(reasons(), NONE, "before the first render nothing is offered");
   const session = "6".repeat(32);
   const live = (patch, label = "Bulk") => taskFixture({ taskId: `task-${label}`, label, sessionId: session,
     sessionKind: "sync-execution", sessionState: "active", executionExists: true, error: null,
     snapshot: pageSnapshot(`task-${label}`, session, patch) });
   const renderBulk = (tasks, bulk = null) => bulkRail.render(tasks, null, null, "task", bulk);
   renderBulk([]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true], "an empty rail enables nothing");
-  // Model focus only for the header buttons so the handoff can be observed.
-  const createTask = walk(header).find(element => element.ariaLabel === "New task");
-  for (const button of [pauseAll, resumeAll, stopAll, createTask]) button.focus = () => { document.activeElement = button; };
+  assert.deepEqual([usable(pauseAll), usable(resumeAll), usable(stopAll)], [false, false, false], "an empty rail enables nothing");
+  assert.deepEqual([pauseAll.disabled, resumeAll.disabled, stopAll.disabled], [false, false, false], "a disabled entry stays in reach");
+  assert.equal(pauseAll.ariaLabel, "Pause all. Nothing can be paused now.", "and its name says why");
   renderBulk([live({})]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true], "a queued session can be held");
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [true, false], "a queued session can be held");
   const cardTexts = () => walk(walk(bulkRail.element).find(element => element.dataset?.taskLabel === "Bulk"))
     .map(element => element.textContent);
   assert.ok(cardTexts().includes("Waiting to start"), "a queued task reads as waiting, not running");
@@ -61,16 +78,16 @@ if (process.argv[3] === "rail") {
     assert.equal(taskStatusDigest(queued).progress.indeterminate, false, "a waiting task shows no activity");
   }
   renderBulk([live({ lifecycle_state: "running" })]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true],
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, false],
     "a running kind that cannot pause enables nothing");
   const held = live({ lifecycle_state: "paused", session_progress: "none" });
   renderBulk([held]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, false]);
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, true]);
   const heldCard = walk(bulkRail.element).find(element => element.dataset?.taskLabel === "Bulk");
   assert.ok(walk(heldCard).some(element => element.textContent === "Paused, not started"),
     "a held task reads as not started in the rail");
   renderBulk([live({ lifecycle_state: "pending", session_progress: "continuation" })]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true],
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [true, false],
     "a released run waiting to start can be held again");
   assert.ok(!walk(heldCard).some(element => /paused/i.test(element.textContent ?? "")),
     "a resumed task drops its paused label before it runs");
@@ -80,79 +97,143 @@ if (process.argv[3] === "rail") {
   // A released start swallowed by a Gap reads running once recovery reports it.
   renderBulk([live({ lifecycle_state: "running", can_pause: true })]);
   assert.ok(!cardTexts().includes("Waiting to start"), "a recovered start does not read as waiting");
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true]);
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [true, false]);
   // The page's own batch enables them with no session at all, or beside others.
   const batchBulk = (tasks, batch, views) => bulkRail.render(tasks, null, null, "task", null, views, null, batch);
   const blank = taskFixture({ taskId: "task-Bulk", label: "Bulk", sessionId: null, sessionKind: null, sessionState: null,
     executionExists: false, error: null, snapshot: null });
   batchBulk([blank], { pause: true, resume: false });
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true], "a running batch can be paused");
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [true, false], "a running batch can be paused");
   batchBulk([blank], { pause: false, resume: true },
     new Map([["task-Bulk", { batchState: "queued", batchPaused: cause("batch_paused", { resume: true }) }]]));
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, false], "a halted batch can be resumed");
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, true], "a halted batch can be resumed");
   assert.deepEqual([cardTexts().includes("New task"), cardTexts().includes("Batch paused. Use Resume all to continue it.")], [true, true],
     "its task's card says so");
   batchBulk([live({ lifecycle_state: "running", can_pause: true })], { pause: false, resume: true });
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, false]);
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [true, true]);
   batchBulk([blank], { pause: false, resume: false });
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true]);
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, false]);
   const both = [live({ lifecycle_state: "paused" }, "Paused"), live({ lifecycle_state: "running",
     can_pause: true }, "Running")];
   renderBulk(both);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, false]);
+  assert.deepEqual([usable(pauseAll), usable(resumeAll)], [true, true]);
+  // Before its first snapshot a task may be running or paused: nothing says it cannot be used.
+  const unseen = (fields = {}) => taskWith(live({}), { sessionKind: "inventory", taskKind: "inventory", executionExists: false, snapshot: null, ...fields });
+  renderBulk([unseen()]);
+  assert.deepEqual([cardTexts().includes("Scanning"), reasons()], [true, [null, null, null]]);
+  renderBulk([unseen({ stop: { pending: true } })]);
+  assert.deepEqual(reasons(), NONE, "one already being canceled offers nothing");
+  renderBulk([unseen({ sessionState: "completed" })]);
+  assert.deepEqual(reasons(), NONE);
+  // The menu by keyboard: Down and a click open it at its first entry, Up at its last.
+  const key = (value) => menu.dispatch("keydown", { key: value });
+  const focused = () => document.activeElement?.dataset.action;
+  for (const [open, entry] of [[() => trigger.click(), "pause-all"], [() => trigger.dispatch("keydown", { key: "ArrowDown" }), "pause-all"],
+    [() => trigger.dispatch("keydown", { key: "ArrowUp" }), "stop-all"]]) {
+    open();
+    assert.deepEqual([menu.hidden, trigger.ariaExpanded, focused()], [false, "true", entry]);
+    key("Escape");
+    assert.deepEqual([menu.hidden, trigger.ariaExpanded, focused()], [true, "false", "action-menu"]);
+  }
+  trigger.click();
+  const visited = [];
+  for (const value of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) { key(value); visited.push(focused()); }
+  assert.deepEqual(visited, ["resume-all", "stop-all", "pause-all", "stop-all", "pause-all", "stop-all"]);
+  // Tab moves on: the focus leaves for another control, which closes it.
+  trigger.parentNode.dispatch("focusout", { relatedTarget: resumeAll });
+  assert.equal(menu.hidden, false, "between its own entries it stays open");
+  trigger.parentNode.dispatch("focusout", { relatedTarget: byAction(header, "filter-menu") });
+  assert.equal(menu.hidden, true);
+  // A resize places it again and a list that scrolls by itself leaves it; what moves the trigger, a press elsewhere and a lost window close it.
+  // Its listeners on the page and the window last as long as it is open.
+  const listening = new Map();
+  for (const target of [document, document.defaultView]) {
+    for (const [method, change] of [["addEventListener", 1], ["removeEventListener", -1]]) {
+      const original = target[method];
+      target[method] = function counted(name, ...rest) { listening.set(name, (listening.get(name) ?? 0) + change); return original.call(this, name, ...rest); };
+    }
+  }
+  document.defaultView.innerHeight = 240;
+  trigger.click();
+  assert.equal(menu.style.getPropertyValue("max-block-size"), "200px", "it is placed as it opens");
+  assert.deepEqual([...listening].sort(), [["blur", 1], ["pointerdown", 1], ["resize", 1], ["scroll", 1], ["visibilitychange", 1]]);
+  trigger.click();
+  assert.deepEqual([menu.hidden, trigger.ariaExpanded, [...listening.values()]], [true, "false", [0, 0, 0, 0, 0]], "a second click closes it");
+  trigger.click();
+  document.defaultView.innerHeight = 200;
+  document.defaultView.dispatch("resize");
+  assert.deepEqual([menu.hidden, focused(), menu.style.getPropertyValue("max-block-size")], [false, "pause-all", "160px"]);
+  document.defaultView.innerHeight = 800;
+  document.dispatch("scroll", { target: new header.constructor("div") });
+  assert.equal(menu.hidden, false);
+  for (const [target, name, event] of [[document, "scroll", { target: bulkRail.element }], [document, "pointerdown", { target: notice }],
+    [document.defaultView, "blur", {}]]) {
+    if (menu.hidden) trigger.click();
+    target.dispatch(name, event);
+    assert.equal(menu.hidden, true, name);
+  }
+  // An entry that cannot be used does nothing and keeps the menu; one that can closes it, hands the focus back, then acts.
+  renderBulk([live({ lifecycle_state: "running", can_pause: true })]);
+  assert.deepEqual(reasons(), [null, "Nothing can be resumed now.", null]);
+  trigger.click();
+  resumeAll.click();
+  assert.deepEqual([bulkCalls, menu.hidden], [[], false]);
+  const act = bulkCalls.push;
+  bulkCalls.push = (value) => { act.call(bulkCalls, [value, menu.hidden, focused()]); };
+  pauseAll.click();
+  delete bulkCalls.push;
+  assert.deepEqual(bulkCalls.splice(0), [["pause", true, "action-menu"]]);
+  renderBulk(both);
   pauseAll.click();
   assert.deepEqual(bulkCalls, ["pause"]);
   const attempt = { action: "pause", running: true, recovery: null, message: null };
+  const WAITING = Array(3).fill("Waiting for Pause all to answer.");
   resumeAll.focus();
   renderBulk(both, attempt);
-  assert.equal(document.activeElement, pauseAll, "focus leaves a bulk button that becomes disabled");
-  assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, resumeAll.disabled], [false, "true", true],
-    "the invoked button keeps focus but reports itself unavailable; the other is disabled");
+  assert.equal(document.activeElement, resumeAll, "an entry that can no longer be used keeps the focus");
+  assert.deepEqual([reasons(), check.hidden], [WAITING, true], "every entry waits for the request in flight");
   assert.equal(notice.textContent, "Pausing all tasks…");
   attempt.recovery = { canCheck: true, checking: false, message: cause("outcome_pending") };
   renderBulk(both, attempt);
-  assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, pauseAll.ariaLabel, pauseAll.title],
-    [false, null, "Check Pause all outcome", "Check Pause all outcome"]);
+  assert.deepEqual([check.hidden, check.textContent, usable(check)], [false, "Check Pause all outcome", true]);
+  assert.deepEqual(reasons(), WAITING, "its entry still waits");
+  check.click();
+  assert.deepEqual(bulkCalls, ["pause", "pause"], "the check goes to the action that asked");
   assert.equal(notice.textContent, "Original result is still pending. Select Check outcome to observe the original request.");
-  assert.equal(resumeAll.disabled, true, "the other bulk action waits for the pending one");
   attempt.recovery.checking = true;
+  check.focus();
   renderBulk(both, attempt);
-  assert.equal(pauseAll.ariaDisabled, "true", "a check in progress cannot be repeated");
+  check.click();
+  assert.deepEqual([usable(check), bulkCalls.length, document.activeElement === check], [false, 2, true], "a check in progress cannot be repeated");
   Object.assign(attempt, { running: false, recovery: null, message: cause("bulk_result", { action: "pause", counts: { paused: 1 } }) });
   renderBulk([], attempt);
-  assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, pauseAll.ariaLabel], [true, null, "Pause all"]);
-  assert.equal(document.activeElement, createTask, "with both bulk buttons disabled, focus moves to New task");
+  assert.deepEqual([check.hidden, reasons()], [true, NONE]);
+  assert.equal(document.activeElement, trigger, "the check that leaves hands its focus to the menu's trigger");
   assert.equal(notice.textContent, "Paused 1.", "the result stays until the next bulk request");
   // Stop all is offered while a task can stop, and only while no request runs.
   for (const [lifecycle, offered] of [["pending", true], ["running", true], ["pausing", true], ["paused", true], ["canceling", false]]) {
     renderBulk([live({ lifecycle_state: lifecycle, can_stop: lifecycle !== "canceling" })]);
-    assert.equal(stopAll.disabled, !offered, lifecycle);
+    assert.deepEqual([usable(stopAll), reason(stopAll)], [offered, offered ? null : NONE[2]], lifecycle);
   }
   renderBulk(both, { action: "resume", running: true, recovery: null, message: null });
-  assert.equal(stopAll.disabled, true, "Stop all waits for the request in flight");
-  // Its dialog asks where the focus goes as it closes: Stop all, else the first header button that can hold it.
+  assert.equal(reason(stopAll), "Waiting for Resume all to answer.", "Stop all waits for the request in flight");
+  // Its dialog returns the focus to the menu's trigger, which is always there to take it.
   renderBulk(both);
   stopAll.click();
-  const [, returnFocus] = bulkCalls.at(-1);
-  assert.equal(returnFocus(), stopAll);
-  renderBulk(both, { action: "pause", running: true, recovery: null, message: null });
-  assert.equal(returnFocus(), pauseAll, "Pause all in flight, which offers its Check there");
-  renderBulk([]);
-  assert.equal(returnFocus(), createTask);
-  // Its own cancel in flight: the button keeps the focus and then checks the outcome.
-  stopAll.focus();
+  assert.deepEqual(bulkCalls.at(-1), ["stop", trigger]);
+  // Its own cancel in flight, then a check of its outcome.
   const cancel = { action: "cancel", running: true, recovery: null, message: null };
   renderBulk(both, cancel);
-  assert.deepEqual([stopAll.disabled, stopAll.ariaDisabled, pauseAll.disabled, resumeAll.disabled, notice.textContent],
-    [false, "true", true, true, "Requesting cancel…"]);
+  assert.deepEqual([reasons(), notice.textContent, trigger.disabled], [Array(3).fill("Waiting for Stop all to answer."), "Requesting cancel…", false]);
   cancel.recovery = { canCheck: true, checking: false, message: cause("outcome_pending") };
   renderBulk(both, cancel);
-  assert.deepEqual([stopAll.ariaDisabled, stopAll.ariaLabel], [null, "Check Stop all outcome"]);
-  // A key held down is one press: the focus moves between these buttons meanwhile.
-  const actions = walk(header).find((element) => element.classList.values.has("nami-task-rail__actions"));
+  assert.equal(check.textContent, "Check Stop all outcome");
+  // A key held down is one press: the focus moves between these controls meanwhile.
+  const controls = walk(header).find((element) => element.classList.values.has("nami-task-rail__controls"));
+  assert.ok(controls.contains(stopAll) && controls.contains(trigger));
   for (const [key, repeat, ignored] of [["Enter", true, true], [" ", true, true], ["Enter", false, false], ["Tab", true, false]]) {
     let prevented = false;
-    for (const callback of actions.listeners.get("keydown")) callback({ key, repeat, preventDefault() { prevented = true; } });
+    for (const callback of controls.listeners.get("keydown")) callback({ key, repeat, preventDefault() { prevented = true; } });
     assert.equal(prevented, ignored, `${key} ${repeat}`);
   }
   delete document.activeElement;
@@ -194,12 +275,8 @@ if (process.argv[3] === "rail") {
   // The app owns one bulk request at a time and turns its counts or failure
   // into a notice that names the next step.
   const appHeader = walk(app).find(element => element.classList.values.has("nami-task-rail__header"));
-  const [appPauseAll, appResumeAll] = walk(appHeader)
-    .filter(element => element.classList.values.has("nami-task-rail__bulk"));
+  const [appPauseAll, appResumeAll] = bulkEntries(appHeader);
   const appNotice = walk(appHeader).find(element => element.classList.values.has("nami-task-rail__notice"));
-  // Invoke listeners directly so the handler's own guard is tested even if
-  // the button state were stale.
-  const press = (button) => { for (const callback of button.listeners.get("click")) callback(); };
   const bulkCallCount = () => calls.filter(call => call[0] === "control-all").length;
   for (const [action, button, counts, expected] of [
     ["pause", appPauseAll, {paused: 2, held: 3, already_pausing: 0, still_running: 1},
@@ -215,8 +292,7 @@ if (process.argv[3] === "rail") {
     await turns();
     assert.equal(bulkCallCount(), before + 1);
     assert.deepEqual(calls.filter(call => call[0] === "control-all").at(-1), ["control-all", action]);
-    assert.equal(appPauseAll.disabled || appPauseAll.ariaDisabled === "true", true, "in flight blocks Pause all");
-    assert.equal(appResumeAll.disabled || appResumeAll.ariaDisabled === "true", true, "in flight blocks Resume all");
+    assert.deepEqual([usable(appPauseAll), usable(appResumeAll)], [false, false], "in flight blocks both");
     press(appPauseAll);
     press(appResumeAll);
     await turns();
@@ -262,7 +338,7 @@ if (process.argv[3] === "rail") {
     "Resume all could not be confirmed. Check the task statuses, then use Resume all again if needed.");
   observeDrain(paused, "1".repeat(32), { ...liveSnapshot("1".repeat(32), "running"), task_id: paused.id });
   probe.select(paused.id);
-  assert.equal(appResumeAll.disabled, true);
+  assert.equal(usable(appResumeAll), false);
   assert.equal(appNotice.textContent, "Resume all could not be confirmed. Check the task statuses.");
 
   // The Data page names a task as its card does, an earlier run's finding included.
@@ -330,15 +406,14 @@ if (process.argv[3] === "rail") {
       terminal_result: { ...value.terminal_result, headline: state === "canceled" ? "canceled" : "success", canceled: state === "canceled" } });
   };
   const rail = walk(app).find((element) => element.classList.values.has("nami-task-rail"));
-  const [pauseAll, resumeAll, stopAll] = walk(rail).filter((element) => element.classList.values.has("nami-task-rail__bulk"));
+  const [pauseAll, resumeAll, stopAll] = bulkEntries(rail);
+  const trigger = byAction(rail, "action-menu"), check = checkButton(rail);
   const notice = () => walk(rail).find((element) => element.classList.values.has("nami-task-rail__notice")).textContent;
   const titles = () => walk(rail).filter((element) => element.classList.values.has("nami-task-card__title")).map((element) => element.textContent);
   const dialog = document.body.children.find((element) => element.id === "stop-all-confirmation");
   const part = (name) => walk(dialog).find((element) => element.id === `stop-all-confirmation-${name}`);
   const dismiss = walk(dialog).find((element) => "cancelExecution" in element.dataset);
   const confirm = walk(dialog).find((element) => "confirmExecution" in element.dataset);
-  // Press a listener directly, so a guard is tested even where the button is disabled.
-  const press = (button) => { for (const callback of button.listeners.get("click")) callback(); };
   const says = () => [dialog.open === true, part("count").textContent, confirm.disabled, dismiss.textContent];
   const sent = () => requests.map(({ action }) => action);
   const settled = () => turns(60);
@@ -364,7 +439,7 @@ if (process.argv[3] === "rail") {
   show("1", "paused");
   show("2", "held");
   show("3", "pending");
-  assert.equal(stopAll.disabled, false);
+  assert.equal(usable(stopAll), true);
 
   // Dismissed at each stage, by its button or Escape, it sends no cancel.
   const escape = () => { for (const callback of dialog.listeners.get("cancel")) callback({ preventDefault() {} }); };
@@ -374,8 +449,8 @@ if (process.argv[3] === "rail") {
     assert.equal(dialog.open, true, "it cannot be confirmed before Pause all answers");
     leave();
     await closed();
-    assert.equal(stopAll.disabled, true, "Pause all is still in flight");
-    assert.equal(document.activeElement, pauseAll, "the focus goes to the button that will offer its Check");
+    assert.equal(usable(stopAll), false, "Pause all is still in flight");
+    assert.equal(document.activeElement, trigger);
     press(stopAll);
     await settled();
     assert.deepEqual([dialog.open, sent()], [false, ["pause"]], "Stop all does nothing meanwhile");
@@ -386,7 +461,7 @@ if (process.argv[3] === "rail") {
     assert.deepEqual(says(), [true, "4 tasks can be stopped.", false, "Keep paused"]);
     leave();
     await closed();
-    assert.deepEqual([sent(), document.activeElement === stopAll], [["pause"], true]);
+    assert.deepEqual([sent(), document.activeElement === trigger], [["pause"], true]);
   }
 
   // Pause all delayed, unconfirmed or refused: no confirm, and what to do instead.
@@ -401,6 +476,7 @@ if (process.argv[3] === "rail") {
   ]) {
     requests[0].onDelayed(recovery);
     assert.deepEqual(says(), [true, NOT_YET + text, true, "Close"]);
+    assert.deepEqual([check.hidden, check.textContent], [false, "Check Pause all outcome"], "the control it names is in view");
     press(confirm);
   }
   assert.equal(dialog.open, true);
@@ -468,7 +544,7 @@ if (process.argv[3] === "rail") {
     press(dismiss);
     assert.deepEqual([sent(), notice()], [["pause", "cancel"], "Requesting cancel…"]);
     await closed();
-    assert.equal(document.activeElement, stopAll);
+    assert.equal(document.activeElement, trigger);
     press(stopAll);
     press(pauseAll);
     press(resumeAll);
@@ -478,7 +554,7 @@ if (process.argv[3] === "rail") {
     // The answer says only what was asked: no card says canceled, nor canceling.
     assert.deepEqual(titles(), before);
   }
-  // Refused, or lost: what the notice says, and the button checks the original request.
+  // Refused, or lost: what the notice says, and Check asks after the original request.
   for (const [error, expected] of [
     [new Error("bridge_busy"), "Stop all did not run. Try again in a moment."],
     [new OutcomeUnavailableError(null, false), "Stop all could not be confirmed. Check the task statuses, then use Stop all again if needed."],
@@ -488,8 +564,8 @@ if (process.argv[3] === "rail") {
     await closed();
     let checks = 0;
     requests[1].onDelayed({ ...checkable("outcome_unavailable"), check: () => { checks += 1; return Promise.resolve(); } });
-    assert.equal(stopAll.ariaLabel, "Check Stop all outcome");
-    press(stopAll);
+    assert.equal(check.textContent, "Check Stop all outcome");
+    press(check);
     assert.deepEqual([checks, sent(), dialog.open], [1, ["pause", "cancel"], false]);
     requests[1].reject(error);
     await settled();
@@ -512,7 +588,7 @@ if (process.argv[3] === "rail") {
   assert.deepEqual(["1", "3"].map(cards), ["Canceling inventory scan", "Canceling inventory scan"]);
   for (const digit of ["1", "3"]) end(digit, "canceled");
   assert.deepEqual(["1", "2", "3"].map(cards), ["Inventory scan canceled", "Inventory scan completed", "Inventory scan canceled"]);
-  assert.equal(stopAll.disabled, true, "nothing is left to stop");
+  assert.equal(usable(stopAll), false, "nothing is left to stop");
 
   // Scans that cannot pause: nothing is kept paused, so the dismissal does not say so.
   let round = 0;

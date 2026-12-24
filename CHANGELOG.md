@@ -384,6 +384,20 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Put the rail's actions in one menu beside a short filter (2026-12-24)
+
+- The task rail's title is gone. Its first row now holds an Actions menu with Pause all,
+  Resume all and Stop all, then the filter, then New task.
+- An action that cannot be used now says why, such as "Nothing can be resumed now." The
+  buttons only turned gray.
+- When Pause all, Resume all or Stop all answers late, its Check button shows under the
+  notice.
+- The filter shows its icon and the count alone: 127, or 25/127 with a filter on.
+  Where zoom makes the rail narrow it has a line of its own.
+- The filter menus of the rail, Plan, Integrity and History no longer close when the
+  window is resized or when a list beside them scrolls, as a running task's list does.
+  The keyboard focus was lost with them.
+
 #### Say on the card what a scan left unread and what a Verify cleared (2026-12-24)
 
 - A task whose scan completed but could not read everything now has a yellow card,

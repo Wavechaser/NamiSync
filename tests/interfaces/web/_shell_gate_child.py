@@ -135,7 +135,7 @@ _INITIAL_PROBE = r"""
     status_role: status.getAttribute("role"),
     status_live: status.getAttribute("aria-live"),
     rail_label: rail.getAttribute("aria-label"),
-    rail_heading: rail.querySelector("h2")?.textContent,
+    rail_actions: rail.querySelector("button")?.textContent,
     rail_empty: rail.querySelector(".nami-task-rail__empty-slot")?.textContent,
     startup,
     work_label: work.getAttribute("aria-label"),
@@ -266,7 +266,7 @@ _THEME_FOCUS_PROBE = r"""
 
 _CREATE_FOCUS_PROBE = r"""
 (() => {
-  const create = document.querySelector(".nami-task-rail__header .nami-button");
+  const create = document.querySelector(".nami-task-rail__create");
   const active = document.activeElement;
   const rect = create?.getBoundingClientRect();
   return {

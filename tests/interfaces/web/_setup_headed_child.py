@@ -870,7 +870,7 @@ _INDEPENDENT_SCRIPT = r"""
     throw new Error(`timed out waiting for ${label}`);
   }
   function newTask() {
-    document.querySelector(".nami-task-rail__header .nami-button")?.click();
+    document.querySelector(".nami-task-rail__create")?.click();
   }
   async function editable() {
     return await until(() => {
@@ -1073,7 +1073,7 @@ _AMBIGUITY_SCRIPT = r"""
     }
     throw new Error(`timed out waiting for ${label}`);
   }
-  document.querySelector(".nami-task-rail__header .nami-button")?.click();
+  document.querySelector(".nami-task-rail__create")?.click();
   const source = await until(() => {
     const value = document.querySelector("#setup-source-path");
     return value instanceof HTMLInputElement && !value.disabled ? value : null;
@@ -1700,6 +1700,9 @@ class _AmbiguousRegistry:
         if not self._replaced:
             self._replaced = True
             self._hold_scan.set()
+        else:
+            # A Cancel that came before that scan began left the hold for this one.
+            self._hold_scan.clear()
         return self._inner.start_replacement(*args, **kwargs)
 
     def start_plan_again(self, *args: object, **kwargs: object) -> object:
