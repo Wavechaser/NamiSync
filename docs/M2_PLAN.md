@@ -1535,6 +1535,11 @@ Checkpoints:
       incomplete, for the card and for bulk close, only when something
       genuinely could not be read; junctions, folder links and cloud
       placeholders are exempt.
+    - A sync with a degraded audit or incomplete verification keeps that
+      finding across a later Refresh, as a failed or mismatched one does.
+      "Keep the current task" is ticked when the Close finished dialog
+      opens. New task stays its own button at the top right, outside the
+      actions flyout.
 - **M2-B10c Stop all and terminal releases** (active, accepted 2026-12-23).
   Pause all before showing the count for confirmation. Pause the batch
   runner between submissions and leave unsubmitted rows queued. On
