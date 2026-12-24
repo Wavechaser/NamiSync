@@ -1530,6 +1530,11 @@ Checkpoints:
     - Bulk close keeps doubtful tasks open, and Not started is unticked
       by default. The Stop all choices recorded under B10c stand.
     - Fix BUG-0479, BUG-0480 and BUG-0481 in this segment.
+    - "Keep them open" (third set, 2026-12-24) means a task with a
+      degraded audit stays open in bulk close. A scan counts as
+      incomplete, for the card and for bulk close, only when something
+      genuinely could not be read; junctions, folder links and cloud
+      placeholders are exempt.
 - **M2-B10c Stop all and terminal releases** (active, accepted 2026-12-23).
   Pause all before showing the count for confirmation. Pause the batch
   runner between submissions and leave unsubmitted rows queued. On
