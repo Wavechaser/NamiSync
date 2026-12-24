@@ -384,6 +384,39 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Close reliably with paused tasks (2026-12-24)
+
+- Closing NamiSync while tasks are paused or held no longer sometimes leaves one
+  stuck canceling, which kept the window open and made Retry fail. Each paused
+  task is canceled and recorded once (BUG-0479).
+
+#### Keep History complete when many runs end together (2026-12-24)
+
+- Canceling a full task list, or closing with one, on a slow disk no longer
+  leaves later runs without an end in History merely because they waited behind
+  NamiSync's own commits. Another program holding History is still reported
+  after five seconds. A run paused during a very long queue can still lack its
+  end, and says its audit is degraded. If the queue outlasts the twelve-second
+  close allowance, the existing Close Incomplete prompt appears; the queue keeps
+  draining and Retry finishes once it has (BUG-0480).
+
+#### Keep a starting task when it is closed too early (2026-12-24)
+
+- Closing a new task just as its scan or plan starts no longer cuts the task off
+  from its session on the host. The Close is refused, the task starts normally
+  and can be closed afterwards (BUG-0481).
+
+#### Close several finished tasks in one host command (2026-12-24)
+
+- `close_tasks` takes the tasks the page proposes, rechecks each on the host and
+  closes only those that leave nothing in doubt. It keeps running tasks, plans
+  awaiting review, failed, partial or mismatched results, checks canceled while
+  reading files, and incomplete scans, including those of a location that
+  contains a junction, a folder link or a cloud placeholder folder. A task whose
+  recording or History audit was degraded is kept too, even if the run was
+  canceled. The command never cancels a session, one failed close does not stop
+  the others, and each slot frees only after its own detach. No page control
+  uses it yet.
 #### Stop all on the task rail (2026-12-24)
 
 - Stop all, beside Pause all and Resume all, cancels every task after one
