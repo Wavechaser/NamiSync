@@ -384,6 +384,17 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Condense the M2 plan into a delivery record (2026-12-25)
+
+- [M2_PLAN](docs/M2_PLAN.md) went from 4,286 to about 1,570 lines. A finished row
+  keeps what shipped, its commits and the document that owns the behavior.
+  Decisions, limits and accepted residuals that only the plan stated moved to
+  their owners. The full text is at `a1a3be01`.
+- Unowned, ride-along and leftover items were rechecked against the source and
+  gathered. Eight were defects and are BUG-0492 to BUG-0499. BUG-0361 and
+  BUG-0402 were already fixed and are closed.
+- FEATURES no longer says that an interrupted run resumes. It is planned again.
+
 #### Acknowledging a missing file unticks it (2026-12-25)
 
 - A file acknowledged as missing leaves the Inventory selection when the view is
