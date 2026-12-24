@@ -312,7 +312,8 @@ Window size is 1280×800 logical px with 1024×640 minimum through pywebview's p
 API; its backend performs DPI conversion. No JavaScript/native-minimum correction.
 A 48 rem container query preserves stacked reflow under WebView zoom.
 
-Shell padding is 24 px except inline end: subtract the shared 10 px scrollbar to
+Shell padding is 24 px except inline end: subtract the shared 10 px scrollbar
+(`--scrollbar-size`; no page hard-codes its width) to
 14 px. No document gutter; each work panel keeps its stable gutter even with hidden
 outer overflow, making normal-theme content end 24 px from the edge. Forced colors
 keep shell padding and browser scrollbar width consistently across pages. The
@@ -331,8 +332,8 @@ Scrolling stays browser-owned. M1 CSS approximates Fluent with fixed gutter,
 thin resting thumb widened on hover/drag, subtle track and no extra pressed/fade/
 pane show-hide logic; forced colors use browser defaults. Wheel, keyboard, track
 click and drag stay native. Native Fluent overlay/fade/input/system preference
-parity requires coordinated host startup changes and remains M2 work, not a flag
-or vendor patch. TOOLS owns current development/installed compositions.
+parity requires coordinated host startup changes and is an unaccepted ride-along,
+not a flag or vendor patch. TOOLS owns current development/installed compositions.
 
 ### File-row components and geometry
 
@@ -490,6 +491,12 @@ and must leave a safe exit. A late preset save cannot dismiss a different
 editor, move its focus or overwrite edits. Clear stale hints when context
 changes. Report listing problems separately from a confirmed save.
 
+Incidental wording, transient notices, intermediate paints and refresh timing
+may change freely. Drop a stale hint or reread on return rather than track every
+intermediate state. A change to what the user approves, what happens, what they
+believe happened or how they can recover needs an explicit contract, as does one
+that loses input or acts on another target.
+
 ### Shared review behavior
 
 Card labels/file rows are not browser-text-selectable; expanded Task/Item details
@@ -560,7 +567,9 @@ notice. `finishStartup` removes the notice once the bridge opens, before
 the task list is read.
 
 Automatic post-copy Verify opens once when observed, then respects manual return
-to Plan. Before original release it uses bounded execution review/operation identity
+to Plan. Keep that switch while Sync's card can read Execution completed beside
+a failed Verify. Removing it needs that failure visible on Sync, and the original
+result still reachable after release. Before original release it uses bounded execution review/operation identity
 and that run's controls, without creating/mutating an Inventory publication. Release
 opens ordinary target Inventory; original Plan/results remain. Between files Go
 retains the last observed subject; Gap/phase/terminal/session replacement retires it.
@@ -745,7 +754,8 @@ of its own. Until the old one is gone, the new task's status says why:
 While its replacement is listed, the old task offers neither Retry nor Edit setup.
 
 - Kept for its History, it still has Plan again and Close, and once its replacement is
-  closed or itself replaced it can be started again like any other.
+  closed or itself replaced it can be started again like any other. The newest task
+  then no longer says why the old one is listed.
 - When it could not be closed, only Close works on it. Its Sync and Integrity pages and
   its card say so in place of every other direction, and no Reload view shows: "This task
   was replaced but could not be closed. Select Close to try again.", or Select Retry
@@ -911,8 +921,8 @@ skips disabled rows and empty slots. Enter or Space activates the focused
 button. Tab and Shift+Tab leave the rows. The separate preset editor keeps
 its normal controls and text editing keys.
 
-Recent pairs and the batch are instances of the shared data table
-(`data_table.js`), not native tables. Recent pairs is a row-action instance
+Every table is an instance of the shared data table (`data_table.js`), never
+a native table. Recent pairs is a row-action instance
 that keeps each pair's row by mapping, so focus survives a render that does not
 disable its select, even one that moves the row (a kept row moves with
 moveBefore where the browser has it, else insertBefore, which drops focus
@@ -1694,7 +1704,9 @@ goes through its `go()`: the task left stops its automatic review and reads,
 and the navigation token renews, so a reply for the page left is not applied.
 Opening a run and going back to the run list are moves within History. The
 automatic fallback renews that token but is not a user move, so a New task
-started before it still opens its task. History's reads hold its own read token
+started before it still opens its task. Switching the review's pane or clicking
+the current task is a user move, so a task being created then does not open.
+History's reads hold its own read token
 and History being shown rather than the navigation token, so that fallback, which
 leaves History in place, does not strand them. A static check
 (`test_frontend_static.py`) keeps the location and token there.
@@ -1804,7 +1816,9 @@ Action, Result, Reason) with First, Previous, the shown range ("Items 33–64 of
 `page × 32`. The first page captures the watermark and later pages echo it, so a
 traversal never reads past the prefix it began with; it stops where a page
 reports no more and sends nothing further until the user asks
-([SH-G-9](INTERFACES.md#sh-g-release-criteria)). Refresh starts a new traversal:
+([SH-G-9](INTERFACES.md#sh-g-release-criteria)). The summary and the first page
+are separate reads, so their counts can differ while recording advances, until
+the user refreshes. Refresh starts a new traversal:
 the summary and a first page with no watermark, then, when the user had asked
 for a later page, that page under the new watermark, or the last page when it
 no longer exists. Back to runs shows the run page it left, or reads its place
@@ -2227,7 +2241,8 @@ open and keeps its Setup.
 sent to a known session. A canceled title needs that session's own terminal outcome:
 work that finished first shows how it finished. "Nothing was started." needs a start
 that was never sent. "Canceling and closing…" needs a session still active; closing a
-task whose session ended says "Closing…". An ended session's time line begins
+task whose session ended says "Closing…", except in the few milliseconds before that
+end is recorded. An ended session's time line begins
 Completed, Failed or Canceled only when the session ended that way, otherwise Ended.
 
 - **Checking folders.** Cancel ends the check, so its start is never sent. Setup
@@ -2338,6 +2353,8 @@ The card (`review_status.js`) orders title, then the page's own actions, Pause/R
 and Cancel, then its primary actions and two outcome controls: Check outcome for a
 lost request outcome and Reload view when a view response is lost, which the
 status line names: "View response unavailable. Select Reload view to retry."
+A failed view change first rereads the review by itself; this shows only if that
+read fails too, and the search that was sent is not sent again.
 Both can show at once. A lost control outcome's recovery message replaces only
 that control's own request message (Pause requested…); other messages, such as
 a lost view response, stay. Without a Plan review, Check follows the task
@@ -2516,7 +2533,8 @@ also after a later scan, until the run is retired. The finding describes the fil
 as the run saw it: once a later scan shows the row Missing, or Modified where the
 run's Verified or Mismatch result required metadata matching its baseline, the
 row shows that current state and Details keep the finding as the last run's. It is
-still the run's view: a replaced ledger can make it stale (M2-B3b). A running
+still the run's view, and a view rebuilt from a replaced
+ledger drops it. A running
 item is not yet marked. The released context's outcome decides; before release,
 the run's own terminal state.
 While a later session follows a kept run, its finding and today's ledger state are

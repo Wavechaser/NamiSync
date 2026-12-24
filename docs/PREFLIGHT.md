@@ -269,7 +269,8 @@ the run. It verifies:
   target filesystem. Review checks representation without I/O: each non-NOOP
   target path, joined to the target root, must fit the target profile's
   `max_path`, or `path_unrepresentable` names the operation and carries the
-  path as its detail.
+  path as its detail. A destination exactly at the 32,767-unit ceiling passes
+  and fails at copy as one failed item.
 
 Unrelated tree changes do not matter. Observation and judgment receive no
 mutable `ExecutionSet`; a refusal never changes its immutable `ExecutionReview`,

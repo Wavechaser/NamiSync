@@ -170,7 +170,8 @@ detail and terminal axes are written only in the finalization transaction.
 
 `db/prune.py` reviews both stages in one read snapshot. Only finalized runs
 with recorded items qualify. Stage one covers ends in [B, A) and stage two
-ends before B, both cutoffs in UTC. A stage already applied or removing no
+ends before B, both cutoffs in UTC. They trust the system clock: nothing
+guards against a wrong one, and crossing time zones shifts them by about a day. A stage already applied or removing no
 receipts is skipped. Each stage reports runs, items, receipts and the range
 of end times. The review also reports `reclaimable_bytes` (free pages times
 page size), even with both stages empty. One framed token binds the runs,
@@ -181,6 +182,8 @@ and deferred operations, and verified, baselined and canceled integrity
 results. It keeps degraded recordings and unknown kinds or results. Stage
 two removes all remaining file details. Links go with removed items. A
 hash-only rejection stays, but even a full duplicate of it goes at stage two.
+An inventory scan records no file details, so only the ledger holds the
+disappearances and reappearances it found.
 
 Each batch commits whole runs. `history_prune_marks` records stage, UTC time
 and removed item count. Receipt totals belong to review and commit results.

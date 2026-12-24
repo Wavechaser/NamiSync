@@ -42,8 +42,9 @@ and assertions. Do not create a chronological batch or milestone directory.
 Remove a helper only when its last consumer is removed in the same change.
 
 Uncollected Python support stays in underscore-prefixed modules. Keep scenario setup
-local when it explains the guarantee. Share a helper when its consumers rely
-on the same meaning, not merely because their code looks alike. A shared
+local when it explains the guarantee. Share a helper when at least two
+consumers rely on the same meaning, not merely because their code looks alike,
+and delete their duplicate setup in the same change. A shared
 helper that builds values uses the real constructors and leaves the values a
 scenario depends on visible at its call site. Existing shared
 support and `assets/` stay at their current paths, including the custody
@@ -149,7 +150,9 @@ The default remains serial. Use serial evidence for CI, segment close
 and any explicitly serial gate. For routine ordinary-suite verification
 the following 12-worker run is also accepted (dev extra). It passed
 three consecutive runs at `9a8f78a0` with the serial population in
-104–114 s versus 521 s serial. Avoid overlapping suite runs.
+104–114 s versus 521 s serial. Avoid overlapping suite runs. Keep the few
+multi-second cases that need an actual row boundary, an installed build or
+genuine pool occupancy; a smaller population misses the failure they check.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q -n 12 --dist worksteal

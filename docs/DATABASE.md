@@ -440,7 +440,9 @@ that owner, to the spelling comparison, which also still refuses whatever it
 refused before, except where the old spelling comparison equated names NTFS
 keeps distinct (`k.db` and `K.db` with U+212A KELVIN SIGN are two files and
 are admitted as a pair). A volume root that reports no file index of its own,
-as exFAT's does, contains every place on its volume. This is not a claim that
+as exFAT's does, contains every place on its volume; so does a network share's, even
+when it maps to a subfolder. A hard link outside a root to a file inside it is not
+seen as inside. `subst` and folder-mount aliases are untested. This is not a claim that
 SQLite database files themselves may use overlong paths. `timestamps.py` is
 the single fixed-width aware-UTC representation used by both schemas.
 
@@ -579,7 +581,8 @@ short name or junction give one path and one mutex name; an admin-share or
 other drive spelling of the folder still does not, as the mutex name remains a
 spelling site (M2-B16). A settings file that is itself a link is still
 followed, so in that configuration a store built during a save can still bind
-to the replaced file. The POSIX rename was observed on NTFS only; whenever it fails the replacement falls back to
+to the replaced file. A place check that resolves the settings file during a save
+can miss a refusal. The POSIX rename was observed on NTFS only; whenever it fails the replacement falls back to
 `os.replace`, which fails while any handle is open. A reader outside NamiSync
 that does not share delete still fails a save. Such a save reports the
 replacement's error and leaves the old document whole. The settings store does
@@ -972,9 +975,8 @@ only a guarded positive evidence transaction can make the row current again.
 ## Forget
 
 Status: implemented by M2-B3a outcome O3 in `namisync/db/forget.py`, composed
-by `LocalWorkflowRuntime.review_forget` and `commit_forget` (user decisions in
-[M2_PLAN](M2_PLAN.md) M2-B3a). Forget removes everything the ledger knows about
-one location, after the user reviewed exactly that population; no file is
+by `LocalWorkflowRuntime.review_forget` and `commit_forget`. Forget removes
+everything the ledger knows about one location, after the user reviewed exactly that population; no file is
 touched.
 
 - **Review** (`review_location_forget`, read-only, one read snapshot) counts
@@ -1070,9 +1072,8 @@ touched.
 ## Purge
 
 Status: implemented by M2-B3a outcome O4 in `namisync/db/purge.py`, composed
-by `LocalWorkflowRuntime.review_purge` and `commit_purge` (user decisions in
-[M2_PLAN](M2_PLAN.md) M2-B3a: forget's path, pairs counted and digested, no
-row ceiling). Purge deletes one location's acknowledged-missing rows
+by `LocalWorkflowRuntime.review_purge` and `commit_purge`. Purge deletes one
+location's acknowledged-missing rows
 (`presence = 'missing'` with `acknowledged_at` set, which only
 `LedgerRecorder.change_inventory_visibility` writes and reconcile clears when
 the file reappears) and the correspondence naming them; the location, its
@@ -1141,7 +1142,9 @@ for ledger v4 and history v8, the released-topology classification in
 `schema.py`, and the fixture under `tests/assets/v0_1_0/`. A new step for a
 later version adds a registered step, a format row or schema version, and a
 saved fixture of the version it migrates from; it reads and writes only its
-own database, and the pair operation supplies anything that needs both.
+own database, and the pair operation supplies anything that needs both. A step
+that cannot convert a value keeps the observations and marks the attestations
+unverified instead of resetting them.
 
 Steps transform; callers own policy (M2-B21, user decision 2026-12-19). A
 step changes one database from version N to its target inside a transaction
@@ -1261,7 +1264,10 @@ transaction, verified once, with one backup of its source version.
 - A location id the desktop remembers outside the ledger travels with the
   instance id it was read beside, and is used only in that ledger: a restore
   gives the same numbers to other folders
-  ([BRIDGE](BRIDGE.md#slot-lifetime)). An Inventory or integrity request keeps
+  ([BRIDGE](BRIDGE.md#slot-lifetime)). Any holder of ledger ids reads the
+  instance before the ids, or compares a known one after; checks it in the
+  snapshot that resolves the id or under the claim that writes; and never
+  gives a later read's instance to earlier selections, requests or results. An Inventory or integrity request keeps
   that instance to its last folder lookup, and its run compares it again right
   after its `LedgerRecorder` takes the ledger's shared claim, before the scan
   or any ledger write. A refused Inventory run ends `FAILED` with
@@ -1297,9 +1303,9 @@ transaction, verified once, with one backup of its source version.
   backup's rows ([Data Protection](#data-protection)). A ledger created
   because it was missing beside a History has exactly one `replaced-missing`
   row, written in its creation transaction with the creation time
-  ([One database missing](#one-database-missing)). No reader uses that row
-  yet: the read rule below already places every run of the kept History in an
-  earlier ledger, and the History page that shows the boundary comes later.
+  ([One database missing](#one-database-missing)). No reader uses that row:
+  the read rule below already places every run of the kept History in an
+  earlier ledger.
 - **Read rule.** A History run is `current` when its stamp is the ledger's
   instance, or when a `backup-cut` names its stamp and the run started strictly
   before that cut; a run that never started is judged by its creation time.
@@ -1328,7 +1334,8 @@ transaction, verified once, with one backup of its source version.
   snapshot lacks, `HistoryRepository.location_forget_runs` then reads History's
   `forget` runs of those ids (one scan of `history_runs` per page or summary
   with such an id, since no index serves kind or subject, so it grows with
-  the runs History keeps; its cost at scale is not measured), and one that is
+  the runs History keeps: with 100,000 runs `history` took
+  about 0.5 s), and one that is
   `current` too and completed, or
   has no recorded end, shows the location as forgotten with the path it
   recorded ([Forget](#forget)); a refused or failed forget deleted nothing and
@@ -1736,7 +1743,8 @@ Limits of the v0.1.0 import, left as they are under
   seen location, which can be one without the mapping: the mapping's runs,
   operations and correspondence then stay only in the backup, and the next
   sync rebuilds the mapping. It takes one root recorded under both spellings
-  of a Greek iota-subscript name (accepted, 2026-12-02).
+  of a Greek iota-subscript name (accepted, 2026-12-02; refine it only if such
+  collisions become common).
 - A command given `--location-id` migrates before placement is checked. It
   matters only for a v0.1.0 database moved inside one of its own registered
   roots.
@@ -1758,10 +1766,11 @@ Limits of the v0.1.0 import, left as they are under
   version that wrote them, and restore refuses a 0.1.0 one. Each attempt that fails after publishing its
   backup therefore leaves another full backup until the user removes it, and a
   rolled-back attempt leaves the WAL grown with a discarded tail (148 MB to
-  296 MB at 400,000 ledger rows). `namisync check` lists every one with its
+  296 MB at 400,000 ledger rows). A disk that fills after the backup is
+  published fails as `migration-failed`, whose direction does not mention space. `namisync check` lists every one with its
   version, time and size, as information only: whether an older-looking one
   is the only copy of what its database held cannot be told from its name,
-  so it gives no advice to delete or keep any (removal is M2-B3c's question).
+  so it gives no advice to delete or keep any, and NamiSync removes none.
 - The stamp decision is a fact of one upgrade call. An interruption after the
   ledger's migration commits and before History's leaves the next call to
   migrate History unstamped, so a genuine pair's 0.1.0 runs show as belonging
@@ -1795,6 +1804,8 @@ the incomplete branch of `upgrade_database_pair`
 a History, tell the user, create a ledger with a new instance id and record a
 durable lineage boundary. The old History is kept and never treated as
 describing the new ledger, and ledger records are never rebuilt from History.
+A restore can also leave History with more runs than the ledger or, like
+pruning, with fewer; neither is repaired.
 Tests: `tests/workflows/test_database_pair_completion.py` (real child processes: kills
 per stage, claims and open handles), `tests/interfaces/test_cli_completion.py`, the
 startup case in `tests/interfaces/web/test_host.py` and the backup and restore
@@ -2570,11 +2581,10 @@ restores killed midway, then the real entry point).
     snapshot, so the peak is higher. Running out of space at confirmation
     reports `restore-unconfirmed` after a completed restore.
   - A plain file copy of a ledger put back by hand keeps its instance and
-    cannot be detected; only a backup copied into place is refused.
+    cannot be detected; only a backup copied into place is refused. It can
+    reuse a location id, and History may then name the wrong folder.
 
-Still accepted but unrealized: detail retention must use a writable
-connection and canonical time comparison, preserve summaries when pruning
-detail, and remain idempotent. An optional second-volume backup requires its
+Still accepted but unrealized: an optional second-volume backup requires its
 own custody. Export/import validate versions and never overwrite the live
 database without a verified backup and atomic replacement path. Trash
 retention is filesystem-domain maintenance but uses ledger/history evidence

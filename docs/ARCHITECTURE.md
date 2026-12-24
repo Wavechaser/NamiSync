@@ -1211,7 +1211,7 @@ Adds explicit schema migration with cross-process-coordinated data protection
 and history retention, because M2 ends in a release whose data must survive its
 schema changes. Also adds durable session metadata, exclusive queue ownership,
 startup reconciliation and the first production use of `INTERRUPTED`, durable
-committed plans, launch policy, and cross-process task visibility. Restartable continuations require a
+reviewed plans, launch policy, and cross-process task visibility. Restartable continuations require a
 separate protected recovery-store contract with explicit retention and fresh
 workflow authority/custody reconciliation; persisting current process-local
 checkpoints through the metadata store is not that design. Coordination remains

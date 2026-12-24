@@ -351,15 +351,15 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 ### M2 Segment S
 
 [Desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
-continued after G1. [Maintenance](docs/M2_PLAN.md#maintenance-simplification)
+continued after G1. [Maintenance](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
 now shares confirmation, guidance and History reporting. Backup rotation
 uses generation numbers so a clock change cannot reorder new copies.
 The Database page can delete one confirmed maintenance backup or abandoned
-temporary file at a time. [Segment S closed](docs/M2_PLAN.md#maintenance-close)
+temporary file at a time. [Segment S closed](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
 after this work.
 
-The [previous close](docs/M2_PLAN.md#renewed-segment-close) followed B7 and B8.
-The [test consolidation](docs/M2_PLAN.md#test-consolidation) shared browser
+The [previous close](docs/M2_PLAN.md#segment-s--simplify-the-desktop) followed B7 and B8.
+The [test consolidation](docs/M2_PLAN.md#segment-s--simplify-the-desktop) shared browser
 and installed desktop setup, grouped repeated Verify and CLI cases and
 made design checks less sensitive to CSS grouping.
 
@@ -368,7 +368,7 @@ original request through delayed replies and keeps preset edits with
 their original draft. The first pass met its size requirements at the S9
 measurement. All 55 headed checks passed across runs, including frame
 and data isolation. The
-[second pass](docs/M2_PLAN.md#further-simplification) now loads only
+[second pass](docs/M2_PLAN.md#segment-s--simplify-the-desktop) now loads only
 visible reviews, moves between loaded rows locally, treats folder
 availability as advisory and reconciles late task creation after a removal.
 The desktop now reads current task snapshots. The host keeps collecting

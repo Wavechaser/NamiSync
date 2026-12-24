@@ -140,7 +140,8 @@ delivery retains them.
 
 `verify_entered` keeps evidence of a brief linked verification through
 completion. A zero-item final phase alone cannot establish entry.
-`lifecycle_changes` distinguishes a round trip from unchanged controls.
+`lifecycle_changes` distinguishes a round trip from unchanged controls. It does
+not prove which command ran.
 `loss_count` invalidates stale windows and Follow even if the minimum
 missed sequence is unchanged. All three are local to the session.
 
@@ -397,7 +398,10 @@ A release refused as `bridge_busy` had no effect: the host refuses it before
 reading it. It joins the end of that queue again after the waits a refused poll
 uses (50, 100, 250, 500, 1000 and 2000 ms). If the host is still busy at the
 seventh request, the task offers Retry updates. Any other refusal offers it at
-once, and an unknown outcome is never repeated.
+once, and an unknown outcome is never repeated. It is the only
+refused command that the page sends again by itself. The page also sends a Close
+once more when the first was answered as still pending and the session has since
+been released. Any other command with an effect needs a new user action.
 
 An ended task's Setup is read when its release settles, is late or lost, or is
 refused for good, so the same pace covers those reads. While a refused release
@@ -1238,7 +1242,8 @@ continuation. Both share one slot table. The table accepts typed
 `LocationCandidate` values only. A slot holds the candidate, purpose, inert
 display, fixed monotonic expiry 30 minutes after insertion, and LRU recency.
 Lookup is nonconsuming and refreshes recency without extending expiry.
-Sweep expired slots before insert/lookup; at most 128 unexpired entries exist,
+Sweep expired slots before insert/lookup; at most 128 unexpired entries exist
+(a count, with no bound on their total bytes),
 sized so applied presets, which store two choices each, do not routinely evict
 another task's choices. At capacity evict the least recent, breaking ties by
 slot id. Storing a resolved choice equal to a live startable slot (same

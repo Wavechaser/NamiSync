@@ -149,21 +149,21 @@ pages keeps an operation in progress and its result on the page it came from.
 scope procedure distinguish reporting a failure from diagnosing it,
 guiding the user and recovering automatically. Each responsibility
 depends on the consequence and the cost of the response.
-[S23–S28](docs/M2_PLAN.md#maintenance-simplification) share CLI and
+[S23–S28](docs/M2_PLAN.md#segment-s--simplify-the-desktop) share CLI and
 desktop confirmation flows, show service guidance and report what History
 recorded without retrying a change. Unfinished Forget and Purge outcomes
 stay unknown. Tests separate executable discovery from recovery advice.
-[S29](docs/M2_PLAN.md#database-file-cleanup) orders backups by disposable
+[S29](docs/M2_PLAN.md#segment-s--simplify-the-desktop) orders backups by disposable
 generation and names the file kept before Restore. Earlier timestamp-only
 backups remain usable. S30 adds Delete beside Restore for individual
 maintenance backups, with confirmation and a fresh identity check.
 S31 uses the same action for abandoned temporary files in File details.
-[Segment S closed](docs/M2_PLAN.md#maintenance-close) after the serial suite,
+[Segment S closed](docs/M2_PLAN.md#segment-s--simplify-the-desktop) after the serial suite,
 import checks and installed Data, History and restore-on-close journeys passed.
 
 #### Consolidate desktop tests (2026-12-18)
 
-- [S19–S22](docs/M2_PLAN.md#test-consolidation) share browser setup and
+- [S19–S22](docs/M2_PLAN.md#segment-s--simplify-the-desktop) share browser setup and
   installed journey handling. A failed journey stops queued page input.
   Verify's headline and warning combinations now have one exhaustive
   test, with separate checks for the rail, Inventory and Plan. Five CLI
@@ -171,7 +171,7 @@ import checks and installed Data, History and restore-on-close journeys passed.
 - The SH-G-11 checks allow equivalent CSS grouping and test each state's
   colors and non-color cues. The installed gallery checks rendered switch
   geometry. Product code is unchanged.
-- [S18 closed again](docs/M2_PLAN.md#renewed-segment-close) with 818 fewer
+- [S18 closed again](docs/M2_PLAN.md#segment-s--simplify-the-desktop) with 818 fewer
   test lines across 25 files. History and installed bridge timing passed
   on wire v7. B6 History is the next proposal.
 
@@ -253,7 +253,7 @@ import checks and installed Data, History and restore-on-close journeys passed.
   affects the rail. S10 traced when returning to a review needs fresh
   ledger or integrity evidence and reproduced a stuck Close after Verify
   starts. The S15 decision and S10 implementation remain open.
-- Appended [S10–S16](docs/M2_PLAN.md#further-simplification) after S9.
+- Appended [S10–S16](docs/M2_PLAN.md#segment-s--simplify-the-desktop) after S9.
   The proposals cover cached reviews with live session observation,
   best-effort Follow, local travel with staged ranges, advisory availability
   for presets and recent pairs, and another verification review. Task

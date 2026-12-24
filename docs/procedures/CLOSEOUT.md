@@ -25,6 +25,9 @@ Review each atomic outcome independently. Look for new copies of an owned fact
 (a state, bound, cause or text kept outside its owner), not only for wrong
 behavior. Judge a reorganization by [SCOPE](SCOPE.md#reorganization-acceptance).
 Name the missed consequence before requesting extra review or evidence.
+A change to Execute admission gets a diff review and an integrated review. A
+passing display hint can take one diff review, unless it states an outcome, such
+as whether a save succeeded.
 After corrections, review the changed
 delta and affected dependencies against the prior review; do not repeat
 unchanged reviews or gates without a dependency reason.

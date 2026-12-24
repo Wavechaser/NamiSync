@@ -1031,6 +1031,10 @@ The largest sample in one pass per run limit was 134.39 MiB for 32 runs,
 together, the same fixture took 40 batches and peaked at 4.37 MiB at
 commit boundaries. These observations exclude transient and compaction space.
 
+A separate scratch run, its fixture not recorded, removed 188,800 details in
+3.1 s over 22 batches, the longest 0.7 s. That is why automatic pruning has no
+time limit: a task start waits only for the current batch.
+
 ### Check, backup and restore in an open window — 2026-12-20
 
 M2-B3b outcome 7's diagnostic, not acceptance: [DATABASE](DATABASE.md#data-protection)
@@ -1220,7 +1224,7 @@ resources remain distinct claims.
 
 These Windows diagnostics compare the ordered drain at `75275191` (A)
 with continuous host reduction and repeatable state reads (C). They inform
-the [design decision](M2_PLAN.md#further-simplification). They establish
+the [design decision](BRIDGE.md#task-observation-protocol). They establish
 neither installed stall frequency nor a release timing pass.
 
 **Page stalls.** CPython 3.15.2, one run per cell. Pace two seconds of
@@ -1941,7 +1945,7 @@ machine. It is diagnostic: it sets no bound.
   thread acquires the volume's named mutex. Delays spread over 5–80% of the phase.
 - **Fixture.** Its seeded trees on F: (NTFS, NVMe): 100k source and 30k target
   files of 0–512 bytes, metadata cached. A2 ran the same tree sizes on CPython
-  3.13.17 on a loaded machine.
+  3.13.17 on a loaded machine. Neither run measured a cold scan of a sleeping disk.
 - **Samples.** 30 per case after one warm-up each; nearest-rank p95. Custody was
   held before every cancel and every session ended canceled.
 
@@ -1961,7 +1965,8 @@ waits fall in the uninterrupted steps [PLANNER](PLANNER.md#cancellation) names,
 which grow with the plan. A separate trace of whole disjoint and no-op plans found
 their longest stretch without a check in the fingerprint: at most 2.0 s at 100k
 source files, and 0.5 s at 30k. Those are the shapes measured, not a maximum: plans
-with many removals or renames can wait longer in the workflow's preflight judgment.
+with many removals or renames can wait longer in the workflow's preflight judgment
+(2.7 s was observed for 90k removals).
 
 The checks cost nothing measurable. Medians of `plan()` / adoption in seconds,
 before → after with one identical fingerprint per case: disjoint 30k 5.02/2.44 →

@@ -859,7 +859,8 @@ service, renders and maps exits; the owners are the desktop's.
   says a file it cannot read could not be read (`4`, `settings-read`);
   `settings set` writes only `settings.json`, creating its folder when
   missing, and opens no database. A save
-  that fails says the file holds the old or the new value, since it is
+  that fails, also because the saved values could not be read, says the file
+  holds the old or the new value, since it is
   replaced whole or not at all.
 - `recent` lists the sources, targets and source/target pairs recent syncs
   used, newest first and at most five of each, as desktop Setup offers them
@@ -1010,8 +1011,8 @@ service, renders and maps exits; the owners are the desktop's.
   `0` (`nothing-to-do`). The scope is checked and then changed by path-key
   range, a page of rows at a time, never by reading the whole location, so a
   location above the 150,000-row limit can be changed by `--path` or `--all`;
-  each row is its own ledger change, so a large scope takes a while and
-  prints nothing until it ends. Paths at or under another given path count
+  each row is its own ledger change, so a large scope takes a while (some
+  20 minutes for 150,000 rows) and prints nothing until it ends. Paths at or under another given path count
   once. As with every `--location-id` command, the pair migrates first and a
   missing database is refused, not created. A failure or interrupt part way
   exits `4` and says to list the rows, since some may have changed; History

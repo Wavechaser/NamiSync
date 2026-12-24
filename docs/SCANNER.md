@@ -75,7 +75,8 @@ without opening content or fabricating identity.
 
 `ScanScope` has three explicit shapes. `FULL` retains the location root plus
 every reachable directory. `PATHS` performs only named-path stats and never
-recurses. `SUBTREES` recursively walks canonical roots and may carry additional
+recurses. It records each path as the volume spells it; a short (8.3) name keeps the
+requested spelling. `SUBTREES` recursively walks canonical roots and may carry additional
 exact paths outside those roots. Mixed scopes minimize overlapping roots by
 path-segment ancestry, remove covered exact paths, and become `FULL` when the
 location root is selected. Core normalization walks canonical parent keys, so
@@ -141,7 +142,9 @@ later recorder validation uses the shared nonconstructing exact-shape check.
    describe the mounted volume rather than the host reparse entry.
 3. Enumerate entries without following reparse points by default.
 4. Apply location ignores before descending into an ignored subtree.
-5. Check `ctx.checkpoint()` between entries/directories.
+5. Check `ctx.checkpoint()` between entries/directories. One blocked Windows
+   call, such as a sleeping disk's spin-up, cannot be interrupted, so a stop waits
+   for it.
 6. Record size, mtime, stable identity when supported, link count, and
    `MetadataSnapshot(attributes, created_ns)`. Every `DirRecord` carries the
    same metadata shape plus optional identity. The scanner never enumerates

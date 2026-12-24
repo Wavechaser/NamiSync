@@ -102,7 +102,7 @@ are exempt from this recurrence rule.
 Count only unplanned instances toward either trigger and across review
 rounds. An instance explicitly listed at row acceptance is planned work.
 Its earlier ledger line alone cannot park that work. List the known
-instances at acceptance for each of S3–S7. Naming a mechanism does not
+instances at acceptance. Naming a mechanism does not
 cover an unlisted sibling. Count that sibling normally and apply the ledger
 and parking rules below at a pause. Always-stop conditions still apply.
 

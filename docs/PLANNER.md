@@ -410,7 +410,8 @@ origin evidence uses feature-owned namespaced annotations
 schema. No policy receives filesystem or executor control.
 
 The semantic-settings `preserve_ads` policy has no dedicated CLI/UI control and
-its transfer behavior remains latent. When it is implemented, planner's only
+its transfer behavior remains latent. A saved `true` changes only the options and
+fingerprint of a CLI plan; desktop Setup always plans with it off. When it is implemented, planner's only
 ADS responsibility is a mapping-level warning when the target capability cannot
 carry streams; enumeration, byte transfer, and validation remain executor-time
 work. M1 has no ADS-enabled mapping or per-operation ADS state.
