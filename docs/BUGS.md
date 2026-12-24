@@ -920,37 +920,40 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0480"></a>
 
-- MODERATE - OPEN (2026-12-24). History finalization starvation. When many
-  sessions end together, the ones that wait about five seconds for the History
-  writer end with `audit=DEGRADED`, and their History rows stay incomplete: no
-  end, outcome or disposition is written. The degraded audit is reported
-  truthfully and no file is affected. Cause: all sessions share one
-  `HistoryStore` writer, and `SerializedWriter.transact` charges the wait for
-  its own in-process lock to the 5 s retry bound meant for a busy database. With
-  a delay injected into each History transaction, canceling 124 sessions
-  degraded none at 0, 15 and 30 ms and 41 at 60 ms; a loop of single cancels
-  degraded 42 there. The limit is inferred to be about 40 ms per commit,
-  plausible on a busy hard disk; without a delay the same held burst settled
-  in under 0.3 s on this machine. It predates `cancel_all`, which makes it
-  easier to reach. Not fixed; awaiting a user decision. Candidates: apply the
-  bound only to contention with other processes, or commit several finalizations
-  in one transaction, then recheck the 12 s close budget.
+- MODERATE - FIXED (2026-12-24). History finalization starvation. When many
+  sessions ended together, those that waited about five seconds for the shared
+  History writer ended with `audit=DEGRADED` and no terminal in their History
+  rows. Cause: `SerializedWriter.transact` spent its retry bound, meant for a
+  busy database, on the wait for its own in-process lock, so a queue of
+  healthy commits counted as contention. Fixed at the writer: the bound runs
+  from the call or from the end of the last transaction that got SQLite's
+  write lock, whichever is later; a turn that met only contention does not
+  restart it, so a held database still fails the whole queue after one bound.
+  This deliberately narrows BUG-0238 in one respect: a caller's total wait can
+  exceed the bound while other turns complete. In a held burst of 124
+  sessions, degraded audits went from 41 to 0 at an injected 60 ms per commit
+  and from 81 to 0 at 120 ms. Residual: the dispatcher's six-second limits
+  remain, so a session caught in an earlier flush can still end degraded, and
+  one whose pause flush times out in a long queue keeps a paused row with no
+  terminal; both report `audit=DEGRADED`. A queue longer than the
+  twelve-second close makes that close report incomplete; it keeps draining
+  and a retry completes.
 
 <a id="bug-0479"></a>
 
-- SEVERE - OPEN (2026-12-24). Shutdown scheduler exit race. When the only live
-  sessions are idle paused or held ones, `shutdown` can leave one `CANCELING` for
-  good and return incomplete, then and on every later call. Cause: it closes
-  admission and wakes the scheduler before it cancels anything, and `_schedule`
-  exits once nothing is queued and no worker is left, ignoring unsettled
-  records, so nothing remains to settle the cancel. Reproduced at `2f28275e`: a
-  1 ms pause before the first cancel failed 20 of 20 runs; without one, 0 of
-  5,000 did. Read from source, not driven in the desktop: closing waits its full
-  budget, the window stays open with the Retry prompt, Retry cannot succeed, the
-  process must be ended from outside, and the paused run's History row stays
-  incomplete. Custody was released and nothing reported false success. Not
-  fixed. Suggested correction: the scheduler exits only when no unsettled
-  session record remains.
+- SEVERE - FIXED (2026-12-24). Shutdown scheduler exit race. When the only
+  live sessions were idle paused or held ones, `shutdown` could leave one
+  `CANCELING` for good and return incomplete, then and on every later call.
+  Cause: it closes admission and wakes the scheduler before it cancels
+  anything, and `_schedule` exited once nothing was queued and no worker was
+  left, ignoring sessions that were still to be canceled. The scheduler now
+  exits only when every session is also terminal, so each is settled once and
+  a shutdown that expired can be retried. Reproduced at `2f28275e`: a 1 ms
+  pause before the first cancel failed 20 of 20 runs, and 0 of 200 after the
+  fix; without a pause it was rare. Read from source, not driven in the
+  desktop: closing waited its full budget, Retry could not succeed, the
+  process had to be ended from outside, and the paused run's History row
+  stayed incomplete. Custody was released and nothing reported false success.
 
 <a id="bug-0322"></a>
 
@@ -2574,19 +2577,19 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0481"></a>
 
-- MODERATE - OPEN (2026-12-24). Single Close and task start race. Closing a blank
-  task whose start has attached but is not yet published refuses the Close and
-  strands the started session: it runs and completes, but its terminal never
-  reaches the task. Each later Close answers `pending`, the task stays listed and
-  its slot stays held until the app exits. No file is affected. Cause:
-  `TaskRegistry._close_task_shell` checks for a session but not for `transition`,
-  so it advances the generation, which ends the delivery sink the start had just
-  taken; the lifecycle then refuses the Close, and nothing restores the sink.
-  Reproduced on the real service with the start held before its publication, and
-  under stress, which left 4 to 14 stranded tasks with the race allowed and none
-  with it excluded. It predates `close_tasks`, which checks `transition` and keeps
-  the task. Not fixed. Suggested correction: refuse the Close while
-  `task.transition` is set.
+- MODERATE - FIXED (2026-12-24). Single Close and task start race. Closing a
+  blank task whose start had attached but was not yet published was refused
+  and stranded the started session: it ran and completed, but its terminal
+  never reached the task, each later Close answered `pending`, and the slot
+  stayed held until the app exited. No file was affected. Cause:
+  `TaskRegistry._close_task_shell` checked for a session but not for
+  `transition`, so it advanced the generation and ended the delivery sink the
+  start had just taken. It now refuses, before it claims anything, while a
+  start holds the task. A second route is closed too: when a Close made a
+  start's attachment fail, that start's late rollback could end the delivery
+  of the next start of the same task; a start now undoes only what its own
+  attachment set. Eight 15 s stress runs with the race allowed left no
+  stranded task; two without the fix left 8 and 12.
 
 <a id="bug-0432"></a>
 
