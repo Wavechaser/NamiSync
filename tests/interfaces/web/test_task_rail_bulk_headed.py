@@ -337,3 +337,110 @@ def test_close_finished_tasks_closes_what_the_host_finds_settled_and_keeps_the_r
     with NamiSyncService(paths.ledger, paths.history) as service:
         runs = [run for run in service.list_history() if run.activity_kind == "inventory"]
     assert [run.current_state for run in runs] == ["completed"] * len(child.CLOSE_SCANS)
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_full_rail_replaces_stops_and_closes_finished_tasks(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
+) -> None:
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    evidence, data, source, target = (
+        require_absolute_local_test_root(root / name) for name in ("evidence", "data", "source", "target"))
+    for directory in (evidence, data, target):
+        directory.mkdir(parents=True, exist_ok=True)
+    token = uuid4().hex
+    title = f"NamiSync Full Rail {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
+        "--source", source, "--screenshot", evidence / "unused.png", "--full-rail", target,
+        "--mutex", rf"Local\NamiSync.FullRail.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(180.0)) as (_, initial):
+        report = initial["report"]
+    (evidence / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+    host = json.loads((evidence / "full-rail.json").read_text(encoding="utf-8"))
+
+    # Registry order is oldest first. A detached task still occupies a slot.
+    for step in ("full", "refused", "replaced", "drained", "settled", "reconciled", "created"):
+        assert sorted(host[step]["slots"]) == sorted(task[0] for task in host[step]["tasks"]), step
+    full = host["full"]["tasks"]
+    labels = [f"Task {number}" for number in range(127, 0, -1)]
+    assert len(full) == 127 and report["full"]["labels"] == labels
+    assert [full[index][2:] for index in (0, 2, 125)] == [["completed", True], ["completed", True], ["canceled", True]]
+    assert full[-1][1:3] == [None, None] and report["full"]["titles"]["Task 127"] == "New task"
+    assert report["refused"] == {
+        "labels": labels, "message": "The last of 128 task slots is kept for replacing a task. Close a finished task, then try again."}
+    assert host["refused"] == host["full"]
+
+    replaced = host["replaced"]["tasks"]
+    assert report["replaced"] == {"labels": labels, "selected": "page"}
+    assert replaced[:125] == full[:125] and replaced[126:] == full[126:]
+    assert replaced[125][0] != full[125][0] and replaced[125][1] != full[125][1]
+    first, second = host["peaks"]
+    assert sorted(first) == sorted(host["full"]["slots"] + [replaced[125][0]])
+
+    # Stop all pauses again before counting, then sends just one cancel.
+    zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling"), 0)
+    pause = {"action": "pause", "result": {**zero, "held": 123, "still_running": 1}}
+    assert host["controls"] == [
+        pause, {"action": "resume", "result": {**zero, "resumed": 123}},
+        pause, {"action": "cancel", "result": {**zero, "canceling": 124}},
+    ]
+    assert report["paused"]["notice"] == "Held 123; 1 cannot pause and keeps running."
+    assert report["resumed"]["notice"] == "Resumed 123."
+    assert report["stopping"]["count"] == "124 tasks can be stopped."
+    assert report["stopped"]["notice"] == "Cancel requested for 124 tasks."
+    assert host["interactive"] > 8 and report["interactive"]["title"] == "Plan ready"
+
+    # Only the stalled release is still outstanding on the host. Both cards need Check outcome.
+    assert report["drained"]["offered"] == [
+        [f"Check release outcome for Task {number}", "Check outcome", "Use Check outcome."] for number in (6, 5)]
+    assert host["dropped"] and set(host["checks"]) == {"held", "lost"}
+    assert [item[:2] for item in host["drained"]["tasks"] if item[1] and not item[3]] == [replaced[4][:2]]
+    settled = host["settled"]["tasks"]
+    assert [item[:2] for item in settled] == [item[:2] for item in replaced]
+    assert all(item[2:] == ["canceled", True] for item in [settled[1], *settled[3:126]])
+    assert report["checked"]["shown"] == ["Task 3"]
+
+    proposal = report["proposed"]
+    assert proposal["selected"] == "Task 3" and proposal["count"] == "125 tasks can be closed."
+    assert proposal["boxes"] == [["Finished (125)", True], ["Not started (1)", False]]
+    assert "This includes tasks hidden by the filter." in proposal["notes"]
+    assert host["commands"] == [
+        "create_task", "replace_task", *(["control_all_tasks"] * 4), "close_tasks", "list_tasks", "create_task"]
+    expected = [item[:2] for item in (*settled[:2], *settled[3:126])]
+    assert sorted([item["task_id"], item["session_id"]] for item in host["proposal"]) == sorted(expected)
+    # The proposal is stale when Close runs. The old ID is gone and its replacement was never proposed.
+    assert host["answer"] == [{**item, "disposition": "closed"} for item in host["proposal"]]
+    survivor = host["survivor"]
+    assert survivor[0] not in host["replaced"]["slots"]
+    assert sorted(second) == sorted(host["replaced"]["slots"] + [survivor[0]])
+    remaining = host["reconciled"]["tasks"]
+    assert remaining == [settled[2], [*survivor, "completed", True], settled[-1]]
+    assert report["reconciled"] == {
+        "labels": ["Task 127", "Task 126", "Task 3"],
+        "titles": {"Task 3": "Plan ready", "Task 126": "Inventory scan completed", "Task 127": "New task"},
+        "notice": "Close finished tasks could not be confirmed. The list shows the tasks that are still open.",
+    }
+    releases = [item[:2] for item in full[:-1]] + [[full[1][0], host["plan"]], replaced[125][:2], survivor]
+    assert sorted([item["task_id"], item["session_id"]] for item in host["releases"]) == sorted(releases)
+    created = host["created"]["tasks"]
+    assert created[:-1] == remaining and created[-1][1:3] == [None, None]
+    assert report["done"]["count"] == len(created) == 4
+    assert report["created"]["labels"] == ["Task 128", *report["reconciled"]["labels"]]
+    assert report["created"]["titles"]["Task 128"] == "New task"
+
+    assert all((source / name / "item.txt").read_bytes() == child._BYTES for name in child.FULL_SCANS)
+    assert (root / "finished/item.txt").read_bytes() == child._BYTES
+    assert (root / "finished/keep.txt").read_bytes() == (root / "copy/keep.txt").read_bytes() == b"original"
+    assert [file.name for file in (root / "copy").iterdir()] == ["keep.txt"]
+    assert not list(target.iterdir())
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.paths import AppPaths
+
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        history = child._FullRail.history(service)
+    assert {item[1] for item in expected} <= {row[1] for row in host["history"]}
+    assert all(row in history for row in host["history"])

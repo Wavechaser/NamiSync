@@ -12,6 +12,8 @@ and three executions, one of them stopped inside its copy (M2-B10c).
 
 With --close-finished the rail's Close finished tasks closes scans that finished; the
 host keeps one of them the first time (M2-B10d).
+
+With --full-rail both replacements and the four Actions share a full rail (M2-B10).
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import threading
 import time
 from contextlib import ExitStack
@@ -104,7 +107,7 @@ class _Queue:
             shell = registry.create_task_shell(f"{index + 1:032x}")
             started = registry.start_setup_inventory(
                 shell.task_id, LocationCandidate.literal(str(folder)),
-                command_id=f"{index + 101:032x}", wire_intent=("headed-rail-bulk", str(folder)),
+                command_id=f"{index + 1001:032x}", wire_intent=("headed-rail-bulk", str(folder)),
             )
             with self.lock:
                 self.sessions.append({"task_id": started.task_id, "session_id": started.session_id})
@@ -123,11 +126,18 @@ class _Queue:
             SetupOptionsView((), "trash", True, PreservationSettingsView(False, True, False), False, False),
             command_id=f"{number + 300:032x}", wire_intent=("headed-commitment", str(target)),
         )
+        self._settle(registry, started)
+
+    @staticmethod
+    def _settle(registry: object, started: object) -> None:
+        revision = None
         deadline = time.monotonic() + 30
-        while registry._lifecycle._dispatcher.get(started.session_id).result is None:
-            if time.monotonic() > deadline:
-                raise RuntimeError("the plan to commit did not settle")
-            time.sleep(0.02)
+        while time.monotonic() < deadline:
+            snapshot = registry.read_task_snapshot(started.task_id, started.session_id, after_revision=revision)
+            if snapshot["terminal_result"] is not None:
+                return
+            revision = snapshot["revision"]
+        raise RuntimeError(f"rail setup session {started.session_id} did not settle")
 
     def snapshot(self) -> dict[str, object]:
         with self.lock:
@@ -527,11 +537,12 @@ const dialog = document.querySelector("#stop-all-confirmation");
 const count = () => dialog.querySelector("#stop-all-confirmation-count").textContent;
 const keep = dialog.querySelector("[data-cancel-execution]");
 const stop = dialog.querySelector("[data-confirm-execution]");
-const facts = () => ({titles: titles(), notice: notice(), open: dialog.open, count: count(), ready: usable(stop),
+const facts = () => ({notice: notice(), open: dialog.open, count: count(), ready: usable(stop),
   dismiss: keep.textContent, notes: [...dialog.querySelectorAll("#stop-all-confirmation-notes p")].map((line) => line.textContent),
   focused: document.activeElement?.ariaLabel ?? document.activeElement?.textContent ?? null,
   hidden: document.querySelector(".nami-task-rail__hidden").textContent,
-  bulk: Object.fromEntries(["Pause all", "Resume all", "Stop all"].map((label) => [label, offered(label)]))});
+  bulk: Object.fromEntries(["Pause all", "Resume all", "Stop all"].map((label) => [label, offered(label)])),
+  titles: titles()});
 const point = (element) => {
   const rect = element.getBoundingClientRect();
   return {click: {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2}};
@@ -815,6 +826,270 @@ class _CloseFinished(_Queue):
         drive_page_steps(window, _CLOSE_STEPS, step_script, {}, recorder, retained, screenshots)
 
 
+FULL_SCANS = tuple(f"scan-{number:03}" for number in range(4, 127))
+_FULL_HELPERS = r"""
+const labels = () => cards().map((value) => value.dataset.taskLabel);
+const howMany = (title) => Object.values(titles()).filter((value) => value === title).length;
+const recoveries = () => [...document.querySelectorAll(".nami-task-rail__retry")].filter(shown);
+const named = (value) => value.querySelector(".nami-task-card__paths").textContent.includes("scan-");
+const create = document.querySelector(".nami-task-rail__create");
+async function press(label) {
+  menu.click();
+  (await until(() => usable(bulk(label)) && bulk(label), label)).click();
+}
+"""
+_FULL_STEPS = (
+    ("full", r"""
+  await until(() => cards().length === 127 && titles()["Task 1"] === "Inventory scan completed"
+    && titles()["Task 3"] === "Plan ready" && titles()["Task 126"] === "Inventory scan canceled", "the mixed rail");
+  await execute("Task 2");
+  await until(() => howMany("Waiting to start") === 122 && named(card("Task 126")) && named(card("Task 3"))
+    && card("Task 1").querySelector(".nami-task-card__paths").textContent.includes("finished"), "the execution and queued scans");
+  return {labels: labels(), titles: titles()};
+""", None),
+    ("refused", r"""
+  create.click();
+  const message = await until(() => document.querySelector("#host-status").textContent.includes("128 task slots")
+    && document.querySelector("#host-status").textContent, "capacity refusal");
+  return {labels: labels(), message};
+""", None),
+    ("replaced", r"""
+  card("Task 126").click();
+  (await until(() => [...document.querySelectorAll('[data-action="retry"]')].find(usable), "Retry scan")).click();
+  await until(() => titles()["Task 126"] === "Waiting to start", "the replacement scan");
+  return {labels: labels(), selected: card("Task 126").ariaCurrent};
+""", None),
+    ("paused", r"""
+  await press("Pause all");
+  await until(() => howMany("Paused, not started") === 123 && notice().startsWith("Held"), "held sessions");
+  return {notice: notice()};
+""", None),
+    ("resumed", r"""
+  await press("Resume all");
+  await until(() => howMany("Waiting to start") === 123 && notice().startsWith("Resumed"), "resumed sessions");
+  return {notice: notice()};
+""", None),
+    ("stopping", r"""
+  await press("Stop all");
+  await until(() => usable(stop), "Stop all's pause");
+  return {count: count()};
+""", None),
+    ("stopped", r"""
+  stop.click();
+  await until(() => notice().startsWith("Cancel requested"), "bulk cancellation");
+  return {notice: notice()};
+""", None),
+    ("interactive", r"""
+  card("Task 3").click();
+  await until(() => card("Task 3").ariaCurrent === "page" && usable(review()?.querySelector('[data-action="execute"]')),
+    "opening a plan while releases are pending");
+  return {title: titles()["Task 3"]};
+""", None),
+    ("drained", r"""
+  await until(() => howMany("Inventory scan canceled") === 121 && titles()["Task 2"] === "Execution canceled"
+    && cards().slice(1, 124).every(named)
+    && recoveries().length === 2 && recoveries().every(usable), "all other releases");
+  return {offered: recoveries().map((button) => [button.ariaLabel, button.textContent,
+    button.parentElement.querySelector(".nami-task-card__status").textContent])};
+""", None),
+    ("checked", r"""
+  if (recoveries().length !== 2 || recoveries().some((button) => button.textContent !== "Check outcome" || !usable(button))) {
+    throw new Error("expected two Check outcome controls");
+  }
+  for (const button of recoveries()) button.click();
+  await until(() => recoveries().length === 0 && howMany("Inventory scan canceled") === 123, "both original outcomes");
+  document.querySelector('.nami-task-rail [data-filter="ready"]').click();
+  return {shown: cards().filter(shown).map((value) => value.dataset.taskLabel)};
+""", None),
+    ("open_close", 'await press("Close finished"); return {};', None),
+    ("proposed", r"""
+  await until(() => dialog.open && usable(stop), "the close proposal");
+  return shows();
+""", None),
+    ("reconciled", r"""
+  stop.click();
+  await until(() => cards().length === 3 && notice().includes("still open."), "the read after losing Close");
+  document.querySelector('.nami-task-rail [data-filter="all"]').click();
+  await until(() => titles()["Task 126"] === "Inventory scan completed"
+    && card("Task 126").querySelector(".nami-task-card__paths").textContent.includes("scan-126"), "the surviving replacement");
+  return {labels: labels(), titles: titles(), notice: notice()};
+""", None),
+    ("created", r"""
+  create.click();
+  await until(() => cards().length === 4 && selected() === "Task 128", "New task after Close");
+  return {labels: labels(), titles: titles()};
+""", None),
+    ("done", "return {count: cards().filter(shown).length};", None),
+)
+
+
+class _FullRail(_Queue):
+    """A completed scan, two plans, the gated queue and a blank task."""
+
+    def __init__(self, source: Path, target: Path) -> None:
+        super().__init__(source, FULL_SCANS, target)
+        self.let_go = threading.Event()
+        self.host = {"peaks": [], "releases": [], "commands": [], "checks": []}
+        self.step = "setup"
+
+    def bind(self, registry: object) -> None:
+        from namisync.workflows import LocationCandidate
+
+        self.registry = registry
+        folder = self.source.with_name("finished")
+        folder.mkdir()
+        (folder / "item.txt").write_bytes(_BYTES)
+        (folder / "keep.txt").write_bytes(b"original")
+        shell = registry.create_task_shell("a" * 32)
+        started = registry.start_setup_inventory(
+            shell.task_id, LocationCandidate.literal(str(folder)),
+            command_id="b" * 32, wire_intent=("finished", str(folder)),
+        )
+        self._settle(registry, started)
+
+        copy = self.source.with_name("copy")
+        copy.mkdir()
+        shutil.copy2(folder / "keep.txt", copy)
+        self._plan(registry, str(folder), copy, 2)
+        super().bind(registry)
+        registry.cancel_task_session(**self.sessions[-1])
+        registry.create_task_shell("c" * 32)
+        self.host["plan"] = registry.list_tasks().tasks[1].session_id
+
+        publish = registry._validate_and_publish_start
+
+        def observed(*args: object) -> object:
+            result = publish(*args)
+            self.host["peaks"].append(self.slots())
+            return result
+
+        registry._validate_and_publish_start = observed
+
+        held, lost = self.sessions[1:3]
+        self.faults = {held["session_id"]: "held", lost["session_id"]: "lost"}
+        release = registry.release_terminal_session
+
+        def gated(task_id: str, session_id: str, revision: int) -> object:
+            if session_id == held["session_id"] and not self.let_go.wait(90):
+                raise RuntimeError("Check outcome did not reach the stalled release")
+            return release(task_id, session_id, revision)
+
+        registry.release_terminal_session = gated
+        close = registry.close_tasks
+
+        def close_stale_proposal(proposed: tuple[tuple[str, str | None], ...]) -> object:
+            self.host["history"] = self.history(registry._lifecycle)
+            task_id, session_id = self.host["replaced"]["tasks"][-2][:2]
+            replacement = registry.start_replacement(
+                task_id, session_id, None, None, accept_loss=False,
+                command_id="d" * 32, wire_intent=("retry-before-close",),
+            )
+            self.host["survivor"] = [replacement.task_id, replacement.session_id]
+            return close(proposed)
+
+        registry.close_tasks = close_stale_proposal
+
+    @staticmethod
+    def history(service: object) -> list[list[object]]:
+        return sorted([run.run_token, run.session_id, run.current_state, run.item_count]
+                      for run in service.list_history(256, read_ledger=False))
+
+    def inject(self, stack: ExitStack, dispatcher: object, recorder: StepRecorder) -> None:
+        from namisync.interfaces.web.document_channel import DocumentChannel
+
+        dispatch, execute = dispatcher._dispatch, dispatcher._execute_prepared_command
+        observe, post = dispatcher._observe_native_command, DocumentChannel.post
+        record_failure = recorder.fail
+        requests = {}
+
+        def fail(stage: str, reason: str, detail: str = "") -> None:
+            self.release.set()
+            self.let_go.set()
+            record_failure(stage, reason, detail)
+
+        def sent(owner: object, command_json: str, **custody: object) -> object:
+            request = json.loads(command_json)
+            name, payload = request["command"], request["payload"]
+            with self.lock:
+                if name == "release_terminal_session":
+                    fault = self.faults.get(payload["session_id"])
+                    if fault:
+                        requests[request["request_id"]] = fault
+                elif name in ("create_task", "replace_task", "control_all_tasks", "cancel_task_session", "control_execution",
+                              "close_task", "close_tasks") or (name == "list_tasks" and "proposal" in self.host):
+                    self.host["commands"].append(name)
+                    if name == "close_tasks":
+                        self.host["proposal"] = payload["tasks"]
+            result = dispatch(owner, command_json, **custody)
+            # The page may repeat a release refused as busy; --burst covers that. Any other counts once.
+            if name == "release_terminal_session" and not (
+                    type(result) is dict and result.get("error", {}).get("code") == "bridge_busy"):
+                with self.lock:
+                    self.host["releases"].append(payload)
+            return result
+
+        def answered(owner: object, request_id: str, name: str, *args: object, **kwargs: object) -> object:
+            reply = execute(owner, request_id, name, *args, **kwargs)
+            if name == "close_tasks" and reply["ok"]:
+                # The page treats a captured final internal_error as an unknown Close outcome (Lost).
+                self.host["answer"] = reply["result"]["tasks"]
+                return owner._failure(request_id, name, "internal_error")
+            if name == "open_plan_view" and self.step == "interactive" and reply["ok"]:
+                self.host["interactive"] = sum(
+                    task.session_id is not None and not task.session_released for task in self.registry.list_tasks().tasks)
+            return reply
+
+        def posted(channel: object, payload: object, **kwargs: object) -> None:
+            if type(payload) is dict and requests.get(payload.get("request_id")) == "lost":
+                self.host["dropped"] = payload["response"]["ok"]
+                raise RuntimeError("lost release completion")
+            return post(channel, payload, **kwargs)
+
+        def observed(owner: object, generation: int, request_id: str, name: str) -> object:
+            fault = requests.get(request_id)
+            if fault and self.step == "checked":
+                self.host["checks"].append(fault)
+                if fault == "held":
+                    self.let_go.set()
+            elif fault == "lost":
+                # Lose the automatic observations too, until the user asks.
+                return False
+            return observe(owner, generation, request_id, name)
+
+        stack.enter_context(patch.object(recorder, "fail", fail))
+        stack.enter_context(patch.object(dispatcher, "_dispatch", sent))
+        stack.enter_context(patch.object(dispatcher, "_execute_prepared_command", answered))
+        stack.enter_context(patch.object(dispatcher, "_observe_native_command", observed))
+        stack.enter_context(patch.object(DocumentChannel, "post", posted))
+
+    def drive(self, window: object, recorder: StepRecorder, retained: list[object], screenshots: Path) -> None:
+        names = {body: name for name, body, _capture in _FULL_STEPS}
+        after = {"refused": "full", "replaced": "refused", "paused": "replaced", "checked": "drained",
+                 "open_close": "settled", "created": "reconciled", "done": "created"}
+
+        def step_script(body: str, _paths: dict[str, object]) -> str:
+            self.step = names[body]
+            (screenshots / "full-step.txt").write_text(self.step, encoding="utf-8")
+            if self.step in after:
+                self.host[after[self.step]] = {
+                    "slots": self.slots(),
+                    "tasks": [[task.task_id, task.session_id, task.session_state, task.session_released]
+                              for task in self.registry.list_tasks().tasks],
+                }
+            if self.step == "interactive":
+                self.release.set()
+            helpers = _CLOSE_HELPERS if self.step in ("proposed", "reconciled", "created") else _STOP_ALL_HELPERS
+            return ("(async () => {" + helpers + _FULL_HELPERS + "\ntry {" + body
+                    + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
+
+        drive_page_steps(window, _FULL_STEPS, step_script, {}, recorder, retained, screenshots)
+
+    def slots(self) -> list[str]:
+        lifecycle = self.registry._lifecycle._lifecycle
+        with lifecycle._condition:
+            return [*lifecycle._tasks, *lifecycle._retired_slots]
+
+
 def _write_timeout(screenshot: Path, step: str, value: object, queue: dict[str, object]) -> None:
     facts = value.get("facts") if type(value) is dict else None
     screenshot.with_name("rail-bulk-timeout.json").write_text(
@@ -831,14 +1106,15 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
     commitment = arguments.commitment is not None
     stop_all = _StopAll(arguments.source, arguments.stop_all) if arguments.stop_all is not None else None
     close = _CloseFinished(arguments.source, arguments.close_finished) if arguments.close_finished is not None else None
-    queue = stop_all or close or (_Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment
+    full = _FullRail(arguments.source, arguments.full_rail) if arguments.full_rail is not None else None
+    queue = full or stop_all or close or (_Queue(arguments.source, _FOLDERS[:1], arguments.commitment) if commitment
              else _Queue(arguments.source, BURST_FOLDERS if arguments.burst else _FOLDERS))
     burst = _Burst(queue) if arguments.burst else None
     retained: list[object] = []
 
     def drive(window: object) -> None:
-        if stop_all is not None or close is not None:
-            (stop_all or close).drive(window, recorder, retained, arguments.screenshot.parent)
+        if full is not None or stop_all is not None or close is not None:
+            queue.drive(window, recorder, retained, arguments.screenshot.parent)
         elif burst is not None:
             burst.drive(window, recorder, retained, arguments.screenshot.parent)
         elif commitment:
@@ -854,6 +1130,9 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
 
     try:
         with ExitStack() as stack:
+            if full is not None:
+                arguments.screenshot.with_name("full-step.txt").write_text("setup", encoding="utf-8")
+                full.inject(stack, bridge.BridgeDispatcher, recorder)
             if burst is not None:
                 stack.enter_context(patch.object(
                     bridge.BridgeDispatcher, "_dispatch", burst.dispatch(bridge.BridgeDispatcher._dispatch)))
@@ -868,6 +1147,10 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
         queue.release.set()
         if burst is not None:
             burst.let_go.set()
+        if full is not None:
+            full.let_go.set()
+            arguments.screenshot.with_name("full-rail.json").write_text(json.dumps({
+                **full.host, "controls": full.controls}), encoding="utf-8")
     if burst is not None:
         arguments.screenshot.with_name("burst.json").write_text(json.dumps({
             "sessions": [session["session_id"] for session in queue.sessions], "held": burst.held,
@@ -894,9 +1177,10 @@ def main() -> int:
     parser.add_argument("--burst", action="store_true", help="run the journey of many scans canceled together")
     parser.add_argument("--stop-all", type=Path, help="the folder of targets of the Stop all journey")
     parser.add_argument("--close-finished", type=Path, help="the target of the Close finished tasks journey")
+    parser.add_argument("--full-rail", type=Path, help="the review target of the full rail journey")
     arguments = parser.parse_args()
     steps = arguments.burst or any(
-        value is not None for value in (arguments.commitment, arguments.stop_all, arguments.close_finished))
+        value is not None for value in (arguments.commitment, arguments.stop_all, arguments.close_finished, arguments.full_rail))
     recorder = (StepRecorder if steps else _Recorder)(
         EvidencePaths(arguments.evidence_dir.resolve()))
     try:
