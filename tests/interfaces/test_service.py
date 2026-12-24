@@ -2044,8 +2044,8 @@ def test_service_shutdown_orders_observer_dispatcher_and_runtime() -> None:
 
 def test_production_timeouts_order_writer_audit_and_shutdown() -> None:
     # History finalization retries for strictly less than the generic writer
-    # bound, because every audit and shutdown bound scales from it and the
-    # worst-case window close must stay responsive.
+    # bound, because every audit and shutdown bound scales from it and a window
+    # close must answer in time, even if only to report that it is incomplete.
     assert 0 < HISTORY_WRITER_RETRY_TIMEOUT_SECONDS < DEFAULT_RETRY_TIMEOUT_SECONDS
     assert service_module.FINALIZATION_TIMEOUT_MARGIN_SECONDS > 0
     assert service_module.AUDIT_FINALIZATION_TIMEOUT_SECONDS == (

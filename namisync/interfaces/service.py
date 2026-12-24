@@ -202,8 +202,9 @@ from namisync.interfaces.task_port import (
 
 
 FINALIZATION_TIMEOUT_MARGIN_SECONDS = 1.0
-# Keep ordinary history retry inside the audit cutoff, and shutdown long enough
-# for a late pump claim to consume both bounds in sequence.
+# Keep one contended history retry inside the audit cutoff, and shutdown long
+# enough for a late pump claim to consume both bounds in sequence. A pump queued
+# behind other sessions' commits can outlast both; close then reports incomplete.
 AUDIT_FINALIZATION_TIMEOUT_SECONDS = (
     HISTORY_WRITER_RETRY_TIMEOUT_SECONDS + FINALIZATION_TIMEOUT_MARGIN_SECONDS
 )

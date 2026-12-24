@@ -86,27 +86,35 @@ def test_writer_caps_busy_wait_and_sleep_to_one_retry_deadline(
     assert connection.closed
 
 
-def test_writer_applies_retry_deadline_to_in_process_lock_wait(
-    tmp_path: Path,
+@pytest.mark.parametrize("turns", [0, 3])
+def test_a_wait_for_the_in_process_lock_ends_one_bound_after_the_last_turn(
+    tmp_path: Path, turns: int,
 ) -> None:
     class UnavailableLock:
+        """Another caller's turn ends halfway through each of the first waits."""
+
         def __init__(self) -> None:
             self.timeouts: list[float] = []
+            self.last_turn_at = 0.0
 
         def acquire(self, *, timeout: float) -> bool:
             self.timeouts.append(timeout)
+            if len(self.timeouts) <= turns:
+                self.last_turn_at = clock.now + timeout / 2
+                writer._last_turn_at = self.last_turn_at
+            clock.now += timeout
             return False
 
         def release(self) -> None:
             raise AssertionError("an unacquired lock cannot be released")
 
-    clock_values = iter((10.0, 10.025))
-    connection = _BusyConnection(_FakeClock())
+    clock = _FakeClock()
+    connection = _BusyConnection(clock)
     writer = SerializedWriter(
         tmp_path / "ledger.db",
         lambda path, *, busy_timeout_ms: connection,
         retry_timeout_seconds=0.1,
-        monotonic=lambda: next(clock_values),
+        monotonic=clock.monotonic,
     )
     lock = UnavailableLock()
     original_lock = writer._lock
@@ -115,7 +123,8 @@ def test_writer_applies_retry_deadline_to_in_process_lock_wait(
         with pytest.raises(RecordingBusyError):
             writer.transact(lambda database: None)
 
-        assert lock.timeouts == [pytest.approx(0.075)]
+        assert len(lock.timeouts) == turns + 1
+        assert clock.now == pytest.approx(lock.last_turn_at + 0.1)
         assert connection.begin_times == []
     finally:
         writer._lock = original_lock

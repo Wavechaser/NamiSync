@@ -755,14 +755,30 @@ Every writable ledger connection from the connection factories enables foreign
 keys, WAL, bounded busy timeout, and explicit transactions. The migrator's
 exclusive connection is the exception: foreign keys stay off so old tables
 can be renamed and dropped, and `foreign_key_check` proves the result before
-COMMIT ([Migration](#migration)). The serialized writer spends one monotonic
-contention budget across its local lock, SQLite busy waits, and retry sleeps;
-the transaction body is not misclassified as contention time. Only SQLite
-primary result codes `SQLITE_BUSY` and `SQLITE_LOCKED`, including their extended
-forms after primary-code masking, are retryable; exception message text never
-controls contention handling. Read repositories use read-only connections where
-possible. A function named/read-scoped as read-only may never be used for
-retention or other writes—the PoC made that error and disabled pruning entirely.
+COMMIT ([Migration](#migration)). The serialized writer's monotonic retry bound
+limits how long the database gives that writer no turn. SQLite busy waits and
+retry sleeps spend it; the transaction body does not. It runs from the call, or
+from the end of the last transaction that got SQLite's write lock if that is
+later, so the writer does not refuse a caller for waiting behind this process's
+own commits. A transaction that met only contention does not restart it, so when
+another connection holds the database, every queued caller fails one bound after
+the last transaction that got the lock, or after its own call if later, not one
+bound after another. A transaction still open that long fails its waiters the
+same way. Only SQLite primary result codes `SQLITE_BUSY` and `SQLITE_LOCKED`,
+including their extended forms after primary-code masking, are retryable;
+exception message text never controls contention handling. Read repositories use
+read-only connections where possible. A function named/read-scoped as read-only
+may never be used for retention or other writes—the PoC made that error and
+disabled pruning entirely.
+
+A caller's total wait has no limit of its own while other turns keep completing.
+One whose timed lock wait expires after such a turn rejoins the queue at the
+back. A finite queue drains, but a caller can be passed over repeatedly when
+enough callers keep returning that one round of their turns outlasts the bound.
+By arithmetic, History's five seconds needs more than 100 sessions flushing
+continuously at 50 ms a commit; a bulk cancel is a finite queue. The
+dispatcher's six-second limits on a flush and on an unclaimed finalization still
+apply to a session's audit ([DISPATCHER](DISPATCHER.md#events-and-subscription)).
 
 First-time schema creation holds its database's exclusive
 [maintenance claim](#maintenance-claim), so a concurrent creator or writer is

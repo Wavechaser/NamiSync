@@ -347,7 +347,8 @@ from .presets import (
 # less than the ledger's generic bound: exhausting it costs one audit row and
 # an honest ``audit=degraded``, never filesystem or integrity truth. Every
 # derived audit and shutdown bound scales from this value, so keeping it well
-# under the generic default is what keeps window close responsive.
+# under the generic default is what keeps window close responsive. It limits how
+# long the database gives History no turn, not the wait behind other commits.
 HISTORY_WRITER_RETRY_TIMEOUT_SECONDS = 5.0
 if HISTORY_WRITER_RETRY_TIMEOUT_SECONDS > DEFAULT_RETRY_TIMEOUT_SECONDS:
     raise AssertionError(

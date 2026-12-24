@@ -21,7 +21,7 @@ class RecordingError(RuntimeError):
 
 
 class RecordingBusyError(RecordingError):
-    """Cross-process SQLite contention outlasted the configured bound."""
+    """The database gave this writer no turn within the configured bound."""
 
 
 class TokenConflictError(RecordingError):
@@ -60,17 +60,36 @@ class SerializedWriter:
         self._monotonic = monotonic
         self._sleep = sleep
         self._lock = threading.RLock()
+        self._last_turn_at = float("-inf")
         self._closed = False
 
     def transact(self, operation: Callable[[sqlite3.Connection], T]) -> T:
-        deadline = self._monotonic() + self._retry_timeout
-        remaining = max(0.0, deadline - self._monotonic())
-        if not self._lock.acquire(timeout=remaining):
-            raise RecordingBusyError(
-                f"database remained busy for {self._retry_timeout:.3f}s"
-            )
+        """Commit ``operation`` in its own transaction, waiting for its turn.
+
+        The retry bound limits how long the database gives this writer no turn,
+        not how long this caller queues: it runs from the call or from the end
+        of the last transaction that got SQLite's write lock, whichever is
+        later. One that met only contention does not restart it, so a held
+        database fails the whole queue together, not one caller after another.
+
+        A caller's total wait has no limit while other turns keep completing:
+        when its lock wait times out it rejoins at the back. A finite queue
+        drains; callers that keep returning can pass it over repeatedly once
+        one round of their turns takes longer than the bound.
+        """
+
+        entered_at = self._monotonic()
+        while not self._lock.acquire(
+            timeout=max(0.0, self._deadline(entered_at) - self._monotonic())
+        ):
+            if self._monotonic() >= self._deadline(entered_at):
+                raise RecordingBusyError(
+                    f"database remained busy for {self._retry_timeout:.3f}s"
+                )
+        had_turn = False
         try:
             self._require_open()
+            deadline = self._deadline(entered_at)
             attempted = False
             last_busy_error: sqlite3.OperationalError | None = None
             while True:
@@ -88,6 +107,7 @@ class SerializedWriter:
                         f"PRAGMA busy_timeout = {busy_timeout_ms}"
                     )
                     self._connection.execute("BEGIN IMMEDIATE")
+                    had_turn = True
                     result = operation(self._connection)
                     self._connection.commit()
                     return result
@@ -110,7 +130,12 @@ class SerializedWriter:
                     self._connection.rollback()
                     raise
         finally:
+            if had_turn:
+                self._last_turn_at = self._monotonic()
             self._lock.release()
+
+    def _deadline(self, entered_at: float) -> float:
+        return max(entered_at, self._last_turn_at) + self._retry_timeout
 
     def flush(self) -> None:
         """Commands commit eagerly; retaining this boundary freezes the API."""

@@ -281,12 +281,21 @@ nor releases a session, and it does not reach database maintenance, which is not
 a dispatcher session.
 
 The settled sessions finalize their audits together, and the production observers
-share one History writer that commits one transaction at a time. The bound met
-first is that writer's five-second retry bound, which includes the wait for its
-own in-process lock, not the six-second finalization cutoff. A session whose turn
-does not come within it reports `audit=DEGRADED`, and no terminal is written to
-its History row, so the run stays incomplete there with no canceled or unrun
-record. The same number of single cancels meets the same bound.
+share one History writer that commits one transaction at a time. Waiting behind
+the others' commits does not spend that writer's five-second retry bound
+([DATABASE](DATABASE.md#connection-rules)), and the six-second finalization cutoff
+does not end a finalization its audit pump has already claimed, so a long queue
+normally settles late rather than degraded. A session in such a queue still
+reports `audit=DEGRADED` when:
+
+- the database gives the writer no turn for five seconds: every session still
+  waiting degrades, and no terminal is written to its History row;
+- its pump is still waiting to commit an earlier flush when the cutoff expires:
+  the row later ends with the same degraded audit;
+- a pause flush outlasted its own six seconds in the queue: the audit prefix is
+  already broken, so the later cancel writes no terminal and the row stays paused.
+
+The same number of single cancels behaves the same way.
 
 Bulk calls run one at a time. Each takes the publication lock of every
 nonterminal session, then of every session admitted while it waited, until it
@@ -597,18 +606,22 @@ writer's five-second retry bound. History retries for strictly less than the
 generic serialized-writer bound: it is an independently degradable axis, so
 exhausting it leaves the committed prefix incomplete and reports an honest
 `audit=DEGRADED`; every audit and shutdown bound scales from it. Service
-shutdown allows twelve seconds: the cutoff plus a complete pump-owned writer
-retry and one second of margin. Tests pin the strict inequalities so changing
-any constituent bound cannot silently make ordinary late finalization outlive
+shutdown allows twelve seconds: the cutoff plus one pump-owned writer retry that
+met only contention and one second of margin. Tests pin the strict inequalities so
+changing any constituent bound cannot silently make such a finalization outlive
 shutdown, and pin the shutdown ceiling so it cannot grow back into a visible
-hang.
+hang. These bounds do not cover a queue: a pump-owned finalization behind other
+sessions' commits lasts as long as they do. When that outlasts the twelve
+seconds, shutdown reports incomplete on time, the queue keeps draining, and a
+retry completes once it has.
 
 The audit *offer* bound is separate and does not scale with finalization.
-Finalization must outlast a writer retry so a late but legitimate commit is not
-falsely degraded; offer exists only so a wedged audit writer degrades quickly
-rather than stalling the emitting workflow thread while its bounded queue is
-full. Sharing one knob made raising the former silently multiply the latter, so
-the two are now independent constructor arguments with their own regression.
+Finalization must outlast one contended writer retry so a late but legitimate
+commit is not falsely degraded; offer exists only so a wedged audit writer
+degrades quickly rather than stalling the emitting workflow thread while its
+bounded queue is full. Sharing one knob made raising the former silently multiply
+the latter, so the two are now independent constructor arguments with their own
+regression.
 
 The implemented observer seam is structural and core-typed, so `db` need not
 import dispatcher: `on_event(Envelope)`, idempotent `flush()`,
