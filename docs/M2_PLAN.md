@@ -1607,9 +1607,19 @@ Checkpoints:
     could not be read. A check's finding is forgotten only after a clean
     check covering the same files. "Close other finished tasks" is
     replaced by the "Keep the current task" box.
-  - **Remaining.** The unread-scan rule and its two page facts; the
-    covering-check rule for standalone checks; the dialog; the full-rail
-    checkpoint with B9 replacements.
+  - **Deferred** (user, 2026-12-25; not accepted as final). A check
+    canceled part way owes every file it had not judged, so bulk close
+    keeps a task whose card is gray and Finished, and pausing before the
+    cancel owes nothing. Target: a canceled check owes only what it found
+    wrong or could not read. Nothing else in B10 depends on it. Also
+    deferred: [BUG-0483](BUGS.md#bug-0483), a sync's mismatched file that
+    is later deleted or moved.
+  - **Decision** (user, 2026-12-25). A file acknowledged as missing
+    leaves the selection when the Inventory view is rebuilt, so a hidden
+    tick cannot make every later check report it missing.
+  - **Remaining.** The covering-check rule for standalone checks; the
+    cleared-mismatch fact on release; acknowledged files leaving the
+    selection; the dialog; the full-rail checkpoint with B9 replacements.
 - **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
   one trimmed plain-text note per run in History detail, in a dedicated
   History table keyed by the immutable run token. The ledger's generic

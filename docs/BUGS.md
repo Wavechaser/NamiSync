@@ -2575,6 +2575,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0483"></a>
+
+- MINOR - OPEN (2026-12-25). Sync mismatch clearing gap. A sync task whose
+  verification found a file mismatched is kept by `close_tasks` until one later
+  Verify finds every such file correct. If a mismatched file is afterwards
+  deleted and acknowledged, or moved by another sync, no check can report it
+  verified at that path, so bulk close keeps the task for good; in the moved case
+  the file verified at its new path and the task was still kept. Only the task's
+  own Close, or Plan again, releases it. No file or record is affected. Cause:
+  `verify_clears_mismatch` judges the sync's mismatch as one set by original
+  path, apart from the per-file owed set that standalone checks use, which does
+  follow a move and lets the inventory answer for a file that is gone.
+  Reproduced on the real service. Deferred within M2-B10 by the user: a file
+  deleted afterwards was changed outside NamiSync, and the user can close the
+  task. Suggested correction: fold the sync's mismatched files into the per-file
+  owed set.
 <a id="bug-0482"></a>
 
 - MODERATE - FIXED (2026-12-24). Blank Close and start receipt race. When Close
