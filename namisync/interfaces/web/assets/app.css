@@ -175,7 +175,10 @@ body:has(> .nami-startup-notice:not([hidden])) #host-status[data-state="starting
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   grid-area: rail;
-  overflow: hidden;
+  min-block-size: 0;
+  /* The margin leaves room for the focus ring of a control at the rail's edge. */
+  overflow: clip;
+  overflow-clip-margin: 3px;
 }
 
 .nami-work-panel {

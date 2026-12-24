@@ -431,6 +431,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   anywhere but the root of a drive, such as `WindowsApps` under `Program Files`.
   The root of a system drive therefore still shows as incomplete.
 
+#### Whole focus ring on the task rail's controls (2026-12-24)
+
+- The focus ring of Actions and the filter is no longer cut off at the rail's edge.
+
 #### Let a later scan or check answer a lost History record (2026-12-24)
 
 - Close finished tasks can close a task whose scan or check lost its History record,
@@ -542,6 +546,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   failed, partial or refused sync, or one with a lost recording, is still kept.
 - The host tells the page both facts: `scan_unread` on task rows and release
   replies, and `mismatch_cleared` in the execution summary.
+
 #### Stop all on the task rail (2026-12-24)
 
 - Stop all, beside Pause all and Resume all, cancels every task after one
