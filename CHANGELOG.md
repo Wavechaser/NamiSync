@@ -440,12 +440,20 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - `close_tasks` takes the tasks the page proposes, rechecks each on the host and
   closes only those that leave nothing in doubt. It keeps running tasks, plans
   awaiting review, failed, partial or mismatched results, checks canceled while
-  reading files, and incomplete scans, including those of a location that
-  contains a junction, a folder link or a cloud placeholder folder. A task whose
+  reading files, and scans that could not read something. A task whose
   recording or History audit was degraded is kept too, even if the run was
   canceled. The command never cancels a session, one failed close does not stop
   the others, and each slot frees only after its own detach. No page control
   uses it yet.
+- A completed scan counts against a task only when something could not be read
+  or represented, until a later scan reads the whole location. A junction, a
+  folder link or a cloud placeholder does not count. The root of an NTFS drive
+  always holds a folder Windows will not list, so its scans do count.
+- A sync whose verification found a mismatch is closed once one later Verify
+  has found all of those files correct; a new mismatch keeps the task again. A
+  failed, partial or refused sync, or one with a lost recording, is still kept.
+- The host tells the page both facts: `scan_unread` on task rows and release
+  replies, and `mismatch_cleared` in the execution summary.
 #### Stop all on the task rail (2026-12-24)
 
 - Stop all, beside Pause all and Resume all, cancels every task after one
