@@ -431,6 +431,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   anywhere but the root of a drive, such as `WindowsApps` under `Program Files`.
   The root of a system drive therefore still shows as incomplete.
 
+#### Clear a task's Setup warning after a successful read (2026-12-24)
+
+- Selecting the task again clears the warning once Setup can be read.
+
 #### Update a full task rail faster (2026-12-24)
 
 - Cards update faster as many tasks stop together.

@@ -1466,6 +1466,44 @@ async function reopenUnchangedPlan() {
   assert.equal(planWindows.length, windows, "matching revisions reuse the confirmed window");
   assertSameNode(firstReview.summary, latest);
 }
+{
+  const task = probe.task(TASK_G);
+  globalThis.taskHarness.deferTaskGSetup = true;
+  for (const withAttempt of [false, true]) {
+    await reopenUnchangedPlan();
+    setupReads.at(-1).reject(new Error("Setup unavailable"));
+    await turns();
+    assert.equal(task.causes.error?.code, "setup_unreadable");
+    assert.equal(planCard().children[1].textContent, wording(cause("setup_unreadable")));
+    setupReads[withAttempt ? 2 : 1].resolve(setupReads[0].result);
+    await turns();
+    assert.equal(task.causes.error?.code, "setup_unreadable", "an older success cannot clear a newer failure");
+    const count = setupReads.length;
+    await reopenUnchangedPlan();
+    assert.equal(setupReads.length, count + 1, "selecting the current card retries Setup");
+    const form = task.attempts.start.form;
+    if (withAttempt) form.attempt = { kind: "plan-again", running: true };
+    setupReads.at(-1).resolve(setupReads.at(-1).result);
+    await turns();
+    assert.equal(task.causes.error, null, "a successful retry clears the Setup error");
+    assert.notEqual(planCard().children[1].textContent, wording(cause("setup_unreadable")));
+    if (withAttempt) {
+      assertSameNode(task.attempts.start.form, form);
+      form.attempt = null;
+    }
+  }
+  await reopenUnchangedPlan();
+  const other = task.causes.error = cause("close_refused");
+  setupReads.at(-1).resolve(setupReads.at(-1).result);
+  await turns();
+  assert.equal(task.causes.error, other, "a Setup read leaves other errors alone");
+  await reopenUnchangedPlan();
+  setupReads.at(-1).reject(new Error("Setup unavailable"));
+  await turns();
+  assert.equal(task.causes.error, other, "a failed Setup read hides no other error");
+  task.causes.error = null;
+  globalThis.taskHarness.deferTaskGSetup = false;
+}
 // Edit setup and Back (M2-B9a): the review with its selection, commitment, view
 // and place, the session with its controls, and the drain are as they were. The
 // desktop hears only the draft's own read, then what any return reads.

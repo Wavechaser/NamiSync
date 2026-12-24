@@ -310,8 +310,13 @@ export function createSetupCommands({
     try {
       const result = await readSetup(task.id);
       if (tasks.get(task.id) !== task || task.attempts.start.setupRead.token !== revision) return;
+      const recovered = task.causes.error?.code === "setup_unreadable";
+      if (recovered) task.causes.error = null;
       const retained = task.attempts.start.form;
-      if (retained?.attempt != null) return;
+      if (retained?.attempt != null) {
+        if (recovered) renderTasks();
+        return;
+      }
       if (
         retained !== null && retained.editable &&
         result.snapshot.setup_state === "default" && result.snapshot.task_kind === null
@@ -329,7 +334,7 @@ export function createSetupCommands({
       renderTasks();
     } catch (_error) {
       if (tasks.get(task.id) === task && task.attempts.start.setupRead.token === revision) {
-        task.causes.error = cause("setup_unreadable");
+        task.causes.error ??= cause("setup_unreadable");
         renderTasks();
       }
     }

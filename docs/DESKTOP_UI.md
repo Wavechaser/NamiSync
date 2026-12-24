@@ -1376,6 +1376,9 @@ the plan.", and the selected one "Loading the plan…". An unselected card whose
 first Plan read failed reads "Plan unavailable. Select the task to retry.", and
 one whose first Inventory read failed "Inventory unavailable. Select the task to
 retry.", since selecting it reads again. A failed first read heads its card Error.
+Selecting the task also reads Setup again. A successful current read clears only
+the Setup read error, even if a start already holds the form, and a failed one
+never replaces another error.
 A card names no control of the task's page for a failed, changed or refused Inventory
 read: the current card reads "Inventory unavailable." or "Inventory changed.", and
 a refused scan's "Inventory unavailable for the refused scan. Check the location and
