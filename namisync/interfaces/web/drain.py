@@ -2674,6 +2674,9 @@ class TaskRegistry:
             if not opened:
                 return None
             with task.condition:
+                # Its attach was refused: a later start may hold the task now.
+                if task.start_command_id != command_id:
+                    return None
                 task.generation += 1
                 task.presentation_state = None
                 task.terminal_record = task.terminal_event = None
@@ -3214,7 +3217,9 @@ class TaskRegistry:
         if task is None:
             raise TaskUnavailableError("task is unavailable")
         with task.condition:
-            if task.session_id is not None:
+            # A start that has attached holds the task until it is published
+            # or undone, and claiming the task would end its delivery.
+            if task.session_id is not None or task.transition:
                 raise TaskUnavailableError("task is unavailable")
             self._claim_shell_locked(task)
         return self._close_claimed_shell(task)

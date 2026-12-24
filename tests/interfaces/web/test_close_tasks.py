@@ -1,4 +1,6 @@
-"""A bulk close: the registry rechecks every proposed task and closes the settled ones."""
+"""A bulk close: the registry rechecks every proposed task and closes the settled ones.
+
+A single Close against a start of the same blank task is here too."""
 
 from __future__ import annotations
 
@@ -485,8 +487,8 @@ class _Real:
     def shell(self) -> str:
         return self.registry.create_task_shell(next(self.ids)).task_id
 
-    def begin_scan(self, name: str = "source"):
-        shell = self.shell()
+    def begin_scan(self, name: str = "source", shell: str | None = None):
+        shell = shell or self.shell()
         return self.registry.start_setup_inventory(
             shell, LocationCandidate.literal(str(self.folder / name)),
             command_id=next(self.ids), wire_intent=("start-inventory", shell))
@@ -744,6 +746,107 @@ def test_a_bulk_close_neither_cancels_nor_closes_a_scan_that_pause_all_reaches(r
     real.go.set()
     real.registry.control_all_tasks("resume")
     assert real.close(real.ended(held)) == ["closed"]
+
+
+@pytest.mark.parametrize("held_at", ["attached", "admitted"])
+def test_a_single_close_leaves_a_start_that_has_attached_alone(
+    real: _Real, monkeypatch: pytest.MonkeyPatch, held_at: str,
+) -> None:
+    holding, finish = Event(), Event()
+    service_start = real.service.start_task_setup_inventory
+
+    def hold() -> None:
+        holding.set()
+        assert finish.wait(WAIT_SECONDS)
+
+    def held(*args, delivery_factory, **kwargs):
+        def attach(task_id: str):
+            sink = delivery_factory(task_id)
+            if held_at == "attached":
+                hold()
+            return sink
+
+        result = service_start(*args, delivery_factory=attach, **kwargs)
+        if held_at == "admitted":
+            hold()
+        return result
+
+    monkeypatch.setattr(real.service, "start_task_setup_inventory", held)
+    shell = real.shell()
+    # The scan waits for ``go``, so nothing it did reached the task before the Close.
+    with _thread(lambda: real.begin_scan("held", shell)) as outcome:
+        assert holding.wait(WAIT_SECONDS)
+        with pytest.raises(TaskUnavailableError):
+            real.registry.request_task_close(shell, None)
+        finish.set()
+    real.go.set()
+    start = real.ended(outcome[0])
+    assert real.registry.request_task_close(shell, start.session_id).disposition == "closed"
+    assert real.occupied() == 0
+
+
+@pytest.mark.parametrize("winner", ["start", "close", "neither"])
+def test_a_single_close_never_strands_a_task_whose_start_is_about_to_attach(
+    real: _Real, monkeypatch: pytest.MonkeyPatch, winner: str,
+) -> None:
+    claimed, attach, refused, undo = Event(), Event(), Event(), Event()
+    service_start, service_close = real.service.start_task_setup_inventory, real.service.close_task_shell
+
+    def held(*args, delivery_factory, **kwargs):
+        """Hold this start alone: before it attaches, then before the registry undoes it."""
+
+        monkeypatch.setattr(real.service, "start_task_setup_inventory", service_start)
+
+        def factory(task_id: str):
+            claimed.set()
+            assert attach.wait(WAIT_SECONDS)
+            return delivery_factory(task_id)
+
+        try:
+            return service_start(*args, delivery_factory=factory, **kwargs)
+        except TaskUnavailableError:
+            refused.set()
+            assert undo.wait(WAIT_SECONDS)
+            raise
+
+    def refuse_the_start() -> None:
+        attach.set()
+        assert refused.wait(WAIT_SECONDS)
+
+    def closing(*args):
+        """The start attaches while this Close has the task in the registry."""
+
+        if winner == "close":
+            refuse_the_start()
+        try:
+            return service_close(*args)
+        except TaskUnavailableError:
+            if winner == "neither":
+                refuse_the_start()
+            raise
+
+    monkeypatch.setattr(real.service, "start_task_setup_inventory", held)
+    monkeypatch.setattr(real.service, "close_task_shell", closing)
+    shell = real.shell()
+    with _thread(lambda: real.begin_scan("held", shell)) as outcome:
+        assert claimed.wait(WAIT_SECONDS)
+        if winner == "close":
+            assert real.registry.request_task_close(shell, None).disposition == "closed"
+        else:
+            with pytest.raises(TaskUnavailableError):
+                real.registry.request_task_close(shell, None)
+        if winner == "neither":
+            # The task is blank again, and its next start outlives the undoing of the first.
+            again = real.begin_scan("held", shell)
+        attach.set()
+        undo.set()
+    if winner != "start":
+        assert type(outcome[0]) is TaskUnavailableError
+    if winner != "close":
+        real.go.set()
+        start = real.ended(again if winner == "neither" else outcome[0])
+        assert real.registry.request_task_close(shell, start.session_id).disposition == "closed"
+    assert real.occupied() == 0
 
 
 def test_every_listed_task_closes_in_one_command_and_frees_its_slot_only_after_detach(

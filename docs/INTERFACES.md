@@ -799,7 +799,12 @@ Transition summaries and installed diagnostics read named snapshot fields.
 The same lifecycle owner atomically claims a published blank task for its first
 plan or inventory session, preserving attach-before-schedulability. Competing
 starts cannot attach two sessions; refusal rolls back that claim and leaves the
-original shell. Every start claim and start replay refusal, execution
+original shell. A single Close of a blank task is refused while a start that has
+attached is not yet published or undone, and changes nothing: claiming the task
+would end that start's delivery. Once the start is published, Close names its
+session; once it is undone, the task is blank and closes. A start undoes only what
+its own attachment set, because after a refused one the next start may already hold
+the task ([BUG-0481](BUGS.md#bug-0481)). Every start claim and start replay refusal, execution
 included, maps through the service's one start-error table to a port error, so
 none reaches the bridge raw; BRIDGE [Fixed errors](BRIDGE.md#fixed-errors) owns
 the codes. Close joins the existing owner transition. Inventory records
