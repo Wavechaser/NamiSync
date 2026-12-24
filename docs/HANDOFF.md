@@ -5,44 +5,52 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment B: B22, B11, B10a and B9a — 2026-12-23, against `74f0a043`
+## Segment B: B22, B9, B10 and B11 — 2026-12-25, against `4e1b10b9`
 
-**Done** — Four rows of
-[Segment B](M2_PLAN.md#segment-b--see-and-act-on-what-happened) are
-complete; each row records its commits, decisions and what was left.
-- **B22.** A ledger id read before another process restored the ledger is
-  refused, on the desktop and for `verify --run` and `missing` on the
-  command line.
-- **B11.** One note a History run, edited in run detail. History is v11.
-- **B10a.** Cancel during a folder check, a scan or planning. The page
-  holds no stop before a session is known (user decision after a
-  recurrence pause), and cancel feedback states only what has happened.
-- **B9a.** A task keeps its admitted folders in one record and opens its
-  Setup as a draft that cannot be started yet.
+**Done** — The four rows are complete; [B9, B10, B11 and
+B22](M2_PLAN.md#segment-b--see-and-act-on-what-happened) record their commits,
+decisions and what each left. Since the last handoff: Retry and changed setups
+in place (B9b to B9d), and the rail's groups and filter, Stop all and Close
+finished tasks (B10b to B10d). Three older page defects were fixed with B10:
+BUG-0485 to BUG-0487. Every row of Segment B is now complete.
 
-**Verified** — The ordinary suite at `41a30096`: 10687 passed, 6 skipped.
-`lint-imports` kept 13 contracts. Each product commit had an independent
-review; B22 and B11 also had a black-box checkpoint review, with a real
-window for B11.
+**Verified** — At `2e54be3d`, the last product commit:
+- the ordinary suite: 11449 passed, 6 skipped; `lint-imports` kept 13 contracts;
+- the headed rail file: 6 passed, including the full-rail journey.
 
-**Next** — B9b, then B9c, B9d, B10b, B10c and B10d, in the order of the B9
-recheck. B9b needs the user's answer on
-[BUG-0474](BUGS.md#bug-0474) before a draft can be submitted. B9b also
-replaces the draft's note and B10a's "Create a new task…" texts.
+Each outcome had an independent review or, for small fixes, a reproducer that
+failed first. B9 and B10 each had a checkpoint review.
 
-**In flight** — A read-only design expansion of B9b was running at the
-end of the session; its notes, if any, are in `build/b9b-design`. Local
-commits since `78c32442` are unpushed. Review scratch under `build/`
-(`b22*`, `b11*`, `b10a*`, `b9a*`, `history-v10-fixture`) holds probes and
-frozen copies; nothing depends on it and the user may delete it.
+**Context**
+- When a bulk close is in doubt it keeps the task; a single Close always works.
+  The host decides and the page may only withhold.
+- The only automatic repeat across an asynchronous step is a release refused as
+  busy. B10c records why; do not copy the pattern.
+- The comments on audit offers in `event_bus.py` and `test_event_bus.py`
+  still describe the timing before `b179c0e7`.
+- Test sessions queue for their volume across every run on the machine, so two
+  suites at once are slow rather than stuck.
+
+**Next** — The user decides whether to close Segment B, whether that needs a
+segment review, and when to push. Segment C starts at M2-C1, which is proposed
+and needs a recheck. No user instruction is pending. The use of Codex builders
+was for B10 only.
+
+**In flight** — No agent or branch. Local commits are unpushed. Four folders
+under `build/worktrees/` are no longer git worktrees; they hold only test
+folders that the Codex sandbox locked, and removing them needs an elevated shell.
 
 **Not verified**
-- B10's actions together on a full rail, which waits for B10d, and a
-  checkpoint review of B9, which waits for B9d.
-- A physically reassigned or cloned volume for B9a; identity was simulated.
-- BUG-0473: a 5-second wait in the web test fixtures times out when more
-  than about 8 workers or two suites run at once.
-- A headed inventory journey failed once during B10a and never again in
-  27 reruns; its output was lost and the cause is unknown.
-- Open findings filed this session: BUG-0462, BUG-0463, BUG-0465,
-  BUG-0467 to BUG-0471 and BUG-0474.
+- Another process restoring the ledger during a bulk close.
+- The rail and its dialogs in high contrast, and what a screen reader says for
+  the startup notice after its move in the page.
+- In a real window: lost or refused replies to Pause all and Stop all, a
+  folder-pair batch during a bulk close, closing the app during a copy, and the
+  focus ring on Actions itself.
+- A full scan of a whole drive with the drive-root exemption; only the roots
+  were scanned, one level deep.
+- A physically reassigned, cloned or folder-mounted volume; identity was simulated.
+- Two headed starts failed with `DesktopStartupError` during B10 and passed on
+  rerun; the cause is unknown and an environment problem is inferred.
+- Open findings filed in this work: BUG-0462, 0463, 0465, 0467 to 0471, 0473 to
+  0478, 0483, 0484 and 0488 to 0491.
