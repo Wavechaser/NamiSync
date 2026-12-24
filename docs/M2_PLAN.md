@@ -1600,7 +1600,8 @@ Checkpoints:
     (`1963fc31`); a covering clean Verify clears a sync's mismatch
     (`e28a08e9`); a Close of a starting task is refused and leaves it
     whole, host and page ([BUG-0481](BUGS.md#bug-0481) `a9ce00c6`,
-    [BUG-0482](BUGS.md#bug-0482) `a6eaea1b`).
+    [BUG-0482](BUGS.md#bug-0482) `a6eaea1b`); the dialog
+    (`8cf09513`).
   - **Decisions** (user, 2026-12-24). Not started is eligible and
     unticked by default; "Keep the current task" is ticked. A task with a
     degraded audit stays open. A scan is incomplete only when something
@@ -1616,7 +1617,8 @@ Checkpoints:
     is later deleted or moved.
   - **Decision** (user, 2026-12-25). A file acknowledged as missing
     leaves the selection when the Inventory view is rebuilt, so a hidden
-    tick cannot make every later check report it missing.  - **Decision** (user, 2026-12-25). Windows' own protected folders at a
+    tick cannot make every later check report it missing.
+  - **Decision** (user, 2026-12-25). Windows' own protected folders at a
     drive root do not count as "could not be read": `System Volume
     Information`, `$RECYCLE.BIN`, `WindowsApps`, `WpSystem` and the like,
     as a bounded list, only at the volume root and only when access is
@@ -1624,7 +1626,8 @@ Checkpoints:
     `Program Files`, are documented and left as they are for B10.
   - **Remaining.** The covering-check rule for standalone checks; the
     cleared-mismatch fact on release; acknowledged files leaving the
-    selection; the dialog; the full-rail checkpoint with B9 replacements.
+    selection; the drive-root exemption; the full-rail checkpoint with B9
+    replacements.
 - **M2-B11 Task annotations** (complete, 2026-12-23; accepted 2026-12-23). Add, edit and remove
   one trimmed plain-text note per run in History detail, in a dedicated
   History table keyed by the immutable run token. The ledger's generic
