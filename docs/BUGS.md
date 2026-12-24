@@ -1399,13 +1399,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0361"></a>
 
-- MINOR - OPEN (2026-12-14). Activation window-state override. Launching
-  NamiSync again while its window is maximized returns that window to its
-  restored size instead of only bringing it forward; a minimized window comes
-  back correctly. Cause: `acquire_desktop_instance` always calls
+- MINOR - FIXED (2026-12-19). Activation window-state override. Launching
+  NamiSync again while its window was maximized returned that window to its
+  restored size instead of only bringing it forward; a minimized window came
+  back correctly. Cause: `acquire_desktop_instance` always called
   `restore_window`, which sends `SW_RESTORE` whatever the window's state
   (`host.py`). Found by the M2-B1 checkpoint review; present at `28c302a4`,
-  before M2-B1, which restores the right size under either frame.
+  before M2-B1, which restores the right size under either frame. Only a
+  minimized window is restored now; any other is only brought forward
+  (`aa40affc`).
 
 <a id="bug-0362"></a>
 
@@ -1416,7 +1418,9 @@ entries to fit a batch; use explicit record offsets/limits.
   no next step. Two launches about 10 ms apart reach "could not be found"
   while the first instance is still creating its window, which then appears.
   Cause: `acquire_desktop_instance`'s refusal texts (`host.py`) carry no
-  guidance. Found by the M2-B1 checkpoint review; pre-existing.
+  guidance. Found by the M2-B1 checkpoint review; pre-existing. Partly fixed
+  (`612ea630`): a second launch waits for the first one's window, then says to
+  wait and try again. The other three texts still give no next step.
 
 ### Review read and action flows
 
