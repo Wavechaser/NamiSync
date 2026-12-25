@@ -147,7 +147,7 @@ class SessionState(StrEnum):
 ```
 
 `COMPLETED`, `FAILED`, `CANCELED`, and `REFUSED` are terminal.
-`INTERRUPTED` is reserved for durable-session reconciliation. The legal
+`INTERRUPTED` remains reserved and has no live producer. The legal
 transition table lives in `core/session.py` and is enforced by the dispatcher.
 
 There is no waiting-for-input state. Sessions never hold resources while a
@@ -1211,8 +1211,9 @@ archived as `obsolete/M1_REGISTER.md`; subject criteria live in `BRIDGE.md` and
 Adds explicit schema migration with cross-process-coordinated data protection
 and history retention, because M2 ends in a release whose data must survive its
 schema changes. Also adds durable session metadata, exclusive queue ownership,
-startup reconciliation and the first production use of `INTERRUPTED`, durable
-reviewed plans, launch policy, and cross-process task visibility. Restartable continuations require a
+startup reconciliation, durable commitments, launch policy and cross-process
+task visibility. A recovered task whose outcome is unknown has no live
+session. Restartable continuations require a
 separate protected recovery-store contract with explicit retention and fresh
 workflow authority/custody reconciliation; persisting current process-local
 checkpoints through the metadata store is not that design. Coordination remains
@@ -1221,11 +1222,13 @@ domain-blind and workflow-owned continuation meaning remains outside dispatcher.
 **Desktop recovery contract** (accepted for Segment C, 2026-12-25).
 The desktop alone writes a separate SQLite database beside its ledger and
 History. Its lifetime lock precedes creation or repair. Admissions save the
-task's Setup and admitted volume and relative path evidence. Later checkpoints
-add the reviewed plan, selection and changes needed for recovery. Rebuild
-derived views on demand. A saved identity never authorizes a folder or resolves
-a reused id to a different record. Launch reconciliation and execution
-preflight both check for stale plans. A saved hold returns held.
+task's Setup and admitted volume and relative path evidence. Before Execute,
+only Setup survives for replanning. Plan again requires a user action and
+starts a fresh review with default selections. Only committed work needs
+the exact plan and selection across restart. Rebuild derived views on demand.
+A saved identity never authorizes a folder or resolves a reused id to a
+different record. Reconcile saved commitments on launch and repeat preflight
+before effects. A saved hold returns held.
 
 For a required transition, attach and validate before committing the expected
 identity and prior state. Only then publish the change or allow its effect.
@@ -1237,8 +1240,8 @@ Reject corruption and incompatible formats. Discarding such an image loses
 the saved tabs and queue. History retains the audit independently.
 
 Under the affected database's exclusive claim, restore and reset must refuse
-a saved review, held or queued execution, waiting integrity work or paused
-run as each becomes durable. Keep the window's own task guidance. Setup alone
+a held or queued execution, waiting integrity work or paused run as each
+becomes durable. Keep the window's own task guidance. Setup alone
 does not block replacement. An unavailable store cannot establish clearance.
 
 **Queue contract** (M2-B8, accepted by the user 2026-12-18; built in
@@ -1266,7 +1269,7 @@ does not block replacement. An unavailable store cannot establish clearance.
 - User holds are distinct from waits and end only by the user's release
   ([DISPATCHER](DISPATCHER.md#holds-and-waits)). Nothing runs at launch:
   queued or held executions, Verify and Baseline come back held.
-- Stored plans and paused continuations record the ledger instance they were
+- Committed plans and paused continuations record the ledger instance they were
   planned against, including one bound only at the run's first recorder;
   loading or resuming refuses a mismatch.
 
@@ -1282,7 +1285,7 @@ enforced now; a row named for a later checkpoint is built there.
 | Queued or held execution survives a restart | Restored held, keeping its original commitment and run id; starts only on the user's Resume. | M2-C5 |
 | Execution interrupted after effects may have begun | Recovered only through the continuation contract. A run saved as paused, and still marked paused, may continue after fresh preflight. A run that was running, or marked resuming, comes back interrupted with an unknown outcome and never restarts from its commitment; Retry plans afresh. | M2-C3 and M2-C7 |
 | Execution refused at preflight, canceled or discarded before it started, or ended | The commitment is consumed. Running again needs a new plan, review and commitment. | Current |
-| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current by run id; stored plans, M2-C4 |
+| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current by run id, M2-C4 at admission and M2-C5 for the restored queue |
 | A CLI commit token is presented again | A token is not a commitment: the CLI plans afresh, and a match mints a new commitment and run under fresh preflight ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). | Current |
 | Same-task retry or Edit setup | A new plan, review, commitment and run. | Current |
 

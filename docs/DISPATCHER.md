@@ -702,9 +702,10 @@ rows or make a failed `drop()` an erasure guarantee.
 M2 restart recovery is not enabled by swapping in a SQLite metadata store.
 It requires a separately designed protected continuation/recovery-store
 contract, explicit recovery and retention rules, unique durable queue ownership,
-and fresh workflow authority/custody reconciliation before pending re-admission
-or `RUNNING`→`INTERRUPTED` recovery. The current process-local semantic
-checkpoint and its transient attestations are not a durable recovery format.
+and fresh workflow authority and custody checks before a restored run can
+start. An interrupted task stays outside the dispatcher, so neither Resume
+nor shutdown can act on it. The process-local semantic checkpoint and its
+transient attestations are not a durable recovery format.
 Exact active event/database versions remain owned by
 [BRIDGE.md](BRIDGE.md); none changes for this metadata boundary.
 

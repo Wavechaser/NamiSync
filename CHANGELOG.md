@@ -426,6 +426,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Settled the read-only check for restored holds and pauses. Repeated
   pauses keep one run id. After restart, a Sync paused before recording
   offers Retry to plan again.
+- Refined C3 to show interrupted tasks without a live session. C4 keeps
+  only Setup for uncommitted Sync tasks. Plan again starts a fresh review
+  with default selections. Deferred carrying edits across restarts.
 
 #### Condense the M2 plan into a delivery record (2026-12-25)
 

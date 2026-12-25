@@ -268,8 +268,9 @@ database implements both without moving SQL or persistence policy into core.
 
 The transition table is defined once and consumed by the dispatcher. Every
 request is either a legal transition or a typed rejection with no state change.
-`INTERRUPTED` is resumable and is produced only by durable-store reconciliation;
-it is not a normal runtime terminal.
+The transition table reserves `INTERRUPTED` as resumable. No live producer
+sets it. [Desktop recovery](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
+can report an interrupted task without creating a session.
 
 `PENDING` to `PAUSED` holds a session that is waiting to run. Only the
 dispatcher's Pause all takes it; pausing one pending session stays an illegal
