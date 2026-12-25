@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. G25 remains a
-proposed follow-up to GUI Polish. C1 through C7 are complete.
+proposed follow-up to GUI Polish. C1 through C8 are complete.
 The user accepted C6 through C10 in order, including optional C9. Expand
 each row against its integrated predecessor. C11, D and release remain
 proposed. No fallback work was selected.
@@ -909,59 +909,15 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   The ordinary suite passed 11,676 with six environmental skips, 13 import
   contracts held and 25 installed desktop journeys passed.
   [BR-G-42](../evidence/EV-0068/validation.json) passed on the clean commit.
-- **M2-C8 Resume standalone integrity checks** (active, accepted 2026-12-25, after C7). Continue
-  Verify, Baseline and Rebaseline with their original scope, progress and
-  settled results. Apply C7's recoverable failure rule. Test a missing drive,
-  a new file and changed or missing candidates. Report what happened to each
-  pending candidate. Never silently drop one or broaden a restricted
-  Rebaseline. Repeat the relevant mark, maintenance and mismatch cases.
-  Check absent, unstarted, unfinished and finalized History against the
-  [restore check](#c1c5-design-for-review).
-  - **Candidate drift (user, 2026-12-25).** Save each candidate's original
-    path alongside its id. A missing file at a surviving row can still
-    give Missing. Follow that row within the original scope (the folder
-    for a full check, selected paths for a restricted check). A pending
-    row gone or moved outside scope gets **Not checked**. Never substitute
-    another row at the same name. Keep earlier results for completed ids.
-    Refuse resume for untrusted progress, including malformed ids, another
-    location or a replaced ledger.
-  - **Settlement (user alternative, 2026-12-25).** Before verification,
-    emit one ERROR with null reason and short “Not checked” detail per
-    unavailable pending row. Complete each with zero bytes. Pause again
-    to prove no repeat. History aggregates and result classification use
-    ERROR, so no new persisted vocabulary is needed. Display the detail in
-    desktop and CLI History without parsing it. Keep event v5 and database
-    formats unchanged. Never claim full verification.
-  - **Boundary.** Refreshed at `bf19ac80`. The repository reads exact ids
-    in one snapshot. Inventory owns fresh checks and selection. Preserve
-    the original order once frozen, completed results and byte accounting
-    across refresh. Before selection, keep the original request restrictions.
-    Cover Inventory and copied Sync target subjects. Keep the existing
-    candidate limit, verifier guards, recording rules and ledger binding,
-    including first binding under the recorder claim.
-    Use the existing integrity registrations for preparation, opening,
-    failure and cancellation, audit and disk scheduling. No new kind list
-    or coverage refactor.
-  - **One feature commit.** Trace core integrity and result contracts,
-    repository reads, verifier, inventory, runtime, queue codec and views,
-    C7 dispatcher and recovery hooks, service, task observation, drain,
-    snapshots, desktop controls and CLI History. Update their direct tests and fixtures,
-    ARCHITECTURE, DATABASE, WORKFLOWS, VERIFIER, INTERFACES, HISTORY, BRIDGE, DESKTOP_UI
-    and FEATURES. No new CLI mode, admission policy or linked Verify change.
-  - **Gate.** Exercise each mode, a pause before selection and during a
-    read, two restarts on one run, changed bytes or baseline, moved and
-    missing rows alongside safe siblings and a new file. Compare ordered
-    results, progress, ledger and pinned History pages. Include the first
-    recorder binding and [BUG-0459](BUGS.md#bug-0459). Repeat Segment C
-    failure and kill cases at pause, mark and settlement, offline and
-    reconnected Resume, mixed Stop all, Open anyway and maintenance.
-    Apply C7's dispatcher ordering. Cancel loaded and never-started work
-    first, then open and settle started pauses serially. A prior failed
-    load of a started pause still blocks maintenance. Keep an offline
-    pause intact, let other runs proceed and require explicit Resume.
-    Require ordinary tests, imports, installed journeys and independent
-    diff and integrated reviews. Apply SCOPE for changes to authority,
-    effects or acceptance.
+- **M2-C8 Resume standalone integrity checks** (complete, 2026-12-25, `fc8cee67`).
+  [Saved checks](WORKFLOWS.md#opening-a-paused-integrity-check) retain
+  completed results and follow pending rows within scope. A pending row
+  that disappears or leaves scope gets one Not checked error. Missing still describes
+  a missing file. Restored copied checks retain the [execution link](BUGS.md#bug-0501)
+  (`28d0321c`). Independent diff and integrated reviews passed. Ordinary
+  tests passed 11,733 with six environmental skips and all 13 import
+  contracts held. All 25 installed journeys passed after the restored
+  check test waited for the ledger to accept row gestures.
 - **M2-C9 Recognize related attempts in History** (active, accepted 2026-12-25, follows C8).
   Keep chronological History and [Previous run](DESKTOP_UI.md#starting-a-task-again).
   Let users find related desktop attempts from a run, even
@@ -969,6 +925,41 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   ran, a refused replacement, loss of the recovery store and older History.
   Never invent a run or infer a link from matching folders. No grouped
   list is required.
+  - **Which runs (user, 2026-12-25).** Include every recorded desktop
+    run on the same task and its replacements, including scans, Refresh
+    and integrity checks. A task without a run passes its origin on.
+    Keep the execution-first rule for Previous run, including after
+    [a held check](BUGS.md#bug-0501). Planning and refused replacements
+    create no run. Plan again starts an independent task whose execution
+    belongs to that task. Keep independent tasks, CLI and maintenance
+    runs separate.
+  - **Boundary.** Traced at `529b4472` and refreshed at `fc8cee67`.
+    The service opens the audit observer before committing admission.
+    Use one desktop origin for that submission and its recovery record.
+    History stores it only with a real run, in that run's transaction.
+    Reopening an observer must never rewrite a link. Use a History v12
+    table and index with a v11 fixture and additive migration. Keep ledger
+    v6, event v5, notes, stamps, receipt hashes and older rows intact.
+    Leave old History without links. No reconstruction from folder names,
+    timestamps or a live task list.
+  - **One feature commit.** Core and db recovery, service submission,
+    workflows runtime and History views, History store, reader, schema,
+    migration and fixture producer, desktop History detail, bridge and
+    browser navigation. Update direct database, migration, maintenance,
+    tools, replacement, recovery, command, CLI and page tests and fixtures,
+    ARCHITECTURE, CORE, DATABASE, HISTORY, INTERFACES, BRIDGE, DESKTOP_UI,
+    FEATURES, COMMANDLINE, TESTS and TOOLS. Keep chronological list
+    behavior. Detail links use bounded indexed lookups in recording order.
+  - **Gate.** Traverse in both directions after task closure and recovery
+    loss, including the cases above, an unrelated identical folder pair,
+    a held or resumed run and an older database. Challenge transaction
+    ordering with a refused admission and verify no phantom link. Check
+    migration from each supported version, note and item reads and
+    existing navigation. Require ordinary tests, imports, installed
+    journeys, independent diff and integrated reviews and clean BR-G-42
+    renewal of the shared transport under the existing profile. Inspect
+    the lookup plan separately and test the new links on the page. Apply SCOPE for changes to
+    authority, effects or acceptance.
 - **M2-C10 Close the desktop** (active, accepted 2026-12-25, follows C9). Apply B10's Pause all
   and the [close rules](#for-segment-c) in the real host. Check confirm,
   staying open, idle exit and sign-out or shutdown. Include a pair batch
