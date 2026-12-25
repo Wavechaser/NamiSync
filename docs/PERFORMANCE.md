@@ -41,6 +41,7 @@ checkpoint at 1 ms intervals. Measure with `monotonic_ns` through real
 executor cleanup and save. Reopen a new service in the same child and
 compare the full checkpoint, result sequence, identities and History counts.
 
+The v2 receipt links each interpreter to its Windows venv launcher.
 Use separate calibration (seed 1) and holdout inputs (101 through 105).
 Calibration checks the method only. The maximum of five fresh
 holdout processes must be below 2,000,000,000 ns, without rounding,

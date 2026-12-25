@@ -177,7 +177,8 @@ def sample(root: Path, rows: int, done: int, seed: int) -> dict:
         assert history.session_id == task.session_id and history.completion_status == "incomplete"
         assert history.item_count == done and not (history.duplicate_item_count or history.rejected_event_count)
         return dict(
-            rows=rows, done=done, seed=seed, pid=os.getpid(), python=sys.version, sqlite=sqlite3.sqlite_version,
+            rows=rows, done=done, seed=seed, pid=os.getpid(), parent_pid=os.getppid(),
+            python=sys.version, sqlite=sqlite3.sqlite_version,
             start_ns=start_ns, stop_ns=stop_ns, elapsed_ns=stop_ns - start_ns, admission_ns=admission_ns,
             close_ns=closed - closing, reopen_ns=opened - closed, db_bytes=paths.recovery.stat().st_size,
             active=summary.active, paused=summary.paused, unsaved=summary.unsaved,

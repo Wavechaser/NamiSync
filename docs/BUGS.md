@@ -200,6 +200,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0507"></a>
+
+- MINOR - FIXED (2026-12-26). Pause probe process identity conflation.
+  The first calibration rejected an otherwise complete sample. Cause:
+  the checker compared the Windows virtual environment launcher's PID
+  directly with its child interpreter's PID. The measurement driver now
+  binds the launch to the reported parent and checks distinct interpreter
+  identities separately. Checked the inventory and table loading probes
+  for the same assumption.
+
 <a id="bug-0491"></a>
 
 - MINOR - OPEN (2026-12-25). Plan review probe memory headroom. `plan_review_probe.mjs`

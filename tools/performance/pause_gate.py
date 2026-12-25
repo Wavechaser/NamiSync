@@ -98,7 +98,7 @@ def _clean(revision):
 def collect(path, seeds):
     revision = _git("rev-parse", "HEAD")
     _clean(revision)
-    raw = dict(schema="desktop-exit-v1", source=_source(revision), runtime=_runtime(),
+    raw = dict(schema="desktop-exit-v2", source=_source(revision), runtime=_runtime(),
                machine=_profile(), captured=datetime.now(UTC).isoformat(), launches=[])
     with path.open("x", encoding="utf-8") as output:
         for seed in seeds:
@@ -131,6 +131,10 @@ def _validate_samples(launches, seeds):
                  and all(type(launch[k]) is int and launch[k] > 0 for k in ("pid", "start_ns", "end_ns")),
                  "invalid launch")
         seen.add(launch["pid"])
+        # On this Windows profile the venv launcher spawns the interpreter.
+        _require(type(sample["pid"]) is int and sample["pid"] > 0 and sample["pid"] not in seen,
+                 "invalid interpreter process")
+        seen.add(sample["pid"])
         measured = {k: sample[k] for k in ("start_ns", "stop_ns", "admission_ns", "close_ns", "reopen_ns", "db_bytes")}
         _require(all(type(v) is int and v > 0 for v in measured.values()), "invalid measurement")
         _require(previous < launch["start_ns"] <= sample["start_ns"] < sample["stop_ns"] <= launch["end_ns"],
@@ -146,7 +150,7 @@ def _validate_samples(launches, seeds):
                           plan_fingerprint=state["plan_fingerprint"], operations=ROWS, settled=DONE,
                           evidence=DONE, items=DONE), "unexpected checkpoint population")
         _same(sample, dict(**measured, elapsed_ns=elapsed, rows=ROWS, done=DONE, seed=seed,
-                           pid=launch["pid"], python=sys.version, sqlite=sqlite3.sqlite_version,
+                           pid=sample["pid"], parent_pid=launch["pid"], python=sys.version, sqlite=sqlite3.sqlite_version,
                            active=1, paused=1, unsaved=0, held=True, opening=False, resuming=False,
                            audit_gap=False, history_items=DONE, history_duplicates=0, history_rejected=0,
                            before=state, after=state), f"mismatched exit or recovery for seed {seed}")
@@ -160,7 +164,7 @@ def validate(path, revision, seeds):
     _require(type(profile["memory_bytes"]) is int and 63 * 1024**3 <= profile["memory_bytes"] <= 65 * 1024**3
              and re.fullmatch(r"Windows-11-10\.0\.\d+-SP\d+", profile["os"]), "wrong Windows profile")
     _require(datetime.fromisoformat(raw["captured"]).tzinfo == UTC, "missing UTC collection time")
-    _same(raw, dict(schema="desktop-exit-v1", source=_source(revision), runtime=_runtime(),
+    _same(raw, dict(schema="desktop-exit-v2", source=_source(revision), runtime=_runtime(),
                     machine=dict(os=profile["os"], edition="Microsoft Windows 11 Pro",
                                  cpu="13th Gen Intel(R) Core(TM) i7-13700K", cores=16, logical=24,
                                  memory_bytes=profile["memory_bytes"], drive=ROOT.drive.rstrip(":"),
