@@ -21,11 +21,29 @@ No fallback work has been selected.
 built with 137 unchanged checkpoint ids and statuses. Checked the named test
 files, local links and diffs.
 
-**In flight** — None for this design. Separate documentation servicing
-has three surveys and their brief in `build/m2-servicing/` (see `724edd29`).
-Check reported errors against source before cutting shared material.
+**In flight** — None for this design. Documentation servicing has its own
+section below.
 
 **Not verified** — No prototypes, new process-kill cases, headed tests,
 full suite or unattended trial. [R1](M2_PLAN.md#release) keeps the earlier
 coverage gaps. The survey estimates and probe limitations for BUG-0492
 through BUG-0499 in the earlier handoff still apply.
+
+## Documentation servicing — 2026-12-25, against `601c5680`
+
+**Done** — The statements the surveys found false are corrected against source.
+PERFORMANCE, DATABASE, WORKFLOWS, FEATURES and INTERFACES are condensed; each was
+reviewed against its old text and the findings applied. No product code changed.
+
+**Next** — The user decides three points: whether the location mismatch badge
+stays as an unbuilt outcome (FEATURES, Mismatch Severity) and gets an entry in
+M2_PLAN's Unowned; whether the rule to catch up from History after a `Gap`
+(INTERFACES, HISTORY "Subscriber Repair") changes to today's behavior, which
+discloses the gap and continues; and whether DESKTOP_UI's
+`review-publication-protocol-failed` passage goes, since neither the message nor
+the state exists. Eighteen documents were surveyed and not condensed; the surveys
+are in `build/m2-servicing/`. The drafts came out far above the surveys' size
+estimates, so expect less from the rest.
+
+**Not verified** — Corrections and reviews rest on reading source; no product
+behavior was run for them.
