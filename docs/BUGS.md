@@ -4789,6 +4789,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Sync preflight
 
+<a id="bug-0505"></a>
+
+- MINOR - OPEN (2026-12-26). Moved drive guidance ambiguity. A paused
+  Sync can ask for reconnection when the original drive is connected
+  under another letter. The runtime checks the reviewed path and its
+  volume, so a missing path or different volume there blocks Resume.
+  The guidance does not explain that the original path matters. Unlike
+  [BUG-0490](#bug-0490), the reviewed volume check prevents substitution.
+  Traced in source without moving a physical drive.
+
 <a id="bug-0504"></a>
 
 - MINOR - FIXED (2026-12-26). Resume refusal overflow. With 48 pending
@@ -5282,6 +5292,15 @@ entries to fit a batch; use explicit record offsets/limits.
   M2-B12's checkpoint review.
 
 ### Recorded purge and forget runs
+
+<a id="bug-0506"></a>
+
+- MINOR - OPEN (2026-12-26). Saved work warning omission. CLI
+  `forget --review-only` prints a token and commit directions even when
+  saved work will block that location. The review reads ledger effects
+  and advisory History availability. Only commit checks saved work
+  under the exclusive ledger claim. The token does not bypass that
+  check. The same separation applies to Purge. Traced in source.
 
 <a id="bug-0438"></a>
 

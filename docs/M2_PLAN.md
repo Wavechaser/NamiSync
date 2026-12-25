@@ -687,23 +687,20 @@ mechanism was open at close.
   [deferred replacements](#unowned).
 
 **Reopened by the user (2026-12-26).** Keep C open after these fixes.
-Validate each report before fixing it. The recovery store and task adapter
-own unreadable paused inputs and opening marks. Exercise damaged and
-temporarily unavailable inputs, cold restart, unrelated tasks and real
-process death in database and web recovery tests. Preserve ownership,
-History and the no-replay rule. Separately, Sync owns bounded preflight
-reasons. Exercise short and oversized failures in workflow tests without
-changing terminal bounds or outcomes. Commit by mechanism with owning
-docs and BUGS entries. Run the ordinary suite and import contracts across
-the fixes. AGENTS stops apply. Sign-out timing, moved drives and Forget
-preview are separate observations.
+The three reported cases reproduced. Handled refusals now clear the
+[opening mark](DATABASE.md#desktop-recovery) (`5a286937`, `5097d8fc`).
+The user approved scoped repair of corrupt saved inputs after deletion
+also failed. The owner preserves sibling inputs and rebuilds only with
+an empty queue ([BUG-0503](BUGS.md#bug-0503), `489d259e`). Resumed
+preflight failures retain a bounded reason ([BUG-0504](BUGS.md#bug-0504),
+`df2164a7`, `e0d2b69f`).
 
-For confirmed SQLite corruption that also prevents deleting a retired
-input, the user approved scoped repair (2026-12-26). Retire only the
-affected queue entry. Leave sibling inputs in place until no queued work
-remains. Only then may the desktop owner replace a damaged input store
-with the same remaining rail after checking the image and sidecars.
-Test real page damage, refusal and sibling survival.
+**Outstanding observations.** The user reported loss of pause progress
+on large plans during [Windows sign-out](INTERFACES.md#closing-the-desktop).
+The three-second allowance is confirmed. The suggested scale of 50,000
+files and encoding cost are unverified. Moved-drive guidance
+([BUG-0505](BUGS.md#bug-0505)) and Forget review
+([BUG-0506](BUGS.md#bug-0506)) remain open.
 
 **Numbering** (2026-12-25, reviewed against `724edd29`). Former C1 is now
 C1, C2 and C4. Former C2 is C3, C7 and C8. Former C4's owner lock moves to
