@@ -75,7 +75,13 @@ def _present(path: Path, *, writer: bool) -> bool:
 
 
 def _encode(task: RecoveryTask) -> bytes:
-    body = json.dumps(asdict(task), separators=(",", ":"), ensure_ascii=False).encode()
+    data = asdict(task)
+    if task.ledger_instance_id is None:
+        # The first format predates admission stamps.
+        del data["ledger_instance_id"]
+    if not task.execution_ran:
+        del data["execution_ran"]
+    body = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()
     if len(body) > _TASK_BYTES:
         raise ValueError("saved task exceeds its size limit")
     return body
@@ -90,13 +96,14 @@ def _decode(body: bytes) -> RecoveryTask:
     task = RecoveryTask(**data)
     if (not _TASK.fullmatch(task.task_id) or not _ID.fullmatch(task.request_id)
             or not _ID.fullmatch(task.session_id)
-            or any(type(flag) is not bool for flag in (task.unresolved, task.close_only, task.degraded))
+            or any(type(flag) is not bool for flag in (task.unresolved, task.close_only, task.degraded, task.execution_ran))
+            or (task.execution_ran and (task.last_run is None or task.options is None))
             or task.lost_inventory_audit not in (None, "scan", "check")
             or (task.predecessor_id is None) != (task.predecessor_session is None)
             or (task.predecessor_id is not None and not _TASK.fullmatch(task.predecessor_id))
             or task.task_id == task.predecessor_id
             or any(token is not None and not _ID.fullmatch(token) for token in (
-                task.predecessor_session, task.predecessor_run, task.last_run,
+                task.predecessor_session, task.predecessor_run, task.last_run, task.ledger_instance_id,
             ))
             or type(task.kind) is not str
             or len(task.folders) != (1 if task.options is None else 2)

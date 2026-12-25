@@ -87,8 +87,9 @@ for release evidence and known qualifications. M2 has started; its plan is
 
 Inventory, integrity evidence and recorded history persist. The desktop reopens
 saved tasks at Setup. **Plan again** starts a fresh Sync review with default
-selections. **Full scan** checks the entire Inventory folder. If a previous
-run's outcome is unknown, starting again from that task is unavailable.
+selections. **Full scan** checks the entire Inventory folder. On an
+interrupted task, **Retry** starts fresh from Setup. The previous outcome
+remains unknown. If the app cannot verify the attempt, it blocks Retry.
 Pause and resume apply within the current application session.
 
 ## Compatibility

@@ -3672,7 +3672,7 @@ async function replaceScenario({ inventory = false, state = "canceled", released
   const kind = inventory ? "inventory" : "sync-plan";
   const original = { ...(inventory ? completedInventory(TASK_A, state) : completedPlan(TASK_A)), session_state: state, session_released: released };
   if (restored) Object.assign(original, {
-    prior_session_id: original.session_id, restore_state: "ready", session_id: null, session_state: null,
+    prior_session_id: original.session_id, restore_state: restored === true ? "ready" : restored, session_id: null, session_state: null,
     session_kind: null, session_released: false, request_id: null, plan_request_id: null,
   });
   const harness = await loadScenario({ snapshot, initialSummary: original, extra: [observer], later: [newer] });
@@ -3733,9 +3733,13 @@ const refusal = (code) => Object.assign(new Error("refusal-sentinel"), { code })
 
 for (const inventory of [false, true]) {
   const name = inventory ? "inventory" : "sync";
-  cases.set(`restored-${name}`, async () => {
-    const scenario = await replaceScenario({ inventory, restored: true });
+  for (const restored of [true, "interrupted"]) cases.set(`${restored === true ? "restored" : restored}-${name}`, async () => {
+    const scenario = await replaceScenario({ inventory, restored });
     const { harness, sent, task } = scenario;
+    if (restored === "interrupted") {
+      assert.equal(harness.setup.restored.interrupted, true);
+      assert.match(harness.setup.restored.guidance, /interrupted.*unknown.*Retry/);
+    }
     assert.equal(harness.drains.some(({ args }) => args[0] === TASK_A), false);
     const { callbacks } = harness;
     callbacks.onEditRestored(button());

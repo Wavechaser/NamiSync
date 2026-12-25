@@ -2285,6 +2285,33 @@ def _released_desktop(
     return paths, order, reports
 
 
+def test_failed_startup_keeps_recovery_exclusive_through_service_cleanup(tmp_path, monkeypatch):
+    from contextlib import closing
+    from namisync.db.claims import DatabaseInUse
+    from namisync.db.recovery import DesktopRecovery
+
+    paths, order, reports = _released_desktop(monkeypatch, tmp_path)
+    close = _RecordedService.close
+
+    def refuse():
+        raise RuntimeError("startup stopped after recovery")
+
+    def cleanup(service):
+        with pytest.raises(DatabaseInUse), closing(DesktopRecovery(paths.recovery)):
+            pytest.fail("another desktop took ownership during failed startup")
+        order.append("still-owned")
+        return close(service)
+
+    monkeypatch.setattr(host, "_task_registry", lambda service: SimpleNamespace(
+        bind_recovery_order=lambda saved: lambda: saved, restore_tasks=refuse, begin_close=lambda: None,
+    ))
+    monkeypatch.setattr(_RecordedService, "close", cleanup)
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 1
+    assert "still-owned" in order and "adopt_databases" in order
+    with closing(DesktopRecovery(paths.recovery)) as owner:
+        assert owner.read() == ()
+
+
 @pytest.mark.parametrize("rejected", [True, False])
 def test_repair_before_readiness_discards_only_confirmed_work(tmp_path, monkeypatch, rejected):
     from contextlib import closing

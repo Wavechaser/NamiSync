@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Distinguish interrupted desktop work from unfinished History (2026-12-25)
+
+After the previous desktop owner exits, Retry on an interrupted task
+starts a new plan or full scan. A matching recorded outcome stays in
+History. An unfinished History entry alone may still have a live writer.
+
 #### Reopen desktop tasks at Setup (2026-12-25)
 
 Saved tasks reopen in rail order. Edit setup finds the saved folders again.

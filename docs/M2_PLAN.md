@@ -16,7 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-25).** Segments A, G, S and B are closed. The user
+**Work order (2026-12-25).** Segments A, G, S and B are closed. G25 is a
+proposed follow-up to GUI Polish. The user
 opened Segment C and completed C1 and C2. The user accepted C3 through
 C5 in order. Close and review each separately before its successor starts.
 All other C, D and release rows remain proposed.
@@ -529,6 +530,15 @@ Made existing desktop work easier to find and inspect.
   use the shared progress painter ([DESKTOP_UI](DESKTOP_UI.md)).
 - **M2-G24 Gallery controls** (complete, 2026-12-22; `1dd6a8fc`). Interactive
   selector and calendars in the gallery.
+- **M2-G25 Live checksum visibility** (proposed, after G14 and G23).
+  During Sync execution, Baseline, Verify and Rebaseline, update visible
+  checksum cells and open details from committed ledger evidence without
+  waiting for completion or manual Refresh. Target 30 seconds from commit
+  for a continuously visible row. Read only the visible window and open
+  detail, without hashing files or rebuilding the table. Check new and
+  replaced checksums on both pages during long runs, including a pause,
+  scrolling and returning to a tab. Preserve selection and Follow. Never
+  present a failed recording as a newly stored checksum.
 
 ### Segment S — Simplify The Desktop
 
@@ -1355,23 +1365,10 @@ each recovery situation are in
   committed plan used before execution's first effect. Withdraw any durable
   claim that the next effect would make false before allowing that effect.
 - **After a crash, process kill or power loss** (user, 2026-11-20 and
-  2026-11-21). Interrupted work requires an explicit Retry. Only a deliberate
-  pause resumes. Launch reads the most specific evidence first. The
-  recovery store explains a run before History's missing terminal does, because
-  every valid paused run also has no terminal.
-
-  | What launch finds | What the task becomes |
-  | --- | --- |
-  | Matching terminal for this attempt | Preserve the recorded outcome. Never release that run again. |
-  | Committed but never started | Restore held after the [saved run check](#c1c5-design-for-review). |
-  | Paused state still marked paused | Resumable after checking ledger identity and the [saved run](#c1c5-design-for-review) |
-  | Resuming or used, prior owner gone, no terminal or valid pause | Interrupted task with unknown outcome. Offer fresh Retry. |
-  | Only an unfinished History record survives | Report the missing outcome. Reuse Open in Setup where already available (user, 2026-12-25). |
-  | A restore or migration cut short | Nothing to do: each swap leaves the old database or the new one |
-
-  A CLI run may still be writing. Only classify a run as interrupted once
-  its writer is shown to be gone. A saved task can then offer fresh Retry
-  without the guard against overlapping live work.
+  2026-11-21). Apply the [launch contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership).
+  After the [saved run check](#c1c5-design-for-review), unstarted work
+  returns held and only a deliberate, still-marked pause can resume.
+  A cut-short database swap leaves the old database or the new one.
 - **Restored scans.** Scans, including Browse comparisons, do not start at
   launch or when the user opens their tab. Inventory and Browse offer Scan.
   Sync offers fresh planning even if its last action was an auxiliary Refresh.

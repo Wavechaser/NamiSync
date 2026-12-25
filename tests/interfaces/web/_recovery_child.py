@@ -3,13 +3,16 @@
 from contextlib import closing
 from dataclasses import asdict
 from hashlib import sha256
+import io
 import json
 from pathlib import Path
 import sqlite3
 import sys
+from threading import Event
 from time import monotonic, sleep
 
 from namisync.db.claims import DatabaseInUse
+from namisync.db.history import HistoryObserver
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.web.drain import TaskRegistry
 from namisync.interfaces.web.paths import AppPaths
@@ -34,6 +37,57 @@ def _snapshot(paths, source, target):
         "files": {p.name: p.read_text() for p in source.iterdir()},
         "target": sorted(p.name for p in target.iterdir()),
     }
+
+
+def live_cli():
+    from namisync.interfaces.cli import main
+
+    root = Path(sys.argv[1])
+    finalize = HistoryObserver.finalize
+
+    def wait_for_desktop(observer, result):
+        observer.flush()
+        print("writing", flush=True)
+        sys.stdin.readline()
+        return finalize(observer, result)
+
+    HistoryObserver.finalize = wait_for_desktop
+    code = main([
+        "inventory", str(root / "source"), "--database", str(root / "ledger.db"),
+        "--history-database", str(root / "history.db"), "--json",
+    ], stdin=io.StringIO(), stdout=io.StringIO(), stderr=io.StringIO())
+    print(code, flush=True)
+
+
+def _broken_audit(service, registry, source):
+    from namisync.workflows import runtime
+
+    scanning, stopped = Event(), Event()
+    write = HistoryObserver.on_event
+
+    def break_after_prefix(observer, envelope):
+        write(observer, envelope)
+        observer.flush()
+        raise OSError("broken History writer")
+
+    def hold_scan(*args, **kwargs):
+        scanning.set()
+        stopped.wait(30)
+        raise AssertionError("expected process death")
+
+    HistoryObserver.on_event = break_after_prefix
+    # Stop at workflow entry, before the scanner takes a separate ledger claim.
+    runtime._InventoryInvocation.run = hold_scan
+    shell = registry.create_task_shell("5" * 32)
+    session = registry.start_setup_inventory(
+        shell.task_id, LocationCandidate.literal(str(source)),
+        command_id="6" * 32, wire_intent=("scan",),
+    )
+    assert scanning.wait(5)
+    assert service._dispatcher._hubs[session.session_id]._audit._closed.wait(5)
+    assert not service.close(timeout=0.05).complete
+    print(session.session_id, flush=True)
+    sys.stdin.read()
 
 
 def run():
@@ -64,6 +118,9 @@ def run():
         registry.save_release = service.save_task_release
         registry.restore_tasks()
         store = service._recovery.store
+        if scenario == "broken":
+            _broken_audit(service, registry, source)
+            raise AssertionError("expected process death")
 
         def rail():
             return [asdict(task) for task in store.read()]
@@ -73,15 +130,18 @@ def run():
             assert registry.recovery_order() == tuple(task.task_id for task in store.read())
             listed = registry.list_tasks().tasks
             assert tuple(row.task_id for row in listed) == registry.recovery_order()
+            runs = service.list_history()
             for task, row in zip(store.read(), listed, strict=True):
+                terminal = any(run.run_token == task.request_id and run.completion_status == "finalized"
+                               for run in runs)
                 assert row.restore_state == (
-                    "close-only" if task.close_only else "unknown" if task.unresolved else "ready"
+                    "close-only" if task.close_only else "interrupted" if task.unresolved and not terminal else "ready"
                 )
                 assert row.session_id is row.request_id is row.session_state is row.plan_request_id is None
                 assert row.prior_session_id == task.session_id and not row.session_released
                 assert row.task_kind == ("inventory" if task.options is None else "sync-plan")
                 setup = registry.read_task_setup(row.task_id)
-                assert setup.can_edit == (row.restore_state == "ready")
+                assert setup.can_edit == (row.restore_state in ("ready", "interrupted"))
                 assert service._runtime.recovery_options(setup.options) == task.options
                 assert (None if row.predecessor is None else row.predecessor.task_id) == task.predecessor_id
                 if row.predecessor is not None:

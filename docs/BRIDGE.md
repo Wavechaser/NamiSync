@@ -1201,7 +1201,7 @@ state.
 
 On a [restored task](INTERFACES.md#reopening-saved-tasks), `task_kind`
 names the original Setup, `prior_session_id` identifies its last attempt
-and `restore_state` is `ready`, `unknown` or `close-only`. The session,
+and `restore_state` is `ready`, `interrupted`, `unknown` or `close-only`. The session,
 request, plan and execution fields are null, `session_released`, `scan_unread`
 and `check_unanswered` are false, and `mismatch_cleared` is null. These
 values convey no previous result. All other tasks have null
@@ -1362,15 +1362,16 @@ alone. The host keeps each folder as volume identity and relative path from the
 task's start and finds it again as `apply_preset` does, with the same slots,
 states and lack of continuations. If the folder cannot be found, `display`
 keeps the name shown in frozen Setup. The command requires an open task with
-a started Setup and either an ended session or ready restored state. Otherwise it is refused as
+a started Setup and either an ended session or a ready or interrupted
+restored task. Otherwise it is refused as
 `task_unavailable`. Like `apply_preset` it is not replayed and has no deadline, since it
 looks through the mounts and admits folders natively. It is a separate command because
 `read_setup` is a plain read that repeats an identical payload once.
 For a restored task the snapshot is frozen, its display uses the volume serial
-and relative path, and `plan_again` is null. Only a ready restored task
-can open an edit draft. The page's Plan again and Full scan on this Setup use
+and relative path, and `plan_again` is null. Ready and interrupted tasks
+can open an edit draft. Plan again, Full scan and interrupted Retry use
 `replace_task` with the listed `prior_session_id` as `session_id`, as does
-starting the draft. The former two send null `setup`.
+starting the draft. Only the draft sends a non-null `setup`.
 
 Plan/inventory start atomically attaches the first session to the exact blank
 task. Refusal leaves that shell available; it does not create a replacement.

@@ -176,17 +176,40 @@ class TaskSetupLocationView:
         self.display.encode("utf-8")
 
 
+def released_run_facts(
+    kind: str, state: str, disposition: str, audit: str, request_id: str,
+    execution_run: str | None, last_run: str | None, degraded: bool,
+    lost: str | None, *, checked_files: bool,
+) -> tuple[str | None, bool, str | None]:
+    """B9 links prefer an execution that ran, then the latest run of the task."""
+    if disposition != "ran" or kind == PLAN_KIND or (kind == INVENTORY_KIND and state == "canceled"):
+        return last_run, degraded, lost
+    if kind != EXECUTION_KIND:
+        if audit == "degraded":
+            lost = (lost or "scan") if kind == INVENTORY_KIND else "check"
+        elif state == "completed" and (lost == "scan" or checked_files):
+            lost = None
+    return execution_run or request_id, degraded or audit == "degraded", lost
+
+
 @dataclass(frozen=True, slots=True)
 class RestoredTask:
     saved: RecoveryTask
     task_kind: str
     folders: tuple[TaskSetupLocationView, ...]
+    interrupted: bool = False
 
     @property
     def state(self) -> str:
         if self.saved.close_only:
             return "close-only"
+        if self.interrupted:
+            return "interrupted"
         return "unknown" if self.saved.unresolved else "ready"
+
+    @property
+    def can_restart(self) -> bool:
+        return self.state in ("ready", "interrupted")
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,7 +434,7 @@ class TaskSummaryView:
             raise ValueError("task summary kind is invalid")
         if self.restore_state is not None or self.prior_session_id is not None:
             _require_opaque_id(self.prior_session_id, "prior session id")
-            if (self.restore_state not in {"ready", "unknown", "close-only"}
+            if (self.restore_state not in {"ready", "interrupted", "unknown", "close-only"}
                     or self.task_kind is None or self.session_id is not None
                     or self.request_id is not None or self.plan_request_id is not None
                     or self.session_kind is not None or self.execution_session_id is not None

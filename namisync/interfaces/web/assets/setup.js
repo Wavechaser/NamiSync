@@ -826,7 +826,8 @@ export function createSetupPanel(callbacks) {
     if (view.restored?.offered) {
       planAgain.hidden = false;
       planAgain.disabled = !checkable && !view.restored.canStart;
-      renderText(planAgain, checkable ? "Check outcome" : selectedMode === "inventory" ? "Full scan" : "Plan again");
+      renderText(planAgain, checkable ? "Check outcome" : view.restored.interrupted ? "Retry"
+        : selectedMode === "inventory" ? "Full scan" : "Plan again");
     }
     renderPlanAgain(setup.plan_again, model.planAgainMounts, !locked && !view.batchRunning);
     if (view.originPending) {

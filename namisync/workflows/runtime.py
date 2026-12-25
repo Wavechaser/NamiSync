@@ -114,6 +114,7 @@ from namisync.db.purge import PurgeCheck, commit_location_purge
 from namisync.db.history import (
     DEFAULT_HISTORY_WINDOW_POLICY,
     MAX_HISTORY_PAGE_SIZE,
+    HistoryAttempt,
     HistoryClassificationQuery,
     HistoryContext,
     HistoryEventPage,
@@ -1959,18 +1960,65 @@ class LocalWorkflowRuntime:
         return None if options is None else json.dumps(asdict(options), separators=(",", ":"))
 
     @contextmanager
-    def recovery_admission(self) -> Iterator[None]:
+    def recovery_admission(self, kind: str, request: object) -> Iterator[str | None]:
         """Also covers plans, which have no audit observer."""
         try:
             with (
                 acquire_database_claim(self.ledger_path, exclusive=False),
                 acquire_database_claim(self.history_path, exclusive=False),
             ):
-                yield
+                subject = request.ledger_instance if isinstance(request, (InventoryRequest, IntegrityRequest)) else None
+                yield None if kind == PLAN_KIND else self._audit_stamp(subject)
                 return
         except DatabaseMaintenanceActive as error:
             message = str(error)
         raise SessionAdmissionRefused(message)
+
+    def reconcile_attempts(
+        self, tasks: tuple[RecoveryTask, ...],
+    ) -> dict[str, tuple[HistoryAttempt | None, str | None]]:
+        """Absence is a checked missing run. Omit identities we cannot establish."""
+        pending = [task for task in tasks if task.unresolved and not task.close_only]
+        if not pending:
+            return {}
+        identities = tuple((task.request_id, task.session_id) for task in pending)
+        # Older Sync records kept the link without saying whether it was
+        # an execution (which takes precedence over later checks) or a scan.
+        legacy = {task.task_id: task.last_run for task in pending if task.options is not None
+                  and task.ledger_instance_id is None and task.last_run is not None}
+        try:
+            with acquire_database_claim(self.history_path, exclusive=False), self._history_read() as history:
+                if history is None:
+                    return {}
+                attempts = history.read_attempts(identities, tuple(legacy.values()))
+        except (HistoryIntegrityError, OSError, sqlite3.Error, ValueError):
+            return {}
+        matched = {}
+        activities = {run.run_token: run.activity_kind for run in attempts}
+        for task in pending:
+            if task.kind == PLAN_KIND or any(
+                saved is not task and (saved.request_id == task.request_id or saved.session_id == task.session_id)
+                for saved in tasks
+            ):
+                continue
+            candidates = [
+                run for run in attempts
+                if run.run_token == task.request_id or run.session_id == task.session_id
+            ]
+            if not candidates:
+                matched[task.task_id] = None, None
+                continue
+            run = candidates[0]
+            if (len(candidates) == 1 and run.run_token == task.request_id
+                    and run.session_id == task.session_id
+                    and run.activity_kind == ("sync" if task.kind == EXECUTION_KIND else task.kind)
+                    and run.ledger_instance_id is not None
+                    and task.ledger_instance_id in (None, run.ledger_instance_id)):
+                keep_prior = task.execution_ran or (
+                    task.task_id in legacy and activities.get(task.last_run, "sync") == "sync"
+                )
+                matched[task.task_id] = run, task.last_run if keep_prior else None
+        return matched
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
         """Canonicalize a complete task-local Setup snapshot."""
@@ -2630,14 +2678,17 @@ class LocalWorkflowRuntime:
         claim = acquire_database_claim(self.ledger_path, exclusive=False)
         try:
             with acquire_database_claim(self.history_path, exclusive=False):
-                current = self._ledger_instance_id()
                 observer = self._ensure_history_store(managed_roots).observer(
-                    record, replace(context, ledger_instance_id=context.ledger_instance_id or current),
+                    record, replace(context, ledger_instance_id=self._audit_stamp(context.ledger_instance_id)),
                 )
             return _LedgerClaimedObserver(observer, claim)
         except BaseException:
             claim.release()
             raise
+
+    def _audit_stamp(self, subject: str | None) -> str:
+        current = self._ledger_instance_id()
+        return subject or current
 
     def read_ledger_instance(self) -> str:
         """The open ledger's instance, for ids the caller reads after it.

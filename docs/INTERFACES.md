@@ -971,8 +971,10 @@ options distinguish Sync from Inventory even when the last session was
 a scan or integrity check. Setup shows folder names without a mount.
 Edit setup and replacement admit saved locations afresh.
 
-Only a ready task can be edited or replaced. An unresolved run remains
-unknown, and a predecessor still awaiting cleanup remains Close-only.
+Ready and interrupted tasks can be edited or replaced. The latter has
+no session to stop, resume or settle. Retry uses the original Setup even
+after an auxiliary check. A failed read or conflicting identity withholds
+both actions. A predecessor still awaiting cleanup remains Close-only.
 Bulk Close skips restored tasks. Individual Close retires the exact
 saved identity before detaching and freeing its slot, sharing the
 null-session Close receipt with the blank-task path. A definite save
@@ -993,13 +995,15 @@ association again when it takes the slot. A session that is running, paused, hel
 or queued therefore refuses. This is not `can_edit`, which only opens a draft.
 
 A [reopened task](#reopening-saved-tasks) instead requires its saved prior
-session id and ready state. The same reservation, fresh admission, run
+session id and ready or interrupted state. The same reservation, fresh admission, run
 link and retention rules apply. Plan again from this Setup and Full scan
 use replacement. No plan needs retirement and there is no session to drain.
 
 The registry fixes what happens to the old task when it reserves it, from two
-facts the task noted of its own runs and never from History, so pruning cannot
-change it:
+facts the task noted of its own runs. For an unresolved admission on
+reopening, a matching History terminal supplies the same facts. Item
+pruning cannot change them. An interrupted attempt retains its predecessor
+tab for the missing audit and leaves the last proven run link unchanged.
 
 | The old task | What happens to it | `run_token` |
 | --- | --- | --- |
@@ -1014,6 +1018,9 @@ The last run is the task's execution once that ran, whatever checks or scans
 followed it, and otherwise the latest run. A canceled Refresh, or a check
 canceled before it started, after a run therefore neither replaces that run's
 link nor clears its degraded audit.
+Save whether that link names an execution that ran. For an older Sync
+record without that fact, use the previous run's activity only to decide
+link priority. Preserve the previous link when its row is missing.
 Through tasks that never ran the token is passed on, so the link always names the
 last run in the chain.
 

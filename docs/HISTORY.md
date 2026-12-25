@@ -435,9 +435,11 @@ including after restart. Its committed state, phase, watermarks, counts, and
 pages remain useful, but its terminal axes are absent and its headline is
 `incomplete` even if the last reliable lifecycle event says `COMPLETED`.
 
-NamiSync does not infer that such a run was interrupted, abandoned, or safe to
-resume. Another process may still own it, and M1 has no durable process/session
-lease. Durable custody and automatic interruption classification belong to M2.
+History alone cannot establish that a run was interrupted, abandoned or
+safe to resume. Another process may still own it. Report the missing end.
+For Sync with both folder texts, Open in Setup uses current defaults and
+ordinary admission. Only the [desktop owner](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
+can identify an interrupted saved task. Closing it leaves History unchanged.
 The runtime's run summary view says how much of a run's items History holds
 as `history_holds`: `whole` for a finalized run with a healthy audit,
 `prefix` for a finalized run whose audit degraded, and `unfinished` for an

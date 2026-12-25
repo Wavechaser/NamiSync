@@ -631,6 +631,11 @@ export function restoredGuidance(task, replaced) {
   const state = record.restoreState(task);
   if (state === "unknown") return "The previous run's outcome is unknown. Starting again is unavailable. Check History before closing this task.";
   if (state === "close-only") return "This task was replaced. Select Close to finish removing it.";
+  if (state === "interrupted" && !replaced) {
+    return record.taskKind(task) === "inventory"
+      ? "The scan or check was interrupted. Its outcome is unknown. Retry scans the entire saved folder."
+      : "Work was interrupted. The outcome is unknown. Retry starts a fresh plan for review.";
+  }
   if (replaced) return "This task was replaced but kept because History may be incomplete.";
   return record.taskKind(task) === "inventory"
     ? "Full scan checks the entire saved folder."
@@ -858,6 +863,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
   else if (restored === "unknown") [title, state] = ["Outcome unknown", "attention"];
+  else if (restored === "interrupted") [title, state] = ["Interrupted · outcome unknown", "attention"];
   else if (restored === "close-only") [title, state] = ["Close needed", "attention"];
   else if (restored === "ready") title = record.taskKind(task) === "inventory" ? "Saved inventory" : "Saved Sync setup";
   else if (checkingFolders) [title, state] = ["Checking folders", "planning"];

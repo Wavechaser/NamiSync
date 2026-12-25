@@ -1239,6 +1239,22 @@ plan that can live in memory from a replacement, execution or Close.
 Reject corruption and incompatible formats. Discarding such an image loses
 the saved tabs and queue. History retains the audit independently.
 
+**Launch after interruption.** The store's exclusive owner reconciles
+only its own unresolved admissions. Hold ownership through worker exit,
+audit cleanup and the last recovery write, including failed startup and
+incomplete shutdown. Neither a free database claim nor elapsed time proves
+the writer has gone. A CLI writer may still be active.
+
+Match the admitted session, activity, request or run token and applicable
+ledger stamp. Preserve a matching terminal. Before treating a missing end
+as an interruption, account for any valid saved hold or deliberate pause
+under the [restore check](M2_PLAN.md#c1c5-design-for-review). With the
+previous owner gone and no such explanation, the task has an unknown
+outcome and no session or queue controls. Retry starts fresh from Setup.
+Uncertain ownership or contradictory evidence blocks recovery actions.
+Launch writes no terminal. [History alone](HISTORY.md#incomplete-runs)
+cannot establish interruption or recreate a task.
+
 Under the affected database's exclusive claim, restore and reset must refuse
 a held or queued execution, waiting integrity work or paused run as each
 becomes durable. Keep the window's own task guidance. Setup alone

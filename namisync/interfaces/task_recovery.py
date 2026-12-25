@@ -7,7 +7,7 @@ from threading import Lock
 from typing import Callable
 
 from namisync.workflows import (
-    PLAN_KIND, RecoveryFolder, RecoveryRefused, RecoveryStore, RecoveryTask, RecoveryUncertain,
+    EXECUTION_KIND, PLAN_KIND, RecoveryFolder, RecoveryRefused, RecoveryStore, RecoveryTask, RecoveryUncertain,
 )
 
 
@@ -43,6 +43,7 @@ class TaskRecovery:
         self, task_id: str, session_id: str, kind: str, request_id: str,
         prior_session: str | None, folders: tuple[RecoveryFolder, ...] | None,
         options: str | None, replacement: tuple[str, str, bool] | None,
+        ledger_instance_id: str | None,
     ) -> None:
         order = self._order()
         with self._lock:
@@ -54,12 +55,16 @@ class TaskRecovery:
                     raise RecoveryRefused("The prior session is unavailable.")
                 tasks[tasks.index(old)] = replace(
                     old, kind=kind, request_id=request_id, session_id=session_id, unresolved=True,
+                    ledger_instance_id=ledger_instance_id,
                 )
                 self._save(tasks)
                 return
             if task_id in current or task_id in self._unsaved:
                 raise RecoveryUncertain("Task identity is already in use.")
-            child = RecoveryTask(task_id, folders, options, kind, request_id, session_id, kind != PLAN_KIND)
+            child = RecoveryTask(
+                task_id, folders, options, kind, request_id, session_id, kind != PLAN_KIND,
+                ledger_instance_id=ledger_instance_id,
+            )
             if replacement is not None:
                 old_id, old_session, retire = replacement
                 old = current.get(old_id)
@@ -99,6 +104,7 @@ class TaskRecovery:
                     tasks[index] = replace(
                         task, unresolved=False, last_run=last_run, degraded=degraded,
                         lost_inventory_audit=lost_inventory_audit,
+                        execution_ran=task.execution_ran or (task.kind == EXECUTION_KIND and last_run == task.request_id),
                     )
                     # A failed save cannot erase a run the user has seen.
                     # Carry these facts into the next successful transaction

@@ -16,6 +16,7 @@ from typing import Literal, Never
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 from namisync.interfaces.task_port import (
     RestoredTask,
+    released_run_facts,
     _TASK_RECORD_PAUSE_SUPPORT,
     _validate_task_observation,
     BulkTaskCloseItemView,
@@ -1097,7 +1098,7 @@ class TaskRegistry:
         """
 
         if task.restored is not None:
-            return task.restored.state == "ready" and not (task.retiring or task.closing)
+            return task.restored.can_restart and not (task.retiring or task.closing)
         ended = task.terminal_event is not None or task.terminal_record is not None
         return bool(task.setup_folders) and ended and not task.retiring
 
@@ -1328,31 +1329,13 @@ class TaskRegistry:
         A plan and a canceled scan are no run, nor is what never started.
         """
 
-        if (
-            record.kind == "sync-plan"
-            or record.result.disposition != "ran"
-            or (record.kind == "inventory" and record.state == "canceled")
-        ):
-            return
-        degraded = record.result.audit == "degraded"
-        task.run_degraded |= degraded
         execution = task.execution_summary
-        if execution is not None and execution.result.disposition == "ran":
-            task.last_run_token = execution.run_id
-        else:
-            task.last_run_token = task.request_id
-
-        if record.kind == "sync-execution":
-            return
-        if degraded:
-            if record.kind == "inventory":
-                task.lost_inventory_audit = task.lost_inventory_audit or "scan"
-            else:
-                task.lost_inventory_audit = "check"
-        elif record.state == "completed" and (
-            task.lost_inventory_audit == "scan" or record.result.integrity != "not-run"
-        ):
-            task.lost_inventory_audit = None
+        task.last_run_token, task.run_degraded, task.lost_inventory_audit = released_run_facts(
+            record.kind, record.state, record.result.disposition, record.result.audit, task.request_id,
+            execution.run_id if execution is not None and execution.result.disposition == "ran" else None,
+            task.last_run_token, task.run_degraded, task.lost_inventory_audit,
+            checked_files=record.result.integrity != "not-run",
+        )
 
     def _require_inventory_task_locked(self, task: _TaskState) -> None:
         if (self._closing or task.task_kind not in {"inventory", "sync-plan"} or task.request_id is None

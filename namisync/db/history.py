@@ -258,6 +258,17 @@ class _ClassificationCounts:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoryAttempt:
+    run_token: str
+    session_id: str
+    activity_kind: str
+    ledger_instance_id: str | None
+    started_at: datetime | None
+    current_state: SessionState
+    terminal: TerminalSummary | None
+
+
+@dataclass(frozen=True, slots=True)
 class HistoryRunSummary:
     run_token: str
     session_id: str
@@ -1980,6 +1991,41 @@ class HistoryRepository:
         finally:
             self._end_read()
 
+    def read_attempts(
+        self, identities: tuple[tuple[str, str], ...], prior_tokens: tuple[str, ...] = (),
+    ) -> tuple[HistoryAttempt, ...]:
+        """Read both sides of each identity in one snapshot, without loading any items."""
+        if not identities:
+            return ()
+        tokens, sessions = zip(*identities)
+        tokens += prior_tokens
+        limit = len(tokens) + len(sessions)
+        token_marks = ",".join("?" for _ in tokens)
+        session_marks = ",".join("?" for _ in sessions)
+        self._begin_read()
+        try:
+            # session_id has no index. Check all sessions in one pass over runs.
+            rows = self._connection.execute(
+                f"""SELECT * FROM history_runs
+                     WHERE run_token IN ({token_marks}) OR session_id IN ({session_marks})
+                     LIMIT ?""",
+                (*tokens, *sessions, limit + 1),
+            ).fetchall()
+            if len(rows) > limit:
+                raise HistoryIntegrityError("ambiguous History sessions")
+            phases = _load_phase_snapshots(self._connection, tuple(row["id"] for row in rows))
+            return tuple(
+                HistoryAttempt(
+                    row["run_token"], row["session_id"], row["activity_kind"],
+                    row["ledger_instance_id"], _optional_utc(row["started_at"]),
+                    SessionState(row["current_state"]),
+                    _validate_terminal_snapshot(row, tuple(phases[row["id"]])),
+                )
+                for row in rows
+            )
+        finally:
+            self._end_read()
+
     def get_summary(self, run_token: str) -> HistoryRunSummary:
         self._begin_read()
         try:
@@ -2937,7 +2983,7 @@ def _empty_classification_aggregate() -> _ClassificationCounts:
 def _validate_terminal_snapshot(
     row: sqlite3.Row,
     phases: tuple[HistoryPhaseSnapshot, ...],
-) -> None:
+) -> TerminalSummary | None:
     _validate_context_snapshot(row)
     _validate_prefix_snapshot(row)
     stored_hash = row["terminal_payload_hash"]
@@ -3016,6 +3062,7 @@ def _validate_terminal_snapshot(
             raise HistoryIntegrityError(
                 "history terminal payload hash disagrees with stored summary"
             )
+        return result
     except HistoryIntegrityError:
         raise
     except (TypeError, ValueError) as error:

@@ -181,6 +181,7 @@ from namisync.interfaces.task_lifecycle import (
 )
 from namisync.interfaces.task_port import (
     RestoredTask,
+    released_run_facts,
     _PlanSelectionSummary,
     TaskCloseView,
     TaskCloseSaveRefused,
@@ -600,16 +601,37 @@ class NamiSyncService:
 
         if self._recovery is None or not self._recovery_ready:
             raise RuntimeError("desktop recovery is not ready")
+        attempts = self._runtime.reconcile_attempts(self._recovery.tasks)
         tasks = []
         for saved in self._recovery.tasks:
             options = self._runtime.recovered_options(saved)
             kind = INVENTORY_KIND if options is None else PLAN_KIND
+            interrupted = False
+            if saved.task_id in attempts:
+                run, execution = attempts[saved.task_id]
+                if run is None or run.terminal is None:
+                    # Keep a missing outcome visible alongside a fresh Retry.
+                    interrupted = True
+                    saved = replace(saved, degraded=True)
+                else:
+                    # A lightweight terminal cannot prove check coverage. Keep
+                    # any earlier missing check without reading item history.
+                    token, degraded, lost = released_run_facts(
+                        saved.kind, run.current_state, run.terminal.disposition, run.terminal.audit,
+                        saved.request_id, execution, saved.last_run, saved.degraded,
+                        saved.lost_inventory_audit, checked_files=False,
+                    )
+                    saved = replace(saved, unresolved=False, last_run=token, degraded=degraded,
+                                    lost_inventory_audit=lost)
             restored = RestoredTask(saved, kind, tuple(
                 TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
                 for folder in saved.folders
-            ))
+            ), interrupted)
             self._lifecycle.restore_task(restored, _TaskSetup(kind, saved.folders, options))
             tasks.append(restored)
+        # Carry reconciled replacement facts into the next transaction without
+        # changing the expected on-disk rail or writing anything at launch.
+        self._recovery.tasks = tuple(item.saved for item in tasks)
         return tuple(tasks)
 
     def discard_repair_blockers(self, confirm: Callable[[str], bool]) -> None:
@@ -3623,12 +3645,12 @@ class NamiSyncService:
             prior = self._lifecycle.stage_start(admission, str(session_id), request_id)
             saved = False
             try:
-                with self._runtime.recovery_admission():
+                with self._runtime.recovery_admission(kind, request) as stamp:
                     recovery.admit(
                         task_id, str(session_id), kind, request_id, prior,
                         None if setup is None else setup.folders,
                         None if setup is None else self._runtime.recovery_options(setup.options),
-                        replacement,
+                        replacement, stamp,
                     )
                     saved = True
             except BaseException as error:

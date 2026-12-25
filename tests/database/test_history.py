@@ -359,6 +359,28 @@ def test_canonical_item_lookup_batches_only_relevant_history_subjects(
     }
 
 
+def test_attempt_lookup_matches_either_identity_and_preserves_a_late_terminal(tmp_path):
+    record = _record()
+    token, session = "a" * 32, str(record.session_id)
+    context = HistoryContext(token, "host", ledger_instance_id="b" * 32)
+    with HistoryStore(tmp_path / "history.db", clock=FakeClock()) as store:
+        observer = store.observer(record, context)
+        observer.on_event(_envelope(record, 1, StateChanged(SessionState.RUNNING)))
+        observer.on_event(_envelope(record, 2, _item(2)))
+        observer.flush()
+        with HistoryRepository(store.path) as repository:
+            reads = []
+            repository._connection.set_trace_callback(reads.append)
+            pending, = repository.read_attempts(((token, "other"),))
+            assert pending.started_at == NOW and pending.terminal is None
+            assert pending.session_id == session and pending.ledger_instance_id == "b" * 32
+            observer.finalize(OperationResult(SessionState.COMPLETED, audit=RecordingStatus.DEGRADED))
+            finished, = repository.read_attempts((("other", session),))
+            assert finished.run_token == token and finished.terminal.audit is RecordingStatus.DEGRADED
+            assert not repository.read_attempts((("other", "other"),))
+            assert not any("history_events" in query for query in reads)
+
+
 def test_history_finalization_round_trips_summary_items_events_and_phases(
     tmp_path: Path,
 ) -> None:

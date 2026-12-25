@@ -1045,6 +1045,16 @@ const cases = {
   // Open in Setup (M2-B6 O3): offered in run detail for a sync run with both
   // folders only; it hands those folders as their text and when the run
   // started, nothing else, one attempt at a time, and shows what it reports.
+  async unfinishedSync() {
+    for (const paths of [{}, { source_context: null }, { target_context: null }, { source_context: null, target_context: null }]) {
+      const view = await openedRun(unfinished(paths));
+      assert.equal(view.outcome().textContent, "No recorded end");
+      assert.doesNotMatch(view.root.textContent, /interrupt|crash|abandon|resum/i);
+      assert.equal(view.button("Open in Setup")?.hidden ?? true, Object.keys(paths).length !== 0);
+      assert.equal(view.button("Retry")?.hidden ?? true, true);
+    }
+  },
+
   async setup() {
     calls.length = 0;
     const { cause } = await modules.load("causes.js");

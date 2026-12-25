@@ -1,13 +1,82 @@
 """Saved rail and database state across a killed owner and two new owners."""
 
 import json
+from contextlib import closing
 
 import pytest
 
 from _child_process import Child, run_child
+from namisync.db.claims import DatabaseInUse, acquire_database_claim
+from namisync.db.recovery import DesktopRecovery
+from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.task_port import TaskUnavailableError
+from namisync.interfaces.web.drain import TaskRegistry
+from tests.interfaces.web._drain_fixtures import _open_saved_tasks
 
 
 _CHILD = "from tests.interfaces.web._recovery_child import run; run()"
+
+
+@pytest.mark.parametrize("lost_store", [False, True])
+def test_broken_audit_can_drop_both_claims_during_failed_shutdown_but_only_death_reopens(tmp_path, lost_store):
+    app = tmp_path / "app"
+    child = Child(_CHILD, str(tmp_path), "broken", "after")
+    try:
+        prior = child.read()
+        with (acquire_database_claim(app / "ledger.db", exclusive=True),
+              acquire_database_claim(app / "history.db", exclusive=True)):
+            with pytest.raises(DatabaseInUse), closing(DesktopRecovery(app / "recovery.db")):
+                pytest.fail("second desktop admitted")
+    finally:
+        child.kill()
+    if lost_store:
+        # Reacquire and close the app path lease after Windows retires the killed owner's handles.
+        run_child(_CHILD, str(tmp_path), "read", "after")
+        (app / "recovery.db").rename(app / "recovery.lost")
+    first, second = [json.loads(run_child(_CHILD, str(tmp_path), "read", "after")) for _ in range(2)]
+    assert first == second
+    saved, facts = first
+    assert facts["history"][0] == 1
+    with NamiSyncService(app / "ledger.db", app / "history.db") as service:
+        registry = TaskRegistry(service)
+        _open_saved_tasks(service, registry, app / "recovery.db")
+        before, = service.list_history()
+        assert before.completion_status == "incomplete"
+        if lost_store:
+            assert not saved and not registry.list_tasks().tasks and not service._dispatcher.list()
+            return
+        assert saved[0]["session_id"] == prior and saved[0]["unresolved"]
+        task, = registry.list_tasks().tasks
+        assert task.restore_state == "interrupted"
+        with pytest.raises(TaskUnavailableError):
+            registry.control_integrity(task.task_id, prior, "resume")
+        assert registry.control_all_tasks("resume").resumed == 0
+        assert registry.control_all_tasks("cancel").canceling == 0
+        assert registry.request_task_close(task.task_id, None).disposition == "closed"
+        assert not service._dispatcher.list()
+        assert service.list_history() == (before,)
+        assert service.close().complete
+
+
+def test_live_cli_writer_without_saved_rail_remains_unfinished_then_reports_its_own_terminal(tmp_path):
+    (tmp_path / "source").mkdir()
+    child = Child("from tests.interfaces.web._recovery_child import live_cli; live_cli()", str(tmp_path))
+    try:
+        assert child.read() == "writing"
+        with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+            registry = TaskRegistry(service)
+            _open_saved_tasks(service, registry, tmp_path / "recovery.db")
+            before, = service.list_history()
+            assert before.completion_status == "incomplete" and before.history_holds == "unfinished"
+            assert not registry.list_tasks().tasks and not service._dispatcher.list()
+            child.process.stdin.write("finish\n")
+            child.process.stdin.flush()
+            assert child.read() == "0"
+            after, = service.list_history()
+            assert after.run_token == before.run_token and after.completion_status == "finalized"
+            assert not registry.list_tasks().tasks
+    finally:
+        child.kill()
 
 
 @pytest.mark.parametrize("side", ("before", "after"))

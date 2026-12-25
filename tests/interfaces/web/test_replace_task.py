@@ -369,19 +369,136 @@ def test_reopened_rail_preserves_reverse_starts_and_the_last_replacement_slot(du
     assert d.ended(d.replace(tasks[1])) == "completed"
 
 
-def test_unresolved_inventory_cannot_be_edited_replaced_or_started(durable, monkeypatch):
+@pytest.mark.parametrize("change", [
+    {"request_id": "a" * 32}, {"session_id": "b" * 32}, {"kind": "verify"},
+    {"ledger_instance_id": "c" * 32}, "unreadable",
+])
+def test_contradictory_or_unreadable_history_blocks_edit_and_retry(durable, monkeypatch, change):
+    from namisync.db.history import HistoryRepository
+
     d = durable
     scan = d.begin_scan()
     with monkeypatch.context() as patch:
         patch.setattr(d.store, "_commit", _save_fails)
         assert d.ended(scan) == "completed"
+    old = d.store.read()
+    if change == "unreadable":
+        def busy(*args):
+            raise OSError("read failed")
+        monkeypatch.setattr(HistoryRepository, "read_attempts", busy)
+    else:
+        d.store.commit(old, (replace(old[0], **change),))
     _reopen(d)
     assert d.listed()[scan.task_id].restore_state == "unknown"
     assert d.call("edit_setup", {"task_id": scan.task_id}) == {"error": "task_unavailable"}
-    assert d.replace(scan) == {"error": "task_unavailable"}
+    assert d.replace(scan, session_id=d.store.read()[0].session_id) == {"error": "task_unavailable"}
     assert not d.service._dispatcher.list()
     assert d.registry.request_task_close(scan.task_id, None).disposition == "closed"
     assert not d.store.read()
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_late_terminal_after_failed_release_uses_admission_stamp_and_its_own_run(durable, monkeypatch, legacy):
+    d = durable
+    scan = d.scanned()
+    check = d.begin_integrity(scan)
+    before = d.store.read()
+    assert before[0].last_run == scan.request_id
+    assert before[0].ledger_instance_id == d.service.read_ledger_instance()
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        assert d.ended(check) == "completed"
+    if legacy:
+        d.store.commit(before, (replace(before[0], ledger_instance_id=None),))
+    old = d.store.read()
+    _reopen(d)
+    assert d.store.read() == old
+    assert d.listed()[scan.task_id].restore_state == "ready"
+    child = _then(d, d.replace(check))
+    assert d.listed()[child.task_id].predecessor.run_token == check.request_id
+    _reopen(d)
+    assert d.listed()[child.task_id].predecessor.run_token == check.request_id
+
+
+def test_failed_release_after_degraded_scan_and_canceled_refresh_preserves_predecessor(durable, monkeypatch):
+    d = durable
+    scan = _then(d, _degraded(d, "inventory", d.begin_scan))
+    before = d.store.read()
+    def fail_release():
+        started = d.begin_refresh(scan)
+        monkeypatch.setattr(d.store, "_commit", _save_fails)
+        return started
+
+    canceled = _stopped(d, fail_release)
+    saved, = d.store.read()
+    assert saved.unresolved and saved.degraded and saved.last_run == before[0].last_run == scan.request_id
+    _reopen(d)
+    assert d.listed()[scan.task_id].restore_state == "ready"
+    child = _then(d, d.replace(canceled))
+    _reopen(d)
+    parent = d.listed()[child.task_id].predecessor
+    assert parent.kept == "audit-degraded" and parent.run_token == scan.request_id
+
+
+@pytest.mark.parametrize("role", ["history", "ledger"])
+def test_reopen_after_database_restore_uses_attempt_not_prior_run_or_current_ledger(durable, monkeypatch, role):
+    d = durable
+    execution = d.executed()
+    backup = next(b.path for b in d.service.backup_databases().backups if b.role == role)
+    scan = d.begin_refresh(execution)
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        assert d.ended(scan) == "completed"
+    old, = d.store.read()
+    assert old.unresolved and old.request_id == scan.request_id and old.last_run == execution.request_id
+    d.registry.begin_close()
+    assert d.service.close().complete
+    with NamiSyncService(d.ledger, d.history) as service:
+        assert service.restore_database(role, backup).contract.state == "ready"
+    _reopen(d)
+    assert not d.service._dispatcher.list()
+    task = d.listed()[scan.task_id]
+    if role == "history":
+        assert task.restore_state == "interrupted"
+        assert not any(run.run_token == scan.request_id for run in d.service.list_history())
+    else:
+        assert old.ledger_instance_id != d.service.read_ledger_instance()
+        assert task.restore_state == "ready"
+    assert task.task_kind == "sync-plan" and d.draft(scan)["options"]
+    child = _then(d, d.replace(scan))
+    assert d.listed()[child.task_id].session_kind == "sync-plan"
+    assert child.session_id != scan.session_id and child.request_id != execution.request_id
+    _reopen(d)
+    predecessor = d.listed()[child.task_id].predecessor
+    assert predecessor.run_token == execution.request_id
+    assert predecessor.kept == ("audit-degraded" if role == "history" else None)
+
+
+@pytest.mark.parametrize("earlier_refresh", [False, True, "legacy"])
+def test_cold_sync_after_unrun_execution_links_the_latest_scan(durable, monkeypatch, earlier_refresh):
+    d = durable
+    d.executed()
+    (d.source / "new.txt").write_text("later")
+    plan = d.planned()
+    with _folders_busy(d) as blocker:
+        prior = _unrun(d, plan, "queued")
+        assert d.ended(prior) == "canceled"
+    assert d.ended(blocker) == "completed"
+    if earlier_refresh:
+        prior = _then(d, d.begin_refresh(prior))
+    scan = d.begin_refresh(prior)
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        assert d.ended(scan) == "completed"
+    assert d.route(scan).run_token == scan.request_id
+    if earlier_refresh == "legacy":
+        saved = d.store.read()
+        d.store.commit(saved, tuple(
+            replace(row, ledger_instance_id=None) if row.task_id == plan.task_id else row for row in saved
+        ))
+    _reopen(d)
+    child = _then(d, d.replace(scan))
+    assert d.listed()[child.task_id].predecessor.run_token == scan.request_id
 
 
 def test_close_waits_for_the_reopened_replacement_and_reuses_its_receipt(durable):

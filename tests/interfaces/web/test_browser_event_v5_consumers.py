@@ -276,7 +276,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
     })
     blank = cases[-1]["value"]
     restored = dict(blank, task_kind=PLAN_KIND, prior_session_id=SESSION_ID, restore_state="ready")
-    for state in ("ready", "close-only", "unknown"):
+    for state in ("ready", "interrupted", "close-only", "unknown"):
         cases.append({"name": f"restored-{state}", "kind": "task-summary", "expected": True,
                       "value": dict(restored, restore_state=state)})
     for field, value in (

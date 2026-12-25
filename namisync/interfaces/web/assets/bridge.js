@@ -3058,7 +3058,7 @@ function validateTaskSummary(value) {
     (value.restore_state === null
       ? value.prior_session_id === null && ((value.task_kind === null) === (value.request_id === null))
         && ((value.task_kind === "sync-plan") === (value.plan_request_id !== null))
-      : ["ready", "unknown", "close-only"].includes(value.restore_state)
+      : ["ready", "interrupted", "unknown", "close-only"].includes(value.restore_state)
         && typeof value.prior_session_id === "string" && ID_PATTERN.test(value.prior_session_id)
         && value.task_kind !== null && value.session_id === null && value.request_id === null
         && value.plan_request_id === null && !value.scan_unread && !value.check_unanswered

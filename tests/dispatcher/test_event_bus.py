@@ -1088,6 +1088,10 @@ def test_stream_audit_degraded_turns_true_without_reading_any_event() -> None:
     # The reader never called next(): the fact does not travel as an event.
     assert stream.audit_degraded
     assert [type(item.body) for item in stream._items] == [PhaseChanged]
+    # The audit owner can leave while live work and delivery continue.
+    assert hub._audit._closed.wait(1)
+    hub.emit(PhaseChanged("still working"))
+    assert stream._items[-1].body == PhaseChanged("still working")
     assert hub.close(0.5)
 
 

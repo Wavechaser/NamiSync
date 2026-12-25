@@ -35,6 +35,8 @@ class RecoveryTask:
     last_run: str | None = None
     degraded: bool = False
     lost_inventory_audit: str | None = None
+    ledger_instance_id: str | None = None
+    execution_ran: bool = False
 
 
 class RecoveryRefused(RuntimeError):

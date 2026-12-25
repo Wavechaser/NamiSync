@@ -1807,6 +1807,13 @@ records. After a failed acknowledgement a fresh connection compares both
 possible outcomes. An inconclusive read leaves the decision unresolved.
 Neither History nor the ledger is a fallback copy of the rail.
 
+For an unresolved attempt, save the ledger instance used for its audit
+when available. Earlier records omit that field. They still carry the
+admitted session, activity and run token. Compare against the recorded
+audit identity, even after ledger replacement. Read candidate runs and
+their bounded phases together, without replaying events or loading items.
+The session check shares one pass over History runs across the rail.
+
 For reset and restore, identify the desktop sibling of the affected main
 independently of the other command-line path. Keep the exclusive claim
 through the read and replacement. Admission takes shared claims in ledger,

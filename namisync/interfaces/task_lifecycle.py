@@ -486,7 +486,7 @@ class TaskLifecycle:
 
         task = self._tasks.get(old_task_id)
         if task is not None and task.restored is not None:
-            if task.restored.state != "ready" or task.restored.saved.session_id != session_id:
+            if not task.restored.can_restart or task.restored.saved.session_id != session_id:
                 raise LifecycleAssociationError("task cannot be replaced")
             return self._new_task_locked(command_id, signature, replacement=True)
         latest = None if task is None else self._sessions.get(task.session_id)

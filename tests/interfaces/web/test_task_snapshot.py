@@ -18,6 +18,7 @@ from namisync.core.session import (
     OperationResult, PhaseResult, PhaseStatus, SessionId, SessionState,
 )
 from namisync.interfaces.web.task_snapshot import TaskPresentationState
+from namisync.interfaces.task_port import TaskSummaryView
 from namisync.workflows.views import (
     SessionEventView, SessionRecordView, operation_result_view, session_event_view,
 )
@@ -29,6 +30,15 @@ ITEM_A = "operation-" + "a" * 32
 ITEM_B = "operation-" + "b" * 32
 ATTEMPT_A = "a" * 32
 ATTEMPT_B = "b" * 32
+
+
+def test_interrupted_task_has_no_session_or_progress_authority():
+    task = TaskSummaryView(TASK, None, None, False, "sync-plan", prior_session_id=SESSION, restore_state="interrupted")
+    assert task.session_id is task.session_state is task.execution_session_id is None
+    for change in (dict(session_id=SESSION, session_state="active"), dict(session_released=True),
+                   dict(request_id=ATTEMPT_A), dict(execution_session_id=SESSION)):
+        with pytest.raises(ValueError):
+            replace(task, **change)
 
 
 def _event(sequence: int, body: object) -> SessionEventView:

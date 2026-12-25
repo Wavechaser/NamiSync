@@ -648,7 +648,10 @@ of one file or subtree. Both actions use [replacement](#starting-a-task-again),
 including its extra slot and retention for incomplete History. A listed
 successor withholds both restart and Edit setup on its predecessor.
 
-An unknown outcome directs the user to History and withholds starts and edits.
+An interrupted task reports that its previous outcome is unknown.
+**Retry** starts a new plan or full scan from the saved Setup. It never
+repeats Execute or resumes an integrity check. Edit setup remains available.
+When the previous attempt cannot be checked, withhold starts and edits.
 A predecessor left awaiting cleanup offers only Close. Close finished tasks
 leaves all reopened tasks alone. Close on an individual task retires its
 saved Setup.
