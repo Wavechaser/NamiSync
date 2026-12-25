@@ -1003,13 +1003,14 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
 - **M2-D4 Adopt checksums in Browse** (proposed, after D3). Offer a separate
   [counted confirmation](#checksum-adoption) for a recorded comparison or
   a folder subtree, in either direction. Check filtered and collapsed
-  rows, case-only name differences, an unfinished comparison, rows touched
-  by a later scan, sync or check, and a lost reply. Adoption works with
-  a drive unplugged. A file replaced after the comparison reads Modified at
-  the next Verify. Run Verify on files with equal metadata but different
-  bytes. Time the write at 150,000 rows. Cover older databases and
-  provenance through Inventory and Details. Settle single-file actions and
-  [History](#checksum-adoption) at acceptance.
+  rows, case-only names, an unfinished comparison and a replaced ledger.
+  Exercise a later scan, Sync or check on either side, changed evidence
+  under unchanged tokens, competing adoptions and a lost reply. Adopt with
+  a drive unplugged. Test Verify with a tolerated timestamp difference
+  between sides, later recipient drift and equal metadata with different bytes.
+  Time the write at 150,000 rows. Cover older databases, adopted provenance
+  in Inventory and Details, the History summary and unavailable History.
+  Settle the optional single-file action at acceptance.
 - **M2-D5 Measure disk usage** (proposed). Before building the walk, run the
   [size probes](#size) and [scale comparison](#scale) on agreed fixtures
   and an authorized volume. Record missing cases, time and peak memory in
@@ -1471,26 +1472,37 @@ unchanged.
   donor's evidence must match its current observation and have no
   invalidation. The recipient must lack evidence. Never replace a checksum.
   Report differing existing digests as disagreements.
-- **No file access** (user, 2026-12-26). Adoption changes the ledger alone. It
-  takes no volume custody, reads no file or folder and is not a session, so
-  it has no progress, pause or saved state. The checksum is bound to the
-  metadata the comparison recorded. If the file changed since, Verify
-  reports it as modified. Equal metadata cannot prove equal bytes.
-- **Recording.** Under the shared maintenance claim, one transaction checks
-  both Inventory rows of each pair before writing. Both must still carry
-  this comparison's scan tokens and still be eligible. A later scan, sync
-  or check of a row replaces its token. Only another adoption can change
-  evidence under the same token, and that never makes a pair eligible.
-  Skip and report changed pairs. Leave donor evidence unchanged. Record the
-  checksum on the recipient with an adopted provenance, without its original
-  source. Keep it unverified and never advance `last_verified_at`. Baseline
-  skips it. Verify reads the recipient and confirms the digest or reports
-  a mismatch against the adopted evidence. Account for the affected core and
-  ledger formats.
+- **No file access** (user, 2026-12-26). Adoption uses the recorded comparison
+  even when a drive is offline. It takes no volume custody and never opens,
+  stats or hashes either side. It needs no task, progress, pause or saved state.
+- **Confirmation.** Under the shared maintenance claim, refuse a different
+  ledger instance. In one ledger transaction check and write only reviewed
+  pairs. Require the same two Inventory rows at their recorded locations
+  and paths, each still present with its token and observation from this
+  comparison. Integrity writes can change evidence or invalidate it without
+  changing the token. Recheck eligibility, including
+  unchanged valid donor evidence and a still-empty recipient. Skip changed
+  pairs and report actual adopted and skipped counts. If the outcome is
+  unknown after a lost reply, say so and never replay automatically.
+- **Recipient evidence.** Bind the donor's digest to the recipient's own
+  recorded stat and identity, even when the planner tolerates a timestamp
+  difference. Leave the donor unchanged. Show `adopted` in Inventory and
+  Details without retaining the original source on the row. Keep the
+  checksum unverified and never advance `last_verified_at`. Account for
+  the affected core and ledger formats.
+- **Verification.** Baseline skips the adopted checksum. Verify checks the
+  recipient against its recorded stat. Detectable size, timestamp or identity
+  drift yields Modified before hashing. With stable metadata, Verify reads
+  the bytes and reports a mismatch if the digest differs. Adoption makes
+  no claim about either file's current contents.
 - **No chaining.** An adopted checksum cannot be donated until a successful
   Verify reads the file and replaces it with ordinary evidence.
-- **Open choices.** A single-file action is optional. The user is still
-  considering how History treats adoption. It stores no provenance today.
+- **History.** Reuse the advisory [Forget and Purge](HISTORY.md#incomplete-runs)
+  model. Record one summary per confirmed action with the direction, scope,
+  outcome and actual adopted count. Preview and cancellation create no run.
+  Store no file list, digests or per-file provenance in History. Keep its
+  format unchanged. Report incomplete or unavailable recording separately
+  without undoing or repeating a committed adoption.
 
 ### Specified Ride-Alongs
 
