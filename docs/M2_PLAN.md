@@ -855,27 +855,37 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     11,539 with six skips and one path-name guard failure. Renaming the
     task variable cleared all eight guard tests. All 13 import contracts
     and 22 private-desktop journeys passed.
-- **M2-C4 Commit one reviewed execution** (active, accepted 2026-12-25).
-  - **Boundary.** Design at `9fda3649`, refreshed at `81851eff`.
-    One admission change in core and db recovery, workflow runtime and
-    execution, service, task lifecycle and recovery, registry, bridge and
-    page execution controls. Include the cases below, their child and
-    page helpers, replacement tests, and the corresponding architecture,
-    database, interface, bridge and desktop docs. Check C3's stamp against
-    History separately from the plan's ledger. Challenge a direct service
-    start on a saved plan and an uncertain save with no returned session.
-    Keep CLI tokens and recorder semantics. No held restore, heavy body
-    or continuation until C5. Apply the shared death and review gates.
-  - **Before Execute.** Reuse C2's [Setup only](#for-segment-c) restore.
-    Test Plan again after deselections on both unchanged and changed trees.
-    Always start with the new plan's default selection. No previous approval,
-    selection edits or run id carry over. Execute requires saved admission.
-  - **Admission.** Keep `_freeze_execution` and `commit_plan` provisional.
-    At C1's commit point bind the task, request, exact reviewed revision,
-    commitment, original run id and session together before scheduling.
-    A digest can repeat at a later revision. Only proven non-admission lets
-    `_settle_execution` reopen the live review. Reconcile lost replies from
-    the committed decision. Keep the admitted review read-only in process.
+- **M2-C4 Commit one reviewed execution** (complete, 2026-12-25, `edb4b39b`).
+  [Desktop admission](INTERFACES.md#uncertain-execution-admission) saves
+  the reviewed revision, commitment and run before scheduling. A lost
+  response recovers one decision. An uncertain save locks the review.
+  Only Setup survives for replanning. C5 owns unstarted holds.
+  - **Gate.** Independent diff and integrated reviews passed. Four bridge
+    cases each reopened twice in new processes. Uncertain commit and
+    rollback, cancellation and completion preserved zero, zero, zero and
+    two operations respectively. The ordinary suite passed 11,554 with
+    six skips, plus 13 import contracts and 22 installed journeys. Incomplete
+    scan exclusions and preflight, the first recorder and exact recorder
+    reopen remain intact. No wider coverage consolidation.
+- **M2-C5 Restore the queue held** (active, accepted 2026-12-25).
+  - **Boundary.** Design at `6a310ca5`, checked against `edb4b39b`.
+    One integrated change across core recovery and session contracts,
+    db recovery and History, workflow codec, runtime and committed review,
+    dispatcher, event hub, task service, recovery, lifecycle, port,
+    registry, host, bridge and page controls. Include the tests below,
+    claims, recovery child, replacement and service, bridge and page
+    helpers. Update ARCHITECTURE, DATABASE, HISTORY, DISPATCHER, WORKFLOWS,
+    INTERFACES, BRIDGE, DESKTOP_UI, FEATURES and README. Keep explicit
+    Stop distinct from exit. No pause continuation, wait display, lineage
+    expansion, close dialog or CLI queue. Apply shared death, failure,
+    independent diff and integrated gates.
+  - **Challenges.** Treat explicit Resume as opening the work it releases.
+    Try Resume all before visiting any tab and Stop without decoding the
+    plan. Interrupt a load, then select a sibling. Compare admission with
+    rail order. Check a late admission during exit, pre-start failure,
+    a withdrawn worker, a missing selected file and a changed ledger.
+    After startup repair discards blockers, compare the remaining saved
+    set with the rail and its next write.
   - **Execution evidence.** Only a restorable commitment needs the heavy
     body. For C5 and C7 protect the exact plan including scan completeness,
     explicit exclusions, linked Verify choice and ledger binding together
@@ -884,24 +894,6 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     and the committed digest before use. Never persist full scans, review
     verdicts, projections, derived selections, cached summaries or live
     checkpoint objects.
-  - **Consumption.** Until C5, treat admission as used. Cancellation,
-    refusal and discard consume the commitment even without a ledger row.
-    Never mint another run on load. Keep `begin_sync_run`'s exact reopen
-    and conflict checks. Recheck ledger identity at execution preflight.
-    A plan made without a ledger follows the first-recorder rule. Always
-    observe afresh before effects. No recovery import or rollback detection.
-  - **Gate.** Race selection, Close, replacement and Execute. Check an
-    exclusion cycle returning to the original digest, incomplete coverage,
-    destructive confirmation, lost publication, cancellation before recording,
-    a conflicting start and an exact recorder reopen. Restart twice and
-    verify no duplicate effect, automatic work or executable old review.
-    Check that selection edits write nothing to recovery and Setup alone
-    never blocks database replacement. Keep live maintenance checks.
-    Extend `test_bridge_service`, `test_recorder_sync`, `test_execution_resume`,
-    `test_selection`, `test_execution_authority`, web `test_execution_tasks`,
-    `test_recovery`, `test_transport_headed` and `test_task_execution_review_headed`.
-    Review the diff and integrated admission independently.
-- **M2-C5 Restore the queue held** (active, accepted 2026-12-25, waits for C4).
   - **Admission and start.** Refine C4's frozen commitment with an explicit
     never-started state. At admission save the exact committed input from
     C4 with the original run, session, admission order and holds. Retire
