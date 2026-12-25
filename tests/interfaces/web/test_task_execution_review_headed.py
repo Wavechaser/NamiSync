@@ -260,6 +260,7 @@ def test_command_wrapper_preserves_specs_arguments_results_and_errors(tmp_path: 
 
 
 def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Path) -> None:
+    from tests.interfaces.web._drain_fixtures import _open_saved_tasks
     from namisync.interfaces.web import host
     from namisync.interfaces.web.commands import production_command_specs
     from namisync.interfaces.web.paths import AppPaths
@@ -275,6 +276,7 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
         if contract.state == "fresh":
             service.initialize_database_contracts()
         registry = host._task_registry(service)
+        store = _open_saved_tasks(service, registry, paths.recovery)
         class Cosmetics:
             def read_section(self, *_args: object) -> None:
                 return None
@@ -312,10 +314,13 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
         )
         execution = commands["start_execution"].invoke({
             "task_id": phase.plan["task_id"], "request_id": phase.plan["request_id"],
-            "command_id": "b" * 32, "expected_revision": opened["view_revision"],
+            "command_id": "b" * 32, "expected_revision": opened["selection_revision"],
             "destructive_acknowledged": False,
         }, context=context)
         assert execution.request_id != phase.plan["request_id"]
+        saved, = store.read()
+        assert saved.execution.plan_request_id == phase.plan["request_id"]
+        assert saved.request_id == execution.request_id and saved.session_id == execution.session_id
         present_terminal(execution.session_id)
         retained = commands["open_plan_view"].invoke(
             {"task_id": phase.plan["task_id"]}, context=context,

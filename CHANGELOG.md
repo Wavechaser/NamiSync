@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Bind Execute to one reviewed revision (2026-12-25)
+
+Desktop Execute saves the reviewed revision and its run before scheduling.
+If the save cannot be confirmed, the review stays locked until reopening.
+Canceling before the first file still consumes the admission.
+
 #### Distinguish interrupted desktop work from unfinished History (2026-12-25)
 
 After the previous desktop owner exits, Retry on an interrupted task

@@ -7,7 +7,7 @@ import {
   controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain,
   sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, closeRetired, startRecovery,
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
-  executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
+  executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, executionSaveUncertain, observeRelease, planCommand,
   currentSnapshot,
 } from "./task_record.js";
 import { bulkControlAvailability, closeFinishedRule, startUnanswered, stoppableCount, taskCanStop, taskRecoveryActions } from "./task_status.js";
@@ -709,7 +709,7 @@ export function createTaskCommands(commands) {
   }
 
   function taskCloseBlockReason(task) {
-    if (task.attempts.close?.saveUncertain) return cause("save_uncertain");
+    if (task.attempts.close?.saveUncertain || executionSaveUncertain(task)) return cause("save_uncertain");
     if (closePending(task) && !closeManualReady(task)) {
       return closeRecovery(task)?.message ?? task.causes.closeMessage ?? cause("close_wait");
     }

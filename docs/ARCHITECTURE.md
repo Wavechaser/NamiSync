@@ -1301,7 +1301,7 @@ enforced now; a row named for a later checkpoint is built there.
 | Queued or held execution survives a restart | Restored held, keeping its original commitment and run id; starts only on the user's Resume. | M2-C5 |
 | Execution interrupted after effects may have begun | Recovered only through the continuation contract. A run saved as paused, and still marked paused, may continue after fresh preflight. A run that was running, or marked resuming, comes back interrupted with an unknown outcome and never restarts from its commitment; Retry plans afresh. | M2-C3 and M2-C7 |
 | Execution refused at preflight, canceled or discarded before it started, or ended | The commitment is consumed. Running again needs a new plan, review and commitment. | Current |
-| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current by run id, M2-C4 at admission and M2-C5 for the restored queue |
+| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current at admission. C5 separates admission from first start for the restored queue. |
 | A CLI commit token is presented again | A token is not a commitment: the CLI plans afresh, and a match mints a new commitment and run under fresh preflight ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). | Current |
 | Same-task retry or Edit setup | A new plan, review, commitment and run. | Current |
 

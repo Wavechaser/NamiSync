@@ -353,6 +353,77 @@ def test_transport_final_merge_rejects_a_boolean_exit_code() -> None:
         )
 
 
+def test_lost_execute_reply_observes_the_one_saved_admission(tmp_path):
+    from threading import Event, Thread
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.bridge import AdmissionGranted, BridgeDispatcher
+    from namisync.interfaces.web.commands import production_command_specs
+    from namisync.interfaces.web.document_channel import DocumentChannel
+    from namisync.interfaces.web.drain import TaskRegistry
+    from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
+    from namisync.interfaces.web.slots import FolderSlotTable
+    from tests.interfaces.web._drain_fixtures import (
+        _open_saved_tasks, _release_terminal, _start, _wait_terminal_snapshot,
+    )
+
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("once")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = TaskRegistry(service)
+        store = _open_saved_tasks(service, registry, tmp_path / "recovery.db")
+        plan = _start(registry, source=str(source), target=str(target))
+        _wait_terminal_snapshot(registry, plan.task_id, plan.session_id)
+        _release_terminal(registry, plan.task_id, plan.session_id)
+        bridge = BridgeDispatcher(
+            document=SimpleNamespace(require_trusted=lambda: None),
+            admit=lambda _: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 0)),
+            commands=production_command_specs(
+                picker=lambda: None, slots=FolderSlotTable(), registry=registry,
+                cosmetics=object(), shell_ready=lambda _generation: None,
+                readiness_echo=lambda _generation, _challenge: True,
+            ),
+        )
+        posted = Event()
+        core = SimpleNamespace(PostWebMessageAsJson=lambda _: posted.set())
+        window = SimpleNamespace(InvokeRequired=False, browser=SimpleNamespace(webview=SimpleNamespace(CoreWebView2=core)))
+        bridge._bind_document_channel(DocumentChannel(window, require_acknowledgment=True))
+
+        def dispatch(body):
+            replies = []
+            owner = Thread(target=lambda: replies.append(bridge._dispatch_native(body)))
+            owner.start()
+            owner.join(5)
+            assert not owner.is_alive()
+            return replies[0]
+
+        request = "1" * 32
+        # Ignore both dispatch and completion. Only observation gets the receipt.
+        command = json.dumps({
+            "schema_version": 1, "request_id": request, "command": "start_execution",
+            "payload": {"task_id": plan.task_id, "request_id": plan.request_id, "command_id": "9" * 32,
+                        "expected_revision": 0, "destructive_acknowledged": False},
+        })
+        dispatch(command)
+        assert posted.wait(5)
+        original = dispatch(f"observe:{request}:start_execution")
+        assert original["state"] == "ready" and original["response"]["ok"]
+        assert bridge._dispatch_native(f"ack:{original['response_token']}")
+        assert bridge._dispatch_native(f"ack:completion:0:{request}:{original['completion_token']}")
+        bridge.wait_for_handlers(5)
+        saved, = store.read()
+        assert original["response"]["result"] == {
+            "task_id": plan.task_id, "request_id": saved.request_id, "session_id": saved.session_id,
+        }
+        assert saved.execution.plan_request_id == plan.request_id
+        _wait_terminal_snapshot(registry, plan.task_id, saved.session_id)
+        _release_terminal(registry, plan.task_id, saved.session_id)
+        assert [row.run_token for row in service.list_history()] == [saved.request_id]
+        assert (target / "one.txt").read_text() == "once"
+
+
 def test_transport_gate_assets_keep_test_implementation_outside_package() -> None:
     child = _CHILD.read_text(encoding="utf-8")
     bootstrap = _BOOTSTRAP_DRIVER.read_text(encoding="utf-8")

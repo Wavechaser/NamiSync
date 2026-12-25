@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from .execution import Commitment
 from .models import VolumeId
 
 
@@ -15,6 +16,16 @@ MAX_RECOVERY_TASKS = 128
 class RecoveryFolder:
     volume_id: VolumeId
     relative_path: str
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryExecution:
+    """The decision consumed by this attempt. It cannot reconstruct a plan."""
+
+    plan_request_id: str
+    revision: int
+    commitment: Commitment
+    verify_after_execute: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +48,7 @@ class RecoveryTask:
     lost_inventory_audit: str | None = None
     ledger_instance_id: str | None = None
     execution_ran: bool = False
+    execution: RecoveryExecution | None = None
 
 
 class RecoveryRefused(RuntimeError):

@@ -1237,7 +1237,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const controlMessages = [
       reviewReading ? "Refreshing the plan…" : null,
       recoveryNotice(primaryRecovery, checkEnabled) ?? wording(startAgainNotice(task)),
-      (starting && primaryRecovery?.message) || replacement !== null || refusedRunSettled ? null : taskWording(task, review.message, view?.replaced === true),
+      record.executionSaveUncertain(task) ? wording(cause("save_uncertain"))
+        : (starting && primaryRecovery?.message) || replacement !== null || refusedRunSettled ? null : taskWording(task, review.message, view?.replaced === true),
       reloadOutcome && !outcomeDisabled && !reviewReading ? wording(review.reload?.message) : null,
       controlNotice(controlAttempt, checkEnabled),
     ];

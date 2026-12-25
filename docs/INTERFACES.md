@@ -114,7 +114,7 @@ service owns no path policy and does not expose native prefixes as user paths.
 execute→verify only when requested. An omitted `expected_revision` is valid only
 for pristine revision-zero selection; edited review state requires the current
 revision. Commitment transitions `reviewing → committing → committed`, and
-admission failure restores `reviewing`. A direct-service replacement of an
+only proven non-admission restores `reviewing`. A direct-service replacement of an
 artifact under one request resets user selection and advances that request's
 revision monotonically, even when deterministic operation ids repeat.
 Recognized selection command ids remain retry tombstones across the replacement,
@@ -179,7 +179,7 @@ any snapshot field under the same command id is an intent conflict. In the
 desktop, changed Setup or explicit Plan again creates a new task while the old
 plan slot stays immutable. Plan again resolves the task's admitted volume
 identities into freshly admitted roots; it never submits the old display path or
-copies selection state. Only a failed admission restores `reviewing`; a preflight
+copies selection state. Only a definite refusal restores `reviewing`. A preflight
 refusal after successful admission leaves selection committed. M1 adds no
 terminal subset retry and does not reopen that selection. Recovery is explicit
 Plan again, fresh scans, and new review/authorization, which also covers source
@@ -432,6 +432,16 @@ the adapter under its condition.
 
 #### Uncertain execution admission
 
+Distinguish a lost reply from an uncertain recovery save. For a desktop
+Execute, the service freezes the exact revision and prepares the commitment
+before admission. The [saved decision](DATABASE.md#desktop-recovery)
+precedes scheduling. If the store cannot confirm either outcome, the
+absence of a live session proves nothing. The `save_uncertain` selection
+phase leaves the review read-only. Preserve it on a new Plan read and
+direct the user to reopen NamiSync. Never submit again to find the answer.
+
+For reply recovery after the save decision, use the original receipt.
+
 An attachment rejected before execution delivery capture releases its
 reservation. After capture the adapter restores the prior delivery only when the
 original receipt is absent. If reading or publishing that receipt fails, complete
@@ -441,12 +451,12 @@ the registry lock. On reconciliation, preserve reduced evidence for an admitted
 session or restore the released Plan. Neither path submits work. Close cannot
 consume the prior Plan while an execution delivery is unresolved.
 
-The page requests that listing itself when Execute ends uncertain. The host has
-finished the original command by then, so a list requested afterwards is
-conclusive; one requested earlier is read again. A listed execution settles the
-attempt. Without one, the attempt ends and the Plan is read again, and only a
-selection that is still editable says that Execution did not start. A failed list
-leaves the attempt held, and selecting the task reads it again.
+The page requests that listing itself when Execute delivery ends uncertain.
+Read the list again if it predates the end of the original command.
+A listed execution settles the attempt. Without one, keep the attempt
+until a fresh Plan read resolves the selection state. Only an editable
+selection says that Execution did not start. If either read fails, keep
+Execute on hold and check again when the user selects the task.
 
 #### Review state
 
@@ -1709,9 +1719,11 @@ still-blank child with no intervening edit or Close hold.
 share the service's `_freeze_execution` under the selection lock; both check
 revision and confirmation before freezing. Task preflight precedes the freeze.
 Direct token validation in `commit_plan` and submission run outside the lock.
-`_settle_execution` reopens the same selection on failed admission and commits it
-once the dispatcher returns a session, even if the publication reply is lost. A
-direct winner does not transfer its session to a desktop task. Each Plan summary
+`_settle_execution` reopens the selection only on proven non-admission
+and keeps it committed after acceptance, even if the publication reply is lost. A
+direct winner does not transfer its session to a desktop task. With desktop
+recovery configured, a task-bound plan requires the task start route.
+Direct execution cannot bypass that admission. Each Plan summary
 reads the service phase for its exact selection revision. Attachment checks view
 revision capacity before submission, and successful task publication invalidates
 the old view once. `TaskLifecycle.publish_start` binds the original execution

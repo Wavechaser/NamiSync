@@ -728,12 +728,18 @@ def test_execution_start_refuses_a_plan_made_against_a_replaced_ledger(tmp_path)
         assert stale.execution_set.commitment.ledger_instance_id == _stored_instance(ledger)
         replace_ledger_instance(ledger)
 
+        setup = runtime.read_setup_options()
+        prepared = runtime.recovery_execution(stale, "1" * 32, 0, replace(setup, verify_after_execute=False))
+        assert prepared.commitment == stale.execution_set.commitment
+        with runtime.recovery_admission(EXECUTION_KIND, stale) as stamp:
+            assert stamp == _stored_instance(ledger) != prepared.commitment.ledger_instance_id
         refused = _settled(dispatcher, dispatcher.submit(EXECUTION_KIND, stale))
         assert list(target.iterdir()) == []
         assert _ledger_rows(ledger, "runs") == []
         assert _ledger_rows(ledger, "hosts") == []
         details = runtime.get_execution_details("2" * 32)
         history = runtime.get_history_summary("2" * 32)
+        assert _ledger_rows(tmp_path / "history.db", "history_runs", "ledger_instance_id") == [(stamp,)]
 
         # A plan made against the current ledger still executes.
         current = _plan_and_commit(runtime, source, target, "3" * 32, "4" * 32)

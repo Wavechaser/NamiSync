@@ -228,12 +228,14 @@ export function sessionState(task) {
 // A direct winner commits the selection without starting a desktop session.
 export function executionPhase(task) {
   if (executionSessionId(task) != null) return "exists";
-  return ["submitting", "uncertain"].includes(executionAttempt(task)?.state) ? "admission-unresolved" : "none";
+  return ["submitting", "uncertain", "save_uncertain"].includes(executionAttempt(task)?.state) ? "admission-unresolved" : "none";
 }
 export const executionExists = (task) => executionPhase(task) === "exists";
 export const admissionUnresolved = (task) => executionPhase(task) === "admission-unresolved";
 // An unresolved admission whose reply cannot be recovered.
 export const admissionUncertain = (task) => admissionUnresolved(task) && executionAttempt(task).state === "uncertain";
+export const executionSaveUncertain = (task) => executionAttempt(task)?.state === "save_uncertain"
+  || planReview(task)?.summary?.selection_state === "save_uncertain";
 // An Execute attempt holds the review: an unresolved admission, or a
 // destructive confirmation not yet sent.
 export const executeAttemptOpen = (task) => admissionUnresolved(task) || executionAttempt(task)?.state === "confirming";
@@ -241,7 +243,7 @@ export const executeAttemptOpen = (task) => admissionUnresolved(task) || executi
 // The Plan selection can no longer change: an execution exists, or the
 // review's summary is past reviewing.
 export function selectionCommitted(task) {
-  return executionExists(task) || planReview(task)?.summary?.selection_state !== "reviewing";
+  return executionExists(task) || executionSaveUncertain(task) || planReview(task)?.summary?.selection_state !== "reviewing";
 }
 
 // The original execution as the Plan view last reported it, while it belongs

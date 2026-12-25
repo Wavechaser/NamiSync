@@ -118,6 +118,12 @@ def test_desktop_commit_survives_process_death(tmp_path, transition, side):
         assert tasks[0]["unresolved"] and tasks[0]["session_id"] != before[0]["session_id"]
         assert tasks[0]["folders"] == before[0]["folders"]
         assert tasks[0]["options"] == before[0]["options"]
+        if transition == "execute":
+            assert tasks[0]["request_id"] != before[0]["request_id"]
+            decision = tasks[0]["execution"]
+            assert decision["plan_request_id"] == before[0]["request_id"]
+            assert decision["revision"] == 2
+            assert decision["commitment"]["ledger_instance_id"] == tasks[0]["ledger_instance_id"]
 
 
 def test_first_new_admission_preserves_cold_order_and_omits_drafts(tmp_path):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import asdict
+from datetime import datetime
 from hashlib import file_digest
 import json
 import os
@@ -15,12 +16,14 @@ from threading import Lock
 from typing import Callable, Iterator
 from uuid import uuid4
 
+from namisync.core.execution import Commitment
 from namisync.core.models import VolumeId
 from namisync.core.pathing import fold_path_text, validate_relative_path
 from namisync.core.place_identity import same_place
 from namisync.core.recovery import (
-    MAX_RECOVERY_TASKS, RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain,
+    MAX_RECOVERY_TASKS, RecoveryExecution, RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain,
 )
+from namisync.core.scalars import require_safe_int
 
 from .claims import DatabaseClaim, acquire_database_claim, require_exclusive_claim
 from .connections import validate_database_path
@@ -81,6 +84,12 @@ def _encode(task: RecoveryTask) -> bytes:
         del data["ledger_instance_id"]
     if not task.execution_ran:
         del data["execution_ran"]
+    if task.execution is None:
+        del data["execution"]
+    else:
+        commitment = data["execution"]["commitment"]
+        commitment["selection_digest"] = commitment["selection_digest"].hex()
+        commitment["committed_at"] = commitment["committed_at"].isoformat()
     body = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()
     if len(body) > _TASK_BYTES:
         raise ValueError("saved task exceeds its size limit")
@@ -93,6 +102,18 @@ def _decode(body: bytes) -> RecoveryTask:
         RecoveryFolder(VolumeId(**folder["volume_id"]), folder["relative_path"])
         for folder in data["folders"]
     )
+    if "execution" in data:
+        execution = data["execution"]
+        commitment = execution["commitment"]
+        commitment["selection_digest"] = bytes.fromhex(commitment["selection_digest"])
+        commitment["committed_at"] = datetime.fromisoformat(commitment["committed_at"])
+        execution["commitment"] = Commitment(**commitment)
+        require_safe_int(execution["revision"], "selection revision")
+        if (not _ID.fullmatch(execution["plan_request_id"])
+                or not re.fullmatch("[0-9a-f]{64}", commitment["plan_fingerprint"])
+                or type(execution["verify_after_execute"]) is not bool):
+            raise ValueError("invalid saved execution")
+        data["execution"] = RecoveryExecution(**execution)
     task = RecoveryTask(**data)
     if (not _TASK.fullmatch(task.task_id) or not _ID.fullmatch(task.request_id)
             or not _ID.fullmatch(task.session_id)

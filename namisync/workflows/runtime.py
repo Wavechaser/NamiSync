@@ -28,7 +28,7 @@ from namisync.core.execution import (
     TaskRecordingIssue,
 )
 from namisync.core.database_work import DatabaseWorkReporter
-from namisync.core.recovery import RecoveryStore, RecoveryTask
+from namisync.core.recovery import RecoveryExecution, RecoveryStore, RecoveryTask
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.integrity import (
@@ -1942,7 +1942,7 @@ class LocalWorkflowRuntime:
             if task.kind not in (PLAN_KIND, EXECUTION_KIND, INVENTORY_KIND, *_INTEGRITY_KINDS):
                 raise ValueError("unknown workflow")
             if task.options is None:
-                if task.kind in (PLAN_KIND, EXECUTION_KIND):
+                if task.kind in (PLAN_KIND, EXECUTION_KIND) or task.execution is not None:
                     raise ValueError("Sync requires Setup options")
                 return None
             data = json.loads(task.options)
@@ -1951,6 +1951,10 @@ class LocalWorkflowRuntime:
             value = self.prepare_setup_options(SetupOptionsView(**data))
             if self.recovery_options(value) != task.options:
                 raise ValueError("Setup changed")
+            if task.execution is not None and (
+                task.kind != EXECUTION_KIND or task.execution.verify_after_execute != value.verify_after_execute
+            ):
+                raise ValueError("execution does not match Setup")
             return value
         except (ValueError, KeyError, TypeError, RecursionError) as error:
             raise RecoveryRejected("Invalid saved task Setup.") from error
@@ -1958,6 +1962,17 @@ class LocalWorkflowRuntime:
     @staticmethod
     def recovery_options(options: SetupOptionsView | None) -> str | None:
         return None if options is None else json.dumps(asdict(options), separators=(",", ":"))
+
+    @staticmethod
+    def recovery_execution(
+        request: ExecutionRequest, plan_request_id: str, revision: int, options: SetupOptionsView,
+    ) -> RecoveryExecution:
+        continuation = request.continuation
+        commitment = request.execution_set.commitment
+        if (not isinstance(continuation, ExecuteContinuation) or commitment is None
+                or continuation.verify_after_execute != options.verify_after_execute):
+            raise ValueError("expected a reviewed execution")
+        return RecoveryExecution(plan_request_id, revision, commitment, continuation.verify_after_execute)
 
     @contextmanager
     def recovery_admission(self, kind: str, request: object) -> Iterator[str | None]:

@@ -2342,6 +2342,10 @@ the run (its listed execution ID, including during Verify, or a Plan read
 naming it) settles the admission as accepted. Its Check and fence then go.
 An obsolete open confirmation closes without submitting or canceling.
 
+If the desktop cannot confirm the Execute save, keep the review read-only
+and show the direction to reopen NamiSync. A fresh task list with no
+execution cannot clear that uncertainty.
+
 ### Retained execution and issue presentation
 
 Normal completion retains file lists, item and phase status for read-only review;

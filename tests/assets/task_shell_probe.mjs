@@ -5918,7 +5918,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
 
   // The host answered the original Execute before the page calls it uncertain,
   // so only a list requested after that answer says whether a session exists.
-  for (const outcome of ["started", "not started", "committed elsewhere", "unread"]) {
+  for (const outcome of ["started", "not started", "committed elsewhere", "unread", "save_uncertain"]) {
     const admission = await openAdmissionPlan();
     const { task, taskId, id } = admission;
     const early = await requestList();
@@ -5948,7 +5948,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     lists.at(-1).resolve({ tasks: [bystander, outcome === "started"
       ? listedSession(admission, "sync-execution", admission.executionSession, "active") : planListed] });
     await until(() => planOpens.length === readBase + 1);
-    assert.equal(task.attempts.executionAttempt, null, `${outcome}: the list settles the attempt`);
+    assert.equal(taskAdmissionUnresolved(task), outcome !== "started", "only a listed session settles the attempt");
     if (outcome === "started") {
       assert.equal(task.snapshot.sessionId, admission.executionSession, "the task follows its execution");
       assert.equal(taskButton(task.label).children[0].textContent, "Execution in progress");
@@ -5959,18 +5959,24 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
       await turns();
       assert.notEqual(task.review.review.message?.code, "execution_not_started",
         "a failed Plan read cannot say Execution did not start");
+      assert.ok(taskAdmissionUnresolved(task));
       continue;
     }
     const read = outcome === "not started" ? { ...admission.ready } : outcome === "started" ? committedFor(admission)
-      : { ...admission.ready, selection_state: "committed" };
+      : { ...admission.ready, selection_state: outcome === "save_uncertain" ? outcome : "committed" };
     planOpens.at(-1).resolve(read);
     await until(() => planWindows.length === windowBase + 1);
     assert.equal(task.review.review.message, null, `${outcome}: nothing is claimed before the Plan read lands`);
     planWindows.at(-1).resolve(planWindow(read));
     await until(() => task.review.review.summary === read && !task.review.reviewLoading);
     await turns();
-    assert.equal(renderedView(task).closeBlockReason, null, `${outcome}: Close is offered again`);
-    assert.equal(task.review.review.pending, null);
+    if (outcome === "save_uncertain") {
+      assert.equal(renderedView(task).closeBlockReason?.code, outcome);
+      assert.equal(renderedView(task).canPlanAgain, false);
+    } else {
+      assert.equal(renderedView(task).closeBlockReason, null, `${outcome}: Close is offered again`);
+      assert.equal(task.review.review.pending, null);
+    }
     assert.equal(task.review.review.message?.code ?? null, outcome === "not started" ? "execution_not_started" : null,
       `${outcome}: only an editable selection says Execution did not start`);
     probe.pages.plan.onExecute(task.review.review, executeInvoker);
@@ -5979,6 +5985,18 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
       `${outcome}: Execute returns only when nothing started`);
     if (outcome === "not started") planExecutions.at(-1).resolve({ disposition: "conflict" });
     await turns();
+  }
+
+  {
+    const { task } = await openAdmissionPlan();
+    const count = planExecutions.length;
+    probe.pages.plan.onExecute(task.review.review, executeInvoker);
+    await until(() => planExecutions.length === count + 1);
+    planExecutions.at(-1).reject(Object.assign(new Error(), { code: "save_uncertain" }));
+    await until(() => renderedView(task).closeBlockReason?.code === "save_uncertain");
+    probe.pages.plan.onExecute(task.review.review, executeInvoker);
+    await turns();
+    assert.equal(planExecutions.length, count + 1);
   }
 
   {

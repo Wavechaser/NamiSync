@@ -7,7 +7,8 @@ from threading import Lock
 from typing import Callable
 
 from namisync.workflows import (
-    EXECUTION_KIND, PLAN_KIND, RecoveryFolder, RecoveryRefused, RecoveryStore, RecoveryTask, RecoveryUncertain,
+    EXECUTION_KIND, PLAN_KIND, RecoveryExecution, RecoveryFolder, RecoveryRefused,
+    RecoveryStore, RecoveryTask, RecoveryUncertain,
 )
 
 
@@ -43,7 +44,7 @@ class TaskRecovery:
         self, task_id: str, session_id: str, kind: str, request_id: str,
         prior_session: str | None, folders: tuple[RecoveryFolder, ...] | None,
         options: str | None, replacement: tuple[str, str, bool] | None,
-        ledger_instance_id: str | None,
+        ledger_instance_id: str | None, execution: RecoveryExecution | None = None,
     ) -> None:
         order = self._order()
         with self._lock:
@@ -53,9 +54,13 @@ class TaskRecovery:
                 old = current.get(task_id)
                 if old is None or old.session_id != prior_session or old.close_only:
                     raise RecoveryRefused("The prior session is unavailable.")
+                if kind == EXECUTION_KIND and (
+                    execution is None or old.kind != PLAN_KIND or old.request_id != execution.plan_request_id
+                ):
+                    raise RecoveryRefused("The saved plan changed before execution.")
                 tasks[tasks.index(old)] = replace(
                     old, kind=kind, request_id=request_id, session_id=session_id, unresolved=True,
-                    ledger_instance_id=ledger_instance_id,
+                    ledger_instance_id=ledger_instance_id, execution=execution,
                 )
                 self._save(tasks)
                 return

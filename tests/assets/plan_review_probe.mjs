@@ -915,6 +915,11 @@ assert.deepEqual(calls.at(-1), ["onScopeSelect", review, true]);
   review.summary = { ...reviewing, selection_state: "committing" };
   panel.render(task);
   assert.deepEqual(selectionControls(), [true, true], "a committing selection offers no selection control");
+  review.summary = { ...reviewing, selection_state: "save_uncertain" };
+  panel.render(task);
+  assert.deepEqual(selectionControls(), [true, true]);
+  assert.equal(executeButton.hidden, true);
+  assert.ok(findText(panel.element, wording(cause("save_uncertain"))));
   review.summary = reviewing;
   panel.render(taskWith(task, { executionExists: true }));
   assert.deepEqual(selectionControls(), [true, true],

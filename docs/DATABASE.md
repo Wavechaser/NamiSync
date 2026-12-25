@@ -1814,6 +1814,14 @@ audit identity, even after ledger replacement. Read candidate runs and
 their bounded phases together, without replaying events or loading items.
 The session check shares one pass over History runs across the rail.
 
+Desktop Execute binds the saved task and plan request to its exact review
+revision, commitment, run and session in the admission transaction.
+A selection can return to the same digest at a later revision. Selection
+edits write nothing here. The commitment names the planned ledger, which
+can differ from the audit stamp on a refusal. The first recorder still
+binds a plan made without a ledger. Until held work is supported, admission
+consumes the commitment. Reopening needs no executable plan body.
+
 For reset and restore, identify the desktop sibling of the affected main
 independently of the other command-line path. Keep the exclusive claim
 through the read and replacement. Admission takes shared claims in ledger,

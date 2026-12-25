@@ -28,7 +28,7 @@ from namisync.core.models import (
     VolumeId,
 )
 from namisync.core.pathing import normalize_relative_path
-from namisync.core.planning import OperationKind, OperationReason, canonical_json_bytes
+from namisync.core.planning import OperationKind, OperationReason, canonical_json_bytes, selection_digest
 from namisync.core.recording import (
     InventoryCommand,
     InventoryVisibilityAction,
@@ -501,6 +501,12 @@ def test_run_start_consumes_persisted_epoch5_hash_without_rewriting_it(
         assert _ledger_state(setup.recorder.path) == before
         with pytest.raises(TokenConflictError):
             setup.recorder.begin_sync_run(replace(command, started_at=NOW + timedelta(microseconds=1)))
+        narrower = frozenset({next(iter(command.selection))})
+        with pytest.raises(TokenConflictError):
+            setup.recorder.begin_sync_run(replace(
+                command, selection=narrower, selection_digest=selection_digest(narrower),
+            ))
+        assert setup.recorder.begin_sync_run(command)._run_row_id == replay._run_row_id
         assert _ledger_state(setup.recorder.path) == before
 
         suffix = "full128" if with_identity else "identityless"

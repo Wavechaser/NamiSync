@@ -298,10 +298,11 @@ closes downward over dependencies; reselection removes the requested operation
 and its transitive dependencies from `user_deselected`, but can never clear a
 safety exclusion. Execution rejects an empty or mismatched re-derived set before
 observation and preflight. The service integration owns review revisions,
-lower-level direct-artifact replacement discard, and the reviewing/committing/
-committed transition; the client submits revisions and opaque ids but never
+lower-level direct-artifact replacement discard, and the
+[commit decision](INTERFACES.md#selection-and-execution-commit).
+The client submits revisions and opaque ids but never
 becomes selection authority. The accepted M1 desktop never replaces a published task plan in
-place. Failed execution admission restores reviewing; a preflight refusal after
+place. Proven non-admission restores reviewing. A preflight refusal after
 admission leaves selection committed. Terminal subset retry and selection
 reopening are deferred, not implicit workflow recovery.
 

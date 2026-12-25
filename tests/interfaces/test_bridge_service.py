@@ -2187,13 +2187,15 @@ def test_br_g_16_close_and_retry_do_not_replay_a_closed_session() -> None:
 
 
 @pytest.mark.parametrize("lost", ["before", "after", "dispatcher"])
-def test_desktop_task_publication_recovers_the_original_receipt(tmp_path, monkeypatch, lost):
+@pytest.mark.parametrize("execute", [False, True])
+def test_desktop_task_publication_recovers_the_original_receipt(tmp_path, monkeypatch, lost, execute):
     from namisync.interfaces.web.drain import TaskRegistry
     from tests.interfaces.web._drain_fixtures import _release_terminal, _start, _wait_terminal_snapshot
 
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
     target.mkdir()
+    (source / "copy.txt").write_text("original")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         registry = TaskRegistry(service)
         publish = service.prepare_recovery(
@@ -2202,6 +2204,20 @@ def test_desktop_task_publication_recovers_the_original_receipt(tmp_path, monkey
         service.initialize_database_contracts()
         publish()
         assert service.adopt_database_contracts().state == "ready"
+        def start_plan():
+            return _start(registry, source=str(source), target=str(target))
+
+        if execute:
+            plan = start_plan()
+            _wait_terminal_snapshot(registry, plan.task_id, plan.session_id)
+            _release_terminal(registry, plan.task_id, plan.session_id)
+            def start():
+                return registry.start_execution(
+                    plan.task_id, request_id=plan.request_id, expected_revision=0,
+                    destructive_acknowledged=False, command_id="9" * 32, wire_intent=("execute",),
+                )
+        else:
+            start = start_plan
         owner, method = ((service._dispatcher, "submit") if lost == "dispatcher"
                          else (service._lifecycle, "publish_start"))
         original = getattr(owner, method)
@@ -2212,8 +2228,8 @@ def test_desktop_task_publication_recovers_the_original_receipt(tmp_path, monkey
                 original(*args, **kwargs)
             raise OSError("lost publication")
         monkeypatch.setattr(owner, method, interrupt)
-        started = _start(registry, source=str(source), target=str(target))
-        assert _start(registry, source=str(source), target=str(target)) == started
+        started = start()
+        assert start() == started
         assert calls == [True]
         assert not service._lifecycle._admissions
         assert len(service._dispatcher.list()) == 1
@@ -2223,6 +2239,11 @@ def test_desktop_task_publication_recovers_the_original_receipt(tmp_path, monkey
         assert (saved.task_id, saved.request_id, saved.session_id) == (
             started.task_id, started.request_id, started.session_id,
         )
+        if execute:
+            assert saved.execution.plan_request_id == plan.request_id
+            assert service.preview_selection(plan.request_id).state == "committed"
+            assert (target / "copy.txt").read_text() == "original"
+            assert [row.run_token for row in service.list_history()] == [started.request_id]
 
 
 def test_task_receipt_publication_does_not_reread_dispatcher_after_attach(

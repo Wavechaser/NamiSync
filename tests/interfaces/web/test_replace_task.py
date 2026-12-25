@@ -276,11 +276,16 @@ def _reopen(desktop):
     desktop.store = _open_saved_tasks(desktop.service, desktop.registry, desktop.ledger.with_name("recovery.db"))
 
 
-def test_restored_planning_starts_from_defaults_without_an_old_selection(durable, monkeypatch):
+@pytest.mark.parametrize("changed", [False, True])
+def test_restored_planning_starts_from_defaults_without_an_old_selection(durable, monkeypatch, changed):
     d = durable
     plan = d.planned()
-    d.deselect(plan)
     before = d.store.read()
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "commit", lambda *_: pytest.fail("selection saved"))
+        d.deselect(plan)
+    if changed:
+        (d.source / "fresh.txt").write_text("new")
     _reopen(d)
     assert d.occupied() == 1 and not d.lifecycle._sessions and not d.lifecycle._plans
     summary, = d.call("list_tasks", {})["tasks"]
@@ -298,9 +303,24 @@ def test_restored_planning_starts_from_defaults_without_an_old_selection(durable
     assert d.ended(fresh) == "completed"
     assert list(d.listed()) == [fresh.task_id]
     assert d.runtime.recovered_options(d.store.read()[0]) == OPTIONS
-    assert d.service.preview_selection(fresh.request_id).revision == 0
+    assert fresh.request_id != plan.request_id
+    preview = d.service.preview_selection(fresh.request_id)
+    assert preview.revision == 0 and preview.state == "reviewing"
+    assert len(preview.selected_operation_ids) == (3 if changed else 2)
     assert not d.service._plan_selections[fresh.request_id].user_deselected
     assert not list(d.target.iterdir())
+
+
+def test_only_the_live_plan_blocks_ledger_replacement(durable):
+    d = durable
+    backup = next(b.path for b in d.service.backup_databases().backups if b.role == "ledger")
+    plan = d.planned()
+    assert d.service.restore_database("ledger", backup).contract.reason == "tasks"
+    _reopen(d)
+    assert d.listed()[plan.task_id].restore_state == "ready"
+    assert d.service.restore_database("ledger", backup).restore is not None
+    fresh = _then(d, d.replace(plan))
+    assert fresh.request_id != plan.request_id and not list(d.target.iterdir())
 
 
 def test_restored_sync_after_an_inventory_refresh_plans_instead_of_scanning(durable):
@@ -542,7 +562,12 @@ def test_recovery_admission_names_maintenance_and_preserves_the_plan(durable, ro
     before = d.store.read()
     with acquire_database_claim(getattr(d, role), exclusive=True):
         assert d.replace(plan) == {"error": "database_maintenance"}
+        assert d.call("start_execution", {
+            "task_id": plan.task_id, "request_id": plan.request_id, "command_id": next(d.ids),
+            "expected_revision": 0, "destructive_acknowledged": False,
+        }) == {"error": "database_maintenance"}
         assert d.store.read() == before
+    assert d.service.preview_selection(plan.request_id).state == "reviewing"
     assert d.ended(d.replace(plan)) == "completed"
 
 
@@ -1408,6 +1433,70 @@ def test_a_repeat_while_the_first_still_prepares_waits_for_it(desktop: _Desktop,
 # Races for one task.
 
 
+def test_execute_commits_the_confirmed_revision_even_when_its_digest_repeats(durable, monkeypatch):
+    d = durable
+    (d.target / "a.txt").write_text("old content")
+    plan = _start(d.registry, next(d.ids), source=str(d.source), target=str(d.target),
+                  options=replace(OPTIONS, verify_after_execute=True))
+    assert d.ended(plan) == "completed"
+    initial = d.service.preview_selection(plan.request_id)
+    before = d.store.read()
+    d.deselect(plan)
+    d.reselect(plan)
+    current = d.service.preview_selection(plan.request_id)
+    assert current.selection_digest == initial.selection_digest and current.revision == 2
+    assert current.requires_destructive_confirmation
+
+    def execute(revision, acknowledge):
+        return d.call("start_execution", {
+            "task_id": plan.task_id, "request_id": plan.request_id, "command_id": next(d.ids),
+            "expected_revision": revision, "destructive_acknowledged": acknowledge,
+        })
+
+    assert execute(0, True)["disposition"] == "conflict"
+    assert execute(2, False)["disposition"] == "confirmation-required"
+    assert d.store.read() == before
+    gate = _Gate()
+
+    def lose_ack(conn):
+        gate()
+        conn.commit()
+        raise OSError("lost acknowledgement")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", lose_ack)
+        _, join = _later(lambda: execute(2, True))
+        try:
+            assert gate.entered.wait(WAIT_SECONDS)
+            assert d.replace(plan) == {"error": "task_unavailable"}
+            with pytest.raises(TaskUnavailableError):
+                d.close(plan)
+            assert execute(2, True) == {"error": "task_unavailable"}
+            assert d.service.mutate_selection(
+                plan.request_id, 2, deselect=current.selected_operation_ids,
+            ).disposition == "in-flight"
+            assert (d.target / "a.txt").read_text() == "old content"
+        finally:
+            gate.go.set()
+        run = SimpleNamespace(**join())
+    saved, = d.store.read()
+    decision = saved.execution
+    assert (saved.task_id, saved.session_id, saved.request_id) == (plan.task_id, run.session_id, run.request_id)
+    assert decision.plan_request_id == plan.request_id and decision.revision == 2 and decision.verify_after_execute
+    assert decision.commitment.selection_digest.hex() == current.selection_digest
+    assert decision.commitment.plan_fingerprint == d.runtime.get_plan(plan.request_id).plan.fingerprint
+    assert d.ended(run) == "completed"
+    assert (d.target / "a.txt").read_text() == "a.txt"
+    assert d.service.preview_selection(plan.request_id).state == "committed"
+    assert [row.run_token for row in d.service.list_history()] == [run.request_id]
+    for _ in range(2):
+        _reopen(d)
+        assert d.store.read()[0].execution == decision
+        assert d.listed()[run.task_id].execution_session_id is None
+        assert not d.service._dispatcher.list()
+        assert [row.run_token for row in d.service.list_history()] == [run.request_id]
+
+
 def test_a_second_replacement_and_an_execution_are_refused_while_one_runs(desktop: _Desktop) -> None:
     old = desktop.planned()
     finish = _held_replacement(desktop, desktop.payload(old))
@@ -1629,11 +1718,15 @@ def test_a_commitment_canceled_before_it_ran_is_replaced(desktop: _Desktop, wait
 
 
 @pytest.mark.parametrize("wait", ("queued", "held"))
-def test_a_refused_retry_leaves_a_canceled_commitment_readable_and_spent(desktop: _Desktop, wait: str) -> None:
+def test_a_refused_retry_leaves_a_canceled_commitment_readable_and_spent(durable, wait: str) -> None:
+    desktop = durable
     plan = desktop.planned()
     with _folders_busy(desktop) as scan:
         run = _unrun(desktop, plan, wait)
         assert desktop.ended(run) == "canceled"
+        saved = next(item for item in desktop.store.read() if item.task_id == plan.task_id)
+        assert saved.execution.plan_request_id == plan.request_id and not saved.unresolved
+        assert saved.request_id == run.request_id and not saved.execution_ran
         before = desktop.facts(run)
         undo = _missing(desktop)
         try:

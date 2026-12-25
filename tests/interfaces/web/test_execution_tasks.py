@@ -15,6 +15,7 @@ from namisync.core.execution import ItemRecordingReason
 from namisync.core.integrity import IntegrityOutcome, IntegrityResult, RecordDisposition
 from namisync.core.planning import OperationKind
 from namisync.core.preflight import Refusal, RefusalCode, Verdict
+from namisync.core.recovery import RecoveryRefused, RecoveryUncertain
 from namisync.core.session import Disposition, OperationResult, SessionState
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY, TaskLifecycle
@@ -52,6 +53,7 @@ from tests.interfaces.web._drain_fixtures import (
     _event,
     _execution_event,
     _make_registry,
+    _open_saved_tasks,
     _publish_terminal,
     _plan_selection_summary,
     _record,
@@ -905,7 +907,8 @@ def test_exhausted_plan_view_refuses_before_execution_attachment():
     assert registry.list_tasks().tasks[0].session_id == plan.session_id
 
 
-def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path):
+@pytest.mark.parametrize("saved", [False, True])
+def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path, saved):
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
     target.mkdir()
@@ -913,6 +916,8 @@ def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path):
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
         registry = _make_registry(service, snapshot_wait=0.1)
+        if saved:
+            store = _open_saved_tasks(service, registry, tmp_path / "recovery.db")
         ids = iter(f"{index:032x}" for index in range(100, 400))
         plan = _start(registry, next(ids), source=str(source), target=str(target),
                       options=service.read_setup_options())
@@ -920,6 +925,13 @@ def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path):
         _wait_terminal_snapshot(registry, plan.task_id, plan.session_id)
         _release_terminal(registry, plan.task_id, plan.session_id)
         assert registry.open_plan_view(plan.task_id)["selection_state"] == "reviewing"
+        if saved:
+            token = service.issue_commit_token(plan.request_id)
+            with pytest.raises(RecoveryRefused):
+                service.start_execution(plan.request_id, expected_token=token)
+            assert registry.open_plan_view(plan.task_id)["selection_state"] == "reviewing"
+            assert store.read()[0].request_id == plan.request_id and not list(target.iterdir())
+            return
         direct = service.start_execution(plan.request_id)
         _wait_terminal(service._dispatcher, direct.session_id)
         summary = registry.open_plan_view(plan.task_id)
@@ -927,6 +939,49 @@ def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path):
         assert summary["execution"]["session_id"] is None
         retained = registry.list_tasks().tasks[0]
         assert retained.session_id == plan.session_id and retained.execution_session_id is None
+
+
+@pytest.mark.parametrize("landed", [False, True])
+def test_execution_uncertain_save_without_session_keeps_review_locked(tmp_path, monkeypatch, landed):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("review")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = TaskRegistry(service)
+        store = _open_saved_tasks(service, registry, tmp_path / "recovery.db")
+        plan = _start(registry, source=str(source), target=str(target))
+        _wait_terminal_snapshot(registry, plan.task_id, plan.session_id)
+        _release_terminal(registry, plan.task_id, plan.session_id)
+        registry.open_plan_view(plan.task_id)
+
+        def unreadable():
+            raise OSError("lost readback")
+
+        def lose_commit(conn):
+            if landed:
+                conn.commit()
+            patch.setattr(store, "_connect", unreadable)
+            raise OSError("lost commit")
+
+        def execute():
+            return registry.start_execution(
+                plan.task_id, request_id=plan.request_id, expected_revision=0,
+                destructive_acknowledged=False, command_id="6" * 32, wire_intent=("execute",),
+            )
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "_commit", lose_commit)
+            with pytest.raises(RecoveryUncertain):
+                execute()
+        assert (store.read()[0].execution is not None) == landed
+        row, = registry.list_tasks().tasks
+        assert row.execution_session_id is None and row.session_id == plan.session_id
+        assert registry.open_plan_view(plan.task_id)["selection_state"] == "save_uncertain"
+        assert service.mutate_selection(plan.request_id, 0).disposition == "frozen"
+        assert execute().state == "save_uncertain"
+        assert not service._dispatcher.list() and not service.list_history() and not list(target.iterdir())
 
 
 def test_m1_7_reopen_retains_view_identity_and_execution_commit_revision() -> None:

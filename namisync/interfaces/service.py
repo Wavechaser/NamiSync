@@ -520,6 +520,7 @@ class _ExecutionAdmission:
 
     selection: _PlanSelectionState | None = None
     session: ExecutionSession | None = None
+    save_uncertain: bool = False
 
 
 class NamiSyncService:
@@ -2611,15 +2612,18 @@ class NamiSyncService:
         task: bool,
         expected_token: CommitToken | None = None,
     ) -> ExecutionSelection | ExecutionAdmissionView:
-        if self._recovery is not None and self._recovery.unsaved(request_id):
-            raise RecoveryRefused("An unsaved plan cannot execute.")
+        if self._recovery is not None:
+            if self._recovery.unsaved(request_id):
+                raise RecoveryRefused("An unsaved plan cannot execute.")
+            if not task and request_id in self._lifecycle.request_tasks((request_id,)):
+                raise RecoveryRefused("Execute this plan from its desktop task.")
         state, artifact = self._selection_state(request_id)
         with self._lock:
             if self._plan_selections.get(request_id) is not state:
                 raise ValueError("plan changed before execution")
             if state.phase == "committing":
                 return ExecutionAdmissionView("in-flight", state.revision, state.phase)
-            if state.phase == "committed":
+            if state.phase in ("committed", "save_uncertain"):
                 return ExecutionAdmissionView(
                     "frozen", state.revision, state.phase, state.execution_session
                 )
@@ -2655,7 +2659,10 @@ class NamiSyncService:
         with self._lock:
             if self._plan_selections.get(state.plan_token.request_id) is state:
                 state.execution_session = execution.session
-                state.phase = "committed" if execution.session is not None else "reviewing"
+                state.phase = (
+                    "committed" if execution.session is not None
+                    else "save_uncertain" if execution.save_uncertain else "reviewing"
+                )
 
     def start_inventory(
         self,
@@ -3643,6 +3650,12 @@ class NamiSyncService:
             if not self._recovery_ready:
                 raise RecoveryRefused("The desktop databases have not been adopted.")
             prior = self._lifecycle.stage_start(admission, str(session_id), request_id)
+            decision = None
+            if execution is not None:
+                state = execution.selection
+                admitted, plan_id = self._task_setup(task_id)
+                assert state is not None and plan_id == state.plan_token.request_id
+                decision = self._runtime.recovery_execution(request, plan_id, state.revision, admitted.options)
             saved = False
             try:
                 with self._runtime.recovery_admission(kind, request) as stamp:
@@ -3650,11 +3663,13 @@ class NamiSyncService:
                         task_id, str(session_id), kind, request_id, prior,
                         None if setup is None else setup.folders,
                         None if setup is None else self._runtime.recovery_options(setup.options),
-                        replacement, stamp,
+                        replacement, stamp, decision,
                     )
                     saved = True
             except BaseException as error:
                 if not saved:
+                    if execution is not None and isinstance(error, RecoveryUncertain):
+                        execution.save_uncertain = True
                     raise
                 # The claims were being released after acceptance.
                 retire_exception_graph(error)

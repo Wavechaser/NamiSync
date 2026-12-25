@@ -117,6 +117,21 @@ def _selection_plan() -> tuple[Plan, tuple[PlanOperation, ...]]:
     return _plan(operations), operations
 
 
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_incomplete_coverage_excludes_removals_even_on_explicit_reselection(side):
+    plan, (folder, child, leaf, cleanup, noop) = _selection_plan()
+    plan = replace(plan, **{f"{side}_complete": False})
+    plan = replace(plan, fingerprint=plan_fingerprint(plan))
+    decision = derive_execution_selection(plan)
+    assert decision.selection == {folder.op_id, child.op_id, noop.op_id}
+    assert not decision.requires_destructive_confirmation
+    assert {item.op_id for item in decision.exclusions if item.reason == ExclusionReason.INCOMPLETE_SCAN} == {
+        leaf.op_id, cleanup.op_id,
+    }
+    with pytest.raises(ValueError, match="safety-excluded"):
+        apply_selection_mutation(plan, frozenset(), reselect=frozenset({leaf.op_id}))
+
+
 def test_br_g_12_user_deselection_cascades_and_reselection_closes_upward() -> None:
     plan, (folder, child, leaf_removal, cleanup, noop) = _selection_plan()
 

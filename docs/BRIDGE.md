@@ -529,6 +529,11 @@ the earlier action's outcome. Unknown starts, execution admission, release and
 Close keep their own fences. Task Close exposes the same blocking reason used
 by its handler.
 
+For Execute, `save_uncertain` means the durable admission could not be
+confirmed. Keep the review locked even if a task listing shows no session.
+Follow [the admission rules](INTERFACES.md#uncertain-execution-admission)
+when the reply itself is lost.
+
 The browser uses one attempt/completion path for direct and asynchronous
 commands. Original-result observation is optional state on that attempt, not a
 second delivery registry or result adopter. Ordinary read deadlines retain only
@@ -751,7 +756,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `mutate_plan_scope` | `{task_id:TaskId,command_id:HexId,expected_view_revision:SafeInt,expected_selection_revision:SafeInt,selected:boolean}` | `PlanViewSummary` | observed original result; 5 s feedback; no mutation replay |
 | `mutate_plan_highlight` | `{task_id:TaskId,expected_view_revision:SafeInt,expected_highlight_revision:SafeInt,gesture:"clear"\|"replace"\|"toggle"\|"extend"\|"add-range",node_id:null\|NodeId}` | `PlanViewSummary` | current-state recovery; 5 s feedback; no mutation replay |
 | `mutate_plan_highlighted_selection` | `{task_id:TaskId,command_id:HexId,expected_view_revision:SafeInt,expected_highlight_revision:SafeInt,expected_selection_revision:SafeInt,selected:boolean}` | `PlanViewSummary` | observed original result; 5 s feedback; no mutation replay |
-| `start_execution` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,destructive_acknowledged:boolean}` | task/session start or `{disposition:"in-flight"\|"frozen"\|"conflict"\|"confirmation-required",revision:SafeInt,state:"reviewing"\|"committing"\|"committed",session:null\|{request_id:HexId,session_id:HexId}}` | observed original result; 5 s feedback; no mutation replay |
+| `start_execution` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,destructive_acknowledged:boolean}` | task/session start or `{disposition:"in-flight"\|"frozen"\|"conflict"\|"confirmation-required"\|"preflight-refused",revision:SafeInt,state:"reviewing"\|"committing"\|"committed"\|"save_uncertain",session:null\|{request_id:HexId,session_id:HexId},refusal:null\|{origin:"preflight",codes:[RefusalCode]}}` | observed original result; 5 s feedback; no mutation replay |
 | `control_execution` | `{task_id:TaskId,session_id:HexId,action:"pause"\|"resume"\|"cancel"}` | `{code:string,session_id:HexId,before:null\|string,after:null\|string,detail:string,accepted:boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `cancel_task_session` | `{task_id:TaskId,session_id:HexId}` | as `control_execution`; a session that is no longer the task's own answers `code:"not-found"`, `accepted:false` | observed original result; 5 s feedback; no mutation replay |
 | `control_all_tasks` | `{action:"pause"\|"resume"\|"cancel"}` | `{paused:SafeInt,held:SafeInt,already_pausing:SafeInt,still_running:SafeInt,resumed:SafeInt,canceling:SafeInt}`; every key is always present. Resume all reports only `resumed`, Cancel all only `canceling`, and Pause all neither; a nonzero count another action owns is malformed. `canceling` counts the sessions this call asked to cancel, not ones that ended `canceled` | async-small; observed original result; 5 s feedback; no mutation replay |
@@ -1017,7 +1022,9 @@ collapse/window; population semantics are owned by PRESENTATION.
 
 `PlanViewSummary` has an exact key set, checked by `validatePlanViewSummary` in
 `bridge.js`. The view disposition is `opened|current|applied|noop|conflict|in-flight|frozen`;
-selection state is `reviewing|committing|committed`. `PlanWindowRow` is the exact
+selection state is `reviewing|committing|committed|save_uncertain`.
+The last state preserves the frozen review across a lost reply without
+claiming a session or authorizing a second start. `PlanWindowRow` is the exact
 source-owned projection row serialized by `commands.py`; all scalar counts and
 revisions remain JavaScript-safe. `NodeId` is `node-` plus 32 lowercase hex
 digits. `PlanFilter` is one of the exact plan operation/status filter values

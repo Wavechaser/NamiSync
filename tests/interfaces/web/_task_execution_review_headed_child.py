@@ -228,6 +228,14 @@ class _ExecutionReviewPhase:
                 if self.failure is not None:
                     return result
                 try:
+                    if (name == "start_execution" and self.registry is not None
+                            and payload.task_id == self.plan["task_id"]):
+                        store = self.registry._lifecycle._recovery.store
+                        saved, = (row for row in store.read() if row.task_id == payload.task_id)
+                        if (saved.request_id != result.request_id or saved.session_id != result.session_id
+                                or saved.execution.plan_request_id != payload.request_id
+                                or saved.execution.revision != payload.expected_revision):
+                            raise ValueError("execution receipt differs from durable admission")
                     self._record_locked(name, admitted, self.ordinal, payload, result)
                 except BaseException as error:
                     self.failure = type(error).__name__

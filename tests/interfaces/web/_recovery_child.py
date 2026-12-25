@@ -123,7 +123,13 @@ def run():
             raise AssertionError("expected process death")
 
         def rail():
-            return [asdict(task) for task in store.read()]
+            tasks = [asdict(task) for task in store.read()]
+            for task in tasks:
+                if task["execution"] is not None:
+                    commitment = task["execution"]["commitment"]
+                    commitment["selection_digest"] = commitment["selection_digest"].hex()
+                    commitment["committed_at"] = commitment["committed_at"].isoformat()
+            return tasks
 
         if scenario in ("read", "append"):
             assert not service._dispatcher.list()
@@ -138,6 +144,7 @@ def run():
                     "close-only" if task.close_only else "interrupted" if task.unresolved and not terminal else "ready"
                 )
                 assert row.session_id is row.request_id is row.session_state is row.plan_request_id is None
+                assert row.execution_session_id is None
                 assert row.prior_session_id == task.session_id and not row.session_released
                 assert row.task_kind == ("inventory" if task.options is None else "sync-plan")
                 setup = registry.read_task_setup(row.task_id)
@@ -198,8 +205,12 @@ def run():
                 command_id="7" * 32, wire_intent=("retry",),
             )
         elif scenario == "execute":
+            operation, = service._runtime.get_plan(old.request_id).plan.operations
+            service.mutate_selection(old.request_id, 0, deselect=(operation.op_id,))
+            service.mutate_selection(old.request_id, 1, reselect=(operation.op_id,))
+            assert rail() == before
             registry.start_execution(
-                old.task_id, request_id=old.request_id, expected_revision=0,
+                old.task_id, request_id=old.request_id, expected_revision=2,
                 destructive_acknowledged=False, command_id="8" * 32, wire_intent=("execute",),
             )
         else:

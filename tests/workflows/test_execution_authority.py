@@ -54,7 +54,7 @@ from namisync.core.session import (
     RunContext,
     SessionState,
 )
-from namisync.modules.preflight import observe
+from namisync.modules.preflight import observe, preflight
 from namisync.workflows.models import (
     ExecuteContinuation,
     ExecutionCheckpoint,
@@ -79,6 +79,27 @@ from tests.workflows._post_execution_fixtures import (
     _verify_all,
     _verify_continuation_fixture,
 )
+
+
+@pytest.mark.parametrize("side,code", [
+    ("source", RefusalCode.INCOMPLETE_SOURCE_SCAN),
+    ("target", RefusalCode.INCOMPLETE_TARGET_SCAN),
+])
+def test_incomplete_removal_cannot_be_authorized_by_a_matching_digest(side, code):
+    removal = replace(_operation(9), kind=OperationKind.TRASH)
+    initial = _execution_set(removal)
+    plan = replace(initial.plan, **{f"{side}_complete": False})
+    plan = replace(plan, fingerprint=plan_fingerprint(plan))
+    execution = replace(initial, plan=plan, commitment=replace(initial.commitment, plan_fingerprint=plan.fingerprint))
+    verdict = preflight(ExecutionReview(plan, execution.selection, execution.run_id, {}), _observed_world())
+    assert any(r.code == code and r.op_id == removal.op_id for r in verdict.refusals)
+    recordings = []
+    result = run_execution(
+        ExecuteContinuation(execution), RunContext(lambda _: None, lambda: None),
+        _deps(executor=lambda *_: pytest.fail("unsafe removal"), verifier=_verify_all, recordings=recordings),
+    )
+    assert result.status is SessionState.REFUSED and result.disposition is Disposition.UNRUN
+    assert not recordings
 
 
 def test_executor_outcome_is_detached_and_bound_to_reviewed_plan_facts() -> None:

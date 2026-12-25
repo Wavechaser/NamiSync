@@ -4,7 +4,7 @@ import {
 } from "./bridge.js";
 import { cause } from "./causes.js";
 import {
-  closeHoldsReview, inventoryAction, planCommand, predecessor, replacement, setupEditable, startRecovery,
+  closeHoldsReview, executionSaveUncertain, inventoryAction, planCommand, predecessor, replacement, setupEditable, startRecovery,
   sessionReleased, sessionState as taskSessionState,
 } from "./task_record.js";
 import { keptNotice, restartOffers, restoredGuidance, startAgainNotice } from "./task_status.js";
@@ -1056,7 +1056,7 @@ export function createSetupCommands({
   }
 
   function blocked(task, kind) {
-    return closeHoldsReview(task) || fixedOutcome(startRecovery(task)) || batchRunning()
+    return closeHoldsReview(task) || executionSaveUncertain(task) || fixedOutcome(startRecovery(task)) || batchRunning()
       || (kind !== "inventory" && originHasPendingBatch(task.id)) || batchTaskBlockReason(task.id) !== null;
   }
 

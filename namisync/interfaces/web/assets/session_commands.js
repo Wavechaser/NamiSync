@@ -69,16 +69,25 @@ export function createSessionCommands({
     }
   }
 
-  // The host finished the original command before its start became uncertain, so
-  // a later list that names no execution ends the attempt. The Plan read then
-  // says whether the selection is editable: a session can exist without the task.
+  function holdUnconfirmedSave(attempt) {
+    attempt.state = "save_uncertain";
+    attempt.recovery = null;
+    renderTasks();
+  }
+
+  // A list without a session cannot distinguish a refused save from an
+  // unconfirmed commit. Keep the attempt until the Plan answers too.
   async function settleUnlistedExecution(task) {
     if (!taskAdmissionUncertain(task)) return;
-    settleExecutionAdmission(task);
+    const attempt = task.attempts.executionAttempt;
     if (await readPlan(task) !== "adopted" || !ownsTask(task)) return;
+    if (task.attempts.executionAttempt !== attempt) return;
     const review = task.review.review;
-    if (review === null || selectionCommitted(task) || taskExecuteAttemptOpen(task) || review.pending !== null) return;
-    review.message = cause("execution_not_started");
+    if (review?.summary.selection_state === "save_uncertain") return holdUnconfirmedSave(attempt);
+    settleExecutionAdmission(task);
+    if (review !== null && !selectionCommitted(task) && review.pending === null) {
+      review.message = cause("execution_not_started");
+    }
     renderTasks();
   }
 
@@ -298,6 +307,7 @@ export function createSessionCommands({
         renderTasks();
         return;
       }
+      if (result.state === "save_uncertain") return holdUnconfirmedSave(attempt);
       if (result.disposition === "preflight-refused") {
         reportExecutionRefusal(task, executionRefusalMessage(result.refusal));
         return;
@@ -311,7 +321,9 @@ export function createSessionCommands({
     } catch (error) {
       if (!ownsTask(task) || task.attempts.executionAttempt !== attempt) return;
       const currentReview = task.review.review;
-      if (error instanceof StartPlanUncertainError) {
+      if (error?.code === "save_uncertain") {
+        holdUnconfirmedSave(attempt);
+      } else if (error instanceof StartPlanUncertainError) {
         attempt.state = "uncertain";
         if (currentReview !== null) currentReview.message = null;
         readUncertainExecution(task);
