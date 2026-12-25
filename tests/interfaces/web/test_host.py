@@ -1105,6 +1105,8 @@ def test_br_g_32_native_folder_picker_is_late_bound_and_uses_public_api() -> Non
 
 
 def test_br_g_32_native_folder_picker_is_nonblocking_single_flight() -> None:
+    from dataclasses import replace
+
     entered = Event()
     release = Event()
     active_lock = Lock()
@@ -1131,7 +1133,8 @@ def test_br_g_32_native_folder_picker_is_nonblocking_single_flight() -> None:
 
     class Slots:
         def store(self, candidate, *, purpose: str, display=None) -> tuple[str, str]:
-            assert candidate == LocationCandidate.literal(r"C:\private\selected")
+            assert candidate == replace(LocationCandidate.literal(r"C:\private\selected"),
+                                        expected_location=(VolumeId("serial", "NTFS"), ""))
             assert purpose == "source"
             assert display == r"C:\private\selected"
             return "slot-" + "1" * 32, display

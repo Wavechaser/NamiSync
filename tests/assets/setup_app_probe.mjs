@@ -764,6 +764,8 @@ cases.set("ledger-restored-drive-choice", async () => {
 cases.set("ledger-restored-queued-pairs", async () => {
   const { harness, callbacks, restore, starts } = await ledgerScenario();
   // Both verified Recent pairs predate the restore. A typed pair remains usable.
+  const children = [TASK_B, TASK_C, `task-${"d".repeat(32)}`];
+  harness.createTask = async () => ({ task_id: children.shift() });
   await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
   await callbacks.onAddPair();
   await callbacks.onAddPair();
