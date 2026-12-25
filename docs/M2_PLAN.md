@@ -960,67 +960,83 @@ scope.
 
 ### Segment D — Look Before Syncing
 
-- **Aim.** See what exists, how two places differ and what uses the space
+- **Aim.** Compare folders, inspect storage and optionally adopt checksums
   without planning a sync.
 - **Entry.** A7, A8 and B9's Setup prefill are complete. D may overlap C.
-  Only D8 needs C. See the [Browse rules](#for-segment-d).
-- **Exit.** Both cards, volume overview, comparison, disk usage and shell
-  actions work together and restore without scanning.
-- **Non-goals.** File changes, ledger access with the switch off and recents
-  from read-only use.
+  D9 checks [Browse recovery](#for-segment-d) against C2 and desktop exit.
+- **Exit.** Both cards, volume overview, comparison, checksum adoption,
+  disk usage and shell actions work through the GUI. Reopening starts nothing.
+- **Non-goals.** Changing files, touching the ledger with recording off,
+  adding recents from read-only use or adopting checksums through Sync.
 
-**Numbering** (2026-12-25). D1 keeps the page and overview. Former D3
-becomes D2 and D3, former D2 becomes D4 through D6, former D4 becomes D7.
-D8 checks both cards against restart. D4 and D7 can start independently.
+**Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
+adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.
+D5 and D8 can start independently.
+
+**Desktop delivery.** Complete the user journey in each feature row. Reuse
+Plan and the existing desktop controls. Check keyboard access, forced colors
+and the default and minimum windows (1280×800 and 1024×640). Leave spacing,
+column order, chart proportions and shade choices easy to tune after use.
+Visual fine-tuning can follow delivery. For later review, prefer the existing
+[gallery](TOOLS.md#editable-gui-launcher) for long paths, one-sided trees,
+unavailable drives and uneven folder sizes.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 No pauses yet. Compare the shared table and stale replies in B's ledger.
 
-- **M2-D1 Browse page and volume overview** (proposed). Build the two-card
-  page with a working metadata-only volume list. Check refresh, unknown
-  media, no disc, a stalled network drive and exit during a query. Bind
-  each scan action only when its owning workflow lands.
+- **M2-D1 Browse page and volume overview** (proposed). Add Browse beside
+  Sync and Integrity in Setup, with Compare folders above Storage. Deliver
+  the metadata-only volume list. Check refresh, unknown media, no disc,
+  a stalled network drive and exit during a query. Connect each scan
+  action as its workflow lands.
 - **M2-D2 Compare two folders and send to Sync** (proposed, after D1).
-  Use the planner's metadata comparison for fresh in-memory scans. Check
-  the merged table against Plan on time granularity, changed case, type
-  conflicts and unreadable entries. Exercise the row limits, filtering,
-  sorting and a prefilled new Sync draft. Even a first visit leaves the
-  ledger absent.
+  Use the planner's metadata comparison for fresh in-memory scans. Reuse
+  Plan's tree, sorting, filtering and Details. Check time granularity,
+  changed case, type conflicts, unreadable entries, row limits and a
+  prefilled new Sync draft that leaves Browse open. Even a first visit
+  leaves the ledger absent.
 - **M2-D3 Record a comparison by choice** (proposed, after D2). Route both
   scans through ordinary Inventory only when the user opts in. Check
   evidence in Details, missing and stale rows, cancellation between sides
-  and switching back off. Decide what an incomplete pair reports and
-  reconcile the [unassigned checksum adoption](#ride-alongs-and-later)
-  before acceptance.
-- **M2-D4 Measure disk usage** (proposed). Before building the walk, run the
+  and switching back off. Settle how to report an incomplete pair before
+  acceptance. Recording alone never adopts a checksum.
+- **M2-D4 Adopt checksums in Browse** (proposed, after D3). Offer a separate
+  [counted confirmation](#checksum-adoption) for a recorded comparison or
+  a folder subtree. Check filtered and collapsed rows, changed evidence on
+  either side, a replaced file, a missing drive and a lost reply. Run
+  Verify on files with equal metadata but different bytes.
+  Cover older databases and provenance through Inventory, Details and
+  History. Settle direction, single-file actions and chaining at acceptance.
+- **M2-D5 Measure disk usage** (proposed). Before building the walk, run the
   [size probes](#size) and [scale comparison](#scale) on agreed fixtures
   and an authorized volume. Record missing cases, time and peak memory in
   PERFORMANCE. Propose both walls and the walk method. Reopen logical size
   on surprising divergence. This row authorizes no product changes.
-- **M2-D5 Inspect folder and volume totals** (proposed, after D4). Also
+- **M2-D6 Inspect folder and volume totals** (proposed, after D5). Also
   requires D1 and settled size and scale decisions. Deliver a read-only
   walk, aggregate tree and flat table. Test custody, cancellation, trash,
   temps, unreadable areas, the Windows exclusion and volume remainder.
   Exercise both walls, subtree sorting, drift, a replaced folder and
   vanished Back targets. No ledger, History run or recents.
-- **M2-D6 Navigate space by folder** (proposed, after D5). Add the settled
-  icicle to the same folder navigation. Verify that table and chart agree
-  on focus and totals, including the remainder, with keyboard navigation,
-  narrow windows and forced colors. Resolve the [chart decisions](#open-questions)
-  and whether to include the Plan link before acceptance.
-- **M2-D7 Shell actions across pages** (proposed, after A6b). Start with Plan
+- **M2-D7 Navigate space by folder** (proposed, after D6). Put the icicle
+  to the left of the location and table card. Check shared hover, folder
+  navigation, totals and remainder, keyboard access, narrow windows,
+  accent shades and forced colors. Tune the [chart](#chart) on real trees.
+  Decide whether to include the [Plan link](#open-questions) at acceptance.
+- **M2-D8 Shell actions across pages** (proposed, after A6b). Start with Plan
   and Inventory. Settle the [side and missing-item rules](#shell-actions-detail)
   first. Test bounded server-owned identities, both sides, a changed drive
   letter, missing paths, clipboard and real native dialogs. Never launch a
   file. Cover all existing path rows here. Later views include the actions
   when they land.
-- **M2-D8 Reopen Browse tasks** (proposed, after D1–D7). Also requires C2.
-  Restore only paths and the comparison switch. Test both cards through
-  restart, tab selection, explicit Scan, moving between cards and Send to
-  Sync. Check shell actions across views and no unsolicited reads of file
-  contents, scan, ledger update or recent entry on restore.
+- **M2-D9 Reopen Browse tasks** (proposed, after D1–D8). Use C2 and C10.
+  Restore only paths and the comparison switch. Test both cards
+  through exit, restart, tab selection, explicit Scan, moving between cards
+  and Send to Sync. Check shell actions across views. No automatic scan,
+  file content read, ledger update, recent entry or replay of an adoption
+  confirmation on restore.
 
-#### Shared by D2 and D5
+#### Shared by D2 and D6
 
 The first scan to land owns rail admission, replacement and release.
 The other reuses it and repeats the cases with
@@ -1247,8 +1263,8 @@ Ride-alongs never block M2. Each is specified under
    allows D's in-task snapshots; Drive-type awareness, with the quiet advisory
    for a disk key that cannot be read.
 
-Unassigned: Checksum adoption, whose Browse home needs D3. Later: MCP adapter and
-Hydration-proof scanning (postponed), and Scheduling (beyond M2).
+MCP adapter and Hydration-proof scanning are postponed. Scheduling is
+beyond M2.
 
 ## Feature Specification
 
@@ -1299,32 +1315,35 @@ each recovery situation are in
 
 ### For Segment D
 
-**Browse page** (D1–D3, D5 and D8, user, 2026-11-19 to 2026-11-22). One page with two cards.
+**Browse page** (D1–D3, D6 and D9, user, 2026-11-19 to 2026-11-22,
+updated 2026-12-26). Add Browse as the third task type on
+[editable Setup](DESKTOP_UI.md#navigation). Stack two cards vertically.
 
-- **Browse card.** Answers "what exists in A and B, and how do they differ?"
-  without planning a sync: a title, two path boxes and one row with the button
-  and options, so it stays shorter than Sync's Setup.
-- **Storage card.** A path box with Scan on one row, then the Volume overview.
-  A path scans that folder; a volume row scans the whole volume.
-- **Moving between them.** A folder shown on the Storage card can be compared
-  with another on the same page. Send to Sync opens a new Sync task's Setup
-  draft prefilled with a comparison's paths, as Edit setup prefills one, and
-  never closes the Browse task.
-- **Tasks.** Every started comparison or disk usage scan is a rail task and
-  counts toward the task bound. Pause all and Stop all treat a running one as a
-  scan and leave a finished one alone. After a restart an open one keeps only
-  its paths and the ledger switch, and offers Scan.
-- **Ledger switch**, on comparisons only, off by default. Off, both scans stay
-  in memory and the ledger is never touched. On, they run as ordinary Inventory
-  scans, so last-observed times, last-used paths, evidence status beside each
-  file and Checksum adoption come with them. There is no read-only ledger mode:
-  it would duplicate Inventory's stale and missing reconciliation without its
-  writes. Volume-wide disk usage scans never record.
+- **Compare folders.** Use Setup's path fields, pickers and clear buttons
+  for A and B. Put Compare and Record in Inventory on one row below them.
+- **Storage.** A path box with Scan on one row, then the volume overview.
+  A path scans that folder. A volume row scans the whole volume.
+- **Moving between them.** A folder shown on Storage can be compared with
+  another on the same page. Send to Sync opens a new, prefilled Sync draft
+  and leaves Browse open. Compare symmetrically. The proposal
+  is to use A as source and B as target for Send to Sync, with Swap in
+  Setup before comparison.
+- **Tasks.** Each started comparison or disk usage scan is a rail task and
+  counts toward the task bound. Apply the [scan controls](#session-behavior).
+  On restart keep only the paths and recording switch. Offer an explicit
+  scan. Never carry a selection or approval forward.
+- **Record in Inventory.** This switch applies only to comparisons and
+  defaults off. When off, both scans stay in memory without ledger access.
+  When on, ordinary Inventory scans update last-observed times and
+  last-used paths and show evidence status. [Adopt checksums](#checksum-adoption)
+  requires a separate user action. There is no read-only ledger mode.
+  Disk usage never records.
 - **No recents from read-only use** (disk usage scans, and comparisons with the
   switch off). They would make a read-only page create and write the ledger. If
   wanted later, they belong in UI state.
-- **Row limits.** Up to 150,000 rows, with an advisory past 120,000: before the
-  scan only when an earlier recorded scan gives a count, and during it when the
+- **Comparison row limits.** Up to 150,000 rows. Give an advisory before
+  scanning only when recording is on and an earlier recorded count exceeds
+  120,000. During either kind of comparison give the advisory when the
   count passes 120,000 ("approaching the limit; a narrower folder avoids a
   refusal"), without stopping it.
 - **Navigation.** Back, Forward and the breadcrumb move between folders of the
@@ -1339,14 +1358,16 @@ each recovery situation are in
   snapshot, released when the new scan is admitted, and there is no Back across
   snapshots. A canceled new scan leaves "Canceled: Rescan, or go back to
   Browse".
-- **While a scan runs** Browse home stays available, and submitting from it
-  cancels that scan without confirmation, because stopping a read-only scan
-  loses nothing. Today's replacement refuses until the old task's session is
-  released ([INTERFACES](INTERFACES.md#replacing-a-task)). The first Browse
-  workflow has to add that step.
-- **Snapshots go stale, harmlessly.** Rescan gives the current census. A
-  comparison reads nothing again until Rescan. Disk usage keeps the folder tree
-  and totals and lists the focused folder's files from disk.
+- **While a scan runs** Browse home stays available. Resubmitting cancels
+  the scan without confirmation. Wait for its [release](INTERFACES.md#replacing-a-task)
+  before admitting the replacement. With recording on, cancellation leaves
+  any completed Inventory writes intact. The proposed D3 behavior is to
+  identify which side recorded and explain that the comparison is incomplete.
+  A scan replacement never grants permission to adopt.
+- **Snapshots.** Rescan gives the current census. Browsing a comparison
+  uses the snapshot. Explicit adoption and shell actions make their own
+  checks. Disk usage keeps the folder tree and totals and lists the focused
+  folder's files from disk.
   - Full walks, including a rescan of one subtree, wait for volume custody.
     Listing one focused folder does not: it is a read-only glance, bounded by
     the per-folder entry wall and a deadline.
@@ -1402,9 +1423,10 @@ ledger.
   fresh scans. The verdict comes from the planner's own comparison, called as a
   pure function, so Browse never says "same" where Send to Sync would plan an
   update. That comparison is private to `modules/planner.py` today.
-- One merged tree table, not two side by side. Rows match by relative path.
-  Columns: Name, Status, A size, B size, A modified, B modified. Order and
-  styling may change at or after implementation.
+- Match by relative path in one merged tree. Reuse Plan's table, column
+  resizing, filters, sorting, Details and context menus where applicable.
+  Start with Name, Status, A size, B size, A modified and B modified.
+  Keep Send to Sync visible. Omit execution selection and checkboxes.
 - Status is Same, Differs, Only in A, Only in B, a file-versus-folder mismatch,
   a name differing only in case, or unreadable. It is a column because color
   cannot carry it alone. Folder rows show a count ("3 differences").
@@ -1414,8 +1436,49 @@ ledger.
 - Checksums are not a column. With the ledger switch on, Details says whether a
   pair's checksums agree or differ.
 
-**Disk usage view** (D4–D6) and **Shell actions** (D7) are specified under
+**Disk usage view** (D5–D7) and **Shell actions** (D8) are specified under
 [Disk Usage View Detail](#disk-usage-view-detail).
+
+#### Checksum adoption
+
+D4 brings this into M2 through Browse alone (user, 2026-12-26). Use a
+recorded comparison to give a matching file an expected checksum
+without copying or hashing either file. Sync plans and execution stay
+unchanged.
+
+- **Scope.** Offer the whole comparison from the toolbar and a complete
+  subtree from a folder's context menu. Resolve scope from the reviewed
+  comparison, including collapsed and filtered-out descendants. Sorting,
+  filtering and highlighting never change eligibility. No persistent
+  multiselection. If subtree support proves unexpectedly difficult, ship
+  only the whole comparison action and omit the folder action. Never
+  broaden a requested subtree to the whole tree.
+- **Review.** Show direction, both paths, the eligible count and any
+  disagreements. Explain that contents have not been compared and Verify
+  is still needed. Only the pairs counted in the review may be adopted.
+  A pair that becomes eligible later waits for a new review.
+- **Eligibility.** Require a matched pair of ordinary files with equal
+  planner metadata. The donor's evidence must match its current observation
+  and have no invalidation. The recipient must lack evidence. Never replace
+  a checksum. Report differing existing digests as disagreements.
+- **Recheck.** Reuse ordinary volume custody and the read-only preflight
+  observer for fresh root and descendant checks. Compare each file with
+  its own reviewed version and managed attributes, as for a Sync no-op.
+  Apply the planner's timestamp tolerance only between folders. Require
+  each file's own reviewed timestamp and identity where available.
+  Equal metadata cannot prove equal bytes.
+- **Recording.** Under the shared maintenance claim, the recorder checks
+  both Inventory rows together before writing. Require the reviewed donor
+  digest and a recipient still without evidence. Skip and report changed
+  pairs. Leave donor evidence unchanged. Record the adopted checksum and
+  its original source on the recipient. Keep it unverified and never advance
+  `last_verified_at`. Baseline skips it. Verify reads the recipient and
+  confirms the digest or reports a mismatch against the adopted evidence.
+  Account for the affected core, ledger and History formats.
+- **Open choices.** A to B is proposed, with Swap before comparing.
+  A single-file action is optional. Prefer chaining if retaining the
+  original source and adoption depth is economical. Otherwise require an
+  independent successful Verify before an adopted row can donate.
 
 ### Specified Ride-Alongs
 
@@ -1560,39 +1623,6 @@ ledger.
   snapshot (a new snapshot version), so a page reload keeps the chart. Pause, a
   new phase and a Gap show as breaks, never invented rates. Execution and
   post-copy Verify are separate series.
-- **Checksum adoption** (user, 2026-11-20 and 2026-11-21). Copies content
-  evidence between locations for metadata-equal pairs, so existing duplicate
-  backups gain checksums without hashing. The next Verify confirms or mismatches
-  them.
-  - **Homes.** First, sync execution: a reviewed, fingerprinted plan option,
-    with the adoptable count shown in review, that extends `record_noop`
-    ([RECORDER](RECORDER.md)). Second, a Browse comparison with the ledger
-    switch on, behind a counted confirmation that plays review's role, possibly
-    in either direction. Both call one workflow operation over the db layer's
-    conditional primitive. Browse's write takes the shared maintenance claim.
-  - **Eligibility.** The origin's evidence is current: its attested stats match
-    its current observation and carry no invalidation. The receiving row has no
-    evidence. A different existing digest is never overwritten and is reported
-    as disagreement.
-  - **What it records.** A new provenance naming the original origin (the row
-    whose bytes were read) and the number of adoption steps, never the
-    intermediate row; adoption may chain. It never advances `last_verified_at`,
-    and the state stays unverified. Baseline skips the row, and a later mismatch
-    is labelled as differing from the adopted origin. The row says what was
-    observed, not that target bytes were read.
-  - **It rides on the no-op.** Adoption is recorded only as part of a no-op that
-    succeeded, so a failed preflight or live-stat re-check takes it down too. No
-    adoption change may relax, bypass or reinterpret those checks, or carry
-    other changes in under them. In Browse, the same live-stat re-check is the
-    prerequisite.
-  - **Evidence that changes after review.** Each pair is checked again as it is
-    written: the origin still has the reviewed current digest and the receiving
-    row still has none. Any change skips the pair, which is not a failure: the
-    no-op is still recorded and the result says "12 adoptions skipped because
-    evidence changed since review". A pair that becomes eligible after review is
-    never adopted.
-  - The new `Provenance` value changes core, ledger and History contracts, under
-    their format versions; there are no data epochs.
 - **MCP adapter.** Postponed; study it opportunistically. A thin adapter over
   the same service and commands, under [BRIDGE](BRIDGE.md)'s ingress contract.
   Read-only and planning tools come first; commitment follows the CLI's
@@ -1653,7 +1683,10 @@ when `.synctrash` and displaced versions grow, and before a first sync.
 
 ### Page
 
-The layout stays cheap to change at or after implementation.
+D6 delivers a complete location and table card. D7 adds the icicle on
+its left. Keep the breadcrumb, Back and Forward, location totals, Rescan
+and table together in the right card. Both views share one focused folder
+and navigation history. Keep the split and proportions easy to adjust.
 
 - **Table:** the focused folder's direct children. Columns: Name, Size (with a
   "% of parent" bar) and Modified, plus Contents ("N files, M folders") while
@@ -1667,9 +1700,9 @@ The layout stays cheap to change at or after implementation.
   horizontally inside blocks; blocks too short for a line rely on hover.
   Clicking a block focuses that folder. Below a width threshold the chart
   collapses behind a toggle.
-- A breadcrumb above both re-roots the view, and Back and Forward move between
-  focused folders. Hovering a block highlights its row, and the reverse. The
-  table is the accessible source of truth.
+- Breadcrumb, Back and Forward move both views together. Hovering a block
+  highlights the corresponding row and vice versa. The table remains the
+  accessible source of truth when the chart is hidden.
 
 ### Size
 
@@ -1727,18 +1760,27 @@ The layout stays cheap to change at or after implementation.
   largest *N* child folders (about 5) whose share passes a threshold (such
   as 2% of the focused folder). The rest, parent total minus drawn children, is
   one neutral block. No merge pass is needed, and *N* × depth fixes the payload.
-- The chart is `aria-hidden`; the table, breadcrumb and keyboard focus carry the
-  same navigation. Forced colors use system colors with outlines.
+- Start with the seven Windows accent shades as a ramp by depth (user,
+  2026-12-26). Emphasize the hovered or focused path. Use the existing
+  [appearance system](DESKTOP_UI.md#palette-and-semantic-channels) to
+  expose chart roles. Try different accent colors in light and dark themes
+  before tuning the ramp. Keep the remainder neutral.
+- The chart is `aria-hidden`. The table, breadcrumb and keyboard focus
+  carry the same navigation. Forced colors use system colors with outlines.
 
 ### Session Behavior
 
-- **Waiting for a volume.** A scan takes ordinary volume custody. While it
-  waits, the view names the blocking task with a link: "Waiting for *task* to
-  finish on F:. Pausing it lets this scan run now; it resumes after the scan."
-  The dispatcher stays domain-blind; the adapter maps the blocking session to
-  its task.
-- **Cancel and Rescan, no Pause:** a read-only scan has no continuation worth
-  keeping.
+- **Volume waits.** Apply [holds and waits](DISPATCHER.md#holds-and-waits)
+  to both Browse scans. Show a local blocker with a link when the host
+  can identify it. Distinguish a wait for another NamiSync process. A
+  resource wait can clear on its own. A user hold always needs explicit
+  release. Browse never resumes another task.
+- **Scan controls.** Start with Cancel and Rescan. Running scans have no
+  individual Pause or Resume. Pause all holds scans waiting to start and
+  leaves running scans alone. Resume all releases holds. Stop all cancels
+  outstanding scans. Apply the ordinary scan rules on desktop exit. Keep
+  no continuation. Reconsider in-process pause only if D5 measurements
+  warrant it.
 - **Settled only at first.** The chart appears when the scan completes; until
   then the progress bar is indeterminate. A progressive chart is a later option.
 
@@ -1789,13 +1831,9 @@ whether or not disk usage lands. The actions exist nowhere today.
 
 ### Open Questions
 
-1. Chart palette: a single accent or neutral lightness ramp by depth, with the
-   hovered or focused path emphasized (proposed), or a hue per top-level branch,
-   which conflicts with the [reserved semantic hues](FEATURES.md#desktop-ui) and
-   needs an explicit user decision.
-2. Whether Plan's capacity link ("See what's using target space", opening this
+1. Whether Plan's capacity link ("See what's using target space", opening this
    view on the target with `.synctrash` highlighted) belongs in the first slice.
-3. Level count, *N*, threshold and collapse width, tuned on real volumes.
-4. Wall values, after measurement.
+2. Level count, *N*, threshold, shading and collapse width, tuned on real volumes.
+3. Wall values, after measurement.
 
 The proposed sequence is in [Segment D](#segment-d--look-before-syncing).

@@ -5,27 +5,23 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Segment C — C6 through C10 delivered, 2026-12-26, against `5361ebb2`
+## M2 Segment D design — 2026-12-26, against `32d9f42f`
 
-**Done** — [C6–C10](M2_PLAN.md#further-recovery-work) are complete on
-`milestone2`. Cross-process waits have their own CLI JSON line. Saved
-Sync and integrity pauses resume the same run. An unavailable inventory
-row gets one Not checked error. [History v12](HISTORY.md#related-desktop-runs)
-links recorded desktop attempts from this version onward. [Exit](INTERFACES.md#closing-the-desktop)
-pauses first and keeps the decision reversible.
-
-**Verified** — Independent diff and integrated reviews for each checkpoint.
-Final ordinary suite 11,775 passed with six environmental skips, all 13
-import contracts held and 26 installed private-desktop journeys passed.
-BR-G-42 passed at [C6](../evidence/EV-0067/README.md),
-[C7](../evidence/EV-0068/README.md) and [C9](../evidence/EV-0069/README.md).
-No task-created worktrees or branches remain.
+**Done** — [Segment D](M2_PLAN.md#segment-d--look-before-syncing) now has
+nine proposed rows. [Checksum adoption](M2_PLAN.md#checksum-adoption)
+belongs to Browse in D4. D5 measures disk usage. D8 covers shell actions.
+C1 through C10 are complete on `milestone2`.
 
 **Next** — No further row is authorized. C11 remains proposed for the
-combined restart journey. Segment D, G25 and release remain proposed.
+combined restart journey. For D, review the [Browse decisions](M2_PLAN.md#for-segment-d)
+and settle the open choices as each row is accepted. G25 and release
+remain proposed.
+
+**Verified** — The plan rendered with 139 checkpoints. All 17 page tests,
+local links and diff checks passed. See [C6–C10](M2_PLAN.md#further-recovery-work)
+and the handoff at `32d9f42f` for the desktop gates and remaining gaps.
 
 **In flight** — None.
 
-**Not verified** — Real sign-out or shutdown, physical drive removal,
-foreground release suite or unrelated benchmarks. Windows session messages
-were sent to a private test window. Offline cases used controlled fixtures.
+**Not verified** — Planning only. No Segment D implementation or desktop
+journey. The disk usage probes still need agreed fixtures and a volume.

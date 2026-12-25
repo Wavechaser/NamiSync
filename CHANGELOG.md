@@ -471,7 +471,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - A live event gap is disclosed and not repaired from History, as the product
   has always done; the unused repair rule is gone.
 
-#### Close Segment B and plan recovery and Browse (2026-12-25)
+#### Close Segment B and plan recovery and Browse (2026-12-25 – 2026-12-26)
 
 - Recorded the user's closure of B. Split the proposed work into C1–C11
   and D1–D8 in [M2_PLAN](docs/M2_PLAN.md), with dependencies, verification
@@ -492,6 +492,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Refined C6–C11. Recoverable Resume failures keep work paused. Related
   attempts in History are optional. Only admitted pairs survive exit as
   tasks. A pause that cannot survive exit needs a warning only.
+- Revised [Segment D](docs/M2_PLAN.md#segment-d--look-before-syncing)
+  to D1–D9. Planned checksum adoption in Browse for a recorded comparison
+  or folder subtree. Settled the two-card Setup, shared Plan controls,
+  left-hand icicle and scan behavior. Visual tuning can follow delivery.
 
 #### Condense the M2 plan into a delivery record (2026-12-25)
 
