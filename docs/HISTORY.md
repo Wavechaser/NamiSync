@@ -174,8 +174,10 @@ ends before B, both cutoffs in UTC. They trust the system clock: nothing
 guards against a wrong one, and crossing time zones shifts them by about a day. A stage already applied or removing no
 receipts is skipped. Each stage reports runs, items, receipts and the range
 of end times. The review also reports `reclaimable_bytes` (free pages times
-page size), even with both stages empty. One framed token binds the runs,
-stages and exact receipts, independent of the cutoffs and free space.
+page size), even with both stages empty. One framed digest binds the runs,
+stages and exact receipts, independent of the cutoffs and free space. The token
+a user confirms also binds the two reviewed dates (`_prune_review` in
+`workflows/runtime.py`).
 
 Stage one removes successful no-ops and folder creations, skipped, canceled
 and deferred operations, and verified, baselined and canceled integrity
