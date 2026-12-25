@@ -1228,9 +1228,12 @@ domain-blind and workflow-owned continuation meaning remains outside dispatcher.
   not to the window-instance mutex. A process without the lock writes nothing
   to the store.
 - A CLI run is a foreground session in its own process-local queue. It never
-  reads, writes, releases or owns the durable queue. Its only interlocks with
-  the desktop are volume custody and database claims. A cross-process custody
+  inspects, writes, releases or owns the desktop queue. A cross-process custody
   wait is explicit on both sides ([DISPATCHER](DISPATCHER.md#holds-and-waits)).
+  For maintenance only (user, 2026-12-25, planned for C1), db may check under
+  the database claims whether saved work blocks the requested operation.
+  Return yes or no. No task details, counts or queue controls cross that
+  boundary. Failure to check never counts as clearance.
 - An entry exists only because a user admission created it (current). The
   scheduler, launch, a wakeup and a release never create one.
 - One commitment authorizes at most one execution run: one run id, admitted

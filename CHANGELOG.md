@@ -408,6 +408,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Refined C1–C5 around admission, maintenance, writer lifetime, reviewed
   plans and queued work. Proposed the decisions and crash cases to settle
   before implementation.
+- Narrowed the planned maintenance check to yes or no. C3 reuses History's
+  existing Open in Setup where available. C5 preserves unstarted work on
+  exit. Dropped the separate rollback study and proposed which recovery
+  writes must succeed before work can proceed.
 
 #### Condense the M2 plan into a delivery record (2026-12-25)
 
