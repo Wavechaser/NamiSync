@@ -5,28 +5,31 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Segment C — C3 and C4 delivered, C5 paused, 2026-12-25, against `d12ae5ba`
+## M2 Segment C — C5 parked after fresh review, 2026-12-25, against `383c9e13`
 
-**Done** — C3 reconciles interrupted desktop attempts (`81851eff`).
-C4 binds Execute to its reviewed revision and original run (`edb4b39b`).
-The user's proposed G25 is included unchanged. No G25 work is authorized.
+**Done** — C3 and C4 remain delivered. C5's approved shared rule now
+governs restored check actions. The fresh reviewer cleared it and found
+a separate stale direction after Stop all. See the
+[C5 proposal](M2_PLAN.md#recovery-checkpoints).
 
-**Verified** — Independent diff and integrated reviews for both. At C4
-11,554 ordinary tests passed with six skips, 13 import contracts and 22
-installed private-desktop journeys passed. See [Segment C](M2_PLAN.md#recovery-checkpoints).
+**Verified** — Both inventory browser probes and all 13 import contracts
+passed. Installed Verify copied opened details without follow-up actions.
+Open anyway then Resume all passed. After Stop all the target stayed empty
+and the button disappeared, but the card still directed the user to it.
 
-**Next** — C5 remains accepted. [SCOPE](procedures/SCOPE.md#review-rounds)
-requires the user's decision on the C5 action review in the register.
-After approval, rebuild from the recovery diff on `milestone2`, retaining
-the current register and handoff. Apply the shared decision once under
-fresh review. Do not merge or cherry-pick the recovery commit.
+**Next** — [SCOPE](procedures/SCOPE.md#review-rounds) requires a decision
+on the interrupted-load follow-up. Retain that decision when rebuilding
+the C5 diff against `383c9e13`. Keep the current handoff. Do not merge
+or cherry-pick either recovery commit.
 
-**In flight** — `codex/wip-20261225-1837-c5` at `409f8988` preserves
-52 C5 paths based on `d12ae5ba`. One checkout. No other dirty work.
-The host refuses the extra menu actions. No mutation was observed.
-Focused checks include 18 exit and death cases and separate installed
-Open anyway and Verify copied journeys.
+**In flight** — `codex/wip-20261225-1837-c5` at `b13d0141` preserves
+57 paths including the failing installed Stop all case. One checkout.
+No unrelated changes. The ordinary run passed 11,617 with six skips
+and two failures. The ledger SQL guard matched inserts into recovery's
+owner and inputs tables. Limit its exception to those statements.
+The startup log identifies the missing `quiesce_queue` method on the
+logging test's service double.
 
-**Not verified** — Latest C5 selection, order, audit and fixture changes,
-full ordinary and installed C5 suites, final diff and integrated review.
-No foreground release suite or benchmarks.
+**Not verified** — Corrections, full installed group, passing ordinary
+rerun, final diff and integrated review. No foreground release suite or
+benchmarks.

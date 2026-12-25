@@ -807,7 +807,8 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 | Pause | Row | Mechanism | Area | Record | Acceptance |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | C1 | The list and the save independently place a task among its neighbors | Task rail and recovery | C1 order cases below | Met at `341d2e73` |
-| 2026-12-25 | C5 | Controls infer permission separately from a partial view of the task | Restored checks | C5 action review below, [BUG-0342](BUGS.md#bug-0342) | Pending user decision |
+| 2026-12-25 | C5 | Controls infer permission separately from a partial view of the task | Restored checks | C5 action review below, [BUG-0342](BUGS.md#bug-0342) | Met, shared rule approved by user, menu and detail gestures passed |
+| 2026-12-25 | C5 | A direction names a control the page no longer offers | Stop all after an interrupted load | C5 follow-up below, [BUG-0335](BUGS.md#bug-0335) | Not yet applied |
 
 #### Recovery checkpoints
 
@@ -868,8 +869,27 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     six skips, plus 13 import contracts and 22 installed journeys. Incomplete
     scan exclusions and preflight, the first recorder and exact recorder
     reopen remain intact. No wider coverage consolidation.
-- **M2-C5 Restore the queue held** (active, accepted 2026-12-25).
-  - **Action review paused.** A restored check can finish without the live
+- **M2-C5 Restore the queue held** (active, accepted 2026-12-25, parked for the follow-up below).
+  - **Proposed C5 follow-up — Stop all after an interrupted load.**
+    The installed journey killed the owner during opening, restarted,
+    confirmed Stop all and saw Open anyway disappear. The target stayed
+    empty but the card still said "Could not open task" and directed the
+    user to Open anyway. This matches A6a's direction to an absent control
+    (BUG-0335). It differs from A9's conflicting controls (BUG-0342)
+    and B3b's incorrect explanation of a read error (BUG-0446).
+
+    | Route | Consequence | Proposed owner |
+    | --- | --- | --- |
+    | Rail and Setup directions | The interrupted load hides the cancellation and still invites opening | Derive whether the saved input can still be opened from the opening marker and current session in `task_record.js` |
+    | Setup action and click | The button disappears but its handler still relies on the marker alone | Consume the same decision in `task_status.js` and `setup_commands.js`, retaining Setup routing and Close |
+
+    Check execution and integrity, before and after Stop all, including
+    terminal updates followed by a list refresh. No new stored or bridge
+    state, change to Stop or additional start path. Reject the design if
+    cancellation still invites opening, a stopped task reloads its input,
+    or an eligible task loses Open anyway. Include the installed gesture,
+    fresh review and C5 gates in the same atomic delivery.
+  - **Shared rule approved by the user, 2026-12-25.** A restored check can finish without the live
     scan or execution publication required for another action. The host
     refuses these commands. The first review found the toolbar and details,
     the correction review found the separate row menu. As in A9
