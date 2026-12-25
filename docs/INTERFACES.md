@@ -310,15 +310,10 @@ exposes after a restart without inferring `INTERRUPTED` or claiming execution ca
 resume, and its [read shapes](HISTORY.md#bounded-readback) own page limits
 (`1..256`) and watermarks; [pruning](HISTORY.md#pruning) owns `removed_item_count`.
 
-Reliable-event pages are the catch-up source after an ordinary subscriber
-reports `Gap`: retain the last successfully applied non-`Gap` sequence rather
-than the synthetic `Gap` envelope's sequence, fetch through one fixed committed
-sequence, apply available recorded/duplicate envelopes by sequence, report any
-hash-only rejection receipt, consult the summary for
-terminal truth, then resubscribe after the watermark, repeating with a fresh
-traversal if live replay or durability advanced again. Missing sequence numbers
-may be lossy `Progress` events, which history deliberately does not retain, and
-are not themselves durable history loss.
+After an ordinary subscriber reports `Gap`, an adapter discloses it, follows the
+available live events and settles from the terminal result. It does not catch up
+from the reliable-event pages
+([HISTORY](HISTORY.md#subscriber-repair)).
 
 ### Presets, History, Data pages and database maintenance
 
@@ -1782,8 +1777,8 @@ measurement.
   call modules directly.
 - Read current session records and observe through the service's sink API.
 - Treat progress as a replaceable snapshot. Handle bounded state/item/terminal
-  delivery, including `Gap`, durable reliable-event page catch-up through a
-  fixed watermark, and resubscription for an ejected/late ordinary subscriber;
+  delivery, including a disclosed `Gap` and resubscription for an ejected/late
+  ordinary subscriber;
   history has timeout-bounded admission delivery and an atomic finalization
   ownership cutoff that keeps live and retained audit axes equal.
 - Present refusal, cancellation, partial failure, recording-behind, history

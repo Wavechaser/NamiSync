@@ -622,22 +622,18 @@ verified; the ledger's record of the run names its location.
 
 ## Subscriber Repair
 
-A subscriber that receives `Gap` keeps the sequence of its last successfully
-applied non-`Gap` envelope, not the sequence carried by the synthetic `Gap`
-itself, requests durable event pages through one captured committed watermark,
-and applies the available recorded/duplicate envelopes in order while
-deduplicating by sequence. A rejected receipt advances authenticated history
-but has no body to replay; the consumer reports the receipt and uses the
-degraded terminal/summary truth rather than inventing an event. Missing
-lossy-progress sequence numbers are expected and are not reported as history
-loss. A live cursor ahead of the committed window produces the empty fresh page
-described above; the next repair attempt starts a new traversal. The subscriber
-then reads the summary to recover finalized terminal truth if the live terminal
-was missed, resubscribes after the committed watermark, and repeats if live
-replay advanced again during repair.
+No adapter repairs a live `Gap` from History (user decision). An adapter
+discloses the gap, follows the available live events and settles from the
+session's terminal result ([BRIDGE](BRIDGE.md#task-observation-protocol)).
+Missing sequence numbers of lossy `Progress` are expected and are not reported
+as history loss.
 
-Only the retained part of a committed prefix can be repaired. If audit degraded before an event
-became durable, history correctly makes no claim that it can recover that tail.
+Event pages stay readable. A caller that reads them after a `Gap` starts from its
+last applied non-`Gap` sequence, not from the synthetic envelope's own, and keeps
+one committed watermark for the traversal. A rejected receipt has no body to
+replay; report it rather than invent an event. Only the retained part of a
+committed prefix can be read: if audit degraded before an event became durable,
+History makes no claim to recover it.
 
 ## Failure Semantics
 
