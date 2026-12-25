@@ -2413,10 +2413,6 @@ sync execution's linked verification titles the Integrity pane with its outcome
 (`linkedVerifyOutcome`), as on Plan's linked Verify view. UI dates use local `yyyy-MM-DD HH:mm` consistently for rows,
 hover, completion and detail, without changing machine/diagnostic values.
 
-On review-publication-protocol-failed, retain prior settled truth, clear faulting
-live decoration, disable mutation and say: **NamiSync could not publish this review
-safely. Close the task and try again.** Drain/exact release continue for custody;
-queued events cannot revive that generation, and the issue lasts until task Close.
 Retention exhaustion directs Close/wait for retry-state expiry; population refusal
 directs narrower roots or scan/preflight repair. Initial refusal has no partial
 tree; replacement refusal keeps the prior complete one. Never browser-cache a
