@@ -24,7 +24,7 @@ _COMMANDS = frozenset({"refresh_inventory", "acknowledge_inventory", "restore_in
                        "mutate_inventory_highlight", "start_inventory_integrity", "control_integrity"})
 _READ_COMMANDS = frozenset({"get_inventory_anchor"})
 _FILE_BYTES = b"NamiSync native inventory fixture\r\n"
-_RANGE_STAGES = ("range-folder", "range-file-toggle", "range-file-checkbox", "range-file-recheck", "range-reset", "range-anchor", "range-toggle", "range-end", "range-checkbox", "range-clear")
+_RANGE_STAGES = ("reselect-missing", "range-folder", "range-file-toggle", "range-file-checkbox", "range-file-recheck", "range-reset", "range-anchor", "range-toggle", "range-end", "range-checkbox", "range-clear")
 _INTEGRITY_STAGES = ("select-folder", "select-location-clear", "select-location", "baseline",
                      "verify", "follow-go", "pause", "resume", "verify-cancel", "cancel", "cancel-confirm",
                      "baseline-menu-open", "baseline-menu-close", "baseline-menu-reopen",
@@ -441,7 +441,10 @@ class _InventoryPhase:
             raise RuntimeError("inventory action identities or actual effects differ")
         self.capture_integrity()
         view = registry.open_inventory_view(initial["task_id"])
-        selections = matching("set_inventory_selection", 4)
+        reselect, *selections = matching("set_inventory_selection", 5)
+        if (reselect["node_id"] != fixture["missing_node_id"] or not reselect["selected"]
+                or reselect["result"]["selected_file_count"] != 3):
+            raise RuntimeError("the restored missing file was not explicitly reselected")
         highlighted = matching("set_inventory_highlighted_selection", 4)
         if ([item["selected"] for item in highlighted] != [False, True, True, False]
                 or [item["result"]["selected_file_count"] for item in highlighted] != [2, 3, 3, 0]):
@@ -509,7 +512,7 @@ class _InventoryPhase:
                                 "missing": view["rollup"]["missing"],
                                 "acknowledged": view["rollup"]["acknowledged"]},
                 "integrity_results": self.integrity_results,
-                "integrity_commands": {"selections": selections, "starts": starts, "controls": controls,
+                "integrity_commands": {"reselect": reselect, "selections": selections, "starts": starts, "controls": controls,
                                        "anchors": anchors, "actual_items": list(self.verify_items),
                                        "highlighted_selections": highlighted,
                                        "runner_entry_controls": verify_control_entries}}
@@ -589,6 +592,8 @@ _PAGE = r"""
     return pane?.isConnected && !pane.querySelector('[data-action="inventory-refresh"]')?.disabled
       && pane.querySelector('.nami-inventory-review__rows > .nami-tree-row[role="treeitem"][data-node-id]') ? pane : null;
   }, 'initial-inventory-view');
+  const selectionText = () => review.querySelector('[data-inventory-task-facts]').textContent;
+  if (!selectionText().includes('3 of 3 files selected')) throw new Error('fresh scan must select all files');
   const tableRows = [...review.querySelectorAll('.nami-inventory-review__rows > .nami-tree-row[role="treeitem"][data-node-id]')];
   const tableHeaders = [...review.querySelector('.nami-inventory-review__columns').children];
   const checkboxAppearance = value => ({disabled:value.disabled, checked:value.checked,
@@ -611,7 +616,7 @@ _PAGE = r"""
       value.getBoundingClientRect().right, tableRows[0].children[index].getBoundingClientRect().left,
       tableRows[0].children[index].getBoundingClientRect().right]),
   };
-  const rangeStages = ['range-folder', 'range-file-toggle', 'range-file-checkbox', 'range-file-recheck', 'range-reset', 'range-anchor', 'range-toggle', 'range-end', 'range-checkbox', 'range-clear'];
+  const rangeStages = ['reselect-missing', 'range-folder', 'range-file-toggle', 'range-file-checkbox', 'range-file-recheck', 'range-reset', 'range-anchor', 'range-toggle', 'range-end', 'range-checkbox', 'range-clear'];
   const integrityStages = ['select-folder', 'select-location-clear', 'select-location', 'baseline',
     'verify', 'follow-go', 'pause', 'resume', 'verify-cancel', 'cancel', 'cancel-confirm',
     'baseline-menu-open', 'baseline-menu-close', 'baseline-menu-reopen',
@@ -654,6 +659,7 @@ _PAGE = r"""
       listened_control_connected:listenedControl?.isConnected ?? null,
       popup_open_count:popupOpenCount, popup_close_count:popupCloseCount});
     const selector = name === 'select-folder' ? `.nami-inventory-review__rows > .nami-tree-row[role="treeitem"][data-node-id="${window.__inventoryFixture.folder_node_id}"] input[data-action="inventory-select-row"]`
+        : name === 'reselect-missing' ? `.nami-inventory-review__rows [data-node-id="${window.__inventoryFixture.missing_node_id}"] input[data-action="inventory-select-row"]`
         : name === 'range-folder' ? `.nami-inventory-review__rows [data-node-id="${window.__inventoryFixture.folder_node_id}"]`
         : name === 'range-file-checkbox' || name === 'range-file-recheck' ? `.nami-inventory-review__rows [data-node-id="${window.__inventoryFixture.first_node_id}"] input[data-action="inventory-select-row"]`
         : name === 'range-anchor' || name === 'range-file-toggle' ? `.nami-inventory-review__rows [data-node-id="${window.__inventoryFixture.first_node_id}"]`
@@ -874,6 +880,8 @@ _PAGE = r"""
   await stage('context-restore');
   await until(() => missing()?.querySelector('[data-integrity="missing"]')
     && !review.querySelector('[data-action="inventory-refresh"]').disabled, 'context-restored-visible');
+  if (!selectionText().includes('2 of 3 files selected') || missing().querySelector('input').checked)
+    throw new Error('Restore must leave the acknowledged file unticked');
   const rowMenu = {other_detail_preserved:otherDetailPreserved, active_missing:activeMissing,
     popup_inside:contextPopupInside, escape_focus:escapeFocus, own_missing_actions:ownMissingActions,
     acknowledged_hidden:true, restored_missing:true};
@@ -952,8 +960,11 @@ _PAGE = r"""
       || selectedRefresh.scroll_after !== selectedRefresh.scroll_before
       || selectedRefresh.minimum_scroll !== selectedRefresh.scroll_before) throw new Error('selected refresh lost its partial-row viewport');
   const rangeRow = id => tree.querySelector(`[data-node-id="${id}"]`);
-  const selectionText = () => review.querySelector('[data-inventory-task-facts]').textContent;
-  if (!selectionText().includes('3 of 3 files selected')) throw new Error('fresh scan must select all files');
+  if (!selectionText().includes('2 of 3 files selected') || missing().querySelector('input').checked)
+    throw new Error('Refresh must preserve the restored file selection');
+  await stage('reselect-missing');
+  await until(() => selectionText().includes('3 of 3 files selected')
+    && missing().querySelector('input').checked, 'missing-file-reselected');
   await stage('range-folder');
   await until(() => activeHighlight(rangeRow(fixture.folder_node_id)), 'folder-range-anchor');
   await stage('range-file-toggle');

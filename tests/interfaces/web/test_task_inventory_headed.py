@@ -15,7 +15,7 @@ from tests.conftest import HeadedInstalledWheel
 
 _CHILD = Path(__file__).with_name("_task_inventory_headed_child.py")
 _INTEGRITY_INPUT = {name: True for name in (
-    "range-folder", "range-file-toggle", "range-file-checkbox", "range-file-recheck", "range-reset", "range-anchor", "range-toggle", "range-end", "range-checkbox", "range-clear",
+    "reselect-missing", "range-folder", "range-file-toggle", "range-file-checkbox", "range-file-recheck", "range-reset", "range-anchor", "range-toggle", "range-end", "range-checkbox", "range-clear",
     "select-folder", "select-location-clear", "select-location", "baseline", "verify", "follow-go", "pause", "resume",
     "verify-cancel", "cancel", "cancel-confirm", "baseline-menu-open", "baseline-menu-close", "baseline-menu-reopen", "rebaseline-cancel-open", "rebaseline-cancel", "rebaseline-menu-open", "rebaseline-open", "rebaseline-confirm",
 )}
@@ -214,6 +214,9 @@ def test_installed_inventory_refresh_acknowledge_restore_and_close(
             "minimum_scroll": selected_viewport["scroll_before"],
         }
         commands = initial["report"]["integrity_commands"]
+        assert commands["reselect"]["node_id"] == initial["report"]["fixture"]["missing_node_id"]
+        assert commands["reselect"]["selected"] is True
+        assert commands["reselect"]["result"]["selected_file_count"] == 3
         assert initial["report"]["integrity_journey"]["follow_click_custody"] is True
         assert commands["anchors"][0]["item_id"] == initial["report"]["fixture"]["first_item_id"]
         assert commands["actual_items"][0]["item_type"] == "integrity"

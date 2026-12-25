@@ -157,6 +157,19 @@ entries to fit a batch; use explicit record offsets/limits.
   check. A control publishes during enumeration, before any input.
   The browser error itself did not reproduce on retry.
 
+### Headed Inventory
+
+<a id="bug-0500"></a>
+
+- MINOR - FIXED (2026-12-25). Selection expectation drift. The installed
+  journey stopped before range selection and integrity checks. It expected
+  Refresh to select every file after Acknowledge and Restore. Since
+  `45f1cb5c`, Acknowledge unticks a missing file and Restore leaves it
+  unticked. The original host and page both showed two of three selected.
+  The journey now checks all three on initial scan, two after Restore and
+  scoped Refresh, then ticks the missing file and checks the host result.
+  The selection and range probes keep their existing expectations.
+
 ### Headed execution review
 
 <a id="bug-0329"></a>
