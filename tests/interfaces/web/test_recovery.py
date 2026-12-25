@@ -105,6 +105,28 @@ def test_unconfirmed_pause_cannot_resume_without_durable_withdrawal(tmp_path, mo
         assert len(list((tmp_path / "target").iterdir())) == 1
 
 
+@pytest.mark.parametrize("prefix", ["", "integrity-"])
+def test_refused_open_does_not_report_an_interrupted_open_on_restart(tmp_path, monkeypatch, prefix):
+    run_child(_CHILD, str(tmp_path), prefix + "pause", "exit")
+    with _desktop(tmp_path) as (service, registry, store):
+        saved, = store.read()
+
+        def unavailable(task):
+            assert task.queue.opening
+            raise RecoveryRefused("temporarily unavailable")
+
+        monkeypatch.setattr(store, "load", unavailable)
+        with pytest.raises(RecoveryRefused, match="temporarily unavailable"):
+            registry.open_saved_task(saved.task_id, saved.session_id)
+    with _desktop(tmp_path) as (service, registry, store):
+        assert store.read() == (saved,)
+        row, = registry.list_tasks().tasks
+        assert row.restore_state != "opening"
+        assert registry.control_all_tasks("resume").resumed == 1
+        _wait_terminal_snapshot(registry, saved.task_id, saved.session_id)
+        assert service.get_history_summary(saved.request_id).completion_status == "finalized"
+
+
 def test_invalid_started_body_retires_without_a_terminal_or_an_execution(tmp_path, monkeypatch):
     run_child(_CHILD, str(tmp_path), "pause", "exit")
     with _desktop(tmp_path) as (service, registry, store):
@@ -124,7 +146,7 @@ def test_invalid_started_body_retires_without_a_terminal_or_an_execution(tmp_pat
             patch.setattr(store, "commit", refuse_clear)
             with pytest.raises(RecoveryRefused, match="disk full"):
                 registry.control_execution(task.task_id, task.session_id, "resume")
-        assert store.read()[0].queue.opening
+        assert not store.read()[0].queue.opening
         with pytest.raises(RecoveryRefused, match="invalid"):
             registry.control_execution(task.task_id, task.session_id, "resume")
         assert not service._dispatcher.list()

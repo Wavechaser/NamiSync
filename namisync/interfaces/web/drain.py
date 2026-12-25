@@ -679,7 +679,7 @@ class TaskRegistry:
             if not task.unopened or task.terminal_record is not None or task.closing:
                 return
             if task.opening_failed and not explicit:
-                raise RecoveryRefused("NamiSync closed while opening this task. Select Open anyway.")
+                raise RecoveryRefused("This task did not finish opening. Select Open anyway.")
             view = None
             installed = False
 

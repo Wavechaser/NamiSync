@@ -643,9 +643,9 @@ export function restoredGuidance(task, replaced) {
   const state = record.restoreState(task);
   if (state === "opening") {
     if (record.canOpenSavedTask(task) && record.needsOpenBeforeStop(task)) {
-      return "NamiSync closed while opening this paused run. Stop all skips it. Select Open anyway before resuming or stopping it.";
+      return "This paused run did not finish opening. Stop all skips it. Select Open anyway before resuming or stopping it.";
     }
-    if (record.canOpenSavedTask(task)) return "NamiSync closed while opening this task. Open anyway to try again, or close the task.";
+    if (record.canOpenSavedTask(task)) return "This task did not finish opening. Open anyway to try again, or close the task.";
     if (record.sessionState(task) === "canceled") return "Canceled before starting.";
     const lifecycle = record.controlState(task);
     if (lifecycle === "canceling" || TERMINAL_STATES.has(lifecycle)) {

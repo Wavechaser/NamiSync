@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Correct saved task recovery (2026-12-26)
+
+A refused load no longer looks like a crash after a normal exit. An
+unconfirmed opening still requires Open anyway.
+
 #### Verify desktop recovery across restarts (2026-12-26)
 
 Tested ordinary exit and forced termination with several kinds of work

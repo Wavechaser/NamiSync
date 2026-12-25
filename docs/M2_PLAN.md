@@ -16,8 +16,9 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-26).** Segments A, G, S, B and C are closed.
-D, G25 and release remain proposed. No further row is authorized.
+**Work order (2026-12-26).** Segments A, G, S and B are closed.
+Segment C reopened after C11 for the three reported recovery fixes.
+D, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -677,13 +678,32 @@ mechanism was open at close.
   restart without acting on stale authority.
 - **Entry.** A3, A5, B8, B9 and B10 are complete. See the
   [recovery rules](#for-segment-c).
-- **Closed** (2026-12-26, at `ca9e58ef`). One integrated review covered
+- **Initial exit** (2026-12-26, at `ca9e58ef`). One integrated review covered
   C1–C11, including optional C9. Relaunch preserved the queue and saved
   progress. Interrupted Sync tasks offered fresh planning. A changed
   target blocked a held execution. Stay and CLI exit left restored Sync
   and Baseline paused until their separate Resume and Cancel actions.
 - **Non-goals.** Scheduling, resuming work that died running and the
   [deferred replacements](#unowned).
+
+**Reopened by the user (2026-12-26).** Keep C open after these fixes.
+Validate each report before fixing it. The recovery store and task adapter
+own unreadable paused inputs and opening marks. Exercise damaged and
+temporarily unavailable inputs, cold restart, unrelated tasks and real
+process death in database and web recovery tests. Preserve ownership,
+History and the no-replay rule. Separately, Sync owns bounded preflight
+reasons. Exercise short and oversized failures in workflow tests without
+changing terminal bounds or outcomes. Commit by mechanism with owning
+docs and BUGS entries. Run the ordinary suite and import contracts across
+the fixes. AGENTS stops apply. Sign-out timing, moved drives and Forget
+preview are separate observations.
+
+For confirmed SQLite corruption that also prevents deleting a retired
+input, the user approved scoped repair (2026-12-26). Retire only the
+affected queue entry. Leave sibling inputs in place until no queued work
+remains. Only then may the desktop owner replace a damaged input store
+with the same remaining rail after checking the image and sidecars.
+Test real page damage, refusal and sibling survival.
 
 **Numbering** (2026-12-25, reviewed against `724edd29`). Former C1 is now
 C1, C2 and C4. Former C2 is C3, C7 and C8. Former C4's owner lock moves to
