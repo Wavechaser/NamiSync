@@ -683,7 +683,7 @@ had been accepted.
 
 #### C1–C5 design for review
 
-Rechecked against `c1ef4d0d` on 2026-12-25. The
+Rechecked against `72b4ea64` on 2026-12-25. The
 [B8 contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
 and [launch rules](#for-segment-c) govern. Each row needs acceptance.
 Recheck the named paths against its integrated predecessor.
@@ -696,10 +696,27 @@ Recheck the named paths against its integrated predecessor.
   consequence of a failed save by what the previous record can still do.
 - History alone needs at most a notice and existing Setup behavior.
   Preserve unstarted work on ordinary desktop exit in C5.
-- No detection of an older recovery database substituted outside NamiSync.
-  No external generation record or rollback study. The recovery store
-  cannot by itself authorize a run. Keep all ordinary crash, stale record,
-  ledger identity, custody and preflight checks.
+- Keep the recorder contract. Add one read-only run check in workflows
+  beside ledger identity. No rollback detection or extra generation record.
+
+**Proposed restore check (C5, C7, C8).** Before dispatcher restore, reuse
+C3's History reconciliation and, for Sync, `LedgerRepository.read_run_record`.
+An uncommitted review gets its first commitment and run id only on Execute.
+
+| Saved state | Sync, including linked Verify | Standalone Verify, Baseline or rebaseline |
+| --- | --- | --- |
+| Held, never started | No sync run in the ledger and no start in History | No start in History |
+| Deliberately paused | Same unfinished sync run in the ledger | Same started, unfinished run in History |
+
+A hold allows absent History or a matching unfinished PENDING or PAUSED
+row without `started_at`. Conflicting identity, cancellation or a terminal
+in History vetoes either restore. Preserve audit gaps. A read error blocks
+Resume until rechecked. On mismatch preserve any result and offer fresh
+Retry once ownership is clear. This includes Sync paused at the dispatcher's
+[entry checkpoint](DISPATCHER.md#state-and-runner-ownership) before recording.
+In-process resume stays unchanged. Successive pauses share one unfinished
+run, so the check cannot tell their continuations apart. Keep the used and
+resuming marks, custody and preflight.
 
 **Proposed save policy.** A failure writing recovery state has no bearing
 on whether an operation already succeeded. Keep the existing ledger and
@@ -885,16 +902,10 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
   - **Load.** Validate the protected body against this store, task, revision
     and ledger. Reject malformed records, swapped bodies, stale selections
     and incompatible formats. No recovery import or backup restoration.
-  - **Run identity.** `LocalWorkflowRuntime.commit_plan` already mints the
-    run id before dispatcher admission. Save that id with the commitment,
-    before scheduling. Never mint another on load. A plain review has no
-    run yet. Preserve the distinction between first start and continuation.
-    In the sync workflow, preflight precedes opening the recorder, which
-    precedes orphan cleanup and executor entry. `begin_sync_run` reopens
-    an exact match and rejects conflicting input. A blanket refusal would
-    break resume. Cancellation or preflight refusal can consume a commitment
-    without a ledger row. An older copy of an uncommitted review would have
-    no run id to check. Keep the existing recorder contract.
+  - **Run identity.** Persist the run id from `LocalWorkflowRuntime.commit_plan`
+    with the commitment before scheduling. Keep `begin_sync_run`'s exact
+    reopen and conflict checks. Absence of a ledger row cannot revive a
+    consumed commitment. Cancellation or refusal can precede recording.
   - **Lazy loading.** Bound decoding before allocation using core review
     and scalar limits. Mark opening before heavy reads and clear the mark
     after successful installation.
@@ -933,8 +944,9 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
   - **Audit.** Preserve `history._context_payload` identity and the ledger
     stamp. Continue event numbering above the committed watermark, including
     rejected receipts. A fresh `EventHub` starts at zero today. Never reopen
-    a finalized or mismatched run. Test no prior event and a committed
-    PENDING event. Keep degraded recording explicit.
+    a finalized or mismatched run. Apply the [restore check](#c1c5-design-for-review)
+    before publishing a restored hold. Test absent History, PENDING and a
+    flushed PAUSED hold, a recorded start, a terminal and a failed read.
   - **Controls and exit.** Preserve B10's atomic bulk decisions. Commit
     changes for the affected unstarted set together before reporting them.
     If a write fails, never start a held item, report a stop as accepted
@@ -961,9 +973,11 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
   pause using C4's format. Include published copies, operation outcomes
   and linked Verify candidates and progress. Mark resuming before work,
   clear at settlement. Kill around each transition, including a second
-  pause and a pause while waiting to resume. Check fresh custody and
-  preflight, no replay, no temporary file needed by a paused run and no
-  loss of verification for earlier copies.
+  pause and a pause while waiting to resume. Run two pause, restart and
+  resume cycles under one run id. Exercise the [restore check](#c1c5-design-for-review)
+  with an absent, unfinished and finished ledger row, including a pause
+  before workflow entry. Check fresh custody and preflight, no replay, no
+  temporary file needed by a paused run and no loss of linked verification.
   - **Inherited from B8 and B3c.** Persist the ledger instance even when
     first bound at recording. Refuse mismatch. Preserve the committed
     items behind a History page across restore and resume
@@ -977,8 +991,9 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 - **M2-C8 Resume standalone integrity checks** (proposed, after C7). Exercise
   Verify, Baseline and rebaseline with their exact candidates, progress and
   settled results. Repeat the relevant mark, maintenance and mismatch cases
-  with changed files and a missing drive. Verify that resuming never expands
-  the selected scope.
+  with changed files and a missing drive. Check absent, unstarted, unfinished
+  and finalized History against the [restore check](#c1c5-design-for-review).
+  Verify that resuming never expands the selected scope.
 - **M2-C9 Keep task lineage in History** (proposed, after B9). Link replaced
   tasks in History, including attempts that never ran. Check Task-Grouped
   History across several replacements, a refused replacement, loss of the
@@ -1341,7 +1356,7 @@ each recovery situation are in
 
   | What launch finds | What the task becomes |
   | --- | --- |
-  | Paused state still marked paused | Resumable, after the ledger-instance check |
+  | Paused state still marked paused | Resumable after checking ledger identity and the [saved run](#c1c5-design-for-review) |
   | Paused state marked resuming, or a stored plan marked used | Needs attention, outcome unknown, offers Retry |
   | Only an unfinished History record survives | Report the missing outcome. Reuse Open in Setup where already available (user, 2026-12-25). |
   | A restore or migration cut short | Nothing to do: each swap leaves the old database or the new one |
