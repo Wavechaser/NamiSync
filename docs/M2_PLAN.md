@@ -1175,6 +1175,11 @@ reconsidered on its own if the user brings it back.
 - **Long paths cut at the end.** History's Folders column and Setup's Recent
   pairs hide the folder name, so runs under one parent look alike. The Data
   page's table and Presets already keep the drive and the last folder visible.
+- **Mismatch badge on a location** (user, 2026-12-25). FEATURES promises one that
+  stays until acknowledged; it was never built. Locations shows a plain count,
+  a task card's finding goes when the task closes, and the ledger accepts an
+  acknowledgement only for a missing file. The badge needs a rule for what
+  acknowledging a mismatch means.
 - **Current drive letter in Locations** (M2-G3). Not resolved today.
 - **Startup caption switch** (user, 2026-12-14). With Mica the stock caption shows
   for about 0.35 s before the page extends into it. Accepted, though the user
