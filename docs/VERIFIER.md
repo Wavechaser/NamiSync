@@ -284,10 +284,18 @@ state across a full location. Post-execution verification contains only eligible
 successfully executed operations; no-op or failed operations are not marked
 verified merely because they appeared in the plan.
 
-Standalone selections come from freshly refreshed role-free inventory. A
-paused standalone session retains the exact original candidate row ids plus
-completed ids/bytes: resume inventories current physical state but cannot
-silently add a newly appeared row or drop an admitted pending row.
+Standalone selections come from freshly refreshed role-free inventory.
+[Workflow resume](WORKFLOWS.md#selection-and-resume) settles vanished or
+out-of-scope rows before the verifier starts. These candidates have no
+current inventory state, stat or evidence. Their saved names are for
+reporting only and can coincide with another row's current path.
+They count toward completed progress and never reach a read or recording
+command. If pause or cancellation interrupts this settlement, the first
+verifier checkpoint delivers the signal before a read. Both paths publish
+inactive progress. Cancellation settles all remaining rows, including
+unavailable ones. A pause leaves them pending.
+The verifier aggregate covers only outcomes it emits. A surviving
+row with a missing file still follows ordinary Missing classification.
 
 Post-execution verification does not rebuild its immediate candidates from
 ledger rows. The verifier's guarded open/stat/hash/classification body is
@@ -361,8 +369,8 @@ cancellation and failures before selection reconstruction therefore retain the
 attempted-work budget and degradation already earned before pause. These byte
 counters describe attempted physical read work, not durable publication;
 reliable outcomes and recorded evidence remain the authority for item and
-durability truth. The checkpoint is process-local custody and is never
-persisted as a restart-stable workflow artifact.
+durability truth. Desktop [saved integrity pauses](WORKFLOWS.md#opening-a-paused-integrity-check)
+restore these facts across restart. No open stream survives a pause.
 
 A degraded reliable outcome or recorder-close failure advances aggregate
 recording to `DEGRADED` before a paused checkpoint is captured, and later resume

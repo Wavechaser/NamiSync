@@ -1738,6 +1738,89 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
         assert service._runtime._retained_execution_reviews == {}
 
 
+@pytest.mark.parametrize("restart", [True, False])
+def test_resume_copied_verify_keeps_unavailable_row_distinct_from_replacement(tmp_path, restart):
+    from contextlib import closing
+    from namisync.db.connections import connect_ledger_writer
+    from tests.interfaces.web._drain_fixtures import _recovery_desktop
+    from tests.interfaces.web._recovery_child import _await_pause, _pause_after_item
+
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    for name in ("one", "two", "three"):
+        (source / name).write_text(name)
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        plan = _start(registry, source=str(source), target=str(target))
+        _wait_terminal_snapshot(registry, plan.task_id, plan.session_id)
+        _release_terminal(registry, plan.task_id, plan.session_id)
+        execution = registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0,
+            destructive_acknowledged=False, command_id="2" * 32, wire_intent=("execute",),
+        )
+        _wait_terminal_snapshot(registry, plan.task_id, execution.session_id)
+        _release_terminal(registry, plan.task_id, execution.session_id)
+        view = registry.open_inventory_view(plan.task_id)
+        _pause_after_item(service, "verify")
+        check = registry.start_inventory_integrity(
+            plan.task_id, execution.request_id, expected_revision=view["view_revision"],
+            mode="verify", scope="copied", accept_current_evidence=False,
+            command_id="3" * 32, wire_intent=("copied",),
+        )
+        first = _await_pause(service, check.session_id).checkpoint
+        lost = first.selection_item_ids[1]
+        old_name = first.selection_paths[1]
+        ledger = service._runtime.ledger_path
+        assert store.read()[0].queue.started_at
+        if not restart:
+            # The third row now occupies the already checked first row's path.
+            prior, _, moved = first.selection_paths
+            (target / moved).replace(target / prior)
+            with closing(connect_ledger_writer(ledger)) as connection:
+                ids = [key.split(":")[1] for key in first.selection_item_ids]
+                connection.execute("DELETE FROM inventory WHERE id=?", (ids[0],))
+                connection.execute("UPDATE inventory SET rel_path=?, rel_path_key=? WHERE id=?",
+                                   (prior, prior.upper(), ids[2]))
+                connection.commit()
+            assert registry.control_all_tasks("resume").resumed == 1
+            _wait_terminal_snapshot(registry, plan.task_id, check.session_id)
+            _release_terminal(registry, plan.task_id, check.session_id)
+            items = service.read_task_inventory_integrity(plan.task_id).items
+            assert [item.row_id for item in items] == ids
+            assert [item.path for item in items] == [prior, old_name, prior]
+            assert all(item.result == "verified" for item in items)
+            return
+
+    # Leave the file on disk. Refresh can find it again under a different id.
+    with closing(connect_ledger_writer(ledger)) as connection:
+        assert connection.execute("DELETE FROM inventory WHERE id=?", (lost.split(":")[1],)).rowcount == 1
+        connection.commit()
+    assert (target / old_name).is_file()
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        _pause_after_item(service, "verify")
+        assert registry.control_all_tasks("resume").resumed == 1
+        second = _await_pause(service, check.session_id).checkpoint
+        assert dict(second.completed_bytes)[lost] == 0
+        assert len(second.completed_bytes) == 2
+        assert store.read()[0].queue.started_at
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        view = registry.open_inventory_view(plan.task_id)
+        assert view["selected_file_count"] == 2
+        assert registry.control_integrity(plan.task_id, check.session_id, "resume").accepted
+        ended = _wait_terminal_snapshot(registry, plan.task_id, check.session_id)
+        assert ended["terminal_result"]["integrity"] == "incomplete"
+        _release_terminal(registry, plan.task_id, check.session_id)
+        assert store.read()[0].last_run == execution.request_id
+        result = service.read_task_inventory_integrity(plan.task_id)
+        assert [item.result for item in result.items] == ["verified", "error", "verified"]
+        unavailable = result.items[1]
+        assert unavailable.item_id == lost and unavailable.path == old_name
+        assert unavailable.reason is None and unavailable.detail.startswith("Not checked")
+        history = service.get_history_items(check.request_id)
+        assert tuple(entry.item for entry in history.items) == result.items
+        assert service.get_history_summary(check.request_id).integrity_status == "incomplete"
+
+
 def test_copied_overlay_admits_new_rows_but_keeps_path_row_bijection():
     from namisync.interfaces.web.drain import _InventoryIntegrityState, ObservationConflictError
     from namisync.workflows import CopiedSubjectScope

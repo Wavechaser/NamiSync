@@ -333,13 +333,16 @@ cleanup latency, or a maximum database size.
 Standalone-integrity candidate reads are a distinct bounded repository path
 ([INVENTORY](INVENTORY.md#implemented-inventory-slice) owns selection and
 resume). Fresh full and exact-path reads apply directory and mode eligibility in
-SQL; stale scope unions exact completed rows by row identity; saved resume reads
-only its exact row ids and restores their original order. Every branch uses one
+SQL. Stale scope unions exact completed rows by row identity. A saved selection,
+even an empty one, reads only its exact row ids. Return surviving rows in
+their original order and reject rows from another location. The workflow
+[accounts for absent ids](WORKFLOWS.md#selection-and-resume) using the
+frozen selection. Every branch uses one
 explicit read snapshot, streams raw rows into typed projections, and refuses at
 the first eligible row beyond the core-owned candidate count, before publishing
 a partial population. Chunking cannot publish a torn population, and SQLite's
-numeric affinity cannot make a noncanonical saved spelling satisfy exact
-missing-row validation. The direct exact-path reader may retain one normalized
+numeric affinity cannot alias ids because the repository validates canonical
+positive row ids before binding. The direct exact-path reader may retain one normalized
 lookahead key so SQL mode eligibility, rather than raw request cardinality,
 decides that boundary; the workflow request itself admits at most 150,000 raw
 selected paths. Inventory and integrity own their exact error/fact outcomes; raw
@@ -1336,8 +1339,8 @@ transaction, verified once, with one backup of its source version.
 - A paused integrity session (baseline, verify, rebaseline) records the ledger
   instance its saved progress belongs to (user decision). Each
   stretch reads the instance right after its `LedgerRecorder` takes the
-  ledger's shared claim, and the continuation keeps it beside the saved
-  selection and completed items; before any progress is saved it keeps the
+  ledger's shared claim. The continuation keeps that instance even if
+  paused before selection. Before the first recorder opens it keeps the
   instance its location id was read from, if the request named one, and is
   refused in another with wording for a run that checked nothing. On resume a
   different instance is refused at that same point, before the inventory scan,
@@ -1348,8 +1351,9 @@ transaction, verified once, with one backup of its source version.
   before the pause belong to the replaced ledger, not the current one. Start a
   new baseline run against the current ledger.”). Restore always issues a new
   instance, so a restore from a backup taken moments earlier is refused too.
-  The workflow holds no claim across the pause, so restore stays available
-  unless a healthy History observer holds its claims. Items reported before the
+  The recorder holds no claim across the pause. A healthy History observer
+  still holds its claims, and [desktop recovery](#desktop-recovery) independently
+  blocks replacement for a saved pause. Items reported before the
   pause stay in the session's terminal record, exactly once: they are the run's
   account of what it did, and the message says they belong to the replaced
   ledger. A view that presents one as the current ledger's attestation is
@@ -1823,8 +1827,12 @@ binds a plan made without a ledger.
 
 Never-started executions and integrity checks keep their full input
 separate from the light rail. Withdrawing the right to start also
-retires that input. A deliberate Sync pause writes the committed input
-and continuation once. Resume and cancellation mark it resuming before
+retires that input. A deliberate Sync or standalone integrity pause writes
+the admitted input and continuation once. For integrity, save and restore
+require a matching started, unfinished History run and the same ledger
+instance. History supplies run identity and the sequence watermark. The
+queue supplies the frozen candidates, settled results and byte counters,
+including partial reads. Resume and cancellation mark it resuming before
 any work, including settlement. This leaves the body in place but
 ineligible for recovery. A later pause atomically replaces the old
 frames and mark for the same session. Settlement clears them. A failed

@@ -419,7 +419,10 @@ export function createHistoryPage(createCommands) {
     renderText(shown.action, executionLabel(item.item_type === "integrity" ? item.phase : item.kind));
     renderText(shown.result, [executionLabel(item.result), item.recording === "degraded" ? NOT_RECORDED : null]
       .filter(Boolean).join(" · "));
-    renderText(shown.reason, item.reason === null ? "" : executionLabel(item.reason));
+    const detail = item.item_type === "integrity" && item.result === "error" ? item.detail : null;
+    const reason = item.reason === null ? detail ?? "" : executionLabel(item.reason);
+    renderText(shown.reason, reason);
+    shown.reason.title = reason;
   }
 
   function readerMessage(state, reason, empty) {

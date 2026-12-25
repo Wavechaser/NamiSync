@@ -189,6 +189,7 @@ from .inventory import (
     LocationBinding,
     MountedVolumeResolver,
     NativeMountedVolumeResolver,
+    VolumeResolutionState,
     Scanner,
     RememberedLocationReplaced,
     RememberedLocations,
@@ -201,6 +202,7 @@ from .inventory import (
     run_integrity,
     run_inventory,
     remembered_locations as project_remembered_locations,
+    resolve_binding,
     resolve_reviewed_binding,
     settle_canceled_integrity,
     settle_failed_integrity,
@@ -2045,6 +2047,15 @@ class LocalWorkflowRuntime:
         return matched
 
     def pause_input(self, record, task, items):
+        if task.execution is None:
+            if record.checkpoint.ledger_instance_id != task.ledger_instance_id:
+                raise RecoveryRefused("The check has no matching ledger.")
+            queue, body = self.queue_input(record, None, items)
+            paused = replace(task, queue=queue)
+            attempt = self.reconcile_attempts((paused,)).get(task.task_id)
+            if attempt is None or self.held_record(paused, attempt[0]) is None:
+                raise RecoveryRefused("No matching unfinished check was recorded.")
+            return queue, body
         bound = self._execution_binding(task.request_id) or task.execution.commitment.ledger_instance_id
         if bound != task.ledger_instance_id:
             raise RecoveryRefused("The run has no matching ledger.")
@@ -2089,7 +2100,7 @@ class LocalWorkflowRuntime:
         if queue.resuming:
             return None
         started = queue.started_at is not None
-        if started and task.execution is None:
+        if started and task.execution is None and (run is None or run.started_at is None):
             return None
         folders = task.folders if task.execution else task.folders[-1:]
         resources = {ResourceId("volume", _volume_resource_key(folder.volume_id)) for folder in folders}
@@ -2139,7 +2150,16 @@ class LocalWorkflowRuntime:
                     self._execution_started[task.request_id] = request.started_at
                     self._execution_ledger[task.request_id] = task.ledger_instance_id
         else:
-            self._validate_prepared_location(checkpoint.binding)
+            try:
+                self._validate_prepared_location(checkpoint.binding)
+            except (ValueError, OSError) as error:
+                raise RecoveryRefused("Check access to the folder and the databases, then try again.") from error
+            if checkpoint.selection_paths is not None:
+                progress = phase_result_view(PhaseResult(
+                    checkpoint.mode.value, PhaseStatus.INCOMPLETE,
+                    len(checkpoint.completed_bytes), len(checkpoint.selection_item_ids),
+                    checkpoint.processed_bytes, checkpoint.bytes_total_high_water,
+                ))
         return checkpoint, artifact, items, progress
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
@@ -3890,6 +3910,13 @@ class LocalWorkflowRuntime:
             raise ValueError(
                 f"{mode.value} invocation checkpoint contains {request.mode.value}"
             )
+        if request.refresh_generation and self._recovery is not None:
+            try:
+                resolution = resolve_binding(request.binding, self._mounted_volume_resolver)
+            except OSError as error:
+                raise ResumeBlocked("Reconnect the drive and check folder access, then select Resume.") from error
+            if resolution.state is not VolumeResolutionState.RESOLVED:
+                raise ResumeBlocked("Reconnect the original drive and check folder access, then select Resume.")
         return _IntegrityInvocation(request, self._integrity_deps)
 
     def _settle_canceled_integrity(
@@ -4284,10 +4311,13 @@ class _IntegrityInvocation:
         )
 
     def snapshot(self) -> IntegrityWorkflowRequest:
+        selection_paths = self._request.selection_paths
         completed_bytes = self._request.completed_bytes
         processed_bytes = self._request.processed_bytes
         bytes_total_high_water = self._request.bytes_total_high_water
         if self._selection is not None:
+            if selection_paths is None:
+                selection_paths = tuple(item.display_path for item in self._selection.items)
             completed = self._selection.completed_bytes
             completed_bytes = tuple(
                 (item.item_id, completed[item.item_id])
@@ -4298,6 +4328,7 @@ class _IntegrityInvocation:
             bytes_total_high_water = self._selection.bytes_total_high_water
         return replace(
             self._request,
+            selection_paths=selection_paths,
             selection_item_ids=(
                 self._request.selection_item_ids
                 if self._selection is None
@@ -4315,13 +4346,8 @@ class _IntegrityInvocation:
                 self._request.refresh_generation + 1,
                 "inventory refresh generation",
             ),
-            # A selection is saved only under the recorder claim whose ledger
-            # instance was captured first, in the same stretch.
-            ledger_instance_id=(
-                self._request.ledger_instance_id
-                if self._selection is None
-                else self._ledger_instance_id
-            ),
+            # The first recorder binds the check even if the scan paused before selection.
+            ledger_instance_id=self._ledger_instance_id or self._request.ledger_instance_id,
         )
 
     def _capture_selection(self, selection: IntegritySelection) -> None:

@@ -622,7 +622,8 @@ class TaskLifecyclePort(Protocol):
 
     def open_held_task(
         self, task_id: str, session_id: str,
-        install: Callable[[tuple[str, ...], tuple[ResultItemView, ...], PhaseResultView | None], None],
+        install: Callable[[tuple[str, ...], tuple[ResultItemView, ...], PhaseResultView | None,
+                           frozenset[str] | None], None],
     ) -> RestoredTask | None: ...
 
     def get_held_inventory(self, task_id: str, ledger_instance: str) -> InventoryPublication: ...

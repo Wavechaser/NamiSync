@@ -5172,7 +5172,10 @@ def _render_history_run(run, output: TextIO) -> None:
 
 
 def _render_history_item(item, output: TextIO) -> None:
-    reason = "" if item.reason is None else f" ({_safe(item.reason)})"
+    explanation = item.reason
+    if explanation is None and item.item_type == "integrity" and item.result == "error":
+        explanation = item.detail
+    reason = "" if explanation is None else f" ({_safe(explanation)})"
     print(
         f"  {item.phase}/{item.item_type}/{item.kind} "
         f"{_safe(item.path)}: {item.result}{reason}",

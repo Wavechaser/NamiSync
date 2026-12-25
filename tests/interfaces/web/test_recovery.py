@@ -204,29 +204,37 @@ def test_saved_pause_keeps_the_ledger_first_bound_by_recording(tmp_path, monkeyp
 
 @pytest.mark.parametrize("transition", ("pause", "resuming", "second", "cancel", "settle"))
 @pytest.mark.parametrize("side", ("before", "after", "lost", "refused"))
-def test_paused_execution_commit_boundaries(tmp_path, transition, side):
+@pytest.mark.parametrize("integrity", [False, True], ids=["execution", "integrity"])
+def test_paused_execution_commit_boundaries(tmp_path, transition, side, integrity):
+    prefix = "integrity-" if integrity else ""
     if transition != "pause":
-        [saved], original = json.loads(run_child(_CHILD, str(tmp_path), "pause", "exit"))
-    child = Child(_CHILD, str(tmp_path), transition, side)
+        [saved], original = json.loads(run_child(_CHILD, str(tmp_path), prefix + "pause", "exit"))
+    child = Child(_CHILD, str(tmp_path), prefix + transition, side)
     try:
         receipt = json.loads(child.read())
     finally:
         child.kill()
     facts = receipt if side in ("before", "after") else receipt[1]
-    first, second = [json.loads(run_child(_CHILD, str(tmp_path), "inspect", "exit")) for _ in range(2)]
+    first, second = [json.loads(run_child(_CHILD, str(tmp_path), prefix + "inspect", "exit")) for _ in range(2)]
     assert first == second
     [task], after, restored, state = first
     assert after == facts
     if transition != "pause":
         assert task["request_id"] == saved["request_id"] and task["session_id"] == saved["session_id"]
-        assert original["target"][0] in facts["target"]
+        assert original["files"] == facts["files"]
+        if not integrity:
+            assert original["target"][0] in facts["target"]
     accepted = side in ("after", "lost")
     completed = transition == "settle" or transition in ("cancel", "resuming") and side == "lost"
     resumable = (transition in ("pause", "second") and accepted
                  or transition in ("cancel", "resuming") and not accepted)
-    assert facts["ledger"][0] == len(facts["target"]) == (
-        3 if transition in ("second", "settle") or transition == "resuming" and completed else 1
-    )
+    if integrity:
+        assert not facts["target"]
+        assert facts["ledger"][0] == (2 if transition == "second" else 3 if completed and transition != "cancel" else 1)
+    else:
+        assert facts["ledger"][0] == len(facts["target"]) == (
+            3 if transition in ("second", "settle") or transition == "resuming" and completed else 1
+        )
     if resumable:
         assert task["queue"]["started_at"] and not task["queue"]["resuming"]
         assert state == "paused"

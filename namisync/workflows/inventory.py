@@ -32,6 +32,7 @@ from namisync.core.integrity import (
     IntegrityCandidateLimitExceeded,
     IntegrityMode,
     IntegrityOutcome,
+    IntegrityResult,
     IntegrityRunResult,
     IntegritySelection,
     IntegritySelectionItemFact,
@@ -63,6 +64,7 @@ from namisync.core.models import (
 )
 from namisync.core.pathing import (
     PathValidationError,
+    fold_validated_path,
     lexical_absolute_path,
     lexical_path_chain,
     logical_error_text,
@@ -105,6 +107,7 @@ from namisync.core.scalars import (
     require_signed_64,
     require_utf16_path,
     require_utf8_text,
+    scalar_64_from_text,
 )
 from namisync.core.session import (
     Canceled,
@@ -718,10 +721,12 @@ class IntegrityWorkflowRequest:
     recording: RecordingStatus = RecordingStatus.OK
     recording_issues: tuple[TaskRecordingIssue, ...] = ()
     omitted_detail_count: int = 0
-    # The ledger instance read under the recorder claim that saved this
-    # progress; before any is saved, the one the bound location id was read
-    # from, when its request named one.
+    # The first recorder binds the ledger even before candidate selection.
+    # Before that, retain the instance that supplied the bound location id.
     ledger_instance_id: str | None = None
+    # Original display paths aligned with selection_item_ids. None before
+    # selection, () for an empty frozen selection.
+    selection_paths: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         _require_workflow_request(self.request_id, self.binding)
@@ -764,6 +769,7 @@ class IntegrityWorkflowRequest:
                 "completed integrity items must belong to the saved selection"
             )
         selection_positions: dict[str, int] = {}
+        location_id = self.binding.location_id
         for index, item_id in enumerate(self.selection_item_ids):
             _require_integrity_item_id(
                 item_id,
@@ -771,6 +777,14 @@ class IntegrityWorkflowRequest:
             )
             if item_id in selection_positions:
                 raise ValueError("integrity selection item ids must be unique")
+            location, _, row = item_id.partition(":")
+            current = scalar_64_from_text(location, "integrity location id")
+            require_safe_int(current, "integrity location id")
+            if not current or not scalar_64_from_text(row, "integrity row id"):
+                raise ValueError("integrity selection ids must be positive")
+            if location_id is not None and current != location_id:
+                raise ValueError("saved selection references another inventory location")
+            location_id = current
             selection_positions[item_id] = index
         completed_ids: set[str] = set()
         last_completed_position = -1
@@ -847,6 +861,27 @@ class IntegrityWorkflowRequest:
             self.refresh_generation,
             "inventory refresh generation",
         )
+        if self.mode is IntegrityMode.REBASELINE and not self.selected_paths:
+            raise ValueError("rebaseline requires an explicit selected scope")
+        if self.selection_paths is None:
+            if self.selection_item_ids:
+                raise ValueError("saved integrity selection requires original paths")
+            return
+        if type(self.selection_paths) is not tuple:
+            raise TypeError("integrity selection_paths must be a tuple")
+        if len(self.selection_paths) != len(self.selection_item_ids):
+            raise ValueError("saved integrity paths must match the selection")
+        if self.ledger_instance_id is None:
+            raise ValueError("saved integrity selection requires a ledger instance")
+        selected = {normalize_relative_path(path) for path in self.selected_paths}
+        seen: set[str] = set()
+        for path in self.selection_paths:
+            if validate_relative_path(path) != path:
+                raise ValueError("saved integrity path must be canonical")
+            key = fold_validated_path(path)
+            if key in seen or (selected and key not in selected):
+                raise ValueError("saved integrity paths must be unique and in scope")
+            seen.add(key)
 
 
 def _require_integrity_item_id(value: object, context: str) -> str:
@@ -914,6 +949,7 @@ def _exact_integrity_workflow_request(
         selected_paths=value.selected_paths,
         stale_before=value.stale_before,
         selection_item_ids=value.selection_item_ids,
+        selection_paths=value.selection_paths,
         completed_bytes=value.completed_bytes,
         processed_bytes=value.processed_bytes,
         refresh_generation=value.refresh_generation,
@@ -1964,12 +2000,12 @@ def run_integrity(
                     request.mode,
                     request.selected_paths,
                     request.stale_before,
-                    request.selection_item_ids,
+                    request.selection_item_ids if request.selection_paths is not None else None,
                     frozenset(item_id for item_id, _ in request.completed_bytes),
                 )
             del repository
             _require_integrity_candidate_rows(rows)
-            selection = _integrity_selection(request, rows, root)
+            selection = _integrity_selection(request, rows, root, scope_token)
             del rows
             selection_authority = snapshot_integrity_selection_authority(
                 selection
@@ -2237,11 +2273,15 @@ def run_integrity(
                 )
                 pending_completion_id = item_id
 
+            pending_control: type[Canceled | PauseRequested] | None = None
+
             def checkpoint_verification() -> None:
                 reconcile_verification_edge(
                     allow_pending=False,
                     allow_progress=True,
                 )
+                if pending_control is not None:
+                    raise pending_control
                 try:
                     ctx.checkpoint()
                 finally:
@@ -2276,6 +2316,33 @@ def run_integrity(
             )
             del raw_verification_context
             try:
+                # Settle unavailable candidates through the same reliable item
+                # boundary before any remaining reads.
+                for item in selection_authority.items:
+                    if item.expected_state is not None or item.item_id in observed_ids:
+                        continue
+                    try:
+                        checkpoint_verification()
+                    except (Canceled, PauseRequested) as control:
+                        # The first verifier checkpoint delivers the signal
+                        # before a read. Its finalizer owns progress on either
+                        # unwind and all remaining outcomes on cancellation.
+                        pending_control = type(control)
+                        break
+                    observe_verification(
+                        IntegrityOutcome(
+                            item_id=item.item_id,
+                            row_id=item.row_id,
+                            location_id=item.location_id,
+                            path=item.display_path,
+                            phase=request.mode.value,
+                            result=IntegrityResult.ERROR,
+                            detail="Not checked. The original inventory record is unavailable in this selection.",
+                        )
+                    )
+                    selection.mark_completed(item.item_id, 0)
+                    reconcile_verification_edge(allow_pending=False, allow_progress=False)
+                verifier_start = len(observed_outcomes)
                 result = runner(selection, verification_context, recorder)
             except PauseRequested as error:
                 try:
@@ -2310,6 +2377,7 @@ def run_integrity(
                 aggregate_recording = validate_integrity_run_result(
                     result,
                     observed_outcomes,
+                    start=verifier_start,
                 )
                 reconcile_runner_completion(complete=True)
             except Exception:
@@ -3026,10 +3094,10 @@ def _integrity_rows(
     mode: IntegrityMode,
     selected_paths: tuple[str, ...],
     stale_before: datetime | None,
-    selection_item_ids: tuple[str, ...],
+    selection_item_ids: tuple[str, ...] | None,
     completed_item_ids: frozenset[str],
 ) -> tuple[InventorySnapshot, ...]:
-    if selection_item_ids:
+    if selection_item_ids is not None:
         row_ids = _saved_inventory_row_ids(location_id, selection_item_ids)
         return repository.get_integrity_candidates(
             location_id,
@@ -3074,6 +3142,7 @@ def _integrity_selection(
     request: IntegrityWorkflowRequest,
     rows: tuple[InventorySnapshot, ...],
     root: str,
+    scope_token: str,
 ) -> IntegritySelection:
     completed = dict(request.completed_bytes)
     shared_root = Path(root)
@@ -3113,10 +3182,36 @@ def _integrity_selection(
             ),
         )
 
-    items = tuple(
-        owned_item(row)
-        for row in rows
-    )
+    if request.selection_paths is None:
+        items = tuple(owned_item(row) for row in rows)
+    else:
+        selected = {normalize_relative_path(path) for path in request.selected_paths}
+        by_id = {f"{row.location_id}:{row.row_id}": row for row in rows}
+
+        def restored_item(item_id: str, path: str) -> IntegritySelectionItem:
+            row = by_id.get(item_id)
+            if row is not None and (not selected or row.rel_path_key in selected):
+                return owned_item(row)
+            location_id, row_id = item_id.split(":")
+            return IntegritySelectionItem(
+                item_id=item_id,
+                row_id=row_id,
+                location_id=location_id,
+                root=shared_root,
+                rel_path_key=fold_validated_path(path),
+                display_path=path,
+                expected_state=None,
+                expected_stat=None,
+                baseline=None,
+                scope_token=scope_token,
+            )
+
+        items = tuple(
+            restored_item(item_id, path)
+            for item_id, path in zip(
+                request.selection_item_ids, request.selection_paths, strict=True
+            )
+        )
     pending_admission = request.processed_bytes
     for item in items:
         if (

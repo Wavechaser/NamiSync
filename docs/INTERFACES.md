@@ -989,15 +989,18 @@ When a previous opening did not finish, wait for Open anyway and skip
 that task in Resume all. Stop can withdraw a never-started admission
 without opening it, including one whose previous load died.
 
-For a started Sync pause, the dispatcher first excludes unopened
+For a started Sync or integrity pause, the dispatcher first excludes unopened
 continuations from the atomic cancellation of the other sessions. Stop
 all then opens, cancels and waits for settlement of each excluded session
 in order. An interrupted opening stays paused until Open anyway. Individual
 Stop and Close also need the original results before canceling a started
 run. A rejected continuation returns to interrupted Setup without a new
 terminal result. The page rereads the list when the old session disappears.
-Loaded item facts populate the execution review directly. Only subsequent
-work produces new History events.
+Loaded items populate the execution review or the ordinary integrity
+overlay directly. Only subsequent work produces new History events.
+Once an integrity selection is frozen, show results against the matching
+row id and result path only. A replacement row at the same name inherits
+neither selection nor result. A removed row still has its item in History.
 
 Ready and interrupted tasks can be edited or replaced. The latter has
 no session to stop, resume or settle. Retry uses the original Setup even

@@ -48,7 +48,9 @@ desktop implementation and retains no console window.
 Recent-run listings include blocked/deferred exception counts and history
 duplicate/rejected receipt counts, so a filesystem-completed safe subset or a
 degraded audit is not mistaken for a clean full sync; run detail shows each
-canonical item path and reason.
+canonical item path and reason. For an integrity error without a reason,
+human-readable History shows its detail when available. JSON retains
+the null reason and separate detail.
 
 `sync` accepts a one-plan `--deletion-policy trash|additive` override,
 `--verify-after-copy`, `--database PATH`, and `--history-database PATH`.

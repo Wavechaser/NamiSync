@@ -386,8 +386,11 @@ so executor and verifier remain independent modules. Process-local resume is
 active. Each live session record composes the exact stored metadata/result value
 with its opaque typed checkpoint; the stored value has no checkpoint or
 live-record reference. The desktop saves [paused Sync](WORKFLOWS.md#opening-a-paused-execution)
-in the [protected queue](DATABASE.md#desktop-recovery). Only the
-workflow can rebuild its typed continuation. The dispatcher restores
+and [standalone integrity checks](WORKFLOWS.md#opening-a-paused-integrity-check)
+in the [protected queue](DATABASE.md#desktop-recovery). Standalone checks
+retain the request restrictions and, once selected, ordered inventory ids
+and original paths. The workflow rebuilds the typed continuation and
+accounts for every pending id after refresh. The dispatcher restores
 the accepted items without sending them to History again.
 
 ### 2.6 Result truth
@@ -657,8 +660,8 @@ The core declares narrow protocols for infrastructure and replaceable policy:
 - `SessionStore` retains exact `StoredSessionRecord` metadata and full results,
   without checkpoints or a live-record backreference. `SessionRecord` composes
   that exact stored value with a process-live checkpoint and adds the separate
-  checkpoint invariant. Durable metadata and protected continuation recovery
-  are unrealized M2 contracts, not one interchangeable store implementation.
+  checkpoint invariant. The desktop's separate `RecoveryStore` holds the
+  inputs and progress required to rebuild restartable continuations.
 
 Incremental `ChangeSource` and ingest `MetadataExtractor` seams are accepted
 but unrealized directions, not standardized core protocols. Their exact shapes
@@ -1254,8 +1257,8 @@ Launch writes no terminal. [History alone](HISTORY.md#incomplete-runs)
 cannot establish interruption or recreate a task.
 
 Under the affected database's exclusive claim, restore and reset must refuse
-a held or queued execution, waiting integrity work or paused run as each
-becomes durable. Keep the window's own task guidance. Setup alone
+a saved admission or deliberate pause, including standalone integrity
+checks. Keep the window's own task guidance. Setup alone
 does not block replacement. An unavailable store cannot establish clearance.
 
 **Queue contract** (M2-B8, accepted by the user 2026-12-18; built in
@@ -1282,7 +1285,7 @@ does not block replacement. An unavailable store cannot establish clearance.
   commitment. The table below applies the rule to each situation.
 - User holds are distinct from waits and end only by the user's release
   ([DISPATCHER](DISPATCHER.md#holds-and-waits)). Nothing runs at launch:
-  queued or held executions, Verify and Baseline come back held.
+  queued or held executions, Verify, Baseline and Rebaseline come back held.
 - Committed plans and paused continuations record the ledger instance they were
   planned against, including one bound only at the run's first recorder;
   loading or resuming refuses a mismatch.

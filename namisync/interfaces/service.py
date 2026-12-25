@@ -696,9 +696,13 @@ class NamiSyncService:
                     self._plan_selections[token.request_id] = state
                 self._runtime.save_plan(artifact)
                 scope = tuple(op.op_id for op in artifact.plan.operations)
-                install(scope, tuple(result_item_view(item) for item in items), progress)
+                rows = None
             else:
-                install(checkpoint.selected_paths, (), None)
+                scope = checkpoint.selected_paths
+                rows = None if checkpoint.selection_paths is None else frozenset(
+                    key.partition(":")[2] for key in checkpoint.selection_item_ids
+                )
+            install(scope, tuple(result_item_view(item) for item in items), progress, rows)
             return checkpoint, items
 
         try:
@@ -711,7 +715,7 @@ class NamiSyncService:
             self._observer.release(session_id)
             self._dispatcher.close(session_id, invalid_pause=True)
             restored = RestoredTask(
-                replace(invalid, queue=None, degraded=True), PLAN_KIND,
+                replace(invalid, queue=None, degraded=True), INVENTORY_KIND if invalid.options is None else PLAN_KIND,
                 tuple(TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
                       for folder in invalid.folders), interrupted=True,
             )

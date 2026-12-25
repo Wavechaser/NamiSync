@@ -347,7 +347,10 @@ _RESTORED_CHECK_STEPS = (
   const pane = document.querySelector(".nami-inventory-review");
   const checkAction = name => pane.querySelector(`[data-action="${name}"]`);
   await until(() => usable(checkAction("edit-setup")), "release of the saved check");
-  const row = await until(() => pane.querySelector(".nami-inventory-review__rows [data-node-id]"), "the ledger row");
+  // Edit setup can return while the ledger is reloading. Sorting and row gestures
+  // share the review's interaction guard.
+  const row = await until(() => usable(pane.querySelector('[data-sort-column="filename"]'))
+    && pane.querySelector(".nami-inventory-review__rows [data-node-id]"), "an interactive ledger row");
   const box = row.getBoundingClientRect();
   row.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true,
     clientX: box.left + 15, clientY: box.top + 10}));

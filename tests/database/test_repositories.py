@@ -833,11 +833,17 @@ def test_chunked_integrity_candidate_read_uses_one_snapshot_and_saved_order(
                 completed_row_ids=tuple(reversed(row_ids)),
             )
             if row_ids:
-                with pytest.raises(RuntimeError, match="missing inventory rows"):
+                survivors = repository.get_integrity_candidates(
+                    setup.source_location_id,
+                    IntegrityMode.BASELINE,
+                    saved_row_ids=("999999999", row_ids[0]),
+                )
+                assert tuple(row.row_id for row in survivors) == (row_ids[0],)
+                with pytest.raises(RuntimeError, match="another inventory location"):
                     repository.get_integrity_candidates(
-                        setup.source_location_id,
+                        setup.target_location_id,
                         IntegrityMode.BASELINE,
-                        saved_row_ids=(row_ids[0], "999999999"),
+                        saved_row_ids=(row_ids[0],),
                     )
 
         bounded_calls = [

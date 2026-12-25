@@ -94,7 +94,9 @@ interrupted task, **Retry** starts fresh from Setup. The previous outcome
 remains unknown. If the app cannot verify the attempt, it blocks Retry.
 A saved Sync pause resumes the original run, including linked verification.
 If a pause cannot be saved, the task warns you to keep NamiSync open.
-Standalone integrity checks that have started still need the current session.
+A saved Verify, Baseline or Rebaseline also keeps earlier results. If an
+inventory entry disappears or moves outside the selected paths, History
+shows “Not checked” and the check continues with the other files.
 
 When another NamiSync process holds a volume, the desktop and CLI explain
 the wait. You can cancel or let the task continue automatically when the
@@ -300,6 +302,7 @@ never hides the other result axes in rendered output.
 
 - Interrupted running work requires a fresh review. A saved execution pause
   can resume from its last settled operation or linked verification result.
+  A standalone check restarts an unfinished file from the beginning.
 - No cross-process desktop task visibility, background integrity, concurrent
   file execution, or automatic History pruning.
 - No automatic execution or bypass of reviewed-plan confirmation.

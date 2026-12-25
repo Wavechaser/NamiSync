@@ -37,6 +37,25 @@ def _pause_execution(service, registry, source, target, *, plan_id="4" * 32, com
     )
 
 
+def _pause_integrity(service, registry, source, mode="baseline"):
+    (source / "two.txt").write_text("two")
+    (source / "three.txt").write_text("three")
+    shell = registry.create_task_shell("5" * 32)
+    scan = registry.start_setup_inventory(
+        shell.task_id, LocationCandidate.literal(str(source)),
+        command_id="6" * 32, wire_intent=("scan",),
+    )
+    _wait_terminal_snapshot(registry, scan.task_id, scan.session_id)
+    _release_terminal(registry, scan.task_id, scan.session_id)
+    view = registry.open_inventory_view(scan.task_id)
+    _pause_after_item(service, mode)
+    return registry.start_inventory_integrity(
+        scan.task_id, scan.request_id, expected_revision=view["view_revision"],
+        mode=mode, accept_current_evidence=mode == "rebaseline",
+        command_id="a" * 32, wire_intent=("check",),
+    )
+
+
 def _pause_after_item(service, phase):
     emit = EventHub.emit
 
@@ -98,14 +117,14 @@ def _fail(message):
     raise AssertionError(message)
 
 
-def _snapshot(paths, source, target):
+def _snapshot(paths, source, target, integrity=False):
     def database(path, table):
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
             count = conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             return [count, sha256("\n".join(conn.iterdump()).encode()).hexdigest()]
 
     return {
-        "ledger": database(paths.ledger, "operations"),
+        "ledger": database(paths.ledger, "inventory WHERE content_digest IS NOT NULL" if integrity else "operations"),
         "history": database(paths.history, "history_runs"),
         "files": {p.name: p.read_text() for p in source.iterdir()},
         "target": sorted(p.name for p in target.iterdir()),
@@ -165,6 +184,8 @@ def _broken_audit(service, registry, source):
 
 def run():
     folder, scenario, side = sys.argv[1:]
+    integrity = scenario.startswith("integrity-")
+    scenario = scenario.removeprefix("integrity-")
     root = Path(folder)
     paths = AppPaths.from_root(root / "app")
     source, target = root / "source", root / "target"
@@ -213,15 +234,16 @@ def run():
         if scenario in ("pause", "verify", "finish", "inspect", "resuming", "cancel", "settle", "second", "pending"):
             fault = side in ("before", "after", "refused", "lost")
             if fault:
-                reached = _cut(store, scenario, side, lambda: _snapshot(paths, source, target))
+                reached = _cut(store, scenario, side, lambda: _snapshot(paths, source, target, integrity))
             if scenario == "pause":
-                run = _pause_execution(service, registry, source, target)
+                run = (_pause_integrity(service, registry, source) if integrity
+                       else _pause_execution(service, registry, source, target))
             else:
                 run, = store.read()
             if scenario == "inspect":
                 row, = registry.list_tasks().tasks
                 state = service._dispatcher.get(row.session_id).state if row.session_id else None
-                print(json.dumps([rail(), _snapshot(paths, source, target), row.restore_state, state]))
+                print(json.dumps([rail(), _snapshot(paths, source, target, integrity), row.restore_state, state]))
                 return
             if scenario == "pending":
                 entered = Event()
@@ -238,8 +260,9 @@ def run():
                 assert entered.wait(5)
                 assert registry.control_all_tasks("pause").paused == 1
             if scenario in ("verify", "second"):
-                _pause_after_item(service, "verify")
-                assert registry.control_execution(run.task_id, run.session_id, "resume").accepted
+                _pause_after_item(service, "baseline" if integrity else "verify")
+                control = registry.control_integrity if integrity else registry.control_execution
+                assert control(run.task_id, run.session_id, "resume").accepted
             if scenario in ("finish", "settle", "resuming"):
                 assert registry.control_all_tasks("resume").resumed == 1
             if scenario == "cancel":
@@ -251,14 +274,14 @@ def run():
                 record = service._dispatcher.get(run.session_id)
                 assert record.result.status == ("canceled" if scenario == "cancel" else "completed"), record.result
                 assert record.result.audit == "ok", record.result
-                assert len(record.result.items) == (1 if scenario == "cancel" else 6)
+                assert len(record.result.items) == (1 if scenario == "cancel" else 3 if integrity else 6)
                 if scenario == "finish":
                     _release_terminal(registry, run.task_id, run.session_id)
             else:
                 record = _await_pause(service, run.session_id)
                 assert bool(record.stored.resume_notice) == (side == "refused" and scenario != "cancel")
             assert not fault or reached.is_set()
-            print(json.dumps([rail(), _snapshot(paths, source, target)]), flush=True)
+            print(json.dumps([rail(), _snapshot(paths, source, target, integrity)]), flush=True)
             if side == "kill" or fault:
                 sys.stdin.read()
             return

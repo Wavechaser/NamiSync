@@ -127,7 +127,7 @@ class TaskRecovery:
         with self._lock:
             tasks = list(self.tasks)
             for index, task in enumerate(tasks):
-                if task.session_id != record.session_id or task.execution is None:
+                if task.session_id != record.session_id:
                     continue
                 queue, body = encode(record, task, items)
                 tasks[index] = replace(task, queue=replace(queue, held=True, audit_gap=gap))

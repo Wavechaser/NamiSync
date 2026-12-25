@@ -872,20 +872,15 @@ class _IntegrityRepositorySpy:
         *,
         path_keys=(),
         stale_before=None,
-        saved_row_ids=(),
+        saved_row_ids=None,
         completed_row_ids=(),
     ):
-        if saved_row_ids:
+        if saved_row_ids is not None:
             requested = tuple(saved_row_ids)
             self.row_id_calls.append((location_id, requested))
-            rows = tuple(
+            return tuple(
                 self.rows[row_id] for row_id in requested if row_id in self.rows
             )
-            if len(rows) != len(requested):
-                raise RuntimeError(
-                    "saved integrity selection references missing inventory rows"
-                )
-            return rows
         if stale_before is not None:
             self.stale_calls.append((location_id, stale_before))
             rows = {row.row_id: row for row in self.stale}
@@ -1293,6 +1288,37 @@ def test_native_resolver_revalidates_forged_snapshot_before_mount_projection() -
         )
 
 
+@pytest.mark.parametrize(
+    "changes",
+    (
+        {"selection_paths": None},
+        {"selection_paths": ("a",)},
+        {"selection_paths": ("a", "A")},
+        {"selection_paths": ("a", "outside")},
+        {"selection_paths": ("a", "..\\b")},
+        {"selection_item_ids": ("7:11", "8:12")},
+        {"selection_item_ids": ("7:11", "7:012")},
+        {"selection_item_ids": ("7:11", "7:0")},
+        {"selection_item_ids": ("7:11", "7:abc")},
+        {"ledger_instance_id": None},
+        {"selected_paths": ()},
+    ),
+)
+def test_integrity_continuation_rejects_untrusted_selection(changes) -> None:
+    request = IntegrityWorkflowRequest(
+        "restricted",
+        LocationBinding(VOLUME_ID, "managed", "M:\\", ("M:\\",), False, 7),
+        IntegrityMode.REBASELINE,
+        selected_paths=("A", "b"),
+        selection_item_ids=("7:11", "7:12"),
+        selection_paths=("a", "b"),
+        ledger_instance_id="1" * 32,
+        refresh_generation=1,
+    )
+    with pytest.raises(ValueError):
+        replace(request, **changes)
+
+
 def test_integrity_continuation_requires_completed_selection_order() -> None:
     binding = LocationBinding(VOLUME_ID, "managed", "M:\\", ("M:\\",), False, 7)
 
@@ -1313,6 +1339,7 @@ def test_integrity_continuation_requires_completed_selection_order() -> None:
     (
         ("selected_paths", ["a.txt"]),
         ("selection_item_ids", ["7:11"]),
+        ("selection_paths", ["a"]),
         ("completed_bytes", [["7:11", 1]]),
     ),
 )
@@ -2277,7 +2304,9 @@ def test_resumed_integrity_resolution_failure_retains_continuation_authority(
             "resume-resolution-failure",
             _binding(mount),
             IntegrityMode.VERIFY,
-            selection_item_ids=("1:saved",),
+            selection_item_ids=("1:1",),
+            selection_paths=("file.txt",),
+            ledger_instance_id="1" * 32,
             processed_bytes=13,
             bytes_total_high_water=21,
             recording=RecordingStatus.DEGRADED,
@@ -2383,7 +2412,9 @@ def test_resumed_incomplete_integrity_refresh_retains_continuation_authority(
             "resume-incomplete",
             prepared.binding,
             IntegrityMode.VERIFY,
-            selection_item_ids=("1:saved",),
+            selection_item_ids=("1:1",),
+            selection_paths=("file.txt",),
+            ledger_instance_id=details[-1].ledger_instance,
             processed_bytes=13,
             bytes_total_high_water=21,
             recording=RecordingStatus.DEGRADED,
@@ -4119,7 +4150,9 @@ def test_resumed_integrity_setup_failure_uses_request_high_water(
             "resumed-setup",
             prepared.binding,
             IntegrityMode.VERIFY,
-            selection_item_ids=("1:a",),
+            selection_item_ids=("1:1",),
+            selection_paths=("file.txt",),
+            ledger_instance_id="1" * 32,
             processed_bytes=7,
             bytes_total_high_water=19,
             refresh_generation=1,
@@ -4167,8 +4200,10 @@ def test_paused_integrity_cancellation_uses_persisted_total_high_water() -> None
             False,
         ),
         IntegrityMode.BASELINE,
-        selection_item_ids=("1:a", "1:b"),
-        completed_bytes=(("1:a", 7),),
+        selection_item_ids=("1:1", "1:2"),
+        selection_paths=("a", "b"),
+        ledger_instance_id="1" * 32,
+        completed_bytes=(("1:1", 7),),
         processed_bytes=11,
         bytes_total_high_water=23,
         recording=RecordingStatus.DEGRADED,
@@ -4295,8 +4330,8 @@ def test_saved_integrity_selection_uses_only_frozen_row_ids(
         rows = repository.get_inventory(location_id)
     by_path = {row.rel_path: row for row in rows}
     with LedgerRepository(deps.ledger_path) as repository:
-        for row_id in ("01", "abc"):
-            with pytest.raises(RuntimeError, match="missing inventory rows"):
+        for row_id in ("01", "abc", "0", str(MAX_SIGNED_64 + 1)):
+            with pytest.raises(ValueError, match="inventory row id"):
                 inventory_workflow._integrity_rows(
                     repository,
                     location_id,
@@ -4335,22 +4370,24 @@ def test_saved_integrity_selection_uses_only_frozen_row_ids(
             prepared.binding,
             IntegrityMode.VERIFY,
             selection_item_ids=frozen,
+            selection_paths=("b.txt", "a.txt"),
+            ledger_instance_id=details[-1].ledger_instance,
         ),
         selected,
         str(root),
+        "refresh",
     )
     assert selection.items[0].root is selection.items[1].root
 
-    with pytest.raises(RuntimeError, match="missing inventory rows"):
-        inventory_workflow._integrity_rows(
-            repository,
-            location_id,
-            IntegrityMode.VERIFY,
-            (),
-            None,
-            (f"{location_id}:999999",),
-            frozenset(),
-        )
+    assert inventory_workflow._integrity_rows(
+        repository,
+        location_id,
+        IntegrityMode.VERIFY,
+        (),
+        None,
+        (f"{location_id}:999999",),
+        frozenset(),
+    ) == ()
     with pytest.raises(RuntimeError, match="another inventory location"):
         inventory_workflow._integrity_rows(
             repository,
@@ -4401,7 +4438,7 @@ def test_stale_integrity_selection_never_materializes_full_inventory(
         IntegrityMode.VERIFY,
         (),
         stale_before,
-        (),
+        None,
         frozenset((completed_id,)),
     )
 
@@ -4462,7 +4499,7 @@ def test_stale_integrity_selection_preserves_mode_filtering(
         mode,
         (),
         datetime(2027, 1, 1, tzinfo=timezone.utc),
-        (),
+        None,
         frozenset(),
     )
 

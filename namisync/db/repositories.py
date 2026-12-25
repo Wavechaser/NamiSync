@@ -43,6 +43,7 @@ from namisync.core.scalars import (
     file_index_128_from_text,
     file_index_128_to_text,
     require_safe_int,
+    scalar_64_from_text,
 )
 
 from .connections import (
@@ -613,8 +614,8 @@ def _bounded_integrity_row_ids(row_ids: Iterable[str]) -> tuple[str, ...]:
             field_name="integrity row-id occurrences",
         ):
             raise _integrity_row_limit_error()
-        if not isinstance(row_id, str) or not row_id:
-            raise ValueError("integrity inventory row id is invalid")
+        if not scalar_64_from_text(row_id, "integrity inventory row id"):
+            raise ValueError("integrity inventory row id must be positive")
         if row_id in requested:
             raise ValueError("integrity inventory row ids must be unique")
         requested[row_id] = None
@@ -965,7 +966,7 @@ class LedgerRepository:
         *,
         path_keys: Iterable[str] = (),
         stale_before: datetime | None = None,
-        saved_row_ids: Iterable[str] = (),
+        saved_row_ids: Iterable[str] | None = None,
         completed_row_ids: Iterable[str] = (),
     ) -> tuple[InventorySnapshot, ...]:
         """Read one complete, bounded integrity population from one snapshot."""
@@ -973,9 +974,9 @@ class LedgerRepository:
         if not isinstance(mode, IntegrityMode):
             raise TypeError("integrity candidate mode has the wrong type")
         paths = _bounded_integrity_path_keys(path_keys)
-        saved = _bounded_integrity_row_ids(saved_row_ids)
+        saved = None if saved_row_ids is None else _bounded_integrity_row_ids(saved_row_ids)
         completed = _bounded_integrity_row_ids(completed_row_ids)
-        if saved and (paths or stale_before is not None or completed):
+        if saved is not None and (paths or stale_before is not None or completed):
             raise ValueError("saved integrity selection cannot combine query scopes")
         if paths and stale_before is not None:
             raise ValueError("integrity path and stale scopes are mutually exclusive")
@@ -984,7 +985,7 @@ class LedgerRepository:
 
         self._connection.execute("BEGIN")
         try:
-            if saved:
+            if saved is not None:
                 return self._saved_integrity_candidates(location_id, saved)
             if stale_before is not None:
                 return self._stale_integrity_candidates(
@@ -1049,21 +1050,17 @@ class LedgerRepository:
             placeholders = ",".join("?" for _ in chunk)
             cursor = self._connection.execute(
                 f"""SELECT * FROM inventory
-                      WHERE location_id = ? AND id IN ({placeholders})
+                      WHERE id IN ({placeholders})
                       LIMIT ?""",
-                (
-                    location_id,
-                    *chunk,
-                    INTEGRITY_CANDIDATE_ROW_LIMIT + 1,
-                ),
+                (*chunk, INTEGRITY_CANDIDATE_ROW_LIMIT + 1),
             )
             for row in cursor:
+                if row["location_id"] != location_id:
+                    raise RuntimeError(
+                        "saved integrity selection references another inventory location"
+                    )
                 rows_by_id[str(row["id"])] = _inventory_snapshot(row)
-        if any(row_id not in rows_by_id for row_id in row_ids):
-            raise RuntimeError(
-                "saved integrity selection references missing inventory rows"
-            )
-        return tuple(rows_by_id[row_id] for row_id in row_ids)
+        return tuple(rows_by_id[row_id] for row_id in row_ids if row_id in rows_by_id)
 
     def _stale_integrity_candidates(
         self,

@@ -53,6 +53,7 @@ from namisync.workflows.views import (
     OperationItemView,
     SessionEventView,
     SessionRecordView,
+    checked_path_key,
     outcome_settled,
     result_item_view,
     SetupOptionsView,
@@ -216,10 +217,10 @@ class _InventoryIntegrityState:
     # is released.
     asked: frozenset[str] = frozenset()
     ledger_instance: str | None = None
-    # row_paths: the path key each row named when the run admitted it (a
-    # selected scope at its start, a copied scope as each result arrives);
-    # path_rows: its copied-scope inverse.
-    path_rows: dict[str, str] = field(default_factory=dict)
+    # row_paths: the path key the result describes, initially the selected
+    # path until the run reports the actual name after a move in scope;
+    # A copied path has one row until a pause allows an in-scope move.
+    path_rows: dict[str, str] | None = field(default_factory=dict)
     row_paths: dict[str, str] = field(default_factory=dict)
     # The released session's terminal state; None while the run is live.
     outcome: str | None = None
@@ -234,10 +235,18 @@ class _InventoryIntegrityState:
         if self.complete or type(update) is not SessionEventView:
             return
         if update.body_type == "Gap":
-            self.gap = True
-            self.revision += 1
+            self.note_gap()
+        elif update.body_type == "StateChanged" and update.body["state"] == "paused":
+            self.path_rows = None
         elif update.body_type == "IntegrityOutcome":
             self.add(update.body)
+
+    def note_gap(self) -> None:
+        # A gap can hide a pause. Keep each row's own result path, but
+        # never require different rows to keep that path across scans.
+        self.path_rows = None
+        self.gap = True
+        self.revision += 1
 
     def add(self, body: Mapping[str, object]) -> None:
         row_id = str(body["row_id"])
@@ -247,24 +256,25 @@ class _InventoryIntegrityState:
         if self.copied_scope is None:
             if row_id not in self.membership:
                 raise ObservationConflictError("ordinary integrity result changed its selected subject")
+            path = checked_path_key(body["path"])
         else:
-            path = self.copied_scope.admit(body["path"], row_id, self.path_rows, self.row_paths)
-            if path is None:
+            path = self.copied_scope.admit(body["path"], row_id, self.path_rows or {}, self.row_paths)
+            if path is None or (row_id not in self.items and len(self.items) >= len(self.copied_scope.path_keys)):
                 raise ObservationConflictError("ordinary integrity result changed its copied subject")
         fact = {key: body[key] for key in ("result", "reason", "recording", "record_disposition", "detail_omitted_count")}
         previous = self.items.get(row_id)
-        if previous is not None and previous != fact:
+        if previous is not None and (previous != fact or self.row_paths[row_id] != path):
             raise ObservationConflictError("ordinary integrity result changed its outcome")
         if previous is None:
-            if self.copied_scope is not None:
+            if self.copied_scope is not None and self.path_rows is not None:
                 self.path_rows[path] = row_id
-                self.row_paths[row_id] = path
+            self.row_paths[row_id] = path
             self.items[row_id] = fact
             self.revision += 1
 
     def wire(self, rows: Iterable[tuple[str, str]] = ()) -> dict[str, object]:
         """rows: each returned row's ID and current path key. A row that now
-        names another path than the run admitted gets none of the run's items."""
+        names another path than its result gets none of the run's items."""
         return {"request_id": self.request_id, "session_id": self.session_id,
                 "mode": self.mode, "location_id": str(self.location_id),
                 "revision": self.revision, "complete": self.complete, "gap": self.gap,
@@ -400,8 +410,7 @@ class _TaskState:
                 if self.session_kind == "sync-execution":
                     self._note_execution_gap(missed)
                 if self.ordinary_integrity is not None:
-                    self.ordinary_integrity.gap = True
-                    self.ordinary_integrity.revision += 1
+                    self.ordinary_integrity.note_gap()
                 self.condition.notify_all()
 
         def audit_degraded(session_id: str) -> None:
@@ -674,13 +683,18 @@ class TaskRegistry:
             view = None
             installed = False
 
-            def install(scope, items, progress):
+            def install(scope, items, progress, frozen_rows):
                 nonlocal view, installed
                 if task.restored_check:
                     original = task.ordinary_integrity
                     subjects = CopiedSubjectScope(scope)
-                    original.copied_scope = subjects
+                    if frozen_rows is None:
+                        original.copied_scope = subjects
+                    else:
+                        original.membership = frozen_rows
                     original.asked = subjects.path_keys
+                    for item in items:
+                        original.add(asdict(item))
                     if not release:
                         publication = self._lifecycle.get_held_inventory(task.task_id, original.ledger_instance)
                         projection = publication.projection
@@ -722,11 +736,12 @@ class TaskRegistry:
 
     @staticmethod
     def _saved_rows(task, projection):
-        scope = task.ordinary_integrity.copied_scope
+        check = task.ordinary_integrity
         return frozenset(
             node.row.row_id for node in projection.nodes
-            if scope is not None and node.row is not None and node.row.entry_kind is not None
-            and node.row.entry_kind.value == "file" and node.row.rel_path_key in scope.path_keys
+            if node.row is not None and node.row.entry_kind is not None
+            and node.row.entry_kind.value == "file" and node.row.rel_path_key in check.asked
+            and (check.copied_scope is not None or node.row.row_id in check.membership)
         )
 
     def recovery_order(self) -> tuple[str, ...]:
@@ -1600,7 +1615,7 @@ class TaskRegistry:
                     raise ValueError("inventory anchor item is outside the selected scope")
             elif row_id in view.projection.node_id_by_row_id:
                 row = view.projection.row_for_id(row_id)
-                if ordinary.copied_scope.admit(row.rel_path, row_id, ordinary.path_rows, ordinary.row_paths) is None:
+                if ordinary.copied_scope.admit(row.rel_path, row_id, ordinary.path_rows or {}, ordinary.row_paths) is None:
                     raise ValueError("inventory anchor item is outside the copied scope")
             return view.row_anchor(expected_revision=expected_revision, row_id=row_id)
 
@@ -2714,7 +2729,7 @@ class TaskRegistry:
                 raise TaskUnavailableError("ordinary integrity session is unavailable")
         if action not in {"pause", "resume", "cancel"}:
             raise ValueError("integrity control action is invalid")
-        if action == "resume":
+        if action == "resume" or (action == "cancel" and task.unopened and task.presentation_state.started):
             self._open_input(task, release=True)
         return {"pause": self._lifecycle.pause_task_session,
                 "resume": self._lifecycle.resume_task_session,
@@ -3353,7 +3368,8 @@ class TaskRegistry:
                     ordinary.membership, ordinary.request_id, ordinary.session_id, ordinary.revision + 1,
                     copied_scope=ordinary.copied_scope,
                     ledger_instance=ordinary.ledger_instance,
-                    path_rows=dict(ordinary.path_rows), row_paths=dict(ordinary.row_paths))
+                    path_rows=None if ordinary.path_rows is None else dict(ordinary.path_rows),
+                    row_paths=dict(ordinary.row_paths))
                 for item in retained_ordinary.items:
                     replacement.add(asdict(item))
                 replacement.complete = True

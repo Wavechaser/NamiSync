@@ -13,12 +13,12 @@ from namisync.core.execution import (
     ExecutionSet, ItemRecordingReason, PublishedCopyEvidence, RecordedCopyIdentity,
     TaskRecordingIssue, TaskRecordingIssueReason,
 )
-from namisync.core.integrity import IntegrityMode
+from namisync.core.integrity import INTEGRITY_CANDIDATE_ROW_LIMIT, IntegrityMode, IntegrityOutcome
 from namisync.core.models import (
     CapabilityProfile, EntryKind, FileIdentity, FileStat, MetadataSnapshot, Root,
     VolumeEvidence, VolumeId, file_stat_projection,
 )
-from namisync.core.pathing import validate_relative_path
+from namisync.core.pathing import normalize_relative_path, validate_relative_path
 from namisync.core.planning import (
     Assignment, BlockedReason, DeletionPolicy, DestinationAssignment, FilterSet,
     OperationKind, OperationReason, Plan, PlanOperation, PreservationPolicy,
@@ -65,6 +65,8 @@ def encode_input(checkpoint: object, request: PlanRequest | None, items=()) -> I
         yield canonical_json_bytes(len(checkpoint.selected_paths))
         for path in checkpoint.selected_paths:
             yield canonical_json_bytes(path)
+        if checkpoint.refresh_generation:
+            yield from _integrity_pause(checkpoint, items)
         return
     if not isinstance(checkpoint, ExecutionCheckpoint) or request is None:
         raise ValueError("missing committed execution")
@@ -89,6 +91,63 @@ def encode_input(checkpoint: object, request: PlanRequest | None, items=()) -> I
             yield "".join(operation.dependencies[start:start + _IDS_PER_FRAME]).encode("ascii")
     if admitted.started_at is not None:
         yield from _pause(admitted, items)
+
+
+def _integrity_pause(request, items):
+    paths = request.selection_paths
+    completed = dict(request.completed_bytes)
+    if len(completed) != len(items):
+        raise ValueError("missing settled integrity results")
+    yield canonical_json_bytes({
+        "candidates": None if paths is None else len(paths),
+        "generation": request.refresh_generation,
+        "processed": request.processed_bytes, "total": request.bytes_total_high_water,
+        "recording": request.recording.value,
+        "issues": [{"reason": issue.reason.value, "detail": issue.detail} for issue in request.recording_issues],
+        "omitted": request.omitted_detail_count,
+    })
+    for key, path in zip(request.selection_item_ids, paths or (), strict=True):
+        yield canonical_json_bytes([key, path, completed.get(key)])
+    for item in items:
+        yield canonical_json_bytes(result_item_to_dict(item))
+
+
+def _resume_integrity(frames, request):
+    row = _read(frames)
+    count = row["candidates"]
+    ids, paths, completed = [], [], []
+    if count is not None:
+        for _ in range(_count(count, len(request.selected_paths))):
+            key, path, size = _read(frames)
+            ids.append(key)
+            paths.append(path)
+            if size is not None:
+                completed.append((key, size))
+    request = replace(
+        request, selection_item_ids=tuple(ids), selection_paths=None if count is None else tuple(paths),
+        completed_bytes=tuple(completed), processed_bytes=row["processed"], bytes_total_high_water=row["total"],
+        refresh_generation=row["generation"], recording=RecordingStatus(row["recording"]),
+        recording_issues=tuple(TaskRecordingIssue(TaskRecordingIssueReason(i["reason"]), i["detail"])
+                               for i in row["issues"]),
+        omitted_detail_count=row["omitted"],
+    )
+    if not request.refresh_generation:
+        raise ValueError("invalid paused integrity generation")
+    # Results retain their emission order, which can differ from candidate order.
+    remaining = {key for key, _ in completed}
+    scope = {normalize_relative_path(path) for path in request.selected_paths}
+    items = []
+    for _ in completed:
+        item = result_item_from_dict(_read(frames))
+        if (not isinstance(item, IntegrityOutcome) or item.phase != request.mode.value
+                or item.location_id != str(request.binding.location_id)
+                or item.item_id != f"{item.location_id}:{item.row_id}" or item.item_id not in remaining
+                or normalize_relative_path(item.path) not in scope
+                or item.recording is RecordingStatus.DEGRADED and request.recording is not RecordingStatus.DEGRADED):
+            raise ValueError("invalid saved integrity result")
+        remaining.remove(item.item_id)
+        items.append(item)
+    return request, None, tuple(items)
 
 
 def _pause(request, items):
@@ -305,7 +364,7 @@ def decode_input(frames: Iterator[bytes], task: RecoveryTask, options):
         result = _execution(frames, task, options)
     else:
         binding = _binding(frames, task.folders[-1])
-        count = _count(_read(frames))
+        count = _count(_read(frames), INTEGRITY_CANDIDATE_ROW_LIMIT)
         if not count or binding.location_id != task.queue.location_id:
             raise ValueError("invalid saved integrity scope")
         selected = tuple(validate_relative_path(_read(frames)) for _ in range(count))
@@ -313,7 +372,7 @@ def decode_input(frames: Iterator[bytes], task: RecoveryTask, options):
                                            selected, ledger_instance_id=task.ledger_instance_id)
         if request.selected_paths != selected:
             raise ValueError("saved integrity scope changed")
-        result = request, None, ()
+        result = (request, None, ()) if task.queue.started_at is None else _resume_integrity(frames, request)
     # Exhaust the stream to check both exact length and the store's admission checksum.
     if next(frames, None) is not None:
         raise ValueError("unexpected saved input")

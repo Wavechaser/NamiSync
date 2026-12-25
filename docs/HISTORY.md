@@ -550,6 +550,9 @@ after confirmation. Location display and ledger membership stay separate.
 - `get_item_page(run_token, after_order, through_order, removed_item_count, limit)` keyset-pages
   typed items by dense item order on unmarked runs. Marked runs use held
   positions as described under [Pruning](#pruning).
+  An unavailable candidate on resume is an integrity error with a null
+  reason and a short “Not checked” detail. Aggregates count the error
+  by result. No classification, filtering or replay depends on that text.
 - `get_event_page(run_token, after_seq, through_seq, limit)` keyset-pages
   receipt-aware reliable events by sequence. Recorded and duplicate receipts
   expose their validated envelope; rejected receipts expose bounded

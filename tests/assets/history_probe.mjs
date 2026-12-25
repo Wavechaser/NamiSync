@@ -420,7 +420,12 @@ const cases = {
     assert.deepEqual(view.moves.at(-1), ["history", null, "history", live.run_token], "opening a run is a move");
     assert.deepEqual(sent(), [["run", live.run_token], ["items", live.run_token, 0, null, null]]);
     await answer("run", found(live));
-    await answer("items", items(live.run_token, 0, 70));
+    const firstPage = items(live.run_token, 0, 70);
+    const explanation = "Not checked. The inventory entry is no longer available.";
+    firstPage.page.items[1].item = { item_type: "integrity", phase: "verify", path: "old.txt",
+      result: "error", reason: null, detail: explanation, recording: "ok" };
+    await answer("items", firstPage);
+    assert.equal(view.rows(view.detail())[1].children[4].textContent, explanation);
     assert.equal(view.position(), "Items 1–32 of 70");
     assert.equal(view.rows(view.detail()).length, 32);
     assert.deepEqual(view.rows(view.detail())[0].children.map((value) => value.textContent),

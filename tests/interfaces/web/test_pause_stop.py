@@ -13,7 +13,7 @@ from namisync.interfaces.web.drain import TaskRegistry
 from namisync.interfaces.web.paths import AppPaths
 from namisync.workflows import RecoveryRefused
 from tests.interfaces.web._drain_fixtures import _open_saved_tasks, _recovery_desktop, _wait_terminal_snapshot
-from tests.interfaces.web._recovery_child import _await_pause, _pause_execution
+from tests.interfaces.web._recovery_child import _await_pause, _pause_execution, _pause_integrity
 
 
 @pytest.mark.parametrize("reopen", [False, True])
@@ -53,6 +53,45 @@ def test_resume_all_leaves_only_offline_pause_and_explains_it(tmp_path, reopen):
             return
     with _recovery_desktop(tmp_path) as opened:
         resume(*opened)
+
+
+@pytest.mark.parametrize("single", [True, False])
+def test_stop_unopened_integrity_preserves_results_and_settles_before_next_load(tmp_path, single):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("one")
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        check = _pause_integrity(service, registry, source)
+        _await_pause(service, check.session_id)
+        prefix = service.get_history_items(check.request_id)
+        assert len(prefix.items) == 1
+        if not single:
+            execution = _pause_execution(service, registry, source, target)
+            _await_pause(service, execution.session_id)
+
+    with _recovery_desktop(tmp_path) as (service, registry, store):
+        load = service._runtime.load_input
+        opened = []
+
+        def observe(saved):
+            if opened:
+                assert service.get_session(check.session_id).result.disposition == "ran"
+            opened.append(saved.session_id)
+            return load(saved)
+
+        service._runtime.load_input = observe
+        if single:
+            assert registry.control_integrity(check.task_id, check.session_id, "cancel").accepted
+            assert opened == [check.session_id]
+        else:
+            assert registry.control_all_tasks("cancel").canceling == 2
+            assert opened == [check.session_id, execution.session_id]
+        ended = _wait_terminal_snapshot(registry, check.task_id, check.session_id)
+        assert ended["session_state"] == "canceled"
+        assert ended["terminal_result"]["disposition"] == "ran"
+        assert service.get_history_items(check.request_id) == prefix
+        assert all(task.queue is None for task in store.read())
 
 
 _STOP = """
@@ -108,16 +147,27 @@ raise AssertionError("did not open the saved pause")
 """
 
 
-def test_kill_opening_pause_during_stop_all_keeps_only_that_pause(tmp_path):
-    child = Child("from tests.interfaces.web._recovery_child import run; run()",
-                  str(tmp_path), "pause", "kill")
-    try:
-        [saved], _ = json.loads(child.read())
-    finally:
-        child.kill()
+@pytest.mark.parametrize("integrity", [False, True])
+def test_kill_opening_pause_during_stop_all_keeps_only_that_pause(tmp_path, integrity):
+    if integrity:
+        source = tmp_path / "source"
+        source.mkdir()
+        (source / "one.txt").write_text("one")
+        with _recovery_desktop(tmp_path) as (service, registry, store):
+            check = _pause_integrity(service, registry, source)
+            _await_pause(service, check.session_id)
+            saved_id = check.session_id
+    else:
+        child = Child("from tests.interfaces.web._recovery_child import run; run()",
+                      str(tmp_path), "pause", "kill")
+        try:
+            [saved], _ = json.loads(child.read())
+            saved_id = saved["session_id"]
+        finally:
+            child.kill()
     stopping = Child(_STOP, str(tmp_path))
     try:
-        assert stopping.read() == saved["session_id"]
+        assert stopping.read() == saved_id
     finally:
         stopping.kill()
 
@@ -138,11 +188,12 @@ def test_kill_opening_pause_during_stop_all_keeps_only_that_pause(tmp_path):
             registry = TaskRegistry(service)
             store = _open_saved_tasks(service, registry, paths.recovery)
             [task] = [t for t in registry.list_tasks().tasks if t.session_id]
-            assert task.session_id == saved["session_id"] and task.restore_state == "opening"
+            assert task.session_id == saved_id and task.restore_state == "opening"
             assert registry.control_all_tasks("cancel").canceling == 0
             assert registry.control_all_tasks("resume").resumed == 0
             with pytest.raises(RecoveryRefused, match="Open anyway"):
-                registry.control_execution(task.task_id, task.session_id, "cancel")
+                control = registry.control_integrity if integrity else registry.control_execution
+                control(task.task_id, task.session_id, "cancel")
             assert service.get_session(task.session_id).state == "paused"
             assert [t.session_id for t in store.read() if t.queue] == [task.session_id]
             if launch:

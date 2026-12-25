@@ -23,6 +23,14 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Resume standalone integrity checks (2026-12-25)
+
+The desktop resumes saved Verify, Baseline and Rebaseline runs with
+their earlier results. If a pending inventory entry disappeared or left
+the selected scope, History explains why that file was not checked.
+Other candidates continue. A replacement at the same path is never
+substituted for the original row.
+
 #### Resume a paused Sync after restart (2026-12-25)
 
 Desktop Sync keeps settled operations and linked verification across a

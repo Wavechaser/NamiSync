@@ -645,6 +645,8 @@ Stop all begins canceling the task, the card and Setup show its progress
 and then the cancellation. The saved input cannot be reopened.
 
 A saved Sync pause keeps the same run, including linked verification.
+Verify, Baseline and Rebaseline also resume the same run. An unfinished
+file is read again from the beginning. Completed files keep their results.
 Opening the task shows its saved totals and item results. If a drive is
 offline, reconnect it and select Resume. The card and review warn when a
 pause can resume only while the app stays open. Stop all first cancels
@@ -1780,6 +1782,10 @@ active node, so a node the new view hides marks no row and keys start from the
 first fully visible row. A new review, Plan again's included, opens as before.
 
 ### History page
+
+For an integrity error without a reason code, the Reason cell and its
+tooltip show the recorded detail. “Not checked” means the saved inventory
+entry is unavailable for this check. It makes no claim that the file is gone.
 
 M2-B6. `history_commands.js` is the page's one owner: the activity filter and
 time range, the run page shown with its place, the selected run's summary, its

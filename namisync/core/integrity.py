@@ -423,7 +423,7 @@ class PostCopySelection:
 
 @dataclass(frozen=True, slots=True)
 class IntegritySelectionItem:
-    """Immutable row and evidence snapshot supplied by an inventory workflow."""
+    """One frozen candidate. An unavailable row has no current inventory state."""
 
     item_id: str
     row_id: str
@@ -431,7 +431,7 @@ class IntegritySelectionItem:
     root: Path
     rel_path_key: str
     display_path: str
-    expected_state: InventoryState
+    expected_state: InventoryState | None
     expected_stat: FileStat | None
     baseline: Attestation | None
     scope_token: str
@@ -447,6 +447,10 @@ class IntegritySelectionItem:
             raise ValueError("present integrity rows require an expected stat")
         if self.expected_state is not InventoryState.PRESENT and self.expected_stat is not None:
             raise ValueError("non-present integrity rows cannot carry a current stat")
+        if self.expected_state is None and (
+            self.baseline is not None or self.reappeared_at is not None or self.invalidation is not None
+        ):
+            raise ValueError("unavailable integrity rows cannot carry evidence")
         if self.baseline is not None:
             if self.baseline.subject.kind.value != "file":
                 raise ValueError("integrity baselines must attest regular files")
@@ -486,7 +490,11 @@ class IntegritySelection:
         row_keys = [(item.location_id, item.row_id) for item in self.items]
         if len(row_keys) != len(set(row_keys)):
             raise ValueError("an inventory row may appear only once per selection")
-        path_keys = [(item.location_id, item.rel_path_key) for item in self.items]
+        # A surviving row may now own an unavailable candidate's old name.
+        path_keys = [
+            (item.location_id, item.rel_path_key)
+            for item in self.items if item.expected_state is not None
+        ]
         if len(path_keys) != len(set(path_keys)):
             raise ValueError("a canonical path may appear only once per location")
         try:
@@ -588,7 +596,7 @@ class IntegritySelectionItemFact:
     root_path: str
     rel_path_key: str
     display_path: str
-    expected_state: InventoryState
+    expected_state: InventoryState | None
     expected_stat: tuple[object, ...] | None
     baseline: tuple[object, ...] | None
     scope_token: str
@@ -640,7 +648,7 @@ def integrity_selection_item_fact(value: object) -> IntegritySelectionItemFact:
     ):
         if type(field_value) is not str:
             raise TypeError(f"integrity selection {field_name} must be exact text")
-    if type(value.expected_state) is not InventoryState:
+    if value.expected_state is not None and type(value.expected_state) is not InventoryState:
         raise TypeError("integrity selection state has the wrong type")
     if type(value.root) is not _PLATFORM_PATH_TYPE:
         raise TypeError("integrity selection root has the wrong type")

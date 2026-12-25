@@ -344,6 +344,17 @@ An inaccessible drive keeps the session paused until explicit Resume.
 The normal workflow still preflights every remaining operation and
 accounts for the whole run if it fails after resumption.
 
+### Opening a paused integrity check
+
+Desktop Verify, Baseline and Rebaseline use the same saved-pause and
+resuming marks as Sync. Restore the original location, mode, restrictions,
+refresh generation, [selection and progress](#selection-and-resume),
+recording issues and reliable results in emission order. Each completed id
+must have exactly one matching result for this mode and location within the
+original scope. Ledger and History checks precede restoration. A drive
+unavailable at the Resume check leaves the pause intact for an explicit retry.
+Once the workflow starts, it resolves the binding and refreshes again.
+
 ### Plan again
 
 Desktop Setup freezes complete canonical options and reviewed location bindings.
@@ -846,28 +857,32 @@ for behavior and the
 [completed M1 decision record](obsolete/M1_REGISTER.md#m1-10-integrity-and-review-decisions)
 for delivery and regression history.
 
-Baseline, verify, and rebaseline register pause support. Once selection is
-frozen, their continuation retains the exact admitted candidate ids
-(`selection_item_ids`) plus completed ids/bytes. When a continuation carries
-those ids, resume freshly inventories and guards the remaining rows, adds no
-newly appeared row and does not reapply mode filters, so completed ids/bytes and
-the original admitted order survive even if evidence changes after admission. A
-pause before selection is frozen carries no ids, and resume selects afresh.
-The continuation also retains the ledger instance read under the recorder claim that saved
-them; resume compares it right after opening its recorder, before the scan, so
-progress from a replaced ledger is refused
+The first recorder binds the ledger even if the check pauses during its
+initial scan. Resume compares the instance under its recorder claim before
+scanning and refuses progress from a replaced ledger
 ([DATABASE](DATABASE.md#ledger-instance-and-ids)). Inventory and plan register
 pause unsupported and remain cooperatively cancelable. The production interface
 registry includes these workflow kinds. The CLI reaches standalone and
 reviewed-sync activities through the shared service.
 
-Frozen resume selection does not materialize the location's complete inventory:
-the workflow extracts canonical location-owned row IDs and asks the repository
-for 400-ID chunks under one read snapshot, then restores the original admitted
-order. Malformed, foreign-location, or missing saved IDs refuse resume instead
-of broadening it. A stale-before run consumes the repository's stale query
-directly and fetches only exact already-completed rows needed for settlement.
-Explicit selected-path and intentional full Verify All behavior are unchanged.
+Before selection, resume selects afresh under the original restrictions.
+Once frozen, even an empty selection stays frozen. Keep the ordered ids and
+original display paths through every pause, with completed ids and byte
+counts in selection order. Refresh inventory and read the exact ids in
+400-id chunks under one snapshot. Reject malformed ids and rows belonging to
+another location. Keep earlier results even when their rows disappear.
+
+Follow a surviving row at its current path within the original location or,
+for a restricted check, within the selected path keys. Apply fresh guards
+and evidence without repeating the initial eligibility filters. A surviving
+row whose file disappeared can still yield Missing. Never substitute a new
+row at an old name. Before invoking the verifier, settle each pending row
+that disappeared or moved outside scope in frozen order. Emit one reliable
+`ERROR` at its original path with null reason and a “Not checked” detail,
+then complete it with zero bytes. An interrupted read still counts toward
+attempted bytes. The verifier handles the remaining rows in frozen order
+and accounts for all completed ids in progress. A later pause retains these
+errors like any other result.
 
 Standalone integrity enforces the independent 150,000-row candidate wall
 while freezing that selection. Repository SQL applies fresh mode eligibility

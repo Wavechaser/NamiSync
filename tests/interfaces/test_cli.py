@@ -1183,6 +1183,14 @@ def test_recent_history_lists_safe_subset_exception_counts(tmp_path: Path) -> No
     )
 
 
+def test_history_displays_unchecked_integrity_detail_without_a_reason():
+    output = io.StringIO()
+    item = SimpleNamespace(phase="verify", item_type="integrity", kind="integrity", path="old.txt",
+                           result="error", reason=None, detail="Not checked. The inventory entry moved.")
+    cli_module._render_history_item(item, output)
+    assert "old.txt: error (Not checked. The inventory entry moved.)" in output.getvalue()
+
+
 def test_history_detail_streams_fixed_watermark_item_pages(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

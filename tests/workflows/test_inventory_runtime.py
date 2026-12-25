@@ -23,6 +23,7 @@ from namisync.core.evidence import (
 from namisync.core.events import PhaseChanged, Progress, StateChanged, Terminal
 from namisync.core.execution import TaskRecordingIssueReason
 from namisync.core.integrity import (
+    MAX_VERIFIER_CHUNK_SIZE,
     IntegrityMode,
     IntegrityOutcome,
     IntegrityReason,
@@ -36,6 +37,7 @@ from namisync.core.integrity import (
 )
 from namisync.core.models import VolumeId
 from namisync.core.session import (
+    Canceled,
     Disposition,
     OperationResult,
     PauseRequested,
@@ -854,6 +856,197 @@ def test_verify_admits_missing_evidence_and_reports_baselined_incomplete(
         runtime.close()
 
 
+@pytest.mark.parametrize(
+    ("mode", "cancel"),
+    [
+        (IntegrityMode.BASELINE, False),
+        (IntegrityMode.VERIFY, False),
+        (IntegrityMode.REBASELINE, False),
+        (IntegrityMode.REBASELINE, True),
+    ],
+)
+def test_native_integrity_resume_settles_drift_once_across_two_pauses(
+    tmp_path: Path, mode: IntegrityMode, cancel: bool,
+) -> None:
+    root = tmp_path / "managed"
+    root.mkdir()
+    paths = tuple("abcdefg")
+    for path in paths:
+        (root / path).write_bytes(b"x")
+    (root / "b").write_bytes(b"x" * (MAX_VERIFIER_CHUNK_SIZE + 1))
+    runtime = LocalWorkflowRuntime(
+        tmp_path / "ledger.db", tmp_path / "history.db",
+        clock=FakeClock(), host_key="host", host_name="Host",
+    )
+    restricted = mode is IntegrityMode.REBASELINE
+    prepare, reopen = {
+        IntegrityMode.BASELINE: (runtime.prepare_baseline, runtime.open_baseline),
+        IntegrityMode.VERIFY: (runtime.prepare_verify, runtime.open_verify),
+        IntegrityMode.REBASELINE: (runtime.prepare_rebaseline, runtime.open_rebaseline),
+    }[mode]
+    events = []
+    quiet = RunContext(lambda _event: None, lambda: None)
+    try:
+        if mode is not IntegrityMode.BASELINE:
+            seed = runtime.prepare_baseline(
+                IntegrityRequest("seed", IntegrityMode.BASELINE, root_path=str(root))
+            )
+            assert runtime.open_baseline(seed.checkpoint).run(quiet).status is SessionState.COMPLETED
+
+        prepared = prepare(IntegrityRequest(
+            "drift", mode, root_path=str(root),
+            selected_paths=paths if restricted else (),
+            accept_current_evidence=restricted,
+        ))
+        first = reopen(prepared.checkpoint)
+
+        def pause_mid_read():
+            if first._selection is not None and first._selection.processed_bytes > 1:
+                raise PauseRequested
+
+        with pytest.raises(PauseRequested):
+            first.run(RunContext(events.append, pause_mid_read))
+        frozen = first.snapshot()
+        assert frozen.selection_paths == paths
+        ids = dict(zip(paths, frozen.selection_item_ids, strict=True))
+        assert frozen.completed_bytes == ((ids["a"], 1),)
+        assert frozen.processed_bytes == MAX_VERIFIER_CHUNK_SIZE + 1
+        location_id = runtime.get_inventory_details("drift").location_id
+        assert location_id is not None
+
+        # Simulate independent ledger maintenance and renames. A completed
+        # row and a pending row vanish. Only the latter needs a new outcome.
+        (root / "b").write_bytes(b"changed")
+        (root / "d").rename(root / "moved")
+        (root / "e").unlink()
+        (root / "f").replace(root / "a")
+        (root / "new").write_bytes(b"new")
+        with closing(sqlite3.connect(runtime.ledger_path)) as ledger, ledger:
+            ledger.execute("DELETE FROM inventory WHERE rel_path IN ('a', 'c')")
+            ledger.executemany(
+                "UPDATE inventory SET rel_path=?, rel_path_key=? WHERE rel_path=?",
+                (("moved", "MOVED", "d"), ("a", "A", "f")),
+            )
+        if mode is IntegrityMode.BASELINE:
+            _record_baseline(runtime, location_id, "g")
+
+        stopped = False
+
+        def stop_after_error():
+            nonlocal stopped
+            if stopped:
+                pytest.fail("the verifier polled again after the control signal")
+            if any(isinstance(item, IntegrityOutcome) and item.item_id == ids["c"] for item in events):
+                stopped = True
+                if cancel:
+                    raise Canceled
+                raise PauseRequested
+
+        second = reopen(frozen)
+        controls = RunContext(events.append, stop_after_error)
+        if cancel:
+            result = second.run(controls)
+            assert result.status is SessionState.CANCELED
+            assert result.bytes_done == frozen.processed_bytes
+            assert [item.item_id for item in result.items] == [ids[key] for key in "cbdefg"]
+            assert result.items[0].result is IntegrityResult.ERROR
+            assert result.items[0].detail.startswith("Not checked")
+            assert all(
+                item.result is IntegrityResult.CANCELED and item.reason is IntegrityReason.CANCELED
+                for item in result.items[1:]
+            )
+            progress = [event for event in events if isinstance(event, Progress)]
+            assert (progress[-1].items_done, progress[-1].items_total) == (7, 7)
+            assert progress[-1].item_id is None
+            return
+        with pytest.raises(PauseRequested):
+            second.run(controls)
+        resumed = second.snapshot()
+        assert resumed.selection_paths == paths
+        assert resumed.selection_item_ids == frozen.selection_item_ids
+        assert resumed.completed_bytes == ((ids["a"], 1), (ids["c"], 0))
+        assert resumed.processed_bytes == frozen.processed_bytes
+        assert resumed.bytes_total_high_water >= frozen.bytes_total_high_water
+        paused = [event for event in events if isinstance(event, Progress)][-1]
+        assert (paused.phase, paused.items_done, paused.items_total) == (mode.value, 2, 7)
+        assert (paused.bytes_done, paused.bytes_total) == (
+            resumed.processed_bytes, resumed.bytes_total_high_water,
+        )
+        assert paused.item_id is None and paused.current_path is None
+
+        result = reopen(resumed).run(RunContext(events.append, lambda: None))
+        assert result.status is SessionState.COMPLETED
+        items = tuple(item for item in events if isinstance(item, IntegrityOutcome))
+        order = "acdbefg" if restricted else "acbdefg"
+        assert [item.item_id for item in items] == [ids[key] for key in order]
+        outcomes = dict(zip(order, items, strict=True))
+        for key in ("cd" if restricted else "c"):
+            item = outcomes[key]
+            assert item.path == key and item.result is IntegrityResult.ERROR
+            assert item.reason is None and item.detail.startswith("Not checked")
+            assert item.read_strategy is None and item.record_disposition is None
+        if not restricted:
+            assert outcomes["d"].path == "moved"
+        assert outcomes["e"].result is IntegrityResult.MISSING
+        assert outcomes["f"].path == "a"
+        assert outcomes["f"].result is (
+            IntegrityResult.VERIFIED if mode is IntegrityMode.VERIFY else IntegrityResult.BASELINED
+        )
+        assert outcomes["b"].result is (
+            IntegrityResult.MODIFIED if mode is IntegrityMode.VERIFY else IntegrityResult.BASELINED
+        )
+        if mode is IntegrityMode.BASELINE:
+            assert outcomes["g"].reason is IntegrityReason.BASELINE_EXISTS
+        progress = [event for event in events if isinstance(event, Progress) and event.phase == mode.value]
+        assert (progress[-1].items_done, progress[-1].items_total) == (7, 7)
+        assert result.bytes_done == frozen.processed_bytes + {
+            IntegrityMode.VERIFY: 3, IntegrityMode.BASELINE: 9, IntegrityMode.REBASELINE: 9,
+        }[mode]
+        assert result.bytes_total >= resumed.bytes_total_high_water
+        rows = {row.rel_path: row for row in runtime.list_inventory(location_id)}
+        assert rows["c"].row_id != outcomes["c"].row_id
+        assert rows["c"].attestation is None
+        if not restricted:
+            assert rows["new"].attestation is None
+        assert operation_result_view(replace(result, items=items)).headline == "verification-incomplete"
+    finally:
+        runtime.close()
+
+
+def test_frozen_empty_baseline_does_not_select_new_files(tmp_path: Path) -> None:
+    mount = tmp_path / "mount"
+    (mount / "managed").mkdir(parents=True)
+    scanner = _Scanner(mount, ())
+
+    def pause_empty(selection, context, recorder):
+        assert selection.items == ()
+        if len(scanner.calls) == 1:
+            raise PauseRequested
+        return _settle_all(selection, context, IntegrityMode.BASELINE)
+
+    runtime, location_id = _runtime(
+        tmp_path, _Resolver(mount), scanner, {IntegrityMode.BASELINE: pause_empty},
+    )
+    context = RunContext(lambda _event: None, lambda: None)
+    try:
+        prepared = runtime.prepare_baseline(
+            IntegrityRequest("empty", IntegrityMode.BASELINE, location_id=location_id)
+        )
+        assert prepared.checkpoint.selection_paths is None
+        first = runtime.open_baseline(prepared.checkpoint)
+        with pytest.raises(PauseRequested):
+            first.run(context)
+        frozen = first.snapshot()
+        assert frozen.selection_paths == ()
+        scanner.records = (_file("new", 1),)
+        result = runtime.open_baseline(frozen).run(context)
+        assert result.status is SessionState.COMPLETED
+        assert result.items == ()
+        assert runtime.list_inventory(location_id)[0].attestation is None
+    finally:
+        runtime.close()
+
+
 def test_resumed_baseline_keeps_frozen_order_after_evidence_changes(
     tmp_path: Path,
 ) -> None:
@@ -893,6 +1086,8 @@ def test_resumed_baseline_keeps_frozen_order_after_evidence_changes(
             binding=prepared.checkpoint.binding,
             mode=IntegrityMode.BASELINE,
             selection_item_ids=frozen,
+            selection_paths=("b.txt", "a.txt"),
+            ledger_instance_id=stored_ledger_instance(runtime.ledger_path),
             completed_bytes=((frozen[0], 7),),
             processed_bytes=7,
             bytes_total_high_water=14,
@@ -971,6 +1166,8 @@ def test_resumed_integrity_runtime_queries_only_frozen_row_ids(
             binding=binding,
             mode=IntegrityMode.VERIFY,
             selection_item_ids=frozen,
+            selection_paths=tuple(row.rel_path for row in reversed(rows)),
+            ledger_instance_id=stored_ledger_instance(runtime.ledger_path),
             refresh_generation=1,
         )
 
@@ -1548,6 +1745,8 @@ def test_integrity_snapshot_orders_completed_rows_by_frozen_selection(
             binding=prepared.checkpoint.binding,
             mode=IntegrityMode.VERIFY,
             selection_item_ids=frozen,
+            selection_paths=tuple(row.rel_path for row in reversed(rows)),
+            ledger_instance_id=stored_ledger_instance(runtime.ledger_path),
             refresh_generation=1,
         )
         session = runtime.open_verify(request)
@@ -2637,6 +2836,7 @@ def test_integrity_ledger_check_precedes_the_scan_and_saved_progress(
             binding=prepared.checkpoint.binding,
             mode=IntegrityMode.VERIFY,
             selection_item_ids=saved,
+            selection_paths=tuple(row.rel_path for row in rows),
             completed_bytes=((saved[0], 7),),
             processed_bytes=7,
             bytes_total_high_water=14,

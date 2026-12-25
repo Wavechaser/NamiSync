@@ -897,6 +897,11 @@ class UnansweredFiles:
         return bool(self.differing or self.unjudged)
 
 
+def checked_path_key(path: str) -> str:
+    """Match a standalone result to the name it actually checked."""
+    return normalize_relative_path(path)
+
+
 def unanswered_after_check(
     owed: UnansweredFiles, check: SessionRecordView, checked: Iterable[IntegrityOutcomeView],
     asked: frozenset[str], ledger_instance: str | None,
@@ -930,7 +935,7 @@ def unanswered_after_check(
     )
     differing, unjudged, sound, unreached = set(), set(), set(), frozenset()
     for item in checked:
-        key = normalize_relative_path(item.path)
+        key = checked_path_key(item.path)
         if item.result in differs:
             differing.add(key)
         elif item.result in {IntegrityResult.VERIFIED.value, IntegrityResult.BASELINED.value}:

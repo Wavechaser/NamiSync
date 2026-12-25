@@ -94,17 +94,16 @@ baseline/verify/rebaseline (pause supported), and the CLI reaches all four only
 through the shared service. In the current implementation, a fresh baseline
 selection admits eligible non-directory rows without evidence; fresh
 rebaseline and verify selections admit eligible rows with or without evidence.
-Once selection is frozen, integrity
-continuation stores the exact admitted inventory row ids plus completed
-ids/bytes; a pause before that stores none, and its resume selects afresh. A
-resume always refreshes physical inventory but, with stored ids, reconstructs the original ordered candidate
-set without reapplying those mode filters, so evidence drift cannot drop
-pending work and a newly appeared row cannot enter an admitted session.
+The [integrity continuation](WORKFLOWS.md#selection-and-resume) retains
+ordered row ids and their original display paths once selection freezes,
+including an empty selection. Resume refreshes physical inventory without
+reapplying eligibility filters or adding new rows. A pause before selection
+keeps the request restrictions and selects afresh on resume.
 Fresh full, selected-path, and stale candidate reads apply their eligibility in
 SQL and admit at most 150,000 unique rows. The reconstruction queries only
-location-owned row IDs in 400-ID chunks under the same repository read snapshot;
-it does not materialize the complete location and preserves the frozen order.
-Foreign or missing saved identifiers refuse rather than widening selection.
+saved ids in 400-id chunks under one read snapshot. A malformed or foreign id
+refuses resume. A missing or out-of-scope pending row gets a “Not checked”
+error at the saved path. Completed ids retain their earlier outcomes.
 Stale-before integrity unions exact completed rows with eligible stale rows by
 identity before enforcing the count, so an overlap is charged once. An excess
 after successful refresh is `FAILED+RAN`, publishes no partial selection, and
@@ -173,14 +172,14 @@ Desktop rebaseline requires explicit acknowledgement of current evidence;
 baseline and verify do not. The bridge owns the exact receipted request shape
 and rejects a mismatched intent before scope, ledger, or native work.
 
-Inventory and integrity pause state is a process-local typed checkpoint, not a
-JSON payload or a durable protocol. Inventory retains the exact admitted
+Inventory retains the exact admitted
 binding, `subtree_roots`, and `selected_paths`; integrity additionally retains
 the exact frozen subjects, physical-read high-water, and aggregate recording
 status. Checkpoint construction detaches mutable collections, while reopening
 materializes fresh mutable state. The request constructors and their existing
 domain limits remain the enforcers; dispatcher custody neither decodes nor
-recertifies the checkpoint.
+recertifies the checkpoint. The desktop saves the facts needed to
+[reopen a paused integrity check](WORKFLOWS.md#opening-a-paused-integrity-check).
 
 Typed warnings remain part of the inventory and integrity domain values. An
 incomplete refresh therefore preserves the warning code, relative path, and

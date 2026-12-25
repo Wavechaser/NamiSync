@@ -1449,7 +1449,7 @@ def test_stop_all_withdraws_before_opening_and_settles_one_pause_at_a_time():
 
         def open_held_task(self, task_id, session_id, install):
             calls.append("open " + session_id)
-            install((), (), None)
+            install((), (), None, None)
 
         def cancel_task_session(self, task_id, session_id):
             calls.append("cancel " + session_id)

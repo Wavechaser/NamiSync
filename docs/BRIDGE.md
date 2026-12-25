@@ -980,14 +980,17 @@ current ledger fields and feeds no selection, admission or count. It lasts as
 long as the workflows layer retains the run: until a new integrity start on
 the task or task close, not past a later scan, nor onto a view rebuilt from
 another ledger instance. A returned row whose current path
-differs from the path the run admitted for it gets none of the run's items.
+differs from the path its result describes gets none of the run's items.
 Existing pure inventory responses omit this context.
 Standalone controls and both selected and copied-file Verify actions in sync
 tasks consume this one ordinary overlay.
 Selected subjects use admitted row IDs;
 copied scope uses workflow-owned canonical path admission with the frozen
-location/mode and binds emitted rows
-one-to-one, including rows created by its fresh scan. Unknown or conflicting
+location/mode and binds paths and rows one-to-one on a fresh scan. A
+pause or observation gap can span scans. Two distinct admitted rows can
+then have results for the same name at different times. Each row keeps
+one result path and the original subject count still bounds the run.
+A restored frozen selection uses the original row ids. Unknown or conflicting
 subjects refuse. All replies retain current request/session/publication fences.
 Plan/Verify navigation preserves original Plan identity and retires obsolete
 reads. There is no manual-specific readiness command, session kind or result
@@ -1229,7 +1232,7 @@ values convey no previous result. Tasks without a saved origin have null
 `session_id: null` on sessionless and blank tasks. Bulk Close keeps restored
 tasks. A restored id cannot take a blank shell start.
 
-An unstarted hold retains its admitted session and request. It has no
+A restored hold or saved pause retains its admitted session and request. It has no
 `prior_session_id`. A restored execution keeps its plan request. A
 restored integrity session uses `check` without a plan request, even
 when its Setup is Sync. A load interrupted by exit uses `opening`
