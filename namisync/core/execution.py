@@ -843,8 +843,9 @@ class ExecutionSetCheckpoint:
 
         return self._structure.plan
 
-    def materialize(self) -> ExecutionSet:
-        """Reopen independent mutable state without rebuilding plan structure."""
+    @property
+    def authority(self) -> ExecutionSetAuthority:
+        """Read the validated, detached overlay without reopening mutable state."""
 
         structure = self._structure
         authority = self._authority
@@ -859,6 +860,13 @@ class ExecutionSetCheckpoint:
             or authority.user_deselected is not structure.user_deselected
         ):
             raise ValueError("execution checkpoint changed validated structure")
+        return authority
+
+    def materialize(self) -> ExecutionSet:
+        """Reopen independent mutable state without rebuilding plan structure."""
+
+        authority = self.authority
+        structure = self._structure
         value = object.__new__(ExecutionSet)
         value.plan = authority.plan
         value.selection = authority.selection

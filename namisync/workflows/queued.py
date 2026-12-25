@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from itertools import batched
 import json
 from threading import Lock
 from typing import Iterator
@@ -18,7 +19,7 @@ from namisync.core.execution import (
 from namisync.core.integrity import INTEGRITY_CANDIDATE_ROW_LIMIT, IntegrityMode, IntegrityOutcome
 from namisync.core.models import (
     CapabilityProfile, EntryKind, FileIdentity, FileStat, MetadataSnapshot, Root,
-    VolumeEvidence, VolumeId, file_stat_projection,
+    VolumeEvidence, VolumeId,
 )
 from namisync.core.pathing import normalize_relative_path, validate_relative_path
 from namisync.core.planning import (
@@ -29,7 +30,7 @@ from namisync.core.planning import (
 )
 from namisync.core.recovery import MAX_RECOVERY_FRAME, RecoveryTask
 from namisync.core.review import MAX_PLAN_REVIEW_ROWS, PLAN_SOURCE_REFERENCE_BYTES, PlanReviewAdmission
-from namisync.core.scalars import file_index_128_from_text, require_safe_int, require_utf16_path
+from namisync.core.scalars import file_index_128_from_text, file_index_128_to_text, require_safe_int, require_utf16_path
 from namisync.core.session import MAX_SESSION_RESULT_ITEMS, PhaseResult, PhaseStatus, SessionState
 
 from .inventory import IntegrityWorkflowRequest, LocationBinding, MAX_MOUNT_CANDIDATES
@@ -184,16 +185,15 @@ def encode_input(checkpoint: object, request: PlanRequest | None, items=(), *, p
         return
     if not isinstance(checkpoint, ExecutionCheckpoint) or request is None:
         raise ValueError("missing committed execution")
-    yield b"NamiSync/queue/2"
-    admitted = checkpoint.materialize()
-    execution = admitted.execution_set
+    execution, started, delta = checkpoint.saved_state()
+    yield b"NamiSync/queue/2" if started is None else b"NamiSync/queue/3"
     if plans is None:
         yield from _pack(_plan(request, execution))
     else:
         yield from plans.blocks(request, execution)
     yield b""  # End the immutable plan before any mutable continuation.
-    if admitted.started_at is not None:
-        yield from _pack(_pause(admitted, items))
+    if started is not None:
+        yield from _pack(_pause(execution, started, delta, items))
 
 
 def _plan(request, execution):
@@ -273,62 +273,113 @@ def _resume_integrity(frames, request):
     return request, None, tuple(items)
 
 
-def _pause(request, items):
-    execution = request.execution_set
-    current = request.continuation
+_BATCH = 64
+_encode_batch = json.JSONEncoder(ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode
+
+
+def _batch_bytes(rows):
+    raw = _encode_batch(rows).encode()
+    if len(raw) <= MAX_RECOVERY_FRAME:
+        yield raw
+    elif len(rows) == 1:
+        raise ValueError("oversized saved record")
+    else:
+        middle = len(rows) // 2
+        yield from _batch_bytes(rows[:middle])
+        yield from _batch_bytes(rows[middle:])
+
+
+def _batches(rows):
+    for group in batched(rows, _BATCH):
+        yield from _batch_bytes(group)
+
+
+def _array(value, width):
+    if type(value) is not list or len(value) != width:
+        raise ValueError("invalid saved record")
+    return value
+
+
+def _records(frames, count, grouped):
+    while count:
+        rows = _read(frames)
+        if not grouped:
+            rows = [rows]
+        if type(rows) is not list or not 0 < len(rows) <= min(count, _BATCH):
+            raise ValueError("invalid saved batch")
+        count -= len(rows)
+        yield from rows
+
+
+def _pause(execution, started, current, items):
     yield canonical_json_bytes({
-        "started": request.started_at.isoformat(), "phase": current.phase,
+        "started": started.isoformat(), "phase": current.phase,
         "settled": len(execution.status), "bytes": execution.bytes_done_high_water,
         "issues": [{"reason": issue.reason.value, "detail": issue.detail} for issue in execution.recording_issues],
         "omitted": execution.omitted_detail_count, "items": len(items),
     })
-    encode = json.JSONEncoder(ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode
+    yield from _batches(_settlements(execution))
+    if current.phase == VerifyContinuation.phase:
+        candidates = current.candidates
+        phase = asdict(current.execute_phase) | {"status": current.execute_phase.status.value}
+        yield canonical_json_bytes([phase, current.recording.value,
+                                    len(candidates.completed_bytes), candidates.processed_bytes])
+        yield from _batches(candidates.completed_bytes.items())
+    else:
+        yield canonical_json_bytes(current.reported_exclusion_count)
+    yield from _batches(map(result_item_to_dict, items))
+
+
+def _settlements(execution):
     for key, outcome in execution.status.items():
         evidence = execution.published_evidence.get(key)
         published = None
         if evidence is not None:
             content = evidence.attestation.content
             identity = evidence.recorded_identity
-            published = {
-                "subject": file_stat_projection(evidence.attestation.subject),
-                "digest": content.digest.hex(), "observed": content.observed_at.isoformat(),
-                "identity": None if identity is None else {
-                    "row_id": identity.row_id, "location_id": identity.location_id,
-                    "scope_token": identity.scope_token, "rel_path_key": identity.rel_path_key,
-                },
-            }
+            subject = evidence.attestation.subject
+            file = subject.file_identity
+            published = (
+                (subject.kind.value, subject.size, subject.mtime_ns,
+                 None if file is None else (file.volume_serial, file_index_128_to_text(file.file_index)),
+                 subject.nlink, subject.metadata.attributes, subject.metadata.created_ns),
+                content.digest.hex(), content.observed_at.isoformat(),
+                None if identity is None else (
+                    identity.row_id, identity.location_id, identity.scope_token, identity.rel_path_key,
+                ),
+            )
         reason = execution.recording_reasons.get(key)
-        yield encode([key, outcome.value, None if reason is None else reason.value, published]).encode()
-    if isinstance(current, VerifyContinuation):
-        candidates = current.candidates
-        phase = asdict(current.execute_phase) | {"status": current.execute_phase.status.value}
-        yield canonical_json_bytes([phase, current.recording.value,
-                                    candidates.completed_count, candidates.processed_bytes])
-        for key, size in candidates.completed_bytes.items():
-            yield encode([key, size]).encode()
-    else:
-        yield canonical_json_bytes(current.reported_exclusion_count)
-    for item in items:
-        yield encode(result_item_to_dict(item)).encode()
+        yield key, outcome.value, None if reason is None else reason.value, published
 
 
-def _resume(frames, execution, saved, decision):
+def _resume(frames, execution, saved, decision, grouped):
     row = _read(frames)
     status, reasons, evidence = {}, {}, {}
-    for _ in range(_count(row["settled"], len(execution.selection))):
-        key, result, reason, published = _read(frames)
+    for entry in _records(frames, _count(row["settled"], len(execution.selection)), grouped):
+        key, result, reason, published = _array(entry, 4)
         if key not in execution.selection or key in status:
             raise ValueError("invalid saved operation")
         status[key] = Outcome(result)
         if reason is not None:
             reasons[key] = ItemRecordingReason(reason)
         if published is not None:
-            subject = _stat(published["subject"])
-            content = ContentEvidence("xxh3_128", bytes.fromhex(published["digest"]), subject.size,
-                                      Provenance.COPY_ATTESTED, datetime.fromisoformat(published["observed"]))
-            identity = published["identity"]
-            evidence[key] = PublishedCopyEvidence(Attestation(content, subject),
-                                                  None if identity is None else RecordedCopyIdentity(**identity))
+            if grouped:
+                stat, digest, observed, identity = _array(published, 4)
+                kind, size, mtime, file, nlink, attributes, created = _array(stat, 7)
+                file_id = None
+                if file is not None:
+                    serial, index = _array(file, 2)
+                    file_id = FileIdentity(serial, file_index_128_from_text(index))
+                subject = FileStat(EntryKind(kind), size, mtime, file_id, nlink, MetadataSnapshot(attributes, created))
+                recorded = None if identity is None else RecordedCopyIdentity(*_array(identity, 4))
+            else:
+                subject = _stat(published["subject"])
+                digest, observed = published["digest"], published["observed"]
+                identity = published["identity"]
+                recorded = None if identity is None else RecordedCopyIdentity(**identity)
+            content = ContentEvidence("xxh3_128", bytes.fromhex(digest), subject.size,
+                                      Provenance.COPY_ATTESTED, datetime.fromisoformat(observed))
+            evidence[key] = PublishedCopyEvidence(Attestation(content, subject), recorded)
     execution = replace(
         execution, status=status, recording_reasons=reasons, published_evidence=evidence,
         recording_issues=tuple(TaskRecordingIssue(TaskRecordingIssueReason(i["reason"]), i["detail"])
@@ -343,15 +394,15 @@ def _resume(frames, execution, saved, decision):
         phase["status"] = PhaseStatus(phase["status"])
         # Rebuild the original candidates from the publications, never the filesystem.
         current = _verify_continuation(execution, SessionState(phase["status"].value), PhaseResult(**phase))
-        completed = dict(_read(frames) for _ in range(_count(done, len(evidence))))
+        completed = dict(_array(pair, 2) for pair in _records(frames, _count(done, len(evidence)), grouped))
         if len(completed) != done:
             raise ValueError("duplicate verification result")
         candidates = replace(current.candidates, _completed_bytes=completed, _processed_bytes=processed)
         current = replace(current, candidates=candidates, recording=RecordingStatus(recording))
     else:
         raise ValueError("invalid saved execution phase")
-    items = tuple(result_item_from_dict(_read(frames))
-                  for _ in range(_count(row["items"], min(MAX_SESSION_RESULT_ITEMS, 2 * len(execution.plan.operations)))))
+    count = _count(row["items"], min(MAX_SESSION_RESULT_ITEMS, 2 * len(execution.plan.operations)))
+    items = tuple(map(result_item_from_dict, _records(frames, count, grouped)))
     return ExecutionCheckpoint(ExecutionRequest(current, datetime.fromisoformat(row["started"]))), items
 
 
@@ -436,7 +487,7 @@ def _operations(frames, count, excluded, admission):
         yield PlanOperation(**row)
 
 
-def _execution(frames, task, options, *, progress=None):
+def _execution(frames, task, options, *, progress=None, grouped=False):
     source, target = (_binding(frames, folder) for folder in task.folders)
     row = _read(frames)
     propagate = row.pop("propagate_source_casing")
@@ -493,7 +544,7 @@ def _execution(frames, task, options, *, progress=None):
         checkpoint = ExecutionCheckpoint(ExecutionRequest(ExecuteContinuation(execution, saved.verify_after_execute)))
         items = ()
     else:
-        checkpoint, items = _resume(frames, execution, saved, decision)
+        checkpoint, items = _resume(frames, execution, saved, decision, grouped)
     return checkpoint, CommittedPlan(request, plan, decision, intent), items
 
 
@@ -507,11 +558,11 @@ def _plan_blocks(frames):
 
 def decode_input(frames: Iterator[bytes], task: RecoveryTask, options, *, prefix=None):
     version = _required_frame(frames)
-    if version == b"NamiSync/queue/2" and task.execution is not None:
+    if version in (b"NamiSync/queue/2", b"NamiSync/queue/3") and task.execution is not None:
         blocks = _plan_blocks(frames)
         plan = _unpack(blocks if prefix is None else prefix.capture(blocks))
         frames = _unpack(frames)
-        result = _execution(plan, task, options, progress=frames)
+        result = _execution(plan, task, options, progress=frames, grouped=version == b"NamiSync/queue/3")
     elif version != b"NamiSync/queue/1":
         raise ValueError("unsupported saved input")
     elif task.execution is not None:

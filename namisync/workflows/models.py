@@ -12,6 +12,7 @@ from namisync.core.execution import (
     CommitToken,
     ExecutionSet,
     ExecutionSetCheckpoint,
+    ExecutionSetAuthority,
 )
 from namisync.core.evidence import ContentEvidence, Outcome, RecordingStatus
 from namisync.core.events import ItemOutcome
@@ -640,12 +641,14 @@ class ExecutionRequest:
 
 @dataclass(frozen=True, slots=True)
 class _ExecuteDelta:
+    phase: ClassVar[str] = ExecuteContinuation.phase
     verify_after_execute: bool
     reported_exclusion_count: int
 
 
 @dataclass(frozen=True, slots=True)
 class _VerifyDelta:
+    phase: ClassVar[str] = VerifyContinuation.phase
     candidates: PostCopySelectionAuthority
     filesystem_status: SessionState
     recording: RecordingStatus
@@ -695,6 +698,10 @@ class ExecutionCheckpoint:
         """The reviewed plan, read without materializing the continuation."""
 
         return self._execution.plan
+
+    def saved_state(self) -> tuple[ExecutionSetAuthority, datetime | None, _ExecutionDelta]:
+        """Read the detached checkpoint for persistence without starting a continuation."""
+        return self._execution.authority, self._started_at, self._delta
 
     def materialize(self) -> ExecutionRequest:
         """Create fresh mutable continuation state for one invocation."""

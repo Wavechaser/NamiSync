@@ -704,6 +704,20 @@ after correcting launcher attribution ([BUG-0507](BUGS.md#bug-0507)).
 The one-second target is optional. Actual Windows sign-out remains
 unverified. Keep C open at the user's request.
 
+**Final C work (user, 2026-12-26).** First optimize paused Sync writes
+in the workflow queue using the core checkpoint's validated read-only
+state. Preserve full validation at admission and reopening, legacy inputs,
+frame bounds and checksums. Exercise execution and linked Verify recovery,
+corruption and batch limits. Then address Setup volume substitution
+([BUG-0490](BUGS.md#bug-0490)) through host choices and fresh workflow
+admission, and clarify the original path requirement on Resume. Test
+typed, picked and queued pairs against swapped volumes and blocked Resume.
+Commit each outcome with its tests and owner docs. Close after integrated
+review, serial suite, imports, installed journeys and a renewed single-Sync
+pause gate. Keep the two-second limit and treat 1.3–1.6 s as diagnostic.
+No live encoding, automatic relocation or change to sync effects. AGENTS
+stops apply.
+
 **Outstanding observations.** Moved-drive guidance
 ([BUG-0505](BUGS.md#bug-0505)) and Forget review
 ([BUG-0506](BUGS.md#bug-0506)) remain open.

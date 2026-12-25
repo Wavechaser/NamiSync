@@ -1862,14 +1862,21 @@ next launch must skip that load until the user chooses Open anyway.
 The mark alone cannot say why opening did not finish. Keep unrelated
 tasks available.
 
-Within the same recovery schema and checksum, the workflow writes Sync
-inputs as `NamiSync/queue/2`. An empty frame separates the plan and
+Within the same recovery schema and checksum, the workflow writes held Sync
+inputs as `NamiSync/queue/2` and paused Sync as `NamiSync/queue/3`.
+An empty frame separates the plan and
 continuation. Each section packs logical frames with four-byte big-endian
 lengths into independently zlib-compressed blocks of 64 KiB before
 compression, except for a possible short last block. Bound both physical
 and logical frames and reject truncated streams or trailing data. This
-reader still accepts queue version 1, which Integrity continues to write.
-Older readers that only understand version 1 cannot resume new Sync inputs.
+reader still accepts versions 1 and 2, including their pauses. Integrity
+continues to write version 1. Older readers cannot resume newer formats.
+
+Version 3 keeps the packed plan unchanged. Group settled operations,
+completed verification reads and ordered results separately into arrays
+of up to 64 records per logical frame, splitting further at the byte limit.
+Use positional publication, file stat and identity arrays of exact widths.
+The result objects keep their existing event representation.
 
 SQLite corruption while reading the saved input itself invalidates that
 input just like a checksum mismatch. A busy database or I/O failure

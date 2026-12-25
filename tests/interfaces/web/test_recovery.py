@@ -429,28 +429,43 @@ def test_stay_keeps_a_held_scan_and_reopens_admission(tmp_path):
             assert snapshot["session_state"] == "completed"
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_cold_sync_reuses_only_a_verified_packed_plan(tmp_path, monkeypatch, legacy):
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_cold_sync_reuses_only_a_verified_packed_plan(tmp_path, monkeypatch, version):
     from namisync.workflows import queued
     from tests.interfaces.web._recovery_child import _pause_after_item
 
     [saved], _ = json.loads(run_child(_CHILD, str(tmp_path), "pause", "exit"))
-    if legacy:
+    if version < 3:
         # Recreate the original frame layout and its admission checksum.
         with closing(DesktopRecovery(tmp_path / "app" / "recovery.db")) as store:
             task, = store.read()
             marked = replace(task, queue=replace(task.queue, opening=True))
             store.commit((task,), (marked,))
-            version, *blocks = store.load(marked)
-            assert version == b"NamiSync/queue/2"
+            marker, *blocks = store.load(marked)
+            assert marker == b"NamiSync/queue/3"
             boundary = blocks.index(b"")
-            frames = [b"NamiSync/queue/1", *queued._unpack(blocks[:boundary]),
-                      *queued._unpack(blocks[boundary + 1:])]
+            header, settled, count, results = queued._unpack(blocks[boundary + 1:])
+            [(key, outcome, reason, publication)] = json.loads(settled)
+            stat, digest, observed, identity = publication
+            kind, size, mtime, file, nlink, attributes, created = stat
+            subject = dict(kind=kind, size=size, mtime_ns=mtime, nlink=nlink,
+                           metadata=dict(attributes=attributes, created_ns=created),
+                           file_identity=None if file is None else dict(volume_serial=file[0], file_index=file[1]))
+            recorded = None if identity is None else dict(zip(
+                ("row_id", "location_id", "scope_token", "rel_path_key"), identity, strict=True))
+            published = dict(subject=subject, digest=digest, observed=observed, identity=recorded)
+            [item] = json.loads(results)
+            progress = [header, queued.canonical_json_bytes([key, outcome, reason, published]),
+                        count, queued.canonical_json_bytes(item)]
+            if version == 1:
+                frames = [b"NamiSync/queue/1", *queued._unpack(blocks[:boundary]), *progress]
+            else:
+                frames = [b"NamiSync/queue/2", *blocks[:boundary + 1], *queued._pack(iter(progress))]
             store.commit((marked,), ())
             store.commit((), (task,), frames)
 
     with _desktop(tmp_path) as (service, registry, store):
-        if not legacy:
+        if version >= 2:
             monkeypatch.setattr(queued, "_plan", lambda *_: pytest.fail("re-encoded a restored plan"))
         registry.open_saved_task(saved["task_id"], saved["session_id"])
         _pause_after_item(service, "verify")

@@ -25,8 +25,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Speed up saving a paused Sync (2026-12-26)
 
-Sync reuses the reviewed plan when saving progress and compresses saved
-work in small blocks. This reduces the time needed to pause a large run
+Sync reuses the reviewed plan, reads progress directly from the checkpoint
+and saves records in compressed batches. This reduces the time needed to pause a large run
 during Windows sign-out. Existing saved runs remain readable.
 
 #### Correct saved task recovery (2026-12-26)

@@ -97,6 +97,28 @@ def test_saved_input_refuses_out_of_domain_subjects_before_the_next_frame(subjec
         queued.decode_input(frames(), task, None)
 
 
+def test_saved_progress_batches_bound_count_and_bytes(monkeypatch):
+    from namisync.workflows import queued
+
+    rows = list(range(queued._BATCH * 2 + 1))
+    for malformed in ("12", {"1": None, "2": None}, [1], [1, 2, 3]):
+        with pytest.raises(ValueError):
+            queued._array(malformed, 2)
+    batches = list(queued._batches(rows))
+    assert len(batches) == 3
+    assert list(queued._records(iter(batches), len(rows), True)) == rows
+    for batch, count in ((b"[]", 1), (b"{}", 1), (b"[1,2]", 1), (b"[1]", 2),
+                         (queued.canonical_json_bytes(rows), len(rows))):
+        with pytest.raises(ValueError):
+            list(queued._records(iter([batch]), count, True))
+    monkeypatch.setattr(queued, "MAX_RECOVERY_FRAME", 8)
+    split = list(queued._batches(rows))
+    assert all(len(frame) <= 8 for frame in split)
+    assert list(queued._records(iter(split), len(rows), True)) == rows
+    with pytest.raises(ValueError):
+        list(queued._batches(["oversized"]))
+
+
 def test_saved_blocks_bound_expansion_and_preserve_split_frames():
     from namisync.workflows import queued
 

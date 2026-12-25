@@ -327,12 +327,15 @@ never-started hold, even if History lacks a start.
 ### Opening a paused execution
 
 For Sync, reuse the compressed plan from admission or a successfully
-validated version 2 load. Match run ID, request and plan identity and the
+validated version 2 or 3 load. Match run ID, request and plan identity and the
 reviewed exclusions. The runtime retains at most 64 MiB of compressed
 payload across runs, evicts oldest first and releases entries on finish
 or plan removal. This is no source of authority. A miss (including the
 first save after loading version 1) streams the plan again. Encode mutable
-progress and result items afresh at every pause.
+progress and result items afresh at every pause. Read the already validated
+checkpoint's immutable overlay and phase directly for saving. Materialize
+and validate mutable state only for an invocation. Reopening still builds
+and validates a new checkpoint from the saved input.
 
 A saved Sync pause needs the same unfinished ledger run and ledger
 instance, including the instance first bound at recording. A pause
