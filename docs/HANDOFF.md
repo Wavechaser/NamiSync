@@ -5,22 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Segment C — C3 through C5 delivered, 2026-12-25, against `1a4e0c17`
+## M2 Segment C — C6 through C10 delivered, 2026-12-26, against `5361ebb2`
 
-**Done** — C3 reconciles interrupted attempts (`81851eff`). C4 binds
-Execute to its reviewed revision and run (`edb4b39b`). C5 restores
-unstarted desktop work held (`1a4e0c17`). Open anyway requires a current
-hold. Canceling still counts as active.
+**Done** — [C6–C10](M2_PLAN.md#further-recovery-work) are complete on
+`milestone2`. Cross-process waits have their own CLI JSON line. Saved
+Sync and integrity pauses resume the same run. An unavailable inventory
+row gets one Not checked error. [History v12](HISTORY.md#related-desktop-runs)
+links recorded desktop attempts from this version onward. [Exit](INTERFACES.md#closing-the-desktop)
+pauses first and keeps the decision reversible.
 
-**Verified** — Independent diff and integrated reviews, 11,621 ordinary
-passes with six skips, 13 import contracts and 25 installed journeys
-on a private desktop. See [Segment C](M2_PLAN.md#recovery-checkpoints).
-Browser probes covered the brief active canceling state. Installed
-journeys checked the final card and Setup after Stop all.
+**Verified** — Independent diff and integrated reviews for each checkpoint.
+Final ordinary suite 11,775 passed with six environmental skips, all 13
+import contracts held and 26 installed private-desktop journeys passed.
+BR-G-42 passed at [C6](../evidence/EV-0067/README.md),
+[C7](../evidence/EV-0068/README.md) and [C9](../evidence/EV-0069/README.md).
+No task-created worktrees or branches remain.
 
-**Next** — No further row is authorized. The [C6–C11 decisions](M2_PLAN.md#further-recovery-work)
-remain in force. C9 is optional. G25 remains proposed.
+**Next** — No further row is authorized. C11 remains proposed for the
+combined restart journey. Segment D, G25 and release remain proposed.
 
 **In flight** — None.
 
-**Not verified** — Foreground release suite and benchmarks.
+**Not verified** — Real sign-out or shutdown, physical drive removal,
+foreground release suite or unrelated benchmarks. Windows session messages
+were sent to a private test window. Offline cases used controlled fixtures.

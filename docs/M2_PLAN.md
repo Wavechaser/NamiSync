@@ -16,11 +16,9 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-25).** Segments A, G, S and B are closed. G25 remains a
-proposed follow-up to GUI Polish. C1 through C9 are complete.
-The user accepted C6 through C10 in order, including optional C9. Expand
-each row against its integrated predecessor. C11, D and release remain
-proposed. No fallback work was selected.
+**Work order (2026-12-26).** Segments A, G, S and B are closed. C1 through
+C10 are complete, including optional C9. C11, D, G25 and release remain
+proposed. No further row is authorized.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -758,7 +756,7 @@ No discard through CLI maintenance.
 
 **Assignment.** Design C1 and C2 together, including the service and
 dispatcher admission gap and replacement. Give C3, C4 and C5 separate
-reviews. C6 is independent. C9 is optional and can be scheduled separately.
+reviews. C6 was independent and optional C9 shipped separately.
 
 **One owner per fact**
 
@@ -890,8 +888,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 
 #### Further recovery work
 
-Rechecked at `f5cd9490` (user decisions, 2026-12-25). Revisit the details
-as the preceding rows land. C9 is optional for both Segment C and release.
+C6 through C10 shipped in order. C9 was optional for Segment C and release.
 - **M2-C6 Show cross-process waits** (complete, 2026-12-25, `b5f713f7`).
   [Volume waits](DISPATCHER.md#holds-and-waits) reach the task rail and
   [CLI](COMMANDLINE.md#machine-output) without altering progress or History.
@@ -927,45 +924,16 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   Ordinary tests passed 11,744 with six environmental skips, all 13
   import contracts held and 25 installed journeys passed. The clean
   [BR-G-42 collection](../evidence/EV-0069/validation.json) passed.
-- **M2-C10 Close the desktop** (active, accepted 2026-12-25, follows C9). Apply B10's Pause all
-  and the [close rules](#for-segment-c) in the real host. Check confirm,
-  staying open, idle exit and sign-out or shutdown. Include a pair batch
-  partway through submission, a pause that cannot be saved and a run
-  waiting to resume. Reuse C5's exit handling for unstarted work. Close
-  adds no second save path.
-  - **Decision (user, 2026-12-25).** Ask once if closing would lose
-    unsubmitted pairs or a pause that can resume only in this window,
-    even if nothing is running. Saved pauses and holds alone close
-    silently. Keep the ordinary maintenance wait. Windows ending the
-    session gets no prompt and one short grace period.
-  - **Boundary.** Traced at `a417ed51` and refreshed at `a6faccb2`.
-    The host needs a reversible step before rejecting commands and
-    tearing down the service. The dispatcher owns admission, Pause all,
-    counts and the save outcome. Stop new starts and Resume from racing
-    the decision. Let an in-flight admission resolve. Wait for requested
-    pauses to settle before reporting what was saved. A prior Stop still
-    settles. The page alone knows unsubmitted pairs. Halt submission and
-    bound that warning at ingress. A blank child proves no admission.
-    Staying open preserves normal controls and leaves the batch halted.
-    Confirm uses existing shutdown, with progress as work settles.
-    Windows owns the final cutoff. No new writer or forced interruption
-    of database maintenance.
-  - **One feature commit.** Dispatcher and service exit controls, the
-    task port and registry for Resume across delayed input loading,
-    desktop host, native session messages, page and pair-batch owner,
-    status and prompt. Update affected dispatcher, recovery, host,
-    frame, page, batch, maintenance and installed close tests, their
-    drivers and fixtures, ARCHITECTURE, DISPATCHER, INTERFACES, DESKTOP_UI, BRIDGE,
-    DATABASE, FEATURES and TESTS. Preserve C5–C9 recovery semantics.
-  - **Gate.** Exercise real host Close, Stay and Confirm with running,
-    pending and paused work. Inspect counts, failed saves, continued
-    scans on Stay, cancellation on Confirm, restart and History. Delay
-    a pair and a resume across Close. Check repeated clicks, idle exit,
-    renderer loss, maintenance waits, canceled Windows shutdown and
-    confirmed session end under a controlled deadline. Target private
-    windows only. Require ordinary tests, imports, installed journeys,
-    independent diff and integrated reviews. Apply SCOPE for changes
-    to authority, effects or acceptance. C11 remains proposed.
+- **M2-C10 Close the desktop** (complete, 2026-12-26, `5361ebb2`).
+  [Closing NamiSync](DESKTOP_UI.md#closing-namisync) pauses before one
+  decision, including when only a live-only pause or unsent pairs are
+  at risk. Saved pauses and holds alone need no prompt. Stale Resume
+  requests cannot release them on Stay. [Windows session end](INTERFACES.md#closing-the-desktop)
+  allows three seconds without a decision. Independent diff and
+  integrated reviews passed. Ordinary tests passed 11,775 with six
+  environmental skips, 13 import contracts held and 26 installed
+  journeys passed, including native Stay and Confirm. Session-end
+  messages targeted a private test window only.
 - **M2-C11 Recovery across a restart** (proposed, after C1–C8 and C10).
   Exercise ordinary exit and forced termination with Setup, held work,
   paused Sync and integrity checks, an interrupted task and an offline
@@ -1323,32 +1291,11 @@ each recovery situation are in
   and [Open anyway](DESKTOP_UI.md#reopened-setup) to later heavy loads too.
 - **Lineage.** Every task records the task it replaced, also when an attempt
   never ran. Keep the [replacement link](INTERFACES.md#replacing-a-task) on
-  saved tasks independently of [optional C9](#further-recovery-work).
+  saved tasks independently of [related History runs](HISTORY.md#related-desktop-runs).
 
-**Closing the app** (C5 for unstarted work, C10 for the close flow.
-User decisions of 2026-11-20, 2026-11-24 and 2026-12-25.)
-
-- [Ordinary exit](DISPATCHER.md#teardown) preserves unstarted commitments.
-  C10 extends this to running work. Closing while anything runs immediately applies Pause
-  all, as Stop all does, then asks for confirmation with counts. The counts come
-  from the host's own facts, as in Close finished tasks, never from page state.
-- Staying open leaves paused and held work in place. Running scans and
-  plans can continue. A halted pair batch waits for Resume all.
-- On confirm, paused and pending sessions keep what the recovery store already
-  holds and are not canceled. Running scans and plans are canceled. The window
-  closes once all have settled and says what it waits for ("Closing: waiting
-  for 3 tasks to stop").
-- Recover only pairs already admitted as tasks, including queued tasks.
-  Warn before discarding unsubmitted pairs on exit. A pair being submitted
-  follows its actual admission outcome.
-- If a pause cannot survive exit, warn the user that the affected task
-  can resume only while NamiSync stays open. This needs no extra
-  confirmation. With nothing running, ask once if unsubmitted pairs or
-  a live-only pause would be lost. Saved pauses and holds alone close
-  without asking.
-- Windows sign-out and shutdown, including Windows Update restarts, allow no
-  dialog and end the app after a short grace period. NamiSync pauses and saves
-  what it can in that time, and the rest comes back interrupted.
+**Closing the app** (C5 and C10). See the [exit decision](DESKTOP_UI.md#closing-namisync),
+[dispatcher preparation](DISPATCHER.md#teardown) and
+[Windows session end](INTERFACES.md#closing-the-desktop).
 
 ### For Segment D
 
