@@ -705,7 +705,7 @@ preventing exact line attribution.
 
 ## Accepted-target verification
 
-Accepted but unrealized M1 Stage 6 contracts are neither current behavior nor
+Accepted but unrealized contracts are neither current behavior nor
 acceptance evidence. `M2_PLAN.md` owns delivery; `BRIDGE.md`, `PRESENTATION.md`, and `INTERFACES.md` own subject criteria. Do not reproduce delivery, command,
 module, or case catalogs here.
 
@@ -864,7 +864,7 @@ fresh `build/` folder, review its provenance, then copy its `data/` files and
 new tokens, timestamps, ids and paths, so tests that depend on fixture values
 must be rechecked.
 
-## Current-schema v5/v9 database fixture
+## v5/v9 database fixture
 
 `tests/assets/v5_pair/` holds a ledger schema 5 / History schema 9 pair written
 by this product's own CLI, kept so later schema changes can be tested against
@@ -883,7 +883,7 @@ and pins the v5 ledger (32 objects)
 and v9 History (23 objects) schema-topology digests and their format-version
 metadata; a schema change without a version bump fails there. `tests/_v5_fixture.py`
 copies the files, WAL included, into a test's directory; tests never open the
-tracked files. The [producer](TOOLS.md#current-schema-database-fixture) refuses
+tracked files. The [producer](TOOLS.md#v5v9-database-fixture) refuses
 to run at any other schema, so regenerating is not possible after a schema
 change; promote by manual copy as for the released pair.
 

@@ -97,7 +97,7 @@ provision.
 
 - **Recursive Metadata Scan**. The scanner records root-relative regular files with size, nanosecond modification time, and filesystem identity.
 - **Directory Inventory**. Every walked directory is retained as a directory record carrying the same metadata snapshot as files plus optional filesystem identity, supporting reviewed metadata, empty-directory creation and cleanup, and conservative correspondence evidence.
-- **Ignored-Path Filtering**. NamiSync excludes application databases, checksum sidecars, common Windows metadata files, sync trash, and generated temporary files — always by exact, fully-qualified name shape, never by suffix or substring, so a user file can never be silently excluded for resembling an application artifact.
+- **Ignored-Path Filtering**. The scanner excludes common Windows metadata files, sync trash, and NamiSync's generated temporary files — always by exact, fully-qualified name shape, never by suffix or substring, so a user file can never be silently excluded for resembling an application artifact. Databases and checksum sidecars are ordinary files to a scan; NamiSync protects its own live databases, settings and presets by refusing a root that contains them ([DATABASE](DATABASE.md#implemented-foundation)).
 - **Scan Warnings**. Access errors, filesystem case collisions, and names outside the safe root-relative path contract are retained in scan results for plan review; hostile names are escaped for display and make the scan incomplete without aborting safe siblings.
 - **Cooperative Scan Cancellation**. Scans check for cancellation while walking directories and files, and planning checks in its loops until the plan is saved. The desktop can cancel a folder check, a scan or planning without closing the task; no plan is created.
 - **Placeholder Detection**. Exposed placeholder/reparse evidence is classified from metadata and recorded as unsupported. Unsupported entries flow through inventory and plan review as blocked, never-executable items. Detection is not comprehensive: Windows can hide cloud reparse markers while leaving recall attributes visible, so an online-only file can be admitted as ordinary. Scanning requests metadata rather than file contents; this is not a provider-wide no-hydration guarantee. See [SCANNER.md](SCANNER.md) for the native boundary and deferred work.
@@ -266,7 +266,7 @@ provision.
 
 - **Check, Backup and Restore** *(active)*. The command line and the desktop's Database page check both databases, back both up beside themselves, and restore either from a backup, keeping the database it replaces. The desktop restores only a database that passes its check, after one confirmation that says what is lost; for any other it shows the command to run once NamiSync is closed. A ledger restore is refused while a task, plan, Inventory view or integrity result is open, and names them. [DATABASE](DATABASE.md#data-protection) owns the mechanism.
 - **Scheduled Integrity Maintenance**. Database health checks and backups will run as an ordinary dispatcher session rather than a separate daemon, performing a quick integrity check and writing a dated, atomic backup snapshot on a schedule or on demand.
-- **Backup Rotation**. Dated backup snapshots will be pruned by age or count, with an optional second-volume destination for the snapshots themselves.
+- **Backup Rotation**. Maintenance backups rotate by count ([DATABASE](DATABASE.md#data-protection)). Pruning by age and an optional second-volume destination for the snapshots are unrealized.
 - **Manual Export and Import**. Either database will be exportable to a portable file and re-importable, independent of the scheduled backup path.
 - **Trash Retention Policy**. Trashed items, including versions displaced by trash-on-update, will be pruned by an age or size cap; capacity planning counts live trash as consumed target space so the cap is enforced before it becomes a full disk.
 - **Undo From Trash**. Restoring a run's trashed items will be generated as an ordinary plan through preflight and the executor, so conflicts from later runs touching the same paths surface as ordinary plan conflicts. Before running, the restore will show whether it can fully restore the run or only part of it, and why.
@@ -337,8 +337,8 @@ History page are active.
   retained projections. Expansion is Boolean only for an active-projection
   parent with a retained child; leaves, empty roots, and filtered-empty
   containers expose no disclosure. The installed `data_table.js` renders only those decided
-  windows as an operable single-tab-stop fixed-height tree with two spacers, an
-  exact 28-pixel row, inert full labels, visible active-descendant navigation,
+  windows as an operable single-tab-stop fixed-height tree with two spacers, a
+  caller-supplied row height, inert full labels, visible active-descendant navigation,
   pointer-owned disclosure toggles that never activate a row, and stale-generation refusal. Passive
   scroll paging coalesces each burst to its final viewport, requests a missing
   leading or trailing global index through the tree-owned generation, preserves
@@ -367,8 +367,8 @@ History page are active.
   do not conflate selection with running status. This visual contract is active.
   The newest-first process-live rail now creates, selects, reconstructs, and
   closes blank task pages while preserving stable labels and current selection.
-  Retaining each task's plan, execution, inventory, integrity, and optional
-  post-copy results activates with those later content surfaces.
+  Each task retains its plan, execution, inventory, integrity, and optional
+  post-copy results.
   Busy close requests cooperative cancellation and closes only after settlement and
   release are complete; there is no force-close or purge path. Open tasks are
   never silently evicted; capacity guidance asks the user to close a task or
@@ -457,7 +457,7 @@ History page are active.
   neutral boundary; textboxes use a subtle 1.2 px top/side perimeter plus a
   straight, corner-clipped 2 px neutral/accent lower strip. Pointer focus keeps
   that strip without the dual keyboard ring. Plan task switching and actions are
-  active; later inventory, integrity and history surfaces retain the same foundation.
+  active; inventory, integrity and history surfaces use the same foundation.
 - **Combobox Trigger Boundary**. Closed combobox triggers use the same authored
   1.2 px perimeter adjustment as buttons and textboxes. Their popup remains a
   separately elevated material surface with a 1 px boundary.
@@ -544,12 +544,12 @@ History page are active.
   active; Plan intent/lifecycle and Inventory presence consumers reuse them.
   Standalone Inventory uses live ordinary integrity controls and result labels;
   same-task Plan/Verify navigation exposes ordinary copied-file verification results.
-- **Closed Fluent Icon Foundation**. GUI Break 1 seeds a minimal frozen registry
-  with four pinned local regular Microsoft Fluent SVG masks and their source,
-  hash, and license record. Icons inherit `currentColor`; tokens own shared
+- **Closed Fluent Icon Foundation**. A frozen registry holds pinned local
+  Microsoft Fluent SVG masks with their source, hash, and license record;
+  `tools/repo/icons.json` owns the selection. Icons inherit `currentColor`; tokens own shared
   sizes and components own alignment/states. Remote loading, runtime
   registration, icon fonts, generated SVG, and data-derived asset paths are
-  absent. Later surfaces add only the glyphs their real controls need.
+  absent. A surface adds only the glyphs its real controls need.
 - **History Page**. The desktop History page lists runs by activity kind and local days and pages one run's retained items under the watermark its first page captured; a sync run offers Open in Setup (Restorable Task Setup). The Database page has the pruning controls ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)).
 - **Desktop Resource Acceptance**. Release requires cold-start resource budgets and repeated/long-workload leak and growth checks on declared supported profiles. The M1 release candidate's schedule was accepted on 2026-11-10. Application-owned requests and populations retain independently enforced runtime bounds. This is scoped acceptance, not universal whole-runtime memory containment; DEFENSE section 7 owns the claim policy and INTERFACES SH-G-15 owns the acceptance requirements.
 - **Bridge Responsiveness Envelope**. The desktop bridge has bounded scale, paging, latency, and retained-memory contracts. Execute/control feedback is immediate, progress may be late but never incorrect. `BRIDGE.md` / `PRESENTATION.md` own scoped criteria; `PERFORMANCE.md` owns measurement methods and recorded results.
@@ -562,7 +562,7 @@ History page are active.
 - **Throughput Graph**. The UI will graph current transfer rate against execution progress.
 - **Failure Triage**. Failed operations will group by cause and common path prefix with a suggested action, instead of presenting a long flat list of individual failures.
 - **Cancel and Pause Safety Messaging**. The cancel and pause affordances will state what happens to the in-flight operation and what's kept, phrased from the session's current phase rather than one generic warning.
-- **Visible Pause Drain**. The task rail will render the existing `PAUSING` session state as “Pausing…” until the executor reaches an operation-safe boundary, distinct from `PAUSED`; repeated pause/resume controls remain unavailable during that drain while cancellation stays available.
+- **Visible Pause Drain**. The task rail renders the `PAUSING` session state as pausing until the executor reaches an operation-safe boundary, distinct from `PAUSED`; repeated pause/resume controls remain unavailable during that drain while cancellation stays available.
 - **Completion Notification**. A run that finishes while the window isn't focused will raise a system notification summarizing the outcome, including a call-out when it includes any mismatched files.
 - **Guided Empty States**. Views with no data yet will explain the next step in the application's own vocabulary (locations, mappings, baselines) rather than showing a bare empty list.
 - **Mapping List View**. Stored mappings will be browsable and manageable as named, recurring relationships, not just visible as the source and destination of individual task cards.

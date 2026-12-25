@@ -635,7 +635,7 @@ aggregation and the one canceled terminal. After those outcomes it forces one
 inactive progress snapshot, so time throttling cannot leave a settled operation
 presented as still running at the terminal boundary. The snapshot comes from
 authoritative live reporter state: it includes every reliably settled item and
-the current aggregate byte high-water, while clearing the four nominal item
+the current aggregate byte high-water, while clearing the five nominal item
 fields and `current_path`.
 
 Cancellation re-offers every pending settlement unchanged before classifying
@@ -880,9 +880,10 @@ still stops later admission. A recorder-only item-write failure remains a
 successful/skipped filesystem effect with independent recording degradation;
 it does not become an executor capacity stop. Destructive-prerequisite recorder
 flush failure still enters the operation policy, preserves `recorder-failed`,
-and stops later work when its cause is capacity. Richer I/O categories and
-user-invoked terminal retry remain M2 proposals. Existing bounded automatic
-retries and live pause/resume are unchanged.
+and stops later work when its cause is capacity. Richer I/O categories remain M2
+proposals. A retry the user starts after a terminal result is a new task with a
+new plan. Existing bounded automatic retries and live pause/resume are
+unchanged.
 
 Deferred directory finalization, final recorder flush, recording finish/close,
 and unwind run only after ordinary admission has ended. They keep their existing

@@ -78,7 +78,7 @@ guesses target free space.
 filter snapshot, the selected `DestinationPolicy`, and the fingerprinted
 `propagate_source_casing` policy plus any already-extracted enrichment metadata.
 The casing policy defaults to false and is exposed through the primitive
-semantic-settings facade; there is no current settings CLI or GUI control.
+semantic-settings facade; the CLI and the desktop both offer it.
 `MappingSnapshot` contains prior accepted pairs/no-ops and optional ambiguity
 and identity disqualifiers. The workflow's scan-scoped correspondence reader
 does not turn retained inventory paths or old link counts into current hardlink
@@ -92,7 +92,7 @@ The Stage 6 adapter supplies one backend-canonical frozen Setup snapshot. The
 workflow translates its planning fields into immutable `SyncOptions`; linked
 verification remains workflow/session policy rather than planner input.
 Planner never rereads settings or accepts a parallel execution-time choice.
-Setup behavior is owned by DESKTOP_UI and INTERFACES; exact future DTOs are reopened. External encoding is owned by
+Setup behavior is owned by DESKTOP_UI and INTERFACES. External encoding is owned by
 [BRIDGE.md](BRIDGE.md).
 
 No input may be fetched from SQLite, settings, clock, or filesystem inside the

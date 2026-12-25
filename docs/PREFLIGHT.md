@@ -343,8 +343,8 @@ blocked operations are explicit `BLOCKED` outcomes, quarantined/dependency work
 and incomplete-scan destructive work are explicit `DEFERRED` outcomes, and the
 review summary/digest describes the resulting selection. Preflight does not
 perform those exclusions; it independently refuses a caller that reintroduces
-them. User-edited partial selection and resume policy remain later selection/
-status cases, not new safety logic. Queue wakeup calls the same functions.
+them. User-edited partial selection and resume are selection/status cases of
+these functions, not new safety logic. Queue wakeup calls the same functions.
 Network roots require a distinct weaker observation/custody profile and remain
 refused until that profile exists.
 

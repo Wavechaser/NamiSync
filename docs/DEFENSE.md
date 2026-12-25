@@ -516,7 +516,7 @@ potential execution cost and availability; it cannot promise a transfer amount
 or that unmarked files are local. NamiSync completion means its local filesystem
 work succeeded, subject to the existing integrity and recording result axes; it
 does not certify upload completion or a verified remote copy. Provider-wide
-recall detection and a universal no-hydration scan guarantee remain M2 work.
+recall detection and a universal no-hydration scan guarantee are postponed.
 
 #### 2.5.3 Guard-family dispositions
 

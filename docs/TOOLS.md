@@ -12,7 +12,7 @@ output remains subject to the authority rules below.
 | `tools/packaging/` | [Portable build preparation](#portable-build-preparation) |
 | `tools/repo/` | [Bug log](#bug-log-access), [evidence](#evidence-records) and [icon](#icon-maintenance) upkeep |
 | `tools/desktop/` | The [editable GUI launcher](#editable-gui-launcher) and the [background headed runner](#headed-gui-test-harness) |
-| `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write, of the [current-schema pair](#current-schema-database-fixture) and of the [History v10 database](#history-v10-database-fixture) |
+| `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write, of the [v5/v9 pair](#v5v9-database-fixture) and of the [History v10 database](#history-v10-database-fixture) |
 | `tools/pages/` | [Project pages](#project-pages): standalone HTML views of the history, the architecture and the M2 plan |
 
 ## Released database fixture
@@ -53,10 +53,11 @@ child containment with a stub executable; it never runs the release.
 .\.venv\Scripts\python.exe -m tools.fixtures.v0_1_0_pair dist\v0.1.0\NamiSync-0.1.0-windows-x64.zip build\fixture-run
 ```
 
-## Current-schema database fixture
+## v5/v9 database fixture
 
-`python -m tools.fixtures.v5_pair OUTPUT` drives this checkout's own CLI
-(`python -m namisync`) to write the [v5 fixture](TESTS.md#current-schema-v5v9-database-fixture):
+`python -m tools.fixtures.v5_pair OUTPUT` drives the CLI of a checkout at
+ledger schema 5 and History schema 9 (`python -m namisync`) to write the
+[v5 fixture](TESTS.md#v5v9-database-fixture):
 `sync --plan-only --json` then `--commit` with the plan's token; `backup`; a
 second sync; `restore ledger` from the first backup; a third sync; `backup`;
 `check`. The pair therefore holds mapping correspondence rows, a `backup-cut`
@@ -95,7 +96,7 @@ runs are dated accordingly, and their marks carry the real time.
 
 It refuses, before creating anything, unless the imported product is History
 schema 10. Containment, OUTPUT admission and `OUTPUT/provenance.json` are the
-current-schema producer's; the record covers the History files only and adds
+v5/v9 producer's; the record covers the History files only and adds
 each run's kind, status, ledger stamp, item and held counts and pruning stages.
 The saved files are `data/history.db`, its `-wal` and `-shm` and the two History
 backups; the ledger the run writes is not part of the fixture. A rerun never
