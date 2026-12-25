@@ -397,6 +397,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - FEATURES marks two outcomes as unrealized that it had described as built: the
   mismatch badge on a location, and the notice of a wait for another NamiSync
   process.
+- A live event gap is disclosed and not repaired from History, as the product
+  has always done; the unused repair rule is gone.
 
 #### Close Segment B and plan recovery and Browse (2026-12-25)
 

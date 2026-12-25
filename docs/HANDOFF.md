@@ -35,15 +35,14 @@ through BUG-0499 in the earlier handoff still apply.
 PERFORMANCE, DATABASE, WORKFLOWS, FEATURES and INTERFACES are condensed; each was
 reviewed against its old text and the findings applied. No product code changed.
 
-**Next** — The user decides three points: whether the location mismatch badge
-stays as an unbuilt outcome (FEATURES, Mismatch Severity) and gets an entry in
-M2_PLAN's Unowned; whether the rule to catch up from History after a `Gap`
-(INTERFACES, HISTORY "Subscriber Repair") changes to today's behavior, which
-discloses the gap and continues; and whether DESKTOP_UI's
-`review-publication-protocol-failed` passage goes, since neither the message nor
-the state exists. Eighteen documents were surveyed and not condensed; the surveys
-are in `build/m2-servicing/`. The drafts came out far above the surveys' size
-estimates, so expect less from the rest.
+Three passages described behavior that was never built (user decisions): the
+location mismatch badge is now an unbuilt outcome in Unowned, a live `Gap` is
+disclosed and not repaired from History, and DESKTOP_UI's review publication
+failure message is gone.
+
+**Next** — Nothing pending. Eighteen documents were surveyed and not condensed;
+condense one when a checkpoint next changes it. The surveys are in
+`build/m2-servicing/`; their size estimates proved far too optimistic.
 
 **Not verified** — Corrections and reviews rest on reading source; no product
 behavior was run for them.
