@@ -835,7 +835,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
   links and Close behavior. [Reopened Setup](DESKTOP_UI.md#reopened-setup)
   offers Edit setup, Full scan for Inventory and Plan again with default
   selections for Sync. Opening a tab starts nothing. No auxiliary Refresh,
-  session, review or selection is replayed. Unknown outcomes await C3.
+  session, review or selection is replayed. C3 handles unknown outcomes.
   - **Gate.** Independent diff and integrated reviews (596 focused passes and
     an isolated relaunch of 127 saved Sync plans), 11,519 ordinary passes
     with five symlink privilege skips and one missing exFAT volume, 13 import
@@ -844,55 +844,28 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     `test_edit_setup`, `test_replace_task`, `test_close_tasks` and
     `test_task_shell_headed` cover volume changes, Back, refusal, lost
     replies, retained tasks, capacity, repeated Close and fresh starts.
-- **M2-C3 Distinguish interrupted runs from live work** (active, accepted 2026-12-25).
-  - **Boundary at `c0ae4fb5`.** One change through core and db recovery,
-    History reads, workflow runtime, service and task recovery, lifecycle,
-    task port, host and web task snapshots, validation, Setup and History.
-    Update ARCHITECTURE, DATABASE, HISTORY, INTERFACES, BRIDGE, DESKTOP_UI,
-    FEATURES and README with the change. Include the child and composition
-    helpers of the cases below. Keep C1 rail order and replacement cleanup.
-    No durable queue, plan body, continuation or CLI ownership protocol.
-    Check the integrated desktop afresh after independent diff review.
-  - **Challenges.** Kill the lock holder with both database claims free.
-    Substitute a prior run, another session or activity, and a different
-    ledger stamp. Check an older store without a saved stamp. Change the
-    ledger after the run. Compare the admitted evidence with the audit,
-    never substitute today's ledger for the one an attempt used.
-  - **Ownership.** C1's exclusive store claim must outlive admissions,
-    workers, audit cleanup and recovery writes, including incomplete shutdown
-    and startup failure. After acquiring it, reconcile only this store's
-    unresolved desktop attempts. Match History by the admitted session,
-    activity, request or run token and applicable ledger stamp. Keep the
-    task binding. Neither `last_run` nor predecessor links identify this
-    attempt. A broken audit pump can release both database claims while
-    work continues. Never infer owner exit from those claims, elapsed time
-    or a missing terminal.
-  - **Outcome.** Preserve a matching terminal. Give a valid saved hold or
-    deliberate pause its own [restore check](#c1c5-design-for-review) once
-    supported. With the prior owner gone and no such explanation, show the
-    interrupted task with outcome unknown. Contradictory identity or uncertain
-    ownership blocks recovery actions. Never write a terminal on launch.
-  - **Controls.** Reuse C2's task without a live session. Offer fresh Retry
-    from saved Setup, Edit setup and Close as applicable. Keep the old
-    attempt out of dispatcher controls and shutdown settlement.
-    Today's `SessionState.INTERRUPTED` allows Resume and cancellation. Do not
-    create that record or add unknown session progress for a task with no
-    session. Close leaves the audit unchanged.
-  - **History alone.** Leave [unfinished History](HISTORY.md#incomplete-runs)
-    unfinished when ownership is unknown. Report the missing outcome without
-    claiming a crash. If a sync has both folder texts, retain the existing
-    [Open in Setup](DESKTOP_UI.md#history-page) action with current defaults
-    and ordinary admission. Otherwise the notice suffices. No synthetic tab,
-    restored options, recovery Retry or per-run CLI liveness mechanism.
-  - **Gate.** Exercise a live CLI writer, broken audit, failed shutdown,
-    actual owner death, a late terminal, restored History and a lost store.
-    Follow a degraded run with a canceled scan. Test History with and
-    without both paths. Try Resume, Resume all, Stop all, Close and shutdown.
-    Verify no overlap, automatic start, reused commitment or invented result.
-    Extend `test_recovery`, `test_host`, `test_history`, `test_event_bus`,
-    `test_task_snapshot`, `test_history_frontend` and real CLI/desktop
-    composition. Check existing dispatcher control and shutdown cases.
-- **M2-C4 Commit one reviewed execution** (active, accepted 2026-12-25, waits for C3).
+- **M2-C3 Distinguish interrupted runs from live work** (complete, 2026-12-25,
+  `81851eff`). [Reopened tasks](INTERFACES.md#reopening-saved-tasks)
+  reconcile admitted identity under exclusive ownership. Retry starts
+  fresh. [History alone](HISTORY.md#incomplete-runs) offers no recovery controls.
+  - **Gate.** Independent diff review corrected run links after an unrun
+    execution. Integrated review passed 183 tests and killed owners on
+    both sides of History finalization after two copies. Two launches
+    preserved operations, files and audit. The native ordinary run passed
+    11,539 with six skips and one path-name guard failure. Renaming the
+    task variable cleared all eight guard tests. All 13 import contracts
+    and 22 private-desktop journeys passed.
+- **M2-C4 Commit one reviewed execution** (active, accepted 2026-12-25).
+  - **Boundary.** Design at `9fda3649`, refreshed at `81851eff`.
+    One admission change in core and db recovery, workflow runtime and
+    execution, service, task lifecycle and recovery, registry, bridge and
+    page execution controls. Include the cases below, their child and
+    page helpers, replacement tests, and the corresponding architecture,
+    database, interface, bridge and desktop docs. Check C3's stamp against
+    History separately from the plan's ledger. Challenge a direct service
+    start on a saved plan and an uncertain save with no returned session.
+    Keep CLI tokens and recorder semantics. No held restore, heavy body
+    or continuation until C5. Apply the shared death and review gates.
   - **Before Execute.** Reuse C2's [Setup only](#for-segment-c) restore.
     Test Plan again after deselections on both unchanged and changed trees.
     Always start with the new plan's default selection. No previous approval,
