@@ -1217,6 +1217,29 @@ workflow authority/custody reconciliation; persisting current process-local
 checkpoints through the metadata store is not that design. Coordination remains
 domain-blind and workflow-owned continuation meaning remains outside dispatcher.
 
+**Desktop recovery contract** (accepted for Segment C, 2026-12-25).
+The desktop alone writes a separate SQLite database beside its ledger and
+History. Its lifetime lock precedes creation or repair. Admissions save the
+task's Setup and admitted volume and relative path evidence. Later checkpoints
+add the reviewed plan, selection and changes needed for recovery. Rebuild
+derived views on demand. A saved identity never authorizes a folder or resolves
+a reused id to a different record. Launch reconciliation and execution
+preflight both check for stale plans. A saved hold returns held.
+
+For a required transition, attach and validate before committing the expected
+identity and prior state. Only then publish the change or allow its effect.
+Resolve lost acknowledgements by reading that exact decision under the owner.
+An unresolved outcome prevents the affected action. The
+[save and repair rules](M2_PLAN.md#c1c5-design-for-review) distinguish a new
+plan that can live in memory from a replacement, execution or Close.
+Reject corruption and incompatible formats. Discarding such an image loses
+the saved tabs and queue. History retains the audit independently.
+
+Under the affected database's exclusive claim, restore and reset must refuse
+a saved review, held or queued execution, waiting integrity work or paused
+run as each becomes durable. Keep the window's own task guidance. Setup alone
+does not block replacement. An unavailable store cannot establish clearance.
+
 **Queue contract** (M2-B8, accepted by the user 2026-12-18; built in
 [Segment C](M2_PLAN.md#segment-c--work-survives-the-app) unless marked current):
 

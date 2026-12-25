@@ -16,9 +16,10 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-25).** Segments A, G, S and B are closed. C and D
-are in design. C1 starts recovery. C6, C9, D1, D4 and D7 can be designed
-independently. All C, D and release rows are proposed. None is active.
+**Work order (2026-12-25).** Segments A, G, S and B are closed. The user
+opened Segment C and accepted C1 and C2 in order. C1 is underway. C2 waits
+for C1's integrated gate. All other C, D and release rows remain proposed.
+No fallback work was selected.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -685,7 +686,8 @@ had been accepted.
 
 Rechecked against `72b4ea64` on 2026-12-25. The
 [B8 contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
-and [launch rules](#for-segment-c) govern. Each row needs acceptance.
+and [launch rules](#for-segment-c) govern. C1 and C2 were rechecked at
+`2c63475d`. The save and repair rules apply within their accepted scope.
 Recheck the named paths against its integrated predecessor.
 
 **Direction from the user (2026-12-25)**
@@ -721,13 +723,13 @@ before the ledger run opens has made no target changes. After restart,
 offer Retry directly to plan again from saved Setup. Execution still needs
 review. In-process resume stays unchanged.
 
-**Proposed save policy.** A failure writing recovery state has no bearing
+**Save policy.** A failure writing recovery state has no bearing
 on whether an operation already succeeded. Keep the existing ledger and
 History recording rules. Avoid a second mode for unsaved executions.
 The planning exception below still requires desktop ownership and database
 readiness. It never applies to an uncertain commit.
 
-| Situation | Proposed behavior |
+| Situation | Behavior |
 | --- | --- |
 | Rebuildable view, projection or progress display | Rebuild from the task, plan or History when opened. No recovery write or warning for a cache miss. |
 | New independent Sync planning task, definitely no saved entry | Let planning finish in memory. Show once in the task that it will be lost on exit. Save Setup, bindings, review and selection together before enabling Execute. |
@@ -735,7 +737,7 @@ readiness. It never applies to an uncertain commit.
 | Admit queued work, start, resume or discard | Require the change that prevents a later stale start. If it fails, do not publish the change or perform the protected effect. |
 | Already running or settling | Let it settle. Keep actual results visible. If a pause cannot be saved, say it can resume only in this process. Never offer a superseded pause on restart. |
 
-**Repair proposal.** A busy, inaccessible or full store is never evidence
+**Repair.** A busy, inaccessible or full store is never evidence
 of an empty one. Only its desktop owner may retire saved work. If a broken
 pair prevents opening the tasks that block repair, offer explicit discard
 before database readiness. Limit it to the exact blockers in a readable
@@ -793,12 +795,12 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 
 #### Recovery checkpoints
 
-- **M2-C1 One recovery writer and durable admission** (proposed).
+- **M2-C1 One recovery writer and durable admission** (active, accepted 2026-12-25).
   - **First consumer.** Save Setup and admitted bindings at desktop admission.
     Read them on cold start. Retire on explicit task Close, never
     on session release or process teardown. Only admitted tasks count.
     Unsaved drafts, unsubmitted batch rows, transport buffers and CLI
-    sessions stay out. The proposed SQLite store lives beside the pair in
+    sessions stay out. The SQLite store lives beside the pair in
     `AppPaths`. Cover development, release and explicit roots, path aliases,
     leases, managed-root exclusion, claims, sidecars and existing placement
     and output checks. Take the recovery owner's lock before creation or
@@ -850,15 +852,32 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     a rejected store without losing History. Extend `test_claims`,
     `test_database_maintenance`, `test_cli_maintenance`, web `test_paths`,
     `test_dispatcher`, `test_service` and `test_task_lifecycle`.
-- **M2-C2 Reopen tasks and Edit setup** (proposed, after C1).
+  - **Population and review.** One atomic change across core recovery and
+    admission contracts, db placement, claims and recovery, workflow pair,
+    maintenance and runtime, dispatcher admission and shutdown, task port,
+    lifecycle, service and web paths, host, registry and save feedback. Include
+    their composition fixtures, admission, bridge service, host, output,
+    forget, purge and replacement tests and corresponding owner docs.
+    Trace the registered plan, execution, inventory and integrity runners
+    through preparation, resources, audit and settlement. Refresh, execution
+    and checks update the same task. Challenge that with a lost publication
+    and a degraded run followed by a canceled scan. Neither shutdown nor
+    release deletes a tab. A plan admitted only in memory cannot Execute
+    without C4's review save. No new workflow family, audit terminal,
+    heavy review, queue restore or continuation. Keep the prior alias
+    limits of database claims. Apply the crash matrix above, ordinary suite,
+    import law and independent diff and integrated reviews before closure.
+- **M2-C2 Reopen tasks and Edit setup** (active, accepted 2026-12-25, after C1).
   - **Restore.** Rebuild the service and host registry from bounded light
     records before opening normal commands. Count restored tasks against the
     existing 127+1 rule. Preserve order, options, admitted volume identities,
     relative paths and B9's retained predecessor facts. Rebuild live
     associations only when needed. Never manufacture an old delivery,
     terminal or live session. Until C3 resolves an unknown run, withhold
-    actions that could overlap it. Scans return with Scan. Edit setup
-    re-admits folders. Launch and tab selection start nothing.
+    actions that could overlap it. Restore original Setup (user, 2026-12-25).
+    Offer a clearly labeled full Scan for Inventory and fresh planning for
+    Sync. Never replay auxiliary Refresh, including file and subtree scopes.
+    Edit setup re-admits folders. Launch and tab selection start nothing.
   - **Replacement and Close.** C1 moves `start_task_replacement`'s
     irreversible `on_attached` retirement behind durable acceptance. Reopen
     the child and predecessor from that one decision. Preserve
@@ -870,6 +889,16 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     scans, full rail, rejected and accepted replacement, lost replies,
     interrupted cleanup and repeated Close. Extend web `test_edit_setup`,
     `test_replace_task`, `test_close_tasks` and `test_task_shell_headed`.
+  - **Population and review.** Recheck C1's integrated records and startup
+    order before this separate commit. Service, lifecycle, task port,
+    web host, registry, bridge and task and Setup views own restoration.
+    Cover their fixtures, snapshots, inventory tasks, frontend and bridge
+    validators and update INTERFACES, BRIDGE, DESKTOP_UI and FEATURES.
+    Start two shells in reverse order to challenge rail order. Try a blank
+    shell start and bulk Close on restored work. Neither a null session nor
+    a saved path grants permission to start. Keep C3 interruption decisions,
+    C4 review restore and D8 Browse out. Apply the crash matrix, ordinary
+    suite, headed task journey and independent diff and integrated reviews.
 - **M2-C3 Distinguish interrupted runs from live work** (proposed, after C2).
   - **Ownership.** Require the store lock and exact prior ownership binding
     before calling a saved desktop run interrupted. A broken audit pump can
@@ -1331,14 +1360,6 @@ each recovery situation are in
 
 **Durable task recovery** (C1–C4, C7–C9, user, 2026-11-20)
 
-- **Recovery store.** A separate SQLite database that only the single-instance
-  desktop process writes. Save the admitted settings and bindings, reviewed
-  plan and selection, and changes needed for recovery. Rebuild derived views
-  on demand. See the [proposed save policy](#c1c5-design-for-review) for
-  failed writes. A saved hold comes back held. Startup
-  reconciliation and the preflight before execution detect a stale plan. A
-  corrupt store or a schema mismatch is rejected; that loses tabs and queue,
-  never evidence, which History keeps.
 - **Paused executions.** The continuation is saved once, when the run pauses,
   never per file, and resumes after a restart through the ordinary resume
   preflight. It includes linked Verify's candidates and progress, so resuming
@@ -1388,14 +1409,6 @@ each recovery situation are in
   never ran. History holds the link, so Task-Grouped History survives losing
   the recovery store; the store only refers to it. Today the predecessor record
   lives in process memory only ([INTERFACES](INTERFACES.md#replacing-a-task)).
-- **Stale references.** Recovery bindings and stored plans never resolve a
-  reused id to another record, as History already does not.
-- **Waiting work and maintenance** (user, 2026-11-20 and 2026-12-25).
-  Restore and reset refuse when the affected database has a saved review,
-  held or queued execution, integrity work waiting to start or a paused run.
-  The [maintenance check](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
-  only answers whether saved work blocks the operation. Preserve the
-  window's existing detail about its own tasks.
 
 **Session progress and queue** (C3, C5–C8, user, 2026-11-18 and 2026-11-20)
 
