@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Keep checked folders on their original drives (2026-12-26)
+
+Setup refuses a different drive at the same letter when starting a task,
+replacing one or saving a preset. Queued pairs keep their checked folders
+through Pause all and Resume all.
+
 #### Clarify paused Sync folder recovery (2026-12-26)
 
 When a drive is unavailable or its letter has changed, Resume explains

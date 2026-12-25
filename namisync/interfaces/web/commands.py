@@ -6,7 +6,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from enum import StrEnum
 from types import MappingProxyType
@@ -1182,14 +1182,14 @@ def production_command_specs(
             assert payload.source_id is not None and payload.target_id is not None
             assert payload.options is not None
             source, target = slots.resolve_pair(payload.source_id, payload.target_id)
-            with _replaced_ledger_lapses(source=source, target=target):
+            with _lapsed_choices(source=source, target=target):
                 result = registry.save_sync_preset(
                     payload.name, source, target, payload.options,
                 )
         else:
             assert payload.root_id is not None
             root = slots.resolve(payload.root_id, purpose="inventory")
-            with _replaced_ledger_lapses(inventory=root):
+            with _lapsed_choices(inventory=root):
                 result = registry.save_inventory_preset(payload.name, root)
         return _preset_change_to_wire(result)
 
@@ -1725,7 +1725,7 @@ def production_command_specs(
                         payload.source_id,
                         payload.target_id,
                     )
-                    with _replaced_ledger_lapses(source=source, target=target):
+                    with _lapsed_choices(source=source, target=target):
                         result = registry.start_setup_plan(
                             payload.task_id,
                             source,
@@ -1768,7 +1768,7 @@ def production_command_specs(
             if result is None:
                 try:
                     root = slots.resolve(payload.root_id, purpose="inventory")
-                    with _replaced_ledger_lapses(inventory=root):
+                    with _lapsed_choices(inventory=root):
                         result = registry.start_setup_inventory(
                             payload.task_id,
                             root,
@@ -1841,7 +1841,7 @@ def production_command_specs(
                         chosen = {"inventory": slots.resolve(*ids, purpose="inventory")}
                     else:
                         chosen = dict(zip(("source", "target"), slots.resolve_pair(*ids)))
-                    with _replaced_ledger_lapses(**chosen):
+                    with _lapsed_choices(**chosen):
                         result = registry.start_replacement(
                             payload.task_id,
                             payload.session_id,
@@ -4527,15 +4527,19 @@ def _validate_location_candidate(value: object) -> LocationCandidate:
 
 
 @contextmanager
-def _replaced_ledger_lapses(**candidates: LocationCandidate) -> Iterator[None]:
-    """A choice whose id came from a ledger restored since is no longer available.
-
-    The other choices given from the same ledger lapsed with it, so the
-    refusal names each of them, by purpose.
-    """
+def _lapsed_choices(**candidates: LocationCandidate) -> Iterator[None]:
+    """Ask for a new choice after a drive swap or replacement of a remembered ledger."""
 
     try:
         yield
+    except SyncPathInputError as error:
+        result = error.result
+        if (result is None or result.state is not LocationCandidateState.CHANGED
+                or result.candidate.expected_location is None):
+            raise
+        raise SlotUnavailableError(purposes=tuple(
+            purpose for purpose, candidate in candidates.items() if candidate == result.candidate
+        )) from error
     except RememberedLocationReplaced as error:
         raise SlotUnavailableError(purposes=tuple(
             purpose for purpose, candidate in candidates.items()
@@ -4546,7 +4550,7 @@ def _replaced_ledger_lapses(**candidates: LocationCandidate) -> Iterator[None]:
 def _admit_candidate(
     registry: TaskAuthority, candidate: LocationCandidate,
 ) -> LocationCandidateResult:
-    with _replaced_ledger_lapses():
+    with _lapsed_choices():
         return registry.admit_location_candidate(candidate)
 
 
@@ -4571,6 +4575,11 @@ def _admit_location_choice(
     display = result.root_path
     if result.state is LocationCandidateState.RESOLVED:
         assert result.root_path is not None
+        if candidate.path is not None:
+            assert result.binding is not None
+            candidate = replace(candidate, expected_location=(
+                result.binding.volume_id, result.binding.volume_relative_path,
+            ))
         stored = slots.store(
             candidate,
             purpose=purpose,

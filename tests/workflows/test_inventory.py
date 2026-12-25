@@ -473,6 +473,24 @@ def test_location_candidate_refuses_native_location_kind_before_root_probe(
     assert result.state is state
 
 
+def test_literal_choice_keeps_its_volume_relative_path_when_the_mount_changes(tmp_path: Path) -> None:
+    mount = tmp_path / "mount"
+    root = mount / "Photos"
+    root.mkdir(parents=True)
+    chosen = replace(LocationCandidate.literal(str(root)), expected_location=(VOLUME_ID, "Photos"))
+
+    def admit(current_mount):
+        return admit_location_candidate(
+            chosen, ledger_path=tmp_path / "ledger.db",
+            backend=_Backend(root, current_mount), resolver=_Resolver(current_mount),
+        )
+
+    assert admit(mount).state is LocationCandidateState.RESOLVED
+    changed = admit(tmp_path)
+    assert changed.state is LocationCandidateState.CHANGED and changed.binding is None
+    assert admit(mount).state is LocationCandidateState.RESOLVED
+
+
 def test_location_candidate_accepts_a_long_logical_directory(tmp_path: Path) -> None:
     mount = tmp_path / "mount"
     root = mount

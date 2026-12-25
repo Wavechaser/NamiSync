@@ -640,14 +640,16 @@ Mount controls stay with fields and row-specific outcomes stay in batch tables.
 Clear/Browse/recent/More options/recent Refresh/New task are transparent at rest,
 task-card fills on interaction and retain keyboard/forced-color feedback.
 
-Before start, editing immediately drops accepted slot authority. Validate on Enter,
-blur, completed paste, picker/recent choice or start, not each keystroke. Refusal
+Before start, editing immediately drops accepted slot authority. Validate
+unchecked text on Enter, blur, completed paste, picker/recent choice or
+start. Leaving a checked field unchanged keeps its original choice so a
+different volume under the same drive letter cannot replace it. Refusal
 stays editable/action-guiding. A Create refused because a folder choice expired
-or was evicted unchecks that folder, keeps its text and says to choose it again
-(both folders when both lapsed). A typed or recent folder is checked again by the
-next Create; a picked or preset-applied folder has no path to check, so Create
-keeps saying to choose it again, starting nothing, until Browse or a preset
-chooses it. A selected file remains visible as not-directory,
+or was evicted, or because the volume changed, unchecks that folder,
+keeps its text and says to choose it again (both folders when both lapsed).
+The next explicit Create checks typed text again. A Recent, picked or
+preset-applied folder requires another selection before Create can start.
+A selected file remains visible as not-directory,
 never silently converted to parent. Native/workflow code owns parsing/admission.
 
 Create remains available during an ordinary check: one guarded attempt shows
@@ -1009,8 +1011,9 @@ The current recent query returns at most five; a new setup, or selecting an
 editable one, reads recents again. Refresh is ephemeral probing, not
 task start/authority; unresolved identities never display a stale drive hint.
 
-Add pair captures private paths/options even during ordinary check; batch later
-admits that snapshot independently, reusing a captured accepted choice if present.
+Add pair captures private paths/options even during an ordinary check.
+The pair retains the result of that check independently of later edits.
+Batch uses captured choices and checks any still unchecked text at submission.
 The coordinator holds at most 48 stable-ID pairs with per-row options/results.
 Queued rows show paths, Verify/deletion/filter/preservation values; later form
 edits cannot change them. Canonical preparation replaces only that row's snapshot.
@@ -1027,7 +1030,8 @@ batch. Created tasks are not rolled back.
 Pause all also halts the running batch, at the click and before its command is
 sent (`haltBatch` in `setup_commands.js`), and Stop all does so through it.
 The batch checks the halt before each pair, after preparing its settings and after
-each folder check; a pair stopped there is queued again as it was. A pair whose task
+each folder check. A pair stopped there is queued again with any newly
+checked choices preserved. A pair whose task
 is being created finishes; if its scan reaches the host after the host's pause, it
 waits or runs like any later session. The halt is a fact of the page, not of the
 reply: the batch stays paused if Pause all is refused, late or unconfirmed. Only
@@ -1035,9 +1039,9 @@ Resume all continues it, also at its click and whatever the host answers, from i
 origin whichever task is current. Nothing resumes it by itself, and a click is never
 remembered: while either request is in flight, neither can be used.
 
-The host forgets a checked folder after half an hour, so Resume all checks again
-every folder that was typed or taken from Recent, on its chosen mount if it had one.
-A folder from the picker or a preset has only that choice. If it lapsed, its pair
+The host forgets a checked folder after half an hour. Resume all submits
+the choices captured with each pair for fresh admission. It never replaces
+an accepted choice with a new lookup by path. If a choice lapsed, its pair
 is refused with "That source folder selection is no longer available. Choose it
 again." (or target, or both), the later pairs go on, and the pair's blank task stays
 with its folders filled in: the user chooses that folder again there, or adds the

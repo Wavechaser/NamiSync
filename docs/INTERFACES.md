@@ -528,6 +528,9 @@ looks the id up in is another one; a restore changes that instance
 carries none. Their immutable types remain with the workflow owner rather than
 becoming a second service/bridge view registry. Reading suggestions or admitting a
 candidate creates no task, session, location, mapping, run or recent activity.
+Desktop [folder choices](BRIDGE.md#slot-lifetime) bind an accepted literal
+to the checked volume and relative folder. Fresh workflow admission
+refuses a changed identity before creating a session or saving a preset.
 
 The desktop's `probe_recent_pairs` read composes remembered pairs and the existing
 fresh candidate resolver without issuing choice/continuation slots. It returns the

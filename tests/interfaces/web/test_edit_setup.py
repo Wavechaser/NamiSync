@@ -61,6 +61,7 @@ class _Desktop:
 
     def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.folder = folder
+        self.picked = None
         # What the next scans do before they scan; the runtime takes its scanner here.
         self.before_scan = lambda: None
         scan = WalkingScanner.scan
@@ -81,7 +82,7 @@ class _Desktop:
         self.bridge = BridgeDispatcher(
             document=SimpleNamespace(require_trusted=lambda: None),
             commands=production_command_specs(
-                picker=lambda: None, slots=self.slots, registry=self.registry, cosmetics=object(),
+                picker=lambda: self.picked, slots=self.slots, registry=self.registry, cosmetics=object(),
                 shell_ready=lambda _generation: None, readiness_echo=lambda _generation, _challenge: False,
             ),
             admit=lambda _name: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 7)),
@@ -144,6 +145,51 @@ def desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def _fail() -> None:
     raise OSError("scan failed")
+
+
+@pytest.mark.parametrize("purpose", ["source", "target", "inventory"])
+@pytest.mark.parametrize("browse", [False, True], ids=["typed", "picked"])
+def test_folder_choice_refuses_a_different_volume_at_the_same_path(desktop, purpose, browse):
+    d = desktop
+    one, two = d.mount("one", "Photos"), d.mount("two", "Copies")
+    d.simulate({one: ONE, two: TWO})
+    task = d.registry.create_task_shell("1" * 32)
+
+    def choose(role):
+        path = str(two / "Copies" if role == "target" else one / "Photos")
+        if browse:
+            d.picked = (path,)
+            choice = d.call("pick_folder", {"purpose": role})
+        else:
+            choice = d.call("admit_location", {
+                "purpose": role, "candidate": {"kind": "literal_path", "path": path, "selected_mount": None},
+            })
+        assert choice["state"] == "resolved"
+        return choice["choice_id"]
+
+    if purpose == "inventory":
+        start, kind, key = "start_inventory", "inventory", "root_id"
+        setup = {"root_id": choose(purpose)}
+        error = "slot_unavailable"
+    else:
+        start, kind, key = "start_plan", "sync", purpose + "_id"
+        setup = {
+            "source_id": choose("source"), "target_id": choose("target"),
+            "options": d.call("read_setup_defaults", {}),
+        }
+        error = purpose + "_choice_unavailable"
+    before = d.registry.list_tasks()
+    d.simulate({one: ONE, two: STRANGER} if purpose == "target" else {one: STRANGER, two: TWO})
+    # A fresh check on the other drive must not renew or overwrite the earlier choice.
+    fresh = choose(purpose)
+    assert fresh != setup[key] and choose(purpose) == fresh
+    assert d.call(start, {**setup, "task_id": task.task_id, "command_id": "2" * 32}) == {"error": error}
+    assert d.registry.list_tasks() == before and not d.service._dispatcher.list()
+    presets = d.call("read_presets", {})
+    result = d.call("save_preset", {**setup, "kind": kind, "name": "Backup"})
+    assert result["disposition"] == "refused" and result["reason"] == "location-unavailable"
+    assert d.call("read_presets", {}) == presets
+    assert d.call("save_preset", {**setup, key: fresh, "kind": kind, "name": "Backup"})["disposition"] == "saved"
 
 
 def _stopped(desktop: _Desktop, begin):
@@ -312,8 +358,20 @@ def test_a_stopped_scan_finds_its_folder_at_a_reassigned_letter(desktop, stopped
     assert (root["state"], root["display"]) == ("resolved", str(new / "Photos"))
     # The choice is a fresh literal folder: no ledger id to outlive a restore.
     chosen = desktop.slots.resolve(root["choice_id"], purpose="inventory")
-    assert chosen == LocationCandidate.literal(str(new / "Photos"))
+    assert chosen == replace(LocationCandidate.literal(str(new / "Photos")), expected_location=(ONE, "Photos"))
     assert root["location_id"] is None
+
+
+def test_a_volume_swapped_after_opening_edit_setup_cannot_replace_the_task(desktop, stopped_scan):
+    root = stopped_scan.root()
+    start = stopped_scan.start
+    before = desktop.registry.list_tasks()
+    desktop.simulate({stopped_scan.old: STRANGER})
+    assert desktop.call("replace_task", {
+        "task_id": start.task_id, "session_id": start.session_id, "setup": {"root_id": root["choice_id"]},
+        "command_id": "c" * 32, "accept_loss": False,
+    }) == {"error": "slot_unavailable"}
+    assert desktop.registry.list_tasks() == before and not desktop.service._dispatcher.list()
 
 
 def test_reopened_canceled_scan_resolves_only_on_demand_and_never_by_old_letter(desktop):
@@ -345,7 +403,8 @@ def test_reopened_canceled_scan_resolves_only_on_demand_and_never_by_old_letter(
         }) == {"error": "planning_refused"}
     d.simulate({old: STRANGER, new: ONE})
     root = d.edit(start)["root"]
-    assert d.slots.resolve(root["choice_id"], purpose="inventory") == LocationCandidate.literal(str(new / "Photos"))
+    chosen = d.slots.resolve(root["choice_id"], purpose="inventory")
+    assert chosen == replace(LocationCandidate.literal(str(new / "Photos")), expected_location=(ONE, "Photos"))
     assert d.setup(start) == shown and not d.service._dispatcher.list() and store.read() == before
 
 

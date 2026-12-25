@@ -1733,13 +1733,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0490"></a>
 
-- MODERATE - OPEN (2026-12-25). Swapped drive admission. If another drive takes the
-  same letter between adding a folder pair and starting it, the start uses the new
-  drive. Cause: Setup keeps a typed or browsed folder as a path and the host admits
-  that path afresh at start, without comparing the volume it saw first. Setup shows
-  the letter but no label or serial. Plan review still comes before any file change;
-  whether it names the volume was not checked. Found by reading the source; not
-  reproduced. It predates M2-B22.
+- MODERATE - FIXED (2026-12-26). Swapped drive admission. A replacement
+  drive at a checked letter could take the old choice's place at start.
+  Cause: literal slots retained only the path, and Setup could replace
+  checked choices on blur or batch Resume. Reproduced on simulated
+  volumes. The host keeps the volume and relative folder with the choice.
+  The workflow compares them at fresh admission. Setup preserves choices
+  across blur, queued checks and pause. Checked both Sync roles, Inventory,
+  Edit setup and preset saving with substituted drives.
 
 <a id="bug-0478"></a>
 

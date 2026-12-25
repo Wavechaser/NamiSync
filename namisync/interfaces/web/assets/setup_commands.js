@@ -101,14 +101,8 @@ export function createSetupCommands({
     const run = haltedBatch();
     if (run === null || !canRunBatch(tasks.get(run.originTaskId))) return false;
     batch.halted = null;
-    // The choices its pairs were added with can have lapsed meanwhile: check again
-    // every folder that can be. A picked or preset folder has only its choice.
-    for (const row of batch.rows) {
-      if (row.originTaskId !== run.originTaskId || row.state !== "queued") continue;
-      for (const side of [row.source, row.target]) {
-        if (side.candidate !== null) side.location = null;
-      }
-    }
+    // The host checks the original choices at start. A new lookup by letter
+    // could silently substitute a different drive after a pause.
     if (!batchRunning()) void startPairBatch(tasks.get(run.originTaskId));
     return true;
   }
@@ -525,6 +519,15 @@ export function createSetupCommands({
     return null;
   }
 
+  // Keep an in-flight check private to the captured input. Later edits or
+  // checks on the live form must not change which drive the pair uses.
+  const capturedChecks = new WeakMap();
+  function captureFolder(row) {
+    const snapshot = snapshotLocationRow(row);
+    if (row.admissionPromise !== null) capturedChecks.set(snapshot, row.admissionPromise);
+    return snapshot;
+  }
+
   function addCurrentPair() {
     const task = currentTask();
     const form = task?.attempts.start.form ?? null;
@@ -540,8 +543,8 @@ export function createSetupCommands({
     if (batchFull()) return;
     batch.rows.push({
       originTaskId: task.id,
-      source: snapshotLocationRow(form.source),
-      target: snapshotLocationRow(form.target),
+      source: captureFolder(form.source),
+      target: captureFolder(form.target),
       state: "queued",
       stage: null,
       recovery: null,
@@ -582,11 +585,9 @@ export function createSetupCommands({
 
   async function startBatchRow(row, context) {
     let requestToken = null;
-    const unsent = { source: snapshotLocationRow(row.source), target: snapshotLocationRow(row.target) };
-    // Stopped before its task was requested: queued as it was, so its folders are
-    // checked again. The choices just admitted can lapse while it waits.
+    // Preserve any choice already made, even when halted mid-check.
     const requeue = () => {
-      Object.assign(row, unsent, { state: "queued", stage: null, message: cause("batch_ready") });
+      Object.assign(row, { state: "queued", stage: null, message: cause("batch_ready") });
     };
     try {
       const options = await prepareSetup(cloneOptions(row.options));
@@ -818,8 +819,7 @@ export function createSetupCommands({
           form.actionMessage = cause("folder_pending");
           renderTasks();
         }));
-        if (!current()) return null;
-        acceptLocation(row, result);
+        if (current()) acceptLocation(row, result);
         return result;
       } catch (error) {
         if (current() && !lapseChoice(form, rowName, error)) form.actionMessage = cause("folder_unconfirmed_review");
@@ -848,6 +848,7 @@ export function createSetupCommands({
     const task = currentTask();
     const form = currentForm();
     if (task === null || !formIsEditable(form)) return;
+    if (resolvedChoice(form[purpose], locationPurpose(form, purpose)) !== null) return;
     // admitRow reports the check failure. Only Create needs its rejection.
     await admitRow(task, form, purpose, locationPurpose(form, purpose))?.catch(() => {});
   }
@@ -1052,7 +1053,7 @@ export function createSetupCommands({
     const abandoned = new Promise((resolve) => {
       batchRow.abandonAdmission = () => resolve(null);
     });
-    const admission = admitLocation(purpose, row.candidate, () => {
+    const admission = capturedChecks.get(row) ?? admitLocation(purpose, row.candidate, () => {
       if (batchRow.state === "submitting") {
         batchRow.message = cause("batch_folder_delayed");
         renderTasks();

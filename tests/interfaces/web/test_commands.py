@@ -2018,7 +2018,8 @@ def test_br_g_32_folder_picker_returns_only_opaque_presentation_data() -> None:
         "candidates": [],
         "detail": None,
     }
-    assert slots.stored == [(LocationCandidate.literal(private_path), "source")]
+    chosen = replace(LocationCandidate.literal(private_path), expected_location=(VolumeId("serial", "NTFS"), ""))
+    assert slots.stored == [(chosen, "source")]
 
 
 def test_br_g_32_folder_picker_cancel_creates_no_slot() -> None:
@@ -2409,7 +2410,8 @@ def test_admit_location_routes_valid_typed_candidates_before_storing_choice(
     )
 
     assert admitted == [expected]
-    assert slots.stored == [(expected, "source")]
+    chosen = expected if expected.path is None else replace(expected, expected_location=(VolumeId("serial", "NTFS"), ""))
+    assert slots.stored == [(chosen, "source")]
     assert result == {
         "purpose": "source",
         "state": "resolved",
@@ -2432,6 +2434,7 @@ def test_admit_location_routes_valid_typed_candidates_before_storing_choice(
         {"kind": True, "path": r"C:\source", "selected_mount": None},
         {"kind": "literal_path", "path": r"C:\source"},
         {"kind": "literal_path", "path": r"C:\source", "selected_mount": None, "extra": None},
+        {"kind": "literal_path", "path": r"C:\source", "selected_mount": None, "expected_location": ["serial", ""]},
         {"kind": "literal_path", "path": None, "selected_mount": None},
         {"kind": "literal_path", "path": "", "selected_mount": None},
         {"kind": "literal_path", "path": "\ud800", "selected_mount": None},

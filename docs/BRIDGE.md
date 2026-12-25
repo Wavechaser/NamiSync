@@ -1298,6 +1298,13 @@ continuation. Both share one slot table. The table accepts typed
 `LocationCandidate` values only. A slot holds the candidate, purpose, inert
 display, fixed monotonic expiry 30 minutes after insertion, and LRU recency.
 Lookup is nonconsuming and refreshes recency without extending expiry.
+For a resolved literal the host retains the checked volume identity and
+volume-relative folder with the candidate. A new drive at the same letter
+is a distinct choice even when its display is identical. Fresh admission
+compares both facts before accepting the location. A mismatch on start
+or replacement uses the unavailable-choice response for that purpose.
+Saving a preset reports the location as unavailable.
+These facts never come from the page and cannot authorize access.
 Sweep expired slots before insert/lookup; at most 128 unexpired entries exist
 (a count, with no bound on their total bytes),
 sized so applied presets, which store two choices each, do not routinely evict

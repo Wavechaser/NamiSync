@@ -718,9 +718,12 @@ pause gate. Keep the two-second limit and treat 1.3–1.6 s as diagnostic.
 No live encoding, automatic relocation or change to sync effects. AGENTS
 stops apply.
 
-**Outstanding observations.** Moved-drive guidance
-([BUG-0505](BUGS.md#bug-0505)) and Forget review
-([BUG-0506](BUGS.md#bug-0506)) remain open.
+**Drive fixes.** Blocked Sync Resume names the affected side and the
+original path requirement ([BUG-0505](BUGS.md#bug-0505), `71394913`).
+Setup preserves accepted choices, including pending checks captured at
+Add pair. Start refuses changed volumes. An expired typed choice still
+requires another explicit Create after refusal. Forget review
+([BUG-0506](BUGS.md#bug-0506)) remains open separately.
 
 **Numbering** (2026-12-25, reviewed against `724edd29`). Former C1 is now
 C1, C2 and C4. Former C2 is C3, C7 and C8. Former C4's owner lock moves to

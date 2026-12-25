@@ -179,6 +179,9 @@ class LocationCandidate:
     remembered candidate carries that instance in ``ledger_instance`` and is
     admitted by no other (``RememberedLocationReplaced``). None is for an id
     that was not read from a ledger here, such as one given on the command line.
+
+    A desktop choice of a literal path keeps the volume and relative path
+    it resolved to. These constrain the next admission without authorizing it.
     """
 
     kind: LocationCandidateKind
@@ -186,6 +189,7 @@ class LocationCandidate:
     location_id: int | None = None
     selected_mount: str | None = None
     ledger_instance: str | None = None
+    expected_location: tuple[VolumeId, str] | None = None
 
     def __post_init__(self) -> None:
         if type(self.kind) is not LocationCandidateKind:
@@ -202,7 +206,15 @@ class LocationCandidate:
                 raise ValueError("literal location candidate cannot contain an id")
             if self.ledger_instance is not None:
                 raise ValueError("literal location candidate cannot name a ledger")
+            if self.expected_location is not None:
+                if type(self.expected_location) is not tuple or len(self.expected_location) != 2:
+                    raise TypeError("expected location must name a volume and relative path")
+                volume, relative = self.expected_location
+                if type(volume) is not VolumeId or validate_relative_path(relative, allow_root=True) != relative:
+                    raise ValueError("invalid expected location")
             return
+        if self.expected_location is not None:
+            raise ValueError("remembered location candidate cannot contain a literal choice")
         if self.path is not None:
             raise ValueError("remembered location candidate cannot contain a path")
         require_safe_int(self.location_id, "remembered location id")
@@ -1364,6 +1376,15 @@ def admit_location_candidate(
             root_path=logical,
             detail=detail,
         )
+    if candidate.expected_location is not None:
+        volume, path = candidate.expected_location
+        if snapshot.volume_id != volume or os.path.normcase(relative) != os.path.normcase(path):
+            return LocationCandidateResult(
+                candidate,
+                LocationCandidateState.CHANGED,
+                root_path=logical,
+                detail="the chosen folder changed; choose it again",
+            )
     try:
         binding = _binding_from_identity(
             snapshot.volume_id,

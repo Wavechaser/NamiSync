@@ -1114,6 +1114,8 @@ for (const mode of ["sync-plan", "inventory"]) {
     if (outcome !== "unresolved") {
       callbacks.onValidate(rowName);
       await until(() => harness.model[rowName].location !== null, "prior resolved choice");
+      callbacks.onEdit(rowName, "E:\\changed");
+      assert.equal(harness.model[rowName].location, null, "editing releases the earlier choice");
     }
     const check = deferred();
     const originalAdmit = harness.admitLocation;
@@ -1196,7 +1198,8 @@ cases.set("queued-snapshot-drops-live-admission", async () => {
   callbacks.onEdit("source", "C:\\queued-source");
   callbacks.onEdit("target", "D:\\queued-target");
   const check = deferred();
-  harness.admitLocation = () => check.promise;
+  const originalAdmit = harness.admitLocation;
+  harness.admitLocation = (purpose, candidate) => purpose === "target" ? check.promise : originalAdmit(purpose, candidate);
   callbacks.onValidate("target");
   callbacks.onAddPair();
   assert.equal(harness.setup.batch.length, 1, "Add pair remains a local snapshot while blur admission runs");
@@ -1208,6 +1211,11 @@ cases.set("queued-snapshot-drops-live-admission", async () => {
   assert.equal(queued.target.pending, false);
   assert.equal(queued.target.admissionPromise, null, "queue snapshots never retain live admission");
   assert.equal(queued.target.location, null, "late admission cannot rewrite captured input");
+  harness.admitLocation = originalAdmit;
+  callbacks.onStartBatch();
+  await until(() => queued.state === "created", "the queued pair starts");
+  assert.equal(harness.calls.find((call) => call[0] === "start-plan")[3], CHOICE("8"),
+    "a pair added during validation keeps that check, even if the live field changed");
 });
 
 for (const rowName of ["source", "target"]) {
@@ -3029,6 +3037,11 @@ cases.set("lapsed-choice-typed-rechecks", async () => {
   const harness = await loadScenario();
   harness.callbacks.onEdit("source", "C:\\typed-source");
   harness.callbacks.onEdit("target", "D:\\typed-target");
+  await harness.callbacks.onValidate("source");
+  const checks = harness.calls.filter((call) => call[0] === "admit").length;
+  await harness.callbacks.onValidate("source");
+  assert.equal(harness.calls.filter((call) => call[0] === "admit").length, checks,
+    "blur without editing cannot substitute another drive at the same path");
   let refusals = 1;
   harness.startPlan = (...values) => {
     harness.calls.push(["start-plan", ...values]);
@@ -4633,13 +4646,14 @@ for (const purpose of ["source", "target"]) {
     await s.settle();
     assert.deepEqual([s.created.length, s.states()], [0, ["queued", "queued"]], "it is queued again, not left submitting");
     const [row] = s.rows;
-    assert.deepEqual([row.stage, wording(row.message), row.source.location, row.source.text, row.source.candidate.path],
-      [null, "Ready to create.", null, "C:\\pair-1", "C:\\pair-1"], "as it was before it was checked");
+    assert.deepEqual([row.stage, wording(row.message), row.source.location.choice_id, row.source.text, row.source.candidate.path],
+      [null, "Ready to create.", CHOICE("1"), "C:\\pair-1", "C:\\pair-1"], "keeps the original choice");
     assert.equal(s.view().closeBlockReason, null);
     const checks = s.admitted.length;
     await s.resume();
     await until(() => s.started.length === 2, "both pairs are created");
-    assert.deepEqual(s.admitted.slice(checks), ["C:\\pair-1", "D:\\pair-1", "C:\\pair-2", "D:\\pair-2"], "its folders are checked again");
+    assert.deepEqual(s.admitted.slice(checks), ["C:\\pair-1", "D:\\pair-1", "C:\\pair-2", "D:\\pair-2"].slice(checks),
+      "only unchecked folders still need a choice");
     assert.deepEqual(s.states(), ["created", "created"]);
   });
 }
@@ -4858,7 +4872,7 @@ cases.set("batch-halt-unknown", async () => {
 });
 
 // Leaving a folder field checks it, so a pair is usually added with the choice that
-// gave. The host forgets a choice after a while: Resume all checks the folders again.
+// gave. Resume must not silently replace an expired choice with the drive now at that path.
 cases.set("batch-halt-checked-folders", async () => {
   const s = await haltScenario(0);
   const { harness, callbacks } = s;
@@ -4906,11 +4920,11 @@ cases.set("batch-halt-checked-folders", async () => {
   s.admitted.length = 0;
   await s.resume();
   await until(() => !harness.setup.batchRunning, "the batch ends");
-  assert.deepEqual(s.admitted, ["C:\\one", "D:\\one", "C:\\two", "D:\\two", "D:\\picked", "C:\\mounted", "D:\\mounted"],
-    "each folder is checked again");
-  // A picked folder has only the picker's choice; a chosen mount is not asked for again.
-  assert.deepEqual(rows.map((row) => [row.state, wording(row.message)]), [["created", "Plan task created."], ["created", "Plan task created."],
-    ["refused", "That source folder selection is no longer available. Choose it again."], ["created", "Plan task created."]]);
+  assert.deepEqual(s.admitted, [], "the original choices must reach host admission");
+  for (const row of rows) {
+    assert.deepEqual([row.state, wording(row.message)],
+      ["refused", "That source folder selection is no longer available. Choose it again."]);
+  }
 });
 
 // A mount without the folder is not kept: checked again, the folder offers every mount.
@@ -4935,7 +4949,7 @@ cases.set("mount-without-folder", async () => {
   assert.deepEqual([origin.source.location.state, asked.at(-1)], ["resolved", "C:\\"], "one that has it is kept");
 });
 
-// Resume all checks again only the folders of the batch it continues.
+// Resume all leaves the choices of other batches intact.
 cases.set("batch-halt-other-choices", async () => {
   const s = await haltScenario(1);
   const release = s.hold("prepare");
