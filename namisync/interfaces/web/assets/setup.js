@@ -257,6 +257,7 @@ export function createSetupPanel(callbacks) {
   const addPair = createButton("Add pair", "nami-button nami-setup__pair-action nami-setup__add-pair");
   const startBatch = createButton("Create batch", "nami-button nami-button--primary nami-setup__pair-action");
   const planAgain = createButton("Plan again", "nami-button nami-setup__primary-action");
+  const edit = createButton("Edit setup", "nami-button nami-setup__primary-action");
   // Leaves an Edit setup draft (M2-B9a); optional, as presets are.
   const back = createButton("Back to task", "nami-button nami-setup__primary-action");
   back.dataset.action = "setup-draft-back";
@@ -360,7 +361,7 @@ export function createSetupPanel(callbacks) {
     advancedOptions.hidden = false;
   }
   actions.classList.add("nami-setup__actions");
-  actions.append(actionStatus, startPlan, startInventory, addPair, planAgain, cancelCheck, back);
+  actions.append(actionStatus, startPlan, startInventory, addPair, planAgain, edit, cancelCheck, back);
   planAgainChoices.classList.add("nami-setup__plan-again-mounts");
   batch.classList.add("nami-setup__batch");
   batchViewport.classList.add("nami-table-scroll", "nami-setup__pair-viewport", "nami-setup__batch-viewport");
@@ -454,7 +455,8 @@ export function createSetupPanel(callbacks) {
   addPair.addEventListener("click", () => handlers.onAddPair());
   startBatch.addEventListener("click", () => handlers.onStartBatch());
   clearBatch.addEventListener("click", () => handlers.onClearBatchResults());
-  planAgain.addEventListener("click", () => handlers.onPlanAgain());
+  planAgain.addEventListener("click", () => handlers.onPlanAgain(planAgain));
+  edit.addEventListener("click", () => callbacks.onEditRestored(edit));
   back.addEventListener("click", () => callbacks.onCloseDraft?.());
   refreshRecents.addEventListener("click", () => handlers.onRefreshRecents());
 
@@ -685,6 +687,9 @@ export function createSetupPanel(callbacks) {
     if (draft) {
       renderText(guidance, DRAFT_NOTE);
       guidance.hidden = false;
+    } else if (view.restored) {
+      renderText(guidance, [view.restored.guidance, wording(view.restored.kept)].filter(Boolean).join(" "));
+      guidance.hidden = false;
     } else if (setup.setup_state === "frozen" && setup.task_kind === "sync-plan") {
       const message = model.artifactReady
         ? "Plan is ready. Plan again resolves the reviewed identities freshly."
@@ -742,7 +747,7 @@ export function createSetupPanel(callbacks) {
         : view.modeLocked ? "Task type is locked while its batch is paused." : null,
     })));
     const actionText = wording(model.attempt?.recovery?.message
-      ?? view.startRecovery?.message ?? model.actionMessage ?? (draft ? view.startNotice : null) ?? view.batchMessage) ?? "";
+      ?? view.startRecovery?.message ?? model.actionMessage ?? view.startNotice ?? view.batchMessage) ?? "";
     renderText(actionMessage, actionText);
     actionMessage.hidden = actionText.length === 0;
     renderLocation(source, model.source, recents.sources, controlsEditable, selectedMode === "inventory" ? "Root" : "Source");
@@ -750,7 +755,7 @@ export function createSetupPanel(callbacks) {
     target.field.hidden = selectedMode === "inventory";
     if (selectedMode === "inventory") target.status.hidden = true;
     actionStatus.hidden = [actionMessage, source.status, target.status, guidance].every((item) => item.hidden);
-    recentCard.hidden = selectedMode === "inventory";
+    recentCard.hidden = selectedMode === "inventory" || Boolean(view.restored);
     renderRecentPairs(recents.pairs ?? [], view.recentPairAvailability, controlsEditable && selectedMode === "sync-plan");
     refreshRecents.disabled = !controlsEditable;
     presets?.render({
@@ -787,6 +792,8 @@ export function createSetupPanel(callbacks) {
     renderText(startPlan, retryKind === "sync-plan" ? "Check outcome" : "Create plan");
     renderText(startInventory, retryKind === "inventory" ? "Check outcome" : "Create inventory");
     renderText(planAgain, retryKind === "plan-again" ? "Check outcome" : "Plan again");
+    edit.hidden = !view.restored?.offered;
+    edit.disabled = !view.restored?.canEdit;
     startPlan.hidden = selectedMode !== "sync-plan" || !editable;
     startPlan.disabled = held !== null ? false : retryKind === "sync-plan"
       ? view.batchRunning || view.closePending
@@ -816,6 +823,11 @@ export function createSetupPanel(callbacks) {
     planAgain.disabled = retryKind === "plan-again"
       ? view.batchRunning || view.closePending
       : view.closePending || !model.canPlanAgain || locked || view.batchRunning || view.batchPending || unresolved;
+    if (view.restored?.offered) {
+      planAgain.hidden = false;
+      planAgain.disabled = !checkable && !view.restored.canStart;
+      renderText(planAgain, checkable ? "Check outcome" : selectedMode === "inventory" ? "Full scan" : "Plan again");
+    }
     renderPlanAgain(setup.plan_again, model.planAgainMounts, !locked && !view.batchRunning);
     if (view.originPending) {
       startInventory.hidden = true;

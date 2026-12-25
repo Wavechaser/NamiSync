@@ -723,7 +723,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,prior_session_id:null\|HexId,restore_state:null\|"ready"\|"unknown"\|"close-only",predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1189,7 +1189,7 @@ automatic retries. Online does not replace fresh admission when selecting or
 starting.
 
 `create_task` publishes a process-live shell with no session, request, plan, or
-result. `list_tasks` observes published blank and session-backed tasks within
+result. `list_tasks` observes published blank, restored and session-backed tasks within
 the current document; an active session is reported as `active`, while a
 session with a retained final record stays active in the list until
 release acknowledges presentation. A released session lists its terminal state. Blank close uses the exact null-session owner path. A live
@@ -1198,6 +1198,16 @@ card remains until terminal release permits a later exact close to return `close
 Terminal-session release and task close remain distinct operations. The browser
 rejects stale document, navigation, and list generations before adopting task
 state.
+
+On a [restored task](INTERFACES.md#reopening-saved-tasks), `task_kind`
+names the original Setup, `prior_session_id` identifies its last attempt
+and `restore_state` is `ready`, `unknown` or `close-only`. The session,
+request, plan and execution fields are null, `session_released`, `scan_unread`
+and `check_unanswered` are false, and `mismatch_cleared` is null. These
+values convey no previous result. All other tasks have null
+`prior_session_id` and `restore_state`. Individual `close_task` uses
+`session_id: null` on restored and blank tasks. Bulk Close keeps restored
+tasks. A restored id cannot take a blank shell start.
 
 After active update delivery exhausts its automatic recovery budget, the browser
 suspends reads for that session. Retry updates asks for the current
@@ -1350,16 +1360,21 @@ no persisted drive hint crosses the bridge as a current mount.
 custody, admits no session and leaves the task, its sessions and its review
 alone. The host keeps each folder as volume identity and relative path from the
 task's start and finds it again as `apply_preset` does, with the same slots,
-states and lack of continuations; `display` names the path the task started on
-for a folder not found, so every choice has text. It applies while the task has a started Setup, its
-latest session has ended and it is not closing; otherwise it is refused as
+states and lack of continuations. If the folder cannot be found, `display`
+keeps the name shown in frozen Setup. The command requires an open task with
+a started Setup and either an ended session or ready restored state. Otherwise it is refused as
 `task_unavailable`. Like `apply_preset` it is not replayed and has no deadline, since it
 looks through the mounts and admits folders natively. It is a separate command because
 `read_setup` is a plain read that repeats an identical payload once.
+For a restored task the snapshot is frozen, its display uses the volume serial
+and relative path, and `plan_again` is null. Only a ready restored task
+can open an edit draft. The page's Plan again and Full scan on this Setup use
+`replace_task` with the listed `prior_session_id` as `session_id`, as does
+starting the draft. The former two send null `setup`.
 
 Plan/inventory start atomically attaches the first session to the exact blank
 task. Refusal leaves that shell available; it does not create a replacement.
-Equal replay precedes volatile choice or native access. Plan again requires the
+Equal replay precedes volatile choice or native access. The `plan_again` command requires the
 old artifact, and freshly resolves the task's own admitted folder identities under its started options. Optional
 mounts must match their current candidates; they cannot replace roots, options,
 selection or authorization. A changed mount choice uses a new command id.
@@ -1374,8 +1389,8 @@ the page's texts for its refusals.
 `setup` null starts the task's own Setup again, its folders found afresh by volume
 identity and relative path. The other two shapes are an edited draft of a Sync or
 an Inventory task, with the slots `start_plan` and `start_inventory` take, and
-must match the task's kind, which never changes. `session_id` is the session the
-page showed; any other latest session refuses. The whole payload is validated
+must match the task's kind, which never changes. `session_id` identifies the latest
+session or the restored task's prior session. Any other id refuses. The whole payload is validated
 before a slot or a task is looked up, and equal replay precedes both, so the new
 task's start is still answered after the old task and the slots are gone.
 

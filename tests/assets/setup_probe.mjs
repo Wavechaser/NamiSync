@@ -762,7 +762,7 @@ function draftPanel() {
   const { panel, model, feedback, firstSource } = harness;
   const [heading] = panel.element.children[0].children;
   const actions = Object.fromEntries(harness.actions.map((item) => [item.textContent, item]));
-  assert.deepEqual(Object.keys(actions), ["Create plan", "Create inventory", "Add pair", "Plan again", "Cancel", "Back to task"]);
+  assert.deepEqual(Object.keys(actions), ["Create plan", "Create inventory", "Add pair", "Plan again", "Edit setup", "Cancel", "Back to task"]);
   const shown = () => Object.keys(actions).filter((name) => !actions[name].hidden);
   assert.deepEqual([heading.textContent, shown()], ["Setup", ["Create plan", "Add pair"]]);
   const frozen = { ...model.setup, setup_state: "frozen", task_kind: "sync-plan" };

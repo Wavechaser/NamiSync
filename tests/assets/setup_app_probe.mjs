@@ -3652,10 +3652,29 @@ cases.set("stop-checking-note-batch", async () => {
 // one, and answers each command only as the scenario tells it to.
 const REPLACED_BY = TASK_C;
 const newer = completedPlan(TASK_B);
-async function replaceScenario({ inventory = false, state = "canceled", released = true,
+cases.set("restored-close-fallback", async () => {
+  const saved = { ...completedPlan(TASK_A), session_id: null, session_state: null, session_released: false,
+    plan_request_id: null, request_id: null, session_kind: null, restore_state: "ready", prior_session_id: "1".repeat(32) };
+  const harness = await loadScenario({ snapshot: editablePlan, initialSummary: saved,
+    later: [{ ...saved, task_id: TASK_B, prior_session_id: "2".repeat(32) }] });
+  assert.equal(harness.task.id, TASK_B);
+  assert.equal(harness.probe.task(TASK_A).attempts.start.form, null);
+  harness.railCallbacks.onClose(TASK_B);
+  await until(() => harness.task?.id === TASK_A, "the other task is selected");
+  await turns();
+  assert.equal(harness.model?.setup.setup_state, "frozen");
+  assert.equal(harness.setup.restored.canStart, true);
+  assert.equal(harness.drains.length, 0);
+});
+
+async function replaceScenario({ inventory = false, state = "canceled", released = true, restored = false,
   snapshot = inventory ? editableInventory : editablePlan } = {}) {
   const kind = inventory ? "inventory" : "sync-plan";
   const original = { ...(inventory ? completedInventory(TASK_A, state) : completedPlan(TASK_A)), session_state: state, session_released: released };
+  if (restored) Object.assign(original, {
+    prior_session_id: original.session_id, restore_state: "ready", session_id: null, session_state: null,
+    session_kind: null, session_released: false, request_id: null, plan_request_id: null,
+  });
   const harness = await loadScenario({ snapshot, initialSummary: original, extra: [observer], later: [newer] });
   harness.openInventoryView = () => Promise.reject(Object.assign(new Error("no scan"), { code: "task_unavailable" }));
   harness.editSetup = async (taskId) => inventory
@@ -3714,6 +3733,25 @@ const refusal = (code) => Object.assign(new Error("refusal-sentinel"), { code })
 
 for (const inventory of [false, true]) {
   const name = inventory ? "inventory" : "sync";
+  cases.set(`restored-${name}`, async () => {
+    const scenario = await replaceScenario({ inventory, restored: true });
+    const { harness, sent, task } = scenario;
+    assert.equal(harness.drains.some(({ args }) => args[0] === TASK_A), false);
+    const { callbacks } = harness;
+    callbacks.onEditRestored(button());
+    await until(() => harness.draft?.form.editable, "saved folders resolved");
+    assert.equal(harness.draft.view.startWaits, false);
+    callbacks.onCloseDraft();
+    await until(() => !harness.draft && harness.task === task, "Back to saved Setup");
+    assert.equal(sent.length, 0);
+    callbacks.onPlanAgain(button());
+    await turns();
+    assert.deepEqual(sent.map(({ values }) => values.slice(0, 4)), [[TASK_A, "1".repeat(32), null, false]]);
+    scenario.replaceOnHost();
+    uncertainReply(harness, sent[0]);
+    await until(() => harness.task.id === REPLACED_BY, "the one child answers the lost reply");
+    assert.equal(sent.length, 1);
+  });
   cases.set(`retry-${name}`, async () => {
     const scenario = await replaceScenario({ inventory });
     const { harness, task, sent, receipt } = scenario;

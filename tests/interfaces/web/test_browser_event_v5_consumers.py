@@ -215,6 +215,8 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         "session_id": SESSION_ID,
         "session_state": "active",
         "session_released": False,
+        "prior_session_id": None,
+        "restore_state": None,
         "task_kind": PLAN_KIND,
         "request_id": REQUEST_ID,
         "plan_request_id": PLAN_REQUEST_ID,
@@ -259,6 +261,8 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
             "session_id": None,
             "session_state": None,
             "session_released": False,
+            "prior_session_id": None,
+            "restore_state": None,
             "task_kind": None,
             "request_id": None,
             "plan_request_id": None,
@@ -271,6 +275,17 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         },
     })
     blank = cases[-1]["value"]
+    restored = dict(blank, task_kind=PLAN_KIND, prior_session_id=SESSION_ID, restore_state="ready")
+    for state in ("ready", "close-only", "unknown"):
+        cases.append({"name": f"restored-{state}", "kind": "task-summary", "expected": True,
+                      "value": dict(restored, restore_state=state)})
+    for field, value in (
+        ("session_id", SESSION_ID), ("request_id", REQUEST_ID), ("session_released", True),
+        ("task_kind", None), ("restore_state", "lost"), ("prior_session_id", None),
+        ("session_state", "completed"), ("scan_unread", True), ("mismatch_cleared", False),
+    ):
+        cases.append({"name": f"invalid-restored-{field}", "kind": "task-summary", "expected": False,
+                      "value": {**restored, field: value}})
     for fact in ("scan_unread", "check_unanswered"):
         cases.append({"name": f"blank-task-{fact}", "kind": "task-summary", "expected": False,
                       "value": {**blank, fact: True}})

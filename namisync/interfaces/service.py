@@ -26,6 +26,7 @@ from namisync.dispatcher import (
     WorkflowRegistration,
 )
 from namisync.workflows import (
+    unmounted_location_text,
     RecoveryFolder as _AdmittedFolder,
     RecoveryRefused,
     RecoveryUncertain,
@@ -179,6 +180,7 @@ from namisync.interfaces.task_lifecycle import (
     TaskStartClaim,
 )
 from namisync.interfaces.task_port import (
+    RestoredTask,
     _PlanSelectionSummary,
     TaskCloseView,
     TaskCloseSaveRefused,
@@ -592,6 +594,23 @@ class NamiSyncService:
         self._recovery = TaskRecovery(store, tasks, order)
         self._recovery_ready = False
         return self._runtime.publish_recovery
+
+    def restore_tasks(self) -> tuple[RestoredTask, ...]:
+        """Reopen only the original Setup, even after an auxiliary scan or check."""
+
+        if self._recovery is None or not self._recovery_ready:
+            raise RuntimeError("desktop recovery is not ready")
+        tasks = []
+        for saved in self._recovery.tasks:
+            options = self._runtime.recovered_options(saved)
+            kind = INVENTORY_KIND if options is None else PLAN_KIND
+            restored = RestoredTask(saved, kind, tuple(
+                TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
+                for folder in saved.folders
+            ))
+            self._lifecycle.restore_task(restored, _TaskSetup(kind, saved.folders, options))
+            tasks.append(restored)
+        return tuple(tasks)
 
     def discard_repair_blockers(self, confirm: Callable[[str], bool]) -> None:
         self._runtime.discard_repair_blockers(lambda: confirm(
@@ -2951,6 +2970,21 @@ class NamiSyncService:
         with self._lock:
             if self._closed:
                 raise TaskUnavailableError("task is unavailable")
+
+    def close_restored_task(
+        self, task_id: str, prior_session_id: str, detach: TaskDetach,
+    ) -> TaskShellView:
+        def retire() -> None:
+            # A previous process has no live session or review left to clean up.
+            assert self._recovery is not None
+            self._recovery.retire(task_id, prior_session_id, cleaned=True)
+
+        try:
+            self._lifecycle.close_restored_task(task_id, prior_session_id, retire)
+        except LifecycleAssociationError:
+            raise TaskUnavailableError("task is unavailable") from None
+        self._drop_task(task_id, detach)
+        return TaskShellView(task_id)
 
     def close_task_shell(self, task_id: str, detach: TaskDetach) -> TaskShellView:
         if not callable(detach):

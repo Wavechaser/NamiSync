@@ -338,7 +338,7 @@ export function createTaskCommands(commands) {
   }
 
   function currentBlankTask(task) {
-    return task !== null && tasks.get(task.id) === task && task.snapshot.sessionId === null
+    return task !== null && tasks.get(task.id) === task && task.snapshot.taskKind === null
       && !closeHoldsReview(task);
   }
 
@@ -688,8 +688,10 @@ export function createTaskCommands(commands) {
     for (const task of closed) removeTask(task);
     if (closed.some((task) => task.id === nav.location.taskId)) {
       nav.go({ taskId: tasks.size === 0 ? null : taskArray()[0].id });
-      void resumeReviewReads(currentTask());
-      if (currentTask()?.snapshot.taskKind === null) void commands.setup.loadDefaultSetup();
+      const task = currentTask();
+      void resumeReviewReads(task);
+      if (task?.snapshot.restoreState != null) void commands.setup.loadTaskSetup(task);
+      if (task?.snapshot.taskKind === null) void commands.setup.loadDefaultSetup();
     }
   }
 

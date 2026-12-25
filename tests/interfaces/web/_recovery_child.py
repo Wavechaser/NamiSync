@@ -62,6 +62,7 @@ def run():
         lease.bind_databases()
         assert service.adopt_database_contracts().state == "ready"
         registry.save_release = service.save_task_release
+        registry.restore_tasks()
         store = service._recovery.store
 
         def rail():
@@ -70,6 +71,23 @@ def run():
         if scenario in ("read", "append"):
             assert not service._dispatcher.list()
             assert registry.recovery_order() == tuple(task.task_id for task in store.read())
+            listed = registry.list_tasks().tasks
+            assert tuple(row.task_id for row in listed) == registry.recovery_order()
+            for task, row in zip(store.read(), listed, strict=True):
+                assert row.restore_state == (
+                    "close-only" if task.close_only else "unknown" if task.unresolved else "ready"
+                )
+                assert row.session_id is row.request_id is row.session_state is row.plan_request_id is None
+                assert row.prior_session_id == task.session_id and not row.session_released
+                assert row.task_kind == ("inventory" if task.options is None else "sync-plan")
+                setup = registry.read_task_setup(row.task_id)
+                assert setup.can_edit == (row.restore_state == "ready")
+                assert service._runtime.recovery_options(setup.options) == task.options
+                assert (None if row.predecessor is None else row.predecessor.task_id) == task.predecessor_id
+                if row.predecessor is not None:
+                    assert row.predecessor.run_token == task.predecessor_run
+                    assert row.predecessor.kept == ("close-failed" if row.predecessor.task_id in registry.recovery_order() else None)
+            assert not service._dispatcher.list() and not service._lifecycle._start_receipts
             if scenario == "append":
                 draft = registry.create_task_shell("4" * 32)
                 new = _start(registry, source=str(source), target=str(target))

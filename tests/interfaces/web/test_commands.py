@@ -3589,6 +3589,17 @@ def test_br_g_32_public_view_enum_manifest_matches_manual_witnesses() -> None:
     assert not witnessed_enum_types
 
 
+def test_reopened_summary_has_a_prior_identity_and_no_live_or_review_state():
+    row = TaskSummaryView(TASK_ID, None, None, False, PLAN_KIND, prior_session_id=SESSION_ID, restore_state="ready")
+    for field, value in (
+        ("session_id", SESSION_ID), ("request_id", "9" * 32), ("session_released", True),
+        ("task_kind", None), ("restore_state", "lost"), ("prior_session_id", None),
+        ("session_state", "completed"), ("scan_unread", True), ("mismatch_cleared", False),
+    ):
+        with pytest.raises(RuntimeError if field == "prior_session_id" else ValueError):
+            replace(row, **{field: value})
+
+
 def test_task_summary_accepts_complete_task_and_session_kind_domains() -> None:
     for session_kind, original in (
         (PLAN_KIND, None),

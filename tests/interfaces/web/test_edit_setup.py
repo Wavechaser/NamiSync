@@ -22,7 +22,7 @@ from namisync.workflows import LocationCandidate, LocationCandidateResult, Locat
 from namisync.workflows.inventory import MountedVolume, PresetLocationAdmission
 
 from tests.interfaces.web._drain_fixtures import (
-    SETUP_OPTIONS, _publish_terminal, _registry, _release_terminal, _start, _wait_terminal_snapshot,
+    SETUP_OPTIONS, _open_saved_tasks, _publish_terminal, _registry, _release_terminal, _start, _wait_terminal_snapshot,
 )
 
 
@@ -72,7 +72,10 @@ class _Desktop:
             return scan(scanner, root, ignores, ctx, *args, **kwargs)
 
         monkeypatch.setattr(WalkingScanner, "scan", scanned)
-        self.service = NamiSyncService(folder / "ledger.db", folder / "history.db")
+        self.open()
+
+    def open(self):
+        self.service = NamiSyncService(self.folder / "ledger.db", self.folder / "history.db")
         self.registry = TaskRegistry(self.service)
         self.slots = FolderSlotTable()
         self.bridge = BridgeDispatcher(
@@ -311,6 +314,39 @@ def test_a_stopped_scan_finds_its_folder_at_a_reassigned_letter(desktop, stopped
     chosen = desktop.slots.resolve(root["choice_id"], purpose="inventory")
     assert chosen == LocationCandidate.literal(str(new / "Photos"))
     assert root["location_id"] is None
+
+
+def test_reopened_canceled_scan_resolves_only_on_demand_and_never_by_old_letter(desktop):
+    d = desktop
+    d.service.initialize_database_contracts()
+    path = d.folder / "recovery.db"
+    _open_saved_tasks(d.service, d.registry, path)
+    old = d.mount("old", "Photos")
+    d.simulate({old: ONE})
+    start = _stopped(d, lambda: d.scan(old / "Photos"))
+    assert d.ended(start) == "canceled"
+    _release_terminal(d.registry, start.task_id, start.session_id)
+    d.service.close()
+    d.open()
+    store = _open_saved_tasks(d.service, d.registry, path)
+    before = store.read()
+    d.simulate({old: STRANGER})
+    shown = d.setup(start)
+    assert shown["root"] == {"display": "Photos on volume volume-one"} and shown["can_edit"]
+    assert d.edit(start)["root"]["state"] == "offline"
+    new, clone = d.mount("new", "Photos"), d.mount("clone", "Photos")
+    d.simulate({old: STRANGER, new: ONE, clone: ONE})
+    assert d.edit(start)["root"]["state"] == "ambiguous"
+    for index, held in enumerate(({old: STRANGER}, {new: ONE, clone: ONE})):
+        d.simulate(held)
+        assert d.call("replace_task", {
+            "task_id": start.task_id, "session_id": start.session_id, "setup": None,
+            "command_id": f"{index:032x}", "accept_loss": False,
+        }) == {"error": "planning_refused"}
+    d.simulate({old: STRANGER, new: ONE})
+    root = d.edit(start)["root"]
+    assert d.slots.resolve(root["choice_id"], purpose="inventory") == LocationCandidate.literal(str(new / "Photos"))
+    assert d.setup(start) == shown and not d.service._dispatcher.list() and store.read() == before
 
 
 @pytest.mark.parametrize("taken", (False, True), ids=("unplugged", "another-volume-at-its-letter"))

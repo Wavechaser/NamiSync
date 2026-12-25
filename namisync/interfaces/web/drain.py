@@ -15,6 +15,7 @@ from typing import Literal, Never
 
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 from namisync.interfaces.task_port import (
+    RestoredTask,
     _TASK_RECORD_PAUSE_SUPPORT,
     _validate_task_observation,
     BulkTaskCloseItemView,
@@ -307,7 +308,7 @@ class _TaskDeliverySnapshot:
 @dataclass(slots=True)
 class _TaskState:
     task_id: str
-    command_id: str
+    command_id: str | None
     clock: Callable[[], float]
     condition: Condition = field(default_factory=Condition)
     session_id: str | None = None
@@ -337,6 +338,7 @@ class _TaskState:
     # The folders the first session started on, as Setup shows them. The
     # service keeps what they are and the options (read_task_setup).
     setup_folders: tuple[TaskSetupLocationView, ...] = ()
+    restored: RestoredTask | None = None
     start_response_ids: set[str] = field(default_factory=set)
     prior_session_id: str | None = None
     prior_delivery: _TaskDeliverySnapshot | None = None
@@ -585,6 +587,29 @@ class TaskRegistry:
             self._rail.extend(saved)
         return self.recovery_order
 
+    def restore_tasks(self) -> None:
+        """Make the reserved rail visible after database adoption, before commands."""
+        restored = self._lifecycle.restore_tasks()
+        saved = {item.saved.task_id: item.saved for item in restored}
+        with self._condition:
+            if tuple(saved) != tuple(self._rail) or self._tasks or self._closing:
+                raise TaskUnavailableError("saved tasks cannot be reopened")
+            for item in restored:
+                task = item.saved
+                predecessor = None
+                if task.predecessor_id is not None:
+                    prior = saved.get(task.predecessor_id)
+                    predecessor = _Predecessor(
+                        task.predecessor_id, task.predecessor_session, task.predecessor_run,
+                        None if prior is None else "close-failed" if prior.close_only else "audit-degraded",
+                    )
+                self._tasks[task.task_id] = _TaskState(
+                    task.task_id, None, self._clock, task_kind=item.task_kind,
+                    setup_folders=item.folders, restored=item, predecessor=predecessor,
+                    last_run_token=task.last_run, run_degraded=task.degraded,
+                    lost_inventory_audit=task.lost_inventory_audit, retiring=task.close_only,
+                )
+
     def recovery_order(self) -> tuple[str, ...]:
         with self._condition:
             return tuple(self._rail)
@@ -699,6 +724,8 @@ class TaskRegistry:
                 task.scan_unread,
                 bool(task.unanswered),
                 self._mismatch_cleared_locked(task),
+                None if task.restored is None else task.restored.saved.session_id,
+                None if task.restored is None else "close-only" if task.retiring else task.restored.state,
             )
 
     @staticmethod
@@ -1069,6 +1096,8 @@ class TaskRegistry:
         before the record does.
         """
 
+        if task.restored is not None:
+            return task.restored.state == "ready" and not (task.retiring or task.closing)
         ended = task.terminal_event is not None or task.terminal_record is not None
         return bool(task.setup_folders) and ended and not task.retiring
 
@@ -1218,6 +1247,12 @@ class TaskRegistry:
         def close_replaced(child: _TaskState) -> None:
             # The child is started: nothing here may undo that.
             try:
+                if old.restored is not None:
+                    with old.condition:
+                        old.retiring = True
+                        self._claim_shell_locked(old)
+                    self._close_claimed_shell(old)
+                    return
                 with old.condition:
                     delivery = self._retire_task_locked(old)
                     end_transition()
@@ -1261,12 +1296,14 @@ class TaskRegistry:
         History: a task with a run whose audit is degraded is kept.
         """
 
+        if task.restored is not None:
+            ready = self._setup_editable_locked(task) and task.restored.saved.session_id == session_id
+        else:
+            ready = task.session_id == session_id and task.terminal_record is not None and task.session_released
         if (
             not task.setup_folders
             or (folders is not None and len(folders) != len(task.setup_folders))
-            or task.session_id != session_id
-            or task.terminal_record is None
-            or not task.session_released
+            or not ready
             or task.transition
             or task.retiring
             or any(
@@ -2729,7 +2766,7 @@ class TaskRegistry:
             nonlocal task
             with self._condition:
                 task = self._tasks.get(task_id)
-            if task is None:
+            if task is None or task.restored is not None:
                 raise TaskUnavailableError("task is unavailable")
 
         def attach(delivered_task_id: str, open_response):
@@ -3299,7 +3336,7 @@ class TaskRegistry:
         if task.session_id != session_id or task.transition or task.retiring:
             return False
         if session_id is None:
-            return not task.closing
+            return task.restored is None and not task.closing
         current = task.terminal_record
         execution = None if task.execution_mismatch_cleared else task.execution_terminal_record
         return (
@@ -3318,22 +3355,38 @@ class TaskRegistry:
         if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
             raise TaskUnavailableError("task is unavailable")
         receipt_key = (task_id, None)
-        with self._condition:
-            receipt = self._close_receipt_locked(receipt_key)
-            if receipt is not None:
-                if type(receipt) is not TaskShellView:
-                    raise RuntimeError("task shell close receipt has invalid ownership")
-                return TaskCloseRequestView(task_id, None, "closed")
-            task = self._tasks.get(task_id)
-        if task is None:
-            raise TaskUnavailableError("task is unavailable")
-        with task.condition:
-            # A start that has attached holds the task until it is published
-            # or undone, and claiming the task would end its delivery.
-            if task.session_id is not None or task.transition:
-                raise TaskUnavailableError("task is unavailable")
-            self._claim_shell_locked(task)
-        return self._close_claimed_shell(task)
+        while True:
+            with self._condition:
+                receipt = self._close_receipt_locked(receipt_key)
+                if receipt is not None:
+                    if type(receipt) is not TaskShellView:
+                        raise RuntimeError("task shell close receipt has invalid ownership")
+                    return TaskCloseRequestView(task_id, None, "closed")
+                task = self._tasks.get(task_id)
+                if task is None:
+                    raise TaskUnavailableError("task is unavailable")
+                with task.condition:
+                    if task.restored is None:
+                        # A start that has attached owns the shell's delivery.
+                        if task.session_id is not None or task.transition:
+                            raise TaskUnavailableError("task is unavailable")
+                    elif self._closing:
+                        raise TaskUnavailableError("task is unavailable")
+                    if not task.transition:
+                        task.transition = task.restored is not None
+                        self._claim_shell_locked(task)
+                        break
+            # A restored task's replacement or another Close may itself
+            # leave a tombstone. Read it after the transition settles.
+            with task.condition:
+                task.condition.wait_for(lambda: not task.transition)
+        try:
+            return self._close_claimed_shell(task)
+        finally:
+            if task.restored is not None:
+                with task.condition:
+                    task.transition = False
+                    task.condition.notify_all()
 
     @staticmethod
     def _claim_shell_locked(task: _TaskState) -> None:
@@ -3352,7 +3405,10 @@ class TaskRegistry:
             self._drop_task(task, receipt_key, TaskShellView(task_id), None)
 
         try:
-            result = self._lifecycle.close_task_shell(task_id, detach)
+            if task.restored is None:
+                result = self._lifecycle.close_task_shell(task_id, detach)
+            else:
+                result = self._lifecycle.close_restored_task(task_id, task.restored.saved.session_id, detach)
             if type(result) is not TaskShellView or result.task_id != task_id:
                 raise RuntimeError("task lifecycle returned invalid shell close data")
             result.__post_init__()

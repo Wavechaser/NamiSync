@@ -1,8 +1,8 @@
 # Desktop UI
 
-This is the visual and interaction contract for M1's Windows desktop: process-live
-Setup/tasks, Plan/execution review, Inventory/integrity, ordinary copied-file Verify
-and Settings, plus M2's History, Locations and Database pages. Durable task/restart recovery remains deferred.
+This document covers Windows desktop interaction and presentation for Setup,
+Plan and execution review, Inventory, integrity, copied-file Verify,
+Settings, History, Locations and Database. Saved tasks [reopen at Setup](#reopened-setup).
 UI presentation never decides sync policy, computes plans, writes SQLite, mutates
 files or creates a second domain lifecycle.
 
@@ -634,6 +634,25 @@ Editing abandons it; refusal starts nothing. Picker/mount waits keep their guard
 Ambiguity requires an explicit current mount, expiring purpose-bound reference and
 fresh checks—not first-match or cached authorization.
 
+#### Reopened Setup
+
+Saved tasks return in rail order. Opening the app or selecting a tab starts
+no work. The task shows its original Setup, with each folder named by its
+volume serial and relative path. Edit setup resolves those identities again.
+Back to task discards edits and returns to the saved Setup.
+
+**Plan again** starts a fresh Sync review with the saved options and default
+selections. Execute still requires explicit review and confirmation.
+**Full scan** scans the entire saved Inventory folder, even after a Refresh
+of one file or subtree. Both actions use [replacement](#starting-a-task-again),
+including its extra slot and retention for incomplete History. A listed
+successor withholds both restart and Edit setup on its predecessor.
+
+An unknown outcome directs the user to History and withholds starts and edits.
+A predecessor left awaiting cleanup offers only Close. Close finished tasks
+leaves all reopened tasks alone. Close on an individual task retires its
+saved Setup.
+
 #### Edit setup
 
 M2-B9a. A started task whose session has ended offers Edit setup, an `edit` icon
@@ -664,7 +683,7 @@ own Setup; no edit is kept.
 
 #### Starting a task again
 
-M2-B9b. Three actions start a finished task's work again:
+M2-B9b. Three actions start work again on a finished task in the same process:
 
 | Action | Starts | The finished task |
 | --- | --- | --- |
@@ -1344,8 +1363,8 @@ restored as it closes.
 Viewport bounds shell; tasks scroll independently between the rail header and the
 full-width bottom History and Settings buttons; work area scrolls separately. Landmarks are
 labeled, not gratuitous tab stops. Empty navigation/work explain no task selected.
-After first authoritative enumeration create one blank task only if no mutation or
-creation overtook it, once per document. Last Close then leaves empty work with
+After first authoritative enumeration create one blank task only if the list
+is empty and no mutation or creation overtook it, once per document. Last Close then leaves empty work with
 ordinary New Task button sharing the top Create's pending/recovery state. A
 refused create or Plan again that needed a new slot shows the text of its fixed
 refusal: with 127 in use `task_slot_reserved`, "The last of 128 task slots is kept

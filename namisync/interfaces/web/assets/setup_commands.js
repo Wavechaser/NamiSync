@@ -7,7 +7,7 @@ import {
   closeHoldsReview, inventoryAction, planCommand, predecessor, replacement, setupEditable, startRecovery,
   sessionReleased, sessionState as taskSessionState,
 } from "./task_record.js";
-import { restartOffers, startAgainNotice } from "./task_status.js";
+import { keptNotice, restartOffers, restoredGuidance, startAgainNotice } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, FULL_RAIL_REFUSALS, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
 
 const TASK_START_REFUSED = cause("task_start_refused");
@@ -197,16 +197,25 @@ export function createSetupCommands({
   }
 
   // A draft can open before the host has released its task's session, and start only after.
-  const startWaits = (task, form) => form.draft === true && !sessionReleased(task);
+  const startWaits = (task, form) => form.draft === true && task.snapshot.restoreState !== "ready" && !sessionReleased(task);
 
   function setupView(task, form = task.attempts.start.form) {
     const syncBatchOwner = form.editable && !form.draft && form.mode === "sync-plan";
     const originPending = syncBatchOwner && originHasPendingBatch(task.id);
     const batchBlockReason = batchTaskBlockReason(task.id);
+    const restored = !form.draft && task.snapshot.restoreState != null;
+    const replaced = restored && replacedBy(task) !== null;
     return Object.freeze({
+      restored: restored ? {
+        guidance: restoredGuidance(task, replaced),
+        offered: task.snapshot.restoreState === "ready" && !replaced,
+        canEdit: canEditSetup(task),
+        canStart: canRetry(task),
+        kept: keptNotice(task, tasks),
+      } : null,
       sessionState: taskSessionState(task),
       startRecovery: startRecovery(task),
-      startNotice: replacement(task) === null ? null : startAgainNotice(task),
+      startNotice: !restored && replacement(task) === null ? null : startAgainNotice(task),
       startWaits: startWaits(task, form),
       recentPairAvailability,
       batchRunning: batchRunning(),
@@ -1171,7 +1180,8 @@ export function createSetupCommands({
   }
 
   function canRetry(task) {
-    return canEditSetup(task) && !blocked(task, task.snapshot.taskKind) && restartOffers(task).retry;
+    return canEditSetup(task) && !blocked(task, task.snapshot.taskKind)
+      && (task.snapshot.restoreState === "ready" || restartOffers(task).retry);
   }
 
   async function retryTask(task, returnFocus) {
@@ -1196,7 +1206,7 @@ export function createSetupCommands({
     renderTasks();
     let result;
     try {
-      result = await replaceTask(task.id, attempt.sessionId, setup, acceptLoss, (recovery) => {
+      result = await replaceTask(task.id, attempt.sessionId ?? task.snapshot.priorSessionId, setup, acceptLoss, (recovery) => {
         if (!owned()) return;
         attempt.recovery = recovery;
         renderTasks();
@@ -1506,7 +1516,13 @@ export function createSetupCommands({
       onRemoveBatchRow: removeBatchRow,
       onClearBatchResults: clearBatchResults,
       onStartBatch: () => { void createPairBatch(); },
-      onPlanAgain: () => { void startPlanAgain(); },
+      onPlanAgain: (button) => {
+        const task = currentTask();
+        if (task?.snapshot.restoreState !== "ready") void startPlanAgain();
+        else if (replacement(task) !== null) void checkReplacement(task);
+        else void retryTask(task, button);
+      },
+      onEditRestored: (button) => { void openSetupDraft(currentTask(), button); },
       onCloseDraft: closeSetupDraft,
     },
   };

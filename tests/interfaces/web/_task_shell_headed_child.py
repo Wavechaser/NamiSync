@@ -60,6 +60,7 @@ _FAILURE_STAGES = frozenset(
         "page_plan_review_plan_resumed",
         "page_plan_review_plan_empty_prepare",
         "page_plan_review_plan_empty_wait",
+        "page_reopen",
         "child",
     }
 )
@@ -343,6 +344,36 @@ async function control(action, value = null) {
 async function ready() {
   await until(() => document.querySelector("#host-status")?.textContent === "Ready", "Ready");
 }
+"""
+
+
+_REOPEN_SCRIPT = _COMMON_JS + r"""
+(async () => {
+  await ready();
+  const action = (text) => [...document.querySelectorAll(".nami-setup__actions button")]
+    .find(item => item.textContent === text && item.checkVisibility() && !item.disabled);
+  await until(() => rows().length === 2 && statusFor("Task 1") === "Saved Sync setup", "restored tasks");
+  clickSelect("Task 1");
+  (await until(() => selectedTitle() === "Task 1" && action("Edit setup"), "editable saved setup")).click();
+  await until(() => document.querySelector("#setup-source-path")?.dataset.state === "resolved", "fresh folders");
+  action("Back to task").click();
+  const plan = await until(() => action("Plan again"), "Back to saved setup");
+  const back = rows().length === 2 && document.querySelector("#setup-source-path").disabled;
+  plan.click();
+  await until(() => document.querySelector(".nami-plan-review__rows")?.textContent.includes("review.txt"), "fresh plan");
+  const freshPlan = rows().length === 2 && statusFor("Task 1") === "Plan ready";
+  clickSelect("Task 2");
+  (await until(() => action("Full scan"), "full inventory action")).click();
+  await until(() => document.querySelector(".nami-inventory-review__rows")?.textContent.includes("review.txt"),
+    "full inventory");
+  const fullScan = rows().length === 2 && selectedTitle() === "Task 2";
+  await control("record", {reopened: {back, freshPlan, fullScan}});
+  const marker = document.createElement("p");
+  marker.textContent = "Task shell gate complete";
+  document.body.append(marker);
+  await control("complete");
+  return { complete: true };
+})()
 """
 
 
@@ -1569,6 +1600,8 @@ class _Control:
         if self.plan_again_trace is not None:
             trace_registry_plan_again(registry, self.plan_again_trace)
         self.service = registry._lifecycle
+        if self.stage == "reopen":
+            return
         service = self.service
         original_create = service.create_task_shell
         original_close_shell = service.close_task_shell
@@ -2814,6 +2847,7 @@ def _begin_probe(
     core = native.browser.webview.CoreWebView2
     starting_stage = control.stage
     script = {
+        "reopen": _REOPEN_SCRIPT,
         "initial": _INITIAL_SCRIPT,
         "busy": _BUSY_SCRIPT,
         "terminal_first": _TERMINAL_FIRST_SCRIPT,
@@ -2914,6 +2948,7 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument("--screenshot", required=True, type=Path)
     parser.add_argument("--plan-again-trace", action="store_true")
     parser.add_argument("--large-window", action="store_true")
+    parser.add_argument("--reopen", action="store_true")
     return parser.parse_args()
 
 
@@ -2924,6 +2959,8 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
 
     plan_again_trace = PlanAgainHostTrace() if arguments.plan_again_trace else None
     control = _Control(recorder, arguments.source, arguments.target, plan_again_trace)
+    if arguments.reopen:
+        control.stage = "reopen"
     retained: list[object] = []
     original = host._configure_window_appearance
     original_commands = host._production_commands

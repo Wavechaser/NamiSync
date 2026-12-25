@@ -610,6 +610,8 @@ for (const invalidTask of [
 
 const inconsistentTaskList = {
   tasks: [{
+    restore_state: null,
+    prior_session_id: null,
     task_id: taskId,
     session_id: null,
     session_state: null,

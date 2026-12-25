@@ -355,6 +355,9 @@ class _Service:
     def discard_repair_blockers(self, confirm):
         pass
 
+    def restore_tasks(self):
+        return ()
+
     def save_task_release(self, *args):
         pass
 
@@ -781,6 +784,7 @@ def _patch_primary(
     slots = SimpleNamespace()
     registry = SimpleNamespace(
         bind_recovery_order=lambda saved: lambda: saved,
+        restore_tasks=lambda: None,
         begin_close=lambda: order.append("registry.begin_close"),
     )
     commands = SimpleNamespace()
@@ -2236,6 +2240,9 @@ class _RecordedService:
 
     def save_task_release(self, *args):
         self._service.save_task_release(*args)
+
+    def restore_tasks(self):
+        return self._service.restore_tasks()
 
     def validate_database_contracts(self):
         self._order.append("validate_databases")

@@ -85,9 +85,11 @@ extraction and first use, and the archived [M1 delivery register](docs/obsolete/
 for release evidence and known qualifications. M2 has started; its plan is
 [M2_PLAN](docs/M2_PLAN.md).
 
-Inventory, integrity evidence and recorded history persist. The desktop saves
-admitted task settings, but does not yet reopen tabs or plans. Pause and
-resume apply within the current application session.
+Inventory, integrity evidence and recorded history persist. The desktop reopens
+saved tasks at Setup. **Plan again** starts a fresh Sync review with default
+selections. **Full scan** checks the entire Inventory folder. If a previous
+run's outcome is unknown, starting again from that task is unavailable.
+Pause and resume apply within the current application session.
 
 ## Compatibility
 
@@ -352,7 +354,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 [Segment C](docs/M2_PLAN.md#segment-c--work-survives-the-app) started on
 2026-12-25 with desktop task recovery. A single desktop writer saves task
-admissions and replacements beside the ledger and History.
+admissions and replacements beside the ledger and History. Reopening restores
+Setup and waits for the user to start work.
 
 ### M2 Segment S
 

@@ -190,6 +190,9 @@ class Service:
     def prepare_recovery(self, path, confirm, order):
         return lambda: None
 
+    def restore_tasks(self):
+        return ()
+
     def save_task_release(self, *args):
         pass
 

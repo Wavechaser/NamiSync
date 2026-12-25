@@ -1334,6 +1334,7 @@ def run_desktop(
                         f"NamiSync database pair refused ({reason}). {direction}"
                     )
                 registry.save_release = service.save_task_release
+                registry.restore_tasks()
                 notice.open()
             except Exception as error:
                 # Kept for the dialog even when no page load can deliver it.

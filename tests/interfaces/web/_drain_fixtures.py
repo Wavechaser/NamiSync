@@ -55,6 +55,18 @@ from namisync.workflows.views import (
 REQUEST = "1" * 32
 
 
+def _open_saved_tasks(service, registry, path):
+    def refuse(message):
+        raise AssertionError(message)
+
+    publish = service.prepare_recovery(path, refuse, registry.bind_recovery_order)
+    publish()
+    assert service.adopt_database_contracts().state == "ready"
+    registry.save_release = service.save_task_release
+    registry.restore_tasks()
+    return service._recovery.store
+
+
 SETUP_OPTIONS = SetupOptionsView(
     (),
     "trash",

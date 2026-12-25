@@ -3035,7 +3035,7 @@ function validateTaskSummary(value) {
     isExactObject(value, [
       "task_id", "session_id", "session_state", "session_released", "task_kind", "request_id",
       "plan_request_id", "session_kind", "execution_session_id", "predecessor", "scan_unread",
-      "check_unanswered", "mismatch_cleared",
+      "check_unanswered", "mismatch_cleared", "prior_session_id", "restore_state",
     ]) &&
     (value.predecessor === null || validateTaskPredecessor(value.predecessor, value.task_id)) &&
     typeof value.task_id === "string" &&
@@ -3054,9 +3054,15 @@ function validateTaskSummary(value) {
       || (typeof value.mismatch_cleared === "boolean" && value.task_kind === "sync-plan")) &&
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
-    ((value.task_kind === null) === (value.request_id === null)) &&
     (value.plan_request_id === null || (typeof value.plan_request_id === "string" && ID_PATTERN.test(value.plan_request_id))) &&
-    ((value.task_kind === "sync-plan") === (value.plan_request_id !== null)) &&
+    (value.restore_state === null
+      ? value.prior_session_id === null && ((value.task_kind === null) === (value.request_id === null))
+        && ((value.task_kind === "sync-plan") === (value.plan_request_id !== null))
+      : ["ready", "unknown", "close-only"].includes(value.restore_state)
+        && typeof value.prior_session_id === "string" && ID_PATTERN.test(value.prior_session_id)
+        && value.task_kind !== null && value.session_id === null && value.request_id === null
+        && value.plan_request_id === null && !value.scan_unread && !value.check_unanswered
+        && value.mismatch_cleared === null) &&
     (value.session_kind === null || (typeof value.session_kind === "string"
       && Object.prototype.hasOwnProperty.call(
         TASK_SESSION_PAUSE_SUPPORT, value.session_kind,

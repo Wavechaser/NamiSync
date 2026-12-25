@@ -386,6 +386,8 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     ),
     "c": (
         ("damaged", r"""
+  await until(() => document.querySelector(".nami-task-card"), "the reopened Sync task");
+  document.querySelector(".nami-task-rail__create").click();
   await setupReady();
   await until(() => presetCard().state === __DAMAGED__, "the damaged notice");
   await until(() => recentPairs().length === 1 && recentPairs()[0].availability.every((item) => item[1] === "online"),

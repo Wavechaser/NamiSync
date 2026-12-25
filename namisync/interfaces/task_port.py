@@ -14,6 +14,7 @@ from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 from namisync.workflows import (
     MAX_RECOVERY_TASKS,
     RecoveryRefused,
+    RecoveryTask,
     BASELINE_KIND, REBASELINE_KIND, VERIFY_KIND,
     EXECUTION_KIND,
     INVENTORY_KIND,
@@ -173,6 +174,19 @@ class TaskSetupLocationView:
         if type(self.display) is not str or not self.display:
             raise TypeError("Setup location display must be text")
         self.display.encode("utf-8")
+
+
+@dataclass(frozen=True, slots=True)
+class RestoredTask:
+    saved: RecoveryTask
+    task_kind: str
+    folders: tuple[TaskSetupLocationView, ...]
+
+    @property
+    def state(self) -> str:
+        if self.saved.close_only:
+            return "close-only"
+        return "unknown" if self.saved.unresolved else "ready"
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,6 +366,8 @@ class TaskSummaryView:
     scan_unread: bool = False
     check_unanswered: bool = False
     mismatch_cleared: bool | None = None
+    prior_session_id: str | None = None
+    restore_state: str | None = None
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
@@ -393,6 +409,15 @@ class TaskSummaryView:
             raise ValueError("released task requires terminal session truth")
         if self.task_kind is not None and self.task_kind not in _TASK_KINDS:
             raise ValueError("task summary kind is invalid")
+        if self.restore_state is not None or self.prior_session_id is not None:
+            _require_opaque_id(self.prior_session_id, "prior session id")
+            if (self.restore_state not in {"ready", "unknown", "close-only"}
+                    or self.task_kind is None or self.session_id is not None
+                    or self.request_id is not None or self.plan_request_id is not None
+                    or self.session_kind is not None or self.execution_session_id is not None
+                    or self.scan_unread or self.check_unanswered or self.mismatch_cleared is not None):
+                raise ValueError("restored task summary is inconsistent")
+            return
         if self.request_id is not None:
             _require_opaque_id(self.request_id, "task request id")
         if (self.task_kind is None) != (self.request_id is None):
@@ -545,6 +570,12 @@ class TaskLifecyclePort(Protocol):
     ) -> TaskShellView: ...
 
     def close_task_shell(self, task_id: str, detach: TaskDetach) -> TaskShellView: ...
+
+    def restore_tasks(self) -> tuple[RestoredTask, ...]: ...
+
+    def close_restored_task(
+        self, task_id: str, prior_session_id: str, detach: TaskDetach,
+    ) -> TaskShellView: ...
 
     def cancel_task_session(self, task_id: str, session_id: str) -> object: ...
 

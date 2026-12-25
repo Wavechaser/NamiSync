@@ -1324,6 +1324,8 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
     } == {
         "create_task_shell",
         "close_task_shell",
+        "restore_tasks",
+        "close_restored_task",
         "cancel_task_session",
         "pause_task_session",
         "resume_task_session",

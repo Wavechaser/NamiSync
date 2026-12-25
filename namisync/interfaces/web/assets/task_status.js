@@ -627,6 +627,16 @@ export function restartOffers(task, replaced = false) {
   });
 }
 
+export function restoredGuidance(task, replaced) {
+  const state = record.restoreState(task);
+  if (state === "unknown") return "The previous run's outcome is unknown. Starting again is unavailable. Check History before closing this task.";
+  if (state === "close-only") return "This task was replaced. Select Close to finish removing it.";
+  if (replaced) return "This task was replaced but kept because History may be incomplete.";
+  return record.taskKind(task) === "inventory"
+    ? "Full scan checks the entire saved folder."
+    : "Plan again starts a fresh review with the default selections.";
+}
+
 // How to go on from an attempt that left nothing to review, while it is offered.
 export function restartAdvice(task, offers) {
   if (!offers.retry) return "";
@@ -830,6 +840,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   const releaseMessage = wording(record.releaseRecovery(task)?.message);
   let title = "New task";
   let state = "new";
+  const restored = record.restoreState(task);
   // A code naming a digest that a reader treats specially; null for the rest.
   let kind = null;
   // The recording and audit warnings of the ended run whose statement words
@@ -846,6 +857,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     [title, state] = ["Error", "error"];
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
+  else if (restored === "unknown") [title, state] = ["Outcome unknown", "attention"];
+  else if (restored === "close-only") [title, state] = ["Close needed", "attention"];
+  else if (restored === "ready") title = record.taskKind(task) === "inventory" ? "Saved inventory" : "Saved Sync setup";
   else if (checkingFolders) [title, state] = ["Checking folders", "planning"];
   // A start whose reply is lost for good is unknown only until its session is known.
   else if (attempt !== null && !attempt.running && record.sessionId(task) == null) [title, state] = ["Outcome unknown", "error"];
@@ -892,6 +906,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   if (releaseMessage !== null) detail = releaseMessage;
   else if (record.error(task) != null) detail = taskErrorText(task, unselected);
   else if (refusal !== null) detail = planLimitDetail(refusal);
+  else if (restored !== null) detail = restoredGuidance(task, view?.replaced);
   else if (attempt?.recovery?.message) detail = wording(attempt.recovery.message);
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
   else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {});
@@ -1058,7 +1073,7 @@ const stoppedChecking = (result) => result?.headline === "canceled" && result.in
 export function closeFinishedRule(task, view = null, digest = undefined) {
   const group = taskGroup(task, view, digest);
   let withheld = null;
-  if (!["finished", "not-started"].includes(group)) withheld = "open";
+  if (record.restoreState(task) !== null || !["finished", "not-started"].includes(group)) withheld = "open";
   else if (view?.batchState === "queued") withheld = "queued";
   else if (view?.closeBlockReason != null || view?.batchState != null || startUnanswered(task)
     || (record.sessionId(task) != null && record.sessionReleased(task) !== true)) withheld = "busy";

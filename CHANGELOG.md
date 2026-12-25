@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Reopen desktop tasks at Setup (2026-12-25)
+
+Saved tasks reopen in rail order. Edit setup finds the saved folders again.
+Plan again starts a fresh Sync review with default selections. Full scan
+checks the entire Inventory folder, even after a narrower Refresh. Reopening
+starts nothing. An unknown prior outcome blocks starting from that task.
+
 #### Save admitted desktop tasks (2026-12-25)
 
 The desktop saves Setup and folder identities before scheduling work.

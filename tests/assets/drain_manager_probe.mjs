@@ -777,7 +777,7 @@ stopSaturation();
   list.resolve({schema_version:1, request_id:list.request.request_id, ok:true, result:{tasks:[{
     ...plan, plan_request_id:plan.request_id, task_kind:"sync-plan", session_kind:"sync-plan",
     execution_session_id:null, predecessor:null, session_state:"completed", session_released:true, scan_unread:false,
-    check_unanswered:false, mismatch_cleared:null,
+    check_unanswered:false, mismatch_cleared:null, prior_session_id:null, restore_state:null,
   }]}});
   await listing;
   assert.equal(owner.snapshot.sessionReleased, true);

@@ -47,6 +47,7 @@ from namisync.workflows.inventory_projection import (
     sort_inventory_projection,
 )
 from namisync.workflows.models import (
+    unmounted_location_text,
     CommitMismatch,
     CommitTokenMismatch,
     InventoryPublication,
@@ -272,5 +273,6 @@ __all__ = [
     "run_plan",
     "sort_plan_projection",
     "sort_inventory_projection",
+    "unmounted_location_text",
     "validate_sync_paths",
 ]

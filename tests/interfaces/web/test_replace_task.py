@@ -37,7 +37,7 @@ from namisync.workflows import LocationCandidate
 
 from _db_fixtures import FakeClock
 from tests.interfaces.web._drain_fixtures import (
-    SETUP_OPTIONS, _release_terminal, _start, _wait_terminal_snapshot,
+    SETUP_OPTIONS, _open_saved_tasks, _release_terminal, _start, _wait_terminal_snapshot,
 )
 
 
@@ -89,6 +89,9 @@ class _Desktop:
             return scan(*args, **kwargs)
 
         monkeypatch.setattr(WalkingScanner, "scan", scanned)
+        self.open()
+
+    def open(self):
         self.service = NamiSyncService(self.ledger, self.history)
         self.service.initialize_database_contracts()
         self.registry = TaskRegistry(self.service)
@@ -262,15 +265,153 @@ def desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture
 def durable(desktop):
-    service = desktop.service
-    publish = service.prepare_recovery(
-        desktop.ledger.with_name("recovery.db"), pytest.fail, desktop.registry.bind_recovery_order,
-    )
-    publish()
-    assert service.adopt_database_contracts().state == "ready"
-    desktop.registry.save_release = service.save_task_release
-    desktop.store = service._recovery.store
+    desktop.store = _open_saved_tasks(desktop.service, desktop.registry, desktop.ledger.with_name("recovery.db"))
     return desktop
+
+
+def _reopen(desktop):
+    desktop.registry.begin_close()
+    desktop.service.close()
+    desktop.open()
+    desktop.store = _open_saved_tasks(desktop.service, desktop.registry, desktop.ledger.with_name("recovery.db"))
+
+
+def test_restored_planning_starts_from_defaults_without_an_old_selection(durable, monkeypatch):
+    d = durable
+    plan = d.planned()
+    d.deselect(plan)
+    before = d.store.read()
+    _reopen(d)
+    assert d.occupied() == 1 and not d.lifecycle._sessions and not d.lifecycle._plans
+    summary, = d.call("list_tasks", {})["tasks"]
+    assert summary["restore_state"] == "ready" and summary["prior_session_id"] == plan.session_id
+    assert d.replace(plan, session_id="f" * 32) == {"error": "task_unavailable"}
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        assert d.replace(plan) == {"error": "save_refused"}
+    assert d.store.read() == before and d.occupied() == 1
+    assert not d.service._dispatcher.list()
+    payload = d.payload(plan)
+    child = d.call("replace_task", payload)
+    assert d.call("replace_task", payload) == child
+    fresh = SimpleNamespace(**child)
+    assert d.ended(fresh) == "completed"
+    assert list(d.listed()) == [fresh.task_id]
+    assert d.runtime.recovered_options(d.store.read()[0]) == OPTIONS
+    assert d.service.preview_selection(fresh.request_id).revision == 0
+    assert not d.service._plan_selections[fresh.request_id].user_deselected
+    assert not list(d.target.iterdir())
+
+
+def test_restored_sync_after_an_inventory_refresh_plans_instead_of_scanning(durable):
+    d = durable
+    execution = d.executed()
+    scan = _then(d, d.begin_refresh(execution))
+    _reopen(d)
+    assert d.listed()[scan.task_id].task_kind == "sync-plan"
+    fresh = _then(d, d.replace(scan, setup=d.draft(scan)))
+    row = d.listed()[fresh.task_id]
+    assert row.session_kind == "sync-plan" and row.predecessor.run_token == execution.request_id
+    assert d.runtime.recovered_options(d.store.read()[0]) == OPTIONS
+
+
+@pytest.mark.parametrize("scope,path", [("item", "a.txt"), ("folder", "nested")])
+def test_reopened_inventory_uses_the_whole_folder_after_a_narrow_refresh(durable, scope, path):
+    from namisync.core.pathing import normalize_relative_path
+
+    d = durable
+    (d.source / "nested").mkdir()
+    (d.source / "nested" / "third.txt").write_text("third")
+    scan = d.scanned()
+    view = d.registry.open_inventory_view(scan.task_id)
+    projection = d.registry._inventory_views[scan.task_id].projection
+    node = projection.nodes[projection.position_by_path_key[normalize_relative_path(path)]]
+    narrow = _then(d, d.registry.refresh_inventory(
+        scan.task_id, scan.request_id, expected_revision=view["view_revision"], node_id=node.node_id,
+        command_id=next(d.ids), wire_intent=("refresh", node.node_id),
+    ))
+    assert d.registry.open_inventory_view(scan.task_id)["scan_scope"] == {"kind": scope, "path": path}
+    _reopen(d)
+    assert not d.service._dispatcher.list()
+    (d.source / "outside.txt").write_text("added since restart")
+    fresh = _then(d, d.replace(narrow))
+    view = d.registry.open_inventory_view(fresh.task_id)
+    assert view["scan_scope"] == {"kind": "location", "path": None}
+    assert view["selected_file_count"] == 4
+
+
+def test_reopened_rail_preserves_reverse_starts_and_the_last_replacement_slot(durable):
+    d = durable
+    first, second = d.fill(2)
+    tasks = []
+    for task_id in (second, first):
+        scan = _degraded(d, "inventory", lambda: d.registry.start_setup_inventory(
+            task_id, LocationCandidate.literal(str(d.source)),
+            command_id=next(d.ids), wire_intent=("scan", task_id),
+        ))
+        tasks.append(_then(d, scan))
+    _reopen(d)
+    assert list(d.listed()) == [first, second]
+    with pytest.raises(TaskUnavailableError):
+        d.registry.start_setup_inventory(
+            first, LocationCandidate.literal(str(d.source)), command_id=next(d.ids), wire_intent=("scan", first),
+        )
+    d.fill(TASK_EFFECT_CAPACITY - 1)
+    assert d.call("create_task", {"command_id": next(d.ids)}) == {"error": "task_slot_reserved"}
+    child = _then(d, d.replace(tasks[1]))
+    assert d.occupied() == TASK_EFFECT_CAPACITY
+    assert d.replace(tasks[0]) == {"error": "task_capacity"}
+    _reopen(d)
+    assert list(d.listed()) == [first, child.task_id, second]
+    assert d.listed()[child.task_id].predecessor == TaskPredecessorView(first, tasks[1].request_id, "audit-degraded")
+    assert d.replace(tasks[1]) == {"error": "task_unavailable"}
+    assert d.registry.request_task_close(child.task_id, None).disposition == "closed"
+    assert d.ended(d.replace(tasks[1])) == "completed"
+
+
+def test_unresolved_inventory_cannot_be_edited_replaced_or_started(durable, monkeypatch):
+    d = durable
+    scan = d.begin_scan()
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        assert d.ended(scan) == "completed"
+    _reopen(d)
+    assert d.listed()[scan.task_id].restore_state == "unknown"
+    assert d.call("edit_setup", {"task_id": scan.task_id}) == {"error": "task_unavailable"}
+    assert d.replace(scan) == {"error": "task_unavailable"}
+    assert not d.service._dispatcher.list()
+    assert d.registry.request_task_close(scan.task_id, None).disposition == "closed"
+    assert not d.store.read()
+
+
+def test_close_waits_for_the_reopened_replacement_and_reuses_its_receipt(durable):
+    d = durable
+    old = d.planned()
+    _reopen(d)
+    finish = _held_replacement(d, d.payload(old))
+    thread, join = _later(lambda: d.registry.request_task_close(old.task_id, None))
+    thread.join(0.1)
+    waiting = thread.is_alive()
+    child = SimpleNamespace(**finish())
+    assert waiting and join().disposition == "closed"
+    assert d.ended(child) == "completed"
+    assert list(d.listed()) == [child.task_id]
+
+
+def test_failed_cleanup_of_a_reopened_predecessor_stays_close_only(durable, monkeypatch):
+    d = durable
+    old = d.planned()
+    _reopen(d)
+    with monkeypatch.context() as patch:
+        patch.setattr(d.service._recovery, "retire", lambda *_args, **_kwargs: _save_fails())
+        child = _then(d, d.replace(old))
+    for _ in range(2):
+        assert d.listed()[old.task_id].restore_state == "close-only"
+        assert d.listed()[child.task_id].predecessor.kept == "close-failed"
+        assert d.replace(old) == {"error": "task_unavailable"}
+        _reopen(d)
+    assert d.registry.request_task_close(old.task_id, None).disposition == "closed"
+    assert d.listed()[child.task_id].predecessor.kept is None
 
 
 def _save_fails(*args):

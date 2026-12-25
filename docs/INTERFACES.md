@@ -681,7 +681,7 @@ Each started task has one Setup record on the lifecycle owner (M2-B9a): kind,
 options, and per folder the admitted volume identity and relative path. It holds no
 ledger id, drive letter or absolute path, is published with the first session and
 stays whether that session completes, fails or is canceled before any plan or
-scan. It is process memory: nothing is written to disk, and it ends with the task.
+scan. Desktop admission saves this record until explicit Close or replacement.
 Plan again, its readiness and Edit setup all read this record; the plan artifact
 adds only the mounts it was reviewed at, as a place to look for the volume.
 `task_port.admit_task_setup` finds the folders again by identity through the
@@ -960,6 +960,24 @@ others unaffected. A definite refusal to save before cleanup restores the
 task's earlier actions. An uncertain save directs the user to reopen the
 app. Once cleanup has started, an ended task is left only its own Close.
 
+#### Reopening saved tasks
+
+After database adoption and before the host opens commands,
+`TaskRegistry.restore_tasks` fills its reserved rail from the service's
+recovery records. The lifecycle counts each restored effect against the
+same 127 ordinary slots and one replacement slot. It creates no command
+receipt, session, delivery, terminal, plan or selection. Validated Sync
+options distinguish Sync from Inventory even when the last session was
+a scan or integrity check. Setup shows folder names without a mount.
+Edit setup and replacement admit saved locations afresh.
+
+Only a ready task can be edited or replaced. An unresolved run remains
+unknown, and a predecessor still awaiting cleanup remains Close-only.
+Bulk Close skips restored tasks. Individual Close retires the exact
+saved identity before detaching and freeing its slot, sharing the
+null-session Close receipt with the blank-task path. A definite save
+refusal keeps the previous actions. An uncertain save requires reopening.
+
 #### Replacing a task
 
 `TaskRegistry.start_replacement` (M2-B9b, the `replace_task` command) starts a new
@@ -973,6 +991,11 @@ else holds it: no other start, unresolved execution, visibility change or Close,
 and no listed task that already replaced it. The lifecycle checks its own
 association again when it takes the slot. A session that is running, paused, held
 or queued therefore refuses. This is not `can_edit`, which only opens a draft.
+
+A [reopened task](#reopening-saved-tasks) instead requires its saved prior
+session id and ready state. The same reservation, fresh admission, run
+link and retention rules apply. Plan again from this Setup and Full scan
+use replacement. No plan needs retirement and there is no session to drain.
 
 The registry fixes what happens to the old task when it reserves it, from two
 facts the task noted of its own runs and never from History, so pruning cannot

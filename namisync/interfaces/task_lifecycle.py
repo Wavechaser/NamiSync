@@ -11,7 +11,7 @@ from time import monotonic
 from typing import Callable, Literal
 from uuid import uuid4
 
-from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY
+from namisync.interfaces.task_port import RestoredTask, TASK_EFFECT_CAPACITY
 
 
 IDLE_MAINTENANCE_ADMISSION_TIMEOUT_SECONDS = 5.0
@@ -151,7 +151,7 @@ class SettlementBinding:
 @dataclass(slots=True)
 class _TaskEffect:
     task_id: str
-    command_id: str
+    command_id: str | None
     signature: tuple[object, ...]
     session_id: str | None = None
     admission_identity: int | None = None
@@ -169,6 +169,7 @@ class _TaskEffect:
     # The service's record of the folders and options the task's first session
     # was admitted with; opaque here, and gone with the task.
     setup: object | None = None
+    restored: RestoredTask | None = None
 
 
 @dataclass(slots=True)
@@ -484,6 +485,10 @@ class TaskLifecycle:
         """
 
         task = self._tasks.get(old_task_id)
+        if task is not None and task.restored is not None:
+            if task.restored.state != "ready" or task.restored.saved.session_id != session_id:
+                raise LifecycleAssociationError("task cannot be replaced")
+            return self._new_task_locked(command_id, signature, replacement=True)
         latest = None if task is None else self._sessions.get(task.session_id)
         if (task is None or latest is None or task.setup is None
                 or task.session_id != session_id or not latest.session_released
@@ -671,6 +676,31 @@ class TaskLifecycle:
                 and task.admission_identity is None
             ):
                 self._release_slot_locked(claim.task_id)
+
+    def restore_task(self, restored: RestoredTask, setup: object) -> None:
+        """Count a cold Setup without creating a start receipt or session."""
+
+        with self._condition:
+            task_id = restored.saved.task_id
+            if self._closed or task_id in self._tasks or task_id in self._retired_slots:
+                raise LifecycleAssociationError("task cannot be reopened")
+            self._require_free_slot_locked(replacement=True)
+            self._tasks[task_id] = _TaskEffect(
+                task_id, None, ("restored",), published=True, setup=setup, restored=restored,
+            )
+
+    def close_restored_task(
+        self, task_id: str, prior_session_id: str, retire: Callable[[], None],
+    ) -> None:
+        with self._condition:
+            task = self._tasks.get(task_id)
+            if (self._closed or task is None or task.restored is None
+                    or task.restored.saved.session_id != prior_session_id):
+                raise LifecycleAssociationError("restored task is unavailable")
+        retire()
+        with self._condition:
+            if self._tasks.get(task_id) is task:
+                self._retire_task_locked(task_id)
 
     def close_task_shell(self, task_id: str) -> None:
         """Retire one exact published task that never owned a session; its slot stays counted."""

@@ -30,6 +30,8 @@ export function observeSession(task, summary) {
     || (summary.session_id === executionId && state === "active"));
   publish(task, {
     sessionId: summary.session_id,
+    priorSessionId: summary.prior_session_id ?? null,
+    restoreState: summary.restore_state ?? null,
     sessionState: state,
     sessionReleased: Boolean(same && previous.sessionReleased) || summary.session_released,
     taskKind: summary.task_kind,
@@ -205,6 +207,7 @@ export const taskLabel = (task) => task?.label;
 
 // The session the task last adopted.
 export const sessionId = (task) => task?.snapshot.sessionId;
+export const restoreState = (task) => task?.snapshot.restoreState ?? null;
 export const sessionKind = (task) => task?.snapshot.sessionKind;
 export const taskKind = (task) => task?.snapshot.taskKind;
 export const requestId = (task) => task?.snapshot.requestId;

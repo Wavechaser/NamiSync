@@ -535,11 +535,46 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
     }
 
 
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_installed_reopened_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path):
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.drain import TaskRegistry
+    from namisync.interfaces.web.paths import AppPaths
+    from namisync.workflows import LocationCandidate
+    from tests.interfaces.web._drain_fixtures import (
+        _open_saved_tasks, _release_terminal, _start, _wait_terminal_snapshot,
+    )
+
+    paths = AppPaths.from_root(tmp_path / "data")
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "review.txt").write_text("review me")
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        service.initialize_database_contracts()
+        registry = TaskRegistry(service)
+        _open_saved_tasks(service, registry, paths.recovery)
+        plan = _start(registry, source=str(source), target=str(target))
+        shell = registry.create_task_shell("5" * 32)
+        scan = registry.start_setup_inventory(
+            shell.task_id, LocationCandidate.literal(str(source)),
+            command_id="6" * 32, wire_intent=("scan",),
+        )
+        for start in (plan, scan):
+            assert _wait_terminal_snapshot(registry, start.task_id, start.session_id)["session_state"] == "completed"
+            _release_terminal(registry, start.task_id, start.session_id)
+    result = _run_task_shell_scenario(headed_installed_wheel, tmp_path, reopen=True)
+    assert result["report"]["reopened"] == {"back": True, "freshPlan": True, "fullScan": True}
+    assert not list(target.iterdir())
+
+
 def _run_task_shell_scenario(
     installed: HeadedInstalledWheel,
     root: Path,
     *,
     large_window: bool = False,
+    reopen: bool = False,
 ) -> dict[str, object]:
     deadline = scenario_deadline(120.0)
     root = require_absolute_local_test_root(root)
@@ -557,7 +592,7 @@ def _run_task_shell_scenario(
     reader = EvidenceReader(paths)
     token = uuid4().hex
     title = f"NamiSync Task Shell {token}"
-    trace_enabled = os.environ.get("NAMISYNC_PLAN_AGAIN_TRACE") == "1"
+    trace_enabled = not reopen and os.environ.get("NAMISYNC_PLAN_AGAIN_TRACE") == "1"
     trace_context = installed_plan_again_trace(installed.root) if trace_enabled else nullcontext(None)
     with trace_context as trace_assets:
         if trace_assets is not None:
@@ -575,6 +610,8 @@ def _run_task_shell_scenario(
             "--target", target,
             "--screenshot", screenshot,
         ) + (("--plan-again-trace",) if trace_enabled else ()) + (("--large-window",) if large_window else ())
+        if reopen:
+            child_arguments += ("--reopen",)
         process = start_headed_process(
             child_arguments, cwd=installed.root,
             environment=clean_child_environment(), deadline=deadline,
@@ -631,7 +668,8 @@ def _run_task_shell_scenario(
         "pywebview": "6.2.1",
         "pythonnet": "3.2.1",
     }
-    assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    if not reopen:
+        assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     return initial
 
 

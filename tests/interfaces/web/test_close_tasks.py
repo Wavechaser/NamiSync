@@ -21,6 +21,7 @@ import pytest
 
 from namisync.core.evidence import RecordingStatus
 from namisync.core.integrity import IntegrityMode
+from namisync.core.recovery import RecoveryRefused
 from namisync.core.session import Disposition, OperationResult, RunContext, SessionState
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_port import (
@@ -35,7 +36,7 @@ from namisync.workflows import (
 )
 from namisync.workflows.views import UnansweredFiles, operation_result_view
 from tests.interfaces.web._drain_fixtures import (
-    REQUEST, SESSION, SETUP_OPTIONS, _make_registry, _publish_terminal, _record, _release_terminal, _Service,
+    REQUEST, SESSION, SETUP_OPTIONS, _make_registry, _open_saved_tasks, _publish_terminal, _record, _release_terminal, _Service,
     _setup_folders, _start, _wait_terminal_snapshot,
 )
 
@@ -44,6 +45,49 @@ WAIT_SECONDS = 20.0
 CANCELED = OperationResult(SessionState.CANCELED, canceled=True)
 COMPLETED = OperationResult(SessionState.COMPLETED)
 FAILED = OperationResult(SessionState.FAILED)
+
+
+def test_only_explicit_close_retires_reopened_setup_and_reconciles_its_commit(tmp_path, monkeypatch):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    paths = tmp_path / "ledger.db", tmp_path / "history.db"
+    recovery = tmp_path / "recovery.db"
+    with NamiSyncService(*paths) as service:
+        service.initialize_database_contracts()
+        registry = TaskRegistry(service)
+        _open_saved_tasks(service, registry, recovery)
+        start = _start(registry, source=str(source), target=str(target))
+        _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+        _release_terminal(registry, start.task_id, start.session_id)
+    with NamiSyncService(*paths) as service:
+        registry = TaskRegistry(service)
+        store = _open_saved_tasks(service, registry, recovery)
+        task_id = start.task_id
+        before = store.read()
+        for session in (None, start.session_id):
+            assert registry.close_tasks(((task_id, session),)).tasks[0].disposition == "kept"
+        with pytest.raises(TaskUnavailableError):
+            registry.request_task_close(task_id, start.session_id)
+        with pytest.raises(TaskUnavailableError):
+            service.close_task_shell(task_id, lambda: pytest.fail("restored task treated as a shell"))
+        commits = []
+
+        def lose_ack(conn):
+            commits.append(True)
+            if len(commits) == 2:
+                conn.commit()
+            raise OSError("save interrupted")
+
+        monkeypatch.setattr(store, "_commit", lose_ack)
+        with pytest.raises(RecoveryRefused):
+            registry.request_task_close(task_id, None)
+        assert task_id in service._lifecycle._tasks and store.read() == before
+        assert registry.read_task_setup(task_id).can_edit
+        for _ in range(2):
+            assert registry.request_task_close(task_id, None).disposition == "closed"
+        assert len(commits) == 2 and not store.read()
+        assert not service._lifecycle._tasks and not registry.list_tasks().tasks
 
 
 def _ended_record(result: OperationResult, session_id: str = SESSION, kind: str = PLAN_KIND):
