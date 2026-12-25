@@ -338,12 +338,8 @@ admitted native and command worker.
 
 ### Small asynchronous native commands
 
-Only `create_task`, `start_plan`, `start_inventory`, `refresh_inventory`,
-`acknowledge_inventory`, `restore_inventory`, `plan_again`, `replace_task`, `start_execution`,
-`control_all_tasks`, `release_terminal_session`, `close_task`, `close_tasks`,
-`probe_recent_pairs`, and the preset commands `probe_presets`, `save_preset`,
-`rename_preset`, `delete_preset`, `reorder_presets` and `recover_presets` select the
-`CommandSpec` small asynchronous work class.
+Only commands whose `CommandSpec` in `commands.py` selects the small asynchronous
+work class complete this way.
 `control_all_tasks` is there because bulk control can block behind a wedged
 audit writer ([DISPATCHER](DISPATCHER.md)); it must not hold a responsive thread. Native dispatch
 validates the request and admitted context before starting one command worker.
@@ -553,10 +549,8 @@ validated result or authorize replay.
 
 ### Current-state command recovery
 
-`update_plan_view`, `update_inventory_view`, `set_inventory_selection`,
-`set_inventory_highlighted_selection`, `mutate_inventory_highlight`,
-`mutate_plan_highlight`, `replace_cosmetic_section`,
-`admit_location` and `pick_folder` do not retain or observe original responses.
+`pick_folder` and the commands the [command map](#implemented-command-map) marks
+current-state recovery do not retain or observe original responses.
 Their submitted promises have no elapsed-time effect deadline. All except the picker
 have bounded startup waiting and delayed feedback; the picker retains its
 interactive wait and one live picker owner. Worker/exchange/ACK custody stays
@@ -618,6 +612,7 @@ service shutdown retryable.
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
 | `ledger_restoring` | The ledger is being restored now. Wait for it to end, then start this again. |
 | `ledger_restored` | The ledger was replaced after this folder was chosen. Choose the folder again. |
+| `inventory_capacity` | Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore. |
 | `observation_conflict` | That desktop task is already observing different work. |
 | `bridge_busy` | NamiSync is busy. Try this action again. |
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
@@ -730,6 +725,8 @@ BOOTSTRAP rows, commands require OPEN.
 | `open_plan_view` | `{task_id:TaskId}` | `PlanViewSummary` | 5 s; one identical-payload retry |
 | `open_inventory_view` | `{task_id:TaskId}` | `InventoryViewSummary` | 5 s; one identical-payload retry |
 | `refresh_inventory` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,node_id:null\|NodeId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
+| `start_inventory_integrity` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,mode:"baseline"\|"verify"\|"rebaseline",accept_current_evidence:boolean,scope:"selected"\|"copied"}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
+| `control_integrity` | `{task_id:TaskId,session_id:HexId,action:"pause"\|"resume"\|"cancel"}` | as `control_execution` | observed original result; 5 s feedback; no mutation replay |
 | `acknowledge_inventory`, `restore_inventory` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,node_id:null\|NodeId}` | `InventoryVisibilityResult` | observed original result; 5 s feedback; no mutation replay |
 | `update_inventory_view` | `{task_id:TaskId,expected_revision:SafeInt,search_query:string,filters:[InventoryFilter],sort_column:"path"\|"filename"\|"size"\|"mtime",sort_direction:"ascending"\|"descending",collapse_node_id:null\|NodeId,collapsed:null\|boolean}` | `InventoryViewSummary` | current-state recovery; 5 s feedback; no mutation replay |
 | `set_inventory_selection` | `{task_id:TaskId,request_id:HexId,expected_revision:SafeInt,node_id:null\|NodeId,selected:boolean}` | `InventoryViewSummary` | current-state recovery; 5 s feedback; no automatic retry or mutation replay |
@@ -746,7 +743,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `reveal_plan_move` | `{task_id:TaskId,expected_revision:SafeInt,node_id:NodeId}` | `{summary:PlanViewSummary,node_id:null\|NodeId,index:null\|SafeInt}` | current-state recovery; 5 s feedback; no mutation replay |
 | `mutate_plan_selection` | `{task_id:TaskId,command_id:HexId,expected_view_revision:SafeInt,expected_selection_revision:SafeInt,node_id:NodeId,selected:boolean}` | `PlanViewSummary` | observed original result; 5 s feedback; no mutation replay |
 | `mutate_plan_scope` | `{task_id:TaskId,command_id:HexId,expected_view_revision:SafeInt,expected_selection_revision:SafeInt,selected:boolean}` | `PlanViewSummary` | observed original result; 5 s feedback; no mutation replay |
-| `mutate_plan_highlight` | `{task_id:TaskId,expected_view_revision:SafeInt,expected_highlight_revision:SafeInt,gesture:"clear"|"replace"|"toggle"|"extend"|"add-range",node_id:null\|NodeId}` | `PlanViewSummary` | current-state recovery; 5 s feedback; no mutation replay |
+| `mutate_plan_highlight` | `{task_id:TaskId,expected_view_revision:SafeInt,expected_highlight_revision:SafeInt,gesture:"clear"\|"replace"\|"toggle"\|"extend"\|"add-range",node_id:null\|NodeId}` | `PlanViewSummary` | current-state recovery; 5 s feedback; no mutation replay |
 | `mutate_plan_highlighted_selection` | `{task_id:TaskId,command_id:HexId,expected_view_revision:SafeInt,expected_highlight_revision:SafeInt,expected_selection_revision:SafeInt,selected:boolean}` | `PlanViewSummary` | observed original result; 5 s feedback; no mutation replay |
 | `start_execution` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,destructive_acknowledged:boolean}` | task/session start or `{disposition:"in-flight"\|"frozen"\|"conflict"\|"confirmation-required",revision:SafeInt,state:"reviewing"\|"committing"\|"committed",session:null\|{request_id:HexId,session_id:HexId}}` | observed original result; 5 s feedback; no mutation replay |
 | `control_execution` | `{task_id:TaskId,session_id:HexId,action:"pause"\|"resume"\|"cancel"}` | `{code:string,session_id:HexId,before:null\|string,after:null\|string,detail:string,accepted:boolean}` | observed original result; 5 s feedback; no mutation replay |
@@ -1012,16 +1009,8 @@ Plan and Inventory summaries include a nonnegative `matched_item_count`, bounded
 by their complete All population. It follows search/filter independently of
 collapse/window; population semantics are owned by PRESENTATION.
 
-`PlanViewSummary` has exactly `disposition`, `task_id`, `request_id`,
-`view_revision`, `selection_revision`, `selection_state`, `source_path`,
-`target_path`, `selected_operation_count`, `selectable_operation_count`,
-`scope_selected_operation_count`, `scope_selectable_operation_count`,
-`operation_count`, `preflight_ready`, `preflight_refusal_count`, `warning_count`,
-`requires_destructive_confirmation`, `irreversible_update_count`,
-`destructive_operation_count`, `destructive_operation_counts`,
-`irreversible_operation_count`, `required_bytes`,
-`visible_row_count`, `matched_item_count`, `search_query`, `filters`, `sort_column`, `sort_direction`,
-`collapsed_count`, and `execution`. The view disposition is `opened|current|applied|noop|conflict|in-flight|frozen`;
+`PlanViewSummary` has an exact key set, checked by `validatePlanViewSummary` in
+`bridge.js`. The view disposition is `opened|current|applied|noop|conflict|in-flight|frozen`;
 selection state is `reviewing|committing|committed`. `PlanWindowRow` is the exact
 source-owned projection row serialized by `commands.py`; all scalar counts and
 revisions remain JavaScript-safe. `NodeId` is `node-` plus 32 lowercase hex

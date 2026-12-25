@@ -24,7 +24,7 @@ files or creates a second domain lifecycle.
 M1 kept the standard native frame; M2 extends the page into its caption area
 (below). The desktop keeps separate GUI/console entry points over
 workflow composition. There is no unattended execution, durable Plan/session
-storage, cross-process task visibility, settings CLI or hidden workflow API.
+storage, cross-process task visibility or hidden workflow API.
 Forced exit promises neither settlement nor restart-resume. Later work starts
 with fresh observation and review. [ARCHITECTURE](ARCHITECTURE.md) owns imports;
 the desktop never reaches around workflow composition to reinterpret domain state.
@@ -235,10 +235,7 @@ inward. Off states retain native translucent alternate fill and strong stroke,
 including disabled; checked borders are transparent. Disabled fills/thumbs follow
 native roles, with the unchanged off-stroke as the explicit local exception.
 
-Operation chips are borderless: inactive
-inverse grayscale; active family-main with contrast-selected neutral label, same
-90%/80% hover/press, no lift/scale. Inactive Delete alone keeps red-main text while
-using ordinary grayscale interaction backgrounds. Progress has a neutral track,
+Progress has a neutral track,
 accent active/resumed, yellow paused, neutral-gray plain canceled; forced colors
 use Canvas/Highlight. Sync/Integrity uses radiogroup/radio with exactly one
 aria-checked selection. Border removal never removes keyboard/forced-color cues.
@@ -593,7 +590,7 @@ before new publication. A view read never changes scan/integrity activity status
 
 ### Setup and location flow
 
-Only the selected Sync/Inventory type's Create action is visible. Segmented radio
+Only the selected Sync/Inventory type's Create action is visible. The type selector
 supports arrow keys; changing mode/purpose invalidates prior folder authority.
 Inventory uses one Root and shows the admitted frozen root. Setup reads defaults,
 captures per-task overrides, and never saves global settings.
@@ -876,7 +873,7 @@ and the refreshed list lets the user choose again.
 
 Presets are renamed and deleted in place. Edit presets, an icon toggle
 (`edit`) beside Refresh, pressed while on and then filled
-with the accent as a pressed chip is (forced colors included), swaps the table
+with the accent (forced colors included), swaps the table
 for one of Name, Folders and Actions, with Actions the width of Availability, over the same
 type's presets, offline ones included. Each row's Actions hold Rename
 (`rename`) and Delete (`delete`), icon buttons whose name and tooltip quote
@@ -1165,7 +1162,7 @@ Both panes use one ordinary Filters button with Filter/chevron and caption
 Filters · matching/total, or Filters until accepted counts. Counter uses All's
 population: search changes numerator, scrolling/folding do not. Inventory All
 excludes acknowledged rows but denominator includes them. All clears categories;
-all thirteen Plan categories stay independent with counts including zero.
+every Plan category stays independent with counts including zero.
 Trigger stays neutral with Regular icons at All, and accent with Filled icons
 for active categories.
 
@@ -2345,8 +2342,7 @@ total nor purge; richer typed I/O reasons remain later work.
 Status title and primary action share one row even at native minimum; active
 controls may wrap to the next. Facts/status occupy two logical caption/secondary
 lines left of Details and wrap long advice rather than tooltip/truncate it. Progress
-follows. Status/table top inset is 16 px, status bar 8 px, rail bar 4 px, Plan
-switch radius 6 px. Natural-height cards leave remaining default/larger viewport
+follows. Status/table top inset is 16 px, status bar 8 px, rail bar 4 px. Natural-height cards leave remaining default/larger viewport
 space to the scrolling table.
 
 The card (`review_status.js`) orders title, then the page's own actions, Pause/Resume

@@ -21,15 +21,14 @@ adapter, when added, follows the same rule.
 
 ## Service-Backed CLI Adapter
 
-`interfaces/cli.py` is a thin service-backed adapter. It exposes reviewed
-`sync`, read-only `history`, and explicit
-`inventory`/`baseline`/`verify`/`rebaseline`; renders typed
+`interfaces/cli.py` is a thin service-backed adapter; [COMMANDLINE.md](COMMANDLINE.md)
+owns its subcommands. It renders typed
 plan/refusal/result/inventory views; requests cooperative cancellation on
 Ctrl+C; and never imports core, modules, or the database layer. It does not
 construct a dispatcher, registry, workflow request, or runtime directly. Human
 confirmation occurs only after the plan session is terminal and closed. Both
-real entry points consume `sys.argv[1:]`; before the desktop exists, no
-subcommand prints usage and exits nonzero.
+real entry points consume `sys.argv[1:]`; with no subcommand the CLI prints
+usage and exits nonzero.
 
 Plan review identifies the exact runnable selection plus blocked and deferred
 items. A filesystem-completed safe subset is rendered as `completed with
@@ -301,115 +300,8 @@ session/history identity, bounded latest results and current-session controls.
 There is no manual runtime kind or first-attempt receipt. Its result never
 changes original execution or automatic verification truth.
 
-The current public service surface includes:
-
-```python
-NamiSyncService(ledger_path, history_path, *, settings_path=None)
-validate_database_contracts() -> DatabaseContractView
-initialize_database_contracts() -> DatabaseContractView
-upgrade_database_contracts(*, create)
-    -> tuple[DatabaseContractView, tuple[tuple[str, int, str], ...],
-             tuple[tuple[str, str], ...]]
-validate_database_paths() -> None   # ValueError for an invalid path
-check_databases() -> DatabasePairCheck
-backup_databases() -> DatabasePairBackup
-review_restore(role, backup) -> RestoreReview   # a listed backup, by name
-restore_database(role, backup, *, listed=False) -> DatabasePairRestore
-list_database_leftovers() -> tuple[DatabaseLeftoverListing, ...]
-delete_database_file(role, token) -> str   # one reviewed backup or temporary
-list_locations(*, after=None) -> LedgerLocationPageView
-read_location_counts(location_id) -> LocationCountsView | None
-review_forget(location_id) -> ForgetReviewView | None
-commit_forget(location_id, token) -> ForgetResultView   # or ForgetRefused
-read_settings() -> SavedSettingsView
-save_changed_settings(patch, *, all_details_days=None, changes_days=None) -> SettingsSaveView
-review_prune(*, all_details_days=None, changes_days=None) -> PruneReview
-commit_prune(token, *, all_details_days=None, changes_days=None, enable=None) -> PruneResult
-disable_auto_prune() -> SavedSettingsView
-prune_status() -> (running, failure, last)
-start_auto_prune() -> None
-review_purge(location_id) -> PurgeReviewView | None
-commit_purge(location_id, token) -> PurgeResultView     # or PurgeRefused
-start_plan(source, target, *, deletion_policy=None, command_id=None)
-    -> PlanSession
-start_task_setup_plan(task_id, source, target, options, *, command_id,
-                      signature, delivery_factory)
-    -> TaskStartView | TaskStartOutcome
-start_task_plan_again(old_task_id, request_id, *, source_mount, target_mount,
-                      command_id, signature, delivery_factory)
-    -> TaskStartView | TaskStartOutcome
-start_task_replacement(old_task_id, session_id, task_kind, folders, options, *,
-                       accept_loss, retire_plan, command_id, signature,
-                       delivery_factory)
-    -> TaskStartView | TaskStartOutcome | ExecutionAdmissionView
-reobserve(session_id, sink, from_sequence) -> SessionRecordView
-unsubscribe(session_id) -> None
-close_session(session_id) -> None
-drop_plan(request_id) -> None
-preview_selection(request_id) -> SelectionPreviewView
-mutate_selection(request_id, expected_revision, *,
-                 deselect=(), reselect=(), command_id=None,
-                 intent_scope_revision=None)
-    -> SelectionMutationView
-start_execution(request_id, *, verify_after_execute=False,
-                expected_revision=None, destructive_acknowledged=False,
-                command_id=None)
-    -> ExecutionSession | ExecutionAdmissionView
-start_inventory(*, root_path=None, location_id=None,
-                selected_paths=(), selected_mount=None,
-                selected_ids=None, command_id=None) -> LocationSession
-start_baseline(*, root_path=None, location_id=None,
-               selected_paths=(), selected_mount=None,
-               selected_ids=None, command_id=None) -> LocationSession
-start_verify(*, root_path=None, location_id=None,
-             selected_paths=(), selected_mount=None,
-             selected_ids=None, command_id=None) -> LocationSession
-start_rebaseline(*, root_path=None, location_id=None,
-                 selected_paths=(), selected_mount=None,
-                 selected_ids=None, command_id=None) -> LocationSession
-reobserve_task(task_id, session_id, sink, from_sequence)
-    -> SessionRecordView
-release_task_session(task_id, session_id, delivery)
-    -> TaskSessionReleaseView
-close_task(task_id, session_id, delivery) -> TaskCloseView
-list_unacknowledged_missing(location_id) -> tuple[InventoryRowView, ...]
-list_stale_inventory(location_id, verified_before) -> tuple[InventoryRowView, ...]
-acknowledge_inventory(command_id, location_id, row_ids, *, changed_at)
-    -> tuple[InventoryDispositionView, ...]
-restore_inventory(command_id, location_id, row_ids, *, changed_at)
-    -> tuple[InventoryDispositionView, ...]
-read_semantic_settings() -> SemanticSettingsView
-commit_semantic_settings(patch: SemanticSettingsPatchView) -> SemanticSettingsView
-read_setup_options() -> SetupOptionsView
-commit_setup_defaults(patch: SemanticSettingsPatchView) -> SetupOptionsView
-read_presets() -> PresetsView
-probe_presets() -> PresetProbeView
-save_sync_preset(name, source, target, options) -> PresetChangeView
-save_inventory_preset(name, root) -> PresetChangeView
-rename_preset(name, new_name) -> PresetChangeView
-delete_preset(name) -> PresetChangeView
-reorder_presets(kind, names, from_index, to_index) -> PresetChangeView
-recover_presets() -> PresetChangeView
-apply_preset(name) -> PresetApplicationView
-list_history(limit=50, *, read_ledger=True) -> tuple[HistoryRunSummaryView, ...]
-list_history_page(limit=50, *, activity_kind=None, since=None, until=None,
-    after=None, read_ledger=True) -> HistoryRunPageView
-get_history_summary(run_token, *, read_ledger=True) -> HistoryRunSummaryView
-save_history_note(run_token, expected, note) -> HistoryNoteSaveView
-get_history_items(run_token, *, after_order=0, through_order=None,
-    removed_item_count=None, limit=256) -> HistoryItemPageView
-get_history_events(run_token, *, after_seq=0, through_seq=None, limit=256)
-    -> HistoryEventPageView
-read_execution_evidence(run_token, subjects)
-    -> ExecutionEvidenceWindow
-read_task_execution_summary(task_id) -> RetainedExecutionSummary
-read_task_execution_items(task_id, operation_ids)
-    -> RetainedExecutionItemWindow
-read_task_integrity_items(task_id, operation_ids)
-    -> RetainedIntegrityItemWindow
-read_task_execution_evidence(task_id, operation_ids)
-    -> ExecutionEvidenceWindow
-```
+The public service surface is the public methods of `NamiSyncService` in
+`interfaces/service.py`, which owns their signatures.
 
 The preset methods (M2-B13a) forward primitive workflow views: the runtime owns
 the presets store and fresh admission of each saved location. A change or apply
@@ -684,7 +576,8 @@ through the location-scoped workflow tree using the bridge-owned opaque codec.
 Refresh carries a recursive subtree root so it can discover new descendants,
 while integrity freezes the indexed subtree to exact paths before admission.
 Path-based CLI calls retain their existing full/exact behavior.
-The desktop Inventory view separately owns an initially empty file selection.
+The desktop Inventory view separately owns a file selection
+([initial state](PRESENTATION.md#views-windows-and-selection)).
 Its bounded node gesture resolves matching files across complete server-side scope, requires the
 current released publication and advances the existing view revision. It does
 not call the location service, claim a session, or decide baseline/verify/
@@ -739,8 +632,8 @@ Desktop transport retains original responses for the effect/lifecycle
 commands listed in BRIDGE, using existing bounded custody. Read-only observation
 cannot call the mutation handler or replace application effect receipts. A bounded
 observation round reports pending or unavailable communication without abandoning
-the original promise; late valid completion reaches its issuing owner. The five
-current-state commands instead use revisioned refresh or deliberate folder rechoice,
+the original promise; late valid completion reaches its issuing owner. [Current-state
+commands](BRIDGE.md#current-state-command-recovery) instead use revisioned refresh or deliberate folder rechoice,
 without claiming that current state proves an earlier effect's outcome. Retained
 originals remain recoverable until capture/ACK (including fixed unusable result
 classification) or document/host
@@ -1272,9 +1165,8 @@ the terminal revision readable. Acknowledging that revision again after
 success is idempotent. Close waits for acknowledgement even if the
 terminal record is already in memory.
 
-Failed single-flight starts retain only a closed five-value failure code for
-observation conflict, task unavailability, pending maintenance, interruption, or generic start
-failure. Every participant and retained failure replay receives a fresh fixed
+Failed single-flight starts retain only a failure code from the closed set
+`_START_FAILURES` in `drain.py`. Every participant and retained failure replay receives a fresh fixed
 exception without chaining; the initiating exception and any domain-cleanup
 failure, including message, type, traceback, cause, context, and attached graph,
 never enter adapter state.
@@ -1447,13 +1339,10 @@ evaluation failures remain visible and handler custody waits for true worker exi
 boundary and its race limitation. It also protects the small admission return
 for asynchronous commands; asynchronous completion does not remove that race.
 
-The native bridge separates admission from completion only for `create_task`,
-`start_plan`, `start_inventory`, `refresh_inventory`, `acknowledge_inventory`,
-`restore_inventory`, `plan_again`, `replace_task`, `start_execution`,
-`probe_recent_pairs`, `release_terminal_session`, `close_task` and
-`close_tasks`. CommandSpec owns that
-classification; custom commands and ordinary Python dispatch retain synchronous
-results. The host binds the dispatcher to its existing DocumentChannel after
+The native bridge separates admission from completion only for commands whose
+`CommandSpec` selects the small asynchronous work class
+([BRIDGE](BRIDGE.md#small-asynchronous-native-commands)); custom commands and
+ordinary Python dispatch retain synchronous results. The host binds the dispatcher to its existing DocumentChannel after
 construction. A genuine document replacement permanently retires command and
 completion delivery for this window, while admitted handlers continue through their existing task/session
 owners. Close rejects new admission, wakes snapshot readers and retires completion
@@ -1690,7 +1579,7 @@ disposition does not establish universal leak freedom or close SH-G-15.
 
 The frontend is plain local ES modules: no Node, npm, framework, bundler, transpiler, source map, inline script, or inline event handler. The CSP meta element is first in `head`; every import names a local file. Production package resources provide the page. A Python-construction-only absolute local index override exists for headed tests and is unavailable from GUI arguments, the bridge, or page data.
 
-Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only the function-table dispatch entry. Presentation assets and local icon provenance follow the fixed-registry rules in `AGENTS.md`. `PRESENTATION.md` owns tree/window behavior and focused scale criteria; `PERFORMANCE.md` owns measurement methods and results; `DESKTOP_UI.md` owns visual acceptance; `BRIDGE.md` owns wire protocol and transport rules.
+Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only the function-table dispatch entry. Presentation assets and local icon provenance follow [TOOLS](TOOLS.md#icon-maintenance) and [DESKTOP_UI](DESKTOP_UI.md#app-icon-and-glyph-vocabulary). `PRESENTATION.md` owns tree/window behavior and focused scale criteria; `PERFORMANCE.md` owns measurement methods and results; `DESKTOP_UI.md` owns visual acceptance; `BRIDGE.md` owns wire protocol and transport rules.
 
 ### Desktop ownership traces
 
@@ -1825,11 +1714,11 @@ that the originating form is still the selected task's visible draft.
 | SH-G-4 | `namisync.version.VERSION`, installed distribution metadata, and the startup log agree. A fresh subprocess importing `namisync.version` loads no other NamiSync module. Schema or protocol versions are not additional witnesses. |
 | SH-G-5 | Fault-injected mismatched history markers beside a healthy ledger in an isolated root show the manual-reset direction naming only the History in the real visible GUI, leave database files byte-identical, and do not silently exit. A parent locates and dismisses the production Win32 dialog by stable caption and observes child exit. A log-only, mocked, or service-only refusal is insufficient. |
 | SH-G-6 | A built wheel contains each packaged asset; `importlib.resources` resolves `index.html` from the installed wheel in a clean venv; and headed smoke loads that resolved page. Source-tree resolution is insufficient. |
-| SH-G-7 | The exact installed asset set is scanned: only `bridge.js` references `window.pywebview`; `index.html` has one first-head CSP meta matching the bridge policy; there is no inline script/event attribute; and tree row height has one source, the instance, with no stylesheet or component default to disagree with it. Installed headed evidence proves a real blank task on empty startup, an accessible New Task control after the last Close without automatic recreation, 200% reflow/forced-colors focus, virtualized navigation/disposal, stale-generation refusal, hostile layout-marker rendering with ordinary Unicode preservation, bounded DOM rows, and production manifest agreement across Python, browser child, and page. Hand-maintained asset lists, test-only trees, gallery-only evidence, or copied renderer rows are insufficient. Presentation-specific visual details remain in `PRESENTATION.md`. |
+| SH-G-7 | The exact installed asset set is scanned: only `bridge.js` references `window.pywebview`; `index.html` has one first-head CSP meta matching the bridge policy; there is no inline script/event attribute; and tree row height has one source, the instance, with no stylesheet or component default to disagree with it. Installed headed evidence proves a real blank task on empty startup, an accessible New Task control after the last Close without automatic recreation, 200% reflow/forced-colors focus, virtualized navigation/disposal, stale-generation refusal, hostile layout-marker rendering with ordinary Unicode preservation, bounded DOM rows, and production manifest agreement across Python, browser child, and page. Hand-maintained asset lists, test-only trees, gallery-only evidence, or copied renderer rows are insufficient. Presentation-specific visual details remain in `DESKTOP_UI.md`. |
 | SH-G-8 | `BRIDGE.md` owns attach-before-start, ordered host reduction, Gap recovery, repeatable reads, transport custody, calibration and holdout evidence. Its scope excludes whole-runtime containment. |
 | SH-G-9 | Active with the History page (M2-B6; reworded for item pages by the user, 2026-12-18). Run detail shows the committed prefix under the watermark (`through_order`) its first item page captured, and later pages echo it. It stops when a page reports no more (`has_more` false, the empty first page included), sends nothing further until the user asks, and Refresh starts a new traversal with no watermark. A read that fails, finds the run gone or changed ends with Refresh and is not retried. Event pages are not shown. Verified by `tests/interfaces/web/test_history_frontend.py` (`detail` and `states`) against a counting bridge double. |
 | SH-G-10 | The launcher chooses the `DesktopInstanceIdentity` from the resolved `AppPaths` root, not from the arguments. The default `NamiSync-Development` root (compared after resolution and case-insensitively, whether reached by default or by `--data-dir`, frozen or not) takes the development identity `Local\\NamiSync.Development.Desktop` and `NamiSync [Development]`, the one `tools/desktop/gui.ps1` uses, so the development shell and `namisync-gui` never share that root concurrently. Every other root, including the live `NamiSync` root and a subfolder of the development root or a near-miss name such as `NamiSync-DevelopmentX`, takes the fixed `Local\\NamiSync.Desktop` and title `NamiSync`, so a source run naming the live root still excludes the release. The choice is one conditional between the two zero-argument constructors and the launcher builds no identity itself. Production launches collide on that mutex, injected distinct test identities coexist, window and activator titles come from the same identity, and no argv/environment/bridge/page input supplies a mutex or title. |
-| SH-G-11–14 | `PRESENTATION.md` and the visual owner retain the exact token, material/fallback, motion, fixed-local-icon, and installed-wheel evidence criteria. |
+| SH-G-11–14 | `DESKTOP_UI.md` retains the exact token, material/fallback, motion, fixed-local-icon, and installed-wheel evidence criteria. |
 | SH-G-15 | Scoped release acceptance. Before measuring, declare the installed build, runtime/hardware profile, observed process scope, finite cold-start/repeated/long workloads, repetitions/durations, warm-up/quiescence, fresh-process count, statistics, separate resource predicates, budgets, and validator. Measure stable host and relevant runtime/renderer-child identities; preserve raw observations and dispersion without materially contaminating the product. Require absolute cold-start peak and settled use plus retained-growth and trend checks. An incomplete workload or missing observation cannot pass. Scoped Tier-2 acceptance applies only to named profiles/workloads; relevant source, dependency, or runtime changes rerun affected profiles against unchanged budgets unless explicitly revised. Tier-3 rules govern calibration-derived ceilings or invalidated authority. **Accepted 2026-11-10 by the user's judgment** of the measured 17-run SH-G-15 v1 schedule (startup, 10k/100k scale, payload, three 100-cycle soaks, 60-minute open idle). The schedule ran on the R4 package, whose app content matches candidate `3ece185f`. The historical validator reported `FAIL` on three predicates covering two topics. The 100k execution peak exceeded its yardstick, as did the soak whole-app growth slope and one retained shift of 26.629 MiB. The user accepted the schedule as measured. This does not revive BR-G-45 or weaken runtime-enforced request/population bounds. [Results and artifacts](PERFORMANCE.md#r4-candidate-resource-schedule-on-1f632b13--2026-11-10) |
 
 The user's 2026-11-10 clarification keeps the serviced `cfeac2d9` resource

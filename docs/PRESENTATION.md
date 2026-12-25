@@ -107,8 +107,8 @@ coherent readback or verify provenance with a verification time is
 
 Only `recorded-copy` and `already-verified` expose their stored `xxh3_128`
 content evidence. The workflow receives complete-run target-ownership facts
-as a trusted internal boolean derived by retained task review. E has
-no browser surface, and later adapters never supply or reinterpret the bit.
+as a trusted internal boolean derived by retained task review. The bit has
+no browser surface, and later adapters never supply or reinterpret it.
 The classifier never derives uniqueness from one window. Item and task recording degradation remain separate
 axes, so the committed ledger snapshot decides whether an item has evidence.
 
@@ -265,7 +265,8 @@ Home/End in Plan and
 Inventory move to the first or last visible row with a bounded read if needed.
 
 A first Inventory view opened from a scan checks every indexed file,
-including files outside the current filter or window; folder checkboxes reflect
+including files outside the current filter or window but not files acknowledged
+as missing; folder checkboxes reflect
 their matching descendants. Warnings and empty folders remain nonselectable.
 Every later publication, including explicit Refresh, integrity-owned scoped scans
 and acknowledgements, retains surviving checkbox choices. New rows start unchecked;
@@ -481,7 +482,7 @@ windows keep their independent action ordering and may overlap a retired
 viewport read while it drains; that read cannot adopt or dispatch obsolete
 queued work. Keyboard targets retain precedence until a newer user scroll or
 loaded-row gesture replaces them. The browser retains one 256-row window.
-Inventory checkboxes start empty and retain exact file row IDs independently of
+Inventory checkboxes retain exact file row IDs independently of
 row highlights and the active/detail row. Folder and header gestures apply to
 files matching the current search/facets in their complete server-owned scope,
 including collapsed and off-window matches. A checkbox in a highlighted range
@@ -764,14 +765,13 @@ required bytes, and planning issues (preflight refusals plus scan notices).
 The short task-tab digest uses selected operations, not scanned items; zero
 selected items does not make a nonempty plan empty. Each row exposes its
 server-provided risk alongside its reason or notice. `filter_counts` is a complete-plan facet mapping `all` plus every
-canonical Plan filter (`copy`, `mkdir`, `move`, `rename`, `update`,
-`move_update`, `trash`, `delete`, `noop`, `blocked`, `unsupported`, `error`, and `notice`) to direct-row
-counts. It is independent of search, active filters, collapse, sorting, and
+canonical Plan filter (`PLAN_FILTERS` in `plan_review.py`) to direct-row counts. It is independent of search, active filters, collapse, sorting, and
 the loaded window. Container rollups, prior-path context, and other structural
 rows are excluded; unsupported blocked operations count as `unsupported`, other
 blocked operations as `blocked`. Immutable plans contain no execution errors,
 so `error` is zero. `all` is
-the sum of the mutually exclusive operation and notice categories. Filtering
+the sum of the mutually exclusive operation and notice categories; `recall`
+overlaps them, also counts observed directory rows and is not added to it. Filtering
 and windowing cannot redefine these summary facts. All is active when no
 category filter is active; clicking it clears category filters without changing
 search, sort, or selection. Activating any other filter deactivates All. The
@@ -779,7 +779,7 @@ shared Filter menu exposes every canonical category independently, including
 zero counts. Selecting a category adds/removes only its canonical key; there are
 no aggregate group toggles. The trigger shows matching/total items and is accented
 only with active categories. Plan's total reuses its complete-plan All counter.
-Inventory reuses the menu with its existing ten facets and authoritative
+Inventory reuses the menu with its `INVENTORY_FILTERS` facets and authoritative
 rollup/notice counts; those categories overlap and must not be summed. Inventory's
 total is domain rows plus notices, including acknowledged rows. Its All item
 shows that total minus acknowledged rows, clears category settings and retains
@@ -918,7 +918,7 @@ buffers also has a source-population cost.
 Public structure validation and real sorting remain separate costs. Window reads
 use O(limit) work and anchor resolution O(depth), independent of sibling width.
 Named access/reference tests witness these distinctions; timing does not prove
-complexity or waive the M1-7 budgets below.
+complexity.
 
 The execution receipt path may reuse a workflow-derived selection only for the
 exact checked plan and user-intent snapshot. Its construction-owned structural
@@ -927,5 +927,3 @@ one operation-id-to-existing-operation index, and a scalar selected-byte bound;
 it introduces no copied operation graph. The 100,000-operation receipt fixture
 populates that index and selected set; its pristine deselection set is empty.
 The separate projection memory case does not construct this execution cache.
-These corrections invalidate prior source authority for a new acceptance run;
-they do not change the budgets, old raw artifact or the fixture worker workload.
