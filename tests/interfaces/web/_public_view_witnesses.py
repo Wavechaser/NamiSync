@@ -1048,6 +1048,8 @@ PUBLIC_VIEW_WITNESSES: dict[
                 },
                 "unfinished": {"outcome": "unknown", "text": HOSTILE_TEXT},
                 "note": HOSTILE_TEXT,
+                "earlier_related_run": None,
+                "later_related_run": None,
             },
         ),
     ),

@@ -497,6 +497,8 @@ may replace row elements. Post-gesture settlement uses the actual trusted event
 target, not an earlier checked element. The existing failure hook records the
 pending page-wait label, checked-element connectivity and popup open/close counts;
 parent timeout must not erase which page wait was pending.
+Before closing the final task, the execution review follows History links
+between Verification, Inventory scan and Sync in both directions.
 The execution journey preserves a reported child failure or the parent's
 first failed check through window close and process cleanup. A cleanup
 failure still fails an otherwise successful journey.
@@ -890,22 +892,24 @@ tracked files. The [producer](TOOLS.md#v5v9-database-fixture) refuses
 to run at any other schema, so regenerating is not possible after a schema
 change; promote by manual copy as for the released pair.
 
-## History v10 database fixture
+## History v10 and v11 database fixtures
 
-`tests/assets/history_v10/` holds a History written by this product at schema 10,
-saved as the source of the History v10 to v11 step: `history.db` with its
+`tests/assets/history_v10/` and `tests/assets/history_v11/` hold History
+databases written by this product at the respective schema version. Each
+directory keeps the migration source for its version, with `history.db` and its
 `-wal` and `-shm`, two maintenance backups of it, and `PROVENANCE.json` (commit,
 Python and SQLite versions, every command with its exit, each file's size and
 SHA-256, `schema_metadata`, row counts and each run's facts). It holds every
-activity kind and runs pruned by each route; it has no unfinished run. It
+activity kind and runs pruned by each route. The v11 fixture also has a
+note on the last sync. Neither fixture has an unfinished run. Each
 contains the producing machine's host name and absolute scenario paths. Git
-keeps the folder byte-exact (`-text`) and `.gitignore` excepts the three
+keeps each folder byte-exact (`-text`) and `.gitignore` excepts the three
 database files. `tests/_history_v10_fixture.py` copies the files into a test's
-directory. `tests/database/test_migration.py` checks the hashes, that the files
-classify as older with the recorded rows and stamps and step to v11 keeping
-every row, checks the frozen v10 topology (32 objects) and metadata against the
-saved file, and pins History v11's (33 objects), so a change to its statements
-without a version step fails; `tests/database/test_maintenance.py` restores its
-backups. The [producer](TOOLS.md#history-v10-database-fixture)
-refuses to run at any other schema; promote by manual copy as for the released
-pair.
+directory. `tests/database/test_migration.py` checks hashes, older-version
+classification, preservation of all rows and stamps through migration, and
+an empty desktop link table. It reads the saved note and its run's items
+through the repository. It checks frozen topology and metadata against the
+files (32 objects at v10 and 33 at v11) and pins History v12 (35 objects).
+`tests/database/test_maintenance.py` restores both sets of backups.
+The [producer](TOOLS.md#history-v10-and-v11-database-fixtures) requires the
+requested product schema. Promote by manual copy as for the released pair.

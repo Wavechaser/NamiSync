@@ -40,11 +40,16 @@ class TaskRecovery:
         with self._lock:
             return any(request == request_id for request, _ in self._unsaved.values())
 
+    def history_family(self, task_id: str) -> str:
+        """Read before the dispatcher opens History, including for a new or unsaved plan."""
+        with self._lock:
+            return next((task.history_family for task in self.tasks if task.task_id == task_id), task_id)
+
     def admit(
         self, task_id: str, session_id: str, kind: str, request_id: str,
         prior_session: str | None, folders: tuple[RecoveryFolder, ...] | None,
         options: str | None, replacement: tuple[str, str, bool] | None,
-        ledger_instance_id: str | None, execution: RecoveryExecution | None = None,
+        family_id: str, ledger_instance_id: str | None, execution: RecoveryExecution | None = None,
         queue: RecoveryQueue | None = None, body=None,
     ) -> None:
         order = self._order()
@@ -61,7 +66,7 @@ class TaskRecovery:
                     raise RecoveryRefused("The saved plan changed before execution.")
                 tasks[tasks.index(old)] = replace(
                     old, kind=kind, request_id=request_id, session_id=session_id, unresolved=True,
-                    ledger_instance_id=ledger_instance_id, execution=execution, queue=queue,
+                    family_id=family_id, ledger_instance_id=ledger_instance_id, execution=execution, queue=queue,
                 )
                 self._save(tasks, body)
                 return
@@ -69,7 +74,7 @@ class TaskRecovery:
                 raise RecoveryUncertain("Task identity is already in use.")
             child = RecoveryTask(
                 task_id, folders, options, kind, request_id, session_id, kind != PLAN_KIND,
-                ledger_instance_id=ledger_instance_id,
+                family_id=family_id, ledger_instance_id=ledger_instance_id,
             )
             if replacement is not None:
                 old_id, old_session, retire = replacement

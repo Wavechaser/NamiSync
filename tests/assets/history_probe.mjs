@@ -90,7 +90,8 @@ function summary(patch = {}) {
     headline: "success", bytes_done: "10", bytes_total: "10", recording_degraded_items: 0, recording_issues: [],
     omitted_detail_count: 0, review_refusal: null, succeeded_count: 3, skipped_count: 0, failed_count: 0,
     canceled_count: 0, deferred_count: 0, blocked_count: 0, phases: [], error: null, ledger_membership: "current",
-    history_holds: "whole", subject_location: null, unfinished: null, note: null, ...patch,
+    history_holds: "whole", subject_location: null, unfinished: null, note: null,
+    earlier_related_run: null, later_related_run: null, ...patch,
   };
 }
 const unfinished = (patch = {}) => summary({
@@ -960,6 +961,41 @@ const cases = {
     assert.deepEqual(view.returns, ["task-new"]);
     assert.deepEqual(sent(), [], "no run list is read");
     assert.equal(view.nav.location.page, "task");
+  },
+
+  async related() {
+    calls.length = 0;
+    const view = historyApp();
+    await view.enterRun(token(2));
+    const first = summary({ later_related_run: token(2), activity_kind: "inventory", note: "Scan" });
+    const second = summary({ run_token: token(2), earlier_related_run: token(1), note: "Checked" });
+    await answer("run", found(second));
+    await answer("items", items(token(2), 0, 64));
+    view.button("Next").click();
+    assert.equal(view.button("Next").ariaDisabled, "true");
+    const old = take("items");
+    assert.equal(view.button("Later related run").hidden, true);
+    view.button("Earlier related run").focus();
+    view.button("Earlier related run").click();
+    await flush();
+    assertSameNode(globalThis.document.activeElement, view.button("Back to task"));
+    assert.equal(view.button("Next").disabled, true, "a new run releases the previous pager");
+    assert.deepEqual(sent(), [["run", token(1)], ["items", token(1), 0, null, null]]);
+    await answer("run", found(first));
+    await answer("items", items(token(1), 0, 3));
+    old.resolve(items(token(2), 32, 64));
+    await flush();
+    assert.equal(view.rows(view.detail()).length, 3);
+    assert.equal(view.button("Earlier related run").hidden, true);
+    assert.equal(view.button("Later related run").hidden, false);
+    view.button("Later related run").click();
+    await flush();
+    assert.deepEqual(sent(), [["run", token(2)], ["items", token(2), 0, null, null]]);
+    await answer("run", found(second));
+    await answer("items", items(token(2), 0, 5));
+    assert.equal(view.rows(view.detail()).length, 5);
+    view.button("Back to task").click();
+    assert.deepEqual(view.returns, ["task-new"]);
   },
 
   // Back returns to the task for that one visit only.

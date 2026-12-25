@@ -1,21 +1,22 @@
 # Database Module
 
 Status: schema bones, safe connection factories, ledger/repositories, inventory
-reconciliation, bounded receipt-journal history, the ledger-v6/history-v11
-schemas with forward migration from NamiSync 0.1.0, ledger v5 and History v9 and v10, the maintenance claim, and
+reconciliation, bounded receipt-journal history, the ledger-v6/history-v12
+schemas with forward migration from NamiSync 0.1.0, ledger v5 and History v9
+through v11, the maintenance claim, and
 the semantic settings store are implemented, as are check, backup, restore and
 backup rotation ([Data Protection](#data-protection)). History supports reviewed pruning.
 
 ## Persistence Versions
 
-Ledger v6 and history v11 are current. Each database is judged on its own as
+Ledger v6 and history v12 are current. Each database is judged on its own as
 current, older and supported, newer, or refused;
 [Schema Evolution](#schema-evolution) owns the rules and the migrator.
 
 | Database | Schema | `schema_metadata` rows |
 | --- | ---: | --- |
 | ledger | 6 | `role`, `schema_version`, `format.event`, `format.evidence`, `format.identity`, `format.numeric`, `format.path-key`, `format.preimage`, `format.recording`, `instance_id` |
-| history | 11 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
+| history | 12 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
 
 `LEDGER_FORMATS` and `HISTORY_FORMATS` in `schema.py` declare the embedded
 formats; each row holds that format's `FORMAT_VERSIONS` value.
@@ -40,7 +41,7 @@ indexes remain unrealized. Process-local command and task ids remain outside
 the ledger. Ledger numeric and native-identity storage follows
 `DEFENSE.md` §1.3 and the mapped bridge decision without a database-local
 domain or codec variant. History receipts, event versions and the review-limit
-group are [HISTORY](HISTORY.md#active-schema-v11-persistence-boundary)'s;
+group are [HISTORY](HISTORY.md#active-schema-v12-persistence-boundary)'s;
 `namisync/core/events.py` owns the exact shared internal shape.
 
 ### Admission outcomes
@@ -134,11 +135,10 @@ statement list (`_LEDGER_STATEMENTS`, `_HISTORY_STATEMENTS`), so one authority
 holds. A released v0.1.0 database is compared with its released topology
 instead: the SHA-256 of the same projection (`_topology_digest`), frozen in
 `schema.py` and checked against the fixture. A frozen later version (ledger
-v5 and History v9 and v10, in `_FROZEN_VERSIONS`) is compared the same way with
+v5 and History v9 through v11, in `_FROZEN_VERSIONS`) is compared the same way with
 its pinned digest, checked against the saved v5 pair under
-`tests/assets/v5_pair/` and, for History v10, the saved database under
-`tests/assets/history_v10/` (`tools/fixtures/history_v10.py`).
-Tests also pin the current ledger v6's and History v11's digest and metadata
+`tests/assets/v5_pair/` and the [saved History v10 and v11 databases](TESTS.md#history-v10-and-v11-database-fixtures).
+Tests also pin the current ledger v6's and History v12's digest and metadata
 literals, for a fresh and a stepped database alike, so the next change to
 either must be a step that freezes them.
 
@@ -394,7 +394,7 @@ state is interface-owned and never shares this file.
 ## Implemented Foundation
 
 `schema.py` creates a version-6 ledger, with a random `instance_id` and
-`AUTOINCREMENT` ids for locations, mappings and inventory, and a version-11
+`AUTOINCREMENT` ids for locations, mappings and inventory, and a version-12
 history schema. The ledger freezes hosts, stable volumes plus mutable evidence,
 role-free locations, mappings, current versus attested inventory state,
 mapping-scoped correspondence, run/operation tokens, generic annotations,
@@ -1081,7 +1081,11 @@ creates the two correspondence indexes in place and sets the version, with
 no rebuild, so the instance, lineage and ids stay as they were. History v9
 to v10 adds only `history_prune_marks`, `history_prune_counts` and their
 write guards, and History v10 to v11 (M2-B11) only the empty `history_notes`
-table. Each 0.1.0 database takes every step from its version in one
+table. History v11 to v12 adds the empty `history_desktop_runs` table and
+its index on `(family, run_id)`. Each row references one existing run by
+primary key. The step assigns no families to older runs and preserves
+notes, run stamps and receipt hashes. Each 0.1.0 database takes every
+step from its version in one
 transaction, verified once, with one backup of its source version.
 
 ### Formats and metadata
@@ -1133,7 +1137,7 @@ transaction, verified once, with one backup of its source version.
   no reset and no "newer" claim. Any other role-less database above the current
   version is refused as unsupported. The supported older sources are v0.1.0's
   format, ledger v4 or history v8 with its released contract id, no `role`
-  row, and exactly the released topology, and ledger v5 and History v9 and v10
+  row, and exactly the released topology, and ledger v5 and History v9 through v11
   with exactly their frozen metadata and topology (`_FROZEN_VERSIONS`).
   `data_epoch` is not read; every 0.1.0 database is treated as epoch 8 (user decision).
 - Each database is judged and migrated on its own, in its own transaction (user decision). A pair left at different versions by an interrupted
@@ -1810,6 +1814,11 @@ compares the expected rail, writes the changes and checks the resulting
 records. After a failed acknowledgement a fresh connection compares both
 possible outcomes. An inconclusive read leaves the decision unresolved.
 Neither History nor the ledger is a fallback copy of the rail.
+
+The task record can carry the originating task id for
+[related desktop runs](HISTORY.md#related-desktop-runs). Earlier records
+omit `family_id` and retain their existing encoding. An omitted origin
+lets the task start its own family for future recordings.
 
 For an unresolved attempt, save the ledger instance used for its audit
 when available. Earlier records omit that field. They still carry the

@@ -75,7 +75,10 @@ def _await_pause(service, key):
         record = service._dispatcher.get(key)
         assert record.result is None, record.result
         if record.state == "paused":
-            return record
+            # A refused start publishes PAUSED after updating the record.
+            # Wait for its History flush before hashing both databases.
+            with service._dispatcher._publication_lock_for(key):
+                return service._dispatcher.get(key)
         sleep(0.01)
     raise AssertionError("expected pause")
 

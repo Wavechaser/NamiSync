@@ -259,7 +259,7 @@ export function createHistoryPage(createCommands) {
     const counts = element("p", "nami-history__counts");
     const summaryMessage = element("p", "nami-history__message");
     summary.append(summaryHeading, summaryTimes, note.root, outcome, notes, holds, folders, counts, summaryMessage);
-    // Open in Setup (M2-B6 O3), a sync run's only action, beside Back so a long
+    // Open in Setup (M2-B6 O3), beside Back so a long
     // summary never scrolls it away. While it runs it keeps focus aria-disabled,
     // as a paging button does; what it reports shows under the bar.
     const openSetup = button("Open in Setup", "nami-button nami-history__open-setup");
@@ -268,7 +268,17 @@ export function createHistoryPage(createCommands) {
       commands.openInSetup();
     });
     const detailBar = element("div", "nami-history__detail-bar");
-    detailBar.append(backButton, openSetup);
+    const earlier = button("Earlier related run", "nami-button", "arrow-left");
+    const later = button("Later related run", "nami-button", "arrow-right");
+    earlier.addEventListener("click", () => {
+      paging.release();
+      commands.openRun(model.detail?.summary?.earlier_related_run);
+    });
+    later.addEventListener("click", () => {
+      paging.release();
+      commands.openRun(model.detail?.summary?.later_related_run);
+    });
+    detailBar.append(backButton, earlier, later, openSetup);
     const setupMessage = element("p", "nami-history__setup-message");
     setupMessage.setAttribute("role", "status");
     const itemHeading = element("h3", "nami-history__items-heading", "Items");
@@ -291,7 +301,7 @@ export function createHistoryPage(createCommands) {
       root, filter, filterTrigger, filterGroup, dates, refresh, status, listView, listMessage,
       runViewport: runs.viewport,
       runBody: runs.body, runRows, newest, newer, older, backButton, detailView, summary, summaryHeading,
-      summaryTimes, note, outcome, notes, holds, folders, openSetup, setupMessage, counts, summaryMessage,
+      summaryTimes, note, outcome, notes, holds, folders, earlier, later, openSetup, setupMessage, counts, summaryMessage,
       itemMessage, itemViewport: itemTable.viewport,
       itemBody: itemTable.body,
       itemRows, first, previous, position, next, last,
@@ -439,6 +449,8 @@ export function createHistoryPage(createCommands) {
     const v = view;
     v.summaryHeading.hidden = run === null;
     v.summaryTimes.hidden = run === null;
+    v.earlier.hidden = run?.earlier_related_run == null;
+    v.later.hidden = run?.later_related_run == null;
     v.outcome.hidden = run === null;
     v.counts.hidden = run === null || run.activity_kind === "prune";
     v.notes.replaceChildren();
@@ -561,7 +573,7 @@ export function createHistoryPage(createCommands) {
   // note editor, to its field or the button that opens it.
   function focusTarget(focused, fromRun, toRun) {
     const v = view;
-    if (toRun !== null && fromRun === null) return v.backButton;
+    if (toRun !== null && fromRun !== toRun) return v.backButton;
     if (toRun === null && fromRun !== null) {
       const first = [...v.runBody.children].map((row) => parts.get(row)?.open).find(Boolean) ?? null;
       return [openButton(fromRun), first, v.filterTrigger].find(usable) ?? v.refresh;

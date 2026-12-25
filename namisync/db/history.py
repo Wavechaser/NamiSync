@@ -156,6 +156,8 @@ class HistoryContext:
     # The ledger instance the run records against. Stored beside the run,
     # outside its context hash; the runtime always supplies it.
     ledger_instance_id: str | None = None
+    # Navigation only. A resumed observer never changes an existing run's family.
+    family_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_token, str) or not isinstance(
@@ -176,6 +178,7 @@ class HistoryContext:
             "subject_id",
             "source_context",
             "target_context",
+            "family_id",
         ):
             value = getattr(self, field_name)
             if value is not None and not isinstance(value, str):
@@ -323,6 +326,8 @@ class HistoryRunSummary:
     error_message: str | None
     # The user's own text, outside every hash; None is no note.
     note: str | None
+    earlier_related_run: str | None = None
+    later_related_run: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1503,7 +1508,7 @@ class HistoryObserver:
             deferred_count=0,
             blocked_count=0,
         )
-        return int(
+        run_id = int(
             connection.execute(
                 """INSERT INTO history_runs(
                        run_token, session_id, activity_kind, host_key,
@@ -1537,6 +1542,12 @@ class HistoryObserver:
                 ),
             ).fetchone()["id"]
         )
+        if context.family_id is not None:
+            connection.execute(
+                "INSERT INTO history_desktop_runs(run_id, family) VALUES (?, ?)",
+                (run_id, context.family_id),
+            )
+        return run_id
 
     def _append_events(
         self,
@@ -1961,6 +1972,7 @@ class HistoryRepository:
                        SELECT run.*,
                               COALESCE(run.started_at, run.created_at)
                                   AS cursor_occurred_at,
+                              NULL AS earlier_related_run, NULL AS later_related_run,
                               {_WATERMARK_COLUMNS}, {_NOTE_COLUMN},
                               CASE WHEN run.terminal_payload_hash IS NOT NULL
                                    THEN run.duplicate_item_count
@@ -2038,6 +2050,16 @@ class HistoryRepository:
         try:
             row = self._connection.execute(
                 f"""SELECT run.*, {_WATERMARK_COLUMNS}, {_NOTE_COLUMN},
+                          (SELECT run_token FROM history_runs WHERE id = (
+                              SELECT run_id FROM history_desktop_runs
+                               WHERE family = desktop.family AND run_id < run.id
+                               ORDER BY run_id DESC LIMIT 1
+                          )) AS earlier_related_run,
+                          (SELECT run_token FROM history_runs WHERE id = (
+                              SELECT run_id FROM history_desktop_runs
+                               WHERE family = desktop.family AND run_id > run.id
+                               ORDER BY run_id ASC LIMIT 1
+                          )) AS later_related_run,
                           CASE WHEN run.terminal_payload_hash IS NOT NULL
                                THEN run.duplicate_item_count
                                ELSE COALESCE(SUM(CASE
@@ -2051,6 +2073,7 @@ class HistoryRepository:
                                    THEN 1 ELSE 0 END), 0) END
                               AS durable_rejected_event_count
                      FROM history_runs AS run
+                     LEFT JOIN history_desktop_runs AS desktop ON desktop.run_id = run.id
                      LEFT JOIN history_events AS event
                        ON event.run_id = run.id
                       AND run.terminal_payload_hash IS NULL
@@ -2968,6 +2991,8 @@ def _history_summary(
             None if row["error_message"] is None else str(row["error_message"])
         ),
         note=row["note"],
+        earlier_related_run=row["earlier_related_run"],
+        later_related_run=row["later_related_run"],
     )
 
 

@@ -328,8 +328,9 @@ retained Progress.
 
 Version numbers are boundary-specific, not one global product number. The
 active core event envelope is exact v5; the desktop bridge command/response
-envelope remains v1; and the persistence is ledger v6/history v11, to which
-v0.1.0's ledger v4/history v8, ledger v5 and History v9 and v10 migrate. Process-local workflow continuation is an unversioned typed semantic
+envelope remains v1; and the persistence is ledger v6/history v12, to which
+v0.1.0's ledger v4/history v8, ledger v5 and History v9 through v11 migrate.
+Process-local workflow continuation is an unversioned typed semantic
 checkpoint, not a wire protocol. The exact browser-facing `SessionEventView`
 carries nested core version 5, and current history cannot contain another event
 version.
@@ -1239,6 +1240,13 @@ An unresolved outcome prevents the affected action. The
 plan that can live in memory from a replacement, execution or Close.
 Reject corruption and incompatible formats. Discarding such an image loses
 the saved tabs and queue. History retains the audit independently.
+
+The desktop carries the originating task identity through replacements,
+including tasks that only planned. The runtime passes that identity to
+the History observer. [History](HISTORY.md#related-desktop-runs) records
+it when the run first commits, so related runs remain discoverable after
+the tabs and queue are gone. This link is for navigation only and does
+not affect recovery decisions, receipt hashes or the ledger.
 
 **Launch after interruption.** The store's exclusive owner reconciles
 only its own unresolved admissions. Hold ownership through worker exit,

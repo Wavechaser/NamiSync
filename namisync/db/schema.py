@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 LEDGER_SCHEMA_VERSION = 6
-HISTORY_SCHEMA_VERSION = 11
+HISTORY_SCHEMA_VERSION = 12
 # The core formats each current schema embeds, stored as ``format.<name>``
 # rows with their ``FORMAT_VERSIONS`` values. A core format change therefore
 # needs a new schema version and its migration (tests pin these sets), unless
@@ -56,7 +56,7 @@ _RELEASED_HISTORY_TOPOLOGY_SHA256 = (
 # aside), never derived from the current sources. A database of an older
 # version this table names classifies as older and supported only when both
 # match. The 0.1.0 imports build their targets to the same pins. Tests check
-# the pins against the saved v5/v9 pair and the saved History v10.
+# the pins against the saved v5/v9 pair and the saved History v10 and v11.
 _FROZEN_VERSIONS: dict[tuple[str, int], tuple[str, tuple[tuple[str, str], ...]]] = {
     ("ledger", 5): (
         "f8e829df9f497b1bae8762cc82c28d55c613165d44a1aff5aaff43d7fe7c52b5",
@@ -77,6 +77,13 @@ _FROZEN_VERSIONS: dict[tuple[str, int], tuple[str, tuple[tuple[str, str], ...]]]
         "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd",
         (
             ("role", "history"), ("schema_version", "10"), ("format.event", "5"),
+            ("format.numeric", "1"), ("format.preimage", "1"), ("format.recording", "1"),
+        ),
+    ),
+    ("history", 11): (
+        "c8cc4eae3811f1f937e3b20eb93795e6f7c411e112406152c6aa46ff50f70845",
+        (
+            ("role", "history"), ("schema_version", "11"), ("format.event", "5"),
             ("format.numeric", "1"), ("format.preimage", "1"), ("format.recording", "1"),
         ),
     ),
@@ -597,11 +604,20 @@ CREATE TABLE history_notes (
     note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND {HISTORY_NOTE_CHARACTERS})
 ) STRICT, WITHOUT ROWID;
 """)
+# Only newly recorded desktop runs supply a family. Older runs stay unlinked.
+HISTORY_V12_DESKTOP_RUNS = _statements("""
+CREATE TABLE history_desktop_runs (
+    run_id INTEGER PRIMARY KEY REFERENCES history_runs(id),
+    family TEXT NOT NULL
+) STRICT;
+CREATE INDEX history_desktop_runs_family_idx ON history_desktop_runs(family, run_id);
+""")
 # (role, the version that added them) -> additions that leave existing objects intact.
 _ADDED_STATEMENTS = {
     ("ledger", 6): LEDGER_V6_INDEXES,
     ("history", 10): HISTORY_V10_PRUNING,
     ("history", 11): HISTORY_V11_NOTES,
+    ("history", 12): HISTORY_V12_DESKTOP_RUNS,
 }
 
 _HISTORY_STATEMENTS = _statements(f"""
@@ -1207,7 +1223,7 @@ CREATE TABLE history_phases (
     CHECK(bytes_done >= 0),
     CHECK(bytes_total IS NULL OR bytes_total >= bytes_done)
 ) STRICT;
-""") + HISTORY_V10_PRUNING + HISTORY_V11_NOTES
+""") + HISTORY_V10_PRUNING + HISTORY_V11_NOTES + HISTORY_V12_DESKTOP_RUNS
 
 
 _SchemaObject = tuple[str, str, str, str | None]

@@ -391,6 +391,7 @@ def test_desktop_commit_survives_process_death(tmp_path, transition, side):
         assert len(tasks) == 1 and tasks[0]["kind"] == "sync-plan" and not tasks[0]["unresolved"]
     elif transition in ("replace", "cleanup"):
         assert tasks[-1]["predecessor_id"] == before[0]["task_id"]
+        assert tasks[-1]["family_id"] == before[0]["task_id"]
         assert tasks[-1]["predecessor_session"] == before[0]["session_id"]
         assert tasks[-1]["task_id"] != before[0]["task_id"]
         if transition == "replace" or side == "before":

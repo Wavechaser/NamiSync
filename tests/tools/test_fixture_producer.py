@@ -192,19 +192,21 @@ def test_v5_producer_runs_only_at_ledger_5_and_history_9(
             assert not output.exists()
 
 
-def test_history_v10_producer_runs_only_at_history_10(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("requested", (10, 11))
+def test_history_producer_runs_only_at_the_requested_schema(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, requested: int,
 ) -> None:
     with monkeypatch.context() as patched:
-        patched.setattr(schema, "HISTORY_SCHEMA_VERSION", 10)
-        history_v10.require_schema_version()
-    for version in (9, 11):
+        patched.setattr(schema, "HISTORY_SCHEMA_VERSION", requested)
+        history_v10.require_schema_version(requested)
+    for version in (requested - 1, requested + 1):
         with monkeypatch.context() as patched:
             patched.setattr(schema, "HISTORY_SCHEMA_VERSION", version)
             with pytest.raises(history_v10.Refused, match="not regenerated from another"):
-                history_v10.require_schema_version()
+                history_v10.require_schema_version(requested)
             output = tmp_path / str(version)
-            assert history_v10.main([str(output)]) == 2
+            args = [] if requested == 10 else ["--schema", "11"]
+            assert history_v10.main([str(output), *args]) == 2
             assert not output.exists()
 
 

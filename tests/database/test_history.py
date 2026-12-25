@@ -381,6 +381,39 @@ def test_attempt_lookup_matches_either_identity_and_preserves_a_late_terminal(tm
             assert not any("history_events" in query for query in reads)
 
 
+def test_detail_seeks_the_nearest_recorded_runs_without_rewriting_an_open_run(tmp_path):
+    family, other = "task-" + "a" * 32, "task-" + "b" * 32
+    with HistoryStore(tmp_path / "history.db", clock=FakeClock()) as store:
+        # Time runs backwards. A family-less run stays that way on reopening.
+        for i, origin in enumerate((family, None, other, family, family), start=1):
+            record = SessionRecord(SessionId(f"{i:032x}"), "sync", SessionState.PENDING,
+                                   (), b"opaque", True, i, NOW - timedelta(seconds=i))
+            context = HistoryContext(str(i), "host", family_id=origin)
+            observer = store.observer(record, context)
+            observer.on_event(_envelope(record, 1, StateChanged(SessionState.PENDING)))
+            observer.close()
+            reopened = replace(context, family_id=other if origin == family else family)
+            store.observer(record, reopened).finalize(OperationResult(SessionState.COMPLETED))
+
+        with HistoryRepository(store.path) as repository:
+            rows = repository.list_summaries()
+            assert [row.run_token for row in rows] == list("12345")
+            assert all(row.earlier_related_run is row.later_related_run is None for row in rows)
+            reads = []
+            repository._connection.set_trace_callback(reads.append)
+            middle = repository.get_summary("4")
+            repository._connection.set_trace_callback(None)
+            assert (middle.earlier_related_run, middle.later_related_run) == ("1", "5")
+            assert repository.get_summary("1").later_related_run == "4"
+            assert repository.get_summary("5").earlier_related_run == "4"
+            for token in ("2", "3"):
+                isolated = repository.get_summary(token)
+                assert isolated.earlier_related_run is isolated.later_related_run is None
+            detail, = (query for query in reads if "history_desktop_runs" in query)
+            plan = [row[3] for row in repository._connection.execute("EXPLAIN QUERY PLAN " + detail)]
+            assert sum("history_desktop_runs_family_idx" in step for step in plan) == 2, plan
+
+
 def test_history_finalization_round_trips_summary_items_events_and_phases(
     tmp_path: Path,
 ) -> None:
@@ -1269,7 +1302,7 @@ def test_failed_window_commit_is_absent_and_keeps_its_bounded_pending_data(
         finally:
             connection.close()
 
-        observer = store.observer(record, HistoryContext("run-1", "host-1"))
+        observer = store.observer(record, HistoryContext("run-1", "host-1", family_id="task-" + "a" * 32))
         with pytest.raises(RecordingError, match="event write rejected"):
             observer.on_event(_envelope(record, 1, _item(1)))
 
@@ -1277,6 +1310,7 @@ def test_failed_window_commit_is_absent_and_keeps_its_bounded_pending_data(
         assert 0 < observer.pending_bytes <= policy.max_bytes
         with closing(connect_history_writer(path)) as connection:
             connection.execute("DROP TRIGGER reject_history_event")
+            assert not connection.execute("SELECT 1 FROM history_desktop_runs").fetchall()
         with HistoryRepository(path) as repository:
             with pytest.raises(KeyError):
                 repository.get_summary("run-1")

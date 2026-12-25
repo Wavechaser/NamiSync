@@ -288,7 +288,10 @@ counts and bounded phases, using the same workflow classification as live result
 views, plus the run's ledger membership (`current`, `earlier`, `unrecorded` or
 `unknown`, by the [DATABASE](DATABASE.md#ledger-instance-and-ids) read rule;
 `read_ledger=False` reads no ledger and reports `unknown`, or `unrecorded` as
-always). Items and reliable receipts are separate bounded page views; a
+always). A single run's detail includes the nearest earlier and later
+[related desktop run](HISTORY.md#related-desktop-runs) tokens when present.
+Both fields are null in list results.
+Items and reliable receipts are separate bounded page views; a
 `HistoryEventView` exposes sequence/time/schema/body type,
 disposition/hash/link/rejection metadata and an optional body rather than
 fabricating a live session event for a hash-only receipt. All detail readback
@@ -1042,7 +1045,7 @@ tab for the missing audit and leaves the last proven run link unchanged.
 | It ran, and every run's audit is ok | closed | its last run |
 | It ran, and any run's audit is degraded | kept, reason `audit-degraded` | its last run |
 
-A run is an execution, scan or integrity session that ended with disposition
+For Previous run, a run is an execution, scan or integrity session that ended with disposition
 `ran`. Planning is not one, whatever its audit, and neither is a canceled scan
 nor a session canceled or refused before it started; a scan that failed is one.
 The last run is the task's execution once that ran, whatever checks or scans
@@ -1086,6 +1089,16 @@ selection, session and slot as they were:
 
 The child keeps the predecessor task, session and run token. While the
 old task remains listed, its disposition determines the reason shown.
+
+For [History navigation](HISTORY.md#related-desktop-runs) the desktop
+also carries the originating task id through every replacement and
+follow-up session. A separate Plan again task starts its own family.
+Before submitting to the dispatcher, the service reads the origin once
+under the saved task lock. It passes that same value to the synchronous
+audit factory through the runtime and to the recovery write after
+attachment. The runtime clears the submission context on return or
+refusal. A reopened held or paused session supplies the origin from
+its saved task.
 
 The registry owns a single ordered sequence of task ids. It starts with
 the saved ids. A new shell or Plan again reserves a place at the end.

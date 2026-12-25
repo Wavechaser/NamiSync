@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Follow related runs in History (2026-12-25)
+
+Move between recorded scans, checks and Sync executions on a desktop
+task and its replacements. History keeps these links after tasks close.
+The History v12 update leaves earlier records unlinked. Previous run
+still opens the Sync execution when a check followed it.
+
 #### Resume standalone integrity checks (2026-12-25)
 
 The desktop resumes saved Verify, Baseline and Rebaseline runs with

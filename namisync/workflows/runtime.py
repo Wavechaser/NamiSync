@@ -11,6 +11,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
@@ -634,6 +635,7 @@ class LocalWorkflowRuntime:
         self._preset_store = PresetStore(self.settings_path.parent / "presets.json")
         self.presets_path = self._preset_store.path
         self.clock = clock or SystemClock()
+        self._desktop_family = ContextVar[str | None]("desktop_family", default=None)
         self.history_window_policy = DEFAULT_HISTORY_WINDOW_POLICY
         detected_host = platform.node().strip() or "unknown-host"
         self.host_key = host_key or detected_host
@@ -1986,6 +1988,15 @@ class LocalWorkflowRuntime:
         return RecoveryExecution(plan_request_id, revision, commitment, continuation.verify_after_execute)
 
     @contextmanager
+    def desktop_submission(self, family_id: str) -> Iterator[None]:
+        """The dispatcher calls the audit factory synchronously during submission."""
+        token = self._desktop_family.set(family_id)
+        try:
+            yield
+        finally:
+            self._desktop_family.reset(token)
+
+    @contextmanager
     def recovery_admission(self, kind: str, request: object) -> Iterator[str | None]:
         """Also covers plans, which have no audit observer."""
         try:
@@ -2092,6 +2103,7 @@ class LocalWorkflowRuntime:
             subject_kind=None if task.execution else "location",
             subject_id=None if task.execution else str(queue.location_id),
             ledger_instance_id=task.ledger_instance_id,
+            family_id=task.history_family,
         )
 
     def held_record(self, task: RecoveryTask, run: HistoryAttempt | None) -> SessionRecord | None:
@@ -2786,6 +2798,7 @@ class LocalWorkflowRuntime:
                     activity_kind="sync",
                     source_context=plan_value.source_root.path,
                     target_context=plan_value.target_root.path,
+                    family_id=self._desktop_family.get(),
                 ),
             )
         if record.kind == INVENTORY_KIND:
@@ -2814,6 +2827,7 @@ class LocalWorkflowRuntime:
                 subject_kind="location",
                 subject_id=_location_subject_id(request.binding),
                 ledger_instance_id=request.ledger_instance_id,
+                family_id=self._desktop_family.get(),
             ),
         )
 
@@ -4769,6 +4783,8 @@ def _history_summary_view(
         subject_location=_history_location(value, ledger, membership),
         unfinished=_unfinished_run(value),
         note=value.note,
+        earlier_related_run=value.earlier_related_run,
+        later_related_run=value.later_related_run,
     )
 
 

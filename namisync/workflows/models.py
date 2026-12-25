@@ -1108,6 +1108,9 @@ class HistoryRunSummaryView:
     unfinished: UnfinishedRunView | None
     # The user's note on the run, or None.
     note: str | None
+    # Nearest run tokens in recording order, on detail only.
+    earlier_related_run: str | None = None
+    later_related_run: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

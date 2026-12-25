@@ -266,6 +266,7 @@ const invalidLists = {
   "an uppercase run token": listing([{ ...run(whole), run_token: "A".repeat(32) }]),
   "a sync run whose ledger was not recorded": listing([{ ...run(whole), ledger_membership: "unrecorded" }]),
   "a run without a note field": listing([(({ note: _, ...rest }) => rest)(run(whole))]),
+  "relationships in a list": listing([{ ...run(whole), earlier_related_run: prefix }]),
   "an empty note": listing([{ ...run(whole), note: "" }]),
   "a note past its bound": listing([{ ...run(whole), note: "x".repeat(257) }]),
   "a note past its bound in astral characters": listing([{ ...run(whole), note: `${run(whole).note}x` }]),
@@ -313,7 +314,13 @@ for (const token of [whole, prefix, open, verify]) {
 }
 await accepts(() => bridge.readHistoryRun(whole), { state: "unknown-run", reason: null, run: null });
 await accepts(() => bridge.readHistoryRun(whole), unreadable("run", "damaged"));
+const linked = (earlier, later) => ({ ...replies.runs[whole],
+  run: { ...run(whole), earlier_related_run: earlier, later_related_run: later } });
+await accepts(() => bridge.readHistoryRun(whole), linked(open, prefix));
 for (const [label, reply] of Object.entries({
+  "link to itself": linked(whole, null),
+  "invalid link": linked(null, "unknown"),
+  "same run in both directions": linked(prefix, prefix),
   "another run": replies.runs[prefix],
   "an unknown run with a summary": { ...replies.runs[whole], state: "unknown-run" },
   "a found run without one": { state: "found", reason: null, run: null },

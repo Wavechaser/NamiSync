@@ -276,6 +276,73 @@ def _reopen(desktop):
     desktop.store = _open_saved_tasks(desktop.service, desktop.registry, desktop.ledger.with_name("recovery.db"))
 
 
+def _assert_related_runs(service, *runs):
+    tokens = [None, *(run.request_id for run in runs), None]
+    for index, run in enumerate(runs, start=1):
+        detail = service.get_history_summary(run.request_id)
+        assert detail.earlier_related_run == tokens[index - 1]
+        assert detail.later_related_run == tokens[index + 1]
+
+
+def test_related_runs_cross_an_unexecuted_replacement_and_survive_losing_saved_tasks(durable):
+    d = durable
+    first = d.executed()
+    (d.source / "independent.txt").write_text("second")
+    again = _then(d, d.registry.start_plan_again(
+        first.task_id, source_mount=None, target_mount=None,
+        command_id=next(d.ids), wire_intent=("plan-again", first.task_id),
+    ))
+    independent = _then(d, d.begin_execution(again))
+    refresh = _then(d, d.begin_refresh(first))
+    middle = _then(d, d.replace(refresh))
+    _reopen(d)
+    (d.source / "third.txt").write_text("third")
+    last = _then(d, d.replace(middle))
+    assert d.listed()[last.task_id].predecessor == TaskPredecessorView(middle.task_id, first.request_id, None)
+    final = _then(d, d.begin_execution(last))
+    assert d.close(final) == "closed"
+    # The independent task is still saved when the recovery image is lost.
+    d.registry.begin_close()
+    assert d.service.close().complete
+    d.store.path.rename(d.store.path.with_suffix(".lost"))
+    _reopen(d)
+    assert not d.listed()
+    assert {row.run_token for row in d.service.list_history()} == {
+        first.request_id, independent.request_id, refresh.request_id, final.request_id,
+    }
+    _assert_related_runs(d.service, first, refresh, final)
+    _assert_related_runs(d.service, independent)
+
+
+def test_a_refused_inventory_replacement_opens_history_but_creates_no_link(durable, monkeypatch):
+    d = durable
+    scan = d.scanned()
+    refresh = _then(d, d.begin_refresh(scan))
+    check = _then(d, d.begin_integrity(refresh))
+    opened = []
+    audit = d.service._dispatcher._audit_factory
+
+    def observe(record):
+        observer = audit(record)
+        opened.append(record.checkpoint.request_id)
+        return observer
+
+    with monkeypatch.context() as patch:
+        patch.setattr(d.service._dispatcher, "_audit_factory", observe)
+        patch.setattr(d.store, "_commit", _save_fails)
+        assert d.replace(check) == {"error": "save_refused"}
+    refused, = opened
+    with pytest.raises(KeyError):
+        d.service.get_history_summary(refused)
+    _assert_related_runs(d.service, scan, refresh, check)
+    other = d.scanned()
+    child = _then(d, d.replace(check))
+    assert d.close(child) == d.close(other) == "closed"
+    assert not d.store.read()
+    _assert_related_runs(d.service, scan, refresh, check, child)
+    _assert_related_runs(d.service, other)
+
+
 @pytest.mark.parametrize("changed", [False, True])
 def test_restored_planning_starts_from_defaults_without_an_old_selection(durable, monkeypatch, changed):
     d = durable
@@ -538,6 +605,7 @@ def test_reopened_held_check_keeps_execution_as_previous_run(durable):
     _reopen(d)
     child = _then(d, d.replace(check))
     assert d.listed()[child.task_id].predecessor.run_token == execution.request_id
+    _assert_related_runs(d.service, execution, check)
 
 
 def test_close_waits_for_the_reopened_replacement_and_reuses_its_receipt(durable):
@@ -1732,6 +1800,8 @@ def test_saved_queue_carries_a_missing_history_prefix_across_a_second_hold(durab
     assert d.ended(run) == "completed"
     audit, = _sync_history(d)
     assert audit.run_token == run.request_id and audit.audit_status == "degraded"
+    refresh = _then(d, d.begin_refresh(run))
+    _assert_related_runs(d.service, run, refresh)
 
 
 @pytest.mark.parametrize("evidence", ("context", "ledger", "read", "observer", "recorded", "started", "terminal"))

@@ -32,6 +32,9 @@ dist/
 !/tests/assets/history_v10/history.db
 !/tests/assets/history_v10/history.db-wal
 !/tests/assets/history_v10/history.db-shm
+!/tests/assets/history_v11/history.db
+!/tests/assets/history_v11/history.db-wal
+!/tests/assets/history_v11/history.db-shm
 
 .synctrash/
 *.synctmp-*

@@ -67,11 +67,7 @@ from namisync.interfaces.database_guidance import cli_error
 
 from _child_process import WAIT_SECONDS, Child, run_child
 from _db_fixtures import damage_table_pages
-from _history_v10_fixture import (
-    HISTORY_V10_FIXTURE,
-    HISTORY_V10_PROVENANCE,
-    copy_history_v10,
-)
+import _history_v10_fixture as saved_history
 from _released_fixture import (
     carried_rows,
     copy_released_pair,
@@ -99,6 +95,7 @@ PINNED_FORMATS = {
     ("history", 9): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
     ("history", 10): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
     ("history", 11): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
+    ("history", 12): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
 }
 _HOLD_SQLITE = """
 import sqlite3, sys
@@ -766,13 +763,10 @@ def test_ledger_v6_is_pinned_so_the_next_change_must_be_a_step(tmp_path: Path) -
         )
 
 
-# --- History v10 to v11 (M2-B11) -------------------------------------------------
+# --- History v10 and v11 to v12 -------------------------------------------------
 
-# `tests/assets/history_v10/` holds a History written by this product at schema
-# 10, before any later step; `tools/fixtures/history_v10.py` is the method and
-# `PROVENANCE.json` the record. The product's frozen v10 pins are these
-# literals. History v11 is pinned as ledger v6 is above; the step that replaces
-# v11 moves its literals into ``_FROZEN_VERSIONS``.
+# Each saved History predates its next step. History v12 is pinned as ledger
+# v6 is above. Its successor moves its literals into ``_FROZEN_VERSIONS``.
 HISTORY_V10_TOPOLOGY = (
     "0a4618cf0011d848388af43f9ea55ddfb0d679c0d655fe3dd81cf315b6fdcabd", 32,
 )
@@ -788,6 +782,10 @@ HISTORY_V11_TOPOLOGY = (
     "c8cc4eae3811f1f937e3b20eb93795e6f7c411e112406152c6aa46ff50f70845", 33,
 )
 HISTORY_V11_METADATA = {**HISTORY_V10_METADATA, "schema_version": "11"}
+HISTORY_V12_TOPOLOGY = (
+    "ab169c754f684e694df8385cf2e7292e62a3aff086a00c0003557d866f1eade6", 35,
+)
+HISTORY_V12_METADATA = {**HISTORY_V11_METADATA, "schema_version": "12"}
 
 
 def _history_rows(main: Path) -> dict[str, list[tuple]]:
@@ -806,16 +804,17 @@ def _history_rows(main: Path) -> dict[str, list[tuple]]:
         }
 
 
-def test_the_saved_history_v10_steps_to_v11_with_its_recorded_rows(
-    tmp_path: Path,
+@pytest.mark.parametrize("version", (10, 11))
+def test_the_saved_history_steps_to_v12_with_its_recorded_rows(
+    tmp_path: Path, version: int,
 ) -> None:
-    recorded = HISTORY_V10_PROVENANCE
-    assert sorted(path.name for path in HISTORY_V10_FIXTURE.iterdir()) == sorted(
+    recorded = saved_history.PROVENANCE[version]
+    assert sorted(path.name for path in saved_history.FIXTURES[version].iterdir()) == sorted(
         [*recorded["files"], "PROVENANCE.json"]
     )
     assert recorded["product_tree_clean"] is True
     assert all(step["exit"] == step["expected"] for step in recorded["steps"])
-    history = copy_history_v10(tmp_path / "data")
+    history = saved_history.copy_history(tmp_path / "data", version)
     for name, identity in recorded["files"].items():
         data = (history.parent / name).read_bytes()
         assert (len(data), hashlib.sha256(data).hexdigest()) == (
@@ -828,7 +827,7 @@ def test_the_saved_history_v10_steps_to_v11_with_its_recorded_rows(
     for name, expected in recorded["databases"].items():
         main = history.parent / name
         with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
-            assert classify_database(connection, history=True) == 10, name
+            assert classify_database(connection, history=True) == version, name
             assert dict(connection.execute("SELECT key, value FROM schema_metadata")) == (
                 expected["schema_metadata"]
             ), name
@@ -865,15 +864,21 @@ def test_the_saved_history_v10_steps_to_v11_with_its_recorded_rows(
     with acquire_database_claim(history, exclusive=True) as claim:
         result = migrate_database(history, history=True, claim=claim)
 
-    assert result.source_version == 10
+    assert result.source_version == version
     assert result.backup is not None
-    assert result.backup.name.startswith("history.db.backup-v10-")
+    assert result.backup.name.startswith(f"history.db.backup-v{version}-")
     assert _history_rows(result.backup) == rows
-    assert _history_rows(history) == {**rows, "history_notes": []}
+    assert _history_rows(history) == {"history_notes": [], **rows, "history_desktop_runs": []}
     assert _classify_cold(history, history=True) == "current"
     # The product's reader accounts for every item a prune removed.
     with HistoryRepository(history) as repository:
         assert len(repository.list_summaries()) == len(runs)
+        if version == 11:
+            [(token, note)] = rows["history_notes"]
+            summary = repository.get_summary(token)
+            assert summary.note == note == "Last sync before migration"
+            assert summary.earlier_related_run is summary.later_related_run is None
+            assert len(repository.get_item_page(token).items) == summary.item_count > 0
 
 
 def _assert_history(main: Path, topology: tuple[str, int], metadata: dict[str, str]) -> None:
@@ -883,25 +888,29 @@ def _assert_history(main: Path, topology: tuple[str, int], metadata: dict[str, s
         assert dict(connection.execute("SELECT key, value FROM schema_metadata")) == metadata
 
 
-def test_the_frozen_history_v10_is_what_the_saved_file_was_made_under(tmp_path: Path) -> None:
-    digest, rows = schema_module._FROZEN_VERSIONS[("history", 10)]
-    assert (digest, dict(rows)) == (HISTORY_V10_TOPOLOGY[0], HISTORY_V10_METADATA)
+@pytest.mark.parametrize(("version", "topology", "metadata"), (
+    (10, HISTORY_V10_TOPOLOGY, HISTORY_V10_METADATA),
+    (11, HISTORY_V11_TOPOLOGY, HISTORY_V11_METADATA),
+))
+def test_the_frozen_history_is_what_the_saved_file_was_made_under(
+    tmp_path: Path, version: int, topology: tuple[str, int], metadata: dict[str, str],
+) -> None:
+    digest, rows = schema_module._FROZEN_VERSIONS[("history", version)]
+    assert (digest, dict(rows)) == (topology[0], metadata)
     with closing(sqlite3.connect(":memory:")) as connection:
-        for statement in schema_module._frozen_statements(True, 10):
+        for statement in schema_module._frozen_statements(True, version):
             connection.execute(statement)
         built = schema_module._schema_topology(connection)
-    assert (schema_module._topology_digest(built), len(built)) == HISTORY_V10_TOPOLOGY
-    _assert_history(
-        copy_history_v10(tmp_path / "data"), HISTORY_V10_TOPOLOGY, HISTORY_V10_METADATA,
-    )
+    assert (schema_module._topology_digest(built), len(built)) == topology
+    _assert_history(saved_history.copy_history(tmp_path / "data", version), topology, metadata)
 
 
-@pytest.mark.parametrize("source", ("fresh", "v8", "v9", "v10"))
-def test_history_v11_is_pinned_so_the_next_change_must_be_a_step(
+@pytest.mark.parametrize("source", ("fresh", "v8", "v9", "v10", "v11"))
+def test_history_v12_is_pinned_so_the_next_change_must_be_a_step(
     tmp_path: Path, source: str,
 ) -> None:
-    assert HISTORY_SCHEMA_VERSION == 11
-    assert dict(schema_module._metadata_rows(True, None)) == HISTORY_V11_METADATA
+    assert HISTORY_SCHEMA_VERSION == 12
+    assert dict(schema_module._metadata_rows(True, None)) == HISTORY_V12_METADATA
     if source == "fresh":
         main = initialize_history(tmp_path / "data" / "history.db")
     else:
@@ -910,12 +919,15 @@ def test_history_v11_is_pinned_so_the_next_change_must_be_a_step(
         elif source == "v9":
             main = copy_v5_pair(tmp_path / "data")[1]
         else:
-            main = copy_history_v10(tmp_path / "data")
+            main = saved_history.copy_history(tmp_path / "data", int(source[1:]))
         with acquire_database_claim(main, exclusive=True) as claim:
             assert f"v{migrate_database(main, history=True, claim=claim).source_version}" == source
 
-    _assert_history(main, HISTORY_V11_TOPOLOGY, HISTORY_V11_METADATA)
-    assert _history_rows(main)["history_notes"] == []
+    _assert_history(main, HISTORY_V12_TOPOLOGY, HISTORY_V12_METADATA)
+    rows = _history_rows(main)
+    assert rows["history_desktop_runs"] == []
+    if source != "v11":
+        assert rows["history_notes"] == []
 
 
 def test_cascade_deletes_on_a_stepped_ledger_look_correspondence_up_by_both_indexes(
@@ -1724,12 +1736,13 @@ def test_role_less_database_above_current_is_unsupported_not_newer(
 ) -> None:
     # Only a database whose role row names this role can be from a newer NamiSync.
     main = copy_released_role(tmp_path / "data", history=history)
+    newer = (HISTORY_SCHEMA_VERSION if history else LEDGER_SCHEMA_VERSION) + 1
     with closing(sqlite3.connect(main)) as connection:
         with connection:
             connection.execute(
-                "UPDATE schema_metadata SET value = '12' WHERE key = 'schema_version'"
+                "UPDATE schema_metadata SET value = ? WHERE key = 'schema_version'", (str(newer),),
             )
-    with pytest.raises(SchemaResetRequired, match="schema version 12") as raised:
+    with pytest.raises(SchemaResetRequired, match=f"schema version {newer}") as raised:
         probe_database_file_contract(main, history=history)
     assert type(raised.value) is SchemaResetRequired
     assert "newer" not in str(raised.value).lower()

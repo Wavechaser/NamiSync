@@ -142,6 +142,10 @@ def test_queue_frames_belong_only_to_the_exact_admission_and_store(tmp_path, cha
         store.prepare(lambda item: None, pytest.fail)
         store.publish()
         store.commit((), (task,), [b"first", b"second"])
+        # The original queued format has no family field, even as JSON null.
+        with closing(sqlite3.connect(path)) as conn:
+            assert b'"family_id"' not in conn.execute("SELECT body FROM tasks").fetchone()[0]
+        assert store.read()[0].history_family == task.task_id
         assert tuple(store.load(task)) == (b"first", b"second")
         if change == "revision":
             revised = replace(task, queue=replace(queue, order=4))

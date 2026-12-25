@@ -13,7 +13,8 @@ the active count and request bounds described in `DEFENSE.md`.
 The external bridge contract is owned by `BRIDGE.md`; scalar and containment
 walls are owned by `DEFENSE.md` §1.3. Scoped recording continuation and terminal
 checkpoint cleanup are active below. Live events use v5; current persistence
-uses ledger v6/history v11 (migrated from v0.1.0's v4/v8 and from ledger v5 and History v9 and v10), including the corrected ledger/plan
+uses ledger v6/history v12 (migrated from v0.1.0's v4/v8 and from ledger v5
+and History v9 through v11), including the corrected ledger/plan
 identity hash contract. Prior event epochs
 have no supported decode or compatibility route; public paths reject them and
 no positive compatibility fixture remains.
@@ -271,6 +272,9 @@ request is either a legal transition or a typed rejection with no state change.
 The transition table reserves `INTERRUPTED` as resumable. No live producer
 sets it. [Desktop recovery](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
 can report an interrupted task without creating a session.
+`RecoveryTask.history_family` identifies the originating desktop task for
+[History navigation](HISTORY.md#related-desktop-runs). A saved task with no
+recorded origin uses its own identity. This value confers no authority to resume.
 
 `PENDING` to `PAUSED` holds a session that is waiting to run. Only the
 dispatcher's Pause all takes it; pausing one pending session stays an illegal

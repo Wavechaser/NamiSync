@@ -355,10 +355,14 @@ def test_history_reports_runs_detail_and_refusals(tmp_path: Path) -> None:
     code, listing, _events = _json("history", "--json", *databases)
     assert code == EXIT_SUCCESS
     assert [entry["run_token"] for entry in listing["runs"]] == [run]
+    assert listing["runs"][0]["earlier_related_run"] is None
+    assert listing["runs"][0]["later_related_run"] is None
 
     code, detail, _events = _json("history", run, "--json", *databases)
     assert code == EXIT_SUCCESS
     assert detail["run"]["headline"] == "success"
+    assert detail["run"]["earlier_related_run"] is None
+    assert detail["run"]["later_related_run"] is None
     assert [entry["item"]["path"] for entry in detail["items"]] == [_BIDI]
 
     code, unknown, _events = _json("history", "nope", "--json", *databases)

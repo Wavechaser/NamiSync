@@ -1871,6 +1871,14 @@ for a later page, that page under the new watermark, or the last page when it
 no longer exists. Back to runs shows the run page it left, or reads its place
 when that page was not listed.
 
+**Earlier related run** and **Later related run** appear beside Back
+when History knows a [neighbor](HISTORY.md#related-desktop-runs) in
+that direction. They follow the order History recorded runs on this
+task and its replacements, including scans and checks. Each opens a
+fresh summary and first item page, even outside the list filters.
+Focus moves to Back. The list, its filters and the return to the
+originating task stay in place. Previous run keeps its execution priority.
+
 Entered from a task's Previous run, the same button reads **Back to task** and opens
 that task's page as its rail card does. That holds for the one visit: Refresh and the
 run's item pages keep it, and entering History any other way, also on the run left

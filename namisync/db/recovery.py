@@ -83,6 +83,9 @@ def _present(path: Path, *, writer: bool) -> bool:
 
 def _encode(task: RecoveryTask) -> bytes:
     data = asdict(task)
+    if task.family_id is None:
+        # Preserve the exact bytes covered by older queued input checksums.
+        del data["family_id"]
     if task.queue is None:
         del data["queue"]
     else:
@@ -155,6 +158,7 @@ def _decode(body: bytes) -> RecoveryTask:
         data["queue"] = value
     task = RecoveryTask(**data)
     if (not _TASK.fullmatch(task.task_id) or not _ID.fullmatch(task.request_id)
+            or (task.family_id is not None and not _TASK.fullmatch(task.family_id))
             or not _ID.fullmatch(task.session_id)
             or any(type(flag) is not bool for flag in (task.unresolved, task.close_only, task.degraded, task.execution_ran))
             or (task.execution_ran and (task.last_run is None or task.options is None))

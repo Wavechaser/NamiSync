@@ -56,7 +56,7 @@ from _db_fixtures import (
     snapshot_ledger_instance as _instance,
     snapshot_query as _query,
 )
-from _history_v10_fixture import HISTORY_V10_BACKUPS, copy_history_v10
+import _history_v10_fixture as saved_history
 from _released_fixture import copy_released_pair
 from _v5_fixture import V5_BACKUPS, copy_v5_pair, v5_rows
 
@@ -782,28 +782,35 @@ def test_v9_history_upgrade_and_restore_keep_rows_and_add_only_empty_tables(tmp_
     assert v5_rows(history, tmp_path / "restored", history=True) == rows
     assert _counts(history) == {
         **_counts(backup), "history_prune_marks": 0, "history_prune_counts": 0,
-        "history_notes": 0,
+        "history_notes": 0, "history_desktop_runs": 0,
     }
 
 
-@pytest.mark.parametrize("name", HISTORY_V10_BACKUPS)
-def test_a_v10_history_backup_is_updated_in_the_restore_image(tmp_path: Path, name: str) -> None:
+@pytest.mark.parametrize(("version", "name"), [
+    (version, name) for version, names in saved_history.BACKUPS.items() for name in names
+])
+def test_an_older_history_backup_is_updated_in_the_restore_image(
+    tmp_path: Path, version: int, name: str,
+) -> None:
     ledger, history = _pair(tmp_path / "data")
     _write_note(history, "seeded", "written after the backup")
-    backup = copy_history_v10(tmp_path / "saved").with_name(name)
+    backup = saved_history.copy_history(tmp_path / "saved", version).with_name(name)
     original = backup.read_bytes()
     before = _counts(backup)
     runs = "SELECT * FROM history_runs ORDER BY id"
     events = "SELECT * FROM history_events ORDER BY run_id, event_seq"
     rows = _query(backup, runs), _query(backup, events)
-    assert "history_notes" not in before and rows[0] and rows[1]
+    assert "history_desktop_runs" not in before and rows[0] and rows[1]
+    assert ("history_notes" in before) == (version == 11)
+    notes = _notes(backup) if version == 11 else []
 
     restored = _restore(ledger, history, backup, role_history=True)
 
-    assert restored.updated_from == 10 and backup.read_bytes() == original
+    assert restored.updated_from == version and backup.read_bytes() == original
     assert _check(ledger, history, role_history=True).state is DatabaseCheckState.OK
     assert (_query(history, runs), _query(history, events)) == rows
-    assert _counts(history) == {**before, "history_notes": 0}
+    assert _counts(history) == {"history_notes": 0, **before, "history_desktop_runs": 0}
+    assert _notes(history) == notes
     # The replaced History's note stays with its backup and attaches to no restored run.
     assert _notes(restored.kept) == [("seeded", "written after the backup")]
 

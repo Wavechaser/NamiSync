@@ -39,6 +39,7 @@ from .schema import (
     HISTORY_SCHEMA_VERSION,
     HISTORY_V10_PRUNING,
     HISTORY_V11_NOTES,
+    HISTORY_V12_DESKTOP_RUNS,
     LEDGER_SCHEMA_VERSION,
     LEDGER_V6_INDEXES,
     RELEASED_HISTORY_SCHEMA_VERSION,
@@ -454,9 +455,16 @@ def _add_history_notes(connection: sqlite3.Connection, context: MigrationContext
     connection.execute("UPDATE schema_metadata SET value = '11' WHERE key = 'schema_version'")
 
 
+def _add_history_desktop_runs(connection: sqlite3.Connection, context: MigrationContext) -> None:
+    for statement in HISTORY_V12_DESKTOP_RUNS:
+        connection.execute(statement)
+    connection.execute("UPDATE schema_metadata SET value = '12' WHERE key = 'schema_version'")
+
+
 _LEDGER_V5 = MigrationStep("ledger", 5, 6, _add_correspondence_indexes)
 _HISTORY_V9 = MigrationStep("history", 9, 10, _add_history_pruning)
 _HISTORY_V10 = MigrationStep("history", 10, 11, _add_history_notes)
+_HISTORY_V11 = MigrationStep("history", 11, 12, _add_history_desktop_runs)
 # (role, source schema version) -> the step from it. Every version from the
 # oldest supported source to the current one must have an entry (tested).
 MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep | ReleasedImport] = {
@@ -465,6 +473,7 @@ MIGRATION_STEPS: Mapping[tuple[str, int], MigrationStep | ReleasedImport] = {
     ("history", _HISTORY_V8.source_version): _HISTORY_V8,
     ("history", _HISTORY_V9.source_version): _HISTORY_V9,
     ("history", _HISTORY_V10.source_version): _HISTORY_V10,
+    ("history", _HISTORY_V11.source_version): _HISTORY_V11,
 }
 
 

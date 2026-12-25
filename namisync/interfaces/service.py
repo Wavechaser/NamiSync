@@ -3751,7 +3751,7 @@ class NamiSyncService:
         def commit(record) -> bool:
             nonlocal accepted
             session_id = record.session_id
-            assert recovery is not None and task_id is not None
+            assert recovery is not None and task_id is not None and family_id is not None
             if not self._recovery_ready:
                 raise RecoveryRefused("The desktop databases have not been adopted.")
             prior = self._lifecycle.stage_start(admission, str(session_id), request_id)
@@ -3769,7 +3769,7 @@ class NamiSyncService:
                         task_id, str(session_id), kind, request_id, prior,
                         None if setup is None else setup.folders,
                         None if setup is None else self._runtime.recovery_options(setup.options),
-                        replacement, stamp, decision, queue, body,
+                        replacement, family_id, stamp, decision, queue, body,
                     )
                     saved = True
             except BaseException as error:
@@ -3835,11 +3835,15 @@ class NamiSyncService:
             return rollback
 
         try:
-            session_id = self._submit(
-                kind, request, AdmissionAttachment(
-                    attach, rollback, commit=commit if recovery is not None else None,
-                ), ledger_epoch,
-            )
+            family_id = None
+            if recovery is not None:
+                family_id = recovery.history_family(task_id if replacement is None else replacement[0])
+            with self._runtime.desktop_submission(family_id) if family_id is not None else nullcontext():
+                session_id = self._submit(
+                    kind, request, AdmissionAttachment(
+                        attach, rollback, commit=commit if recovery is not None else None,
+                    ), ledger_epoch,
+                )
         except BaseException as error:
             if accepted is not None:
                 retire_exception_graph(error)

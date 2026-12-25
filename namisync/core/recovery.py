@@ -69,6 +69,12 @@ class RecoveryTask:
     execution_ran: bool = False
     execution: RecoveryExecution | None = None
     queue: RecoveryQueue | None = None
+    family_id: str | None = None
+
+    @property
+    def history_family(self) -> str:
+        """An older saved task starts its own History family."""
+        return self.family_id or self.task_id
 
 
 class RecoveryRefused(RuntimeError):

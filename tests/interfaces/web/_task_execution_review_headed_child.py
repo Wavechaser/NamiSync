@@ -40,7 +40,7 @@ _RETENTION = frozenset({
 _ACTIONS = frozenset({
     "copiedActionVisible", "copiedResultVisible", "copiedRowVisible",
     "fallbackVisible", "ordinaryResultVisible", "ordinaryRowVisible",
-    "closedBoth", "refreshSubmittedOnce",
+    "closedBoth", "refreshSubmittedOnce", "relatedRuns",
 })
 _WAIT_REVIEW_DIAGNOSTIC = frozenset({
     "stageExecuteReady", "stageCaptureReady", "nativeConfirmed",
@@ -1437,6 +1437,20 @@ _PAGE = r"""
   const ordinaryResultVisible = ordinaryResult.isConnected;
   const ordinaryRow = visibleFact(blockedInventory, '.nami-inventory-review__rows [data-integrity-state="verified"]');
   const ordinaryRowVisible = ordinaryRow !== null;
+  // The last verification followed Refresh on the second task.
+  document.querySelector('.nami-task-rail__history').click();
+  const latest = await until(() => visibleFact(document, '.nami-history__list .nami-history__open'), 'last run');
+  latest.click();
+  const onRun = (kind) => visibleFact(document, '.nami-history__summary-heading')?.textContent === kind + ' run';
+  const related = (direction) => [...document.querySelectorAll('.nami-history__detail-bar button')]
+    .find(value => value.checkVisibility() && value.textContent === direction + ' related run');
+  (await until(() => onRun('Verification') && related('Earlier'), 'verification to refresh')).click();
+  (await until(() => onRun('Inventory scan') && related('Earlier'), 'refresh to execution')).click();
+  (await until(() => onRun('Sync') && !related('Earlier') && related('Later'), 'execution to refresh')).click();
+  (await until(() => onRun('Inventory scan') && related('Later'), 'refresh to verification')).click();
+  const relatedRuns = await until(() => onRun('Verification') && !related('Later'), 'last verification');
+  blockedCard.click();
+  await until(() => blockedCard.ariaCurrent === 'page', 'return from History');
   const blockedClose = blockedCard.parentElement?.querySelector('.nami-task-rail__close');
   if (!(blockedClose instanceof HTMLButtonElement) || blockedClose.disabled) throw new Error('blocked Close unavailable');
   blockedClose.click();
@@ -1447,7 +1461,7 @@ _PAGE = r"""
     retention,
     actions: {
       copiedActionVisible, copiedResultVisible, copiedRowVisible, fallbackVisible,
-      ordinaryResultVisible, ordinaryRowVisible, closedBoth, refreshSubmittedOnce,
+      ordinaryResultVisible, ordinaryRowVisible, closedBoth, refreshSubmittedOnce, relatedRuns,
     },
   };
 })()

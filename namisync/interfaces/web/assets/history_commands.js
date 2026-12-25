@@ -323,7 +323,9 @@ export function createHistoryCommands({ nav, render, openInSetup, taskOpen, show
   // Opening a run and going back are moves within History. Back shows the run
   // page it left when that page was listed, and reads its place otherwise.
   function openRun(token) {
-    if (nav.location.page !== "history" || nav.location.run !== null) return;
+    if (nav.location.page !== "history" || token == null) return;
+    if (nav.location.run !== null && (detail.token !== nav.location.run || detail.summaryState !== "found"
+        || ![detail.summary.earlier_related_run, detail.summary.later_related_run].includes(token))) return;
     nav.go({ page: "history", run: token });
     readRun();
   }

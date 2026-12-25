@@ -1,11 +1,11 @@
 # History Module
 
-Status: history schema v11 records exact core-event-v5 reliable receipts in
+Status: history schema v12 records exact core-event-v5 reliable receipts in
 bounded, incrementally durable windows and exposes bounded summary, item-page,
-and event-page reads. The database supports reviewed pruning. Export, durable
-task custody and execution resume remain unrealized.
+and event-page reads. The database supports reviewed pruning and
+[related desktop runs](#related-desktop-runs). Export remains unrealized.
 
-## Active Schema-V11 Persistence Boundary
+## Active Schema-V12 Persistence Boundary
 
 Status: active beside ledger v6. `DATABASE.md` owns the pair metadata,
 classification, refusal and reset guidance, and the migration of v0.1.0's
@@ -69,19 +69,20 @@ uses execute as the top-level byte domain. History records what NamiSync
 attempted and reported; reliable item receipts and the independent filesystem
 ledger, not this aggregate byte pair, own settlement and publication truth.
 
-## Schema V11 And Its Admission
+## Schema V12 And Its Admission
 
-`HISTORY_SCHEMA_VERSION = 11`, with `role`, `schema_version` and the
+`HISTORY_SCHEMA_VERSION = 12`, with `role`, `schema_version` and the
 `format.event`, `format.numeric`, `format.preimage` (operation item ids are
 deterministic operation ids) and `format.recording` rows. Schema v9 added
-`history_runs.ledger_instance_id` (below). Schema v10 adds only the two guarded
-[pruning](#pruning) tables. Schema v11 adds only the `history_notes` table, one
+`history_runs.ledger_instance_id` (below). Schema v10 added the two guarded
+[pruning](#pruning) tables. Schema v11 added the `history_notes` table, one
 row a run keyed by its run token, holding a [note](#notes) of 1 to 256
-characters. v0.1.0's history v8 (contract
-`m1-history-v8-event-v5-recording-v1`) migrates through v9 and v10 to v11,
+characters. Schema v12 adds only the [desktop run table and index](#related-desktop-runs).
+v0.1.0's history v8 (contract
+`m1-history-v8-event-v5-recording-v1`) migrates through v9, v10 and v11 to v12,
 every row and hash kept; read-only reads refuse it until then
 with direction to start NamiSync once. NamiSync refuses history v1-v7, a v8
-database with another contract id, and a v9, v10 or v11 database with missing or
+database with another contract id, and a v9 through v12 database with missing or
 mismatched metadata,
 through a read-only connection and with the reset direction; a newer history
 is refused with direction to use the NamiSync that wrote it, and a ledger at
@@ -259,6 +260,28 @@ run. Each run in a committed batch still carries its mark. If Ctrl+C
 interrupts recording itself, the advisory run may be incomplete.
 If compaction fails, the prune is complete and its record says
 compaction failed. Compaction alone records no run.
+
+## Related desktop runs
+
+When an observer first inserts a desktop run, it inserts one
+`history_desktop_runs` row with the run id and the originating task id in
+the same transaction. Opening an observer writes neither row. Reopening
+an existing run leaves its link or absence of a link intact. Migration
+leaves older runs unlinked. The origin sits outside the context, receipt
+and terminal hashes and has no role in audit or ledger decisions.
+
+All recorded attempts on a task and its [replacements](INTERFACES.md#replacing-a-task)
+share this origin, including executions, scans, Refresh, checks and
+recorded cancellations. Planning and refused admissions contribute no
+rows. A separate task with the same folders has its own origin. CLI and
+maintenance runs have none. Closing tasks, losing the saved rail or
+pruning items leaves these links intact.
+
+Run detail reads both neighbors in the run's own SQLite snapshot. Its
+two seeks on `(family, run_id)` take the nearest smaller and larger run id
+for that origin and return only their run tokens. This is the order in
+which runs entered History, independent of clock changes, filters and list
+order. The chronological run list skips these lookups.
 
 ## Notes
 
@@ -546,7 +569,8 @@ after confirmation. Location display and ledger membership stay separate.
   through `list_history_runs` ([BRIDGE](BRIDGE.md#history-values)) rather than
   adding a reader.
 - `get_summary(run_token)` returns one terminal or incomplete snapshot with
-  context, lifecycle, phase, watermarks, counts, axes, and phase summaries.
+  context, lifecycle, phase, watermarks, counts, axes, phase summaries and
+  any [related run tokens](#related-desktop-runs).
 - `get_item_page(run_token, after_order, through_order, removed_item_count, limit)` keyset-pages
   typed items by dense item order on unmarked runs. Marked runs use held
   positions as described under [Pruning](#pruning).
@@ -580,7 +604,7 @@ hash-only rejection receipt.
 Every current `HistoryEventView.schema_version` is exactly 5. Recorded and
 duplicate rows authenticate and decode the exact canonical envelope; rejected
 receipts instead expose `body=None`. A mixed-version page is unrepresentable:
-history v8 through v11 hold only event-v5 rows, and unsupported, markerless or
+history v8 through v12 hold only event-v5 rows, and unsupported, markerless or
 incomplete database pairs refuse before mutating commands. The payload hash remains the identity of the
 retained envelope. Core source contains only the exact v5 decoder; no
 history row or repository route can select an older event decoder.

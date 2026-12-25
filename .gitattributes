@@ -4,6 +4,7 @@
 /tests/assets/v0_1_0/* -text
 /tests/assets/v5_pair/* -text
 /tests/assets/history_v10/* -text
+/tests/assets/history_v11/* -text
 /namisync/interfaces/web/assets/icons/* -text
 /namisync/interfaces/web/assets/icons.js text eol=lf
 /namisync/interfaces/web/assets/components.css text eol=lf

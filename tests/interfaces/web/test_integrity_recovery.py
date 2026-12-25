@@ -80,6 +80,8 @@ def test_two_restarts_keep_the_same_attempt_and_pinned_items(tmp_path, mode):
                                           through_order=second.through_order, removed_item_count=1)
             summary = service.get_history_summary(saved.request_id)
             assert summary.duplicate_item_count == summary.rejected_event_count == 0
+            assert summary.earlier_related_run == saved.last_run and summary.later_related_run is None
+            assert service.get_history_summary(saved.last_run).later_related_run == saved.request_id
 
 
 @pytest.mark.parametrize("stage", ["scan", "read"])

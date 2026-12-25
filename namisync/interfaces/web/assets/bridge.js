@@ -1843,6 +1843,7 @@ function validateHistoryRunPage(value, activityKind, since = null, until = null)
   return isExactObject(value, ["runs", "next_cursor"]) && Array.isArray(value.runs)
     && value.runs.length <= HISTORY_RUN_PAGE_SIZE
     && value.runs.every((run) => validateHistoryRunSummary(run)
+      && run.earlier_related_run === null && run.later_related_run === null
       && (activityKind === null || (Array.isArray(activityKind)
         ? activityKind.includes(run.activity_kind) : run.activity_kind === activityKind)) && inRange(run))
     && new Set(value.runs.map((run) => run.run_token)).size === value.runs.length
@@ -1864,8 +1865,11 @@ function validateHistoryRunSummary(value) {
     "recording_issues", "omitted_detail_count", "review_refusal", "succeeded_count",
     "skipped_count", "failed_count", "canceled_count", "deferred_count", "blocked_count",
     "phases", "error", "ledger_membership", "history_holds", "subject_location", "unfinished",
-    "note",
+    "note", "earlier_related_run", "later_related_run",
   ]) || !validateHistoryLocation(value) || !validateUnfinishedRun(value) || !validateRestoreRun(value)
+      || ![value.earlier_related_run, value.later_related_run].every(
+        (token) => token === null || (isHistoryRunToken(token) && token !== value.run_token))
+      || (value.earlier_related_run !== null && value.earlier_related_run === value.later_related_run)
       || !isHistoryRunToken(value.run_token) || typeof value.session_id !== "string"
       || !ID_PATTERN.test(value.session_id) || !isOneOf(value.activity_kind, HISTORY_ACTIVITY_KINDS)
       || !(value.subject_kind === null || isHistoryText(value.subject_kind, 1024))

@@ -1,9 +1,9 @@
-"""Produce a History v10 database written by this checkout's own product code.
+"""Produce History v10 or v11 using the corresponding checkout's product code.
 
-The saved files in ``tests/assets/history_v10/`` are the fixture; this producer
+The saved files in ``tests/assets/history_v10/`` or ``history_v11/`` are the fixture; this producer
 is the method that made it. It runs the product exactly as checked out, before
 any later History schema change, so it refuses unless the imported product is
-History schema 10: a later schema can never silently regenerate the fixture. A
+at the requested schema: a later schema can never silently regenerate the fixture. A
 rerun writes new run tokens, timestamps, instance ids, volume evidence and
 absolute paths, so its bytes never match the saved files. The producer never
 writes into ``tests/assets/``: promotion is a deliberate manual copy of a
@@ -37,6 +37,7 @@ OUTPUT is admitted by the same rules (new or empty, never the live root or
 Usage::
 
     python -m tools.fixtures.history_v10 build/<fresh-folder>
+    python -m tools.fixtures.history_v10 --schema 11 build/<fresh-folder>
 """
 
 from __future__ import annotations
@@ -59,7 +60,25 @@ from tools.fixtures.v0_1_0_pair import (
 from tools.fixtures.v5_pair import Run, _git, inspect_files
 
 
-EXPECTED_HISTORY_SCHEMA = 10
+NOTE_SCRIPT = """
+import sqlite3
+import sys
+from namisync.workflows.runtime import LocalWorkflowRuntime
+
+ledger, history = sys.argv[2], sys.argv[4]
+connection = sqlite3.connect(history)
+try:
+    token, = connection.execute("SELECT run_token FROM history_runs ORDER BY id DESC LIMIT 1").fetchone()
+finally:
+    connection.close()
+runtime = LocalWorkflowRuntime(ledger, history)
+try:
+    result = runtime.save_history_note(token, None, "Last sync before migration")
+finally:
+    runtime.close()
+print(result)
+sys.exit(0 if result.state == "saved" else 1)
+"""
 # Days of changes kept beyond the one day of all details: with the clock two
 # days ahead, three leaves today's runs to stage one and one takes them to two.
 STAGE_ONE_CHANGES_DAYS = 3
@@ -92,14 +111,14 @@ sys.exit(0 if (result.check.value, result.compacted, recorded) == ("pruned", Tru
 """
 
 
-def require_schema_version() -> None:
-    """Refuse unless the imported product is exactly History 10."""
+def require_schema_version(version: int = 10) -> None:
+    """Refuse unless the imported product matches the requested fixture."""
 
     from namisync.db import schema
 
-    if schema.HISTORY_SCHEMA_VERSION != EXPECTED_HISTORY_SCHEMA:
+    if version not in (10, 11) or schema.HISTORY_SCHEMA_VERSION != version:
         raise Refused(
-            f"this producer writes History schema {EXPECTED_HISTORY_SCHEMA}; the product "
+            f"this producer writes History schema {version}; the product "
             f"is at History {schema.HISTORY_SCHEMA_VERSION}. The saved fixture is not "
             "regenerated from another schema."
         )
@@ -141,7 +160,7 @@ def reviewed(run: Run, name: str, arguments: list[str]) -> None:
     run.invoke(name, [*arguments, "--commit", token.group(1)])
 
 
-def scenario(run: Run) -> None:
+def scenario(run: Run, version: int) -> None:
     roots = run.output / "roots"
     source, target, spare = roots / "source", roots / "target", roots / "spare"
     (source / "sub").mkdir(parents=True)
@@ -191,6 +210,13 @@ def scenario(run: Run) -> None:
     (source / "e.txt").write_text("e", encoding="utf-8")
     (source / "sub" / "a.txt").unlink()
     run.sync("fourth-sync", source, target)
+    if version == 11:
+        cli = run.launcher
+        run.launcher = (sys.executable, "-c", NOTE_SCRIPT)
+        try:
+            run.invoke("save-note", [])
+        finally:
+            run.launcher = cli
     run.invoke("second-backup", ["backup"])
     run.invoke("check", ["check"])
 
@@ -220,15 +246,15 @@ def run_rows(data: Path, scratch: Path) -> list[dict]:
         connection.close()
 
 
-def produce(output: Path) -> tuple[dict, bool]:
-    require_schema_version()
+def produce(output: Path, version: int = 10) -> tuple[dict, bool]:
+    require_schema_version(version)
     output = admit_output(output)
     live = live_root()
     live_before = live_snapshot(live)
     started = datetime.now(timezone.utc).replace(microsecond=0)
     output.mkdir(parents=True, exist_ok=True)
     run = Run(output)
-    scenario(run)
+    scenario(run, version)
 
     scratch = output / "inspect"
     scratch.mkdir()
@@ -282,12 +308,13 @@ def produce(output: Path) -> tuple[dict, bool]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m tools.fixtures.history_v10",
-        description="Write a History v10 database with this checkout's product code.",
+        description="Write a History fixture with this checkout's product code.",
     )
     parser.add_argument("output", type=Path, help="new or empty working folder")
+    parser.add_argument("--schema", type=int, choices=(10, 11), default=10)
     namespace = parser.parse_args(argv)
     try:
-        provenance, clean = produce(namespace.output)
+        provenance, clean = produce(namespace.output, namespace.schema)
     except Refused as error:
         print(f"refused: {error}", file=sys.stderr)
         return 2

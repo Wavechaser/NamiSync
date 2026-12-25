@@ -64,7 +64,7 @@ def test_current_schema_versions_and_released_source_markers_are_pinned() -> Non
         RELEASED_HISTORY_CONTRACT_ID,
     ) == (
         6,
-        11,
+        12,
         4,
         8,
         "m1-ledger-v4-event-v5-evidence-v2",
@@ -114,6 +114,21 @@ def test_history_connections_enforce_wal_foreign_keys_and_readonly(
     finally:
         reader.close()
         writer.close()
+
+
+def test_a_desktop_family_needs_a_recorded_run_and_is_unique_per_run(tmp_path: Path) -> None:
+    path = initialize_history(tmp_path / "history.db")
+    seed_history_run(path, "seeded", ledger_instance_id=None, created_at=NOW, started_at=NOW)
+    insert = "INSERT INTO history_desktop_runs(run_id, family) VALUES (?, ?)"
+    with closing(connect_history_writer(path)) as connection:
+        run_id, = connection.execute("SELECT id FROM history_runs").fetchone()
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY constraint"):
+            connection.execute(insert, (run_id + 1, "first"))
+        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL constraint"):
+            connection.execute(insert, (run_id, None))
+        connection.execute(insert, (run_id, "first"))
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint"):
+            connection.execute(insert, (run_id, "second"))
 
 
 def test_history_notes_are_bounded_and_name_a_recorded_run(tmp_path: Path) -> None:

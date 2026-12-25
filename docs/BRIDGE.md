@@ -1591,6 +1591,12 @@ For a purge, forget, restore or reset with no recorded end, `unfinished` is
 `{outcome,text}`. The outcome is `restored` for Restore, `reset` for Reset and
 `unknown` for Forget and Purge. The page shows the workflow's sentence as
 supplied (at most 1,024 characters). Every other run has null `unfinished`.
+`earlier_related_run` and `later_related_run` are null on lists.
+On a single run each is null or the HexId of the neighboring
+[related desktop run](HISTORY.md#related-desktop-runs) in recording order.
+The wrapper rejects self-links and identical non-null neighbors. The
+task identity used for the lookup stays in the host.
+
 `note` is the run's [note](HISTORY.md#notes) or null. The wrapper accepts 1 to
 256 characters of valid Unicode without a control character, and does not check
 for edge spaces, because JavaScript's `trim()` and Python's `strip()` differ.

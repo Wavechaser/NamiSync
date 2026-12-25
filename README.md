@@ -98,6 +98,10 @@ A saved Verify, Baseline or Rebaseline also keeps earlier results. If an
 inventory entry disappears or moves outside the selected paths, History
 shows “Not checked” and the check continues with the other files.
 
+Open a desktop run in History to follow earlier and later runs of the
+same task and its replacements, even after you close the tasks. Runs
+recorded before this update have no links.
+
 When another NamiSync process holds a volume, the desktop and CLI explain
 the wait. You can cancel or let the task continue automatically when the
 volume is free. CLI scripts should accept the [JSON wait notice](docs/COMMANDLINE.md#machine-output)
