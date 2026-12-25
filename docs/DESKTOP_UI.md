@@ -105,9 +105,9 @@ an explicit design decision and matching token/contract/evidence update.
 Palette identity is main-first in both ordinary themes; light/dark tones support
 surfaces, interaction and contrast rather than silently replacing main with theme.
 Dark relocating text explicitly uses purple-light; Light uses purple-main. The
-blue/green/yellow/red main text on pale Light zebra rows, inactive Delete's red-main
-text, and the recorded Light red/yellow filled pairs retain their authored visual
-exceptions. Their words/non-color cues carry meaning; they are not blanket
+blue/green/yellow/red main text on pale Light zebra rows and inactive Delete's
+red-main text retain their authored visual exceptions; filled badge pairs meet
+4.5:1 in both ordinary themes. Their words/non-color cues carry meaning; they are not blanket
 accessible-color claims. Forced colors use Windows system colors.
 
 Hue names a class; form communicates attention. One rendered signal belongs to
