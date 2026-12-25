@@ -1002,11 +1002,14 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   acceptance. Recording alone never adopts a checksum.
 - **M2-D4 Adopt checksums in Browse** (proposed, after D3). Offer a separate
   [counted confirmation](#checksum-adoption) for a recorded comparison or
-  a folder subtree. Check filtered and collapsed rows, changed evidence on
-  either side, a replaced file, a missing drive and a lost reply. Run
-  Verify on files with equal metadata but different bytes.
-  Cover older databases and provenance through Inventory, Details and
-  History. Settle direction, single-file actions and chaining at acceptance.
+  a folder subtree, in either direction. Check filtered and collapsed
+  rows, case-only name differences, an unfinished comparison, rows touched
+  by a later scan, sync or check, and a lost reply. Adoption works with
+  a drive unplugged. A file replaced after the comparison reads Modified at
+  the next Verify. Run Verify on files with equal metadata but different
+  bytes. Time the write at 150,000 rows. Cover older databases and
+  provenance through Inventory and Details. Settle single-file actions and
+  [History](#checksum-adoption) at acceptance.
 - **M2-D5 Measure disk usage** (proposed). Before building the walk, run the
   [size probes](#size) and [scale comparison](#scale) on agreed fixtures
   and an authorized volume. Record missing cases, time and peak memory in
@@ -1365,9 +1368,9 @@ updated 2026-12-26). Add Browse as the third task type on
   identify which side recorded and explain that the comparison is incomplete.
   A scan replacement never grants permission to adopt.
 - **Snapshots.** Rescan gives the current census. Browsing a comparison
-  uses the snapshot. Explicit adoption and shell actions make their own
-  checks. Disk usage keeps the folder tree and totals and lists the focused
-  folder's files from disk.
+  uses the snapshot. Adoption checks the recorded rows and never the files.
+  Shell actions check the item on disk. Disk usage keeps the folder tree
+  and totals and lists the focused folder's files from disk.
   - Full walks, including a rescan of one subtree, wait for volume custody.
     Listing one focused folder does not: it is a read-only glance, bounded by
     the per-folder entry wall and a deadline.
@@ -1446,39 +1449,48 @@ recorded comparison to give a matching file an expected checksum
 without copying or hashing either file. Sync plans and execution stay
 unchanged.
 
-- **Scope.** Offer the whole comparison from the toolbar and a complete
+- **Scope.** Offer the whole comparison from the toolbar and a whole
   subtree from a folder's context menu. Resolve scope from the reviewed
   comparison, including collapsed and filtered-out descendants. Sorting,
   filtering and highlighting never change eligibility. No persistent
   multiselection. If subtree support proves unexpectedly difficult, ship
   only the whole comparison action and omit the folder action. Never
   broaden a requested subtree to the whole tree.
+- **Direction.** Work out both directions from the same comparison and offer
+  the one with eligible files. If both have some, show both counts and let
+  the user choose one. A copy records its checksum on the target, so after
+  a Sync from A to B only B may have one. Changing direction never rescans.
 - **Review.** Show direction, both paths, the eligible count and any
   disagreements. Explain that contents have not been compared and Verify
   is still needed. Only the pairs counted in the review may be adopted.
   A pair that becomes eligible later waits for a new review.
-- **Eligibility.** Require a matched pair of ordinary files with equal
-  planner metadata. The donor's evidence must match its current observation
-  and have no invalidation. The recipient must lack evidence. Never replace
-  a checksum. Report differing existing digests as disagreements.
-- **Recheck.** Reuse ordinary volume custody and the read-only preflight
-  observer for fresh root and descendant checks. Compare each file with
-  its own reviewed version and managed attributes, as for a Sync no-op.
-  Apply the planner's timestamp tolerance only between folders. Require
-  each file's own reviewed timestamp and identity where available.
-  Equal metadata cannot prove equal bytes.
-- **Recording.** Under the shared maintenance claim, the recorder checks
-  both Inventory rows together before writing. Require the reviewed donor
-  digest and a recipient still without evidence. Skip and report changed
-  pairs. Leave donor evidence unchanged. Record the adopted checksum and
-  its original source on the recipient. Keep it unverified and never advance
-  `last_verified_at`. Baseline skips it. Verify reads the recipient and
-  confirms the digest or reports a mismatch against the adopted evidence.
-  Account for the affected core, ledger and History formats.
-- **Open choices.** A to B is proposed, with Swap before comparing.
-  A single-file action is optional. Prefer chaining if retaining the
-  original source and adoption depth is economical. Otherwise require an
-  independent successful Verify before an adopted row can donate.
+- **Eligibility.** Both scans of the comparison must have finished. Unreadable
+  and one-sided items are not eligible and do not block the rest. Require
+  a matched pair of ordinary files with equal planner metadata. A pair whose
+  names differ only in case is eligible, as Sync plans it as a no-op. The
+  donor's evidence must match its current observation and have no
+  invalidation. The recipient must lack evidence. Never replace a checksum.
+  Report differing existing digests as disagreements.
+- **No file access** (user, 2026-12-26). Adoption changes the ledger alone. It
+  takes no volume custody, reads no file or folder and is not a session, so
+  it has no progress, pause or saved state. The checksum is bound to the
+  metadata the comparison recorded. If the file changed since, Verify
+  reports it as modified. Equal metadata cannot prove equal bytes.
+- **Recording.** Under the shared maintenance claim, one transaction checks
+  both Inventory rows of each pair before writing. Both must still carry
+  this comparison's scan tokens and still be eligible. A later scan, sync
+  or check of a row replaces its token. Only another adoption can change
+  evidence under the same token, and that never makes a pair eligible.
+  Skip and report changed pairs. Leave donor evidence unchanged. Record the
+  checksum on the recipient with an adopted provenance, without its original
+  source. Keep it unverified and never advance `last_verified_at`. Baseline
+  skips it. Verify reads the recipient and confirms the digest or reports
+  a mismatch against the adopted evidence. Account for the affected core and
+  ledger formats.
+- **No chaining.** An adopted checksum cannot be donated until a successful
+  Verify reads the file and replaces it with ordinary evidence.
+- **Open choices.** A single-file action is optional. The user is still
+  considering how History treats adoption. It stores no provenance today.
 
 ### Specified Ride-Alongs
 

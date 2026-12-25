@@ -496,6 +496,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   to D1–D9. Planned checksum adoption in Browse for a recorded comparison
   or folder subtree. Settled the two-card Setup, shared Plan controls,
   left-hand icicle and scan behavior. Visual tuning can follow delivery.
+- Reduced checksum adoption to one ledger write in either direction, without
+  reading files, storing the original source or chaining. How History
+  treats it stays open.
 
 #### Condense the M2 plan into a delivery record (2026-12-25)
 
