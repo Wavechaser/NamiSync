@@ -127,13 +127,14 @@ def test_refused_open_does_not_report_an_interrupted_open_on_restart(tmp_path, m
         assert service.get_history_summary(saved.request_id).completion_status == "finalized"
 
 
-def test_invalid_started_body_retires_without_a_terminal_or_an_execution(tmp_path, monkeypatch):
+@pytest.mark.parametrize("ordinal", [-1, 1], ids=["checksum", "missing-plan"])
+def test_invalid_started_body_retires_without_a_terminal_or_an_execution(tmp_path, monkeypatch, ordinal):
     run_child(_CHILD, str(tmp_path), "pause", "exit")
     with _desktop(tmp_path) as (service, registry, store):
         task, = store.read()
         prefix = service.get_history_items(task.request_id)
         with closing(sqlite3.connect(store.path)) as conn:
-            conn.execute("UPDATE inputs SET body=zeroblob(8) WHERE ordinal=-1")
+            conn.execute("UPDATE inputs SET body=zeroblob(0) WHERE ordinal=?", (ordinal,))
             conn.commit()
         real = store.commit
 
@@ -426,6 +427,40 @@ def test_stay_keeps_a_held_scan_and_reopens_admission(tmp_path):
         for session in (earlier, later):
             snapshot = _wait_terminal_snapshot(registry, session.task_id, session.session_id)
             assert snapshot["session_state"] == "completed"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_cold_sync_reuses_only_a_verified_packed_plan(tmp_path, monkeypatch, legacy):
+    from namisync.workflows import queued
+    from tests.interfaces.web._recovery_child import _pause_after_item
+
+    [saved], _ = json.loads(run_child(_CHILD, str(tmp_path), "pause", "exit"))
+    if legacy:
+        # Recreate the original frame layout and its admission checksum.
+        with closing(DesktopRecovery(tmp_path / "app" / "recovery.db")) as store:
+            task, = store.read()
+            marked = replace(task, queue=replace(task.queue, opening=True))
+            store.commit((task,), (marked,))
+            version, *blocks = store.load(marked)
+            assert version == b"NamiSync/queue/2"
+            boundary = blocks.index(b"")
+            frames = [b"NamiSync/queue/1", *queued._unpack(blocks[:boundary]),
+                      *queued._unpack(blocks[boundary + 1:])]
+            store.commit((marked,), ())
+            store.commit((), (task,), frames)
+
+    with _desktop(tmp_path) as (service, registry, store):
+        if not legacy:
+            monkeypatch.setattr(queued, "_plan", lambda *_: pytest.fail("re-encoded a restored plan"))
+        registry.open_saved_task(saved["task_id"], saved["session_id"])
+        _pause_after_item(service, "verify")
+        assert registry.control_all_tasks("resume").resumed == 1
+        paused = _await_pause(service, saved["session_id"])
+        assert not paused.stored.resume_notice
+        assert not store.read()[0].queue.resuming
+    [ended], facts = json.loads(run_child(_CHILD, str(tmp_path), "finish", "exit"))
+    assert ended["last_run"] == saved["request_id"]
+    assert facts["ledger"][0] == len(facts["target"]) == 3
 
 
 @pytest.mark.parametrize("phase", ["execute", "verify", "exit"])

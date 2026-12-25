@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 import json
+from threading import Lock
 from typing import Iterator
+import zlib
 
 from namisync.core.evidence import Attestation, ContentEvidence, Outcome, Provenance, RecordingStatus
 from namisync.core.events import result_item_from_dict, result_item_to_dict
@@ -55,10 +57,122 @@ def _bindings(binding: LocationBinding) -> Iterator[bytes]:
         yield canonical_json_bytes(mount)
 
 
-def encode_input(checkpoint: object, request: PlanRequest | None, items=()) -> Iterator[bytes]:
-    """Each frame holds one bounded subject. Dependencies are fixed-width id blocks."""
-    yield b"NamiSync/queue/1"
+_BLOCK = 64 * 1024
+_CACHE_BYTES = 64 * 1024 * 1024
+
+
+def _pack(frames: Iterator[bytes]) -> Iterator[bytes]:
+    block = bytearray()
+    for frame in frames:
+        if not 0 < len(frame) <= MAX_RECOVERY_FRAME:
+            raise ValueError("invalid saved frame size")
+        block.extend(len(frame).to_bytes(4))
+        block.extend(frame)
+        if len(block) >= _BLOCK:
+            end = len(block) // _BLOCK * _BLOCK
+            for start in range(0, end, _BLOCK):
+                yield zlib.compress(block[start:start + _BLOCK], 1)
+            del block[:end]
+    if block:
+        yield zlib.compress(block, 1)
+
+
+def _unpack(blocks: Iterator[bytes]) -> Iterator[bytes]:
+    pending = bytearray()
+    last = False
+    for block in blocks:
+        if last:
+            raise ValueError("unexpected block after short block")
+        stream = zlib.decompressobj()
+        try:
+            data = stream.decompress(block, _BLOCK + 1)
+        except zlib.error as error:
+            raise ValueError("invalid compressed input") from error
+        if not stream.eof or stream.unused_data or not 0 < len(data) <= _BLOCK:
+            raise ValueError("invalid compressed block")
+        last = len(data) < _BLOCK
+        pending.extend(data)
+        offset = 0
+        while len(pending) - offset >= 4:
+            size = int.from_bytes(pending[offset:offset + 4])
+            if not 0 < size <= MAX_RECOVERY_FRAME:
+                raise ValueError("invalid saved frame size")
+            end = offset + 4 + size
+            if end > len(pending):
+                break
+            yield bytes(pending[offset + 4:end])
+            offset = end
+        del pending[:offset]
+    if pending:
+        raise ValueError("truncated saved frame")
+
+
+@dataclass(slots=True)
+class PlanPrefix:
+    """Keep only complete, bounded prefixes for optional reuse after validation."""
+
+    blocks: list[bytes] = field(default_factory=list)
+    size: int = 0
+
+    def capture(self, blocks: Iterator[bytes]) -> Iterator[bytes]:
+        for block in blocks:
+            self.size += len(block)
+            if self.size <= _CACHE_BYTES:
+                self.blocks.append(block)
+            elif self.blocks:
+                self.blocks.clear()
+            yield block
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedPlan:
+    request: PlanRequest
+    plan: Plan
+    excluded: frozenset[str]
+    prefix: PlanPrefix
+
+
+class PackedPlans:
+    """Runtime-local optimization only. A miss always re-encodes the reviewed input."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._plans: dict[str, _CachedPlan] = {}
+
+    def finished(self, run_id: str) -> None:
+        with self._lock:
+            self._plans.pop(run_id, None)
+
+    def discard(self, plan_id: str) -> None:
+        with self._lock:
+            self._plans = {key: value for key, value in self._plans.items()
+                           if value.request.request_id != plan_id}
+
+    def remember(self, run_id, request, plan, excluded, prefix):
+        if prefix.size > _CACHE_BYTES:
+            return
+        with self._lock:
+            self._plans.pop(run_id, None)
+            while sum(entry.prefix.size for entry in self._plans.values()) + prefix.size > _CACHE_BYTES:
+                del self._plans[next(iter(self._plans))]
+            self._plans[run_id] = _CachedPlan(request, plan, excluded, prefix)
+
+    def blocks(self, request, execution):
+        key = execution.run_id
+        with self._lock:
+            cached = self._plans.get(key)
+        if (cached and cached.request is request and cached.plan is execution.plan
+                and cached.excluded == execution.user_deselected):
+            yield from cached.prefix.blocks
+            return
+        prefix = PlanPrefix()
+        yield from prefix.capture(_pack(_plan(request, execution)))
+        self.remember(key, request, execution.plan, execution.user_deselected, prefix)
+
+
+def encode_input(checkpoint: object, request: PlanRequest | None, items=(), *, plans=None) -> Iterator[bytes]:
     if isinstance(checkpoint, IntegrityWorkflowRequest):
+        yield b"NamiSync/queue/1"
         if not checkpoint.selected_paths or checkpoint.stale_before is not None:
             raise ValueError("desktop integrity requires the admitted selected paths")
         yield from _bindings(checkpoint.binding)
@@ -70,10 +184,21 @@ def encode_input(checkpoint: object, request: PlanRequest | None, items=()) -> I
         return
     if not isinstance(checkpoint, ExecutionCheckpoint) or request is None:
         raise ValueError("missing committed execution")
-    for binding in (request.source_binding, request.target_binding):
-        yield from _bindings(binding)
+    yield b"NamiSync/queue/2"
     admitted = checkpoint.materialize()
     execution = admitted.execution_set
+    if plans is None:
+        yield from _pack(_plan(request, execution))
+    else:
+        yield from plans.blocks(request, execution)
+    yield b""  # End the immutable plan before any mutable continuation.
+    if admitted.started_at is not None:
+        yield from _pack(_pause(admitted, items))
+
+
+def _plan(request, execution):
+    for binding in (request.source_binding, request.target_binding):
+        yield from _bindings(binding)
     plan = execution.plan
     header = plan_projection(replace(plan, operations=(), assignment=replace(plan.assignment, items=())))
     header["operations"] = len(plan.operations)
@@ -89,8 +214,6 @@ def encode_input(checkpoint: object, request: PlanRequest | None, items=()) -> I
         yield canonical_json_bytes(row)
         for start in range(0, len(operation.dependencies), _IDS_PER_FRAME):
             yield "".join(operation.dependencies[start:start + _IDS_PER_FRAME]).encode("ascii")
-    if admitted.started_at is not None:
-        yield from _pause(admitted, items)
 
 
 def _integrity_pause(request, items):
@@ -159,29 +282,34 @@ def _pause(request, items):
         "issues": [{"reason": issue.reason.value, "detail": issue.detail} for issue in execution.recording_issues],
         "omitted": execution.omitted_detail_count, "items": len(items),
     })
+    encode = json.JSONEncoder(ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")).encode
     for key, outcome in execution.status.items():
         evidence = execution.published_evidence.get(key)
         published = None
         if evidence is not None:
             content = evidence.attestation.content
+            identity = evidence.recorded_identity
             published = {
                 "subject": file_stat_projection(evidence.attestation.subject),
                 "digest": content.digest.hex(), "observed": content.observed_at.isoformat(),
-                "identity": None if evidence.recorded_identity is None else asdict(evidence.recorded_identity),
+                "identity": None if identity is None else {
+                    "row_id": identity.row_id, "location_id": identity.location_id,
+                    "scope_token": identity.scope_token, "rel_path_key": identity.rel_path_key,
+                },
             }
         reason = execution.recording_reasons.get(key)
-        yield canonical_json_bytes([key, outcome.value, None if reason is None else reason.value, published])
+        yield encode([key, outcome.value, None if reason is None else reason.value, published]).encode()
     if isinstance(current, VerifyContinuation):
         candidates = current.candidates
         phase = asdict(current.execute_phase) | {"status": current.execute_phase.status.value}
         yield canonical_json_bytes([phase, current.recording.value,
                                     candidates.completed_count, candidates.processed_bytes])
         for key, size in candidates.completed_bytes.items():
-            yield canonical_json_bytes([key, size])
+            yield encode([key, size]).encode()
     else:
         yield canonical_json_bytes(current.reported_exclusion_count)
     for item in items:
-        yield canonical_json_bytes(result_item_to_dict(item))
+        yield encode(result_item_to_dict(item)).encode()
 
 
 def _resume(frames, execution, saved, decision):
@@ -236,8 +364,16 @@ def _count(value, maximum=MAX_PLAN_REVIEW_ROWS):
     return value
 
 
+def _required_frame(frames):
+    # StopIteration inside a nested generator would escape as RuntimeError.
+    raw = next(frames, None)
+    if raw is None:
+        raise ValueError("missing saved frame")
+    return raw
+
+
 def _read(frames):
-    raw = next(frames)
+    raw = _required_frame(frames)
     if len(raw) > MAX_RECOVERY_FRAME:
         raise ValueError("oversized saved frame")
     value = json.loads(raw.decode())
@@ -287,7 +423,7 @@ def _operations(frames, count, excluded, admission):
         dependencies = []
         while remaining:
             size = min(remaining, _IDS_PER_FRAME)
-            block = next(frames)
+            block = _required_frame(frames)
             if len(block) != 32 * size:
                 raise ValueError("invalid dependency block")
             dependencies.extend(block[i:i + 32].decode("ascii") for i in range(0, len(block), 32))
@@ -300,7 +436,7 @@ def _operations(frames, count, excluded, admission):
         yield PlanOperation(**row)
 
 
-def _execution(frames, task, options):
+def _execution(frames, task, options, *, progress=None):
     source, target = (_binding(frames, folder) for folder in task.folders)
     row = _read(frames)
     propagate = row.pop("propagate_source_casing")
@@ -349,6 +485,10 @@ def _execution(frames, task, options):
                              commitment=commitment, user_deselected=intent)
     request = PlanRequest(saved.plan_request_id, task.queue.source, task.queue.target,
                           sync, source, target, saved.verify_after_execute, commitment.ledger_instance_id)
+    if progress is not None:
+        if next(frames, None) is not None:
+            raise ValueError("unexpected saved plan data")
+        frames = progress
     if task.queue.started_at is None:
         checkpoint = ExecutionCheckpoint(ExecutionRequest(ExecuteContinuation(execution, saved.verify_after_execute)))
         items = ()
@@ -357,10 +497,24 @@ def _execution(frames, task, options):
     return checkpoint, CommittedPlan(request, plan, decision, intent), items
 
 
-def decode_input(frames: Iterator[bytes], task: RecoveryTask, options):
-    if next(frames) != b"NamiSync/queue/1":
+def _plan_blocks(frames):
+    for block in frames:
+        if not block:
+            return
+        yield block
+    raise ValueError("missing saved plan boundary")
+
+
+def decode_input(frames: Iterator[bytes], task: RecoveryTask, options, *, prefix=None):
+    version = _required_frame(frames)
+    if version == b"NamiSync/queue/2" and task.execution is not None:
+        blocks = _plan_blocks(frames)
+        plan = _unpack(blocks if prefix is None else prefix.capture(blocks))
+        frames = _unpack(frames)
+        result = _execution(plan, task, options, progress=frames)
+    elif version != b"NamiSync/queue/1":
         raise ValueError("unsupported saved input")
-    if task.execution is not None:
+    elif task.execution is not None:
         result = _execution(frames, task, options)
     else:
         binding = _binding(frames, task.folders[-1])

@@ -695,10 +695,19 @@ an empty queue ([BUG-0503](BUGS.md#bug-0503), `489d259e`). Resumed
 preflight failures retain a bounded reason ([BUG-0504](BUGS.md#bug-0504),
 `df2164a7`, `e0d2b69f`).
 
-**Outstanding observations.** The user reported loss of pause progress
-on large plans during [Windows sign-out](INTERFACES.md#closing-the-desktop).
-The three-second allowance is confirmed. The suggested scale of 50,000
-files and encoding cost are unverified. Moved-drive guidance
+**Active closeout performance work (user, 2026-12-26).** Before closing
+C, meet the [pause budget](INTERFACES.md#closing-the-desktop) on the
+[single Sync fixture](PERFORMANCE.md#desktop-pause-at-session-end).
+Measure at `ee17f620`, then optimize workflow queue encoding and runtime
+reuse. Keep legacy inputs readable, frame and population bounds, checksums,
+ledger and audit reconciliation, admission, pause and no-replay semantics.
+No change to Windows' grace period, database schema or sync effects.
+Verify codec limits, cold recovery, repeated pauses, corruption, the ordinary
+suite and import law. Commit the measured change and tests, freeze the
+producer and independent validator before holdout, then record evidence.
+AGENTS stops apply. The user has asked to keep C open.
+
+**Outstanding observations.** Moved-drive guidance
 ([BUG-0505](BUGS.md#bug-0505)) and Forget review
 ([BUG-0506](BUGS.md#bug-0506)) remain open.
 

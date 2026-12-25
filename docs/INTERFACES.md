@@ -1574,6 +1574,12 @@ to Windows. Windows owns process termination. A failed hook installation
 is logged and leaves the native framework's closing behavior in place.
 [DATABASE](DATABASE.md#data-protection) owns what a killed restore leaves.
 
+Segment C closure requires [one large Sync](PERFORMANCE.md#desktop-pause-at-session-end)
+to finish desktop exit preparation with a durable pause in strictly less
+than two seconds on the reference profile. Under one second is a stretch
+target only. This does not guarantee a deadline during an arbitrary
+filesystem call or simultaneous pauses.
+
 Publishing native closing or retry guidance also reveals the status label that
 ordinary Ready hides. Text is written before revealing it, so a failed write
 cannot expose stale Ready as close feedback.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import zlib
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -94,6 +95,59 @@ def test_saved_input_refuses_out_of_domain_subjects_before_the_next_frame(subjec
 
     with pytest.raises((TypeError, ValueError)):
         queued.decode_input(frames(), task, None)
+
+
+def test_saved_blocks_bound_expansion_and_preserve_split_frames():
+    from namisync.workflows import queued
+
+    # Split the next length header across blocks, followed by a full-size dependency frame.
+    frames = [b"x" * (queued._BLOCK - 6), b"y" * queued.MAX_RECOVERY_FRAME, b"end"]
+    blocks = list(queued._pack(iter(frames)))
+    assert list(queued._unpack(iter(blocks))) == frames
+    with pytest.raises(ValueError):
+        list(queued._pack(iter([b"x" * (queued.MAX_RECOVERY_FRAME + 1)])))
+    for bad in (
+        [blocks[0][:-1]], [blocks[0] + blocks[0]], [blocks[0]],
+        [zlib.compress(b"\0\0\0\1x")] * 2,
+        [zlib.compress(b"x" * (queued._BLOCK + 1))], [zlib.compress(bytes(4))],
+        [zlib.compress((queued.MAX_RECOVERY_FRAME + 1).to_bytes(4))], [b"broken"],
+    ):
+        with pytest.raises(ValueError):
+            list(queued._unpack(iter(bad)))
+
+
+def test_encoded_plan_cache_misses_on_changed_input_and_evicts_without_losing_frames(monkeypatch):
+    from namisync.workflows import queued
+
+    plans = queued.PackedPlans()
+    calls = []
+    request = SimpleNamespace(request_id="a")
+    execution = SimpleNamespace(run_id="1", plan=object(), user_deselected=frozenset())
+
+    def encode(req, run):
+        calls.append(run.run_id)
+        yield run.run_id.encode()
+
+    monkeypatch.setattr(queued, "_plan", encode)
+    first = list(plans.blocks(request, execution))
+    monkeypatch.setattr(queued, "_CACHE_BYTES", len(first[0]))
+    assert list(plans.blocks(request, execution)) == first and calls == ["1"]
+    execution.user_deselected = frozenset({"excluded"})
+    list(plans.blocks(request, execution))
+    execution.plan = object()
+    list(plans.blocks(request, execution))
+    request = SimpleNamespace(request_id="a")
+    list(plans.blocks(request, execution))
+    assert calls == ["1"] * 4
+    execution.run_id = "2"
+    assert list(queued._unpack(plans.blocks(request, execution))) == [b"2"]
+    execution.run_id = "1"
+    assert list(plans.blocks(request, execution)) == first
+    assert calls[-2:] == ["2", "1"]
+    plans.discard("a")
+    monkeypatch.setattr(queued, "_CACHE_BYTES", 1)
+    assert list(plans.blocks(request, execution)) == list(plans.blocks(request, execution)) == first
+    assert calls[-3:] == ["1"] * 3
 
 
 def test_saved_input_refuses_oversize_and_malformed_frames_and_aggregate_reference_overflow():

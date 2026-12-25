@@ -913,12 +913,22 @@ The pipeline report also aggregates copy counts by `write_modes` and non-null
 `fallback_reasons`. These opt-in observations distinguish direct writes from
 buffered copies and capability fallback; they do not select a device policy.
 
-`tools/performance/` owns selected Plan, execution receipt/UI, bridge-event,
+`tools/performance/` owns selected Plan, desktop pause, execution receipt/UI, bridge-event,
 table-loading and history measurements. Assets live beside their driver; small fixture/runner
 helpers are shared only where used. These drivers may compose the real
 interface and database endpoints they measure. They may reuse uncollected
 native test helpers; they must not import collected test modules. Tests stay
 under `tests/`, including independent fixture/action and failure controls.
+
+For the [desktop pause gate](PERFORMANCE.md#desktop-pause-at-session-end)
+run `python -m tools.performance.pause_gate collect build/pause.json` on
+the clean reference checkout, then `python -m tools.performance.pause_gate
+validate build/pause.json --revision <full-commit>`. First run both with
+`--calibration` and a separate output path. The collector launches
+`pause_probe` in fresh processes. For a single diagnostic use
+`python -m tools.performance.pause_probe 75001 75000 7` (rows, completed,
+seed). Keep the raw files and validator output together.
+
 The custody memory helper `tests/interfaces/web/_bridge_retained_memory.py` is
 an ordinary uncollected helper shared by the live custody guard and the
 bridge-event benchmark tests.

@@ -18,6 +18,37 @@ its runtime, observer, source or workload qualifications. Measurement output is
 kept or promoted under the
 [retention policy](procedures/CLOSEOUT.md#evidence-retention).
 
+## Desktop pause at session end
+
+The user set the [exit preparation budget](INTERFACES.md#closing-the-desktop)
+on 2026-12-26. This is empirical cross-layer acceptance (DEFENSE §7,
+Tier 3). Time the call to `prepare_desktop_exit` at a cooperative checkpoint
+in one desktop Sync with 75,000 completed copies and one remaining.
+Include checkpoint construction, History flush, recovery write and
+dispatcher acknowledgement. Check durable recovery after reopening.
+Exclude setup, work before the pause, later service disposal and reopening.
+Use the Windows [reference profile](#reference-profile-and-collection)
+and local build volume. Synthetic scanner and executor results stand in
+for file I/O. This is neither an actual Windows sign-out nor a power cut.
+
+Use [pause_gate](TOOLS.md#performance-drivers) on a clean frozen revision.
+One newly admitted Sync selects 75,001 copies of 4,096 bytes with linked
+Verify enabled. Generate numbered RAW names, timestamps and publication
+evidence from the fixture seed and index. Substitute observation and
+preflight, simulate 75,000 settlements through real session events and
+History, then enter the executor at the last copy. Poll the cooperative
+checkpoint at 1 ms intervals. Measure with `monotonic_ns` through real
+executor cleanup and save. Reopen a new service in the same child and
+compare the full checkpoint, result sequence, identities and History counts.
+
+Use separate calibration (seed 1) and holdout inputs (101 through 105).
+Calibration checks the method only. The maximum of five fresh
+holdout processes must be below 2,000,000,000 ns, without rounding,
+discarding outliers or retuning. This reserves one second of the three
+for work outside this measurement. Report range and median alongside
+the maximum. Other loads and the one-second stretch target are diagnostic.
+Renew on relevant changes to the save path, fixture, runtime or checker.
+
 ## Reference profile and collection
 
 The BR-G-42 reference machine is Windows 11 Pro x64, i7-13700K

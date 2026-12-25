@@ -326,6 +326,14 @@ never-started hold, even if History lacks a start.
 
 ### Opening a paused execution
 
+For Sync, reuse the compressed plan from admission or a successfully
+validated version 2 load. Match run ID, request and plan identity and the
+reviewed exclusions. The runtime retains at most 64 MiB of compressed
+payload across runs, evicts oldest first and releases entries on finish
+or plan removal. This is no source of authority. A miss (including the
+first save after loading version 1) streams the plan again. Encode mutable
+progress and result items afresh at every pause.
+
 A saved Sync pause needs the same unfinished ledger run and ledger
 instance, including the instance first bound at recording. A pause
 before the run opens can resume only in memory. A terminal, cancellation,

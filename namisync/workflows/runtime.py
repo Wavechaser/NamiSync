@@ -315,7 +315,7 @@ from .sync import (
     settle_failed_execution as settle_failed_sync_execution,
 )
 from .node_tree import NodeTree, NodeTreeKind, NodeTreeMember, build_node_tree
-from .queued import CommittedPlan, decode_input, encode_input
+from .queued import CommittedPlan, PackedPlans, PlanPrefix, decode_input, encode_input
 from .selection import (
     SELECTION_EXCLUSION_REASONS,
     ExecutionSelection,
@@ -673,6 +673,7 @@ class LocalWorkflowRuntime:
         self._ledger_reader: LedgerRepository | None = None
         self._history_reader: HistoryRepository | None = None
         self._plans: dict[str, PlanArtifact | CommittedPlan] = {}
+        self._packed_plans = PackedPlans()
         self._execution_details: dict[str, ExecutionDetails] = {}
         self._retained_execution_reviews: dict[str, RetainedExecutionReview] = {}
         self._retained_inventory_integrity: dict[str, RetainedInventoryIntegrity] = {}
@@ -2090,8 +2091,9 @@ class LocalWorkflowRuntime:
             request = self.get_plan(execution.plan_request_id).request
             source, target = checkpoint.plan.source_root.path, checkpoint.plan.target_root.path
             location = None
-        return RecoveryQueue(record.admission_order, record.created_at, self.host_key,
-                             source, target, location, started_at=record.started_at), encode_input(checkpoint, request, items)
+        queue = RecoveryQueue(record.admission_order, record.created_at, self.host_key,
+                              source, target, location, started_at=record.started_at)
+        return queue, encode_input(checkpoint, request, items, plans=self._packed_plans)
 
     @staticmethod
     def _held_context(task: RecoveryTask) -> HistoryContext:
@@ -2140,9 +2142,12 @@ class LocalWorkflowRuntime:
         return record
 
     def load_input(self, task: RecoveryTask):
+        prefix = PlanPrefix()
         frames = self._recovery.load(task)
         try:
-            checkpoint, artifact, items = decode_input(frames, task, self.recovered_options(task))
+            checkpoint, artifact, items = decode_input(
+                frames, task, self.recovered_options(task), prefix=prefix,
+            )
         finally:
             frames.close()
         progress = None
@@ -2161,6 +2166,10 @@ class LocalWorkflowRuntime:
                 with self._lock:
                     self._execution_started[task.request_id] = request.started_at
                     self._execution_ledger[task.request_id] = task.ledger_instance_id
+            if prefix.blocks:
+                self._packed_plans.remember(
+                    task.request_id, artifact.request, artifact.plan, artifact.user_deselected, prefix,
+                )
         else:
             try:
                 self._validate_prepared_location(checkpoint.binding)
@@ -3866,6 +3875,7 @@ class LocalWorkflowRuntime:
                 self._recovery.close()
             with self._lock:
                 self._plans.clear()
+                self._packed_plans = PackedPlans()
                 self._execution_details.clear()
                 self._retained_execution_reviews.clear()
                 self._retained_inventory_integrity.clear()
@@ -4052,6 +4062,7 @@ class LocalWorkflowRuntime:
         # Caller holds ``_lock``.
         self._execution_started.pop(run_token, None)
         self._execution_ledger.pop(run_token, None)
+        self._packed_plans.finished(run_token)
 
     def _execution_binding(self, run_token: str) -> str | None:
         with self._lock:
@@ -4124,6 +4135,7 @@ class LocalWorkflowRuntime:
     def drop_plan(self, request_id: str) -> None:
         with self._lock:
             self._plans.pop(request_id, None)
+            self._packed_plans.discard(request_id)
 
     def _save_execution_details(self, details: ExecutionDetails) -> None:
         with self._lock:

@@ -1862,6 +1862,15 @@ next launch must skip that load until the user chooses Open anyway.
 The mark alone cannot say why opening did not finish. Keep unrelated
 tasks available.
 
+Within the same recovery schema and checksum, the workflow writes Sync
+inputs as `NamiSync/queue/2`. An empty frame separates the plan and
+continuation. Each section packs logical frames with four-byte big-endian
+lengths into independently zlib-compressed blocks of 64 KiB before
+compression, except for a possible short last block. Bound both physical
+and logical frames and reject truncated streams or trailing data. This
+reader still accepts queue version 1, which Integrity continues to write.
+Older readers that only understand version 1 cannot resume new Sync inputs.
+
 SQLite corruption while reading the saved input itself invalidates that
 input just like a checksum mismatch. A busy database or I/O failure
 still refuses the load without retiring the pause. If corruption also
