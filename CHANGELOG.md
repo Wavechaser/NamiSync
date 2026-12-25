@@ -448,6 +448,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Refined C3 to show interrupted tasks without a live session. C4 keeps
   only Setup for uncommitted Sync tasks. Plan again starts a fresh review
   with default selections. Deferred carrying edits across restarts.
+- Refined C6–C11. Recoverable Resume failures keep work paused. Related
+  attempts in History are optional. Only admitted pairs survive exit as
+  tasks. A pause that cannot survive exit needs a warning only.
 
 #### Condense the M2 plan into a delivery record (2026-12-25)
 

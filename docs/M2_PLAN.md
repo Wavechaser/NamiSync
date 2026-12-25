@@ -759,7 +759,7 @@ No discard through CLI maintenance.
 
 **Assignment.** Design C1 and C2 together, including the service and
 dispatcher admission gap and replacement. Give C3, C4 and C5 separate
-reviews. C6 and C9 remain independent.
+reviews. C6 is independent. C9 is optional and can be scheduled separately.
 
 **One owner per fact**
 
@@ -978,10 +978,16 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 
 #### Further recovery work
 
-- **M2-C6 Show cross-process waits** (proposed, after B8). Report volume
-  contention through the dispatcher to the rail and CLI. Test both holder
-  directions, cancellation, owner exit, stderr and one JSON wait event.
-  Distinguish local scheduling and user holds. Requires no recovery store.
+Rechecked at `f5cd9490` (user decisions, 2026-12-25). Revisit the details
+as the preceding rows land. C9 is optional for both Segment C and release.
+
+- **M2-C6 Show cross-process waits** (proposed, after B8). When the desktop
+  or CLI waits for another NamiSync process to release a volume, say so.
+  Keep local queuing and user holds distinct. The user can cancel the wait.
+  When the owner releases the volume or exits, waiting work can proceed
+  without Resume. Test both holder directions, the rail, human stderr and
+  one JSON wait event on stderr. No recovery store or control of other
+  processes is needed.
 - **M2-C7 Resume a paused execution** (proposed, after C5). Save once at
   pause using C5's committed input. Include published copies, operation outcomes
   and linked Verify candidates and progress. Mark resuming before work,
@@ -997,33 +1003,44 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     first bound at recording. Refuse mismatch. Preserve the committed
     items behind a History page across restore and resume
     ([BUG-0459](BUGS.md#bug-0459)). Apply both checks to C8 too.
-  - **Refused resume** (A5, user, 2026-11-27, assigned 2026-12-13).
-    Existing execute preflight refusal can settle `FAILED+RAN` with partial
-    counters and lose the continuation, including for every paused run on
-    one unplugged drive under Resume all. Returning transient refusals to
-    paused is optional and needs a settlement decision. Check the existing
-    pre-run failure path ([BUG-0327](BUGS.md#bug-0327)) before deciding.
-- **M2-C8 Resume standalone integrity checks** (proposed, after C7). Exercise
-  Verify, Baseline and rebaseline with their exact candidates, progress and
-  settled results. Repeat the relevant mark, maintenance and mismatch cases
-  with changed files and a missing drive. Check absent, unstarted, unfinished
-  and finalized History against the [restore check](#c1c5-design-for-review).
-  Verify that resuming never expands the selected scope.
-- **M2-C9 Keep task lineage in History** (proposed, after B9). Link replaced
-  tasks in History, including attempts that never ran. Check Task-Grouped
-  History across several replacements, a refused replacement, loss of the
-  recovery store and migration of existing History. No recovery writer needed.
-- **M2-C10 Close the desktop** (proposed, after C8). Apply B10's Pause all,
-  show host counts and wait for settlement. Confirm, regret and close when
-  idle in the real host. Test cancellation of scans, retention of paused
-  and held work, and best-effort sign-out and shutdown. Close adds no second
-  save path. Reuse C5's shutdown handling for unstarted work.
-- **M2-C11 Recovery across a restart** (proposed, after C1–C10). Review the
-  integrated process boundaries. In a mixed queue interrupt replacement,
-  execution, verification and close in separate runs. Compare files, ledger,
-  History and the restored rail through a second launch and explicit user
-  action. Reuse unchanged kill evidence. Check that no row starts on launch,
-  no effect repeats and no surface offers stale authority.
+  - **Recoverable failure to resume (C7 and C8).** If a temporary obstacle
+    such as an offline drive prevents work from restarting, keep the run
+    paused with its progress intact. Explain what to fix. Resume all lets
+    other ready tasks proceed. After reconnecting, explicitly resume the
+    same run. Test individual and bulk Resume with and without a restart.
+    Keep the [restore check](#c1c5-design-for-review)
+    for unknown or conflicting evidence. Once work has resumed, ordinary
+    failure handling accounts for the whole run ([BUG-0327](BUGS.md#bug-0327)).
+- **M2-C8 Resume standalone integrity checks** (proposed, after C7). Continue
+  Verify, Baseline and Rebaseline with their original scope, progress and
+  settled results. Apply C7's recoverable failure rule. Test a missing drive,
+  a new file and changed or missing candidates. Report what happened to each
+  pending candidate. Never silently drop one or broaden a restricted
+  Rebaseline. Repeat the relevant mark, maintenance and mismatch cases.
+  Check absent, unstarted, unfinished and finalized History against the
+  [restore check](#c1c5-design-for-review).
+- **M2-C9 Recognize related attempts in History** (proposed, optional, after B9).
+  Keep chronological History and [Previous run](DESKTOP_UI.md#starting-a-task-again).
+  If selected, let users find related desktop attempts from a run, even
+  after the saved tasks are gone. Check a chain through a task that never
+  ran, a refused replacement, loss of the recovery store and older History.
+  Never invent a run or infer a link from matching folders. No grouped
+  list is required.
+- **M2-C10 Close the desktop** (proposed, after C8). Apply B10's Pause all
+  and the [close rules](#for-segment-c) in the real host. Check confirm,
+  staying open, idle exit and sign-out or shutdown. Include a pair batch
+  partway through submission, a pause that cannot be saved and a run
+  waiting to resume. Reuse C5's exit handling for unstarted work. Close
+  adds no second save path.
+- **M2-C11 Recovery across a restart** (proposed, after C1–C8 and C10).
+  Exercise ordinary exit and forced termination with Setup, held work,
+  paused Sync and integrity checks, an interrupted task and an offline
+  drive together. Interrupt replacement, execution, linked Verify and close
+  in separate runs. Compare files, ledger, History and rail actions on
+  relaunch, after explicit Resume or Retry and on a second launch.
+  Check that nothing starts on launch, no effect repeats, saved progress
+  survives and every offered action is still valid. Reuse unchanged kill
+  evidence.
 
 #### Inherited design inputs
 
@@ -1347,7 +1364,7 @@ each recovery situation are in
 [ARCHITECTURE](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership) and
 [DISPATCHER](DISPATCHER.md#holds-and-waits). What follows is not there.
 
-**Durable task recovery** (C1–C5, C7–C9, user, 2026-11-20)
+**Durable task recovery** (C1–C5, C7–C8, user, 2026-11-20)
 
 - **Uncommitted Sync** (user, 2026-12-25). Restore only admitted Setup,
   including folder bindings and options. Launch and tab selection do no
@@ -1361,8 +1378,9 @@ each recovery situation are in
   still verifies files copied before the pause, which Retry's new attempt would
   not. An unstarted execution still owns its exact committed plan. Queued
   and paused work share one versioned format with a bounded check
-  on load. A rejected or mismatched continuation comes back interrupted, and
-  the user continues with Retry.
+  on load. An invalid or mismatched continuation comes back interrupted
+  with fresh Retry once ownership is clear. A temporary inability to resume
+  leaves the pause intact ([C7 and C8](#further-recovery-work)).
 - **Marks.** Before filesystem work resumes, the saved paused state is marked
   resuming, not deleted, and it is removed when the run settles. Mark a
   committed plan used before execution's first effect. Withdraw any durable
@@ -1388,9 +1406,8 @@ each recovery situation are in
   Close; other tasks restore normally. A process killed for memory cannot clear
   the record, so one bad task cannot cause a launch loop.
 - **Lineage.** Every task records the task it replaced, also when an attempt
-  never ran. History holds the link, so Task-Grouped History survives losing
-  the recovery store; the store only refers to it. Today the predecessor record
-  lives in process memory only ([INTERFACES](INTERFACES.md#replacing-a-task)).
+  never ran. Keep the [replacement link](INTERFACES.md#replacing-a-task) on
+  saved tasks independently of [optional C9](#further-recovery-work).
 
 **Session progress and queue** (C3, C5–C8, user, 2026-11-18 and 2026-11-20)
 
@@ -1415,12 +1432,18 @@ User decisions of 2026-11-20, 2026-11-24 and 2026-12-25.)
   they settle. Instead, closing while anything runs immediately applies Pause
   all, as Stop all does, then asks for confirmation with counts. The counts come
   from the host's own facts, as in Close finished tasks, never from page state.
-- On regret nothing further happens, and everything stays paused or held.
+- Staying open leaves paused and held work in place. Running scans and
+  plans can continue. A halted pair batch waits for Resume all.
 - On confirm, paused and pending sessions keep what the recovery store already
   holds and are not canceled. Running scans and plans are canceled. The window
   closes once all have settled and says what it waits for ("Closing: waiting
   for 3 tasks to stop").
-- With nothing running, it saves and closes without asking.
+- Recover only pairs already admitted as tasks, including queued tasks.
+  Warn before discarding unsubmitted pairs on exit. A pair being submitted
+  follows its actual admission outcome.
+- If a pause cannot survive exit, warn the user that the affected task
+  can resume only while NamiSync stays open. This needs no extra
+  confirmation. With nothing running, close without asking.
 - Windows sign-out and shutdown, including Windows Update restarts, allow no
   dialog and end the app after a short grace period. NamiSync pauses and saves
   what it can in that time, and the rest comes back interrupted.
