@@ -16,9 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-26).** Segments A, G, S and B are closed. C1 through
-C10 are complete, including optional C9. C11 and the Segment C exit review
-are authorized. D, G25 and release remain proposed.
+**Work order (2026-12-26).** Segments A, G, S, B and C are closed.
+D, G25 and release remain proposed. No further row is authorized.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -678,8 +677,11 @@ mechanism was open at close.
   restart without acting on stale authority.
 - **Entry.** A3, A5, B8, B9 and B10 are complete. See the
   [recovery rules](#for-segment-c).
-- **Exit.** C11 demonstrates recovery across processes, including interrupted
-  tasks that have no live session.
+- **Closed** (2026-12-26, at `ca9e58ef`). One integrated review covered
+  C1–C11, including optional C9. Relaunch preserved the queue and saved
+  progress. Interrupted Sync tasks offered fresh planning. A changed
+  target blocked a held execution. Stay and CLI exit left restored Sync
+  and Baseline paused until their separate Resume and Cancel actions.
 - **Non-goals.** Scheduling, resuming work that died running and the
   [deferred replacements](#unowned).
 
@@ -888,7 +890,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 
 #### Further recovery work
 
-C6 through C10 shipped in order. C9 was optional for Segment C and release.
+C6 through C11 shipped in order. C9 was optional for Segment C and release.
 - **M2-C6 Show cross-process waits** (complete, 2026-12-25, `b5f713f7`).
   [Volume waits](DISPATCHER.md#holds-and-waits) reach the task rail and
   [CLI](COMMANDLINE.md#machine-output) without altering progress or History.
@@ -934,30 +936,18 @@ C6 through C10 shipped in order. C9 was optional for Segment C and release.
   environmental skips, 13 import contracts held and 26 installed
   journeys passed, including native Stay and Confirm. Session-end
   messages targeted a private test window only.
-- **M2-C11 Recovery across a restart** (active, accepted 2026-12-26, after C1–C8 and C10).
-  Exercise ordinary exit and forced termination with Setup, held work,
-  paused Sync and integrity checks, an interrupted task and an offline
-  drive together. Interrupt replacement, execution, linked Verify and close
-  in separate runs. Compare files, ledger, History and rail actions on
-  relaunch, after explicit Resume or Retry and on a second launch.
-  Check that nothing starts on launch, no effect repeats, saved progress
-  survives and every offered action is still valid. Reuse unchanged kill
-  evidence.
-  - One test commit on `541056c0` and a reviewed closure record. No new
-    product facts or planned defects. Exercise the existing desktop service,
-    registry, close preparation, dispatcher, recovery store, ledger and
-    History through web interface tests and their child fixtures. Keep
-    product code, wire, scheduling and release out. Update TESTS, this
-    register, CHANGELOG and HANDOFF. Apply AGENTS stops and SCOPE.
-  - Challenge isolation by mixing tasks and losing a root. Compare cold
-    launches with the saved order, run identities, item history and actual
-    files. Challenge replay by killing during Execute and linked Verify,
-    and distinguish close preparation from task removal. Recheck B3c
-    replacement and B3b/B7 identity and outcome cases with the existing
-    boundary tests. A dead runner must never become a resumable pause.
-  - Gate on the combined process cases, serial ordinary suite, import
-    contracts, installed private-desktop journeys and one fresh integrated
-    C1–C11 review of launch, offered actions, waits, lineage and exit.
+- **M2-C11 Recovery across a restart** (complete, 2026-12-26, `ca9e58ef`).
+  Five [process cases](TESTS.md#running-installed-journeys) exercise the
+  [launch contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership).
+  Exit and forced termination preserved mixed Setup, held work, paused
+  Sync and Baseline, and an interrupted task. An unavailable volume was
+  simulated for Setup and a Sync root renamed. Separate kills during
+  Execute, linked Verify and the exit decision distinguished Retry from
+  Resume. Files, ledger, History and rail actions agreed across launches.
+  Existing replacement and task Close cases ran again. Independent diff
+  and integrated reviews passed. Serial tests passed 11,780 with six
+  environmental skips, all 13 import contracts held and all 26 installed
+  private-desktop journeys passed.
 
 #### Inherited design inputs
 

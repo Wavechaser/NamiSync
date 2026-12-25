@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Verify desktop recovery across restarts (2026-12-26)
+
+Tested ordinary exit and forced termination with several kinds of work
+on the same rail. Reopening started no work. Resume kept completed items
+and Retry returned interrupted Sync tasks to review without repeating
+copies. The integrated review closed Segment C.
+
 #### Close the desktop with work in progress (2026-12-26)
 
 Closing pauses resumable work and asks once if tasks are active or
