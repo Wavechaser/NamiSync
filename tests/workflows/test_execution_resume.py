@@ -953,6 +953,21 @@ def _first_use_run_paused_in(tmp_path, phase: str):
     return runtime, dispatcher, session_id, backup
 
 
+def test_resume_preflights_pending_copies_against_the_current_source(tmp_path):
+    runtime, dispatcher, session_id, _backup = _first_use_run_paused_in(tmp_path, "execute")
+    try:
+        (tmp_path / "source" / "payload.bin").write_bytes(b"changed while paused")
+        assert dispatcher.resume(session_id).accepted
+        result = _settled(dispatcher, session_id).result
+        assert result.status is SessionState.FAILED and result.disposition is Disposition.RAN
+        assert result.error.type_name == "ExecutionResumePreflightRefused"
+        assert list((tmp_path / "target").iterdir()) == []
+        assert _ledger_rows(tmp_path / "ledger.db", "runs", "run_token") == [("b" * 32,)]
+    finally:
+        dispatcher.shutdown()
+        runtime.close()
+
+
 @pytest.mark.parametrize("phase", ("execute", "verify"))
 def test_resume_refuses_a_first_use_run_whose_ledger_was_restored(
     tmp_path, phase: str,

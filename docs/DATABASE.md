@@ -1821,16 +1821,19 @@ edits write nothing here. The commitment names the planned ledger, which
 can differ from the audit stamp on a refusal. The first recorder still
 binds a plan made without a ledger.
 
-Only a never-started execution or integrity check needs its full input.
-Keep that body separate from the light rail. Bind it to the original
-admission and validate it before use. A transaction that withdraws the
-right to start also retires its input. An acknowledged Stop cannot leave
-an eligible hold on disk. Database replacement checks include these
-holds, even when no desktop process is running.
+Never-started executions and integrity checks keep their full input
+separate from the light rail. Withdrawing the right to start also
+retires that input. A deliberate Sync pause writes the committed input
+and continuation once. Resume and cancellation mark it resuming before
+any work, including settlement. This leaves the body in place but
+ineligible for recovery. A later pause atomically replaces the old
+frames and mark for the same session. Settlement clears them. A failed
+clear leaves no permission to resume. Database replacement checks include
+all eligible holds and pauses, even with no desktop process running.
 
 The second recovery format uses an identity for the store and ordered
 frames for each session. Bind the checksum to that identity, the admission
-and the framed input, excluding mutable hold, opening and audit-gap flags.
+and the framed input, excluding mutable hold, opening, resuming and audit-gap flags.
 Validate the version and frame size before decoding. Load only after
 committing the opening mark. Earlier Setup records remain readable.
 Clear the mark only after loading succeeds. If a process dies while

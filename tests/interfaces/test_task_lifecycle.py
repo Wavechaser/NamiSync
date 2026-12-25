@@ -1335,6 +1335,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "pause_all_task_sessions",
         "resume_all_task_sessions",
         "cancel_all_task_sessions",
+        "wait_task_settlement",
         "read_setup_options",
         "commit_setup_defaults",
         "prepare_setup_options",

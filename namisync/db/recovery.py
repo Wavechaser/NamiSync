@@ -87,6 +87,10 @@ def _encode(task: RecoveryTask) -> bytes:
         del data["queue"]
     else:
         data["queue"]["created_at"] = task.queue.created_at.isoformat()
+        if task.queue.started_at is None:
+            del data["queue"]["started_at"], data["queue"]["resuming"]
+        else:
+            data["queue"]["started_at"] = task.queue.started_at.isoformat()
     if task.ledger_instance_id is None:
         # The first format predates admission stamps.
         del data["ledger_instance_id"]
@@ -125,7 +129,14 @@ def _decode(body: bytes) -> RecoveryTask:
     if "queue" in data:
         queue = data["queue"]
         queue["created_at"] = datetime.fromisoformat(queue["created_at"])
+        if "started_at" in queue:
+            queue["started_at"] = datetime.fromisoformat(queue["started_at"])
         value = RecoveryQueue(**queue)
+        if value.started_at is not None and (
+            value.started_at.utcoffset() is None or value.started_at.utcoffset().total_seconds()
+            or type(value.resuming) is not bool or (value.resuming and value.opening)
+        ):
+            raise ValueError("invalid pause")
         require_safe_int(value.order, "queue order")
         if (not data["unresolved"] or data["close_only"] or not data.get("ledger_instance_id")
                 or value.created_at.utcoffset() is None or value.created_at.utcoffset().total_seconds()
@@ -198,7 +209,7 @@ def _tasks(conn: sqlite3.Connection) -> Iterator[RecoveryTask]:
 
 def _blocks(task: RecoveryTask, location: tuple[VolumeId, str] | None) -> bool:
     if location is None:
-        return task.queue is not None
+        return task.queue is not None and not task.queue.resuming
     return location is not None and task.unresolved and any(
         (folder.volume_id, fold_path_text(folder.relative_path)) == location for folder in task.folders
     )
@@ -234,7 +245,7 @@ def _add_inputs(conn: sqlite3.Connection) -> None:
 
 def _checksum(conn: sqlite3.Connection, task: RecoveryTask):
     identity, = conn.execute("SELECT identity FROM owner").fetchone()
-    admitted = replace(task, queue=replace(task.queue, held=False, opening=False, audit_gap=False))
+    admitted = replace(task, queue=replace(task.queue, held=False, opening=False, audit_gap=False, resuming=False))
     return sha256(b"NamiSync queued input v1\0" + identity + _encode(admitted))
 
 
@@ -362,14 +373,16 @@ class DesktopRecovery:
                     conn.execute("BEGIN IMMEDIATE")
                     if tuple(_tasks(conn)) != expected:
                         raise RecoveryUncertain("Saved tasks changed during review.")
-                    before = {task.session_id for task in expected if task.queue is not None}
+                    before = {task.session_id: task for task in expected if task.queue is not None}
                     after = {task.session_id: task for task in desired if task.queue is not None}
                     if before or after:
                         if conn.execute("PRAGMA user_version").fetchone() == (1,):
                             _add_inputs(conn)
-                        for session in before - after.keys():
+                        replaced = {key for key in before.keys() & after.keys()
+                                    if before[key].queue.resuming and not after[key].queue.resuming}
+                        for session in (before.keys() - after.keys()) | replaced:
                             conn.execute("DELETE FROM inputs WHERE session=?", (session,))
-                        for session in after.keys() - before:
+                        for session in (after.keys() - before.keys()) | replaced:
                             if body is None:
                                 raise ValueError("missing saved input")
                             digest = _checksum(conn, after[session])

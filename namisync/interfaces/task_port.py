@@ -56,6 +56,8 @@ from namisync.workflows.presets import (
 )
 from namisync.workflows.runtime import PruneRefused, PruneResult, PruneReview
 from namisync.workflows.views import (
+    PhaseResultView,
+    ResultItemView,
     SavedSettingsView,
     SettingsSaveView,
     SemanticSettingsPatchView,
@@ -204,6 +206,7 @@ class RestoredTask:
     folders: tuple[TaskSetupLocationView, ...]
     interrupted: bool = False
     held: bool = False
+    last_committed_seq: int = 0
 
     @property
     def state(self) -> str:
@@ -618,8 +621,9 @@ class TaskLifecyclePort(Protocol):
     def quiesce_queue(self) -> None: ...
 
     def open_held_task(
-        self, task_id: str, session_id: str, install: Callable[[tuple[str, ...]], None],
-    ) -> None: ...
+        self, task_id: str, session_id: str,
+        install: Callable[[tuple[str, ...], tuple[ResultItemView, ...], PhaseResultView | None], None],
+    ) -> RestoredTask | None: ...
 
     def get_held_inventory(self, task_id: str, ledger_instance: str) -> InventoryPublication: ...
 
@@ -872,7 +876,9 @@ class TaskLifecyclePort(Protocol):
 
     def resume_all_task_sessions(self) -> object: ...
 
-    def cancel_all_task_sessions(self) -> object: ...
+    def cancel_all_task_sessions(self, *, skipped: list[str]) -> object: ...
+
+    def wait_task_settlement(self, session_id: str) -> None: ...
 
     def close_task(
         self,

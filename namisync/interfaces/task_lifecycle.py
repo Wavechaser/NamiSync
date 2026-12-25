@@ -707,6 +707,19 @@ class TaskLifecycle:
                     request_id=saved.request_id, plan_token=task.plan_token,
                 )
 
+    def interrupt_saved_task(self, restored: RestoredTask) -> None:
+        """Retire the cold association without inventing a run outcome."""
+        saved = restored.saved
+        with self._condition:
+            task = self._tasks[saved.task_id]
+            if task.session_id != saved.session_id or task.signature != ("restored",):
+                raise LifecycleAssociationError("saved task changed")
+            self._sessions.pop(saved.session_id)
+            if task.plan_token is not None:
+                self._plans.pop(task.plan_token.request_id)
+            task.session_id = task.execution_session_id = task.plan_token = None
+            task.restored = restored
+
     def close_restored_task(
         self, task_id: str, prior_session_id: str, retire: Callable[[], None],
     ) -> None:

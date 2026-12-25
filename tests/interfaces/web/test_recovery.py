@@ -2,19 +2,297 @@
 
 import json
 from contextlib import closing
+from dataclasses import replace
+import sqlite3
 
 import pytest
 
 from _child_process import Child, run_child
+from _db_fixtures import replace_ledger_instance
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
 from namisync.db.recovery import DesktopRecovery
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_port import TaskUnavailableError
 from namisync.interfaces.web.drain import TaskRegistry
-from tests.interfaces.web._drain_fixtures import _open_saved_tasks
+from namisync.workflows import RecoveryRefused, RecoveryUncertain
+from tests.interfaces.web._drain_fixtures import (
+    _open_saved_tasks, _release_terminal, _wait_terminal_snapshot, _recovery_desktop as _desktop, _queue_blocked,
+)
+from tests.interfaces.web._recovery_child import _pause_execution, _await_pause
 
 
 _CHILD = "from tests.interfaces.web._recovery_child import run; run()"
+
+
+def _paused(root, service, registry):
+    source, target = root / "source", root / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("one")
+    run = _pause_execution(service, registry, source, target)
+    return _await_pause(service, run.session_id)
+
+
+@pytest.mark.parametrize("reopen", [False, True])
+@pytest.mark.parametrize("bulk", [False, True])
+def test_offline_resume_keeps_run_until_explicit_retry(tmp_path, reopen, bulk):
+    if reopen:
+        run_child(_CHILD, str(tmp_path), "pause", "exit")
+    with _desktop(tmp_path) as (service, registry, store):
+        if not reopen:
+            _paused(tmp_path, service, registry)
+        saved, = store.read()
+        prefix = service.get_history_items(saved.request_id)
+        assert len(prefix.items) == 1
+        source = tmp_path / "source"
+        offline = tmp_path / "unmounted"
+        source.rename(offline)
+        if bulk:
+            assert registry.control_all_tasks("resume").resumed == 1
+        else:
+            assert registry.control_execution(saved.task_id, saved.session_id, "resume").accepted
+        blocked = _await_pause(service, saved.session_id)
+        assert "Reconnect" in blocked.stored.resume_notice
+        assert store.read() == (saved,)
+        assert len(list((tmp_path / "target").iterdir())) == 1
+        offline.rename(source)
+        assert service.get_history_items(saved.request_id) == prefix
+        assert registry.control_execution(saved.task_id, saved.session_id, "resume").accepted
+        _wait_terminal_snapshot(registry, saved.task_id, saved.session_id)
+        record = service._dispatcher.get(saved.session_id)
+        assert record.result.status == "completed" and record.started_at == saved.queue.started_at
+        assert len(record.result.items) == 6
+        assert service.get_history_items(saved.request_id, through_order=prefix.through_order,
+                                         removed_item_count=prefix.removed_item_count) == prefix
+        assert service.get_history_summary(saved.request_id).duplicate_item_count == 0
+
+
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_unconfirmed_pause_cannot_resume_without_durable_withdrawal(tmp_path, monkeypatch, uncertain):
+    with _desktop(tmp_path) as (service, registry, store):
+        real = store.commit
+
+        def commit(before, after, body=None):
+            if after and after[0].queue and after[0].queue.started_at:
+                if uncertain:
+                    real(before, after, body)
+                    raise RecoveryUncertain("acknowledgement and fresh read failed")
+                raise RecoveryRefused("disk full")
+            real(before, after, body)
+
+        monkeypatch.setattr(store, "commit", commit)
+        record = _paused(tmp_path, service, registry)
+        task, = store.read()
+        assert bool(task.queue) == uncertain and record.stored.resume_notice
+        if uncertain:
+            for action in ("resume", "cancel"):
+                with pytest.raises(RecoveryUncertain):
+                    registry.control_execution(task.task_id, task.session_id, action)
+                with pytest.raises(RecoveryUncertain):
+                    registry.control_all_tasks(action)
+            assert store.read() == (task,)
+        else:
+            (tmp_path / "source").rename(tmp_path / "offline")
+            assert registry.control_all_tasks("resume").resumed == 1
+            notice = _await_pause(service, task.session_id).stored.resume_notice
+            assert "Reconnect" in notice and "stays open" in notice
+        assert len(list((tmp_path / "target").iterdir())) == 1
+
+
+def test_invalid_started_body_retires_without_a_terminal_or_an_execution(tmp_path, monkeypatch):
+    run_child(_CHILD, str(tmp_path), "pause", "exit")
+    with _desktop(tmp_path) as (service, registry, store):
+        task, = store.read()
+        prefix = service.get_history_items(task.request_id)
+        with closing(sqlite3.connect(store.path)) as conn:
+            conn.execute("UPDATE inputs SET body=zeroblob(8) WHERE ordinal=-1")
+            conn.commit()
+        real = store.commit
+
+        def refuse_clear(before, after, body=None):
+            if after[0].queue is None:
+                raise RecoveryRefused("disk full")
+            real(before, after, body)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "commit", refuse_clear)
+            with pytest.raises(RecoveryRefused, match="disk full"):
+                registry.control_execution(task.task_id, task.session_id, "resume")
+        assert store.read()[0].queue.opening
+        with pytest.raises(RecoveryRefused, match="invalid"):
+            registry.control_execution(task.task_id, task.session_id, "resume")
+        assert not service._dispatcher.list()
+        assert registry.list_tasks().tasks[0].restore_state == "interrupted"
+        assert registry.control_all_tasks("resume").resumed == 0
+        assert service.get_history_items(task.request_id) == prefix
+        assert service.get_history_summary(task.request_id).completion_status == "incomplete"
+        assert len(list((tmp_path / "target").iterdir())) == 1
+
+
+@pytest.mark.parametrize("ledger", ("absent", "finished", "changed", "entry"))
+def test_no_resumption_without_the_original_unfinished_run(tmp_path, ledger, monkeypatch):
+    if ledger == "entry":
+        from tests.interfaces.web import _recovery_child
+        with _desktop(tmp_path) as (service, registry, store):
+            dispatch = service._dispatcher
+            run_core = dispatch._run_core
+
+            def pause_at_entry(key, *args, **kwargs):
+                assert dispatch.pause(key.session_id).accepted
+                return run_core(key, *args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(_recovery_child, "_pause_after_item",
+                              lambda *args: patch.setattr(dispatch, "_run_core", pause_at_entry))
+                assert _paused(tmp_path, service, registry).stored.resume_notice
+            assert store.read()[0].queue is None
+    else:
+        run_child(_CHILD, str(tmp_path), "pause", "exit")
+        path = tmp_path / "app" / "ledger.db"
+        if ledger == "changed":
+            replace_ledger_instance(path)
+        else:
+            with closing(sqlite3.connect(path)) as conn:
+                if ledger == "absent":
+                    conn.execute("DELETE FROM runs")
+                else:
+                    conn.execute("UPDATE runs SET ended_at=started_at, filesystem_status='completed', "
+                                 "recording_status='ok', finish_payload_hash=zeroblob(32)")
+                conn.commit()
+    with _desktop(tmp_path) as (service, registry, store):
+        task, = registry.list_tasks().tasks
+        assert task.restore_state == "interrupted"
+        assert registry.control_all_tasks("resume").resumed == 0
+        with pytest.raises(TaskUnavailableError):
+            registry.control_execution(task.task_id, task.prior_session_id, "resume")
+        retry = registry.start_replacement(
+            task.task_id, task.prior_session_id, None, None, accept_loss=True,
+            command_id="a" * 32, wire_intent=("retry",),
+        )
+        _wait_terminal_snapshot(registry, retry.task_id, retry.session_id)
+        _release_terminal(registry, retry.task_id, retry.session_id)
+        assert registry.open_plan_view(retry.task_id)["selection_state"] == "reviewing"
+        assert len(list((tmp_path / "target").iterdir())) == (0 if ledger == "entry" else 1)
+
+
+def test_saved_pause_keeps_the_ledger_first_bound_by_recording(tmp_path, monkeypatch):
+    with _desktop(tmp_path) as (service, registry, store):
+        commit = service._runtime.commit_plan
+
+        def before_ledger(*args, **kwargs):
+            request = commit(*args, **kwargs)
+            execution = request.execution_set
+            execution.commitment = replace(execution.commitment, ledger_instance_id=None)
+            return request
+
+        monkeypatch.setattr(service._runtime, "commit_plan", before_ledger)
+        _paused(tmp_path, service, registry)
+        task, = store.read()
+        assert task.execution.commitment.ledger_instance_id is None
+        assert service._runtime._execution_binding(task.request_id) == task.ledger_instance_id
+        prefix = service.get_history_items(task.request_id)
+        assert len(prefix.items) == 1
+    with _desktop(tmp_path) as (service, registry, store):
+        registry.open_saved_task(task.task_id, task.session_id)
+        assert service._runtime._execution_binding(task.request_id) == task.ledger_instance_id
+        assert registry.control_all_tasks("resume").resumed == 1
+        _wait_terminal_snapshot(registry, task.task_id, task.session_id)
+        assert service.get_history_summary(task.request_id).recording_status == "ok"
+        assert service.get_history_items(task.request_id, through_order=prefix.through_order,
+                                         removed_item_count=prefix.removed_item_count) == prefix
+
+
+@pytest.mark.parametrize("transition", ("pause", "resuming", "second", "cancel", "settle"))
+@pytest.mark.parametrize("side", ("before", "after", "lost", "refused"))
+def test_paused_execution_commit_boundaries(tmp_path, transition, side):
+    if transition != "pause":
+        [saved], original = json.loads(run_child(_CHILD, str(tmp_path), "pause", "exit"))
+    child = Child(_CHILD, str(tmp_path), transition, side)
+    try:
+        receipt = json.loads(child.read())
+    finally:
+        child.kill()
+    facts = receipt if side in ("before", "after") else receipt[1]
+    first, second = [json.loads(run_child(_CHILD, str(tmp_path), "inspect", "exit")) for _ in range(2)]
+    assert first == second
+    [task], after, restored, state = first
+    assert after == facts
+    if transition != "pause":
+        assert task["request_id"] == saved["request_id"] and task["session_id"] == saved["session_id"]
+        assert original["target"][0] in facts["target"]
+    accepted = side in ("after", "lost")
+    completed = transition == "settle" or transition in ("cancel", "resuming") and side == "lost"
+    resumable = (transition in ("pause", "second") and accepted
+                 or transition in ("cancel", "resuming") and not accepted)
+    assert facts["ledger"][0] == len(facts["target"]) == (
+        3 if transition in ("second", "settle") or transition == "resuming" and completed else 1
+    )
+    if resumable:
+        assert task["queue"]["started_at"] and not task["queue"]["resuming"]
+        assert state == "paused"
+    else:
+        assert state is None and restored == ("ready" if completed else "interrupted")
+        assert task["queue"] is None or task["queue"]["resuming"]
+    if transition == "settle":
+        assert (task["queue"] is None) == accepted
+
+
+def test_holding_a_waiting_resume_preserves_the_original_pause(tmp_path):
+    [saved], _ = json.loads(run_child(_CHILD, str(tmp_path), "pause", "exit"))
+    child = Child(_CHILD, str(tmp_path), "pending", "kill")
+    try:
+        [held], facts = json.loads(child.read())
+        assert held == saved
+    finally:
+        child.kill()
+    for _ in range(2):
+        tasks, after, _, state = json.loads(run_child(_CHILD, str(tmp_path), "inspect", "exit"))
+        assert tasks == [saved] and after == facts and state == "paused"
+
+
+def test_exit_during_pending_resume_does_not_mark_the_pause_used(tmp_path):
+    with _desktop(tmp_path) as (service, registry, store):
+        _paused(tmp_path, service, registry)
+        saved, = store.read()
+        with _queue_blocked(service) as waiting:
+            assert registry.control_all_tasks("resume").resumed == 1
+            assert waiting.wait(5)
+            registry.begin_close()
+            assert service.close().complete
+    with _desktop(tmp_path) as (service, registry, store):
+        assert store.read() == (saved,)
+        assert service.get_session(saved.session_id).state == "paused"
+        assert len(list((tmp_path / "target").iterdir())) == 1
+
+
+def test_execution_and_linked_verify_survive_two_pauses_in_one_run(tmp_path):
+    for action, count in (("pause", 1), ("verify", 3)):
+        child = Child(_CHILD, str(tmp_path), action, "kill")
+        try:
+            [saved], facts = json.loads(child.read())
+        finally:
+            child.kill()
+        if action == "pause":
+            first = saved
+        assert saved == first
+        assert saved["queue"]["started_at"] and not saved["queue"]["resuming"]
+        assert facts["ledger"][0] == len(facts["target"]) == count
+        for _ in range(2):
+            tasks, after, _, state = json.loads(run_child(_CHILD, str(tmp_path), "inspect", "exit"))
+            assert tasks == [saved] and after == facts and state == "paused"
+        with _desktop(tmp_path) as (service, registry, store):
+            registry.open_saved_task(saved["task_id"], saved["session_id"])
+            snapshot = registry.read_task_snapshot(saved["task_id"], saved["session_id"], after_revision=None)
+            assert snapshot["phase"] == ("execute" if action == "pause" else "verify")
+            assert snapshot["presentation"]["items_done"] == 1
+            assert snapshot["presentation"]["items_total"] == 3
+            assert snapshot["gap_first_missed_seq"] is None
+            assert snapshot["session_progress"] == "continuation" and snapshot["can_resume"]
+    [ended], facts = json.loads(run_child(_CHILD, str(tmp_path), "finish", "exit"))
+    assert ended["queue"] is None and ended["last_run"] == first["request_id"]
+    assert facts["ledger"][0] == 3 and facts["history"][0] == 1
+    for name, content in facts["files"].items():
+        assert (tmp_path / "target" / name).read_text() == content
 
 
 @pytest.mark.parametrize("lost_store", [False, True])

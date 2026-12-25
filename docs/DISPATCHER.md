@@ -4,8 +4,7 @@ Status: M0 implemented and acceptance-tested. M1 Stage 4's generic
 registration-owned canceled-settlement seam for already-started opaque work is
 implemented. Stage 6 Slice 3 adds the domain-blind transactional admission
 `attach` seam used by desktop task observation; the dispatcher remains
-domain-blind. M2 durable queue ownership, SQLite session persistence, and
-startup reconciliation remain deferred; their contract is recorded in
+domain-blind. Desktop queue ownership and startup reconciliation follow
 [ARCHITECTURE](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership) and
 [Holds and waits](#holds-and-waits).
 
@@ -258,7 +257,8 @@ settlement. A held resumed run keeps its continuation and still ends `RAN`.
 as paused, never-started holds as held, and also counts already-pausing and
 still-running (cannot pause) sessions; canceling, paused and terminal sessions
 count nowhere. Resume all releases, in admission order, every session that a
-user resume may release: a `PAUSED` session whose cancel has not been accepted.
+user resume may release, after the desktop opens eligible saved inputs.
+A `PAUSED` session must be loaded and have no accepted cancel.
 A cancel accepted during `PAUSING` moves the session to `CANCELING` only when
 its paused worker retires, after `PAUSED` is published. In that window single
 resume refuses with `ILLEGAL_STATE` and Resume all counts the session nowhere,
@@ -267,8 +267,9 @@ also accepts `INTERRUPTED`; Resume all leaves `INTERRUPTED` alone. Each released
 session joins the back of its resource queues, behind sessions admitted while it
 was paused, and never preempts.
 
-Cancel all is the third point-in-time bulk control. It takes no arguments and
-requests cancellation of every session that can still take it, through the same
+Cancel all is the third point-in-time bulk control. Its optional `skipped`
+list receives the ids of unopened started pauses for the desktop's second
+pass. It requests cancellation of every other eligible session through the same
 step as single cancel, so each session ends with the same state, disposition,
 events and audit record that single cancel gives it. `BulkControlResult.canceling`
 counts the sessions whose cancel this call requested; its other counts are zero,
@@ -277,7 +278,8 @@ as `canceling` is for Pause all and Resume all.
 | State at the call's moment | Effect | Counted |
 | --- | --- | --- |
 | `RUNNING` | Moves to `CANCELING`; the run stops at its next checkpoint | Yes |
-| `PENDING`, `INTERRUPTED`, or `PAUSED` (paused or held) | Moves to `CANCELING` and is queued to settle: `UNRUN` when it never started, otherwise `RAN` from its retained checkpoint | Yes |
+| `PENDING`, `INTERRUPTED`, or `PAUSED` (loaded or never started) | Moves to `CANCELING` and is queued to settle: `UNRUN` when it never started, otherwise `RAN` from its retained checkpoint | Yes |
+| Unopened started pause | Stays paused until opened and canceled separately | No |
 | `PAUSING` | Cancel requested; the state changes when the pause drain ends | Yes |
 | Cancel already accepted: `CANCELING`, or `PAUSING` or `PAUSED` before the paused worker retires | None | No |
 | Terminal | None; the session keeps its outcome | No |
@@ -699,8 +701,7 @@ Terminal live records and stored metadata remain until an exact dispatcher
 rows. The web adapter may invoke close after terminal presentation while
 retaining its process-live task, or as part of task close; dispatcher knows
 neither case. History remains the durable trail. M1 has no durable session rows
-to migrate, and reopening still loses process-live sessions and requires fresh
-work. A custom/legacy backend with old payload-bearing rows must separately
+to migrate. A custom/legacy backend with old payload-bearing rows must separately
 verify their retirement or migration before claiming that its existing contents
 meet the new contract. Projecting new writes cannot retroactively scrub such
 rows or make a failed `drop()` an erasure guarantee.
@@ -713,6 +714,23 @@ succeed before RUNNING. Best-effort session metadata cannot establish it.
 An interrupted task stays outside the dispatcher, so neither Resume
 nor shutdown can act on it. The process-local semantic checkpoint and its
 transient attestations are not a durable recovery format.
+
+On a deliberate pause, take the opaque snapshot and accumulated items
+after the runner unwinds. Save after the History flush barrier and before
+publishing PAUSED to subscribers. A definite refusal leaves the pause live
+with a warning. A possible commit fences work until the owner can establish
+what was saved. Preserve an accepted cancellation even during pause drain.
+Opening a saved pause repopulates the accumulator without replaying events.
+Waiting for custody leaves the pause available. A temporary workflow
+obstacle returns the session to PAUSED with guidance. Mark resuming before
+RUNNING or before any settlement that can record the run's end.
+
+Stop all withdraws never-started work and requests cancellation for
+live and loaded sessions in the same atomic step. It returns the exact
+remaining unopened started ids in admission order. The desktop opens
+and cancels these one at a time, waiting for settlement between loads.
+An interrupted load requires Open anyway and remains outside this pass.
+An invalid continuation loses its cold association without a terminal.
 Exact active event/database versions remain owned by
 [BRIDGE.md](BRIDGE.md); none changes for this metadata boundary.
 
@@ -722,7 +740,7 @@ Under [DEFENSE.md](DEFENSE.md) §7, the changed representation is classified as
 follows, separately from transport-memory measurement authority:
 
 - `session_id`, `kind`, `state`, `supports_pause`, `admission_order`,
-  `created_at`, `started_at`, and `ended_at` are metadata references/values with
+  `created_at`, `started_at`, `ended_at` and `resume_notice` are metadata references/values with
   the live record's lifecycle nullability. `InMemorySessionStore._records` maps
   each session id to its latest accepted stored wrapper; replacement retires
   that mapping's previous value, and successful close drops it. No new
@@ -797,8 +815,9 @@ learning domain meaning or inferring from an empty operation list.
 
 On desktop exit, fence the saved queue before waiting for admitted
 commands. Withdraw workers still waiting for custody. Leave unstarted
-admissions in recovery, including a late admission that finishes saving
-while closing. An explicit Stop already accepted still settles. Release
+admissions and saved pauses in recovery, including a pending resume and
+a late admission that finishes saving while closing. An unsaved pause
+returns interrupted. An explicit Stop already accepted still settles. Release
 all live resources and finish observer cleanup before yielding ownership.
 
 Stop admission, request drain/cancel under policy, continue event delivery,

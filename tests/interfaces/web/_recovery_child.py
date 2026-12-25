@@ -1,7 +1,7 @@
 """Desktop composition stopped at a real SQLite commit, or started cold with no work."""
 
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from hashlib import sha256
 import io
 import json
@@ -11,7 +11,8 @@ import sys
 from threading import Event
 from time import monotonic, sleep
 
-from namisync.core.session import Canceled
+from namisync.core.session import Canceled, ResultItem
+from namisync.dispatcher.event_bus import EventHub
 from namisync.db.claims import DatabaseInUse
 from namisync.db.history import HistoryObserver
 from namisync.interfaces.service import NamiSyncService
@@ -19,7 +20,78 @@ from namisync.interfaces.web.drain import TaskRegistry
 from namisync.interfaces.web.paths import AppPaths
 from namisync.workflows import LocationCandidate
 
-from tests.interfaces.web._drain_fixtures import _release_terminal, _start, _wait_terminal_snapshot
+from tests.interfaces.web._drain_fixtures import SETUP_OPTIONS, _release_terminal, _start, _wait_terminal_snapshot
+
+
+def _pause_execution(service, registry, source, target, *, plan_id="4" * 32, command_id="8" * 32):
+    (source / "two.txt").write_text("two")
+    (source / "three.txt").write_text("three")
+    old = _start(registry, plan_id, source=str(source), target=str(target),
+                 options=replace(SETUP_OPTIONS, verify_after_execute=True))
+    _wait_terminal_snapshot(registry, old.task_id, old.session_id)
+    _release_terminal(registry, old.task_id, old.session_id)
+    _pause_after_item(service, "execute")
+    return registry.start_execution(
+        old.task_id, request_id=old.request_id, expected_revision=0,
+        destructive_acknowledged=False, command_id=command_id, wire_intent=("execute",),
+    )
+
+
+def _pause_after_item(service, phase):
+    emit = EventHub.emit
+
+    def pause(hub, body, **kwargs):
+        envelope = emit(hub, body, **kwargs)
+        if isinstance(body, ResultItem) and body.phase == phase:
+            EventHub.emit = emit
+            assert service.pause(envelope.session_id).accepted
+        return envelope
+
+    EventHub.emit = pause
+
+
+def _await_pause(service, key):
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        record = service._dispatcher.get(key)
+        assert record.result is None, record.result
+        if record.state == "paused":
+            return record
+        sleep(0.01)
+    raise AssertionError("expected pause")
+
+
+def _cut(store, transition, side, snapshot):
+    original = store.commit
+    reached = Event()
+
+    def commit(before, after, body=None):
+        prior = before[0].queue if before else None
+        queue = after[0].queue
+        if queue is not None and queue.started_at and (prior is None or prior.resuming and not queue.resuming):
+            change = "pause" if prior is None else "second"
+        elif prior and prior.started_at and queue and queue.resuming and not prior.resuming:
+            change = transition if transition in ("resuming", "cancel") else "use"
+        elif prior and prior.resuming and queue is None:
+            change = "settle"
+        else:
+            change = None
+        if change == transition:
+            store._commit = stop
+        original(before, after, body)
+
+    def stop(conn):
+        reached.set()
+        del store._commit
+        if side in ("after", "lost"):
+            conn.commit()
+        if side in ("lost", "refused"):
+            raise OSError("simulated commit error")
+        print(json.dumps(snapshot()), flush=True)
+        sys.stdin.read()
+
+    store.commit = commit
+    return reached
 
 
 def _fail(message):
@@ -96,7 +168,8 @@ def run():
     root = Path(folder)
     paths = AppPaths.from_root(root / "app")
     source, target = root / "source", root / "target"
-    reopen = scenario in ("read", "append", "open", "clear")
+    reopen = scenario in ("read", "append", "open", "clear", "verify", "finish", "inspect",
+                          "resuming", "cancel", "settle", "second", "pending")
     if not reopen:
         source.mkdir()
         target.mkdir()
@@ -129,11 +202,66 @@ def run():
             for task in tasks:
                 if task["queue"] is not None:
                     task["queue"]["created_at"] = task["queue"]["created_at"].isoformat()
+                    if task["queue"]["started_at"] is not None:
+                        task["queue"]["started_at"] = task["queue"]["started_at"].isoformat()
                 if task["execution"] is not None:
                     commitment = task["execution"]["commitment"]
                     commitment["selection_digest"] = commitment["selection_digest"].hex()
                     commitment["committed_at"] = commitment["committed_at"].isoformat()
             return tasks
+
+        if scenario in ("pause", "verify", "finish", "inspect", "resuming", "cancel", "settle", "second", "pending"):
+            fault = side in ("before", "after", "refused", "lost")
+            if fault:
+                reached = _cut(store, scenario, side, lambda: _snapshot(paths, source, target))
+            if scenario == "pause":
+                run = _pause_execution(service, registry, source, target)
+            else:
+                run, = store.read()
+            if scenario == "inspect":
+                row, = registry.list_tasks().tasks
+                state = service._dispatcher.get(row.session_id).state if row.session_id else None
+                print(json.dumps([rail(), _snapshot(paths, source, target), row.restore_state, state]))
+                return
+            if scenario == "pending":
+                entered = Event()
+
+                class Busy:
+                    def acquire(self, resources, canceled, on_external_wait=None):
+                        entered.set()
+                        while not canceled():
+                            sleep(0.01)
+                        raise Canceled()
+
+                service._dispatcher._lock_provider = Busy()
+                assert registry.control_all_tasks("resume").resumed == 1
+                assert entered.wait(5)
+                assert registry.control_all_tasks("pause").paused == 1
+            if scenario in ("verify", "second"):
+                _pause_after_item(service, "verify")
+                assert registry.control_execution(run.task_id, run.session_id, "resume").accepted
+            if scenario in ("finish", "settle", "resuming"):
+                assert registry.control_all_tasks("resume").resumed == 1
+            if scenario == "cancel":
+                assert registry.control_all_tasks("cancel").canceling == (side != "refused")
+            if scenario in ("finish", "settle", "resuming", "cancel") and not (
+                side == "refused" and scenario != "settle"
+            ):
+                _wait_terminal_snapshot(registry, run.task_id, run.session_id)
+                record = service._dispatcher.get(run.session_id)
+                assert record.result.status == ("canceled" if scenario == "cancel" else "completed"), record.result
+                assert record.result.audit == "ok", record.result
+                assert len(record.result.items) == (1 if scenario == "cancel" else 6)
+                if scenario == "finish":
+                    _release_terminal(registry, run.task_id, run.session_id)
+            else:
+                record = _await_pause(service, run.session_id)
+                assert bool(record.stored.resume_notice) == (side == "refused" and scenario != "cancel")
+            assert not fault or reached.is_set()
+            print(json.dumps([rail(), _snapshot(paths, source, target)]), flush=True)
+            if side == "kill" or fault:
+                sys.stdin.read()
+            return
 
         if scenario in ("read", "append"):
             assert registry.recovery_order() == tuple(task.task_id for task in store.read())

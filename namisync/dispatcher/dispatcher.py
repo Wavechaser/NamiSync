@@ -17,7 +17,7 @@ from namisync.core.exception_graph import (
 )
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import StateChanged
-from namisync.core.recovery import RecoveryRefused, RecoveryUncertain
+from namisync.core.recovery import RecoveryRefused, RecoveryUncertain, ResumeBlocked
 from namisync.core.session import (
     Canceled,
     Disposition,
@@ -324,8 +324,11 @@ class Dispatcher:
         self._admission_order = 0
         self._queued: set[SessionId] = set()
         self._unopened: set[SessionId] = set()
+        self._unsaved_pauses: set[SessionId] = set()
         self._quiescing = False
         self._save_queue = None
+        self._save_pause = None
+        self._clear_pause = None
         self._accepting = True
         self._admission_liability_claimed = False
         self._admission_cleanups: dict[SessionId, _AdmissionCleanup] = {}
@@ -339,9 +342,12 @@ class Dispatcher:
         )
         self._scheduler.start()
 
-    def bind_queue(self, save: Callable[[tuple[SessionId, ...], str], None], *, next_order: int = 0) -> None:
+    def bind_queue(self, save: Callable[[tuple[SessionId, ...], str], None], *,
+                   next_order: int = 0, save_pause=None, clear_pause=None) -> None:
         self._admission_order = max(self._admission_order, next_order)
         self._save_queue = save
+        self._save_pause = save_pause
+        self._clear_pause = clear_pause
 
     def _change_queue_locked(self, ids, action: str) -> None:
         queued = tuple(key for key in ids if key in self._queued)
@@ -362,9 +368,9 @@ class Dispatcher:
         with self._condition:
             if self._quiescing or key in self._records or not self._accepting:
                 raise AdmissionClosed("cannot restore this session")
-            if (record.state is not SessionState.PAUSED or record.started_at is not None
+            if (record.state is not SessionState.PAUSED
                     or not self._registry[record.kind].supports_pause or self._save_queue is None):
-                raise ValueError("expected an unstarted held admission")
+                raise ValueError("expected a saved hold")
             hub = self._open_hub(record, last_sequence, degraded)
             self._store.put(record.stored)
             self._admission_order = max(self._admission_order, record.admission_order + 1)
@@ -385,8 +391,9 @@ class Dispatcher:
                 if key not in self._unopened or self._quiescing:
                     return
                 record = self._records[key]
-            checkpoint = load(record.checkpoint)
+            checkpoint, items = load(record.checkpoint)
             with self._condition:
+                self._item_events[key] = list(items)
                 self._records[key] = SessionRecord._from_stored(record.stored, checkpoint)
                 self._unopened.remove(key)
 
@@ -394,6 +401,12 @@ class Dispatcher:
         """Fence new starts first, including workers already waiting for custody."""
         with self._condition:
             self._quiescing = True
+            # A live-only pause ends as an interruption on desktop exit.
+            # Shutdown must not turn it into an explicit cancellation.
+            self._queued.update(
+                key for key in self._unsaved_pauses
+                if self._records[key].state in (SessionState.PAUSED, SessionState.PENDING)
+            )
             for session_id in self._queued:
                 self._withdraw_locked(session_id)
             self._condition.notify_all()
@@ -973,7 +986,7 @@ class Dispatcher:
         self._bulk_control(act, "release")
         return BulkControlResult(resumed=resumed)
 
-    def cancel_all(self) -> BulkControlResult:
+    def cancel_all(self, *, skipped=None) -> BulkControlResult:
         """Request cancellation of every session that can still take it, atomically.
 
         Each session is canceled exactly as single cancel does it. A session
@@ -991,13 +1004,14 @@ class Dispatcher:
             canceling += 1
             return self._request_cancel_locked(record)
 
-        self._bulk_control(act, "consume")
+        self._bulk_control(act, "consume", skipped)
         return BulkControlResult(canceling=canceling)
 
     def _bulk_control(
         self,
         act: Callable[[SessionRecord], tuple[SessionRecord, EventHub] | None],
         action: str,
+        skipped=None,
     ) -> None:
         """Apply ``act`` to every nonterminal session in one atomic section.
 
@@ -1017,12 +1031,13 @@ class Dispatcher:
         """
 
         with self._bulk_control_lock:
-            self._bulk_control_serialized(act, action)
+            self._bulk_control_serialized(act, action, skipped)
 
     def _bulk_control_serialized(
         self,
         act: Callable[[SessionRecord], tuple[SessionRecord, EventHub] | None],
         action: str,
+        skipped=None,
     ) -> None:
         held: dict[SessionId, Lock] = {}
         try:
@@ -1062,6 +1077,12 @@ class Dispatcher:
                             ),
                             key=lambda record: record.admission_order,
                         )
+                        if action == "consume":
+                            unopened = [record for record in current if record.session_id in self._unopened
+                                        and record.started_at is not None]
+                            if skipped is not None:
+                                skipped.extend(record.session_id for record in unopened)
+                            current = [record for record in current if record not in unopened]
                         self._change_queue_locked((
                             record.session_id for record in current
                             if action == "consume"
@@ -1104,10 +1125,13 @@ class Dispatcher:
     def _hold_locked(
         self,
         session_id: SessionId,
+        notice: str | None = None,
     ) -> tuple[SessionRecord, EventHub]:
         """Move a pending session to PAUSED and withdraw its current attempt."""
 
-        transition = self._transition_locked(session_id, SessionState.PAUSED)
+        if session_id in self._unsaved_pauses:
+            notice = self._unsaved_notice(notice)
+        transition = self._transition_locked(session_id, SessionState.PAUSED, notice=notice)
         self._withdraw_locked(session_id)
         return transition
 
@@ -1163,6 +1187,8 @@ class Dispatcher:
                 ControlAction.CANCEL, record.state, record.supports_pause
             ) is not ControlCode.ACCEPTED:
                 return self._illegal_control(record, "cancel")
+            if session_id in self._unopened and record.started_at is not None:
+                raise RecoveryRefused("Open the saved task before stopping it.")
             self._change_queue_locked((session_id,), "consume")
             transition = self._request_cancel_locked(record)
             if transition is None:
@@ -1239,7 +1265,7 @@ class Dispatcher:
                 return False
             try:
                 record = self._records.get(session_id)
-                if record is None:
+                if record is None or session_id in self._queued:
                     return True
                 if control_decision(
                     ControlAction.CANCEL, record.state, record.supports_pause
@@ -1302,7 +1328,12 @@ class Dispatcher:
                 assert hub is not None
                 hub._release_publication()
 
-    def close(self, session_id: SessionId) -> None:
+    def wait_settlement(self, session_id: SessionId) -> None:
+        with self._condition:
+            self._condition.wait_for(lambda: session_id not in self._records
+                                     or self._is_settled(self._records[session_id]))
+
+    def close(self, session_id: SessionId, *, invalid_pause=False) -> None:
         deadline = monotonic() + self._audit_timeout
         if not self._condition.acquire(timeout=max(0.0, deadline - monotonic())):
             raise TimeoutError(
@@ -1313,7 +1344,7 @@ class Dispatcher:
             record = self._records.get(session_id)
             if record is None:
                 raise SessionNotFound(str(session_id))
-            if not self._is_settled(record):
+            if not self._is_settled(record) and not (invalid_pause and session_id in self._unopened):
                 raise SessionNotTerminal(str(session_id))
             key = self._current_workers.get(session_id)
             attempt = self._workers.get(key) if key is not None else None
@@ -1358,7 +1389,7 @@ class Dispatcher:
                 record = self._records.get(session_id)
                 if record is None:
                     raise SessionNotFound(str(session_id))
-                if not self._is_settled(record):
+                if not self._is_settled(record) and not (invalid_pause and session_id in self._unopened):
                     raise SessionNotTerminal(str(session_id))
                 self._closing.add(session_id)
                 hub = self._hubs[session_id]
@@ -1391,6 +1422,8 @@ class Dispatcher:
             self._store.drop(session_id)
             with self._condition:
                 self._hubs.pop(session_id)
+                self._queued.discard(session_id)
+                self._unopened.discard(session_id)
                 self._records.pop(session_id, None)
                 self._controls.pop(session_id, None)
                 self._state_publication_locks.pop(session_id, None)
@@ -1821,6 +1854,8 @@ class Dispatcher:
                     disposition=result.disposition,
                     fixed_result=result,
                 )
+        except _StaleWorkerAttempt:
+            return
         finally:
             self._release_custody(attempt.key, attempt.resources)
             self._worker_done(attempt.key)
@@ -1914,6 +1949,19 @@ class Dispatcher:
                         "nonterminal session lost its continuation checkpoint"
                     )
                 invocation = registration.open(current.checkpoint)
+            except ResumeBlocked as error:
+                with publication_lock:
+                    with self._condition:
+                        current = self._require_acting_worker_locked(key)
+                        if current.state is SessionState.PENDING:
+                            updated, hub = self._hold_locked(session_id, str(error))
+                        else:
+                            updated = None
+                    if updated is not None:
+                        hub.emit(StateChanged(updated.state))
+                        return
+                self._run_canceled(key, registration, current)
+                return
             except Exception as error:
                 pre_run_failed = True
                 fixed_result = self._settled_failure(
@@ -2097,7 +2145,13 @@ class Dispatcher:
                     or not self._is_current_worker_locked(key)
                 ):
                     return result
-                attempt.settling.set()
+                hold = self._consume_or_hold_locked(key.session_id)
+                if hold is None:
+                    attempt.settling.set()
+            if hold is not None:
+                held, hub = hold
+                hub.emit(StateChanged(held.state))
+                raise _StaleWorkerAttempt()
         try:
             settled = registration.settle_failed(
                 record.checkpoint, result.disposition, result.error
@@ -2168,6 +2222,37 @@ class Dispatcher:
             with self._condition:
                 # A pre-run failure or cancellation racing a hold settles
                 # nothing: the held session stays PAUSED.
+                record = self._require_acting_worker_locked(key)
+                hub = self._hubs[session_id]
+                save = (state is SessionState.PAUSED and self._save_pause is not None
+                        and not self._controls[session_id].cancel_requested())
+            if save:
+                def publish_pause():
+                    notice = None
+                    try:
+                        saved = self._save_pause(record, tuple(self._item_events[session_id]), hub.audit_degraded)
+                    except RecoveryUncertain:
+                        # A pause might have committed. Keep it behind the
+                        # same durable withdrawal gate as a confirmed save.
+                        saved = True
+                        notice = "recovery-uncertain"
+                    except Exception as error:
+                        retire_exception_graph(error)
+                        saved = False
+                        notice = self._unsaved_notice()
+                    with self._condition:
+                        if saved:
+                            self._queued.add(session_id)
+                            self._unsaved_pauses.discard(session_id)
+                        elif notice:
+                            self._unsaved_pauses.add(session_id)
+                            if self._quiescing:
+                                self._queued.add(session_id)
+                        self._transition_locked(session_id, state, notice=notice)
+
+                hub.emit(StateChanged(state), after_pause_flush=publish_pause)
+                return
+            with self._condition:
                 self._require_acting_worker_locked(key)
                 updated, hub = self._consume_and_transition_locked(
                     session_id, state, transition_result
@@ -2176,18 +2261,34 @@ class Dispatcher:
             if state is not updated.state:
                 raise _StaleWorkerAttempt()
 
-    def _consume_and_transition_locked(self, session_id, state, result=None):
+    @staticmethod
+    def _unsaved_notice(notice=None):
+        return (notice or "Could not save this pause.") + " You can resume only while NamiSync stays open."
+
+    def _consume_or_hold_locked(self, session_id):
         # First start and every failure before it consume the same admission.
         # On refusal no terminal may be finalized over a still releasable hold.
         try:
             self._change_queue_locked((session_id,), "consume")
-        except (RecoveryRefused, RecoveryUncertain):
-            return self._hold_locked(session_id)
-        return self._transition_locked(session_id, state, result)
+        except RecoveryUncertain:
+            return self._hold_locked(session_id, "recovery-uncertain")
+        except RecoveryRefused:
+            return self._hold_locked(session_id, "Could not save the start. Select Resume to try again.")
+        return None
+
+    def _consume_and_transition_locked(self, session_id, state, result=None):
+        return self._consume_or_hold_locked(session_id) or self._transition_locked(session_id, state, result)
 
     def _publish_result(self, key: _WorkerKey, result: OperationResult) -> None:
+        if self._clear_pause is not None:
+            try:
+                self._clear_pause(key.session_id)
+            except (RecoveryRefused, RecoveryUncertain):
+                # A resuming mark already prevents replay. Preserve the actual result.
+                pass
         with self._condition:
             record = self._require_current_worker_locked(key)
+            self._unsaved_pauses.discard(key.session_id)
             stored = replace(record.stored, result=result)
             updated = SessionRecord._from_stored(stored, record.checkpoint)
             self._records[key.session_id] = updated
@@ -2206,6 +2307,7 @@ class Dispatcher:
         session_id: SessionId,
         state: SessionState,
         result: OperationResult | None = None,
+        notice: str | None = None,
     ) -> tuple[SessionRecord, EventHub]:
         record = self._records[session_id]
         require_transition(record.state, state)
@@ -2220,6 +2322,7 @@ class Dispatcher:
             started_at=started_at,
             ended_at=ended_at,
             result=result,
+            resume_notice=notice,
         )
         updated = SessionRecord._from_stored(
             stored,

@@ -101,17 +101,48 @@ class TaskRecovery:
 
     def change_queue(self, sessions: tuple[str, ...], action: str) -> None:
         with self._lock:
+            if self._uncertain:
+                raise RecoveryUncertain("Reopen NamiSync to check saved tasks.")
             tasks = list(self.tasks)
             pending = set(sessions)
             for index, task in enumerate(tasks):
                 if task.session_id not in pending or task.queue is None:
                     continue
                 pending.remove(task.session_id)
-                queue = None if action == "consume" else replace(task.queue, held=action == "hold")
+                # Until custody and readiness a pending resume keeps its
+                # original pause, even when held again.
+                if task.queue.started_at is not None and action != "consume":
+                    continue
+                if action == "consume":
+                    queue = None if task.queue.started_at is None else replace(task.queue, resuming=True)
+                else:
+                    queue = replace(task.queue, held=action == "hold")
                 tasks[index] = replace(task, queue=queue)
             if pending:
                 raise RecoveryUncertain("The saved queue changed. Reopen NamiSync.")
-            self._save(tasks)
+            if tuple(tasks) != self.tasks:
+                self._save(tasks)
+
+    def pause(self, record, items, gap, encode) -> bool:
+        with self._lock:
+            tasks = list(self.tasks)
+            for index, task in enumerate(tasks):
+                if task.session_id != record.session_id or task.execution is None:
+                    continue
+                queue, body = encode(record, task, items)
+                tasks[index] = replace(task, queue=replace(queue, held=True, audit_gap=gap))
+                self._save(tasks, body)
+                return True
+            return False
+
+    def clear(self, session_id):
+        with self._lock:
+            tasks = list(self.tasks)
+            for index, task in enumerate(tasks):
+                if task.session_id == session_id and task.queue is not None:
+                    tasks[index] = replace(task, queue=None)
+                    self._save(tasks)
+                    return
 
     def open(self, saved: RecoveryTask, load):
         with self._lock:
@@ -136,7 +167,7 @@ class TaskRecovery:
             for index, task in enumerate(tasks):
                 if task.task_id == task_id and task.session_id == session_id and task.unresolved:
                     tasks[index] = replace(
-                        task, unresolved=False, last_run=last_run, degraded=degraded,
+                        task, unresolved=False, last_run=last_run, degraded=degraded, queue=None,
                         lost_inventory_audit=lost_inventory_audit,
                         execution_ran=task.execution_ran or (task.kind == EXECUTION_KIND and last_run == task.request_id),
                     )

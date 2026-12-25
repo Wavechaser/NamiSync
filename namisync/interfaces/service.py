@@ -156,6 +156,7 @@ from namisync.workflows.views import (
     SessionRecordView,
     inventory_row_view,
     inventory_current_detail,
+    result_item_view,
     session_event_view,
     session_record_view,
     terminal_result_event_data,
@@ -601,12 +602,18 @@ class NamiSyncService:
             order = bind_order(tuple(task.task_id for task in remaining))
             self._recovery = TaskRecovery(store, remaining, order)
             next_order = max((task.queue.order + 1 for task in remaining if task.queue), default=0)
-            self._dispatcher.bind_queue(self._recovery.change_queue, next_order=next_order)
+            self._dispatcher.bind_queue(
+                self._recovery.change_queue, next_order=next_order,
+                save_pause=lambda record, items, gap: self._recovery.pause(
+                    record, items, gap, self._runtime.pause_input,
+                ),
+                clear_pause=self._recovery.clear,
+            )
 
         return publish
 
     def restore_tasks(self) -> tuple[RestoredTask, ...]:
-        """Restore unstarted admissions held. Other attempts carry only Setup."""
+        """Restore unstarted admissions and deliberate pauses held."""
 
         if self._recovery is None or not self._recovery_ready:
             raise RuntimeError("desktop recovery is not ready")
@@ -651,7 +658,7 @@ class NamiSyncService:
             restored = RestoredTask(saved, kind, tuple(
                 TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
                 for folder in saved.folders
-            ), interrupted, bool(held))
+            ), interrupted, bool(held), run.last_committed_seq if held and run is not None else 0)
             self._lifecycle.restore_task(restored, _TaskSetup(kind, saved.folders, options))
             tasks.append(restored)
         # Carry reconciled replacement facts into the next transaction without
@@ -665,10 +672,19 @@ class NamiSyncService:
 
     def open_held_task(self, task_id, session_id, install):
         """Install the exact committed selection before dispatcher release."""
+        invalid = None
+
         def load(saved):
+            nonlocal invalid
             if saved.task_id != task_id:
                 raise TaskUnavailableError("task is unavailable")
-            checkpoint, artifact = self._runtime.load_input(saved)
+            try:
+                checkpoint, artifact, items, progress = self._runtime.load_input(saved)
+            except (StopIteration, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+                if saved.queue.started_at is None:
+                    raise
+                invalid = saved
+                raise
             if artifact is not None:
                 execution = saved.execution
                 token = self._lifecycle.require_plan(execution.plan_request_id)
@@ -679,12 +695,28 @@ class NamiSyncService:
                 with self._lock:
                     self._plan_selections[token.request_id] = state
                 self._runtime.save_plan(artifact)
-                install(tuple(op.op_id for op in artifact.plan.operations))
+                scope = tuple(op.op_id for op in artifact.plan.operations)
+                install(scope, tuple(result_item_view(item) for item in items), progress)
             else:
-                install(checkpoint.selected_paths)
-            return checkpoint
+                install(checkpoint.selected_paths, (), None)
+            return checkpoint, items
 
-        self._dispatcher.open_held(session_id, lambda saved: self._recovery.open(saved, load))
+        try:
+            self._dispatcher.open_held(session_id, lambda saved: self._recovery.open(saved, load))
+        except Exception:
+            if invalid is None:
+                raise
+        if invalid is not None:
+            self._recovery.clear(session_id)
+            self._observer.release(session_id)
+            self._dispatcher.close(session_id, invalid_pause=True)
+            restored = RestoredTask(
+                replace(invalid, queue=None, degraded=True), PLAN_KIND,
+                tuple(TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
+                      for folder in invalid.folders), interrupted=True,
+            )
+            self._lifecycle.interrupt_saved_task(restored)
+            return restored
 
     def discard_repair_blockers(self, confirm: Callable[[str], bool]) -> None:
         self._runtime.discard_repair_blockers(lambda: confirm(
@@ -3039,14 +3071,19 @@ class NamiSyncService:
         self._require_bulk_control_open()
         return _bulk_control_view(self._dispatcher.resume_all())
 
-    def cancel_all_task_sessions(self) -> BulkControlView:
+    def cancel_all_task_sessions(self, *, skipped=None) -> BulkControlView:
         """Request cancellation of every live session at once; see ``pause_all_task_sessions``.
 
         Database maintenance is no session, so a running restore is left alone.
         """
 
         self._require_bulk_control_open()
-        return _bulk_control_view(self._dispatcher.cancel_all())
+        if skipped is None:
+            return _bulk_control_view(self._dispatcher.cancel_all())
+        return _bulk_control_view(self._dispatcher.cancel_all(skipped=skipped))
+
+    def wait_task_settlement(self, session_id: str) -> None:
+        self._dispatcher.wait_settlement(session_id)
 
     def _require_bulk_control_open(self) -> None:
         with self._lock:

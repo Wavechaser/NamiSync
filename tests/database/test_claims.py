@@ -163,6 +163,30 @@ def test_queue_frames_belong_only_to_the_exact_admission_and_store(tmp_path, cha
             assert conn.execute("SELECT count(*) FROM inputs").fetchone() == (0,)
 
 
+def test_second_pause_replaces_the_input_atomically_for_the_same_session(tmp_path):
+    from namisync.core.recovery import RecoveryQueue
+    queue = RecoveryQueue(3, NOW, "host", None, None, 1, held=True, started_at=NOW)
+    task = RecoveryTask("task-" + "1"*32, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
+                        None, "verify", "2"*32, "3"*32, True, ledger_instance_id="4"*32, queue=queue)
+    with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (task,), [b"first", b"old suffix"])
+        with acquire_database_claim(tmp_path / "ledger.db", exclusive=True) as claim:
+            assert saved_work_blocks(tmp_path / "ledger.db", claim)
+            used = replace(task, queue=replace(queue, resuming=True))
+            store.commit((task,), (used,))
+            assert not saved_work_blocks(tmp_path / "ledger.db", claim)
+            with pytest.raises(RecoveryRefused):
+                store.commit((used,), (task,))
+            assert store.read() == (used,)
+            store.commit((used,), (task,), [b"second"])
+            assert saved_work_blocks(tmp_path / "ledger.db", claim)
+            opened = replace(task, queue=replace(queue, opening=True))
+            store.commit((task,), (opened,))
+            assert tuple(store.load(opened)) == (b"second",)
+
+
 def test_maintenance_never_creates_or_repairs_recovery(tmp_path):
     path = tmp_path / "recovery.db"
     main = tmp_path / "history.db"

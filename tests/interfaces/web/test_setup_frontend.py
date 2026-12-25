@@ -226,6 +226,7 @@ SETUP_APP_SCENARIOS = (
     "restored-close-fallback",
     "interrupted-open-execution",
     "interrupted-open-verify",
+    "interrupted-open-paused-execution",
     "restored-sync",
     "interrupted-sync",
     "retry-sync",

@@ -470,6 +470,7 @@ NONTERMINAL_RECORD = SessionRecordView(
     None,
 )
 NONTERMINAL_RECORD_JSON = {
+    "resume_notice": None,
     "session_id": SESSION_ID,
     "kind": "sync-plan",
     "state": "running",
@@ -490,6 +491,7 @@ TERMINAL_RECORD = SessionRecordView(
     OPERATION_RESULT,
 )
 TERMINAL_RECORD_JSON = {
+    "resume_notice": None,
     "session_id": SESSION_ID,
     "kind": "sync-plan",
     "state": "completed",

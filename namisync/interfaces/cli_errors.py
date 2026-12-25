@@ -121,6 +121,9 @@ TABLE: dict[str, Entry] = {
     "namisync.core.recovery.RecoveryUncertain": Unreachable(
         "only the desktop owner commits saved task changes"
     ),
+    "namisync.core.recovery.ResumeBlocked": Unreachable(
+        "the dispatcher holds a desktop resume blocked before workflow entry"
+    ),
     "namisync.core.root_authority.RootAuthorityError": Site(
         ("_run_sync", "_run_location_workflow"),
         "an unusable root: each command's input handler names its roots",

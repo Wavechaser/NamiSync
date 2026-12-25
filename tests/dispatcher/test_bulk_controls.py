@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timezone
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
@@ -15,6 +16,7 @@ from namisync.core.session import (
     PauseRequested,
     SessionId,
     SessionProgress,
+    SessionRecord,
     SessionState,
     session_progress,
 )
@@ -99,6 +101,69 @@ class LeaseWaitProvider:
                 self._idle.wait(0.005)
             raise Canceled()
         return FreeLease()
+
+
+@pytest.mark.parametrize("open_failed", [False, True])
+def test_uncertain_resume_mark_fences_work_and_failure_settlement(open_failed):
+    from namisync.core.recovery import RecoveryUncertain
+
+    calls = []
+
+    def save(ids, action):
+        if action == "consume":
+            raise RecoveryUncertain("read failed")
+
+    def reopen(checkpoint):
+        if open_failed:
+            raise ValueError("cannot open")
+        return Invocation(lambda ctx: calls.append("run"))
+
+    workflow = WorkflowRegistration(lambda _: None, reopen, True,
+                                    settle_failed=lambda *args: calls.append("settled"))
+    dispatcher = Dispatcher({"work": workflow})
+    dispatcher.bind_queue(save)
+    key, now = SessionId("a" * 32), datetime.now(timezone.utc)
+    try:
+        dispatcher.restore_held(SessionRecord(
+            key, "work", SessionState.PAUSED, (), b"token", True, 1, now, started_at=now,
+        ), 0, False)
+        dispatcher.open_held(key, lambda _: (b"progress", ()))
+        assert dispatcher.resume(key).accepted
+        record = wait_for(dispatcher, key, SessionState.PAUSED)
+        assert record.stored.resume_notice == "recovery-uncertain" and not calls
+    finally:
+        assert dispatcher.shutdown().complete
+
+
+def test_stop_withdraws_unstarted_and_loaded_before_opening_started_pauses():
+    from namisync.core.recovery import RecoveryRefused
+
+    now = datetime.now(timezone.utc)
+    withdrawn, skipped = [], []
+    dispatcher = Dispatcher({"work": registration(lambda data: completed, supports_pause=True)})
+    dispatcher.bind_queue(lambda ids, action: withdrawn.append((ids, action)))
+    try:
+        held, loaded, cold = ("1" * 32, "2" * 32, "3" * 32)
+        for i, key in enumerate((held, loaded, cold)):
+            dispatcher.restore_held(SessionRecord(
+                SessionId(key), "work", SessionState.PAUSED, (), b"token", True, i, now,
+                started_at=None if i == 0 else now,
+            ), 0, False)
+        dispatcher.open_held(loaded, lambda _: (b"progress", ()))
+        assert dispatcher.cancel_all(skipped=skipped).canceling == 2
+        assert skipped == [cold]
+        assert withdrawn == [((held, loaded), "consume")]
+        assert dispatcher.get(cold).state is SessionState.PAUSED
+        with pytest.raises(RecoveryRefused):
+            dispatcher.cancel(cold)
+        dispatcher.open_held(cold, lambda _: (b"progress", ()))
+        assert dispatcher.cancel(cold).accepted
+        assert withdrawn[-1] == ((cold,), "consume")
+        for key in (held, loaded, cold):
+            record = wait_for(dispatcher, key, SessionState.CANCELED)
+            assert record.result.disposition is (Disposition.UNRUN if key == held else Disposition.RAN)
+    finally:
+        assert dispatcher.shutdown().complete
 
 
 def test_queued_bulk_save_is_one_decision_even_as_a_retired_worker_returns():

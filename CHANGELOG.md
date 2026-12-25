@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Resume a paused Sync after restart (2026-12-25)
+
+Desktop Sync keeps settled operations and linked verification across a
+deliberate pause. Reconnect an offline drive and resume the same run.
+Stop all cancels other work before opening saved pauses one at a time.
+A pause whose last opening was interrupted waits for Open anyway.
+
 #### Explain waits for another NamiSync process (2026-12-25)
 
 The task rail and CLI identify volume waits separately from local queuing

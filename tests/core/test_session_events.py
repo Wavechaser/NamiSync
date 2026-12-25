@@ -805,6 +805,7 @@ def test_stored_session_record_has_exact_frozen_metadata_shape() -> None:
         "started_at",
         "ended_at",
         "result",
+        "resume_notice",
     )
     assert not hasattr(record, "__dict__")
     assert not hasattr(record, "checkpoint")

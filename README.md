@@ -92,7 +92,9 @@ starts nothing. For saved Setup, **Plan again** starts a fresh Sync review with 
 selections. **Full scan** checks the entire Inventory folder. On an
 interrupted task, **Retry** starts fresh from Setup. The previous outcome
 remains unknown. If the app cannot verify the attempt, it blocks Retry.
-Work that already started can resume from a pause only in the current session.
+A saved Sync pause resumes the original run, including linked verification.
+If a pause cannot be saved, the task warns you to keep NamiSync open.
+Standalone integrity checks that have started still need the current session.
 
 When another NamiSync process holds a volume, the desktop and CLI explain
 the wait. You can cancel or let the task continue automatically when the
@@ -296,7 +298,8 @@ never hides the other result axes in rendered output.
 
 ## What is deliberately not promised yet
 
-- No restart from a running or paused operation.
+- Interrupted running work requires a fresh review. A saved execution pause
+  can resume from its last settled operation or linked verification result.
 - No cross-process desktop task visibility, background integrity, concurrent
   file execution, or automatic History pruning.
 - No automatic execution or bypass of reviewed-plan confirmation.

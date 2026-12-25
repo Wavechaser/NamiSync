@@ -22,6 +22,7 @@ from namisync.dispatcher import Dispatcher
 from namisync.interfaces import service as service_module
 from namisync.interfaces.service import PlanSession
 from namisync.interfaces.web.drain import TaskRegistry
+from namisync.interfaces.web.paths import AppPaths
 from namisync.interfaces.task_port import (
     _PlanSelectionSummary,
     TaskCloseView,
@@ -77,6 +78,20 @@ def _queue_blocked(service):
     finally:
         service._dispatcher._lock_provider = provider
         release.set()
+
+
+@contextmanager
+def _recovery_desktop(root):
+    paths = AppPaths.from_root(root / "app")
+    with service_module.NamiSyncService(paths.ledger, paths.history) as service:
+        if not paths.ledger.exists():
+            service.initialize_database_contracts()
+        registry = TaskRegistry(service)
+        store = _open_saved_tasks(service, registry, paths.recovery)
+        try:
+            yield service, registry, store
+        finally:
+            registry.begin_close()
 
 
 def _open_saved_tasks(service, registry, path):
@@ -268,7 +283,7 @@ class _Service:
         self.lifecycle_calls.append(("resume_all_task_sessions",))
         return service_module.BulkControlView(0, 0, 0, 0, 3, 0)
 
-    def cancel_all_task_sessions(self):
+    def cancel_all_task_sessions(self, *, skipped):
         self.lifecycle_calls.append(("cancel_all_task_sessions",))
         return service_module.BulkControlView(0, 0, 0, 0, 0, 4)
 

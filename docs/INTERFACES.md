@@ -986,7 +986,18 @@ the task and restore observation without submitting. Rebuild the committed
 review on demand. Selecting a task or explicitly releasing it opens its
 input once. Resume all opens eligible inputs even on unvisited tabs.
 When a previous opening did not finish, wait for Open anyway and skip
-that task in Resume all. Stop can withdraw an unopened admission.
+that task in Resume all. Stop can withdraw a never-started admission
+without opening it, including one whose previous load died.
+
+For a started Sync pause, the dispatcher first excludes unopened
+continuations from the atomic cancellation of the other sessions. Stop
+all then opens, cancels and waits for settlement of each excluded session
+in order. An interrupted opening stays paused until Open anyway. Individual
+Stop and Close also need the original results before canceling a started
+run. A rejected continuation returns to interrupted Setup without a new
+terminal result. The page rereads the list when the old session disappears.
+Loaded item facts populate the execution review directly. Only subsequent
+work produces new History events.
 
 Ready and interrupted tasks can be edited or replaced. The latter has
 no session to stop, resume or settle. Retry uses the original Setup even

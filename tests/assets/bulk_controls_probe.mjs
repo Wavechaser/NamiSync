@@ -87,6 +87,9 @@ if (process.argv[3] === "rail") {
   renderBulk([live({ lifecycle_state: "running" })]);
   assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, false],
     "a running kind that cannot pause enables nothing");
+  renderBulk([live({ lifecycle_state: "paused", session_progress: "continuation",
+    resume_notice: "Reconnect the drive.", live_audit_degraded: true })]);
+  assert.ok(cardTexts().some(text => text.includes("Reconnect the drive") && text.includes("History recording degraded")));
   const held = live({ lifecycle_state: "paused", session_progress: "none" });
   renderBulk([held]);
   assert.deepEqual([usable(pauseAll), usable(resumeAll)], [false, true]);

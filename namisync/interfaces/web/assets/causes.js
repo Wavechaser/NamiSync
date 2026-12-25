@@ -212,6 +212,7 @@ const CAUSES = Object.freeze({
 
   // Why a task cannot close or start now.
   close_wait: { text: "Wait for this Close request to finish." },
+  close_open_pause: { text: "Select Open anyway before closing this paused task. Stop all skips it." },
   close_execution_in_flight: { text: "Resolve the in-flight execution request before closing." },
   close_check_inventory: { text: "Check the original inventory outcome before closing this task." },
   close_wait_inventory: { text: "Wait for the current inventory action before closing this task." },

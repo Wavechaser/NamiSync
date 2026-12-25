@@ -293,10 +293,14 @@ export function activeSnapshot(task) {
     ? value : null;
 }
 
-// The opening marker survives Stop. Only a live, unstarted hold can still be opened.
+// Never reopen after a Stop has begun, even if the opening marker survives.
 export function canOpenSavedTask(task) {
   return restoreState(task) === "opening" && !sessionReleased(task)
-    && activeSnapshot(task)?.can_resume === true && controlState(task) === "held";
+    && activeSnapshot(task)?.can_resume === true && ["held", "paused"].includes(controlState(task));
+}
+
+export function needsOpenBeforeStop(task) {
+  return restoreState(task) === "opening" && currentSnapshot(task)?.session_progress === "continuation";
 }
 
 // Words the wire lifecycle; session_progress tells a session paused before it

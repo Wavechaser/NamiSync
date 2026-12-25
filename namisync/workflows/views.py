@@ -175,6 +175,7 @@ class SessionRecordView:
     started_at: str | None
     ended_at: str | None
     result: OperationResultView | None
+    resume_notice: str | None = None
 
 
 def _operation_result_view_data(value: object) -> dict[str, object]:
@@ -226,6 +227,11 @@ def validate_session_record_view(
 ) -> None:
     if type(value) is not SessionRecordView:
         raise TypeError("session record must be an exact view")
+    if value.resume_notice is not None and (
+        value.state != "paused" or type(value.resume_notice) is not str
+        or not 0 < len(value.resume_notice) <= 512
+    ):
+        raise ValueError("invalid pause notice")
     validate_session_record_view_v5({
         "session_id": value.session_id, "kind": value.kind,
         "state": value.state, "supports_pause": value.supports_pause,
@@ -615,6 +621,7 @@ def session_record_view(record: SessionRecord) -> SessionRecordView:
         started_at=None if record.started_at is None else record.started_at.isoformat(),
         ended_at=None if record.ended_at is None else record.ended_at.isoformat(),
         result=None if record.result is None else operation_result_view(record.result),
+        resume_notice=record.stored.resume_notice if record.state.value == "paused" else None,
     )
 
 

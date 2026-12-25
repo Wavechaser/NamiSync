@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 import json
 from typing import Iterator
 
-from namisync.core.execution import ExecutionSet
+from namisync.core.evidence import Attestation, ContentEvidence, Outcome, Provenance, RecordingStatus
+from namisync.core.events import result_item_from_dict, result_item_to_dict
+from namisync.core.execution import (
+    ExecutionSet, ItemRecordingReason, PublishedCopyEvidence, RecordedCopyIdentity,
+    TaskRecordingIssue, TaskRecordingIssueReason,
+)
 from namisync.core.integrity import IntegrityMode
 from namisync.core.models import (
     CapabilityProfile, EntryKind, FileIdentity, FileStat, MetadataSnapshot, Root,
-    VolumeEvidence, VolumeId,
+    VolumeEvidence, VolumeId, file_stat_projection,
 )
 from namisync.core.pathing import validate_relative_path
 from namisync.core.planning import (
@@ -22,10 +28,12 @@ from namisync.core.planning import (
 from namisync.core.recovery import MAX_RECOVERY_FRAME, RecoveryTask
 from namisync.core.review import MAX_PLAN_REVIEW_ROWS, PLAN_SOURCE_REFERENCE_BYTES, PlanReviewAdmission
 from namisync.core.scalars import file_index_128_from_text, require_safe_int, require_utf16_path
+from namisync.core.session import MAX_SESSION_RESULT_ITEMS, PhaseResult, PhaseStatus, SessionState
 
 from .inventory import IntegrityWorkflowRequest, LocationBinding, MAX_MOUNT_CANDIDATES
-from .models import ExecuteContinuation, ExecutionCheckpoint, ExecutionRequest, PlanRequest
+from .models import ExecuteContinuation, ExecutionCheckpoint, ExecutionRequest, PlanRequest, VerifyContinuation
 from .selection import ExecutionSelection, derive_execution_selection
+from .sync import _verify_continuation
 from .views import setup_options_view
 
 
@@ -47,7 +55,7 @@ def _bindings(binding: LocationBinding) -> Iterator[bytes]:
         yield canonical_json_bytes(mount)
 
 
-def encode_input(checkpoint: object, request: PlanRequest | None) -> Iterator[bytes]:
+def encode_input(checkpoint: object, request: PlanRequest | None, items=()) -> Iterator[bytes]:
     """Each frame holds one bounded subject. Dependencies are fixed-width id blocks."""
     yield b"NamiSync/queue/1"
     if isinstance(checkpoint, IntegrityWorkflowRequest):
@@ -62,7 +70,8 @@ def encode_input(checkpoint: object, request: PlanRequest | None) -> Iterator[by
         raise ValueError("missing committed execution")
     for binding in (request.source_binding, request.target_binding):
         yield from _bindings(binding)
-    execution = checkpoint.materialize().execution_set
+    admitted = checkpoint.materialize()
+    execution = admitted.execution_set
     plan = execution.plan
     header = plan_projection(replace(plan, operations=(), assignment=replace(plan.assignment, items=())))
     header["operations"] = len(plan.operations)
@@ -78,6 +87,85 @@ def encode_input(checkpoint: object, request: PlanRequest | None) -> Iterator[by
         yield canonical_json_bytes(row)
         for start in range(0, len(operation.dependencies), _IDS_PER_FRAME):
             yield "".join(operation.dependencies[start:start + _IDS_PER_FRAME]).encode("ascii")
+    if admitted.started_at is not None:
+        yield from _pause(admitted, items)
+
+
+def _pause(request, items):
+    execution = request.execution_set
+    current = request.continuation
+    yield canonical_json_bytes({
+        "started": request.started_at.isoformat(), "phase": current.phase,
+        "settled": len(execution.status), "bytes": execution.bytes_done_high_water,
+        "issues": [{"reason": issue.reason.value, "detail": issue.detail} for issue in execution.recording_issues],
+        "omitted": execution.omitted_detail_count, "items": len(items),
+    })
+    for key, outcome in execution.status.items():
+        evidence = execution.published_evidence.get(key)
+        published = None
+        if evidence is not None:
+            content = evidence.attestation.content
+            published = {
+                "subject": file_stat_projection(evidence.attestation.subject),
+                "digest": content.digest.hex(), "observed": content.observed_at.isoformat(),
+                "identity": None if evidence.recorded_identity is None else asdict(evidence.recorded_identity),
+            }
+        reason = execution.recording_reasons.get(key)
+        yield canonical_json_bytes([key, outcome.value, None if reason is None else reason.value, published])
+    if isinstance(current, VerifyContinuation):
+        candidates = current.candidates
+        phase = asdict(current.execute_phase) | {"status": current.execute_phase.status.value}
+        yield canonical_json_bytes([phase, current.recording.value,
+                                    candidates.completed_count, candidates.processed_bytes])
+        for key, size in candidates.completed_bytes.items():
+            yield canonical_json_bytes([key, size])
+    else:
+        yield canonical_json_bytes(current.reported_exclusion_count)
+    for item in items:
+        yield canonical_json_bytes(result_item_to_dict(item))
+
+
+def _resume(frames, execution, saved, decision):
+    row = _read(frames)
+    status, reasons, evidence = {}, {}, {}
+    for _ in range(_count(row["settled"], len(execution.selection))):
+        key, result, reason, published = _read(frames)
+        if key not in execution.selection or key in status:
+            raise ValueError("invalid saved operation")
+        status[key] = Outcome(result)
+        if reason is not None:
+            reasons[key] = ItemRecordingReason(reason)
+        if published is not None:
+            subject = _stat(published["subject"])
+            content = ContentEvidence("xxh3_128", bytes.fromhex(published["digest"]), subject.size,
+                                      Provenance.COPY_ATTESTED, datetime.fromisoformat(published["observed"]))
+            identity = published["identity"]
+            evidence[key] = PublishedCopyEvidence(Attestation(content, subject),
+                                                  None if identity is None else RecordedCopyIdentity(**identity))
+    execution = replace(
+        execution, status=status, recording_reasons=reasons, published_evidence=evidence,
+        recording_issues=tuple(TaskRecordingIssue(TaskRecordingIssueReason(i["reason"]), i["detail"])
+                               for i in row["issues"]),
+        omitted_detail_count=row["omitted"], bytes_done_high_water=row["bytes"],
+    )
+    if row["phase"] == ExecuteContinuation.phase:
+        count = _count(_read(frames), len(decision.exclusions))
+        current = ExecuteContinuation(execution, saved.verify_after_execute, count)
+    elif row["phase"] == VerifyContinuation.phase and saved.verify_after_execute:
+        phase, recording, done, processed = _read(frames)
+        phase["status"] = PhaseStatus(phase["status"])
+        # Rebuild the original candidates from the publications, never the filesystem.
+        current = _verify_continuation(execution, SessionState(phase["status"].value), PhaseResult(**phase))
+        completed = dict(_read(frames) for _ in range(_count(done, len(evidence))))
+        if len(completed) != done:
+            raise ValueError("duplicate verification result")
+        candidates = replace(current.candidates, _completed_bytes=completed, _processed_bytes=processed)
+        current = replace(current, candidates=candidates, recording=RecordingStatus(recording))
+    else:
+        raise ValueError("invalid saved execution phase")
+    items = tuple(result_item_from_dict(_read(frames))
+                  for _ in range(_count(row["items"], min(MAX_SESSION_RESULT_ITEMS, 2 * len(execution.plan.operations)))))
+    return ExecutionCheckpoint(ExecutionRequest(current, datetime.fromisoformat(row["started"]))), items
 
 
 _IDS_PER_FRAME = MAX_RECOVERY_FRAME // 32
@@ -202,8 +290,12 @@ def _execution(frames, task, options):
                              commitment=commitment, user_deselected=intent)
     request = PlanRequest(saved.plan_request_id, task.queue.source, task.queue.target,
                           sync, source, target, saved.verify_after_execute, commitment.ledger_instance_id)
-    checkpoint = ExecutionCheckpoint(ExecutionRequest(ExecuteContinuation(execution, saved.verify_after_execute)))
-    return checkpoint, CommittedPlan(request, plan, decision, intent)
+    if task.queue.started_at is None:
+        checkpoint = ExecutionCheckpoint(ExecutionRequest(ExecuteContinuation(execution, saved.verify_after_execute)))
+        items = ()
+    else:
+        checkpoint, items = _resume(frames, execution, saved, decision)
+    return checkpoint, CommittedPlan(request, plan, decision, intent), items
 
 
 def decode_input(frames: Iterator[bytes], task: RecoveryTask, options):
@@ -221,7 +313,7 @@ def decode_input(frames: Iterator[bytes], task: RecoveryTask, options):
                                            selected, ledger_instance_id=task.ledger_instance_id)
         if request.selected_paths != selected:
             raise ValueError("saved integrity scope changed")
-        result = request, None
+        result = request, None, ()
     # Exhaust the stream to check both exact length and the store's admission checksum.
     if next(frames, None) is not None:
         raise ValueError("unexpected saved input")

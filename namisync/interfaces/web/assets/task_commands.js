@@ -8,7 +8,7 @@ import {
   sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, closeRetired, startRecovery,
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, executionSaveUncertain, observeRelease, planCommand,
-  currentSnapshot,
+  currentSnapshot, needsOpenBeforeStop,
 } from "./task_record.js";
 import { bulkControlAvailability, closeFinishedRule, startUnanswered, stoppableCount, taskCanStop, taskRecoveryActions } from "./task_status.js";
 import { cause, causeCodes } from "./causes.js";
@@ -709,6 +709,9 @@ export function createTaskCommands(commands) {
   }
 
   function taskCloseBlockReason(task) {
+    if (needsOpenBeforeStop(task)) {
+      return cause("close_open_pause");
+    }
     if (task.attempts.close?.saveUncertain || executionSaveUncertain(task)) return cause("save_uncertain");
     if (closePending(task) && !closeManualReady(task)) {
       return closeRecovery(task)?.message ?? task.causes.closeMessage ?? cause("close_wait");
@@ -850,6 +853,10 @@ export function createTaskCommands(commands) {
     if (drainStopped) {
       task.attempts.drain.drainUnavailable = true;
       cancelAutomaticReview(task);
+      // A rejected saved continuation retires its session but keeps Setup for Retry.
+      if (error?.code === "task_unavailable" && task.snapshot.sessionKind === "sync-execution") {
+        void refreshTasks(true).catch(() => {});
+      }
       void readInventory(task, "invalidated");
     }
     if (error instanceof TerminalSessionReleaseError && error.checkable) {

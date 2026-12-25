@@ -52,7 +52,9 @@ are unchanged. Each new refused barrier replaces the diagnostic; a successful
 barrier clears the prior cause. The cause alone is not a durable effect and
 never turns an otherwise canceled or successful item into a failed item.
 
-Publication evidence remains success-only and process-local. An identityless
+The executor retains publication evidence only for successful operations
+and only in process. The [workflow queue](WORKFLOWS.md#opening-a-paused-execution)
+separately saves those facts for desktop recovery. An identityless
 attestation is valid only beside that same operation's
 `record-write-failed` reason. The typed execution checkpoint preserves these reasons,
 ordered task issues, permitted attestations, and the accepted exclusion cursor

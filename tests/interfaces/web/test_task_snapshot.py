@@ -20,7 +20,7 @@ from namisync.core.session import (
 from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.interfaces.task_port import TaskSummaryView
 from namisync.workflows.views import (
-    SessionEventView, SessionRecordView, operation_result_view, session_event_view,
+    PhaseResultView, SessionEventView, SessionRecordView, operation_result_view, session_event_view,
 )
 
 
@@ -47,6 +47,30 @@ def _event(sequence: int, body: object) -> SessionEventView:
         datetime(2026, 1, 1, tzinfo=timezone.utc),
         CORE_EVENT_SCHEMA_VERSION, body,
     ))
+
+
+def test_restored_verification_shows_saved_work_before_new_progress():
+    paused = _state().recover_lifecycle("paused", True)
+    phase = PhaseResultView("verify", "incomplete", 2, 3, "100", "400", None)
+    restored = paused.restore_progress(phase)
+    snapshot = restored.snapshot()
+    assert snapshot["verify_entered"] and snapshot["phase"] == "verify"
+    assert snapshot["presentation"]["value"] == 25
+    assert snapshot["presentation"]["items_done"] == 2
+    assert snapshot["presentation"]["eta_seconds"] is None
+    assert snapshot["active_item"] is None and restored.last_reduced_sequence == 0
+    assert restored.urgent_revision > paused.revision
+
+
+def test_pause_notice_is_limited_to_the_current_pause():
+    uncertain = _state().recover_lifecycle("paused", True, "recovery-uncertain")
+    assert "Reopen NamiSync" in uncertain.snapshot()["resume_notice"]
+    paused = _state().recover_lifecycle("paused", True, "Reconnect the drive.")
+    assert paused.snapshot()["resume_notice"] == "Reconnect the drive."
+    assert paused.snapshot()["session_progress"] == "continuation"
+    pending = paused.advance(_event(1, StateChanged(SessionState.PENDING)), 1)
+    assert "resume_notice" not in pending.snapshot()
+    assert "resume_notice" not in pending.recover_lifecycle("paused", True).snapshot()
 
 
 def _progress(

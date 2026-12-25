@@ -1438,6 +1438,38 @@ def test_terminal_session_release_retains_start_response_replay() -> None:
         registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
 
 
+def test_stop_all_withdraws_before_opening_and_settles_one_pause_at_a_time():
+    calls = []
+
+    class Service(_Service):
+        def cancel_all_task_sessions(self, *, skipped):
+            calls.append("withdraw")
+            skipped.extend(("a", "b", "c"))
+            return service_module.BulkControlView(0, 0, 0, 0, 0, 2)
+
+        def open_held_task(self, task_id, session_id, install):
+            calls.append("open " + session_id)
+            install((), (), None)
+
+        def cancel_task_session(self, task_id, session_id):
+            calls.append("cancel " + session_id)
+            return SimpleNamespace(accepted=True)
+
+        def wait_task_settlement(self, session_id):
+            calls.append("settled " + session_id)
+
+    registry = TaskRegistry(Service())
+    for key in "abcd":
+        task = drain_module._TaskState(key, None, monotonic, session_id=key, unopened=True,
+                                       opening_failed=key == "b")
+        task.presentation_state = task._presentation(key).recover_lifecycle("paused", key != "d")
+        registry._tasks[key] = task
+    assert registry.control_all_tasks("cancel").canceling == 4
+    assert calls == ["withdraw", "open a", "cancel a", "settled a",
+                     "open c", "cancel c", "settled c"]
+    assert registry._tasks["b"].unopened and registry._tasks["d"].unopened
+
+
 def test_bulk_control_routes_to_the_lifecycle_and_refuses_after_close() -> None:
     service = _Service()
     registry = TaskRegistry(service)

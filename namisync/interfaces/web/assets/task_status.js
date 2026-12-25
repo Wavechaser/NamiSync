@@ -142,7 +142,12 @@ const LIVE_AUDIT_WARNINGS = Object.freeze({
 });
 
 function liveWarnings(snapshot) {
-  return snapshot?.live_audit_degraded === true ? LIVE_AUDIT_WARNINGS : NO_WARNINGS;
+  const audit = snapshot?.live_audit_degraded === true ? LIVE_AUDIT_WARNINGS : NO_WARNINGS;
+  if (!snapshot?.resume_notice) return audit;
+  return Object.freeze({
+    full: Object.freeze([snapshot.resume_notice, ...audit.full]),
+    short: Object.freeze([snapshot.resume_notice.replace(/\.$/, ""), ...audit.short]),
+  });
 }
 
 // The marker beside a run-sourced row label whose item recording was degraded:
@@ -271,7 +276,7 @@ export function taskControls(task) {
     state: record.controlState(task),
     canPause: snapshot?.can_pause === true,
     canResume: snapshot?.can_resume === true,
-    canStop: snapshot?.can_stop === true,
+    canStop: snapshot?.can_stop === true && !record.needsOpenBeforeStop(task),
   });
 }
 
@@ -637,6 +642,9 @@ export function restartOffers(task, replaced = false) {
 export function restoredGuidance(task, replaced) {
   const state = record.restoreState(task);
   if (state === "opening") {
+    if (record.canOpenSavedTask(task) && record.needsOpenBeforeStop(task)) {
+      return "NamiSync closed while opening this paused run. Stop all skips it. Select Open anyway before resuming or stopping it.";
+    }
     if (record.canOpenSavedTask(task)) return "NamiSync closed while opening this task. Open anyway to try again, or close the task.";
     if (record.sessionState(task) === "canceled") return "Canceled before starting.";
     const lifecycle = record.controlState(task);

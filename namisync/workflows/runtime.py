@@ -28,7 +28,7 @@ from namisync.core.execution import (
     TaskRecordingIssue,
 )
 from namisync.core.database_work import DatabaseWorkReporter
-from namisync.core.recovery import RecoveryExecution, RecoveryQueue, RecoveryRefused, RecoveryStore, RecoveryTask
+from namisync.core.recovery import RecoveryExecution, RecoveryQueue, RecoveryRefused, RecoveryStore, RecoveryTask, ResumeBlocked
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.integrity import (
@@ -302,6 +302,8 @@ from .models import (
 )
 from .sync import (
     SyncDependencies,
+    _execute_continuation_phase,
+    _verify_phase,
     refusal_views,
     require_planned_ledger,
     run_execution,
@@ -2042,7 +2044,18 @@ class LocalWorkflowRuntime:
                 matched[task.task_id] = run, task.last_run if keep_prior else None
         return matched
 
-    def queue_input(self, record: SessionRecord, execution: RecoveryExecution | None):
+    def pause_input(self, record, task, items):
+        bound = self._execution_binding(task.request_id) or task.execution.commitment.ledger_instance_id
+        if bound != task.ledger_instance_id:
+            raise RecoveryRefused("The run has no matching ledger.")
+        with self._ledger_read() as ledger:
+            run = ledger.read_run_record(task.request_id)
+            stamp = ledger.ledger_instance_id()
+            if stamp != bound or run is None or run.finished:
+                raise RecoveryRefused("No unfinished run was recorded.")
+        return self.queue_input(record, task.execution, items)
+
+    def queue_input(self, record: SessionRecord, execution: RecoveryExecution | None, items=()):
         if record.kind not in (EXECUTION_KIND, *_INTEGRITY_KINDS):
             return None, None
         checkpoint = record.checkpoint
@@ -2056,7 +2069,7 @@ class LocalWorkflowRuntime:
             source, target = checkpoint.plan.source_root.path, checkpoint.plan.target_root.path
             location = None
         return RecoveryQueue(record.admission_order, record.created_at, self.host_key,
-                             source, target, location), encode_input(checkpoint, request)
+                             source, target, location, started_at=record.started_at), encode_input(checkpoint, request, items)
 
     @staticmethod
     def _held_context(task: RecoveryTask) -> HistoryContext:
@@ -2071,26 +2084,34 @@ class LocalWorkflowRuntime:
         )
 
     def held_record(self, task: RecoveryTask, run: HistoryAttempt | None) -> SessionRecord | None:
-        """Check for a matching, unstarted audit and absence of a prior Sync start."""
+        """Reconcile an unused admission or an explicitly saved, unfinished run."""
         queue = task.queue
+        if queue.resuming:
+            return None
+        started = queue.started_at is not None
+        if started and task.execution is None:
+            return None
         folders = task.folders if task.execution else task.folders[-1:]
         resources = {ResourceId("volume", _volume_resource_key(folder.volume_id)) for folder in folders}
         record = SessionRecord(SessionId(task.session_id), task.kind, SessionState.PAUSED,
-                               tuple(sorted(resources)), task, True, queue.order, queue.created_at)
+                               tuple(sorted(resources)), task, True, queue.order, queue.created_at, queue.started_at)
         if run is not None and (
-            run.terminal is not None or run.started_at is not None
-            or run.current_state not in (SessionState.PENDING, SessionState.PAUSED)
+            run.terminal is not None or run.current_state is SessionState.CANCELING
+            or not started and (run.started_at is not None or run.current_state not in (
+                SessionState.PENDING, SessionState.PAUSED))
             or not run.matches(record, self._held_context(task))
         ):
             return None
         try:
             with self._ledger_read() as ledger:
                 stamp = ledger.ledger_instance_id()
-                if task.ledger_instance_id != stamp or task.execution and (
-                    task.execution.commitment.ledger_instance_id not in (None, stamp)
-                    or ledger.read_run_record(task.request_id) is not None
-                ):
+                if task.ledger_instance_id != stamp:
                     return None
+                if task.execution:
+                    recorded = ledger.read_run_record(task.request_id)
+                    if (task.execution.commitment.ledger_instance_id not in (None, stamp)
+                            or started != (recorded is not None) or recorded is not None and recorded.finished):
+                        return None
         except (OSError, sqlite3.Error, ValueError) as error:
             raise RecoveryRefused("Could not check saved work.") from error
         return record
@@ -2098,14 +2119,28 @@ class LocalWorkflowRuntime:
     def load_input(self, task: RecoveryTask):
         frames = self._recovery.load(task)
         try:
-            checkpoint, artifact = decode_input(frames, task, self.recovered_options(task))
+            checkpoint, artifact, items = decode_input(frames, task, self.recovered_options(task))
         finally:
             frames.close()
+        progress = None
         if artifact is not None:
-            self._validate_database_locations(artifact.plan)
+            try:
+                self._validate_database_locations(artifact.plan)
+            except (ValueError, OSError) as error:
+                raise RecoveryRefused("Check access to both folders and the databases, then try again.") from error
+            if task.queue.started_at is not None:
+                request = checkpoint.materialize()
+                progress = phase_result_view(
+                    _execute_continuation_phase(request.execution_set, PhaseStatus.INCOMPLETE, None)
+                    if isinstance(request.continuation, ExecuteContinuation)
+                    else _verify_phase(request.continuation, incomplete=True)
+                )
+                with self._lock:
+                    self._execution_started[task.request_id] = request.started_at
+                    self._execution_ledger[task.request_id] = task.ledger_instance_id
         else:
             self._validate_prepared_location(checkpoint.binding)
-        return checkpoint, artifact
+        return checkpoint, artifact, items, progress
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
         """Canonicalize a complete task-local Setup snapshot."""
@@ -2486,6 +2521,17 @@ class LocalWorkflowRuntime:
         request = ExecutionRequest(request.continuation, started_at)
         if resumed:
             self._validate_execution_start(request)
+            if self._recovery is not None:
+                plan = request.execution_set.plan
+                for root, expected in ((plan.source_root, plan.source_volume_id),
+                                       (plan.target_root, plan.target_volume_id)):
+                    try:
+                        mounted_volume = self._resource_resolver(root.path)
+                        if mounted_volume != expected:
+                            raise ResumeBlocked("Reconnect the original drives and select Resume.")
+                        self._mounted_volume_resolver.probe_root(root.path)
+                    except OSError as error:
+                        raise ResumeBlocked("Reconnect the drives and check folder access, then select Resume.") from error
         return _ExecutionInvocation(
             request,
             self._deps,
@@ -2702,6 +2748,9 @@ class LocalWorkflowRuntime:
         if isinstance(checkpoint, RecoveryTask):
             queue = checkpoint.queue
             roots = (queue.source, queue.target) if checkpoint.execution else ()
+            # History owns the first RUNNING envelope's time, which can
+            # differ from the dispatcher's start just before publication.
+            record = SessionRecord._from_stored(replace(record.stored, started_at=None), checkpoint)
             return self._stamped_observer(roots, record, self._held_context(checkpoint))
         if record.kind == EXECUTION_KIND:
             if type(checkpoint) is not ExecutionCheckpoint:

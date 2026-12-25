@@ -7,7 +7,7 @@ from math import exp, isfinite
 from copy import deepcopy
 
 from namisync.interfaces.task_port import TaskDeliveryUpdate
-from namisync.workflows.views import SessionEventView, SessionRecordView
+from namisync.workflows.views import PhaseResultView, SessionEventView, SessionRecordView
 
 
 _RATE_HORIZON_SECONDS = 5.0
@@ -113,6 +113,7 @@ class TaskPresentationState:
     lifecycle_state: str = "pending"
     started: bool = False
     external_wait: bool = False
+    resume_notice: str | None = None
     # The session's audit-degraded latch and whether a terminal lifecycle
     # state or Terminal event was reduced (sticky, so a replayed older state
     # cannot revive the warning); see ``live_audit_degraded``.
@@ -123,6 +124,19 @@ class TaskPresentationState:
     def __post_init__(self) -> None:
         if type(self.supports_pause) is not bool:
             raise TypeError("task presentation pause support must be a Boolean")
+
+    def restore_progress(self, phase: PhaseResultView) -> TaskPresentationState:
+        """Rebuild paused totals without inventing a live attempt or a speed sample."""
+        progress = {
+            "phase": phase.phase, "items_done": phase.items_done, "items_total": phase.items_total,
+            "bytes_done": phase.bytes_done, "bytes_total": phase.bytes_total, "item_id": None,
+        }
+        return replace(
+            self, phase=phase.phase, phase_authority="progress", progress=progress,
+            aggregate_high_water=_percent(phase.bytes_done, phase.bytes_total),
+            verify_entered=phase.phase == "verify", revision=self.revision + 1,
+            urgent_revision=self.revision + 1,
+        )
 
     def note_external_wait(self, waiting: bool) -> TaskPresentationState:
         if self.lifecycle_state != "pending" or self.terminal_observed or waiting == self.external_wait:
@@ -162,7 +176,9 @@ class TaskPresentationState:
             throughput_bytes_per_second=None, eta_seconds=None,
         )
 
-    def recover_lifecycle(self, state: str, started: bool) -> TaskPresentationState:
+    def recover_lifecycle(
+        self, state: str, started: bool, resume_notice: str | None = None,
+    ) -> TaskPresentationState:
         """Adopt the record read on stream replacement before its tail is reduced.
 
         The record is read before the replay subscription opens, so it is newer
@@ -173,7 +189,10 @@ class TaskPresentationState:
             raise ValueError("recovered task lifecycle is invalid")
         if self.session_state != "active":
             return self
+        if resume_notice == "recovery-uncertain":
+            resume_notice = "Could not confirm the change. Reopen NamiSync to check saved work."
         recovered = replace(self, lifecycle_state=state, started=self.started or started, external_wait=False,
+                            resume_notice=resume_notice,
                             terminal_observed=self.terminal_observed or state in _TERMINAL_STATES)
         if recovered == self:
             return self
@@ -266,7 +285,7 @@ class TaskPresentationState:
             if value not in _SESSION_STATES:
                 raise ValueError("task state change names an unknown state")
             state = replace(
-                state, lifecycle_state=value, external_wait=False,
+                state, lifecycle_state=value, external_wait=False, resume_notice=None,
                 lifecycle_changes=self.lifecycle_changes + int(value != self.lifecycle_state),
                 started=state.started or value in _STARTED_STATES,
                 terminal_observed=state.terminal_observed or value in _TERMINAL_STATES,
@@ -384,6 +403,7 @@ class TaskPresentationState:
         live = self.session_state == "active" and lifecycle not in _TERMINAL_STATES
         return {
             "wire_version": 8,
+            **({"resume_notice": self.resume_notice} if live and lifecycle == "paused" and self.resume_notice else {}),
             "verify_entered": self.verify_entered,
             "loss_count": self.loss_count,
             "lifecycle_changes": self.lifecycle_changes,

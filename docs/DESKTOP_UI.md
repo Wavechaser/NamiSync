@@ -638,10 +638,19 @@ fresh checks—not first-match or cached authorization.
 Saved tasks return in rail order. Opening the app or selecting a tab starts
 no work. Queued executions and integrity checks return held. Resume or
 Resume all releases the original work. If NamiSync closed while opening
-a task, choose Open anyway to try again or Close to discard it. Other
-tasks remain available. Open anyway requires a confirmed hold. When
+a task, choose Open anyway to try again. A never-started task can also
+be closed without opening it. Other tasks remain available. Open anyway
+requires a confirmed hold or pause. When
 Stop all begins canceling the task, the card and Setup show its progress
 and then the cancellation. The saved input cannot be reopened.
+
+A saved Sync pause keeps the same run, including linked verification.
+Opening the task shows its saved totals and item results. If a drive is
+offline, reconnect it and select Resume. The card and review warn when a
+pause can resume only while the app stays open. Stop all first cancels
+work that needs no loading, then opens and settles saved pauses one by
+one. A paused run whose last opening failed stays paused and explains
+that Stop all skips it. Use Open anyway before stopping or closing it.
 
 After a saved check finishes, the ledger stays read-only. You can browse
 rows and open Show details. The toolbar, details and row menu omit Refresh,

@@ -308,7 +308,7 @@ reopening are deferred, not implicit workflow recovery.
 
 ### Opening an unstarted admission
 
-`queued.py` encodes only the original inputs. For Sync these are the
+`queued.py` encodes the original inputs. For Sync these are the
 bound plan, including scan completeness, explicit exclusions and the
 reviewed options. Check the linked Verify choice separately because the
 plan fingerprint does not cover it. On load, check membership, rederive
@@ -323,6 +323,26 @@ whole-location request. Restore no lease, scheduling key or active
 checkpoint. Check the original audit and ledger before admitting a
 held session. A Sync run already present in the ledger rules out a
 never-started hold, even if History lacks a start.
+
+### Opening a paused execution
+
+A saved Sync pause needs the same unfinished ledger run and ledger
+instance, including the instance first bound at recording. A pause
+before the run opens can resume only in memory. A terminal, cancellation,
+identity conflict or resuming mark vetoes restoration. Preserve audit gaps.
+History keeps the original RUNNING event time and appends after its
+committed prefix. Dispatcher and recorder start times remain distinct.
+
+Load the committed input and bounded per-operation outcomes, publication
+evidence, recording issues, byte high-water, exclusions and accepted
+result items. For linked Verify, derive candidates from those publications
+and restore settled reads, bytes and the execution phase. No saved path,
+temporary file or live lease grants access. An interrupted copy starts
+a fresh byte attempt under the [executor pause policy](EXECUTOR.md#cancellation-pause-and-failure).
+After custody, check both original volumes and access to the folders.
+An inaccessible drive keeps the session paused until explicit Resume.
+The normal workflow still preflights every remaining operation and
+accounts for the whole run if it fails after resumption.
 
 ### Plan again
 
@@ -379,8 +399,9 @@ never compares admitted intent with newer global defaults.
    ([below](#linked-verification)).
 8. Return one ordered operation+integrity item stream and independent execute/
    verify phase summaries. Finish the one logical ledger run exactly once; a
-   pause leaves it unfinished for same-process resume. A malformed resumed
-   continuation is refused before domain work and finishes the already-open
+   pause leaves it unfinished for resume, including a checked desktop
+   restart. A malformed live continuation is refused before domain work
+   and finishes the already-open
    run directly by its custody-bound token; it never attempts to re-begin that
    run from the malformed carried selection.
 
@@ -431,14 +452,11 @@ validates the admitted domain request, preserves every fingerprint input
 `plan` exposes only the shared immutable reviewed plan, without materializing,
 for the disk-key reader. There is no checkpoint schema version, JSON form,
 checkpoint-specific authority/adoption wrapper, or `adopt_checkpoint()` path.
-Transient evidence never becomes history, ledger, desktop artifact, or
-JavaScript state. Dispatcher terminal settlement clears the current live
-record's opaque checkpoint, and its separate metadata-store projection never
-persists it. This is not whole-process reference erasure, and it is not a
-durable recovery format: closing the process offers no execute/verify resume,
-and a future durable metadata store alone cannot restore that capability. The
-scope and M2 protected recovery requirement are in
-[DISPATCHER.md](DISPATCHER.md#session-store).
+The desktop queue separately encodes the evidence needed to
+[open a pause](#opening-a-paused-execution). It stays outside JavaScript
+and History. Dispatcher terminal settlement clears the current live
+record's opaque checkpoint. Its separate [metadata store](DISPATCHER.md#session-store)
+never persists that checkpoint.
 
 Paused compound execution continues from an explicit discriminated typed
 checkpoint after fresh preflight. `phase=execute` carries execution status
@@ -513,9 +531,8 @@ one. Resume re-derives the same plan-ordered exclusions, skips the retained
 prefix, and reconstructs the direct result in reviewed plan order. A terminal
 refusal, failure, or cancellation cannot be interrupted into a resumable state;
 cooperative control at that point becomes the terminal emission failure. Event
-publication and continuation capture remain separate process-live actions, so a
-process crash between them is not an exactly-once guarantee and belongs to the
-future protected recovery design.
+publication and continuation capture remain separate process-live actions.
+A crash between them leaves no resumable pause.
 
 Fresh commitment or preflight failure/cancellation does the same before the
 executor or run recording opens, retaining `UNRUN` disposition and the
@@ -682,10 +699,10 @@ The candidate set is deliberately not built from inventory rows: the execution
 continuation retains each successful publish's post-publish attestation plus its
 complete recorded identity, or no identity only when the same operation carries
 `record-write-failed` (rowless candidates are kept when copy recording failed).
-This survives an in-process pause because evidence, recording attribution, task
-issues, and aggregate byte high-water are retained in the typed checkpoint
-beside execution status. Only the input to a never-started execution
-survives restart. Later standalone integrity sessions
+The typed checkpoint retains evidence, recording attribution, task
+issues and aggregate byte high-water beside execution status. A
+[saved pause](#opening-a-paused-execution) keeps these across restart.
+Later standalone integrity sessions
 use durable ledger evidence. The transient hashes are not retained for the
 deferred Verify copied action below.
 

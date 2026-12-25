@@ -3585,6 +3585,9 @@ function validEstimate(value) {
 function validateTaskSnapshot(snapshot, task) {
   if (!isExactObject(snapshot, [
     ...(snapshot?.unsaved === true ? ["unsaved"] : []),
+    ...(snapshot?.lifecycle_state === "paused" && typeof snapshot.resume_notice === "string"
+      && snapshot.resume_notice.length > 0 && snapshot.resume_notice.length <= 512
+      && isValidUnicode(snapshot.resume_notice) ? ["resume_notice"] : []),
     "wire_version", "task_id", "session_id", "revision", "session_state",
     "verify_entered", "lifecycle_changes", "loss_count",
     "lifecycle_state", "external_wait", "phase", "active_item", "last_settled_operation_id",

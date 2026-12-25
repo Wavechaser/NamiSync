@@ -935,7 +935,10 @@ as the preceding rows land. C9 is optional for both Segment C and release.
     a second pause supersedes the first, a failed save cannot revive it
     and no partial copy is needed. Exercise offline and mixed bulk cases
     below. Require ordinary tests, imports, installed journeys, independent
-    diff and integrated reviews. Stop under SCOPE for changes to authority,
+    diff and integrated reviews. Renew BR-G-42 for the changed snapshot
+    path on the clean feature commit under the wire v8 profile and budgets.
+    Functional tests cover pause notices outside the timing fixture.
+    Stop under SCOPE for changes to authority,
     effects or acceptance.
   - **Inherited from B8 and B3c.** Persist the ledger instance even when
     first bound at recording. Refuse mismatch. Preserve the committed
@@ -965,6 +968,43 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   Rebaseline. Repeat the relevant mark, maintenance and mismatch cases.
   Check absent, unstarted, unfinished and finalized History against the
   [restore check](#c1c5-design-for-review).
+  - **Candidate drift (user, 2026-12-25).** Save each candidate's original
+    path alongside its id. A missing file at a surviving row can still
+    give Missing. Follow that row within the original scope (the folder
+    for a full check, selected paths for a restricted check). A pending
+    row gone or moved outside scope gets **Not checked**. Never substitute
+    another row at the same name. Keep earlier results for completed ids.
+    Refuse resume for untrusted progress, including malformed ids, another
+    location or a replaced ledger.
+  - **Settlement.** Before verification, the workflow emits one ERROR
+    with reason `candidate-unavailable` per unavailable pending row and
+    completes each with zero bytes. Continue the other candidates. Pause
+    again to prove no repeat. Never claim full verification. Core owns
+    the reason, event and History readers and bridge validation admit it,
+    and interfaces own the wording. Check stored format compatibility
+    and existing closed lists, including older fixtures.
+  - **Boundary.** At `6f86ba70` plus C7, the repository reads exact ids
+    in one snapshot. Inventory owns fresh checks and selection. Preserve
+    the original order once frozen, completed results and byte accounting
+    across refresh. Before selection, keep the original request restrictions.
+    Cover Inventory and copied Sync target subjects. Keep the existing
+    candidate limit, verifier guards, recording rules and ledger binding,
+    including first binding under the recorder claim.
+  - **One feature commit.** Trace core integrity and result contracts,
+    repository reads, verifier, inventory, runtime, queue codec and views,
+    C7 dispatcher and recovery hooks, service, task observation, drain,
+    snapshots and desktop controls. Update their direct tests and fixtures,
+    ARCHITECTURE, DATABASE, WORKFLOWS, VERIFIER, INTERFACES, HISTORY, BRIDGE, DESKTOP_UI
+    and FEATURES. No new CLI mode, admission policy or linked Verify change.
+  - **Gate.** Exercise each mode, a pause before selection and during a
+    read, two restarts on one run, changed bytes or baseline, moved and
+    missing rows alongside safe siblings and a new file. Compare ordered
+    results, progress, ledger and pinned History pages. Repeat Segment C
+    failure and kill cases at pause, mark and settlement, offline and
+    reconnected Resume, mixed Stop all, Open anyway and maintenance.
+    Require ordinary tests, imports, installed journeys and independent
+    diff and integrated reviews. Apply SCOPE for changes to authority,
+    effects or acceptance.
 - **M2-C9 Recognize related attempts in History** (active, accepted 2026-12-25, follows C8).
   Keep chronological History and [Previous run](DESKTOP_UI.md#starting-a-task-again).
   Let users find related desktop attempts from a run, even
@@ -1318,19 +1358,6 @@ each recovery situation are in
   The fresh plan starts with its default selection and requires review
   and explicit Execute. No prior review, fingerprint or selection edits
   are saved for this purpose. [Selection carryover](#unowned) is deferred.
-- **Paused executions.** The continuation is saved once, when the run pauses,
-  never per file, and resumes after a restart through the ordinary resume
-  preflight. It includes linked Verify's candidates and progress, so resuming
-  still verifies files copied before the pause, which Retry's new attempt would
-  not. An unstarted execution still owns its exact committed plan. Queued
-  and paused work share one versioned format with a bounded check
-  on load. An invalid or mismatched continuation comes back interrupted
-  with fresh Retry once ownership is clear. A temporary inability to resume
-  leaves the pause intact ([C7 and C8](#further-recovery-work)).
-- **Marks.** Before filesystem work resumes, the saved paused state is marked
-  resuming, not deleted, and it is removed when the run settles. Mark a
-  committed plan used before execution's first effect. Withdraw any durable
-  claim that the next effect would make false before allowing that effect.
 - **After a crash, process kill or power loss** (user, 2026-11-20 and
   2026-11-21). Apply the [launch contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership).
   After the [saved run check](#c1c5-design-for-review), unstarted work
@@ -1349,22 +1376,6 @@ each recovery situation are in
 - **Lineage.** Every task records the task it replaced, also when an attempt
   never ran. Keep the [replacement link](INTERFACES.md#replacing-a-task) on
   saved tasks independently of [optional C9](#further-recovery-work).
-
-**Session progress and queue** (C3, C5–C8, user, 2026-11-18 and 2026-11-20)
-
-- Everything in the queue is shown and acted on without distinction: a task
-  from this session and one inherited from an earlier run look alike to Pause
-  all, Stop all and the rail.
-- What a session can do is derived on the server from its progress, never from
-  the state name. Keep `NONE` and `CONTINUATION` for live sessions. An
-  interrupted task has no session and no place in the queue (user, 2026-12-25).
-- A paused run waiting for custody to resume keeps its continuation: Pause all
-  returns it to paused, closing the app saves it as paused, and it is not safe
-  to close.
-- Temp recovery deletes other runs' temporary files in the target folders a run
-  touches ([EXECUTOR](EXECUTOR.md)). That stays safe under a durable pause only
-  if a paused run owns none. Today's pause at an operation boundary suggests
-  so; C7's design must confirm it.
 
 **Closing the app** (C5 for unstarted work, C10 for the close flow.
 User decisions of 2026-11-20, 2026-11-24 and 2026-12-25.)

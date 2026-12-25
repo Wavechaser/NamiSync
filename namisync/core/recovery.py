@@ -32,7 +32,7 @@ class RecoveryExecution:
 
 @dataclass(frozen=True, slots=True)
 class RecoveryQueue:
-    """Evidence for an admitted, never-started run. Removing this consumes it."""
+    """An admission or deliberate pause. Never release a resuming record."""
 
     order: int
     created_at: datetime
@@ -43,6 +43,8 @@ class RecoveryQueue:
     held: bool = False
     opening: bool = False
     audit_gap: bool = False
+    started_at: datetime | None = None
+    resuming: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +73,10 @@ class RecoveryTask:
 
 class RecoveryRefused(RuntimeError):
     """The expected state is still current. No change was made."""
+
+
+class ResumeBlocked(RuntimeError):
+    """Temporary obstacle found before restarting a paused workflow."""
 
 
 class RecoveryUncertain(RuntimeError):

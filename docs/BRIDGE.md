@@ -142,6 +142,12 @@ A planning task admitted only in memory carries the optional snapshot
 field `unsaved: true`. It warns of loss on exit and disables Execute.
 The service enforces this independently of the page.
 
+A paused session may carry `resume_notice`, nonempty text up to 512
+characters. The rail and review use it to explain a blocked resume or a
+pause that cannot survive exit. A new state clears it. Opening a saved
+pause restores phase totals without a synthetic event, active attempt,
+speed estimate or replay of earlier outcomes.
+
 `verify_entered` keeps evidence of a brief linked verification through
 completion. A zero-item final phase alone cannot establish entry.
 `lifecycle_changes` distinguishes a round trip from unchanged controls. It does

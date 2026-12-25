@@ -353,6 +353,9 @@ const invalidSnapshots = [
   ["non-Boolean live audit", { live_audit_degraded: 1 }],
   ["live audit after the terminal state", { ...finishing, live_audit_degraded: true }],
   ["missing external wait", { external_wait: undefined }],
+  ["pause notice outside pause", { resume_notice: "Reconnect the drive." }],
+  ["empty pause notice", { lifecycle_state: "paused", can_resume: true, resume_notice: "" }],
+  ["oversize pause notice", { lifecycle_state: "paused", can_resume: true, resume_notice: "a".repeat(513) }],
   ["non-Boolean external wait", { external_wait: 1 }],
   ["external wait after a hold", { lifecycle_state: "paused", can_resume: true, external_wait: true }],
   ["external wait during work", { lifecycle_state: "running", external_wait: true }],
@@ -415,13 +418,15 @@ for (const [label, invalid] of invalidSnapshots) {
 assert.equal(refusedSnapshots.length, 0);
 // The live audit warning is admitted while the session is live, and the same
 // finishing facts without it are admitted, so the refusal above is the rule's.
-for (const facts of [{ external_wait: true }, { live_audit_degraded: true }, finishing]) {
+for (const facts of [{ external_wait: true }, { live_audit_degraded: true },
+    { lifecycle_state: "paused", can_resume: true, resume_notice: "Reconnect the drive." }, finishing]) {
   const revision = acceptedSnapshots.at(-1).revision;
   success(pendingSnapshot, { ...activeFacts, ...facts });
   pendingSnapshot = await nextRequest(requests.length);
   assert.equal(acceptedSnapshots.at(-1).revision, revision + 1);
   assert.equal(acceptedSnapshots.at(-1).live_audit_degraded, facts.live_audit_degraded ?? false);
   assert.equal(acceptedSnapshots.at(-1).external_wait, facts.external_wait ?? false);
+  assert.equal(acceptedSnapshots.at(-1).resume_notice, facts.resume_notice);
 }
 const final = terminalSnapshot(snapshotTask, snapshotSession, acceptedSnapshots.at(-1).revision + 1);
 success(pendingSnapshot, {...final, last_settled_operation_id:activeFacts.last_settled_operation_id,

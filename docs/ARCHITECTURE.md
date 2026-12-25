@@ -385,9 +385,10 @@ translates executor-owned publication evidence into verifier-owned candidates,
 so executor and verifier remain independent modules. Process-local resume is
 active. Each live session record composes the exact stored metadata/result value
 with its opaque typed checkpoint; the stored value has no checkpoint or
-live-record reference. Durable
-restart recovery requires a separate protected continuation/recovery contract
-and fresh authority/custody reconciliation in a later milestone.
+live-record reference. The desktop saves [paused Sync](WORKFLOWS.md#opening-a-paused-execution)
+in the [protected queue](DATABASE.md#desktop-recovery). Only the
+workflow can rebuild its typed continuation. The dispatcher restores
+the accepted items without sending them to History again.
 
 ### 2.6 Result truth
 
@@ -854,8 +855,7 @@ See `DATABASE.md`, `RECORDER.md`, and `HISTORY.md`.
 
 ### 4.8 Dispatcher
 
-**Tier:** Interface coordination · **Status:** Active process-locally; durable
-custody unrealized
+**Tier:** Interface coordination · **Status:** Active, with desktop queue recovery
 
 `submit(kind, request) -> SessionId`, plus generic pause, resume, cancel,
 subscribe, list, get, and close operations.
@@ -876,10 +876,8 @@ dispatcher certification; no `WorkflowCheckpointAuthority`,
 `adopt_checkpoint()`, or generic freezer exists.
 
 The active store is process-local metadata; dispatcher reads its live records
-for session state and continuation. Durable queue ownership, startup
-reconciliation, and cross-process task visibility belong to M2. A durable
-`SessionStore` implementation alone cannot supply restart: protected
-continuation recovery needs its own contract and fresh authority/custody checks.
+for session state and continuation. [Desktop queue recovery](#m2--durable-sessions-and-queue-ownership)
+has a separate contract and fresh authority and custody checks.
 
 See `DISPATCHER.md`.
 
@@ -1297,9 +1295,9 @@ enforced now; a row named for a later checkpoint is built there.
 | User commits a reviewed plan | One run is created and admitted, then queued or started. | Current |
 | A start for an already committed plan, or a repeated command id after a lost reply | Answers with the existing run; never admits a second. | Current |
 | User resumes a held execution | Continues the original admitted run after fresh preflight. A hold that never started starts that run for the first time. | Current |
-| User resumes a paused execution | Continues the same run from its continuation after fresh preflight. | Current in process; across a restart, M2-C7 |
+| User resumes a paused execution | Continues the same run after fresh custody and preflight. An offline drive keeps the run paused for explicit Resume. | Current, including desktop restart |
 | Queued or held execution survives a restart | Restored held, keeping its original commitment and run id. Starts only on Resume or Resume all. | Current |
-| Execution interrupted after effects may have begun | Recovered only through the continuation contract. A run saved as paused, and still marked paused, may continue after fresh preflight. A run that was running, or marked resuming, comes back interrupted with an unknown outcome and never restarts from its commitment; Retry plans afresh. | M2-C3 and M2-C7 |
+| Execution interrupted after effects may have begun | Only a still-paused continuation may resume. Without a terminal, a run that was running or marked resuming comes back interrupted with an unknown outcome. Retry plans afresh. | Current |
 | Execution refused at preflight, canceled or discarded before it started, or ended | The commitment is consumed. Running again needs a new plan, review and commitment. | Current |
 | A consumed commitment is submitted again | Refuse another execution. Withdraw the stored start permission before RUNNING or a pre-start cancellation or refusal. | Current |
 | A CLI commit token is presented again | A token is not a commitment: the CLI plans afresh, and a match mints a new commitment and run under fresh preflight ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). | Current |

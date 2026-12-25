@@ -356,6 +356,11 @@ class SessionObserver:
                 else:
                     next_sequence = max(next_sequence, event.sequence + 1)
                 subscription.sink(event)
+                if (event.body_type == "StateChanged" and event.body["state"] == "paused"
+                        and isinstance(sink, TaskObservationSink)):
+                    current = session_record_view(self._dispatcher.get(subscription.session_id))
+                    if current.state == "paused" and current.resume_notice:
+                        sink.recover(current)
                 if event.body_type == "Terminal":
                     subscription.sink(
                         session_record_view(

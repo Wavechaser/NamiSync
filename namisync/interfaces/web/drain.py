@@ -383,7 +383,9 @@ class _TaskState:
                     return
                 validate_session_record_view(record, expected_session_id=self.session_id)
                 state = self._presentation(record.session_id)
-                self.presentation_state = state.recover_lifecycle(record.state, record.started_at is not None)
+                self.presentation_state = state.recover_lifecycle(
+                    record.state, record.started_at is not None, record.resume_notice,
+                )
                 self.condition.notify_all()
 
         def fail(session_id: str) -> None:
@@ -402,6 +404,11 @@ class _TaskState:
                 self.condition.notify_all()
 
         def audit_degraded(session_id: str) -> None:
+            # A restored hold can already have this one-way latch set.
+            # Don't block its observer behind a concurrent invalid-input close.
+            state = self.presentation_state
+            if state is not None and state.session_id == session_id and state.live_audit_degraded:
+                return
             with self.condition:
                 if self.closing or generation != self.generation or self.terminal_record is not None:
                     return
@@ -465,11 +472,12 @@ class _TaskState:
             self.execution_gap_maximum = first_missed if maximum is None else max(maximum, first_missed)
 
     def _offer_execution_fact(self, update: TaskDeliveryUpdate) -> None:
-        membership = self.execution_membership
-        if type(update) is not SessionEventView or membership is None:
+        if type(update) is not SessionEventView or self.execution_membership is None:
             return
-        body_type = update.body_type
-        body = update.body
+        self._reduce_execution_fact(update.body_type, update.body)
+
+    def _reduce_execution_fact(self, body_type: str, body: Mapping[str, object]) -> None:
+        membership = self.execution_membership
         if body_type == "Gap":
             self._note_execution_gap(body["first_missed_seq"])
             return
@@ -638,12 +646,18 @@ class TaskRegistry:
                             task.kind, task.queue.location_id, frozenset(),
                             task.request_id, task.session_id, ledger_instance=task.ledger_instance_id,
                         )
+                    # A restored hub starts after the saved prefix. Its empty
+                    # replay buffer does not mean the observer lost progress.
+                    state.presentation_state = replace(
+                        state._presentation(task.session_id), last_reduced_sequence=item.last_committed_seq,
+                        audit_degraded=task.queue.audit_gap,
+                    )
                     current = self._lifecycle.reobserve_task(
-                        task.task_id, task.session_id, state.sink(state.generation), 1,
+                        task.task_id, task.session_id, state.sink(state.generation), item.last_committed_seq + 1,
                     )
                     with state.condition:
                         state.presentation_state = state._presentation(task.session_id).recover_lifecycle(
-                            current.state, False,
+                            current.state, current.started_at is not None, current.resume_notice,
                         )
 
     def open_saved_task(self, task_id: str, session_id: str) -> None:
@@ -658,7 +672,7 @@ class TaskRegistry:
             view = None
             installed = False
 
-            def install(scope):
+            def install(scope, items, progress):
                 nonlocal view, installed
                 if task.restored_check:
                     original = task.ordinary_integrity
@@ -675,14 +689,29 @@ class TaskRegistry:
                         )
                 else:
                     task.execution_membership = dict.fromkeys(scope)
+                    for item in items:
+                        kind = "ItemOutcome" if isinstance(item, OperationItemView) else "IntegrityOutcome"
+                        task._reduce_execution_fact(kind, asdict(item))
                     if not release:
                         view = self._new_plan_view(task.task_id, task.plan_request_id)
+                if progress is not None:
+                    task.presentation_state = task.presentation_state.restore_progress(progress)
+                    task.condition.notify_all()
                 installed = True
 
             try:
-                self._lifecycle.open_held_task(task.task_id, task.session_id, install)
+                interrupted = self._lifecycle.open_held_task(task.task_id, task.session_id, install)
             except (StopIteration, ValueError, TypeError, KeyError, AttributeError, RecursionError):
                 raise RecoveryRefused("The saved input is invalid. Stop this task and retry from Setup.") from None
+            if interrupted is not None:
+                task.generation += 1
+                task.restored = interrupted
+                task.unopened = task.opening_failed = task.restored_check = False
+                task.session_id = task.request_id = task.session_kind = None
+                task.execution_session_id = task.plan_request_id = None
+                task.ordinary_integrity = task.presentation_state = None
+                task.condition.notify_all()
+                raise RecoveryRefused("Saved progress is invalid. Retry from Setup.")
             if installed:
                 if view is not None:
                     views = self._inventory_views if task.restored_check else self._plan_views
@@ -2709,6 +2738,8 @@ class TaskRegistry:
             self._open_input(task, release=True)
             result = self._lifecycle.resume_task_session(task_id, session_id)
         elif action == "cancel":
+            if task.unopened and task.presentation_state.started:
+                self._open_input(task, release=True)
             result = self._lifecycle.cancel_task_session(task_id, session_id)
         else:
             raise ValueError("execution control action is invalid")
@@ -2753,10 +2784,33 @@ class TaskRegistry:
                 tasks = tuple(self._tasks.values())
             for task in tasks:
                 if task.unopened and not task.opening_failed:
-                    self._open_input(task, release=True)
+                    try:
+                        self._open_input(task, release=True)
+                    except RecoveryRefused:
+                        # A still-unopened task cannot be released by the dispatcher.
+                        continue
             return self._lifecycle.resume_all_task_sessions()
         if action == "cancel":
-            return self._lifecycle.cancel_all_task_sessions()
+            skipped = []
+            result = self._lifecycle.cancel_all_task_sessions(skipped=skipped)
+            if not skipped:
+                return result
+            with self._condition:
+                saved = {task.session_id: task for task in self._tasks.values()}
+            count = result.canceling
+            for session_id in skipped:
+                task = saved.get(session_id)
+                if task is None or task.opening_failed:
+                    continue
+                try:
+                    self._open_input(task, release=True)
+                    control = self._lifecycle.cancel_task_session(task.task_id, session_id)
+                except (RecoveryRefused, TaskUnavailableError):
+                    continue
+                if control.accepted:
+                    count += 1
+                    self._lifecycle.wait_task_settlement(session_id)
+            return replace(result, canceling=count)
         raise ValueError("bulk control action is invalid")
 
     @staticmethod
@@ -3366,6 +3420,8 @@ class TaskRegistry:
         if not released:
             if not terminal:
                 try:
+                    if task.unopened and task.presentation_state.started:
+                        self._open_input(task, release=True)
                     self._lifecycle.cancel_task_session(task_id, session_id)
                 except TaskUnavailableError:
                     with task.condition:

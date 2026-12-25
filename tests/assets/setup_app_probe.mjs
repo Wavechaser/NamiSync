@@ -3668,8 +3668,8 @@ cases.set("restored-close-fallback", async () => {
   assert.equal(harness.drains.length, 0);
 });
 
-for (const kind of ["execution", "verify"]) cases.set(`interrupted-open-${kind}`, async () => {
-  const execution = kind === "execution";
+for (const kind of ["execution", "verify", "paused-execution"]) cases.set(`interrupted-open-${kind}`, async () => {
+  const execution = kind !== "verify";
   const saved = { ...(execution ? completedPlan(TASK_A) : completedInventory(TASK_A, "active")),
     session_state: "active", session_released: false, restore_state: "opening",
     session_kind: execution ? "sync-execution" : "verify" };
@@ -3693,6 +3693,18 @@ for (const kind of ["execution", "verify"]) cases.set(`interrupted-open-${kind}`
     opens.length = 0;
   };
   await check(false, /Checking task status/);
+  if (kind === "paused-execution") {
+    deliver(harness, liveSnapshot(id, "paused"));
+    await check(true, /Could not open task/);
+    assert.match(taskStatusDigest(task).detail, /Stop all/);
+    harness.listTasks = async () => ({ tasks: [{ ...saved, session_id: null, session_kind: null,
+      session_state: null, request_id: null, execution_session_id: null, plan_request_id: null,
+      prior_session_id: id, restore_state: "interrupted" }] });
+    harness.drains.at(-1).args[3]({ code: "task_unavailable" });
+    await until(() => harness.setup.restored.interrupted, "invalid saved pause returns to Setup");
+    assert.equal(harness.setup.restored.canStart, true);
+    return;
+  }
   deliver(harness, liveSnapshot(id, "held"));
   await check(true, /Could not open task/);
   deliver(harness, liveSnapshot(id, "canceling", { revision: 2, lifecycle_changes: 1, session_progress: "none" }));

@@ -572,6 +572,7 @@ class EventHub:
         body: object,
         *,
         audit_offer_timeout: float | None = None,
+        after_pause_flush: Callable[[], None] | None = None,
     ) -> Envelope:
         if audit_offer_timeout is not None and audit_offer_timeout < 0:
             raise ValueError("audit offer timeout cannot be negative")
@@ -579,6 +580,7 @@ class EventHub:
             return self._emit_reserved(
                 body,
                 audit_offer_timeout=audit_offer_timeout,
+                after_pause_flush=after_pause_flush,
             )
 
     def _reserve_publication(self, timeout: float) -> bool:
@@ -594,6 +596,7 @@ class EventHub:
         body: object,
         *,
         audit_offer_timeout: float | None = None,
+        after_pause_flush: Callable[[], None] | None = None,
     ) -> Envelope:
         """Emit while the caller owns the hub publication reservation."""
 
@@ -637,6 +640,8 @@ class EventHub:
                 and body.state is SessionState.PAUSED
             ):
                 self._audit.flush(self._audit_timeout)
+                if after_pause_flush is not None:
+                    after_pause_flush()
         live: list[EventStream] = []
         for stream in self._subscribers:
             stream._offer(envelope)

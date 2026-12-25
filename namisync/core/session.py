@@ -570,6 +570,7 @@ class StoredSessionRecord:
     started_at: datetime | None = None
     ended_at: datetime | None = None
     result: OperationResult | None = None
+    resume_notice: str | None = None
 
     def __post_init__(self) -> None:
         if not self.session_id or not self.kind:
