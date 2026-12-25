@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 67,
+  "next_id": 68,
   "records": [
     {
       "id": "EV-0001",
@@ -2272,6 +2272,24 @@
           "path": "README.md",
           "bytes": 42769,
           "sha256": "929939c67e2f1b9a445f176c6c07091d3d6a746876004ab6b3004fa451fa7f58"
+        }
+      ]
+    },
+    {
+      "id": "EV-0067",
+      "title": "C6 snapshot v8 timing renewal",
+      "date": "2026-12-25",
+      "origin": "build/c6-wire8-b5f713f7 at b5f713f7",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 691,
+          "sha256": "1e52451f263d62d43483fce5375d4e836ca6239807758f12375f2e275643b5cb"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 2466,
+          "sha256": "dcc2a60319b28969f8f130881a478c1086177abaf4450702c3a207f60ce22cbe"
         }
       ]
     }

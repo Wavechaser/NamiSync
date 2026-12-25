@@ -1837,6 +1837,8 @@ The snapshot transport passed [renewal](PERFORMANCE.md#br-g-42-renewal--predecla
 at `ba9815d` and, with batching, [again](PERFORMANCE.md#br-g-42-renewal-with-batching--2026-12-18)
 at `d221bc78`. The [wire v7 renewal](PERFORMANCE.md#br-g-42-renewal-for-wire-v7--2026-12-18)
 passed at `887b1a4b` after B7 added live audit delivery.
+The [wire v8 renewal](PERFORMANCE.md#br-g-42-renewal-for-wire-v8--2026-12-25)
+passed at `b5f713f7` after C6 added volume waits.
 The current v5 custody fixture and frozen v1 acceptance are distinct: per task,
 150 reliable outcomes own items_done, while byte coordinates 1..1,500 drive
 cadence with valid item/attempt identities and matching outcomes. Ordinary final

@@ -1,0 +1,71 @@
+{
+  "schema": "namisync-br-g-42-validation-v1",
+  "revision": "b5f713f7b283fe52aa8282cb37a663c5649ccf32",
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+  "complete": true,
+  "passed": true,
+  "metrics": {
+    "history/release": {
+      "summary_max_s": 1.7591041000559926,
+      "item_page_samples": 200,
+      "event_page_samples": 200,
+      "item_page_p95_ms": 21.1874000960961,
+      "item_page_max_ms": 25.889000040479004,
+      "event_page_p95_ms": 19.522599992342293,
+      "event_page_max_ms": 24.19470006134361,
+      "platform": [
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0"
+      ],
+      "children": 5,
+      "report_sha256": [
+        "bd1b28e8c2e1009991a7c68aa0007a0892dd3fd597ae303ec8199ca15caf2613",
+        "147827b7066cbf25ff9141d55099d21c279b7374909181e1d15afd8c0d9aab90",
+        "a4989e9ad0070a127b772a11c240e95d2cfe61a4d6e0c5793c1587e20bd86644",
+        "35b7f0b31bd883254eee651760c95d591bea6ead1cd7f073c86cd99b1316e3dd",
+        "211dc6c569c7225dda495ad300cff64786bb099b853a5d884889b351e98f11ff"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    "bridge-event/installed": {
+      "reliable_and_terminal": {
+        "events": 3100,
+        "worst_child_p95_ms": 46.0,
+        "maximum_ms": 59
+      },
+      "progress": {
+        "events": 30000,
+        "worst_child_p95_ms": 46.0,
+        "maximum_ms": 79
+      },
+      "webview2": [
+        "159.0.4402.78",
+        "159.0.4402.78",
+        "159.0.4402.78",
+        "159.0.4402.78",
+        "159.0.4402.78"
+      ],
+      "platform": [
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0",
+        "Windows-11-10.0.26300-SP0"
+      ],
+      "children": 5,
+      "report_sha256": [
+        "0ec800a3013b44396bcabd7a4c878c83aff0a50174354b31c812d5bf40ec07db",
+        "46ef34d9db3cb48ee6ff582eaf8cfe0a2b6e4fb6ea60b815817affed39d8b0b5",
+        "13f3ac2d52b6883f8cbedb663a2ee8394b48fc87e262e6c384625d8490f03431",
+        "8b97062a571dd0b9b2910fab796154827b73668336a45e4ed09c97659feb8f69",
+        "526f4c3b94eab6d8b2b46e31107f085194fe5d3114380ec20e9b20cfe686d012"
+      ],
+      "passed": true,
+      "problems": []
+    }
+  }
+}

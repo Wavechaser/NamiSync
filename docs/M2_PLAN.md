@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. G25 remains a
-proposed follow-up to GUI Polish. C1 through C5 are complete.
+proposed follow-up to GUI Polish. C1 through C6 are complete.
 The user accepted C6 through C10 in order, including optional C9. Expand
 each row against its integrated predecessor. C11, D and release remain
 proposed. No fallback work was selected.
@@ -892,41 +892,14 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 
 Rechecked at `f5cd9490` (user decisions, 2026-12-25). Revisit the details
 as the preceding rows land. C9 is optional for both Segment C and release.
-
-- **M2-C6 Show cross-process waits** (active, accepted 2026-12-25). When the desktop
-  or CLI waits for another NamiSync process to release a volume, say so.
-  Keep local queuing and user holds distinct. The user can cancel the wait.
-  When the owner releases the volume or exits, waiting work can proceed
-  without Resume. Test both holder directions, the rail, human stderr and
-  one JSON wait event on stderr. No recovery store or control of other
-  processes is needed.
-  - **Boundary at `562cdfd2`.** B8's [holds and waits](DISPATCHER.md#holds-and-waits)
-    apply. Only Windows custody can observe contention. The dispatcher
-    owns its lifetime within one acquisition. The CLI owns stderr wording
-    and the task rail owns desktop wording. Preserve lifecycle, workflow
-    progress, lock order, local FIFO, maintenance refusal and audit truth.
-    The archived M1 visibility deferral grants no peer listing or scheduling.
-  - **CLI decision (user, 2026-12-25).** Strict stderr readers must accept
-    one distinct JSON wait line per affected CLI session. Keep core event
-    envelopes, workflow progress and History unchanged.
-  - **One feature commit.** Cover dispatcher custody and publication,
-    session observation, CLI, desktop task delivery, snapshot and rail,
-    their provider doubles, dispatcher and workflow resume fixtures,
-    interface process, JSON, drain, bridge and browser cases. Reconcile
-    DISPATCHER, FEATURES, COMMANDLINE, INTERFACES, BRIDGE and DESKTOP_UI.
-    The required wait field moves the exact snapshot to v8, including
-    the command guard, transport and custody fixtures, TESTS and the
-    architecture page. Strict CLI test readers recognize the new line.
-  - **Gate.** Challenge the signal with a local queue and a hold, attach
-    during contention, hold and resume again, cancel before entry and
-    check clearing after normal and abandoned release. Exercise both
-    directions across Windows processes and check the actual rail and CLI
-    streams. Require independent diff and integrated reviews, ordinary
-    tests, import contracts and installed private-desktop journeys.
-    On the clean feature commit renew [BR-G-42](PERFORMANCE.md#reference-profile-and-collection)
-    with the wire v7 collection method and unchanged budgets.
-    Stop under [SCOPE](procedures/SCOPE.md) for any change to custody
-    or recovery authority.
+- **M2-C6 Show cross-process waits** (complete, 2026-12-25, `b5f713f7`).
+  [Volume waits](DISPATCHER.md#holds-and-waits) reach the task rail and
+  [CLI](COMMANDLINE.md#machine-output) without altering progress or History.
+  Independent diff and integrated reviews passed, including both holder
+  directions, release, owner exit and real Ctrl+C. Ordinary tests passed
+  11,629 with six environmental skips, 13 import contracts held and 25
+  installed private-desktop journeys passed. [Wire v8 timing](../evidence/EV-0067/validation.json)
+  passed on the clean feature commit.
 - **M2-C7 Resume a paused execution** (active, accepted 2026-12-25, follows C6). Save once at
   pause using C5's committed input. Include published copies, operation outcomes
   and linked Verify candidates and progress. Mark resuming before work,
@@ -938,6 +911,32 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   and Retry creates a fresh review. Check fresh custody and preflight, no
   replay, no temporary file needed by a paused run and no loss of linked
   verification.
+  - **Boundary.** Trace at `562cdfd2`, refreshed at `b5f713f7`. C6 adds
+    the wait callback to custody and test providers and a live-only v8
+    snapshot fact. Keep it independent of pause persistence. Core recovery
+    and db own the bounded queue record and its atomic replacement.
+    Workflows own the typed Sync continuation, ledger binding and readiness
+    under fresh custody. The dispatcher owns attempt transitions, emitted
+    items and eligibility. The desktop owns lazy loading and reports
+    whether a pause survives exit. History owns the committed prefix.
+  - **One feature commit.** Core recovery/session, db recovery and History
+    reopening, dispatcher and audit publication, workflow queue codec,
+    runtime, Sync and linked Verify, task recovery, service, observation,
+    controls, drain, snapshots and rail. Cover their db, dispatcher,
+    workflow resume, desktop recovery child, bridge and browser tests.
+    Update ARCHITECTURE, DATABASE, DISPATCHER, WORKFLOWS, INTERFACES,
+    BRIDGE, DESKTOP_UI and FEATURES. Check executor pause boundaries
+    without changing publication, retry or recording policy. No new
+    admission, automatic retry, standalone checks or coverage refactor.
+  - **Gate.** Challenge the above with the Segment C failure and kill
+    matrix at both pause and resuming writes, cancellation and final
+    clearing. Reopen twice, comparing the original run, operations, files,
+    linked candidates, committed History pages and actions. Check that
+    a second pause supersedes the first, a failed save cannot revive it
+    and no partial copy is needed. Exercise offline and mixed bulk cases
+    below. Require ordinary tests, imports, installed journeys, independent
+    diff and integrated reviews. Stop under SCOPE for changes to authority,
+    effects or acceptance.
   - **Inherited from B8 and B3c.** Persist the ledger instance even when
     first bound at recording. Refuse mismatch. Preserve the committed
     items behind a History page across restore and resume

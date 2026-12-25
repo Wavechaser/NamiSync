@@ -1079,6 +1079,20 @@ pages measured 34.60/50.34 and 36.43/48.98 ms p95/maximum respectively.
 These reads took longer than in EV-0063. The collection does not isolate
 the cause or measure B6 page rendering.
 
+### BR-G-42 renewal for wire v8 — 2026-12-25
+
+The [validated collection](../evidence/EV-0067/validation.json) at
+`b5f713f7` used the wire v7 method and budgets on Windows 11 build 26300
+with CPython 3.15.2 and WebView2 159.0.4402.78. Five fresh children per
+case ran without retries or concurrent project work. The reference machine
+and AC checks passed. The user was asked to keep the desktop quiet.
+The [installed environment](../evidence/EV-0067/README.md) initialized .NET
+Framework with CLR version reported as undefined. Both cases passed.
+Worst child p95 and overall maximum were 46 and 59 ms for 3,100 reliable
+and terminal publications, 46 and 79 ms for 30,000 progress publications.
+History summary peaked at 1.760 s rounded up. Item and event page p95 and
+maximum were 21.19 and 25.89 ms, 19.52 and 24.19 ms over 200 samples each.
+
 ### Live checks
 
 Run `python -m tools performance bridge-event installed --json
