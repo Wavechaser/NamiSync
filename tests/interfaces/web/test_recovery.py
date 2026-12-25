@@ -146,7 +146,7 @@ def test_invalid_started_body_retires_without_a_terminal_or_an_execution(tmp_pat
             patch.setattr(store, "commit", refuse_clear)
             with pytest.raises(RecoveryRefused, match="disk full"):
                 registry.control_execution(task.task_id, task.session_id, "resume")
-        assert not store.read()[0].queue.opening
+        assert store.read()[0].queue.opening
         with pytest.raises(RecoveryRefused, match="invalid"):
             registry.control_execution(task.task_id, task.session_id, "resume")
         assert not service._dispatcher.list()

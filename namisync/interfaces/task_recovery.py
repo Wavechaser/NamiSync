@@ -158,11 +158,15 @@ class TaskRecovery:
                 raise RecoveryRefused("Saved work is no longer available.")
             tasks[index] = replace(task, queue=replace(task.queue, opening=True))
             self._save(tasks)
+            marked = tasks[index]
+            tasks[index] = replace(task, queue=replace(task.queue, opening=False))
             try:
-                return load(tasks[index])
-            finally:
-                tasks[index] = replace(task, queue=replace(task.queue, opening=False))
+                result = load(marked)
+            except RecoveryRefused:
                 self._save(tasks)
+                raise
+            self._save(tasks)
+            return result
 
     def release(
         self, task_id: str, session_id: str, last_run: str | None, degraded: bool,

@@ -2659,8 +2659,8 @@ entries to fit a batch; use explicit record offsets/limits.
 - MINOR - FIXED (2026-12-26). Saved task opening mark retention. A refused
   load followed by normal exit looked like a crash on the next launch
   and excluded the task from bulk controls. The task adapter cleared the
-  mark only on success. It now clears it when loading unwinds, including
-  refusals. An uncleared mark still requires Open anyway without guessing
+  mark only on success. It now clears it on handled access refusals too.
+  An uncleared mark still requires Open anyway without guessing
   why it remains. Checked Sync and Baseline refusals, failed retirement
   and process death on both sides of the mark writes.
 

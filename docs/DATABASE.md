@@ -1856,8 +1856,8 @@ frames for each session. Bind the checksum to that identity, the admission
 and the framed input, excluding mutable hold, opening, resuming and audit-gap flags.
 Validate the version and frame size before decoding. Load only after
 committing the opening mark. Earlier Setup records remain readable.
-Clear the mark when the load returns or raises, including a refusal.
-If the process dies during loading or the clear cannot be saved, the
+Clear the mark on success or a handled access refusal. If the process
+dies, loading fails unexpectedly or the clear cannot be saved, the
 next launch must skip that load until the user chooses Open anyway.
 The mark alone cannot say why opening did not finish. Keep unrelated
 tasks available.
