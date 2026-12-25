@@ -54,7 +54,7 @@ def test_offline_resume_keeps_run_until_explicit_retry(tmp_path, reopen, bulk):
         else:
             assert registry.control_execution(saved.task_id, saved.session_id, "resume").accepted
         blocked = _await_pause(service, saved.session_id)
-        assert "Reconnect" in blocked.stored.resume_notice
+        assert "original path" in blocked.stored.resume_notice and "drive letter" in blocked.stored.resume_notice
         assert store.read() == (saved,)
         assert len(list((tmp_path / "target").iterdir())) == 1
         offline.rename(source)
@@ -67,6 +67,24 @@ def test_offline_resume_keeps_run_until_explicit_retry(tmp_path, reopen, bulk):
         assert service.get_history_items(saved.request_id, through_order=prefix.through_order,
                                          removed_item_count=prefix.removed_item_count) == prefix
         assert service.get_history_summary(saved.request_id).duplicate_item_count == 0
+
+
+def test_paused_sync_with_replaced_drive_requires_the_original_path(tmp_path, monkeypatch):
+    with _desktop(tmp_path) as (service, registry, store):
+        _paused(tmp_path, service, registry)
+        saved, = store.read()
+        resolve = service._runtime._resource_resolver
+        with monkeypatch.context() as patch:
+            patch.setattr(service._runtime, "_resource_resolver",
+                          lambda path: object() if path == str(tmp_path / "target") else resolve(path))
+            assert registry.control_execution(saved.task_id, saved.session_id, "resume").accepted
+            notice = _await_pause(service, saved.session_id).stored.resume_notice
+            assert "target" in notice and "original path" in notice and "drive letter" in notice
+        assert store.read() == (saved,)
+        assert len(list((tmp_path / "target").iterdir())) == 1
+        assert registry.control_execution(saved.task_id, saved.session_id, "resume").accepted
+        _wait_terminal_snapshot(registry, saved.task_id, saved.session_id)
+        assert service._dispatcher.get(saved.session_id).result.status == "completed"
 
 
 @pytest.mark.parametrize("uncertain", [False, True])
@@ -101,7 +119,7 @@ def test_unconfirmed_pause_cannot_resume_without_durable_withdrawal(tmp_path, mo
             (tmp_path / "source").rename(tmp_path / "offline")
             assert registry.control_all_tasks("resume").resumed == 1
             notice = _await_pause(service, task.session_id).stored.resume_notice
-            assert "Reconnect" in notice and "stays open" in notice
+            assert "original path" in notice and "stays open" in notice
         assert len(list((tmp_path / "target").iterdir())) == 1
 
 

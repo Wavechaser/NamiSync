@@ -4801,13 +4801,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0505"></a>
 
-- MINOR - OPEN (2026-12-26). Moved drive guidance ambiguity. A paused
+- MINOR - FIXED (2026-12-26). Moved drive guidance ambiguity. A paused
   Sync can ask for reconnection when the original drive is connected
   under another letter. The runtime checks the reviewed path and its
   volume, so a missing path or different volume there blocks Resume.
   The guidance does not explain that the original path matters. Unlike
   [BUG-0490](#bug-0490), the reviewed volume check prevents substitution.
-  Traced in source without moving a physical drive.
+  Reproduced with a substituted volume and an unavailable path. The
+  workflow now names the affected side and asks for access at its
+  original path, including restoring a changed drive letter. Both
+  individual and bulk Resume retain the saved run.
 
 <a id="bug-0504"></a>
 

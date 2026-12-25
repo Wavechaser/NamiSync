@@ -2564,15 +2564,19 @@ class LocalWorkflowRuntime:
             self._validate_execution_start(request)
             if self._recovery is not None:
                 plan = request.execution_set.plan
-                for root, expected in ((plan.source_root, plan.source_volume_id),
-                                       (plan.target_root, plan.target_volume_id)):
+                for role, root, expected in (("source", plan.source_root, plan.source_volume_id),
+                                             ("target", plan.target_root, plan.target_volume_id)):
+                    guidance = (
+                        f"Restore access to the {role} folder at its original path. "
+                        "Reconnect the original drive if needed or restore its drive letter, then select Resume."
+                    )
                     try:
                         mounted_volume = self._resource_resolver(root.path)
                         if mounted_volume != expected:
-                            raise ResumeBlocked("Reconnect the original drives and select Resume.")
+                            raise ResumeBlocked(guidance)
                         self._mounted_volume_resolver.probe_root(root.path)
                     except OSError as error:
-                        raise ResumeBlocked("Reconnect the drives and check folder access, then select Resume.") from error
+                        raise ResumeBlocked(guidance) from error
         return _ExecutionInvocation(
             request,
             self._deps,

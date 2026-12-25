@@ -351,7 +351,9 @@ and restore settled reads, bytes and the execution phase. No saved path,
 temporary file or live lease grants access. An interrupted copy starts
 a fresh byte attempt under the [executor pause policy](EXECUTOR.md#cancellation-pause-and-failure).
 After custody, check both original volumes and access to the folders.
-An inaccessible drive keeps the session paused until explicit Resume.
+An inaccessible or substituted drive keeps the session paused until
+explicit Resume. Name the affected folder role and explain that the
+original path must be accessible, including its drive letter if changed.
 The normal workflow still preflights every remaining operation and
 accounts for the whole run if it fails after resumption.
 

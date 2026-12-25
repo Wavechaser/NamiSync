@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Clarify paused Sync folder recovery (2026-12-26)
+
+When a drive is unavailable or its letter has changed, Resume explains
+which folder needs to be accessible at its original path.
+
 #### Speed up saving a paused Sync (2026-12-26)
 
 Sync reuses the reviewed plan, reads progress directly from the checkpoint
