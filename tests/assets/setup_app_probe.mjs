@@ -762,30 +762,24 @@ cases.set("ledger-restored-drive-choice", async () => {
 });
 
 cases.set("ledger-restored-queued-pairs", async () => {
-  const { harness, callbacks, admitted, restore, starts } = await ledgerScenario();
-  // Three pairs: one whose folders are being checked as the restore ends, one not
-  // checked yet, and one typed.
-  harness.admitLocation = () => Promise.reject(new Error("slow"));
+  const { harness, callbacks, restore, starts } = await ledgerScenario();
+  // Both verified Recent pairs predate the restore. A typed pair remains usable.
   await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
-  callbacks.onAddPair();
-  callbacks.onAddPair();
-  const checking = deferred();
-  let checks = 0;
-  harness.admitLocation = (purpose, candidate) => {
-    checks += 1;
-    const reply = admitted(purpose, candidate);
-    return checks === 1 ? checking.promise.then(() => reply) : reply;
-  };
+  await callbacks.onAddPair();
+  await callbacks.onAddPair();
   callbacks.onEdit("source", "C:\\typed");
   callbacks.onEdit("target", "D:\\typed");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
+  const checking = deferred();
+  const { prepareSetup } = harness;
+  harness.prepareSetup = (options) => checking.promise.then(() => prepareSetup(options));
   callbacks.onStartBatch();
-  await until(() => checks === 1, "the first pair's source is being checked");
+  await until(() => harness.setup.batch[0].stage === "preparing", "preparing the first pair");
   restore();
   checking.resolve();
   await until(() => !harness.setup.batchRunning, "the batch");
-  const [inflight, unchecked, typed] = harness.setup.batch;
-  for (const row of [inflight, unchecked]) {
+  const [inflight, queued, typed] = harness.setup.batch;
+  for (const row of [inflight, queued]) {
     assert.equal(row.state, "refused");
     assert.match(wording(row.message), bothAgain);
   }
@@ -800,7 +794,7 @@ cases.set("ledger-restored-queued-pairs", async () => {
 cases.set("ledger-restored-checked-pair", async () => {
   const { harness, callbacks, restore, starts } = await ledgerScenario();
   await callbacks.onRecentPair(ledgerPair("7", LEDGERS.old), harness.model);
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   restore();
   callbacks.onStartBatch();
   await until(() => harness.setup.batch[0]?.state === "refused", "a choice admitted before the restore");
@@ -875,14 +869,14 @@ cases.set("clear-own-batch", async () => {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\first-source");
   callbacks.onEdit("target", "D:\\first-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   const firstOriginResult = harness.setup.batch[0];
   firstOriginResult.state = "created";
   harness.railCallbacks.onCreate();
   await until(() => harness.task?.id === TASK_B && harness.model !== null, "clear-results second origin");
   callbacks.onEdit("source", "E:\\second-source");
   callbacks.onEdit("target", "F:\\second-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   harness.setup.batch[0].state = "refused";
   callbacks.onClearBatchResults();
   assert.deepEqual(harness.setup.batch, [], "Clear results removes this origin's terminal rows");
@@ -895,7 +889,8 @@ cases.set("close-pending-fence", async () => {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\closing-source");
   callbacks.onEdit("target", "D:\\closing-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
+  const beforeClose = harness.calls.length;
   const closing = deferred();
   harness.closeTask = (...values) => {
     harness.calls.push(["close", ...values]);
@@ -905,7 +900,7 @@ cases.set("close-pending-fence", async () => {
   await until(() => harness.setup.closePending, "origin close pending");
   callbacks.onStartBatch();
   await turns();
-  assert.equal(harness.calls.some((call) => call[0] === "prepare" || call[0] === "admit"), false);
+  assert.equal(harness.calls.slice(beforeClose).some((call) => call[0] === "prepare" || call[0] === "admit"), false);
   assert.equal(harness.setup.batch[0].state, "queued", "a pending close cannot launch queued batch work");
   closing.resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
   await until(() => !harness.railTasks.some((task) => task.id === TASK_A), "origin close completion");
@@ -916,7 +911,8 @@ cases.set("close-fixed-unknown", async () => {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\closing-source");
   callbacks.onEdit("target", "D:\\closing-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
+  const beforeClose = harness.calls.length;
   harness.closeTask = (...values) => {
     harness.calls.push(["close", ...values.slice(0, 2)]);
     values.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: CLOSE_FIXED_SENTINEL }));
@@ -929,12 +925,12 @@ cases.set("close-fixed-unknown", async () => {
   callbacks.onStartPlan();
   callbacks.onStartInventory();
   callbacks.onStartBatch();
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   harness.railCallbacks.onClose(TASK_A);
   await turns();
   assert.equal(harness.calls.filter((call) => call[0] === "close").length, 1,
     "fixed-unknown Close offers no replay");
-  assert.equal(harness.calls.some((call) => ["prepare", "admit", "start-plan", "start-inventory"].includes(call[0])),
+  assert.equal(harness.calls.slice(beforeClose).some((call) => ["prepare", "admit", "start-plan", "start-inventory"].includes(call[0])),
     false, "unresolved Close fences every start and batch replacement");
   assert.equal(harness.setup.batch.length, 1);
 });
@@ -1049,14 +1045,14 @@ cases.set("page-wide-batch-cap", async () => {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\capacity-source");
   callbacks.onEdit("target", "D:\\capacity-target");
-  for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
+  for (let index = 0; index < 48; index += 1) await callbacks.onAddPair();
   assert.equal(harness.setup.batch.length, 48);
   assert.equal(harness.setup.batchFull, true);
   harness.railCallbacks.onCreate();
   await until(() => harness.task?.id === TASK_B && harness.model !== null, "capacity second origin");
   callbacks.onEdit("source", "E:\\other-source");
   callbacks.onEdit("target", "F:\\other-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   assert.equal(harness.setup.batchFull, true, "the 48-pair cap is page-wide across origins");
   assert.deepEqual(harness.setup.batch, []);
 });
@@ -1066,7 +1062,7 @@ cases.set("batch-origin-ownership", async () => {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\origin-source");
   callbacks.onEdit("target", "D:\\origin-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   const originRow = harness.setup.batch[0];
   harness.railCallbacks.onCreate();
   await until(() => harness.task?.id === TASK_B && harness.model !== null, "fresh second task");
@@ -1076,7 +1072,7 @@ cases.set("batch-origin-ownership", async () => {
   assert.equal(harness.setup.batch[0], originRow, "cross-origin removal is refused and navigation restores the origin batch");
   callbacks.onRemoveBatchRow(originRow);
   assert.deepEqual(harness.setup.batch, [], "queued origin row is removable");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.calls.some((call) => call[0] === "close"), "origin close");
   await until(() => harness.task?.id === TASK_B && harness.model !== null, "closed origin selection");
@@ -1088,7 +1084,7 @@ cases.set("sync-batch-retained-in-inventory", async () => {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\sync-source");
   callbacks.onEdit("target", "D:\\sync-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   assert.equal(harness.setup.batch.length, 1, "sync Setup owns its queued row");
   callbacks.onMode("inventory");
   assert.deepEqual(harness.setup.batch, [], "Inventory hides the sync batch rows");
@@ -1192,31 +1188,46 @@ cases.set("sync-admission-refusal", async () => {
   await until(() => harness.model.source.location?.state === "resolved", "fresh check after refusal");
 });
 
-cases.set("queued-snapshot-drops-live-admission", async () => {
-  const harness = await loadScenario();
-  const callbacks = harness.callbacks;
-  callbacks.onEdit("source", "C:\\queued-source");
-  callbacks.onEdit("target", "D:\\queued-target");
-  const check = deferred();
-  const originalAdmit = harness.admitLocation;
-  harness.admitLocation = (purpose, candidate) => purpose === "target" ? check.promise : originalAdmit(purpose, candidate);
-  callbacks.onValidate("target");
-  callbacks.onAddPair();
-  assert.equal(harness.setup.batch.length, 1, "Add pair remains a local snapshot while blur admission runs");
-  const queued = harness.setup.batch[0];
-  callbacks.onEdit("target", "D:\\later-target");
-  check.resolve(choice("target", "8"));
-  await turns();
-  assert.equal(queued.target.text, "D:\\queued-target");
-  assert.equal(queued.target.pending, false);
-  assert.equal(queued.target.admissionPromise, null, "queue snapshots never retain live admission");
-  assert.equal(queued.target.location, null, "late admission cannot rewrite captured input");
-  harness.admitLocation = originalAdmit;
-  callbacks.onStartBatch();
-  await until(() => queued.state === "created", "the queued pair starts");
-  assert.equal(harness.calls.find((call) => call[0] === "start-plan")[3], CHOICE("8"),
-    "a pair added during validation keeps that check, even if the live field changed");
-});
+for (const outcome of ["resolved", "edited", "missing", "rejected", "exit"]) {
+  cases.set(`add-pair-awaits-${outcome}`, async () => {
+    const harness = await loadScenario();
+    const { callbacks } = harness;
+    callbacks.onEdit("source", "C:\\queued-source");
+    callbacks.onEdit("target", "D:\\queued-target");
+    const check = deferred();
+    let checks = 0;
+    const { admitLocation } = harness;
+    harness.admitLocation = (purpose, candidate) => {
+      if (purpose === "source") return admitLocation(purpose, candidate);
+      checks += 1;
+      return check.promise;
+    };
+    callbacks.onValidate("target");
+    const adding = callbacks.onAddPair();
+    await turns();
+    assert.equal(harness.setup.batch.length, 0, "no pair until both folders resolve");
+    if (outcome === "exit") {
+      assert.equal(globalThis.namiCloseBatch(1), 0);
+      assert.equal(globalThis.namiStayOpen(1), true);
+    }
+    if (outcome === "edited") callbacks.onEdit("target", "D:\\later-target");
+    if (outcome === "rejected") check.reject(new Error("refused"));
+    else if (outcome === "missing") check.resolve({ ...choice("target", "8"), state: "missing", choice_id: null });
+    else check.resolve(choice("target", "8", "D:\\queued-target"));
+    await adding;
+    assert.equal(checks, 1, "Add pair shares the pending blur check");
+    assert.equal(harness.setup.batch.length, outcome === "resolved" ? 1 : 0);
+    if (outcome !== "resolved") return;
+    const [queued] = harness.setup.batch;
+    assert.equal(queued.target.location.choice_id, CHOICE("8"));
+    callbacks.onEdit("target", "D:\\later-target");
+    assert.equal(queued.target.text, "D:\\queued-target");
+    callbacks.onStartBatch();
+    await until(() => queued.state === "created", "the queued pair starts");
+    assert.equal(harness.calls.find((call) => call[0] === "start-plan")[3], CHOICE("8"));
+    assert.equal(checks, 1);
+  });
+}
 
 for (const rowName of ["source", "target"]) {
   cases.set(`batch-ignores-live-blur-${rowName}`, async () => {
@@ -1224,7 +1235,7 @@ for (const rowName of ["source", "target"]) {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\queued-source");
   callbacks.onEdit("target", "D:\\queued-target");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   const form = harness.model;
   const queued = harness.setup.batch[0];
   callbacks.onOption("deletion_policy", "additive");
@@ -1450,7 +1461,7 @@ cases.set("plan-fixed-unknown", async () => {
   callbacks.onStartPlan();
   callbacks.onStartInventory();
   callbacks.onMode("inventory");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   await turns();
   assert.equal(harness.model, form, "the same form retains the unknown intent");
   assert.equal(form.mode, "sync-plan", "mode replacement stays fenced");
@@ -1552,8 +1563,8 @@ cases.set("mixed-batch-recovery", async () => {
   const { callbacks } = harness;
   callbacks.onEdit("source", "C:\\source");
   callbacks.onEdit("target", "D:\\target");
-  callbacks.onAddPair();
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
+  await callbacks.onAddPair();
   let creates = 0;
   let checks = 0;
   harness.createTask = onDelayed => {
@@ -1587,7 +1598,7 @@ cases.set("serial-batch", async () => {
   callbacks.onPick("target");
   await until(() => harness.model.target.location?.state === "resolved", "resolved picker pair");
   assert.equal(harness.model.source.candidate, null);
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   const prepare = deferred();
   harness.prepareSetup = (options) => {
     harness.calls.push(["prepare", structuredClone(options)]);
@@ -1612,7 +1623,7 @@ cases.set("serial-batch", async () => {
   };
   callbacks.onStartBatch();
   callbacks.onStartBatch();
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   assert.equal(harness.setup.batch.length, 1, "running batch rejects add and reentrant Start");
   prepare.resolve(structuredClone(DEFAULT_OPTIONS));
   await until(() => harness.setup.batch[0].stage === "creating"
@@ -1663,7 +1674,7 @@ cases.set("form-owner", async () => {
   await until(() => harness.model.source.location?.state === "resolved", "form-owner source");
   callbacks.onPick("target");
   await until(() => harness.model.target.location?.state === "resolved", "form-owner locations");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   const formPrepare = deferred();
   let prepareCalls = 0;
   harness.prepareSetup = (options) => {
@@ -1691,7 +1702,7 @@ cases.set("batch-owner", async () => {
   await until(() => harness.model.source.location?.state === "resolved", "batch-owner source");
   callbacks.onPick("target");
   await until(() => harness.model.target.location?.state === "resolved", "batch-owner locations");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   const batchPrepare = deferred();
   harness.prepareSetup = (options) => {
     harness.calls.push(["prepare", structuredClone(options)]);
@@ -1721,8 +1732,8 @@ cases.set("removed-later-row", async () => {
   await until(() => harness.model.source.location?.state === "resolved", "replacement source picker");
   callbacks.onPick("target");
   await until(() => harness.model.target.location?.state === "resolved", "replacement pair");
-  callbacks.onAddPair();
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
+  await callbacks.onAddPair();
   const firstCreate = deferred();
   harness.createTask = (onDelayed) => {
     harness.calls.push(["create"]);
@@ -1749,15 +1760,15 @@ cases.set("option-snapshot-canonicalization", async () => {
   await until(() => harness.model.target.location?.state === "resolved", "snapshot pair");
 
   harness.model.options.filters.push("remove-while-preparing/**");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   harness.model.options.filters[0] = "reject/**";
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   harness.model.options.filters[0] = "first/**";
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   harness.model.options.filters[0] = "second/**";
   harness.model.options.deletion_policy = "additive";
   harness.model.options.verify_after_execute = true;
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   harness.model.options.filters[0] = "draft-after-add/**";
 
   assert.deepEqual(harness.setup.batch.map((row) => [
@@ -1823,17 +1834,13 @@ for (const action of ["remove", "close"]) {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\pending-batch-source");
   callbacks.onEdit("target", "D:\\pending-batch-target");
-  callbacks.onAddPair();
-  const form = harness.model;
+  await callbacks.onAddPair();
   const row = harness.setup.batch[0];
-  const admission = deferred();
-  harness.admitLocation = (purpose, candidate, onDelayed) => {
-    harness.calls.push(["admit", purpose, structuredClone(candidate)]);
-    onDelayed({ state: "pending", check: null });
-    return admission.promise;
-  };
+  const preparation = deferred();
+  harness.prepareSetup = () => preparation.promise;
   callbacks.onStartBatch();
-  await until(() => typeof row.abandonAdmission === "function", "batch folder admission pending");
+  await until(() => typeof row.abandonAdmission === "function", "batch settings pending");
+  assert.equal(row.stage, "preparing");
   assert.equal(harness.calls.some((call) => call[0] === "create"), false);
   if (action === "remove") {
     callbacks.onRemoveBatchRow(row);
@@ -1845,12 +1852,12 @@ for (const action of ["remove", "close"]) {
       return Promise.resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
     };
     harness.railCallbacks.onClose(TASK_A);
-    await until(() => !harness.railTasks.some((task) => task.id === TASK_A), "origin Close during folder admission");
+    await until(() => !harness.railTasks.some((task) => task.id === TASK_A), "origin Close during settings preparation");
   }
-  admission.resolve(choice("source", "1"));
+  preparation.resolve(structuredClone(DEFAULT_OPTIONS));
   await turns();
   assert.equal(harness.calls.some((call) => ["create", "start-plan"].includes(call[0])), false,
-    "the late folder reply cannot continue a discarded batch row");
+    "the late settings reply cannot continue a discarded batch row");
   });
 }
 
@@ -2055,7 +2062,7 @@ for (const state of ["closed", "active", "batch-draft"]) {
     if (batch) {
       callbacks.onEdit("source", "C:\\batch");
       callbacks.onEdit("target", "D:\\target");
-      callbacks.onAddPair();
+      await callbacks.onAddPair();
       callbacks.onStartBatch();
       await until(() => harness.setup.canCheckBatch, "pending batch child");
     } else railCallbacks.onCreate();
@@ -2164,7 +2171,7 @@ for (const state of ["edited", "closed", "failed"]) {
     harness.createTask = () => ++creates === 1 ? batch.promise : manual.promise;
     callbacks.onEdit("source", "C:\\batch");
     callbacks.onEdit("target", "D:\\target");
-    callbacks.onAddPair();
+    await callbacks.onAddPair();
     callbacks.onStartBatch();
     await until(() => creates === 1, "batch child requested");
     if (state !== "failed") railCallbacks.onCreate();
@@ -2228,7 +2235,7 @@ for (const observation of ["failed", "stale"]) {
   await until(() => harness.model.source.location?.state === "resolved", "batch resolved source");
   harness.callbacks.onPick("target");
   await until(() => harness.model.target.location?.state === "resolved", "batch resolved target");
-  harness.callbacks.onAddPair();
+  await harness.callbacks.onAddPair();
   const start = { task_id: TASK_B, request_id: "4".repeat(32), session_id: "5".repeat(32) };
   const active = { ...start, task_kind: "sync-plan", session_state: "active", session_released: false,
     plan_request_id: start.request_id, session_kind: "sync-plan" };
@@ -2261,7 +2268,7 @@ cases.set("batch-maintenance-refusal", async () => {
   const harness = await loadScenario();
   harness.callbacks.onEdit("source", "C:\\batch-source");
   harness.callbacks.onEdit("target", "D:\\batch-target");
-  harness.callbacks.onAddPair();
+  await harness.callbacks.onAddPair();
   harness.startPlan = () => Promise.reject(Object.assign(new Error("maintenance-guidance-sentinel"),
     { code: "maintenance_pending" }));
   harness.callbacks.onStartBatch();
@@ -2273,7 +2280,7 @@ cases.set("batch-capacity-refusal", async () => {
   const harness = await loadScenario();
   harness.callbacks.onEdit("source", "C:\\batch-source");
   harness.callbacks.onEdit("target", "D:\\batch-target");
-  harness.callbacks.onAddPair();
+  await harness.callbacks.onAddPair();
   harness.createTask = () => Promise.reject(capacity());
   harness.callbacks.onStartBatch();
   await until(() => harness.setup.batch[0].state === "refused", "batch refusal");
@@ -2308,10 +2315,10 @@ const fullRailSurfaces = {
   batch: {
     cleared: "That pair could not be created. Review its folders and settings, then try again.",
     late: "That pair could not be created. Review its folders and settings, then try again.",
-    refuse(harness, reply, pair) {
+    async refuse(harness, reply, pair) {
       harness.callbacks.onEdit("source", `C:\\batch-source-${pair}`);
       harness.callbacks.onEdit("target", `D:\\batch-target-${pair}`);
-      harness.callbacks.onAddPair();
+      await harness.callbacks.onAddPair();
       harness.createTask = reply;
       harness.callbacks.onStartBatch();
     },
@@ -2587,7 +2594,7 @@ cases.set("edit-setup-sync", async () => {
   assert.equal(form.mode, "sync-plan", "a draft keeps its task type");
   // Nothing of another type starts from it, queues or repeats.
   callbacks.onStartInventory();
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   callbacks.onStartBatch();
   callbacks.onPlanAgain();
   await turns();
@@ -2610,7 +2617,7 @@ cases.set("edit-setup-sync", async () => {
   assert.deepEqual(harness.draft.form.options, DRAFT_OPTIONS);
   assert.equal(harness.draft.form.target.text, "Y:\\started");
   // Nor did any Add pair reach the page's one batch: a new Setup's is not full.
-  for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
+  for (let index = 0; index < 48; index += 1) await callbacks.onAddPair();
   harness.railCallbacks.onCreate();
   harness.snapshot = defaultSnapshot();
   await until(() => harness.task.id === TASK_B && harness.model !== null, "a new Setup");
@@ -2902,9 +2909,9 @@ cases.set("apply-preset-batch-running", async () => {
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\queued-source");
   callbacks.onEdit("target", "D:\\queued-target");
-  callbacks.onAddPair();
-  const admission = deferred();
-  harness.admitLocation = () => admission.promise;
+  await callbacks.onAddPair();
+  const preparation = deferred();
+  harness.prepareSetup = () => preparation.promise;
   callbacks.onStartBatch();
   assert.equal(harness.setup.batchRunning, true);
   assert.equal(harness.model.attempt, null, "the batch holds no form attempt");
@@ -3029,6 +3036,49 @@ for (const [code, unchecked] of [
     assert.equal(wording(form.actionMessage), ERROR_MESSAGES[code]);
     assert.equal(form.source.text, "S:\\preset-5", "the folder text stays to choose again");
     assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
+  });
+}
+
+for (const purpose of ["target", "inventory"]) {
+  cases.set(`changed-choice-${purpose}`, async () => {
+    const harness = await loadScenario();
+    const { callbacks } = harness;
+    const inventory = purpose === "inventory";
+    const side = inventory ? "source" : "target";
+    const send = inventory ? "startInventory" : "startPlan";
+    const create = inventory ? callbacks.onStartInventory : callbacks.onStartPlan;
+    const code = `${purpose}_choice_changed`;
+    const start = harness[send];
+    const attempts = [];
+    harness[send] = (...values) => {
+      attempts.push(values[inventory ? 1 : 2]);
+      return attempts.length === 1 ? Promise.reject(refusal(code)) : start(...values);
+    };
+    submitSetup(harness, inventory ? "inventory" : "sync-plan");
+    await until(() => harness.model.attempt === null && harness.model.actionMessage !== null, "changed volume refused");
+    assert.equal(wording(harness.model.actionMessage), ERROR_MESSAGES[code]);
+    assert.equal(harness.model[side].location, null);
+    const checks = called(harness, "admit").length;
+    if (inventory) {
+      callbacks.onMode("sync-plan");
+      callbacks.onMode("inventory");
+    }
+    await callbacks.onValidate(side);
+    await create();
+    await turns();
+    assert.equal(called(harness, "admit").length, checks, "blur and Create do not replace a changed choice");
+    assert.equal(attempts.length, 1);
+    assert.equal(wording(harness.model.actionMessage), ERROR_MESSAGES[code]);
+    harness.admitLocation = async (role, candidate) => {
+      assert.equal(role, purpose);
+      return choice(role, "8", candidate.path);
+    };
+    await callbacks.onValidate(side, true);
+    assert.equal(harness.model[side].location.choice_id, CHOICE("8"), "Enter checks the changed folder");
+    assert.equal(attempts.length, 1, "checking the folder does not submit it");
+    await create();
+    await until(() => attempts.length === 2, "Create starts with the new choice");
+    assert.equal(attempts[1], CHOICE("8"));
   });
 }
 
@@ -3648,15 +3698,16 @@ async function sentStart(harness, kind) {
 // The note says nothing was started, so it ends as the task's queued pairs start.
 cases.set("stop-checking-note-batch", async () => {
   const harness = await loadScenario();
-  const { admitLocation } = harness;
   const setup = harness.probe.pages.setup;
-  harness.admitLocation = () => new Promise(() => {});
+  const check = deferred();
+  const { admitLocation } = harness;
+  harness.admitLocation = (purpose, candidate) => check.promise.then(() => admitLocation(purpose, candidate));
   submitSetup(harness, "sync-plan");
   const { model: form } = harness;
   harness.pages["sync-plan"].onStop(harness.task);
-  setup.onAddPair();
+  check.resolve();
+  await setup.onAddPair();
   assert.equal(wording(form.actionMessage), "Folder check canceled. Nothing was started.", "queueing a pair starts nothing");
-  harness.admitLocation = admitLocation;
   harness.listTasks = async () => ({ tasks: [summary(), summary(TASK_B)] });
   setup.onStartBatch();
   assert.equal(form.actionMessage, null);
@@ -4020,6 +4071,9 @@ const REFUSALS = {
   slot_unavailable: [FOLDERS, null, DRAFT_LEFT],
   source_choice_unavailable: [FOLDERS, null, DRAFT_LEFT],
   target_choice_unavailable: [FOLDERS, null, DRAFT_LEFT],
+  source_choice_changed: [FOLDERS, ERROR_MESSAGES.source_choice_changed, DRAFT_LEFT],
+  target_choice_changed: [FOLDERS, ERROR_MESSAGES.target_choice_changed, DRAFT_LEFT],
+  inventory_choice_changed: [FOLDERS, ERROR_MESSAGES.inventory_choice_changed, DRAFT_LEFT],
   task_capacity: own("task_capacity"),
   task_slot_reserved: own("task_slot_reserved"),
   command_conflict: [REFUSED, FORM_REFUSED, DRAFT_LEFT],
@@ -4036,10 +4090,10 @@ const REFUSALS = {
 for (const [code, [retried, drafted, left]] of Object.entries(REFUSALS)) {
   cases.set(`replace-refusal-${code}`, async () => {
     for (const [source, expected] of [["retry", retried], ["draft", drafted], ["left", left]]) {
-      const scenario = await replaceScenario();
+      const scenario = await replaceScenario({ inventory: code === "inventory_choice_changed" });
       const { harness, task, sent } = scenario;
       const form = source === "retry" ? null : await scenario.draft();
-      if (form !== null) harness.callbacks.onOption("verify_after_execute", false);
+      if (form?.options) harness.callbacks.onOption("verify_after_execute", false);
       const edited = form && structuredClone({ options: form.options, source: form.source.text, target: form.target.text });
       const before = taskFacts(task);
       const rail = scenario.rail();
@@ -4315,7 +4369,7 @@ cases.set("replace-queued-pairs", async () => {
   const { callbacks } = harness;
   callbacks.onEdit("source", "C:\\queued");
   callbacks.onEdit("target", "D:\\queued");
-  for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
+  for (let index = 0; index < 48; index += 1) await callbacks.onAddPair();
   assert.equal(harness.setup.batchFull, true);
   callbacks.onMode("inventory");
   callbacks.onEdit("source", "I:\\inventory");
@@ -4346,7 +4400,7 @@ cases.set("replace-queued-pairs", async () => {
   await turns();
   callbacks.onEdit("source", "E:\\new");
   callbacks.onEdit("target", "F:\\new");
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   assert.deepEqual([harness.setup.batchFull, harness.setup.batch.length], [false, 1], "the replaced task's pairs take no place");
 });
 
@@ -4362,7 +4416,7 @@ cases.set("replace-while-batch", async () => {
   await until(() => harness.task?.id === blank && harness.model?.editable, "a blank task");
   harness.callbacks.onEdit("source", "C:\\source");
   harness.callbacks.onEdit("target", "D:\\target");
-  harness.callbacks.onAddPair();
+  await harness.callbacks.onAddPair();
   const prepare = deferred();
   harness.prepareSetup = () => prepare.promise;
   harness.callbacks.onStartBatch();
@@ -4384,8 +4438,8 @@ cases.set("batch-origin-gone", async () => {
   const publish = await holdList(harness);
   callbacks.onEdit("source", "C:\\source");
   callbacks.onEdit("target", "D:\\target");
-  callbacks.onAddPair();
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
+  await callbacks.onAddPair();
   const reply = deferred();
   let starts = 0;
   harness.startPlan = () => { starts += 1; return reply.promise; };
@@ -4413,14 +4467,14 @@ cases.set("batch-task-groups", async () => {
   callbacks.onEdit("source", "C:\\source");
   callbacks.onEdit("target", "D:\\target");
   assert.deepEqual(groups(TASK_A), [["not-started", null, null]]);
-  callbacks.onAddPair();
+  await callbacks.onAddPair();
   assert.deepEqual(groups(TASK_A), [["not-started", "queued", null]], "pairs not sent leave Close open");
   const reply = deferred();
   let delay;
   harness.startPlan = (...values) => { delay = values.at(-1); return reply.promise; };
   harness.listTasks = async () => ({ tasks: [summary(), summary(TASK_B)] });
   callbacks.onStartBatch();
-  assert.deepEqual(groups(TASK_A), [["active", "submitting", "close_batch_active"]], "a running batch whose pair is not sent yet");
+  assert.deepEqual(groups(TASK_A), [["active", "submitting", null]], "Close can abandon settings preparation");
   await until(() => delay !== undefined, "the pair's start is sent");
   assert.deepEqual(groups(TASK_A, TASK_B),
     [["active", "submitting", "close_batch_active"], ["active", "submitting", "close_batch_pair"]]);
@@ -4473,11 +4527,11 @@ async function haltScenario(pairs = 3) {
     requests.push({ action, reply, halted: action === "pause" ? harness.batchControl.resume : null });
     return reply.promise;
   };
-  const add = (count, name = "pair") => {
+  const add = async (count, name = "pair") => {
     for (let index = 1; index <= count; index += 1) {
       callbacks.onEdit("source", `C:\\${name}-${index}`);
       callbacks.onEdit("target", `D:\\${name}-${index}`);
-      callbacks.onAddPair();
+      await callbacks.onAddPair();
     }
   };
   const secondTask = async () => {
@@ -4490,7 +4544,7 @@ async function haltScenario(pairs = 3) {
     railCallbacks.onCreate();
     await until(() => harness.task?.id === TASK_B && harness.model?.editable, "a second task");
   };
-  add(pairs);
+  await add(pairs);
   const origin = harness.model;
   const rows = [...harness.setup.batch];
   const view = (id = TASK_A) => harness.railViews.get(id);
@@ -4513,9 +4567,9 @@ cases.set("batch-exit-page", async () => {
   const s = await haltScenario(0);
   assert.equal(s.harness.closeAtReady(1), 0, "the hook is installed before shell_ready");
   assert.equal(globalThis.namiStayOpen(1), true);
-  s.add(2);
+  await s.add(2);
   await s.secondTask();
-  s.add(47, "other");
+  await s.add(47, "other");
   assert.equal(s.harness.setup.batch.length, 46);
   s.railCallbacks.onSettings();
   assert.equal(globalThis.namiCloseBatch(2), 48, "all origins, even away from Setup");
@@ -4530,15 +4584,15 @@ cases.set("batch-exit-page", async () => {
 
 cases.set("batch-exit-check", async () => {
   const s = await haltScenario(2);
-  const release = s.hold("source");
+  const release = s.hold("prepare");
   s.callbacks.onStartBatch();
-  await until(() => s.admitted.length === 1, "checking a folder");
+  await until(() => s.prepared.length === 1, "preparing the pair");
   assert.equal(globalThis.namiStayOpen(1), true, "Stay can arrive before a delayed close");
   for (const stale of [1, "2", 1.5, Number.MAX_SAFE_INTEGER + 1]) {
     assert.equal(globalThis.namiCloseBatch(stale), -2);
   }
   assert.equal(s.harness.batchControl.pause, true);
-  assert.equal(globalThis.namiCloseBatch(2), 2, "the folder check cannot lead to a submission");
+  assert.equal(globalThis.namiCloseBatch(2), 2, "preparation cannot lead to a submission");
   assert.equal(s.card(), PAUSED);
   assert.equal(globalThis.namiStayOpen(2), true);
   release();
@@ -4609,7 +4663,7 @@ cases.set("batch-halt-before-first", async () => {
   s.requests[0].reply.resolve(NO_COUNTS);
   release();
   await s.settle();
-  assert.deepEqual([s.created.length, s.admitted.length], [0, 0], "a pair still being prepared goes no further");
+  assert.deepEqual([s.created.length, s.admitted.length], [0, 6], "a pair still being prepared goes no further");
   assert.deepEqual(s.states(), ["queued", "queued", "queued"]);
   assert.deepEqual([s.view().batchState, s.group(), s.view().closeBlockReason], ["queued", "not-started", null],
     "a halted batch is not submitting, and its task can close");
@@ -4621,9 +4675,9 @@ cases.set("batch-halt-before-first", async () => {
   s.callbacks.onMode("inventory");
   s.callbacks.onStartPlan();
   await s.settle();
-  assert.deepEqual([s.admitted.length, s.origin.mode], [0, "sync-plan"]);
+  assert.deepEqual([s.admitted.length, s.origin.mode], [6, "sync-plan"]);
   // A pair added meanwhile joins the batch.
-  s.add(1, "later");
+  await s.add(1, "later");
   await s.resume();
   await until(() => s.started.length === 4, "every pair is created");
   assert.equal(s.notice(), "Batch resumed.");
@@ -4633,30 +4687,26 @@ cases.set("batch-halt-before-first", async () => {
   assert.deepEqual(s.offers(), { pause: true, resume: true }, "the tasks it made run, and none has sent a snapshot yet");
 });
 
-for (const purpose of ["source", "target"]) {
-  cases.set(`batch-halt-${purpose}-check`, async () => {
-    const s = await haltScenario(2);
-    const release = s.hold(purpose);
-    s.callbacks.onStartBatch();
-    await until(() => s.admitted.at(-1) === `${purpose === "source" ? "C" : "D"}:\\pair-1`, "the folder is being checked");
-    assert.equal(s.rows[0].state, "submitting");
-    await s.pause();
-    assert.deepEqual([s.view().batchState, s.notice()], ["submitting", "Batch paused."]);
-    release();
-    await s.settle();
-    assert.deepEqual([s.created.length, s.states()], [0, ["queued", "queued"]], "it is queued again, not left submitting");
-    const [row] = s.rows;
-    assert.deepEqual([row.stage, wording(row.message), row.source.location.choice_id, row.source.text, row.source.candidate.path],
-      [null, "Ready to create.", CHOICE("1"), "C:\\pair-1", "C:\\pair-1"], "keeps the original choice");
-    assert.equal(s.view().closeBlockReason, null);
-    const checks = s.admitted.length;
-    await s.resume();
-    await until(() => s.started.length === 2, "both pairs are created");
-    assert.deepEqual(s.admitted.slice(checks), ["C:\\pair-1", "D:\\pair-1", "C:\\pair-2", "D:\\pair-2"].slice(checks),
-      "only unchecked folders still need a choice");
-    assert.deepEqual(s.states(), ["created", "created"]);
-  });
-}
+cases.set("batch-halt-preparing", async () => {
+  const s = await haltScenario(2);
+  const release = s.hold("prepare");
+  s.callbacks.onStartBatch();
+  await until(() => s.rows[0].stage === "preparing", "preparing verified folders");
+  assert.equal(s.rows[0].state, "submitting");
+  await s.pause();
+  assert.deepEqual([s.view().batchState, s.notice()], ["submitting", "Batch paused."]);
+  release();
+  await s.settle();
+  assert.deepEqual([s.created.length, s.states()], [0, ["queued", "queued"]]);
+  const [row] = s.rows;
+  assert.deepEqual([row.stage, wording(row.message), row.source.location.choice_id, row.target.location.choice_id],
+    [null, "Ready to create.", CHOICE("1"), CHOICE("2")], "both checks survive the pause");
+  assert.equal(s.view().closeBlockReason, null);
+  await s.resume();
+  await until(() => s.started.length === 2, "both pairs are created");
+  assert.equal(s.admitted.length, 4, "Resume never checks a captured path again");
+  assert.deepEqual(s.states(), ["created", "created"]);
+});
 
 // The pair whose task is being created finishes; Resume all from another task's
 // page goes on with the origin's next pair.
@@ -4717,7 +4767,7 @@ cases.set("batch-halt-last-pair", async () => {
   await until(() => !s.harness.setup.batchRunning, "the batch ends");
   assert.deepEqual([s.states(), s.view().batchState], [["created"], null]);
   // That run is over: the next one starts as usual.
-  s.add(1, "next");
+  await s.add(1, "next");
   s.callbacks.onStartBatch();
   await until(() => s.started.length === 2, "a later batch runs");
 });
@@ -4764,23 +4814,23 @@ for (const [outcome, paused, resumed] of [
 cases.set("batch-halt-second-origin", async () => {
   const s = await haltScenario(2);
   const { harness, callbacks } = s;
-  const release = s.hold("source");
+  const release = s.hold("prepare");
   callbacks.onStartBatch();
-  await until(() => s.admitted.length === 1, "a folder is being checked");
+  await until(() => s.prepared.length === 1, "a pair is being prepared");
   await s.pause();
   release();
   await s.settle();
   await s.secondTask();
   assert.deepEqual([harness.setup.batchMessage, harness.setup.modeLocked, harness.setup.batchPending], [null, false, false],
     "a task without pairs is unaffected");
-  s.add(1, "other");
+  await s.add(1, "other");
   assert.equal(wording(harness.setup.batchMessage),
     "The batch in Task 1 is paused. Use Resume all to continue it before creating this one.");
   assert.equal(s.card(TASK_B), wording(harness.setup.batchMessage));
   const [other] = harness.setup.batch;
   callbacks.onStartBatch();
   await s.settle();
-  assert.deepEqual([other.state, s.created.length, s.admitted.length], ["queued", 0, 1], "one batch at a time");
+  assert.deepEqual([other.state, s.created.length, s.prepared.length], ["queued", 0, 1], "one batch at a time");
   await s.pause();
   assert.equal(s.notice(), "Nothing to pause.");
   // A Close still in flight holds the batch; refused, it leaves it paused.
@@ -4791,7 +4841,7 @@ cases.set("batch-halt-second-origin", async () => {
   assert.deepEqual([s.offers().resume, wording(harness.setup.batchMessage)], [false, "The batch in Task 1 is paused."]);
   await s.resume();
   await s.settle();
-  assert.deepEqual([s.notice(), s.admitted.length], ["Nothing to resume.", 1]);
+  assert.deepEqual([s.notice(), s.prepared.length], ["Nothing to resume.", 1]);
   closing.reject(new Error("refused"));
   await turns();
   assert.deepEqual([s.offers().resume, s.card(TASK_A)], [true, "Close was refused. Retry close."],
@@ -4804,15 +4854,15 @@ cases.set("batch-halt-second-origin", async () => {
   await until(() => other.state === "created", "the other batch runs");
   await until(() => !harness.setup.batchRunning, "it ends");
   assert.equal(s.notice(), "Nothing to resume.");
-  assert.ok(!s.admitted.slice(1).some((path) => path.includes("pair-")), "the closed origin's pairs are never sent");
+  assert.deepEqual([s.prepared.length, s.started.length], [2, 1], "the closed origin's pairs are never sent");
 });
 
-// A list without the origin, while its pair's folder is still being checked.
+// A list without the origin, while its pair is being prepared.
 cases.set("batch-halt-origin-gone", async () => {
   const s = await haltScenario(2);
-  const release = s.hold("source");
+  const release = s.hold("prepare");
   s.callbacks.onStartBatch();
-  await until(() => s.admitted.length === 1, "a folder is being checked");
+  await until(() => s.prepared.length === 1, "a pair is being prepared");
   s.harness.railCallbacks.onCreate();
   await until(() => s.harness.task?.id === s.created[0], "another task");
   await s.pause();
@@ -4838,7 +4888,7 @@ cases.set("batch-halt-pairs-removed", async () => {
   assert.deepEqual([s.offers(), s.harness.setup.batchMessage, s.harness.setup.batchHalted],
     [{ pause: false, resume: false }, null, false]);
   assert.equal(s.notice(), null, "nothing is paused any more");
-  s.add(1, "new");
+  await s.add(1, "new");
   assert.equal(s.harness.setup.batchHalted, false);
   s.callbacks.onStartBatch();
   await until(() => s.started.length === 1, "it runs at Create batch");
@@ -4907,7 +4957,7 @@ cases.set("batch-halt-checked-folders", async () => {
     }
     callbacks.onEdit("target", `D:\\${name}`);
     await callbacks.onValidate("target");
-    callbacks.onAddPair();
+    await callbacks.onAddPair();
   }
   const rows = [...harness.setup.batch];
   assert.ok(rows.every((row) => row.source.location.choice_id && row.target.location.choice_id), "added with their choices");
@@ -4962,7 +5012,7 @@ cases.set("batch-halt-other-choices", async () => {
     s.callbacks.onEdit(side, path);
     await s.callbacks.onValidate(side);
   }
-  s.callbacks.onAddPair();
+  await s.callbacks.onAddPair();
   const [other] = s.harness.setup.batch;
   const choices = () => [other.source.location?.choice_id, other.target.location?.choice_id];
   const before = choices();
@@ -4972,19 +5022,17 @@ cases.set("batch-halt-other-choices", async () => {
   assert.deepEqual([other.state, choices()], ["queued", before]);
 });
 
-// The last pair's folders are being checked: the batch can still stop before it.
+// The batch can still stop while preparing the last pair.
 cases.set("batch-halt-last-check", async () => {
   const s = await haltScenario(1);
   const reply = deferred();
-  const { admitLocation } = s.harness;
-  s.harness.admitLocation = () => reply.promise;
+  s.harness.prepareSetup = () => reply.promise;
   s.callbacks.onStartBatch();
-  await until(() => s.rows[0].state === "submitting", "its folder is being checked");
+  await until(() => s.rows[0].stage === "preparing", "its settings are being prepared");
   assert.deepEqual(s.offers(), { pause: true, resume: false });
   await s.pause();
   assert.deepEqual([s.notice(), s.offers(), s.harness.setup.batchHalted], ["Batch paused.", { pause: false, resume: true }, true]);
-  // The folder is refused after all: nothing is left paused, and nothing says so.
-  s.harness.admitLocation = admitLocation;
+  // A settings refusal leaves nothing paused.
   reply.reject(new Error("refused"));
   await s.settle();
   assert.deepEqual([s.states(), s.notice(), s.offers().resume], [["refused"], null, false]);
@@ -5015,17 +5063,17 @@ cases.set("batch-halt-check-outcome", async () => {
   assert.deepEqual(s.states(), ["created", "queued"]);
 });
 
-// Closing the origin while a pair's folder is checked stops that pair, paused or not.
+// Closing the origin while a pair is being prepared stops that pair, paused or not.
 cases.set("batch-close-while-checking", async () => {
   const s = await haltScenario(2);
-  const release = s.hold("source");
+  const release = s.hold("prepare");
   s.callbacks.onStartBatch();
-  await until(() => s.admitted.length === 1, "a folder is being checked");
+  await until(() => s.prepared.length === 1, "a pair is being prepared");
   s.harness.closeTask = async () => { throw new Error("refused"); };
   s.railCallbacks.onClose(TASK_A);
   release();
   await s.settle();
-  assert.deepEqual([s.states(), s.rows[0].stage, s.created.length], [["queued", "queued"], null, 0], "neither is left submitting");
+  assert.deepEqual([s.view().batchState, s.rows[1].state, s.created.length], ["queued", "queued", 0], "no submission remains");
   assert.deepEqual([s.harness.setup.batch, s.harness.setup.batchRunning], [[s.rows[1]], false]);
 });
 
@@ -5040,7 +5088,7 @@ cases.set("batch-halt-close-unknown", async () => {
   release();
   await s.settle();
   await s.secondTask();
-  s.add(1, "other");
+  await s.add(1, "other");
   const [other] = harness.setup.batch;
   harness.closeTask = async (_id, _session, onDelayed) => {
     onDelayed(fakeRecoveryHandle({ state: "fixed-unknown", message: CLOSE_FIXED_SENTINEL }));
@@ -5066,7 +5114,7 @@ cases.set("batch-halt-settled-elsewhere", async () => {
   await until(() => s.rows[0].state === "created", "the first batch runs");
   await until(() => !s.harness.setup.batchRunning, "it ends");
   await s.secondTask();
-  s.add(2, "other");
+  await s.add(2, "other");
   const release = s.hold("prepare");
   s.callbacks.onStartBatch();
   await s.pause();
@@ -5087,7 +5135,7 @@ cases.set("batch-halt-cap", async () => {
   release();
   await s.settle();
   assert.deepEqual([s.harness.setup.batch.length, s.harness.setup.batchFull], [48, true]);
-  s.add(1, "over");
+  await s.add(1, "over");
   assert.equal(s.harness.setup.batch.length, 48, "a halted batch keeps the 48-pair limit");
   await s.resume();
   await until(() => s.started.length === 48, "all 48 are created");
@@ -5184,15 +5232,15 @@ cases.set("stop-all-folder-check", async () => {
   }
 });
 
-// The dialog's note on a pair being created comes with the create, not its folder check.
+// The dialog's note on a pair being created appears only after settings preparation.
 cases.set("stop-all-batch-creating", async () => {
   const s = await stopAllScenario(1);
-  const folders = s.hold("source"), create = s.hold("create");
+  const prepared = s.hold("prepare"), create = s.hold("create");
   const creating = () => [s.states()[0], s.harness.batchControl.creating];
   s.callbacks.onStartBatch();
-  await until(() => s.admitted.length === 1, "its folders are being checked");
+  await until(() => s.prepared.length === 1, "its settings are being prepared");
   assert.deepEqual(creating(), ["submitting", false]);
-  folders();
+  prepared();
   await until(() => s.created.length === 1, "its task is being created");
   assert.deepEqual(creating(), ["submitting", true]);
   create();

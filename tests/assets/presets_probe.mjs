@@ -112,12 +112,12 @@ async function card(patch = {}, { refuse = false } = {}) {
   const store = createPresetsStore();
   const appliedEvents = [];
   const expanded = [];
-  // What the host does besides recording: a case may set either.
-  const hooks = { apply: null, applied: null };
+  const hooks = { apply: null, applied: null, choiceChanged: null };
   const view = createPresetsCard({
     store,
     onApplyPreset: (value, model) => { appliedEvents.push(value); hooks.apply?.(model); return refuse ? false : undefined; },
     onApplied: (value) => { expanded.push(value); hooks.applied?.(value); },
+    onChoiceChanged: (model, code) => hooks.choiceChanged?.(model, code),
   });
   const context = {
     visible: true, editable: true, kind: "sync", model: { revision: 0 },
@@ -650,7 +650,17 @@ const cases = {
       await submit("Home", refused(reason));
       assert.equal(view.status(), text, reason);
     }
+    const changedChoices = [];
+    view.hooks.choiceChanged = (model, code) => {
+      assert.equal(model, view.context.model);
+      changedChoices.push(code);
+    };
+    for (const side of ["source", "target"]) {
+      await submit("Home", new BridgeCommandError(side + "_choice_changed", "private"));
+      assert.equal(view.status(), "The " + side + " folder changed. Check it again or choose another folder.");
+    }
     await submit("Home", new BridgeCommandError("slot_unavailable", "expired"));
+    assert.deepEqual(changedChoices, ["source_choice_changed", "target_choice_changed"]);
     assert.equal(view.status(), "Folder choice expired; reselect folders.");
     // Any other command error (presets.json held open, say) changed nothing;
     // submit takes the read that follows it.
@@ -697,6 +707,21 @@ const cases = {
     root.part("name-save").click();
     const inventoryRequest = take("saveInventory");
     assert.deepEqual(inventoryRequest.args.slice(0, 2), ["Root", slot("5")]);
+    root.hooks.choiceChanged = (model, code) => {
+      assert.equal(model, root.context.model);
+      changedChoices.push(code);
+    };
+    inventoryRequest.reject(new BridgeCommandError("inventory_choice_changed", "private"));
+    await flush();
+    assert.equal(root.status(), "The root folder changed. Check it again or choose another folder.");
+    assert.equal(changedChoices.at(-1), "inventory_choice_changed");
+    await answer("read", ready([]));
+    root.part("name-save").click();
+    root.view.render({ ...root.context, source: choice("inventory", "6") });
+    take("saveInventory").reject(new BridgeCommandError("inventory_choice_changed", "private"));
+    await flush();
+    assert.equal(root.status(), "");
+    assert.equal(changedChoices.length, 3, "a stale refusal cannot invalidate a fresh choice");
 
     const saved = await card();
     await settle([]);

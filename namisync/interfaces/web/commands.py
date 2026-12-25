@@ -102,6 +102,7 @@ from namisync.workflows import (
     HistoryNoteSaveView,
     HistoryRunPageView,
     LedgerLocationPageView,
+    LiteralLocationChanged,
     LocationCountsView,
     PlanSortColumn,
     PurgeRefused,
@@ -238,6 +239,14 @@ class CommandConflictError(RuntimeError):
 
 class PlanningRefusedError(RuntimeError):
     """The service refused the selected roots before plan admission."""
+
+
+class FolderChoiceChangedError(SlotUnavailableError):
+    """A live slot needs a new choice, even though the path still exists."""
+
+    def __init__(self, purpose: str) -> None:
+        super().__init__("the chosen folder changed")
+        self.purpose = purpose
 
 
 class FolderChoiceUnavailableError(SlotUnavailableError):
@@ -4532,14 +4541,11 @@ def _lapsed_choices(**candidates: LocationCandidate) -> Iterator[None]:
 
     try:
         yield
-    except SyncPathInputError as error:
-        result = error.result
-        if (result is None or result.state is not LocationCandidateState.CHANGED
-                or result.candidate.expected_location is None):
-            raise
-        raise SlotUnavailableError(purposes=tuple(
-            purpose for purpose, candidate in candidates.items() if candidate == result.candidate
-        )) from error
+    except LiteralLocationChanged as error:
+        for purpose, candidate in candidates.items():
+            if candidate == error.candidate:
+                raise FolderChoiceChangedError(purpose) from error
+        raise
     except RememberedLocationReplaced as error:
         raise SlotUnavailableError(purposes=tuple(
             purpose for purpose, candidate in candidates.items()

@@ -170,14 +170,13 @@ def test_folder_choice_refuses_a_different_volume_at_the_same_path(desktop, purp
     if purpose == "inventory":
         start, kind, key = "start_inventory", "inventory", "root_id"
         setup = {"root_id": choose(purpose)}
-        error = "slot_unavailable"
     else:
         start, kind, key = "start_plan", "sync", purpose + "_id"
         setup = {
             "source_id": choose("source"), "target_id": choose("target"),
             "options": d.call("read_setup_defaults", {}),
         }
-        error = purpose + "_choice_unavailable"
+    error = purpose + "_choice_changed"
     before = d.registry.list_tasks()
     d.simulate({one: ONE, two: STRANGER} if purpose == "target" else {one: STRANGER, two: TWO})
     # A fresh check on the other drive must not renew or overwrite the earlier choice.
@@ -187,7 +186,7 @@ def test_folder_choice_refuses_a_different_volume_at_the_same_path(desktop, purp
     assert d.registry.list_tasks() == before and not d.service._dispatcher.list()
     presets = d.call("read_presets", {})
     result = d.call("save_preset", {**setup, "kind": kind, "name": "Backup"})
-    assert result["disposition"] == "refused" and result["reason"] == "location-unavailable"
+    assert result == {"error": error}
     assert d.call("read_presets", {}) == presets
     assert d.call("save_preset", {**setup, key: fresh, "kind": kind, "name": "Backup"})["disposition"] == "saved"
 
@@ -370,7 +369,7 @@ def test_a_volume_swapped_after_opening_edit_setup_cannot_replace_the_task(deskt
     assert desktop.call("replace_task", {
         "task_id": start.task_id, "session_id": start.session_id, "setup": {"root_id": root["choice_id"]},
         "command_id": "c" * 32, "accept_loss": False,
-    }) == {"error": "slot_unavailable"}
+    }) == {"error": "inventory_choice_changed"}
     assert desktop.registry.list_tasks() == before and not desktop.service._dispatcher.list()
 
 

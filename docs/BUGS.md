@@ -1738,8 +1738,9 @@ entries to fit a batch; use explicit record offsets/limits.
   Cause: literal slots retained only the path, and Setup could replace
   checked choices on blur or batch Resume. Reproduced on simulated
   volumes. The host keeps the volume and relative folder with the choice.
-  The workflow compares them at fresh admission. Setup preserves choices
-  across blur, queued checks and pause. Checked both Sync roles, Inventory,
+  The workflow compares them at fresh admission. Add pair waits for both
+  checks. A changed folder needs an explicit recheck or reselection.
+  Checked blur, batch pause, both Sync roles, Inventory,
   Edit setup and preset saving with substituted drives.
 
 <a id="bug-0478"></a>

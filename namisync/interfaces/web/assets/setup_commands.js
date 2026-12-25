@@ -1,5 +1,5 @@
 import {
-  admitLocation, BridgeTransportError, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs,
+  admitLocation, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs,
   openSavedTask, readSetup, replaceTask, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
@@ -15,6 +15,10 @@ const REPLACE_REFUSED = cause("replace_refused");
 
 // The form rows whose folder choice a start refusal names as lapsed; only
 // Create plan and Create inventory send folder choices.
+function changedChoice(code) {
+  return code === "source_choice_changed" || code === "target_choice_changed" || code === "inventory_choice_changed";
+}
+
 function lapsedChoiceRows(code, kind) {
   if (code === "source_choice_unavailable") return ["source"];
   if (code === "target_choice_unavailable") return ["target"];
@@ -24,6 +28,7 @@ function lapsedChoiceRows(code, kind) {
 
 // What a queued pair says when its admission or its start was refused.
 function pairRefusal(error) {
+  if (changedChoice(error?.code)) return cause(error.code);
   const lapsed = lapsedChoiceRows(error?.code, "sync-plan");
   return lapsed.length > 0 ? lapsedChoiceCause(lapsed, "sync-plan")
     : taskStartFailureMessage(error, "batch_pair_refused");
@@ -48,6 +53,8 @@ export function createSetupCommands({
   // halted: the run Pause all stopped, kept until Resume all restarts it. The page
   // has one batch at a time, running or halted.
   const batch = { rows: [], running: null, halted: null };
+  let pendingPair = null;
+  const addingPair = form => pendingPair?.form === form && pendingPair.revision === form.revision;
   const batchRunning = () => batch.running !== null;
 
   const batchFull = () => batch.rows.length >= 48;
@@ -55,7 +62,7 @@ export function createSetupCommands({
 
   // A pair whose task is not being created yet.
   const unsentRow = (row) => row?.state === "queued"
-    || (row?.state === "submitting" && row.stage?.startsWith("admitting-") === true);
+    || (row?.state === "submitting" && row.stage === "preparing");
 
   const hasUnsent = (run) => run.rows.some((row) => batch.rows.includes(row) && unsentRow(row));
 
@@ -76,10 +83,12 @@ export function createSetupCommands({
     return true;
   }
 
-  // Desktop exit asks about all origins. Halting makes folder checks unsent,
+  // Desktop exit asks about all origins. Halting keeps pairs in preparation unsent,
   // but a child already being created still gets its one start attempt.
   function closeBatch() {
-    if (haltBatch()) renderTasks();
+    const adding = pendingPair !== null;
+    pendingPair = null;
+    if (haltBatch() || adding) renderTasks();
     if (batchControl().creating) return -1;
     let count = 0;
     for (const row of batch.rows) {
@@ -235,6 +244,7 @@ export function createSetupCommands({
       startWaits: startWaits(task, form),
       recentPairAvailability,
       batchRunning: batchRunning(),
+      addingPair: addingPair(form),
       canCheckBatch: syncBatchOwner && batchCheck(task.id) !== null,
       batch: syncBatchOwner
         ? batch.rows.filter((row) => row.originTaskId === task.id)
@@ -470,7 +480,7 @@ export function createSetupCommands({
 
   function admittingRow(taskId) {
     const run = batch.running;
-    return run?.originTaskId === taskId && run.row?.stage?.startsWith("admitting-") ? run.row : null;
+    return run?.originTaskId === taskId && run.row?.stage === "preparing" ? run.row : null;
   }
 
   function prepareBatchClose(taskId) {
@@ -519,38 +529,36 @@ export function createSetupCommands({
     return null;
   }
 
-  // Keep an in-flight check private to the captured input. Later edits or
-  // checks on the live form must not change which drive the pair uses.
-  const capturedChecks = new WeakMap();
-  function captureFolder(row) {
-    const snapshot = snapshotLocationRow(row);
-    if (row.admissionPromise !== null) capturedChecks.set(snapshot, row.admissionPromise);
-    return snapshot;
-  }
-
-  function addCurrentPair() {
+  async function addCurrentPair() {
     const task = currentTask();
     const form = task?.attempts.start.form ?? null;
-    if (
-      task === null || closeHoldsReview(task)
-      || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan" ||
-      (form.source.pending && form.source.admissionPromise === null)
-      || (form.target.pending && form.target.admissionPromise === null) ||
-      batchRunning()
-    ) return;
-    if (batchUnknown(task.id)) return;
-    if (form.options === null) return;
-    if (batchFull()) return;
+    const eligible = () => task !== null && currentForm() === form && formIsEditable(form)
+      && !closeHoldsReview(task) && !fixedOutcome(startRecovery(task))
+      && form.mode === "sync-plan" && !form.draft && form.options !== null
+      && !batchRunning() && !batchUnknown(task.id) && !batchFull();
+    if (!eligible() || addingPair(form)) return;
+    const names = ["source", "target"];
+    if (names.some(name => !form[name].text || (form[name].pending && !form[name].admissionPromise))
+        || refuseLapsedRows(form, names, "sync-plan")) return;
+    if (names.some(name => !resolvedChoice(form[name], name))) {
+      const attempt = { form, revision: form.revision };
+      pendingPair = attempt;
+      renderTasks();
+      await Promise.allSettled(names.map(name => resolvedChoice(form[name], name)
+        ?? admitRow(task, form, name)));
+      if (pendingPair !== attempt) return;
+      pendingPair = null;
+      renderTasks();
+      if (!eligible() || form.revision !== attempt.revision || names.some(name => !resolvedChoice(form[name], name))) return;
+    }
     batch.rows.push({
       originTaskId: task.id,
-      source: captureFolder(form.source),
-      target: captureFolder(form.target),
+      source: snapshotLocationRow(form.source),
+      target: snapshotLocationRow(form.target),
       state: "queued",
       stage: null,
       recovery: null,
       taskId: null,
-      sourceId: null,
-      targetId: null,
       options: cloneOptions(form.options),
       snapshot: null,
       recents: null,
@@ -585,35 +593,23 @@ export function createSetupCommands({
 
   async function startBatchRow(row, context) {
     let requestToken = null;
-    // Preserve any choice already made, even when halted mid-check.
-    const requeue = () => {
-      Object.assign(row, { state: "queued", stage: null, message: cause("batch_ready") });
-    };
     try {
-      const options = await prepareSetup(cloneOptions(row.options));
-      if (!context.contains(row) || row.state !== "queued" || !context.canSubmit() || context.halted()) return;
-      row.options = cloneOptions(options);
       row.state = "submitting";
-      row.stage = "admitting-source";
-      row.message = cause("batch_checking");
+      row.stage = "preparing";
+      row.message = cause("batch_preparing");
+      const abandoned = new Promise(resolve => { row.abandonAdmission = () => resolve(null); });
       renderTasks();
-      const source = await admitBatchRow(row.source, "source", row);
-      if (!context.contains(row) || !context.canSubmit() || context.halted()) return requeue();
-      row.stage = "admitting-target";
-      const target = await admitBatchRow(row.target, "target", row);
-      if (!context.contains(row) || !context.canSubmit() || context.halted()) return requeue();
-      if (typeof source?.choice_id !== "string" || typeof target?.choice_id !== "string") {
-        throw new BridgeTransportError();
-      }
-      row.sourceId = source.choice_id;
-      row.targetId = target.choice_id;
-      row.snapshot = context.snapshot;
-      row.recents = context.recents;
-      if (!context.canSubmit()) {
-        row.state = "stopped";
-        row.message = cause("batch_stopped");
+      let options;
+      try { options = await Promise.race([prepareSetup(cloneOptions(row.options)), abandoned]); }
+      finally { row.abandonAdmission = null; }
+      if (!context.contains(row)) return;
+      if (!context.canSubmit() || context.halted()) {
+        Object.assign(row, { state: "queued", stage: null, message: cause("batch_ready") });
         return;
       }
+      row.options = cloneOptions(options);
+      row.snapshot = context.snapshot;
+      row.recents = context.recents;
       row.stage = "creating";
       row.message = cause("batch_creating_task");
       renderTasks();
@@ -716,6 +712,7 @@ export function createSetupCommands({
   }
 
   function clearLocationChoice(row) {
+    row.changed = null;
     row.location = null;
     row.continuationId = null;
     row.mountIndex = null;
@@ -731,7 +728,9 @@ export function createSetupCommands({
     form.mode = mode;
     form.revision += 1;
     form.source.revision += 1;
+    const changed = form.source.changed;
     clearLocationChoice(form.source);
+    if (changed) form.source.changed = mode === "inventory" ? "inventory_choice_changed" : "source_choice_changed";
     form.actionMessage = null;
     renderTasks();
   }
@@ -783,6 +782,7 @@ export function createSetupCommands({
   }
 
   function acceptLocation(row, result) {
+    row.changed = null;
     row.location = result;
     row.continuationId = result.continuation_id;
     row.mountIndex = null;
@@ -819,7 +819,8 @@ export function createSetupCommands({
           form.actionMessage = cause("folder_pending");
           renderTasks();
         }));
-        if (current()) acceptLocation(row, result);
+        if (!current()) return null;
+        acceptLocation(row, result);
         return result;
       } catch (error) {
         if (current() && !lapseChoice(form, rowName, error)) form.actionMessage = cause("folder_unconfirmed_review");
@@ -844,11 +845,16 @@ export function createSetupCommands({
     return refuseLapsedRows(form, form.mode === "inventory" ? ["source"] : ["source", "target"], form.mode);
   }
 
-  async function validateLocation(purpose) {
+  async function validateLocation(purpose, explicit = false) {
     const task = currentTask();
     const form = currentForm();
     if (task === null || !formIsEditable(form)) return;
     if (resolvedChoice(form[purpose], locationPurpose(form, purpose)) !== null) return;
+    if (form[purpose].changed) {
+      if (!explicit || !form[purpose].candidate) return;
+      form[purpose].changed = null;
+      form.actionMessage = null;
+    }
     // admitRow reports the check failure. Only Create needs its rejection.
     await admitRow(task, form, purpose, locationPurpose(form, purpose))?.catch(() => {});
   }
@@ -1045,29 +1051,6 @@ export function createSetupCommands({
     }
   }
 
-  async function admitBatchRow(row, purpose, batchRow) {
-    const accepted = resolvedChoice(row, purpose);
-    if (accepted !== null) return accepted;
-    if (!row.text || row.candidate === null) return null;
-    const revision = row.revision;
-    const abandoned = new Promise((resolve) => {
-      batchRow.abandonAdmission = () => resolve(null);
-    });
-    const admission = capturedChecks.get(row) ?? admitLocation(purpose, row.candidate, () => {
-      if (batchRow.state === "submitting") {
-        batchRow.message = cause("batch_folder_delayed");
-        renderTasks();
-      }
-    });
-    let result;
-    try { result = await Promise.race([admission, abandoned]); }
-    finally { batchRow.abandonAdmission = null; }
-    if (result === null) return null;
-    if (row.revision !== revision) return null;
-    acceptLocation(row, result);
-    return result;
-  }
-
   function choosePlanAgainMount(purpose, mount) {
     const form = currentForm();
     if (form === null || !form.canPlanAgain || form.attempt !== null) return;
@@ -1104,6 +1087,12 @@ export function createSetupCommands({
   // A named folder with neither a choice nor a candidate to check again, as a
   // lapsed one is, makes Create say to choose it again.
   function refuseLapsedRows(form, rowNames, kind) {
+    const changed = rowNames.find(name => form[name].changed);
+    if (changed) {
+      form.actionMessage = cause(form[changed].changed);
+      renderTasks();
+      return true;
+    }
     const lapsed = rowNames.filter((rowName) => form[rowName].text
       && form[rowName].location === null && form[rowName].candidate === null);
     if (lapsed.length === 0) return false;
@@ -1112,8 +1101,18 @@ export function createSetupCommands({
     return true;
   }
 
+  function onChoiceChanged(form, code) {
+    const row = form[code === "target_choice_changed" ? "target" : "source"];
+    clearLocationChoice(row);
+    row.changed = code;
+    form.revision += 1;
+    form.actionMessage = cause(code);
+    renderTasks();
+  }
+
   // What a form says of its refused start; a lapsed choice is dropped, the edits stay.
   function refuseForm(form, kind, error, requestToken) {
+    if (changedChoice(error?.code)) return onChoiceChanged(form, error.code);
     const lapsed = lapsedChoiceRows(error?.code, kind);
     for (const rowName of lapsed) {
       const row = form[rowName];
@@ -1337,7 +1336,7 @@ export function createSetupCommands({
     if (opened !== null && openDraft() === opened) refuseForm(opened.form, opened.form.mode, error, requestToken);
     else {
       const { code } = error ?? {};
-      const folders = code === "planning_refused" || lapsedChoiceRows(code, "sync-plan").length > 0;
+      const folders = code === "planning_refused" || changedChoice(code) || lapsedChoiceRows(code, "sync-plan").length > 0;
       task.causes.startMessage = FULL_RAIL_REFUSALS.has(code) ? capacityRefusal(error, requestToken, REPLACE_REFUSED, true)
         : code === "ledger_restored" ? cause("replace_ledger_restored")
         : START_ADMISSION_REFUSALS.has(code) ? cause(code)
@@ -1443,7 +1442,7 @@ export function createSetupCommands({
     renderTasks();
     let result;
     try {
-      result = await startPlan(task.id, row.sourceId, row.targetId, row.options, (recovery) => {
+      result = await startPlan(task.id, row.source.location.choice_id, row.target.location.choice_id, row.options, (recovery) => {
         if (row.state === "submitting") {
           row.recovery = recovery;
           renderTasks();
@@ -1457,6 +1456,10 @@ export function createSetupCommands({
         row.state = "refused";
         row.recovery = null;
         row.message = pairRefusal(error);
+        const form = task.attempts.start.form;
+        if (form && form.revision === 0 && (changedChoice(error?.code) || lapsedChoiceRows(error?.code, "sync-plan").length)) {
+          refuseForm(form, "sync-plan", error);
+        }
       }
       return;
     }
@@ -1521,6 +1524,7 @@ export function createSetupCommands({
     setupCallbacks: {
       onEdit: editLocation,
       onValidate: validateLocation,
+      onChoiceChanged,
       onPick: pickLocation,
       onRecent: chooseRecentLocation,
       onRecentPair: chooseRecentPair,

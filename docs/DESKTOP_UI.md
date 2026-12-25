@@ -645,10 +645,14 @@ unchecked text on Enter, blur, completed paste, picker/recent choice or
 start. Leaving a checked field unchanged keeps its original choice so a
 different volume under the same drive letter cannot replace it. Refusal
 stays editable/action-guiding. A Create refused because a folder choice expired
-or was evicted, or because the volume changed, unchecks that folder,
+or was evicted unchecks that folder,
 keeps its text and says to choose it again (both folders when both lapsed).
 The next explicit Create checks typed text again. A Recent, picked or
 preset-applied folder requires another selection before Create can start.
+If a checked literal now resolves to a different volume or relative
+folder, Create, replacement and preset save require an explicit recheck.
+Press Enter on typed text or choose the folder again. Blur and another
+Create cannot accept the replacement drive.
 A selected file remains visible as not-directory,
 never silently converted to parent. Native/workflow code owns parsing/admission.
 
@@ -909,7 +913,9 @@ returns focus to Refresh when Save preset is disabled. Save uses the
 checked folders and current options. Unchecked folders, a taken
 name, 32 presets, an invalid name or options, an unavailable or overlapping
 folder, a damaged or newer file and an expired folder choice each refuse with
-the next step. Names match ignoring case, so a taken name is reported without
+the next step. A changed drive invalidates only the matching choice in
+the originating form. A late answer cannot clear a newer choice.
+Names match ignoring case, so a taken name is reported without
 repeating the typed spelling. A save or recovery the desktop refused outright
 says presets could not be changed; it and an unconfirmed one are reconciled by
 the re-read list, never resent. States: per-type empty guidance, a damaged file
@@ -1011,17 +1017,18 @@ The current recent query returns at most five; a new setup, or selecting an
 editable one, reads recents again. Refresh is ephemeral probing, not
 task start/authority; unresolved identities never display a stale drive hint.
 
-Add pair captures private paths/options even during an ordinary check.
-The pair retains the result of that check independently of later edits.
-Batch uses captured choices and checks any still unchecked text at submission.
+Add pair waits for both folders to resolve. It shares any pending ordinary
+check and abandons the addition on edits or refusal. Only then does it
+capture private checked choices and options for the pair.
 The coordinator holds at most 48 stable-ID pairs with per-row options/results.
 Queued rows show paths, Verify/deletion/filter/preservation values; later form
 edits cannot change them. Canonical preparation replaces only that row's snapshot.
 Rows belong to their origin Sync task; Inventory hides, rather than loses, its queue.
 
-One batch gesture serially prepares/admits its selected rows, not a global queue
-for independent forms. Preparation refusal affects one row; removal before
-submission prevents it and late admission replies cannot revive it. Submitted
+One batch gesture serially prepares settings and submits each pair's
+original choices for fresh host admission. Preparation refusal affects
+one row. Removal before submission prevents it and late settings replies
+cannot revive it. Submitted
 Create/Start cannot be removed. Delay keeps original payload/promise and read-only
 Check, never replacement/replay. A fixed unknown blocks new batches from
 that origin but leaves Check available for a later submission in the running
@@ -1029,9 +1036,8 @@ batch. Created tasks are not rolled back.
 
 Pause all also halts the running batch, at the click and before its command is
 sent (`haltBatch` in `setup_commands.js`), and Stop all does so through it.
-The batch checks the halt before each pair, after preparing its settings and after
-each folder check. A pair stopped there is queued again with any newly
-checked choices preserved. A pair whose task
+The batch checks the halt before each pair and after preparing its settings.
+A pair stopped there is queued again with its original choices. A pair whose task
 is being created finishes; if its scan reaches the host after the host's pause, it
 waits or runs like any later session. The halt is a fact of the page, not of the
 reply: the batch stays paused if Pause all is refused, late or unconfirmed. Only
@@ -1071,8 +1077,10 @@ settled receipts, never tasks/unknown outcomes; hide table only when empty.
 
 Navigation retains coordination. Genuine replacement stops only unsubmitted rows;
 admitted tasks are rediscovered. An origin that closes or is replaced discards its
-queued rows, which only its own Setup shows, and detaches pending folder admission, but preparation and unreconciled start outcomes block Close/new
-form starts. Adopted tasks name their origin blocker; Check remains on the origin.
+queued rows, which only its own Setup shows, and detaches pending settings
+preparation. Outstanding task creation and unreconciled start outcomes
+block Close and new form starts. Adopted tasks name their origin blocker.
+Check remains on the origin.
 Popovers, global trays and a dedicated Batch page remain unimplemented alternatives.
 
 ### Review viewport, focus and navigation

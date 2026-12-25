@@ -54,6 +54,7 @@ from namisync.interfaces.web.commands import (
     CommandSpec,
     CommandResponsePolicy,
     FieldRequirement,
+    FolderChoiceChangedError,
     FolderChoiceUnavailableError,
     PickerUnavailableError,
     PlanningRefusedError,
@@ -135,6 +136,9 @@ ERRORS = {
     "target_choice_unavailable": (
         "That target folder selection is no longer available. Choose it again."
     ),
+    "source_choice_changed": "The source folder changed. Check it again or choose another folder.",
+    "target_choice_changed": "The target folder changed. Check it again or choose another folder.",
+    "inventory_choice_changed": "The root folder changed. Check it again or choose another folder.",
     "picker_unavailable": "The folder picker could not open. Try again.",
     "command_conflict": (
         "This action no longer matches its first attempt. Start the action again."
@@ -1678,6 +1682,9 @@ def test_br_g_32_picker_failure_uses_its_fixed_public_error() -> None:
         (SlotUnavailableError("private slot"), "slot_unavailable"),
         (FolderChoiceUnavailableError("source"), "source_choice_unavailable"),
         (FolderChoiceUnavailableError("target"), "target_choice_unavailable"),
+        (FolderChoiceChangedError("source"), "source_choice_changed"),
+        (FolderChoiceChangedError("target"), "target_choice_changed"),
+        (FolderChoiceChangedError("inventory"), "inventory_choice_changed"),
         (CommandConflictError("private receipt"), "command_conflict"),
         (PlanningRefusedError("C:\\private\\root"), "planning_refused"),
         (TaskUnavailableError("private task"), "task_unavailable"),

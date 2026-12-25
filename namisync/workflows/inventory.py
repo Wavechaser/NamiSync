@@ -592,6 +592,14 @@ class VolumeResolutionRequired(ValueError):
         self.resolution = resolution
 
 
+class LiteralLocationChanged(LookupError):
+    """An admitted literal path now identifies a different folder."""
+
+    def __init__(self, candidate: LocationCandidate) -> None:
+        super().__init__("the chosen folder changed")
+        self.candidate = candidate
+
+
 class RememberedLocationReplaced(LookupError):
     """A remembered location's id was read from another ledger than the one open now.
 
@@ -1379,12 +1387,7 @@ def admit_location_candidate(
     if candidate.expected_location is not None:
         volume, path = candidate.expected_location
         if snapshot.volume_id != volume or os.path.normcase(relative) != os.path.normcase(path):
-            return LocationCandidateResult(
-                candidate,
-                LocationCandidateState.CHANGED,
-                root_path=logical,
-                detail="the chosen folder changed; choose it again",
-            )
+            raise LiteralLocationChanged(candidate)
     try:
         binding = _binding_from_identity(
             snapshot.volume_id,

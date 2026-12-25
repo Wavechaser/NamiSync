@@ -290,8 +290,10 @@ ordinary desktop exit. The host supplies only its increasing positive integer
 attempt number. `globalThis.namiCloseBatch(attempt)` halts the running
 [pair batch](DESKTOP_UI.md#recent-pairs-and-batches) as Pause all does.
 It returns one integer, covering all origins. The host accepts 0 through 48
-as the number of unsubmitted pairs. A folder check is still unsent, as is a
-refused pair or one whose Create could have left only a blank task. An
+as the number of unsubmitted pairs. Exit retires any pending Add before
+counting. Its folder checks cannot enqueue a pair after the count, even
+after Stay. A pair still preparing settings is unsent, as is a refused
+pair or one whose Create could have left only a blank task. An
 admitted plan is excluded, even if only the task list confirms its start.
 
 While Create or Start is in flight, `-1` asks the host to poll the same
@@ -643,6 +645,9 @@ service shutdown retryable.
 | `slot_unavailable` | That folder selection is no longer available. Choose both folders again. |
 | `source_choice_unavailable` | That source folder selection is no longer available. Choose it again. |
 | `target_choice_unavailable` | That target folder selection is no longer available. Choose it again. |
+| `source_choice_changed` | The source folder changed. Check it again or choose another folder. |
+| `target_choice_changed` | The target folder changed. Check it again or choose another folder. |
+| `inventory_choice_changed` | The root folder changed. Check it again or choose another folder. |
 | `picker_unavailable` | The folder picker could not open. Try again. |
 | `command_conflict` | This action no longer matches its first attempt. Start the action again. |
 | `planning_refused` | NamiSync could not start a plan for those folders. Review both folders and try again. |
@@ -1301,9 +1306,10 @@ Lookup is nonconsuming and refreshes recency without extending expiry.
 For a resolved literal the host retains the checked volume identity and
 volume-relative folder with the candidate. A new drive at the same letter
 is a distinct choice even when its display is identical. Fresh admission
-compares both facts before accepting the location. A mismatch on start
-or replacement uses the unavailable-choice response for that purpose.
-Saving a preset reports the location as unavailable.
+compares both facts before accepting the location. A mismatch on start,
+replacement or preset save reports `source_choice_changed`,
+`target_choice_changed` or `inventory_choice_changed` for the affected
+role. The page must require an explicit check or a new choice.
 These facts never come from the page and cannot authorize access.
 Sweep expired slots before insert/lookup; at most 128 unexpired entries exist
 (a count, with no bound on their total bytes),
@@ -1513,7 +1519,9 @@ match or refuses with `order-changed`. Success returns `reordered` with
 `save_preset` resolves its live folder slots before anything else; fabricated,
 expired, evicted and wrong-purpose ids fail as `slot_unavailable` and nothing is
 admitted or written. The runtime then admits the slot candidates afresh and
-keeps each one's volume identity and relative path. `apply_preset` finds each
+compares each checked literal's volume identity and relative path as at
+[start](#slot-lifetime). A changed folder refuses the write.
+`apply_preset` finds each
 saved volume by identity and admits the folder afresh as the picker does; each
 resulting `LocationChoice` has a slot (a live equal one is reused, as for any
 store) only when that fresh admission is

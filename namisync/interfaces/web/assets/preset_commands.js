@@ -2,8 +2,13 @@
 import * as bridge from "./bridge.js";
 import { lease, slot } from "./read_token.js";
 
-function failureClass(error) {
-  if (error instanceof bridge.BridgeCommandError) return error.code === "slot_unavailable" ? "expired" : "rejected";
+function failureClass(error, action) {
+  if (error instanceof bridge.BridgeCommandError) {
+    if (action === "save" && ["source_choice_changed", "target_choice_changed", "inventory_choice_changed"].includes(error.code)) {
+      return "choiceChanged";
+    }
+    return error.code === "slot_unavailable" ? "expired" : "rejected";
+  }
   return error instanceof bridge.BridgeTransportError ? "unconfirmed" : "unsent";
 }
 

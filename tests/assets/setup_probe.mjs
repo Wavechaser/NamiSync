@@ -452,7 +452,7 @@ function batchControls(harness) {
   panel.render(model);
   assert.equal(allByClass(batchBody, "nami-setup__batch-row").length, 6);
   assert.equal(allByClass(batchBody, "nami-data-table__row--filler").length, 0, "rows past five slots leave no filler");
-  model.batch = [{ ...queuedBatchRow, state: "submitting", stage: "admitting-source", message: cause("batch_checking") }];
+  model.batch = [{ ...queuedBatchRow, state: "submitting", stage: "preparing", message: cause("batch_preparing") }];
   panel.render(model);
   const pendingRemove = byClass(byClass(panel.element, "nami-setup__batch-row"), "nami-setup__batch-remove");
   assert.ok(!pendingRemove.hidden && !pendingRemove.disabled);
@@ -606,7 +606,7 @@ function callbackContract(harness) {
     ["edit", "source", "C:\\edited"],
     ["edit", "source", ""],
     ["edit", "source", "C:\\edited"],
-    ["validate", "source"],
+    ["validate", "source", true],
     ["add-filter", "  no-normalize\\  "],
     ["mode", "inventory"],
   ]);

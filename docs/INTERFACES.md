@@ -1771,8 +1771,9 @@ revisions and outstanding writes. The controls own input, focus and rendering. S
 [projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
 [user behavior](DESKTOP_UI.md#desktop-command-behavior).
 
-**Batch rows.** The same rows govern child submission, Start and Close. Close can
-abandon a pending folder check. Once child creation starts, the origin stays held
+**Batch rows.** Add pair waits for both choices before publishing the row.
+The same rows govern child submission, Start and Close. Close can
+abandon pending settings preparation. Once child creation starts, the origin stays held
 through submission and any unresolved child outcome. Folder checks can change a
 choice without incrementing the form revision; a picker or mount also checks the
 originating form revision before it installs the result. Close and an authoritative

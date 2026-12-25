@@ -99,6 +99,7 @@ from namisync.workflows.inventory import (
     LocationBinding,
     MAX_MOUNT_CANDIDATES,
     MAX_VOLUME_RESOLUTION_CANDIDATES,
+    LiteralLocationChanged,
     MountedVolume,
     NativeMountedVolumeResolver,
     RememberedLocation,
@@ -486,8 +487,9 @@ def test_literal_choice_keeps_its_volume_relative_path_when_the_mount_changes(tm
         )
 
     assert admit(mount).state is LocationCandidateState.RESOLVED
-    changed = admit(tmp_path)
-    assert changed.state is LocationCandidateState.CHANGED and changed.binding is None
+    with pytest.raises(LiteralLocationChanged) as changed:
+        admit(tmp_path)
+    assert changed.value.candidate == chosen
     assert admit(mount).state is LocationCandidateState.RESOLVED
 
 

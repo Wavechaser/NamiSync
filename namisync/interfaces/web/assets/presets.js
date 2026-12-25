@@ -3,6 +3,7 @@
 import { createIcon } from "./icons.js";
 import * as render from "./render.js";
 import { createTree } from "./data_table.js";
+import { ERROR_MESSAGES } from "./causes.js";
 
 const LOCATION_WORD = Object.freeze({ source: "Source", target: "Target", root: "Root" });
 // Why a location is not Online, for its row's title.
@@ -172,6 +173,9 @@ export const OUTCOMES = Object.freeze({
     reply: (result) => result.disposition === "saved" ? "saved" : "refused",
     saved: () => "",
     refused: ({ kind }, { reason }) => saveRefusal(reason, kind),
+    install: Object.freeze({ choiceChanged: "stale" }),
+    choiceChanged: (_, { code }) => ERROR_MESSAGES[code],
+    stale: () => "",
     expired: () => "Folder choice expired; reselect folders.",
     rejected: () => NOT_CHANGED,
     unconfirmed: () => NOT_CONFIRMED,
@@ -288,7 +292,8 @@ export function createActionRunner({ store, paint }) {
         if (running === ticket && !ticket.retired) say(action.delayed(detail));
       });
     } catch (error) {
-      failure = store.failureClass(error);
+      failure = store.failureClass(error, name);
+      if (failure === "choiceChanged") reply = { code: error.code };
     }
     try {
       let outcome = failure ?? action.reply(reply, detail);
@@ -401,7 +406,7 @@ const DELETE_CONFIRM_MS = 5000;
 // delete asks inline. While editing, rows are not applied and Setup is not
 // saved; leaving edit mode, another task or type, or a list with nothing to
 // edit closes an open rename or delete.
-export function createPresetsCard({ onApplyPreset, onApplied, store }) {
+export function createPresetsCard({ onApplyPreset, onApplied, onChoiceChanged, store }) {
   if (typeof onApplyPreset !== "function" || typeof onApplied !== "function") {
     throw new TypeError("createPresetsCard requires onApplyPreset and onApplied");
   }
@@ -888,8 +893,15 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       status.decline("save", detail);
       return;
     }
+    const origin = context;
     nameInput.readOnly = true;
     void status.run("save", detail, send, {
+      install({ code }) {
+        const field = code === "target_choice_changed" ? "target" : "source";
+        if (!editable() || context.model !== origin.model || context[field] !== origin[field]) return false;
+        onChoiceChanged?.(origin.model, code);
+        return true;
+      },
       settle(outcome, result) {
         if (outcome === "saved") {
           naming = false;

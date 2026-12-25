@@ -102,6 +102,9 @@ _ERROR_MESSAGES = {
     "target_choice_unavailable": (
         "That target folder selection is no longer available. Choose it again."
     ),
+    "source_choice_changed": "The source folder changed. Check it again or choose another folder.",
+    "target_choice_changed": "The target folder changed. Check it again or choose another folder.",
+    "inventory_choice_changed": "The root folder changed. Check it again or choose another folder.",
     "picker_unavailable": "The folder picker could not open. Try again.",
     "command_conflict": (
         "This action no longer matches its first attempt. Start the action again."
@@ -1006,6 +1009,7 @@ class BridgeDispatcher:
             CommandAdmissionError,
             CommandConflictError,
             CommandPayloadError,
+            FolderChoiceChangedError,
             FolderChoiceUnavailableError,
             PickerUnavailableError,
             PlanningRefusedError,
@@ -1021,6 +1025,10 @@ class BridgeDispatcher:
         except CommandPayloadError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "invalid_payload")
+        except FolderChoiceChangedError as error:
+            code = f"{error.purpose}_choice_changed"
+            retire_exception_graph(error)
+            return self._failure(request_id, name, code)
         except FolderChoiceUnavailableError as error:
             code = (
                 "source_choice_unavailable"

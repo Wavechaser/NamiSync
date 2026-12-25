@@ -154,7 +154,9 @@ function createLocationRow(purpose, handlers) {
   input.addEventListener("blur", (event) => {
     if (event.relatedTarget !== clear) validate();
   });
-  input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); validate(); } });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); handlers.onValidate(purpose, true); }
+  });
   input.addEventListener("paste", () => queueMicrotask(validate));
   picker.addEventListener("click", () => handlers.onPick(purpose));
   clear.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -218,7 +220,7 @@ function batchStatus(row) {
   if (row.recovery?.state === "unavailable") return "Outcome unavailable";
   if (row.stage === "creating") return "Creating task";
   if (row.stage === "starting") return "Creating plan";
-  return "Checking folders";
+  return "Checking settings";
 }
 
 export function createSetupPanel(callbacks) {
@@ -440,7 +442,8 @@ export function createSetupPanel(callbacks) {
   // required callbacks above stay unchanged for every other consumer.
   const { onApplyPreset } = callbacks;
   const presets = typeof onApplyPreset === "function"
-    ? createPresetsCard({ store: callbacks.presets, onApplyPreset, onApplied: expandOptions })
+    ? createPresetsCard({ store: callbacks.presets, onApplyPreset, onApplied: expandOptions,
+        onChoiceChanged: callbacks.onChoiceChanged })
     : null;
   if (presets) actions.insertBefore(presets.saveAs, addPair);
   root.append(setupCard, ...(presets === null ? [] : [presets.element]), recentCard);
@@ -626,7 +629,7 @@ export function createSetupPanel(callbacks) {
     message.title = statusMessage;
     statusCell.ariaDescription = statusMessage;
     const removable = value.state === "queued" || (value.state === "submitting"
-      && value.stage?.startsWith("admitting-"));
+      && value.stage === "preparing");
     remove.disabled = !removable;
     remove.hidden = !removable;
     remove.ariaLabel = value.state === "queued" ? "Remove queued pair" : "Remove pending folder pair";
@@ -809,7 +812,7 @@ export function createSetupPanel(callbacks) {
     back.hidden = !draft;
     addPair.disabled = !controlsEditable || view.batchRunning || sourceChoosing || targetChoosing
       || view.batchUnknown
-      || (!model.source.text && !model.target.text)
+      || !model.source.text || !model.target.text || sourceNeedsMount || targetNeedsMount || view.addingPair
       || view.batchFull;
     renderText(startBatch, view.canCheckBatch ? "Check outcome" : "Create batch");
     startBatch.disabled = !starts || selectedMode !== "sync-plan" || view.closePending || locked

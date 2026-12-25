@@ -720,9 +720,9 @@ stops apply.
 
 **Drive fixes.** Blocked Sync Resume names the affected side and the
 original path requirement ([BUG-0505](BUGS.md#bug-0505), `71394913`).
-Setup preserves accepted choices, including pending checks captured at
-Add pair. Start refuses changed volumes. An expired typed choice still
-requires another explicit Create after refusal. Forget review
+Setup waits for both checks before Add pair. Host admission refuses
+changed volumes and requires an explicit recheck or reselection. An
+expired typed choice can be checked by the next Create. Forget review
 ([BUG-0506](BUGS.md#bug-0506)) remains open separately.
 
 **Numbering** (2026-12-25, reviewed against `724edd29`). Former C1 is now

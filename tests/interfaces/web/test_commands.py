@@ -2216,6 +2216,9 @@ def test_br_g_32_ambiguous_picker_requires_opaque_fresh_continuation(
     assert resolved["state"] == "resolved"
     assert resolved["choice_id"] == "slot-" + "2" * 32
     assert resolved["continuation_id"] is None
+    chosen = slots.resolve(resolved["choice_id"], purpose="source")
+    assert chosen.expected_location == (first_binding.volume_id, first_binding.volume_relative_path)
+    assert chosen.selected_mount == first_binding.expected_mounts[1]
     assert service.admissions == [
         candidate,
         LocationCandidate.literal(candidate.path, selected_mount="D:\\"),

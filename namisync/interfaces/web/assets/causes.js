@@ -35,6 +35,9 @@ export const ERROR_MESSAGES = Object.freeze({
     "That source folder selection is no longer available. Choose it again.",
   target_choice_unavailable:
     "That target folder selection is no longer available. Choose it again.",
+  source_choice_changed: "The source folder changed. Check it again or choose another folder.",
+  target_choice_changed: "The target folder changed. Check it again or choose another folder.",
+  inventory_choice_changed: "The root folder changed. Check it again or choose another folder.",
   picker_unavailable: "The folder picker could not open. Try again.",
   command_conflict:
     "This action no longer matches its first attempt. Start the action again.",
@@ -426,13 +429,11 @@ const CAUSES = Object.freeze({
   batch_ready: { text: "Ready to create." },
   batch_checking: { text: "Checking folders…" },
   batch_child_changed: { text: "Could not confirm an unchanged blank task. Plan not submitted." },
-  batch_stopped: { text: "Not submitted because the batch changed." },
+  batch_preparing: { text: "Checking settings…" },
   batch_creating_task: { text: "Creating task…" },
   batch_blank_retained: { text: "The blank task was retained; its plan was not submitted because the batch changed." },
   batch_created: { text: "Plan task created." },
   batch_pair_refused: { text: "That pair could not be created. Review its folders and settings, then try again." },
-  batch_folder_delayed: {
-    text: "Folder response delayed. Wait, or remove this pair and add it again after reviewing the folders." },
 });
 
 function entryOf(code) {

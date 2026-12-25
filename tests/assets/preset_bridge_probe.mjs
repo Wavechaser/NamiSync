@@ -454,9 +454,11 @@ for (const call of Object.values(changes)) {
   sent = await refuses(call, [], "an uncertain change rejects");
   assert.equal(sent.length, 1, "an uncertain change is not resubmitted");
 }
-sent = await refuses(changes.save, [{ error: "slot_unavailable" }], "a stale slot",
-  { name: "BridgeCommandError", code: "slot_unavailable" });
-assert.equal(sent.length, 1);
+for (const code of ["slot_unavailable", "source_choice_changed", "target_choice_changed", "inventory_choice_changed"]) {
+  const save = code === "inventory_choice_changed" ? () => bridge.saveInventoryPreset("Archive", slot("3")) : changes.save;
+  sent = await refuses(save, [{ error: code }], "a stale folder choice", { name: "BridgeCommandError", code });
+  assert.equal(sent.length, 1);
+}
 assert.equal(observations.length, 0, "no preset command is observed");
 
 // A slow change reports its delay, then settles on its own completion.
