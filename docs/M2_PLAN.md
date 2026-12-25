@@ -17,7 +17,8 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. The user
-opened Segment C and accepted C1 and C2 in order. Both are complete.
+opened Segment C and completed C1 and C2. The user accepted C3 through
+C5 in order. Close and review each separately before its successor starts.
 All other C, D and release rows remain proposed.
 No fallback work was selected.
 
@@ -833,7 +834,20 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     `test_edit_setup`, `test_replace_task`, `test_close_tasks` and
     `test_task_shell_headed` cover volume changes, Back, refusal, lost
     replies, retained tasks, capacity, repeated Close and fresh starts.
-- **M2-C3 Distinguish interrupted runs from live work** (proposed, after C2).
+- **M2-C3 Distinguish interrupted runs from live work** (active, accepted 2026-12-25).
+  - **Boundary at `c0ae4fb5`.** One change through core and db recovery,
+    History reads, workflow runtime, service and task recovery, lifecycle,
+    task port, host and web task snapshots, validation, Setup and History.
+    Update ARCHITECTURE, DATABASE, HISTORY, INTERFACES, BRIDGE, DESKTOP_UI,
+    FEATURES and README with the change. Include the child and composition
+    helpers of the cases below. Keep C1 rail order and replacement cleanup.
+    No durable queue, plan body, continuation or CLI ownership protocol.
+    Check the integrated desktop afresh after independent diff review.
+  - **Challenges.** Kill the lock holder with both database claims free.
+    Substitute a prior run, another session or activity, and a different
+    ledger stamp. Check an older store without a saved stamp. Change the
+    ledger after the run. Compare the admitted evidence with the audit,
+    never substitute today's ledger for the one an attempt used.
   - **Ownership.** C1's exclusive store claim must outlive admissions,
     workers, audit cleanup and recovery writes, including incomplete shutdown
     and startup failure. After acquiring it, reconcile only this store's
@@ -868,7 +882,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     Extend `test_recovery`, `test_host`, `test_history`, `test_event_bus`,
     `test_task_snapshot`, `test_history_frontend` and real CLI/desktop
     composition. Check existing dispatcher control and shutdown cases.
-- **M2-C4 Commit one reviewed execution** (proposed, after C3).
+- **M2-C4 Commit one reviewed execution** (active, accepted 2026-12-25, waits for C3).
   - **Before Execute.** Reuse C2's [Setup only](#for-segment-c) restore.
     Test Plan again after deselections on both unchanged and changed trees.
     Always start with the new plan's default selection. No previous approval,
@@ -904,7 +918,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     `test_selection`, `test_execution_authority`, web `test_execution_tasks`,
     `test_recovery`, `test_transport_headed` and `test_task_execution_review_headed`.
     Review the diff and integrated admission independently.
-- **M2-C5 Restore the queue held** (proposed, after C4).
+- **M2-C5 Restore the queue held** (active, accepted 2026-12-25, waits for C4).
   - **Admission and start.** Refine C4's frozen commitment with an explicit
     never-started state. At admission save the exact committed input from
     C4 with the original run, session, admission order and holds. Retire
