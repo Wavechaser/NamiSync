@@ -5,25 +5,29 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Segment C recovery fixes — 2026-12-26, against `e0d2b69f`
+## M2 Segment C desktop pause — 2026-12-26, against `c60673a6`
 
 **Done** — [Segment C](M2_PLAN.md#segment-c--work-survives-the-app)
-remains open at the user's request. All three numbered reports reproduced
-and were fixed. Corrupt input retirement preserves sibling work. Handled
-refusals clear the opening mark. Unexpected projection failures still
-require Open anyway. Long preflight errors retain a reason.
+remains open at the user's request. Sync packs saved work and reuses
+the immutable plan. Earlier saved inputs remain readable. The user's
+single-Sync [exit preparation gate](PERFORMANCE.md#desktop-pause-at-session-end)
+passed. No live result encoding was added.
 
-**Verified** — Independent diff review, 11,793 ordinary tests passed
-with 12 workers, six skips for link privileges and an unavailable admin
-share, 13 import contracts kept and 26 installed private-desktop journeys
-passed. The rerun includes the projection guard and exact failure-owner
-check that failed in the first broad run.
+**Verified** — Five fresh processes at 75,000 completed copies reached
+durable pause in 1.693–1.729 s, below two seconds. All restored the same
+checkpoint and ordered results. The one-second stretch target was missed.
+Independent review covered the product, measurement and [EV-0070](../evidence/EV-0070/README.md).
+11,798 ordinary tests passed with 12 workers and six environmental skips,
+13 import contracts held and 26 installed private-desktop journeys passed.
+The measurement-only launcher correction passed fresh calibration before
+holdout. Evidence checks and 17 page tests passed.
 
-**Next** — Keep C open. See the register for the remaining observations
-on sign-out, moved drives and Forget. No further row is authorized.
+**Next** — Keep C open. Moved-drive guidance and Forget review remain
+open in the register. No further checkpoint is authorized.
 
 **In flight** — None.
 
-**Not verified** — No Windows sign-out, timing study, physical drive
-reassignment, serial segment closure or release gate. Moved-drive and
-Forget guidance were traced in source.
+**Not verified** — Actual Windows sign-out, simultaneous large pauses,
+physical drive reassignment, serial segment closure and release gates.
+The fixture simulated copy settlements. It exercised real pause cleanup,
+History and recovery. Reopening took about 11 seconds outside the timer.

@@ -50,6 +50,16 @@ for work outside this measurement. Report range and median alongside
 the maximum. Other loads and the one-second stretch target are diagnostic.
 Renew on relevant changes to the save path, fixture, runtime or checker.
 
+**2026-12-26 result** ([EV-0070](../evidence/EV-0070/README.md)).
+At `c60673a6` on Windows 11 Pro build 26300 without WebView2, the five
+holdouts ranged from 1.693 to 1.729 s, median 1.713 s. The maximum
+(also nearest-rank p95) passed with 271 ms to spare. None reached the
+one-second target. Five samples cannot establish worst-case latency.
+All five reopened with the same checkpoint and ordered results. In a
+separate single comparison with seed 7, preparation fell from 4.182 s
+at `ee17f620` to 1.652 s at `cc4643b8`. The recovery database shrank
+from 168.4 to 22.0 MiB. Reopening still took about 11 s.
+
 ## Reference profile and collection
 
 The BR-G-42 reference machine is Windows 11 Pro x64, i7-13700K

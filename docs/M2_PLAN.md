@@ -17,7 +17,8 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-26).** Segments A, G, S and B are closed.
-Segment C reopened after C11 for the three reported recovery fixes.
+Segment C remains open after the three recovery fixes and the passing
+[desktop pause gate](PERFORMANCE.md#desktop-pause-at-session-end).
 D, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -695,17 +696,13 @@ an empty queue ([BUG-0503](BUGS.md#bug-0503), `489d259e`). Resumed
 preflight failures retain a bounded reason ([BUG-0504](BUGS.md#bug-0504),
 `df2164a7`, `e0d2b69f`).
 
-**Active closeout performance work (user, 2026-12-26).** Before closing
-C, meet the [pause budget](INTERFACES.md#closing-the-desktop) on the
-[single Sync fixture](PERFORMANCE.md#desktop-pause-at-session-end).
-Measure at `ee17f620`, then optimize workflow queue encoding and runtime
-reuse. Keep legacy inputs readable, frame and population bounds, checksums,
-ledger and audit reconciliation, admission, pause and no-replay semantics.
-No change to Windows' grace period, database schema or sync effects.
-Verify codec limits, cold recovery, repeated pauses, corruption, the ordinary
-suite and import law. Commit the measured change and tests, freeze the
-producer and independent validator before holdout, then record evidence.
-AGENTS stops apply. The user has asked to keep C open.
+**Closeout performance gate passed (2026-12-26).** Sync saves compressed
+blocks and reuses the reviewed plan (`cc4643b8`). Legacy inputs remain
+readable. The [single Sync fixture](PERFORMANCE.md#desktop-pause-at-session-end)
+met the [pause budget](INTERFACES.md#closing-the-desktop) at `c60673a6`
+after correcting launcher attribution ([BUG-0507](BUGS.md#bug-0507)).
+The one-second target is optional. Actual Windows sign-out remains
+unverified. Keep C open at the user's request.
 
 **Outstanding observations.** Moved-drive guidance
 ([BUG-0505](BUGS.md#bug-0505)) and Forget review

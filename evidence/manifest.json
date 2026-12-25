@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 70,
+  "next_id": 71,
   "records": [
     {
       "id": "EV-0001",
@@ -2326,6 +2326,54 @@
           "path": "validation.json",
           "bytes": 2466,
           "sha256": "94a45ea66f5494ff7b7727b6ee1376dd0cccb935efd09a940ffeeca282644a94"
+        }
+      ]
+    },
+    {
+      "id": "EV-0070",
+      "title": "Segment C desktop pause at 75000 completed copies",
+      "date": "2026-12-26",
+      "origin": "build/c-holdout.json and calibration at c60673a6, seed 7 diagnostics at ee17f620 and cc4643b8",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2544,
+          "sha256": "1a37c4fb369c2b41ab7e61e47e164b09b390b3dbdd22db98446346de10b4d01a"
+        },
+        {
+          "path": "c-after.json",
+          "bytes": 1178,
+          "sha256": "4a2107500029331249a3903d9dbe5bcdc7d184df21fd37ad0b0d6259c73ec6da"
+        },
+        {
+          "path": "c-before-final.json",
+          "bytes": 1179,
+          "sha256": "f8df9e26a0ef3737a4e073079eccf2926e28c821933b063897282aa02e1d79e6"
+        },
+        {
+          "path": "c-calibration2-validation.json",
+          "bytes": 240,
+          "sha256": "af8ef205d3c894eaaadcd0f520d6645a05234f63162192f7c04430b965602b00"
+        },
+        {
+          "path": "c-calibration2.json",
+          "bytes": 3923,
+          "sha256": "c6439feb7dd2101a728987f627303cdd73dbd9b8fb3abb76ac7505fbcae6f736"
+        },
+        {
+          "path": "c-holdout-validation.json",
+          "bytes": 259,
+          "sha256": "cb663ef227e1f29886e75859a831562c0d2c48ee8bf3a9dcf0c5d3cf1543a226"
+        },
+        {
+          "path": "c-holdout.json",
+          "bytes": 10981,
+          "sha256": "06b538e8f713a253f80ca5b609e22a754589a45c7a9c607c33cf04fbce6a1a10"
+        },
+        {
+          "path": "rejected-calibration.md",
+          "bytes": 512,
+          "sha256": "ec1cdadf5ce27d61291562bbca8c3a9ebb8993707a9749aa3e34436c28f92a4c"
         }
       ]
     }
