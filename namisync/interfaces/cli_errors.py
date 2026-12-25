@@ -272,6 +272,9 @@ TABLE: dict[str, Entry] = {
     ),
     "namisync.workflows.execution_review.RetainedExecutionReadLimitError": _LIMIT,
     "namisync.workflows.inventory.IntegrityLedgerChanged": _IN_WORKER,
+    "namisync.workflows.inventory.LiteralLocationChanged": Unreachable(
+        "only the desktop retains a checked literal folder choice between admissions"
+    ),
     "namisync.workflows.inventory.RememberedLocationGone": Site(
         ("_run_location_workflow",), "an unknown location, worded as every command's",
     ),

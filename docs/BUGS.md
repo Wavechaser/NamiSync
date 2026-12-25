@@ -1741,7 +1741,8 @@ entries to fit a batch; use explicit record offsets/limits.
   The workflow compares them at fresh admission. Add pair waits for both
   checks. A changed folder needs an explicit recheck or reselection.
   Checked blur, batch pause, both Sync roles, Inventory,
-  Edit setup and preset saving with substituted drives.
+  Edit setup and preset saving with substituted drives. The CLI does
+  not retain literal choices between admissions.
 
 <a id="bug-0478"></a>
 
