@@ -412,8 +412,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   existing Open in Setup where available. C5 preserves unstarted work on
   exit. Dropped the separate rollback study and proposed which recovery
   writes must succeed before work can proceed.
-- Proposed a read-only check of restored holds and pauses against existing
-  runs. Kept the recorder contract and one run id across repeated pauses.
+- Settled the read-only check for restored holds and pauses. Repeated
+  pauses keep one run id. After restart, a Sync paused before recording
+  offers Retry to plan again.
 
 #### Condense the M2 plan into a delivery record (2026-12-25)
 

@@ -699,7 +699,7 @@ Recheck the named paths against its integrated predecessor.
 - Keep the recorder contract. Add one read-only run check in workflows
   beside ledger identity. No rollback detection or extra generation record.
 
-**Proposed restore check (C5, C7, C8).** Before dispatcher restore, reuse
+**Restore check (C5, C7, C8, user, 2026-12-25).** Before dispatcher restore, reuse
 C3's History reconciliation and, for Sync, `LedgerRepository.read_run_record`.
 An uncommitted review gets its first commitment and run id only on Execute.
 
@@ -712,11 +712,14 @@ A hold allows absent History or a matching unfinished PENDING or PAUSED
 row without `started_at`. Conflicting identity, cancellation or a terminal
 in History vetoes either restore. Preserve audit gaps. A read error blocks
 Resume until rechecked. On mismatch preserve any result and offer fresh
-Retry once ownership is clear. This includes Sync paused at the dispatcher's
-[entry checkpoint](DISPATCHER.md#state-and-runner-ownership) before recording.
-In-process resume stays unchanged. Successive pauses share one unfinished
-run, so the check cannot tell their continuations apart. Keep the used and
+Retry once ownership is clear. Successive pauses share one unfinished run,
+so the check cannot tell their continuations apart. Keep the used and
 resuming marks, custody and preflight.
+
+A Sync paused at the dispatcher's [entry checkpoint](DISPATCHER.md#state-and-runner-ownership)
+before the ledger run opens has made no target changes. After restart,
+offer Retry directly to plan again from saved Setup. Execution still needs
+review. In-process resume stays unchanged.
 
 **Proposed save policy.** A failure writing recovery state has no bearing
 on whether an operation already succeeded. Keep the existing ledger and
@@ -975,9 +978,11 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
   clear at settlement. Kill around each transition, including a second
   pause and a pause while waiting to resume. Run two pause, restart and
   resume cycles under one run id. Exercise the [restore check](#c1c5-design-for-review)
-  with an absent, unfinished and finished ledger row, including a pause
-  before workflow entry. Check fresh custody and preflight, no replay, no
-  temporary file needed by a paused run and no loss of linked verification.
+  with absent, unfinished and finished ledger rows. Pause before workflow
+  entry and restart. Verify neither Resume nor Resume all can release it
+  and Retry creates a fresh review. Check fresh custody and preflight, no
+  replay, no temporary file needed by a paused run and no loss of linked
+  verification.
   - **Inherited from B8 and B3c.** Persist the ledger instance even when
     first bound at recording. Refuse mismatch. Preserve the committed
     items behind a History page across restore and resume
