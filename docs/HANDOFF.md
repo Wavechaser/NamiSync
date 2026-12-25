@@ -5,25 +5,28 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Segment C — C1 and C2, 2026-12-25, against `c0625ba0`
+## M2 Segment C — C3 and C4 delivered, C5 paused, 2026-12-25, against `d12ae5ba`
 
-**Done** — [C1 and C2](M2_PLAN.md#recovery-checkpoints) are complete on
-`milestone2`. The host owns tab order. Desktop admission is durable
-(`341d2e73`) and tabs reopen at Setup (`c0625ba0`). The independent
-Inventory test correction is `28686c7c`. The C3/C4 design in `161e4203`
-preserves Setup only for uncommitted Sync work.
+**Done** — C3 reconciles interrupted desktop attempts (`81851eff`).
+C4 binds Execute to its reviewed revision and original run (`edb4b39b`).
+The user's proposed G25 is included unchanged. No G25 work is authorized.
 
-**Verified** — Both checkpoints passed independent change and integrated
-reviews. Final ordinary suite 11,519 passed, six skipped. All 22 installed
-private-desktop journeys and 13 import contracts passed. Restart checks
-included owner death and a full rail of 127 saved plans.
+**Verified** — Independent diff and integrated reviews for both. At C4
+11,554 ordinary tests passed with six skips, 13 import contracts and 22
+installed private-desktop journeys passed. See [Segment C](M2_PLAN.md#recovery-checkpoints).
 
-**Next** — No further row accepted. C3 is proposed. Unknown prior runs
-have no live session and cannot restart from their restored task.
-Selection carryover remains [Unowned](M2_PLAN.md#unowned).
+**Next** — C5 remains accepted. [SCOPE](procedures/SCOPE.md#review-rounds)
+requires the user's decision on the C5 action review in the register.
+After approval, rebuild from the recovery diff on `milestone2`, retaining
+the current register and handoff. Apply the shared decision once under
+fresh review. Do not merge or cherry-pick the recovery commit.
 
-**In flight** — None.
+**In flight** — `codex/wip-20261225-1837-c5` at `409f8988` preserves
+52 C5 paths based on `d12ae5ba`. One checkout. No other dirty work.
+The host refuses the extra menu actions. No mutation was observed.
+Focused checks include 18 exit and death cases and separate installed
+Open anyway and Verify copied journeys.
 
-**Not verified** — Five tests need symlink privileges and one needs an
-exFAT volume. Drive reassignment and ambiguity used fixtures. No foreground
-release suite or performance benchmarks ran.
+**Not verified** — Latest C5 selection, order, audit and fixture changes,
+full ordinary and installed C5 suites, final diff and integrated review.
+No foreground release suite or benchmarks.

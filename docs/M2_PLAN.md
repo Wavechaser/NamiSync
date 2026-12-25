@@ -807,6 +807,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 | Pause | Row | Mechanism | Area | Record | Acceptance |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | C1 | The list and the save independently place a task among its neighbors | Task rail and recovery | C1 order cases below | Met at `341d2e73` |
+| 2026-12-25 | C5 | Controls infer permission separately from a partial view of the task | Restored checks | C5 action review below, [BUG-0342](BUGS.md#bug-0342) | Pending user decision |
 
 #### Recovery checkpoints
 
@@ -868,6 +869,23 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     scan exclusions and preflight, the first recorder and exact recorder
     reopen remain intact. No wider coverage consolidation.
 - **M2-C5 Restore the queue held** (active, accepted 2026-12-25).
+  - **Action review paused.** A restored check can finish without the live
+    scan or execution publication required for another action. The host
+    refuses these commands. The first review found the toolbar and details,
+    the correction review found the separate row menu. As in A9
+    [BUG-0342](BUGS.md#bug-0342), controls disagree on what the task allows.
+    BUG-0106, BUG-0335, BUG-0341 and BUG-0446 concern loading, directions
+    or retained notices. No change to those cases or host authority.
+
+    | Route | Consequence | Proposed owner |
+    | --- | --- | --- |
+    | Toolbar and details | Refresh, integrity starts or visibility changes offered without a publication | Derive follow-up availability once from the current task in `task_record.js` |
+    | Row menu and command handlers | Refresh selected, Acknowledge or Restore offered after release even when the toolbar withholds them | Read that same decision at render and action time in `inventory_review.js` and `session_commands.js` |
+
+    Keep ordinary Refresh, viewing, selection, Resume, Stop and Edit setup.
+    Check the actual menu gesture after release, including missing and
+    acknowledged rows, details and normal live controls. Any unsupported
+    offer or lost normal action disproves the design. Fresh review required.
   - **Boundary.** Design at `6a310ca5`, checked against `edb4b39b`.
     One integrated change across core recovery and session contracts,
     db recovery and History, workflow codec, runtime and committed review,
