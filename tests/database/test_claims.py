@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from dataclasses import replace
+import sqlite3
 import ctypes
 import os
 from pathlib import Path
@@ -15,6 +17,9 @@ from typing import Iterator
 import pytest
 
 import namisync.db.claims as claims_module
+from namisync.core.models import VolumeId
+from namisync.core.recovery import RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain
+from namisync.db.recovery import DesktopRecovery, RecoveryRejected, saved_work_blocks
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.session import (
     OperationResult,
@@ -53,6 +58,106 @@ pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows LockFileEx clai
 
 _PROJECT_ROOT = Path(__file__).parents[2]
 _WAIT_SECONDS = 10.0
+
+
+def test_recovery_owner_is_exclusive_across_aliases_and_released_on_death(tmp_path):
+    path = tmp_path / "recovery.db"
+    child = _Process("""
+from pathlib import Path
+import sys
+from namisync.db.recovery import DesktopRecovery
+owner = DesktopRecovery(Path(sys.argv[1]))
+print('owned', flush=True)
+sys.stdin.read()
+""", str(path))
+    try:
+        assert child.read() == "owned"
+        with pytest.raises(DatabaseInUse):
+            DesktopRecovery(tmp_path / "RECOVERY.DB")
+        assert not path.exists()
+    finally:
+        child.kill()
+    _eventually_exclusive(path)
+    with closing(DesktopRecovery(path)) as owner:
+        assert owner.prepare(lambda task: None, pytest.fail) == ()
+        owner.publish()
+        with pytest.raises(DatabaseInUse):
+            DesktopRecovery(path)
+
+
+def test_recovery_only_the_owner_repairs_and_confirms_the_same_image(tmp_path):
+    path = tmp_path / "recovery.db"
+    path.write_bytes(b"damaged")
+    with closing(DesktopRecovery(path)) as owner:
+        with pytest.raises(RecoveryRejected):
+            owner.prepare(lambda task: None, lambda: False)
+        assert path.read_bytes() == b"damaged"
+
+        def changed():
+            path.write_bytes(b"another image")
+            return True
+
+        with pytest.raises(RecoveryRejected, match="changed"):
+            owner.prepare(lambda task: None, changed)
+        assert path.read_bytes() == b"another image"
+        assert owner.prepare(lambda task: None, lambda: True) == ()
+        assert owner.read() == ()
+
+
+def test_commit_reconciles_exact_state_or_keeps_uncertainty(tmp_path, monkeypatch):
+    path = tmp_path / "recovery.db"
+    task = RecoveryTask("task-" + "1"*32, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
+                        None, "inventory", "2"*32, "3"*32, True)
+    with closing(DesktopRecovery(path)) as owner:
+        owner.prepare(lambda task: None, pytest.fail)
+        owner.publish()
+        def fail(conn):
+            raise sqlite3.OperationalError("disk full")
+
+        def lose_ack(conn):
+            conn.commit()
+            raise OSError("ack")
+
+        monkeypatch.setattr(owner, "_commit", fail)
+        with pytest.raises(RecoveryRefused):
+            owner.commit((), (task,))
+        assert owner.read() == ()
+        monkeypatch.setattr(owner, "_commit", lose_ack)
+        owner.commit((), (task,))
+        assert owner.read() == (task,)
+        with pytest.raises(RecoveryUncertain):
+            owner.commit((), (replace(task, unresolved=False),))
+        owner.commit((task,), ())
+        assert owner.read() == ()
+
+
+def test_maintenance_never_creates_or_repairs_recovery(tmp_path):
+    path = tmp_path / "recovery.db"
+    main = tmp_path / "history.db"
+    with acquire_database_claim(main, exclusive=True) as claim:
+        assert not saved_work_blocks(main, claim)
+        assert not list(tmp_path.glob("recovery*"))
+    with closing(DesktopRecovery(path)) as owner:
+        owner.prepare(lambda task: None, pytest.fail)
+        owner.publish()
+    with acquire_database_claim(main, exclusive=True) as claim:
+        with closing(sqlite3.connect(path)) as writer:
+            writer.execute("BEGIN EXCLUSIVE")
+            with pytest.raises(OSError):
+                saved_work_blocks(main, claim)
+        journal = Path(f"{path}-journal")
+        journal.write_bytes(b"hot")
+        with pytest.raises(OSError):
+            saved_work_blocks(main, claim)
+        assert journal.read_bytes() == b"hot"
+        journal.unlink()
+        with closing(sqlite3.connect(path)) as writer:
+            assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        with pytest.raises(OSError):
+            saved_work_blocks(main, claim)
+        assert not list(tmp_path.glob("recovery.db-*"))
+
+
 _HOLDER = """
 import sys
 from namisync.db.claims import DatabaseClaimRefused, acquire_database_claim

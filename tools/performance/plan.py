@@ -1817,7 +1817,6 @@ def _run_headed_page(
     original_appearance = host._configure_window_appearance
 
     def extension(_document: object, registry: object) -> dict[str, object]:
-        controller.bind(registry)
         return {"plan_scale_fixture": _headed_test_spec(controller.command)}
 
     def prepare_execution(_runtime: object, request: object) -> object:
@@ -1857,7 +1856,7 @@ def _run_headed_page(
 
     startup_errors: list[str] = []
     with ExitStack() as stack:
-        stack.enter_context(headed_command_extension(host, extension))
+        stack.enter_context(headed_command_extension(host, extension, seed_tasks=controller.bind))
         stack.enter_context(patch.object(host, "_configure_window_appearance", configure))
         stack.enter_context(
             patch.object(LocalWorkflowRuntime, "prepare_execution", prepare_execution)

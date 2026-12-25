@@ -561,4 +561,12 @@ assert.equal(probe.task(id("b")).attempts.close.state, "sending");
 refuse(Object.assign(new Error("busy"), { code: "bridge_busy" }));
 await settled();
 assert.equal(probe.views.get(id("b")).unclosedNotice?.code, "close_refused", "the bulk failure still holds");
+
+await finished(["c", "d"]);
+await confirmAll({ keep: false });
+await respond(dispositions(closes.at(-1).request, (task) => task === id("c") ? "save_refused" : "save_uncertain"));
+assert.equal(probe.task(id("c")).causes.error?.code, "save_refused");
+assert.equal(probe.views.get(id("c")).unclosedNotice, null);
+assert.equal(probe.views.get(id("d")).unclosedNotice?.code, "save_uncertain");
+assert.equal(probe.views.get(id("d")).closeBlockReason?.code, "save_uncertain");
 console.log("ok");

@@ -1404,13 +1404,9 @@ def _run(arguments: argparse.Namespace, recorder: PageRecorder) -> int:
     def commands(**kwargs: object) -> object:
         return phase.wrap(original_commands(**kwargs))
 
-    def extension(_document: object, registry: object) -> dict[str, object]:
-        phase.bind(registry)
-        return {}
-
     with ExitStack() as stack:
         stack.enter_context(patch.object(host, "_production_commands", commands))
-        stack.enter_context(headed_command_extension(host, extension))
+        stack.enter_context(headed_command_extension(host, lambda *_: {}, seed_tasks=phase.bind))
         stack.enter_context(recorder.attach(
             host, retained, lambda window: _drive(window, phase, recorder, retained, arguments.screenshot),
         ))

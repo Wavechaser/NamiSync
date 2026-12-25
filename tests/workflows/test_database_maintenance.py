@@ -86,6 +86,41 @@ def _pair(directory: Path) -> tuple[Path, Path]:
     return ledger, history
 
 
+@pytest.mark.parametrize("role", ["ledger", "history"])
+def test_live_restore_refuses_unreadable_store_but_backup_and_check_work(tmp_path, role):
+    ledger, history = _pair(tmp_path)
+    recovery = tmp_path / "recovery.db"
+    recovery.mkdir()
+    with NamiSyncService(ledger, history) as service:
+        assert service.adopt_database_contracts().state == "ready"
+        assert service.check_databases().contract.state is DatabasePairState.READY
+        backup = _backup(ledger, history)[role]
+        result = restore_database_from_backup(
+            ledger, history, role, backup, clock=_Clock(), held_open=True,
+        )
+        assert result.contract.reason == "restore-failed"
+        assert "Saved tasks" in result.contract.guidance
+        assert recovery.is_dir()
+
+
+def test_recovery_placement_and_output_share_identity(tmp_path):
+    ledger, history = _pair(tmp_path)
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime:
+        for suffix in ("", "-wal", "-shm", "-journal", ".claim"):
+            artifact = tmp_path / ("recovery.db" + suffix)
+            with pytest.raises(ValueError, match="recovery"):
+                runtime.validate_plan_output_path(artifact, str(tmp_path / "a"), str(tmp_path / "b"))
+            with pytest.raises(ValueError, match="recovery"):
+                NamiSyncService(ledger, artifact)
+            assert not artifact.exists()
+        target = tmp_path / "recovery.db"
+        target.touch()
+        alias = tmp_path / "alias"
+        alias.hardlink_to(target)
+        with pytest.raises(ValueError, match="recovery"):
+            runtime.validate_plan_output_path(alias, str(tmp_path / "a"), str(tmp_path / "b"))
+
+
 def _add_run(ledger: Path) -> None:
     copy = operation(OperationKind.COPY, source=file_stat(identity_index=9), target=None)
     setup_recorder(ledger, plan((copy,)), run_token="b" * 32).recorder.close()

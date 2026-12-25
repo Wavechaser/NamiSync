@@ -41,6 +41,7 @@ from namisync.db.maintenance import (
     rotate_backups,
 )
 from namisync.db.migration import DatabaseBackupFailed
+from namisync.db.recovery import saved_work_blocks
 from namisync.db.schema import DatabaseCause, DatabaseFacts, PeerState
 from namisync.db.settings import SemanticSettingsStore
 
@@ -400,6 +401,12 @@ def backup_database_pair(
     )
 
 
+def _saved_tasks() -> DatabasePairContract:
+    return _refused("tasks", guidance=(
+        "Saved work uses this database. Finish or close that task in the desktop app first."
+    ))
+
+
 def reset_one_database(
     ledger_path: Path, history_path: Path, role: str,
     confirm: Callable[[ResetReview], str | None], *, clock: Clock,
@@ -431,6 +438,8 @@ def reset_one_database(
                 (ledger, history, claims.ledger) if role == "ledger"
                 else (history, ledger, claims.history)
             )
+            if saved_work_blocks(main, claim):
+                return DatabasePairReset(_saved_tasks())
             reset = reset_database(
                 main, confirm, history=role == "history", claim=claim, now=clock.now(), other=other,
             )
@@ -515,6 +524,8 @@ def restore_database_from_backup(
                 (ledger, history, claims.ledger) if role == "ledger"
                 else (history, ledger, claims.history)
             )
+            if saved_work_blocks(main, claim):
+                return DatabasePairRestore(_saved_tasks())
             if listed:
                 found = listed_backup(find_database_leftovers(
                     main, history=role == "history", claim=claim, other=other,

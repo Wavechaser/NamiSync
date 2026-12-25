@@ -349,6 +349,15 @@ class _Document:
 
 
 class _Service:
+    def prepare_recovery(self, path, confirm, order):
+        return lambda: None
+
+    def discard_repair_blockers(self, confirm):
+        pass
+
+    def save_task_release(self, *args):
+        pass
+
     def __init__(
         self,
         order: list[object],
@@ -771,6 +780,7 @@ def _patch_primary(
     )
     slots = SimpleNamespace()
     registry = SimpleNamespace(
+        bind_recovery_order=lambda saved: lambda: saved,
         begin_close=lambda: order.append("registry.begin_close"),
     )
     commands = SimpleNamespace()
@@ -2218,6 +2228,15 @@ class _RecordedService:
         self._service = NamiSyncService(paths.ledger, paths.history, settings_path=paths.settings)
         self._order = order
 
+    def prepare_recovery(self, *args):
+        return self._service.prepare_recovery(*args)
+
+    def discard_repair_blockers(self, confirm):
+        self._service.discard_repair_blockers(confirm)
+
+    def save_task_release(self, *args):
+        self._service.save_task_release(*args)
+
     def validate_database_contracts(self):
         self._order.append("validate_databases")
         return self._service.validate_database_contracts()
@@ -2257,6 +2276,46 @@ def _released_desktop(
         lambda actual: order.append("create_service") or _RecordedService(actual, order),
     )
     return paths, order, reports
+
+
+@pytest.mark.parametrize("rejected", [True, False])
+def test_repair_before_readiness_discards_only_confirmed_work(tmp_path, monkeypatch, rejected):
+    from contextlib import closing
+    from dataclasses import replace
+    from namisync.core.models import VolumeId
+    from namisync.core.recovery import RecoveryFolder, RecoveryTask
+    from namisync.db import recovery
+    from namisync.db.schema import initialize_history
+
+    paths, order, _, _, reports = _patch_primary(monkeypatch, tmp_path)
+    paths.root.mkdir()
+    initialize_history(paths.history)
+    history = paths.history.read_bytes()
+    paths.ledger.write_bytes(b"damaged ledger")
+    prompts = []
+    monkeypatch.setattr(host, "_create_service", lambda actual: _RecordedService(actual, order))
+    monkeypatch.setattr(
+        host, "_confirm_recovery_discard", lambda title, message: prompts.append(message) or True,
+    )
+    if rejected:
+        paths.recovery.write_bytes(b"rejected")
+    else:
+        task = RecoveryTask("task-" + "a"*32, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
+                            None, "inventory", "2"*32, "3"*32, False)
+        blocked = replace(task, task_id="task-" + "b"*32, request_id="4"*32, session_id="5"*32)
+        with closing(recovery.DesktopRecovery(paths.recovery)) as owner:
+            owner.prepare(lambda item: None, pytest.fail)
+            owner.publish()
+            owner.commit((), (task, blocked))
+        # This schema has no held review. Exercise the exact repair predicate
+        # with a single blocker without inventing a production state.
+        monkeypatch.setattr(recovery, "_blocks", lambda item, location: item == blocked)
+    assert run_desktop(paths, _identity(), startup_error=reports.append) == 1
+    assert len(prompts) == 1 and ("ALL" in prompts[0]) == rejected
+    assert paths.history.read_bytes() == history
+    assert paths.ledger.read_bytes() == b"damaged ledger"
+    with closing(recovery.DesktopRecovery(paths.recovery)) as owner:
+        assert owner.read() == (() if rejected else (task,))
 
 
 def test_startup_migrates_a_released_pair_before_binding_it(

@@ -1,0 +1,125 @@
+"""Service-owned desktop admission, replacement and retirement against the saved rail."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from threading import Lock
+from typing import Callable
+
+from namisync.workflows import (
+    PLAN_KIND, RecoveryFolder, RecoveryRefused, RecoveryStore, RecoveryTask, RecoveryUncertain,
+)
+
+
+class TaskRecovery:
+    def __init__(
+        self, store: RecoveryStore, tasks: tuple[RecoveryTask, ...],
+        order: Callable[[], tuple[str, ...]],
+    ) -> None:
+        self.store = store
+        self.tasks = tasks
+        self._saved = tasks
+        self._order = order
+        self._lock = Lock()
+        self._unsaved: dict[str, tuple[str, str]] = {}
+        self._uncertain = False
+
+    def _save(self, tasks: list[RecoveryTask]) -> None:
+        if self._uncertain:
+            raise RecoveryUncertain("Reopen NamiSync to check saved tasks.")
+        desired = tuple(tasks)
+        try:
+            self.store.commit(self._saved, desired)
+        except RecoveryUncertain:
+            self._uncertain = True
+            raise
+        self.tasks = self._saved = desired
+
+    def unsaved(self, request_id: str) -> bool:
+        with self._lock:
+            return any(request == request_id for request, _ in self._unsaved.values())
+
+    def admit(
+        self, task_id: str, session_id: str, kind: str, request_id: str,
+        prior_session: str | None, folders: tuple[RecoveryFolder, ...] | None,
+        options: str | None, replacement: tuple[str, str, bool] | None,
+    ) -> None:
+        order = self._order()
+        with self._lock:
+            tasks = list(self.tasks)
+            current = {task.task_id: task for task in tasks}
+            if folders is None:
+                old = current.get(task_id)
+                if old is None or old.session_id != prior_session or old.close_only:
+                    raise RecoveryRefused("The prior session is unavailable.")
+                tasks[tasks.index(old)] = replace(
+                    old, kind=kind, request_id=request_id, session_id=session_id, unresolved=True,
+                )
+                self._save(tasks)
+                return
+            if task_id in current or task_id in self._unsaved:
+                raise RecoveryUncertain("Task identity is already in use.")
+            child = RecoveryTask(task_id, folders, options, kind, request_id, session_id, kind != PLAN_KIND)
+            if replacement is not None:
+                old_id, old_session, retire = replacement
+                old = current.get(old_id)
+                if old is not None:
+                    if (old.session_id != old_session or old.close_only
+                            or any(task.predecessor_id == old_id for task in tasks)):
+                        raise RecoveryRefused("The task to replace changed.")
+                    if retire:
+                        current[old_id] = replace(old, close_only=True)
+                elif self._unsaved.get(old_id, (None, None))[1] != old_session:
+                    raise RecoveryRefused("The task to replace is unavailable.")
+                child = replace(
+                    child, predecessor_id=old_id, predecessor_session=old_session,
+                    predecessor_run=None if old is None else old.last_run or old.predecessor_run,
+                )
+            current[task_id] = child
+            # Only the host orders tasks. Skip drafts and reservations whose
+            # admissions have not committed, but never drop a saved identity.
+            tasks = [current.pop(key) for key in order if key in current]
+            if current:
+                raise RecoveryRefused("The task list is incomplete.")
+            try:
+                self._save(tasks)
+            except RecoveryRefused:
+                if replacement is not None or kind != PLAN_KIND:
+                    raise
+                self._unsaved[task_id] = request_id, session_id
+
+    def release(
+        self, task_id: str, session_id: str, last_run: str | None, degraded: bool,
+        lost_inventory_audit: str | None,
+    ) -> None:
+        with self._lock:
+            tasks = list(self.tasks)
+            for index, task in enumerate(tasks):
+                if task.task_id == task_id and task.session_id == session_id and task.unresolved:
+                    tasks[index] = replace(
+                        task, unresolved=False, last_run=last_run, degraded=degraded,
+                        lost_inventory_audit=lost_inventory_audit,
+                    )
+                    # A failed save cannot erase a run the user has seen.
+                    # Carry these facts into the next successful transaction
+                    # against the previous, still-unresolved disk record.
+                    self.tasks = tuple(tasks)
+                    self._save(tasks)
+                    return
+
+    def retire(self, task_id: str, session_id: str, *, cleaned: bool = False) -> bool:
+        """Return False when a replaced predecessor must finish its cleanup first."""
+        with self._lock:
+            if self._unsaved.get(task_id, (None, None))[1] == session_id:
+                self._unsaved.pop(task_id)
+                return True
+            for task in self.tasks:
+                if task.task_id == task_id:
+                    if task.session_id != session_id:
+                        raise RecoveryRefused("The task changed before Close.")
+                    if task.close_only and not cleaned:
+                        return False
+                    self._save([other for other in self.tasks if other.task_id != task_id])
+                    return True
+            # Cleanup can be retried after the durable Close already landed.
+            return True

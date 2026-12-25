@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from threading import Thread
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
@@ -220,6 +220,7 @@ def headed_command_extension(
     *,
     observe_composition: CompositionObserver | None = None,
     observe_dispatcher: DispatcherObserver | None = None,
+    seed_tasks: Callable[[object], None] | None = None,
 ) -> Iterator[None]:
     """Patch one headed host with immutable, collision-refusing test commands."""
 
@@ -274,7 +275,20 @@ def headed_command_extension(
             observe_dispatcher(value)
         return value
 
+    # Admission requires the real recovery owner and adopted pair. Seed
+    # before the page can ask for its initial list, never during composition.
+    seed = nullcontext()
+    if seed_tasks is not None:
+        original_open = host._StartupNotice.open
+
+        def open_with_tasks(notice: object) -> None:
+            seed_tasks(captured["registry"])
+            original_open(notice)
+
+        seed = patch.object(host._StartupNotice, "open", open_with_tasks)
+
     with (
+        seed,
         patch.object(host, "_production_commands", commands),
         patch.object(host, "_bridge_dispatcher", dispatcher),
     ):

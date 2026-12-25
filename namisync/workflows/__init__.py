@@ -3,6 +3,10 @@
 from namisync.core.execution import CommitToken, CommitTokenError, parse_commit_token
 from namisync.core.integrity import IntegrityMode
 from namisync.core.models import VolumeId
+from namisync.core.recovery import (
+    MAX_RECOVERY_TASKS, RecoveryFolder, RecoveryRefused, RecoveryStore,
+    RecoveryTask, RecoveryUncertain,
+)
 from namisync.core.pathing import PathValidationError
 from namisync.core.session import SessionAdmissionRefused
 from namisync.workflows.execution_review import CopiedSubjectScope
@@ -153,6 +157,12 @@ def integrity_request(
 
 
 __all__ = [
+    "MAX_RECOVERY_TASKS",
+    "RecoveryFolder",
+    "RecoveryRefused",
+    "RecoveryStore",
+    "RecoveryTask",
+    "RecoveryUncertain",
     "CopiedSubjectScope",
     "BASELINE_KIND",
     "CommitMismatch",

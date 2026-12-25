@@ -1282,7 +1282,15 @@ def run_desktop(
         def prepare_databases() -> None:
             try:
                 notice.report("checking", None)
+                def confirm_discard(message: str) -> bool:
+                    return _confirm_recovery_discard(identity.window_title, message)
+
+                publish_recovery = service.prepare_recovery(
+                    paths.recovery, confirm_discard, registry.bind_recovery_order,
+                )
                 contract = service.validate_database_contracts()
+                if contract.state in ("fresh", "incomplete", "refused"):
+                    service.discard_repair_blockers(confirm_discard)
                 if contract.state == "fresh":
                     notice.report("creating", None)
                     contract = service.initialize_database_contracts()
@@ -1304,6 +1312,7 @@ def run_desktop(
                             "startup.database_created role=%s reason=missing", role,
                         )
                 if contract.state == "ready":
+                    publish_recovery()
                     path_lease.bind_databases()
                     notice.report("checking", None)
                     # The bound files are adopted and checked live, so the
@@ -1324,6 +1333,7 @@ def run_desktop(
                     raise DesktopStartupError(
                         f"NamiSync database pair refused ({reason}). {direction}"
                     )
+                registry.save_release = service.save_task_release
                 notice.open()
             except Exception as error:
                 # Kept for the dialog even when no page load can deliver it.
@@ -2173,6 +2183,16 @@ _RELOADED_WINDOW_MESSAGE = (
     "Closing waits for running work to settle; after reopening, review "
     "the folders and make a fresh plan."
 )
+
+
+def _confirm_recovery_discard(window_title: str, message: str) -> bool:
+    user32 = ctypes.windll.user32
+    owner = user32.FindWindowW(None, window_title)
+    # Yes/No, default No. This consent must be possible before page readiness.
+    return user32.MessageBoxW(
+        owner or None, message, window_title,
+        0x04 | 0x100 | _MB_ICONWARNING | _MB_SETFOREGROUND,
+    ) == 6
 
 
 def _show_retry_close_prompt(window_title: str) -> bool:

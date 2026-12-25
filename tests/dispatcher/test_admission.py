@@ -618,6 +618,49 @@ def test_admission_cleanup_worker_does_not_join_itself_during_shutdown() -> None
     assert dispatcher.shutdown(2).complete
 
 
+@pytest.mark.parametrize("failure", ["attach", "commit", None])
+def test_commit_follows_attachment_and_precedes_first_event(failure):
+    events = []
+    streams = []
+
+    def attach(session_id, stream):
+        streams.append(stream)
+        events.append("attach")
+        if failure == "attach":
+            raise RuntimeError("attach")
+        return rollback
+
+    def rollback():
+        events.append("rollback")
+
+    def commit(session_id):
+        assert dispatcher.list() == ()
+        events.append("commit")
+        if failure == "commit":
+            raise RuntimeError("commit")
+
+    def run(context):
+        events.append("run")
+        return completed(context)
+
+    dispatcher = Dispatcher({"task": registration(lambda payload: run)})
+    attachment = AdmissionAttachment(attach, rollback, commit=commit)
+    try:
+        if failure:
+            with pytest.raises(RuntimeError, match=failure):
+                dispatcher.submit("task", b"", attach=attachment)
+            assert not dispatcher.list()
+            assert events == ["attach", *(["commit"] if failure == "commit" else []), "rollback"]
+        else:
+            session = dispatcher.submit("task", b"", attach=attachment)
+            assert streams[0].next().body.state is SessionState.PENDING
+            wait_for(dispatcher, session, SessionState.COMPLETED)
+            assert events == ["attach", "commit", "run"]
+            dispatcher.close(session)
+    finally:
+        assert dispatcher.shutdown().complete
+
+
 def test_observed_admission_emits_pending_before_workflow_can_enter() -> None:
     attached = Event()
     pending_seen = Event()

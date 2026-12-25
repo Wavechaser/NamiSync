@@ -161,6 +161,7 @@ def test_headed_fixture_publishes_stable_exact_task_summaries_once(
         }
         for ordinal in (1, 2)
     ]
+    registry.bind_recovery_order(tuple(row["task_id"] for row in rows))
     for row in rows:
         task = drain_module._TaskState(
             row["task_id"],

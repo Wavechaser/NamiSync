@@ -38,7 +38,7 @@ import {
   linkedVerifyOutcome,
   progressLifecycle,
 } from "./task_status.js";
-import { wording } from "./causes.js";
+import { cause, wording } from "./causes.js";
 
 const planStartRecovery = (task) => record.planCommandRecovery(task) ?? record.startRecovery(task);
 const FILTERS = Object.freeze([
@@ -932,7 +932,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     retry.disabled = replacement === null && view?.canRetry !== true;
     retry.ariaDisabled = replacement === null ? null : "true";
     surface.syncPreviousRun(record.predecessor(task)?.run_token ?? null);
-    const kept = wording(view?.keptNotice);
+    const unsaved = record.snapshot(task)?.unsaved === true;
+    const kept = unsaved ? wording(cause("unsaved_plan")) : wording(view?.keptNotice);
     const unclosed = wording(view?.unclosedNotice);
     const linkedVerify = record.shownFunction(task) === "verify" && record.linkedRun(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
@@ -1087,7 +1088,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const executionState = record.executionExists(task) ? sessionState : null;
     const missingResult = record.sessionKind(task) === "verify" && record.executionExists(task)
       && execution.result == null;
-    const canExecuteSelection = record.planScopeReady(task) && review.summary.preflight_ready
+    const canExecuteSelection = !unsaved && record.planScopeReady(task) && review.summary.preflight_ready
       && review.summary.selected_operation_count > 0
       && !record.selectionCommitted(task);
     const digest = taskStatusDigest(task, false, view);

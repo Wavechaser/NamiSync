@@ -18,8 +18,9 @@ import pytest
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import ItemOutcome
 from namisync.core.preflight import Refusal, RefusalCode, Verdict
+from namisync.core.recovery import RecoveryRefused, RecoveryUncertain
 from namisync.core.session import RunContext
-from namisync.db.claims import hold_maintenance_claims
+from namisync.db.claims import acquire_database_claim, hold_maintenance_claims
 from namisync.dispatcher import SessionCleanupPending
 from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
@@ -257,6 +258,274 @@ def desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     finally:
         value.registry.begin_close()
         value.service.close()
+
+
+@pytest.fixture
+def durable(desktop):
+    service = desktop.service
+    publish = service.prepare_recovery(
+        desktop.ledger.with_name("recovery.db"), pytest.fail, desktop.registry.bind_recovery_order,
+    )
+    publish()
+    assert service.adopt_database_contracts().state == "ready"
+    desktop.registry.save_release = service.save_task_release
+    desktop.store = service._recovery.store
+    return desktop
+
+
+def _save_fails(*args):
+    raise OSError("full")
+
+
+@pytest.mark.parametrize("role", ["ledger", "history"])
+def test_recovery_admission_names_maintenance_and_preserves_the_plan(durable, role):
+    d = durable
+    plan = d.planned()
+    before = d.store.read()
+    with acquire_database_claim(getattr(d, role), exclusive=True):
+        assert d.replace(plan) == {"error": "database_maintenance"}
+        assert d.store.read() == before
+    assert d.ended(d.replace(plan)) == "completed"
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_refused_close_leaves_the_saved_task_usable(durable, monkeypatch, bulk):
+    d = durable
+    plan = d.executed() if bulk else d.planned()
+    before = d.store.read()
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        if bulk:
+            result = d.registry.close_tasks(((plan.task_id, plan.session_id),))
+            assert result.tasks[0].disposition == "save_refused"
+        else:
+            with pytest.raises(RecoveryRefused):
+                d.close(plan)
+        assert d.store.read() == before
+    assert d.draft(plan)["options"] is not None
+    assert d.ended(d.replace(plan) if bulk else d.begin_execution(plan)) == "completed"
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_unconfirmed_close_keeps_the_task_blocked_and_reports_uncertainty(durable, monkeypatch, bulk):
+    d = durable
+    task = d.executed()
+    identity = {"task_id": task.task_id, "session_id": task.session_id}
+
+    def uncertain(*args):
+        raise RecoveryUncertain("offline")
+
+    monkeypatch.setattr(d.store, "commit", uncertain)
+    if bulk:
+        assert d.call("close_tasks", {"tasks": [identity]}) == {
+            "tasks": [{**identity, "disposition": "save_uncertain"}],
+        }
+    else:
+        assert d.call("close_task", identity) == {"error": "save_uncertain"}
+    assert task.task_id in d.listed()
+    assert "error" in d.call("edit_setup", {"task_id": task.task_id})
+
+
+def test_saved_rail_reserves_plan_again_before_late_publication(durable, monkeypatch):
+    d = durable
+    first, second = d.planned(), d.planned()
+    blank, = d.fill(3)
+    gate, submit = _Gate(), d.service._dispatcher.submit
+
+    def held(*args, **kwargs):
+        result = submit(*args, **kwargs)
+        if not gate.entered.is_set():
+            gate()
+        return result
+
+    def again(plan):
+        return d.registry.start_plan_again(
+            plan.task_id, source_mount=None, target_mount=None,
+            command_id=next(d.ids), wire_intent=("plan-again", plan.task_id),
+        )
+
+    monkeypatch.setattr(d.service._dispatcher, "submit", held)
+    _, join = _later(lambda: again(first))
+    try:
+        assert gate.entered.wait(WAIT_SECONDS)
+        scan = d.registry.start_setup_inventory(
+            blank, LocationCandidate.literal(str(d.source)),
+            command_id=next(d.ids), wire_intent=("start-inventory", blank),
+        )
+        assert d.ended(scan) == "completed"
+        later = again(second)
+        assert d.ended(later) == "completed"
+        assert list(d.listed()) == [first.task_id, second.task_id, blank, later.task_id]
+        assert d.store.read()[2].task_id == blank
+    finally:
+        gate.go.set()
+    earlier = join()
+    assert d.ended(earlier) == "completed"
+    assert list(d.listed()) == [task.task_id for task in d.store.read()] == [
+        first.task_id, second.task_id, blank, earlier.task_id, later.task_id,
+    ]
+
+
+def test_lost_acknowledgements_leave_one_task_then_none(durable, monkeypatch):
+    d = durable
+    def lost(conn):
+        conn.commit()
+        raise OSError("lost acknowledgement")
+    monkeypatch.setattr(d.store, "_commit", lost)
+    original = d.planned()
+    child = d.replace(original)
+    assert d.ended(child) == "completed"
+    assert [task.task_id for task in d.store.read()] == [child.task_id]
+    assert d.close(child) == "closed"
+    assert not d.store.read()
+
+
+def test_only_a_new_plan_can_finish_in_memory(durable, monkeypatch):
+    d = durable
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        plan = d.begin_plan()
+        snapshot = _wait_terminal_snapshot(d.registry, plan.task_id, plan.session_id)
+        assert snapshot["unsaved"] is True and snapshot["session_state"] == "completed"
+        _release_terminal(d.registry, plan.task_id, plan.session_id)
+        with pytest.raises(RecoveryRefused):
+            d.begin_scan()
+        assert d.replace(plan) == {"error": "save_refused"}
+    assert d.store.read() == ()
+    with pytest.raises(RecoveryRefused):
+        d.begin_execution(plan)
+    assert not list(d.target.iterdir())
+    assert d.close(plan) == "closed"
+
+
+def test_replacement_and_execution_never_fall_back_to_memory(durable, monkeypatch):
+    d = durable
+    plan = d.planned()
+    d.deselect(plan)
+    before = d.store.read()
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        assert d.replace(plan, accept_loss=True) == {"error": "save_refused"}
+        assert d.registry.recovery_order() == (plan.task_id,)
+        assert d.service.preview_selection(plan.request_id).revision == 1
+        d.reselect(plan)
+        with pytest.raises(RecoveryRefused):
+            d.registry.start_execution(
+                plan.task_id, request_id=plan.request_id, expected_revision=2,
+                destructive_acknowledged=False, command_id=next(d.ids), wire_intent=("execute",),
+            )
+        assert d.service.preview_selection(plan.request_id).state == "reviewing"
+        assert not list(d.target.iterdir())
+        assert d.store.read() == before
+    child = d.replace(plan)
+    assert d.ended(child) == "completed"
+    assert [task.task_id for task in d.store.read()] == [child.task_id]
+    assert d.registry.recovery_order() == (child.task_id,)
+
+
+def test_incomplete_host_order_cannot_drop_a_saved_task(durable, monkeypatch):
+    d = durable
+    plan = d.planned()
+    before = d.store.read()
+    monkeypatch.setattr(d.service._recovery, "_order", lambda: d.registry.recovery_order()[1:])
+    assert d.replace(plan) == {"error": "save_refused"}
+    assert d.store.read() == before
+    assert d.registry.recovery_order() == (plan.task_id,)
+
+
+def test_saved_rail_uses_host_order_and_original_setup_across_every_followup(durable):
+    d = durable
+    first, blank = d.fill(2)
+    execution = d.executed()
+    scan = d.registry.start_setup_inventory(
+        first, LocationCandidate.literal(str(d.source)),
+        command_id=next(d.ids), wire_intent=("start-inventory", first),
+    )
+    assert d.ended(scan) == "completed"
+    a, b = d.store.read()
+    assert (a.task_id, b.task_id) == (first, execution.task_id)
+    assert b.kind == "sync-execution" and b.last_run == execution.request_id
+    assert d.runtime.recovered_options(b) == OPTIONS
+    assert a.options is None and not a.unresolved and not b.unresolved
+    for begin in (d.begin_refresh, d.begin_integrity):
+        scan = begin(scan)
+        pending, untouched = d.store.read()
+        assert pending.unresolved and pending.request_id == scan.request_id
+        assert pending.folders == a.folders and pending.options is None and untouched == b
+        assert d.ended(scan) == "completed"
+    assert d.store.read()[0].last_run == scan.request_id
+    assert d.close(scan) == "closed"
+    assert d.store.read() == (b,)
+    assert blank in d.listed()
+
+
+@pytest.mark.parametrize("release_fails", [False, True])
+def test_saved_degraded_run_survives_a_canceled_scan_and_replacement(
+    durable, monkeypatch, release_fails,
+):
+    d = durable
+    scan = _degraded(d, "inventory", d.begin_scan)
+    with monkeypatch.context() as patch:
+        if release_fails:
+            patch.setattr(d.store, "_commit", _save_fails)
+        assert d.ended(scan) == "completed"
+    assert d.store.read()[0].unresolved == release_fails
+    canceled = _stopped(d, lambda: d.begin_refresh(scan))
+    child = d.replace(canceled)
+    assert d.ended(child) == "completed"
+    old, saved = d.store.read()
+    assert old.degraded and old.last_run == scan.request_id and not old.close_only
+    assert saved.predecessor_id == old.task_id and saved.predecessor_run == scan.request_id
+    assert saved.predecessor_session == canceled.session_id
+
+
+def test_replacing_a_retained_task_again_keeps_one_rail_order(durable):
+    d = durable
+    retained = _then(d, _degraded(d, "inventory", d.begin_scan))
+    child = _then(d, d.replace(retained))
+    grandchild = _then(d, d.replace(child))
+    assert list(d.listed()) == [retained.task_id, grandchild.task_id]
+    latest = _then(d, d.replace(retained))
+    expected = [retained.task_id, latest.task_id, grandchild.task_id]
+    assert [task.task_id for task in d.store.read()] == expected
+    assert d.store.read()[-1].predecessor_id == child.task_id
+    assert list(d.listed()) == expected
+
+
+def test_close_must_save_and_can_retry_after_a_failed_retirement(durable, monkeypatch):
+    d = durable
+    old = d.planned()
+    with monkeypatch.context() as patch:
+        patch.setattr(d.runtime, "drop_plan", _fail)
+        child = d.replace(old)
+        assert d.ended(child) == "completed"
+    predecessor, successor = d.store.read()
+    assert predecessor.close_only and successor.predecessor_id == old.task_id
+    assert d.listed()[child.task_id].predecessor.kept == "close-failed"
+    with monkeypatch.context() as patch:
+        patch.setattr(d.store, "_commit", _save_fails)
+        with pytest.raises(RecoveryRefused):
+            d.close(old)
+        assert "error" in d.call("edit_setup", {"task_id": old.task_id})
+        with pytest.raises(RecoveryRefused):
+            d.close(child)
+        assert child.task_id in d.listed()
+    assert d.close(child) == "closed"
+    assert d.store.read() == (predecessor,)
+    assert d.close(old) == "closed"
+    assert d.store.read() == ()
+
+
+def test_uncertain_commit_blocks_replay_and_never_starts(durable, monkeypatch):
+    d = durable
+    def uncertain(*args):
+        raise RecoveryUncertain("offline")
+    monkeypatch.setattr(d.store, "commit", uncertain)
+    with pytest.raises(RecoveryUncertain):
+        d.begin_plan()
+    with pytest.raises(RecoveryUncertain):
+        d.begin_scan()
+    assert not d.service._dispatcher.list() and d.store.read() == ()
 
 
 def _fail(*_args, **_kwargs):

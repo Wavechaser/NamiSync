@@ -793,9 +793,42 @@ Carry B3c's interrupted replacement forward for launch review. The instances
 were fixed together at `a24f3d5b`, without the reorganization test. Compare
 also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-and-act-on-what-happened).
 
+| Pause | Row | Mechanism | Area | Record | Acceptance |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-25 | C1 | The list and the save independently place a task among its neighbors | Task rail and recovery | C1 order cases below | Not applied |
+
 #### Recovery checkpoints
 
 - **M2-C1 One recovery writer and durable admission** (active, accepted 2026-12-25).
+  - **Order cases, 2026-12-25.** Both reached the registry and the service's
+    saved rail. The common decision is where a task belongs at reservation.
+
+    | Case in web `test_replace_task` | Consequence | Owner and check |
+    | --- | --- | --- |
+    | `test_saved_rail_reserves_plan_again_before_late_publication` | An earlier blank starts while Plan again awaits publication. The saved order can reverse the tabs. | Registry must include provisional reservations when supplying order. |
+    | `test_replacing_a_retained_task_again_keeps_one_rail_order` | A degraded A retains its place through A → B → C. B closes. A → D saves A,D,C but lists A,C,D. | Registry must insert the child directly after A even among descendants. |
+
+    **Recurrence.** The review found the same mechanism as A9 and
+    A13c, carried into B. Separate consumers decide the same fact on either
+    side of a transition. One still uses its earlier answer after the other
+    has changed. Compared BUG-0336, BUG-0337, BUG-0341 and BUG-0342 across
+    action retirement, review demand, capacity and execution projection.
+    Existing ledger identity, run outcome and missing-main cases do not
+    determine rail order. No earlier bug matched rail order, task order
+    or rail position directly. Both new cases are pre-commit regressions.
+
+    **C1 reorganization approved by the user, 2026-12-25.** Remove tied positions and service-side
+    insertion rules. Seed one ordered sequence in the registry with the
+    cold ids. Reserve shells and Plan again at the end and replacements
+    immediately after the predecessor. Publication keeps the position.
+    Refusal drops only its reservation and detach removes only its task.
+    Project the sequence onto published tasks for display and admitted
+    tasks for persistence. Refuse an incomplete projection. Challenge both
+    examples, reverse replies, refusal, detach, drafts, retained predecessors,
+    fresh admission beside cold ids and two cold reads. Any missing id or
+    disagreement disproves the design. Preserve the admission decision,
+    B9 routes and 127+1 bound. Apply once under fresh review. The C1 gate
+    and C2 dependency remain in force.
   - **First consumer.** Save Setup and admitted bindings at desktop admission.
     Read them on cold start. Retire on explicit task Close, never
     on session release or process teardown. Only admitted tasks count.

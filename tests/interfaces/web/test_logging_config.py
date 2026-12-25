@@ -187,6 +187,12 @@ class LeaseNative:
 
 
 class Service:
+    def prepare_recovery(self, path, confirm, order):
+        return lambda: None
+
+    def save_task_release(self, *args):
+        pass
+
     def validate_database_contracts(self):
         return SimpleNamespace(state="ready", reason=None, guidance=None)
 

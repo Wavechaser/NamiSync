@@ -1853,7 +1853,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         return phase.wrap(original_commands(**kwargs))
 
     def extension(_document: object, registry: object) -> dict[str, object]:
-        phase.bind(registry)
         return {"execution_review_test_control": _test_spec(lambda _payload: phase.snapshot())}
 
     def begin(window: object) -> None:
@@ -1865,7 +1864,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(host, "_production_commands", commands))
-        stack.enter_context(headed_command_extension(host, extension))
+        stack.enter_context(headed_command_extension(host, extension, seed_tasks=phase.bind))
         stack.enter_context(recorder.attach(host, retained, begin))
         stack.enter_context(patch.object(LocalWorkflowRuntime, "open_verify", open_verify))
         code = host.run_desktop(AppPaths.from_root(arguments.data_dir), DesktopInstanceIdentity(arguments.mutex, arguments.title), startup_error=lambda _message: recorder.fail("startup", "DesktopStartupError"))

@@ -1122,11 +1122,10 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
         else:
             _drive(window, queue, recorder, retained, arguments.screenshot)
 
-    def extension(_document: object, registry: object) -> dict[str, object]:
+    def seed_tasks(registry: object) -> None:
         queue.bind(registry)
         if burst is not None:
             burst.bind(registry)
-        return {}
 
     try:
         with ExitStack() as stack:
@@ -1136,7 +1135,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
             if burst is not None:
                 stack.enter_context(patch.object(
                     bridge.BridgeDispatcher, "_dispatch", burst.dispatch(bridge.BridgeDispatcher._dispatch)))
-            stack.enter_context(headed_command_extension(host, extension))
+            stack.enter_context(headed_command_extension(host, lambda *_: {}, seed_tasks=seed_tasks))
             stack.enter_context(recorder.attach(host, retained, drive))
             code = host.run_desktop(
                 AppPaths.from_root(arguments.data_dir),

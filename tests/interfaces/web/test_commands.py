@@ -1338,7 +1338,11 @@ def test_bulk_close_refuses_invalid_or_mismatched_registry_result(result) -> Non
         _invoke(commands["close_tasks"], {"tasks": [{"task_id": TASK_ID, "session_id": SESSION_ID}]})
 
 
-def test_bulk_close_item_admits_only_its_three_dispositions() -> None:
+def test_bulk_close_item_admits_save_errors_only_for_started_tasks() -> None:
+    for disposition in ("save_refused", "save_uncertain"):
+        BulkTaskCloseItemView(TASK_ID, SESSION_ID, disposition)
+        with pytest.raises(ValueError):
+            BulkTaskCloseItemView(TASK_ID, None, disposition)
     for disposition in ("pending", "canceled", None):
         with pytest.raises(ValueError):
             BulkTaskCloseItemView(TASK_ID, SESSION_ID, disposition)

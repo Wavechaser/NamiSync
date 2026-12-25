@@ -115,6 +115,12 @@ TABLE: dict[str, Entry] = {
         "a path text NamiSync refuses: each command's input or configuration "
         "handler names which of its paths",
     ),
+    "namisync.core.recovery.RecoveryRefused": Unreachable(
+        "only the desktop owner writes or discards saved tasks"
+    ),
+    "namisync.core.recovery.RecoveryUncertain": Unreachable(
+        "only the desktop owner commits saved task changes"
+    ),
     "namisync.core.root_authority.RootAuthorityError": Site(
         ("_run_sync", "_run_location_workflow"),
         "an unusable root: each command's input handler names its roots",
@@ -180,6 +186,9 @@ TABLE: dict[str, Entry] = {
     "namisync.db.recorder.MappingValidationError": _WRITERS,
     "namisync.db.recorder.StaleRecordingError": _WRITERS,
     "namisync.db.recorder.VolumeRebindRequired": _WRITERS,
+    "namisync.db.recovery.RecoveryRejected": Unreachable(
+        "the CLI only checks saved work for maintenance, which converts rejection to OSError"
+    ),
     "namisync.db.repositories.ExecutionEvidenceSubjectLimitError": _LIMIT,
     "namisync.db.repositories.InventoryCursorError": Row(
         _USAGE, "input", "listing-cursor", "Input error",

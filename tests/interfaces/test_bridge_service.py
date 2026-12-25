@@ -2186,6 +2186,45 @@ def test_br_g_16_close_and_retry_do_not_replay_a_closed_session() -> None:
     assert len(dispatcher.submissions) == 2
 
 
+@pytest.mark.parametrize("lost", ["before", "after", "dispatcher"])
+def test_desktop_task_publication_recovers_the_original_receipt(tmp_path, monkeypatch, lost):
+    from namisync.interfaces.web.drain import TaskRegistry
+    from tests.interfaces.web._drain_fixtures import _release_terminal, _start, _wait_terminal_snapshot
+
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        registry = TaskRegistry(service)
+        publish = service.prepare_recovery(
+            tmp_path / "recovery.db", pytest.fail, registry.bind_recovery_order,
+        )
+        service.initialize_database_contracts()
+        publish()
+        assert service.adopt_database_contracts().state == "ready"
+        owner, method = ((service._dispatcher, "submit") if lost == "dispatcher"
+                         else (service._lifecycle, "publish_start"))
+        original = getattr(owner, method)
+        calls = []
+        def interrupt(*args, **kwargs):
+            calls.append(True)
+            if lost != "before":
+                original(*args, **kwargs)
+            raise OSError("lost publication")
+        monkeypatch.setattr(owner, method, interrupt)
+        started = _start(registry, source=str(source), target=str(target))
+        assert _start(registry, source=str(source), target=str(target)) == started
+        assert calls == [True]
+        assert not service._lifecycle._admissions
+        assert len(service._dispatcher.list()) == 1
+        assert _wait_terminal_snapshot(registry, started.task_id, started.session_id)["session_state"] == "completed"
+        _release_terminal(registry, started.task_id, started.session_id)
+        saved, = service._recovery.store.read()
+        assert (saved.task_id, saved.request_id, saved.session_id) == (
+            started.task_id, started.request_id, started.session_id,
+        )
+
+
 def test_task_receipt_publication_does_not_reread_dispatcher_after_attach(
     tmp_path: Path,
 ) -> None:

@@ -57,11 +57,11 @@ class AppPathLease:
         self._lock = Lock()
 
     def bind_databases(self) -> None:
-        """Pin both published database files before the runtime admits work."""
+        """Pin all published database files before the runtime admits work."""
 
         opened: dict[Path, object] = {}
         try:
-            for path in (self._paths.ledger, self._paths.history):
+            for path in (self._paths.ledger, self._paths.history, self._paths.recovery):
                 with self._lock:
                     if path in self._handles:
                         continue
@@ -100,6 +100,7 @@ class AppPaths:
     root: Path
     ledger: Path
     history: Path
+    recovery: Path
     settings: Path
     ui_state: Path
     logs: Path
@@ -151,6 +152,7 @@ class AppPaths:
             root=resolved,
             ledger=resolved / "ledger.db",
             history=resolved / "history.db",
+            recovery=resolved / "recovery.db",
             settings=resolved / "settings.json",
             ui_state=resolved / "ui-state.json",
             logs=logs,
@@ -194,6 +196,7 @@ class AppPaths:
         for artifact in (
             self.ledger,
             self.history,
+            self.recovery,
             self.settings,
             self.ui_state,
             self.logs,

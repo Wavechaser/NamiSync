@@ -451,6 +451,28 @@ def _instance(main_file: Path) -> str:
 # --- a ready pair ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("role", ["ledger", "history"])
+def test_cli_maintenance_checks_only_the_affected_desktop_store(tmp_path: Path, role: str) -> None:
+    ledger, history = _pair(tmp_path)
+    backups = _backup(ledger, history)
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+    other_ledger, other_history = _pair(elsewhere)
+    flags = _flags(ledger, other_history) if role == "ledger" else _flags(other_ledger, history)
+    store = tmp_path / "recovery.db"
+    store.write_bytes(b"unreadable")
+    before = (ledger.read_bytes(), history.read_bytes())
+    for action in (["restore", role, str(backups[role])], ["reset", role, "--review-only"]):
+        run = _main([*action, *flags])
+        assert run.code != EXIT_SUCCESS and "Saved tasks" in run.err, run
+    assert (ledger.read_bytes(), history.read_bytes()) == before
+    assert store.read_bytes() == b"unreadable"
+    assert not list(tmp_path.glob("recovery.db*claim"))
+    other = "history" if role == "ledger" else "ledger"
+    assert _main(["restore", other, str(backups[other]), *flags]).code == EXIT_SUCCESS
+    assert not list(elsewhere.glob("recovery*"))
+
+
 def test_a_ready_pair_checks_backs_up_and_restores_each_role(tmp_path: Path) -> None:
     ledger, history = _pair(tmp_path)
     flags = _flags(ledger, history)

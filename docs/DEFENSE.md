@@ -839,9 +839,10 @@ or monotone: after failure or interruption, the whole cleanup call sequence may
 repeat from current owner truth, while every completed observable effect remains
 unique. Dispatcher close itself stays strict; only a sealed exact application
 settlement may interpret `SessionNotFound` as its already-absent postcondition.
-Dispatcher `_AdmissionCleanup` remains unchanged, and this contract
-makes no recovery claim across the inherited gap from `Dispatcher.submit`
-return to application start publication.
+Dispatcher `_AdmissionCleanup` applies before acceptance. For a desktop
+task the [admission decision](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)
+survives loss of service publication. The exception for an explicitly
+unsaved planning task grants no execution authority.
 
 Appearance enhancement and publication are T1-degradable after the window's
 opaque base surface is known safe. Configuration, observation, read, or

@@ -956,8 +956,9 @@ both fail and the blank task stays usable.
 A bulk close cancels nothing and waits for no session to start or end: such a
 task is kept. Shutdown keeps the tasks it has not reached, and one it overtakes
 between the claim and the close answers `failed`. One failed close leaves the
-others unaffected. As after a failed single Close, an ended task is then left only
-its own Close.
+others unaffected. A definite refusal to save before cleanup restores the
+task's earlier actions. An uncertain save directs the user to reopen the
+app. Once cleanup has started, an ended task is left only its own Close.
 
 #### Replacing a task
 
@@ -1012,21 +1013,29 @@ selection, session and slot as they were:
 4. Options and folders are admitted afresh.
 5. The lifecycle claims the new task's slot.
 6. The new task owns its provisional delivery state and its one start response.
-7. The Dispatcher admits the session. If the old task will close, its plan and
-   selection are retired as the last act of the admission attachment. Every
-   admission refusal comes before that point, and the session cannot run until
-   the attachment returns, so the replaced plan is gone before the new one can be
-   saved. A start that fails after that point, which only a closing process can
-   cause, leaves the old task listed without its plan.
+7. After attachment the desktop saves the successor and the old task's
+   disposition in one transaction. A refusal preserves the review and
+   selection. Only acceptance permits retirement of the old plan. A task
+   awaiting that cleanup can only be closed.
 8. The new task is published directly after the old one in the list, with its
    predecessor record.
 9. The old task takes the ordinary Close and drop path, tombstone included. If
    that fails, the start still stands: both tasks stay, the reason becomes
    `close-failed`, and only Close works on the old one.
 
-The new task alone keeps the predecessor record (task, session, run token and
-reason) in process memory. A list read reports the reason only while the old task
-is still listed.
+The child keeps the predecessor task, session and run token. While the
+old task remains listed, its disposition determines the reason shown.
+
+The registry owns a single ordered sequence of task ids. It starts with
+the saved ids. A new shell or Plan again reserves a place at the end.
+A replacement reserves the place immediately after its predecessor.
+Publication leaves the order intact. Refusal removes only the new
+reservation and detach removes only the departing task. The list shows
+published tasks in this order. A save uses the same sequence for admitted
+tasks, skipping drafts and refusing to drop a saved id it cannot place.
+Release saves the run facts on the existing row. If this save fails,
+the result remains visible and the durable attempt stays unresolved.
+The next successful transaction carries the known facts forward.
 
 One limit: the retained reply to `replace_task` lives only as long as the task it
 started. If the old task was kept for its audit and the new one has since closed, an
@@ -1086,10 +1095,10 @@ the workflow validation graph before raising the existing unchained
 `SyncPathInputError`; bridge and host code retain only their final adapter
 failure frame.
 
-Dispatcher's existing `_AdmissionCleanup` remains unchanged. The application
-cleanup contract does not claim recovery across the inherited gap between
-`Dispatcher.submit` returning and application start publication; closing that
-gap requires separate dispatcher/application reconciliation.
+The [dispatcher](DISPATCHER.md) owns rollback before acceptance. Desktop
+task admission binds the task, request and session before the first event.
+Losing service publication after that point leaves the original admission
+in force. The desktop never resubmits the operation to recover its reply.
 
 ### Session observation and task snapshots
 

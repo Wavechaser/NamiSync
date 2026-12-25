@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from namisync.dispatcher import retire_exception_graph
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
-from namisync.workflows import RememberedLocationReplaced
+from namisync.workflows import RecoveryRefused, RecoveryUncertain, RememberedLocationReplaced
 from namisync.workflows.views import (
     OperationResultView, SessionRecordView, validate_operation_result_view,
     validate_session_record_view,
@@ -120,6 +120,8 @@ _ERROR_MESSAGES = {
         "Close a finished task, then try again."
     ),
     "admission_busy": "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
+    "save_refused": "The task change could not be saved. Try again.",
+    "save_uncertain": "The task change could not be confirmed. Close and reopen NamiSync to review its current state.",
     "maintenance_pending": "NamiSync is finishing maintenance. Try again in a moment.",
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
@@ -1048,6 +1050,10 @@ class BridgeDispatcher:
         except TaskUnavailableError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "task_unavailable")
+        except (RecoveryRefused, RecoveryUncertain) as error:
+            code = "save_uncertain" if isinstance(error, RecoveryUncertain) else "save_refused"
+            retire_exception_graph(error)
+            return self._failure(request_id, name, code)
         except TaskAdmissionBusyError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "admission_busy")

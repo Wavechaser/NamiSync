@@ -1854,6 +1854,22 @@ def test_lifecycle_capacity_singleflights_owner_and_joiner_at_limit() -> None:
     assert joiner_results[0].replay == owner_results[0][1]
 
 
+def test_staged_desktop_start_is_invisible_until_commit_and_survives_shutdown():
+    lifecycle = TaskLifecycle()
+    command, session, request = "1"*32, "2"*32, "3"*32
+    task = lifecycle.begin_task_start(command, ())
+    admission = lifecycle.begin_admission("task-plan", command, (), task_id=task.task_id)
+    lifecycle.attach_session(admission, session)
+    assert lifecycle.stage_start(admission, session, request) is None
+    with pytest.raises(LifecycleAssociationError):
+        lifecycle.stage_start(admission, "4"*32, request)
+    assert not lifecycle._start_receipts
+    lifecycle.close()
+    _, receipt = lifecycle.publish_start(admission, session, request, committed=True)
+    assert receipt.task_id == task.task_id
+    assert lifecycle.begin_admission_rollback(admission) is None
+
+
 def test_lifecycle_task_start_publication_replays_one_receipt() -> None:
     lifecycle = TaskLifecycle()
     command_id = f"{51_101:032x}"

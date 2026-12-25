@@ -44,6 +44,8 @@ export const ERROR_MESSAGES = Object.freeze({
   task_capacity: `All ${TASK_CAPACITY} task slots are in use, including the one kept for replacing a task. Close a finished task, then try again.`,
   task_slot_reserved: `The last of ${TASK_CAPACITY} task slots is kept for replacing a task. Close a finished task, then try again.`,
   admission_busy: "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
+  save_refused: "The task change could not be saved. Try again.",
+  save_uncertain: "The task change could not be confirmed. Close and reopen NamiSync to review its current state.",
   maintenance_pending: "NamiSync is finishing maintenance. Try again in a moment.",
   database_maintenance:
     "Database maintenance is in progress. Wait for it to end, then start this again.",
@@ -383,6 +385,7 @@ const CAUSES = Object.freeze({
   plan_again_wait: { text: "Wait for the current action, then try Plan again." },
   creating_plan: { text: "Creating plan…" },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },
+  unsaved_plan: { text: "This task could not be saved and will be lost on exit. Execute is unavailable." },
   folder_check_canceled: { text: "Folder check canceled. Nothing was started." },
   setup_draft_opening: { text: "Checking this task's folders…" },
   setup_draft_pending: { text: "The folder check is still pending. Wait, or go back to the task." },

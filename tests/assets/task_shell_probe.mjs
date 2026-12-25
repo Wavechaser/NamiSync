@@ -4138,6 +4138,11 @@ for (const order of ["reply-first", "lifecycle-first", "round-trip", "fixed-canc
   planOpens.at(-1).resolve(summary);
   await turns();
   assert.deepEqual(controls(), [null, true, true], "busy before Close leaves the task usable");
+  await refuse("save_refused");
+  planOpens.at(-1).resolve(summary);
+  await turns();
+  assert.deepEqual(controls(), [null, true, true], "a refused save leaves the task usable");
+  assert.equal(task.causes.error?.code, "save_refused");
   const opens = planOpens.length;
   await refuse("task_unavailable");
   assert.deepEqual(controls(), ["close", false, false], "a released session failed after retirement");
@@ -4152,6 +4157,9 @@ for (const order of ["reply-first", "lifecycle-first", "round-trip", "fixed-canc
   assert.notEqual(task.attempts.start.form, form, "selecting a retired task still reads Setup");
   assert.equal(planOpens.length, opens, "a retired task cannot reopen its Plan");
   assert.equal(renderedView(task).unclosedNotice?.code, "close_refused");
+  await refuse("save_uncertain");
+  assert.equal(renderedView(task).unclosedNotice?.code, "save_uncertain");
+  assert.equal(renderedView(task).closeBlockReason?.code, "save_uncertain");
   planSetups.delete(id);
 }
 

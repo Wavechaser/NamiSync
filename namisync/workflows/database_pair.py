@@ -35,6 +35,7 @@ from namisync.db.contracts import (
     retry_database_validation,
 )
 from namisync.db.maintenance import DatabaseCreationFailed, create_database, database_exists
+from namisync.db.recovery import RECOVERY_NAME
 from namisync.db.migration import (
     DatabaseBackupFailed,
     DatabaseMigration,
@@ -155,6 +156,11 @@ def require_distinct_database_paths(ledger: Path, history: Path) -> None:
 
     if same_place(ledger, history):
         raise ValueError("ledger and history databases must use distinct paths")
+    for store in {ledger.parent / RECOVERY_NAME, history.parent / RECOVERY_NAME}:
+        for main in (ledger, history):
+            if (file_set_member(main, store, ("", *DATABASE_FILE_SUFFIXES)) is not None
+                    or file_set_member(store, main, DATABASE_FILE_SUFFIXES) is not None):
+                raise ValueError("ledger and history must be distinct from the recovery database")
     for role, main, other_role, other in (
         ("history", history, "ledger", ledger), ("ledger", ledger, "history", history),
     ):

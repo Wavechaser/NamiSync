@@ -26,6 +26,9 @@ from namisync.dispatcher import (
     WorkflowRegistration,
 )
 from namisync.workflows import (
+    RecoveryFolder as _AdmittedFolder,
+    RecoveryRefused,
+    RecoveryUncertain,
     BASELINE_KIND,
     CommitMismatch,
     CommitToken,
@@ -162,6 +165,7 @@ from namisync.interfaces.session_observer import (
     SessionSink,
     SessionUpdate,
 )
+from namisync.interfaces.task_recovery import TaskRecovery
 from namisync.interfaces.task_lifecycle import (
     LifecycleAssociationError,
     LifecycleMaintenanceTimeoutError,
@@ -177,6 +181,7 @@ from namisync.interfaces.task_lifecycle import (
 from namisync.interfaces.task_port import (
     _PlanSelectionSummary,
     TaskCloseView,
+    TaskCloseSaveRefused,
     TaskDeliveryFactory,
     TaskDeliverySink,
     TaskIntentConflictError,
@@ -258,14 +263,6 @@ class _TaskSubmission:
     detail_owner: tuple[str, str] | None = None
     # A first session's Setup record, kept with the task once it is published.
     setup: _TaskSetup | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _AdmittedFolder:
-    """One admitted folder as its volume knows it: no mount and no ledger id."""
-
-    volume_id: VolumeId
-    relative_path: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -525,6 +522,8 @@ class _ExecutionAdmission:
 class NamiSyncService:
     """Compose the local runtime, dispatcher, and session observer."""
 
+    _recovery: TaskRecovery | None = None
+
     def __init__(
         self,
         ledger_path: str | Path,
@@ -580,6 +579,37 @@ class NamiSyncService:
         self._runtime_closed = False
         self._observer_closed = False
 
+    def prepare_recovery(
+        self, path: Path, confirm: Callable[[str], bool],
+        bind_order: Callable[[tuple[str, ...]], Callable[[], tuple[str, ...]]],
+    ) -> Callable[[], None]:
+        self._require_open()
+        store, tasks = self._runtime.prepare_recovery(path, lambda: confirm(
+            "NamiSync cannot read this saved task format. Discard ALL saved tasks? "
+            "This cannot be undone. History and your files will stay intact."
+        ))
+        order = bind_order(tuple(task.task_id for task in tasks))
+        self._recovery = TaskRecovery(store, tasks, order)
+        self._recovery_ready = False
+        return self._runtime.publish_recovery
+
+    def discard_repair_blockers(self, confirm: Callable[[str], bool]) -> None:
+        self._runtime.discard_repair_blockers(lambda: confirm(
+            "Saved work prevents database repair. Discard the tasks blocking repair? "
+            "This cannot be undone. Other tasks, History and your files will stay intact."
+        ))
+
+    def save_task_release(
+        self, task_id: str, session_id: str, last_run: str | None, degraded: bool,
+        lost_inventory_audit: str | None,
+    ) -> None:
+        if self._recovery is not None:
+            try:
+                self._recovery.release(task_id, session_id, last_run, degraded, lost_inventory_audit)
+            except (RecoveryRefused, RecoveryUncertain):
+                # Keep the visible result and leave this attempt unresolved on disk.
+                logging.getLogger("namisync").warning("task.release_save_failed")
+
     def validate_database_contracts(self) -> DatabaseContractView:
         """Classify the database pair through the read-only workflow preflight."""
 
@@ -608,9 +638,9 @@ class NamiSyncService:
         """
 
         self._require_open()
-        return _database_contract_view(
-            self._runtime.adopt_database_contracts()
-        )
+        contract = _database_contract_view(self._runtime.adopt_database_contracts())
+        self._recovery_ready = contract.state == "ready"
+        return contract
 
     def initialize_database_contracts(self) -> DatabaseContractView:
         """Publish a fresh pair as one coordinated application operation."""
@@ -1224,7 +1254,7 @@ class NamiSyncService:
         task_id: str | None = None,
         prepare: Callable[[], object] | None = None,
         execution: _ExecutionAdmission | None = None,
-        on_attached: Callable[[], None] | None = None,
+        replacement: tuple[str, str, bool] | None = None,
     ) -> object:
         """Run one task start: guard, receipt replay, prepare, claim, build,
         admit and publish, with one cleanup for every failure after the claim.
@@ -1232,7 +1262,7 @@ class NamiSyncService:
         ``build`` runs after the claim and calls ``attach`` where its flavour
         creates the delivery sink; it returns the submission or a declined
         execution view. ``prepare`` may decline too, before anything is
-        claimed. ``on_attached`` is ``_submit_session``'s.
+        claimed. Replacement retires the prior review only on acceptance.
         """
 
         with self._lifecycle.command_guard(command_id):
@@ -1283,9 +1313,13 @@ class NamiSyncService:
                     execution=execution,
                     ledger_epoch=ledger_epoch,
                     setup=built.setup,
-                    on_attached=on_attached,
+                    replacement=replacement,
                 )
-                return built.publish(receipt, session_id)
+                result = built.publish(receipt, session_id)
+                if (type(result) is TaskStartOutcome and self._recovery is not None
+                        and self._recovery.unsaved(receipt.request_id)):
+                    return replace(result, unsaved=True)
+                return result
             except BaseException as error:
                 if execution is None or execution.session is None:
                     self._lifecycle.abort_task_start(started.task_id)
@@ -1853,11 +1887,6 @@ class NamiSyncService:
                 return (setup.options, *_require_admitted_pair(*admitted))
             return _require_admitted_folder(*admitted)
 
-        def retire():
-            _setup, plan_request_id = self._task_setup(old_task_id)
-            if plan_request_id is not None:
-                self.drop_plan(plan_request_id)
-
         kind = "task-plan" if task_kind == PLAN_KIND else "task-inventory"
         return self._start_task_session(
             command_id,
@@ -1875,7 +1904,7 @@ class NamiSyncService:
                 else self._build_inventory_setup
             ),
             delivery_factory=delivery_factory,
-            on_attached=retire if retire_plan else None,
+            replacement=(old_task_id, session_id, retire_plan),
         )
 
     def start_plan(
@@ -2541,6 +2570,8 @@ class NamiSyncService:
         task: bool,
         expected_token: CommitToken | None = None,
     ) -> ExecutionSelection | ExecutionAdmissionView:
+        if self._recovery is not None and self._recovery.unsaved(request_id):
+            raise RecoveryRefused("An unsaved plan cannot execute.")
         state, artifact = self._selection_state(request_id)
         with self._lock:
             if self._plan_selections.get(request_id) is not state:
@@ -3512,14 +3543,9 @@ class NamiSyncService:
         execution: _ExecutionAdmission | None = None,
         ledger_epoch: int | None = None,
         setup: _TaskSetup | None = None,
-        on_attached: Callable[[], None] | None = None,
+        replacement: tuple[str, str, bool] | None = None,
     ) -> tuple[SessionId, StartReceipt]:
-        """Admit and publish one session.
-
-        ``on_attached`` is the attachment's last act: every admission refusal
-        but a closing dispatcher's is behind it, and the dispatcher cannot
-        schedule the session until the attachment returns.
-        """
+        """Attach first, durably accept desktop tasks, then publish one session."""
 
         self._require_open()
         try:
@@ -3546,6 +3572,57 @@ class NamiSyncService:
                 raise
             self._lifecycle.complete_admission_rollback(claim)
 
+        recovery = self._recovery if task_id is not None else None
+        accepted: tuple[SessionId, StartReceipt] | None = None
+
+        def retire() -> None:
+            if replacement is not None and replacement[2]:
+                _, plan_request_id = self._task_setup(replacement[0])
+                if plan_request_id is not None:
+                    self.drop_plan(plan_request_id)
+
+        def commit(session_id: SessionId) -> None:
+            nonlocal accepted
+            assert recovery is not None and task_id is not None
+            if not self._recovery_ready:
+                raise RecoveryRefused("The desktop databases have not been adopted.")
+            prior = self._lifecycle.stage_start(admission, str(session_id), request_id)
+            saved = False
+            try:
+                with self._runtime.recovery_admission():
+                    recovery.admit(
+                        task_id, str(session_id), kind, request_id, prior,
+                        None if setup is None else setup.folders,
+                        None if setup is None else self._runtime.recovery_options(setup.options),
+                        replacement,
+                    )
+                    saved = True
+            except BaseException as error:
+                if not saved:
+                    raise
+                # The claims were being released after acceptance.
+                retire_exception_graph(error)
+            if execution is not None:
+                execution.session = ExecutionSession(request_id, str(session_id))
+            try:
+                _, receipt = self._lifecycle.publish_start(
+                    admission, str(session_id), request_id, setup=setup, committed=True,
+                )
+            except BaseException as error:
+                # Publication is idempotent by admission token, even if the
+                # first call lost its return after installing the receipt.
+                retire_exception_graph(error)
+                receipt = self._lifecycle.recover_committed_start(
+                    admission, str(session_id), request_id, setup,
+                )
+            accepted = session_id, receipt
+            try:
+                retire()
+            except BaseException as error:
+                # The old task is already Close-only. Its ordinary Close
+                # retries the cleanup, without withdrawing this admission.
+                retire_exception_graph(error)
+
         def attach(
             session_id: SessionId,
             stream: EventStream,
@@ -3567,8 +3644,8 @@ class NamiSyncService:
                         observation_sink,
                         stream,
                     )
-                if on_attached is not None:
-                    on_attached()
+                if recovery is None:
+                    retire()
             except BaseException:
                 if stream_needs_close:
                     try:
@@ -3581,9 +3658,14 @@ class NamiSyncService:
 
         try:
             session_id = self._submit(
-                kind, request, AdmissionAttachment(attach, rollback), ledger_epoch,
+                kind, request, AdmissionAttachment(
+                    attach, rollback, commit=commit if recovery is not None else None,
+                ), ledger_epoch,
             )
         except BaseException as error:
+            if accepted is not None:
+                retire_exception_graph(error)
+                return accepted
             try:
                 rollback()
             except BaseException as cleanup_error:
@@ -3591,6 +3673,8 @@ class NamiSyncService:
             if task_id is not None and isinstance(error, SessionCleanupPending):
                 raise TaskAdmissionBusyError("session admission is busy") from None
             raise
+        if accepted is not None:
+            return accepted
         if execution is not None:
             execution.session = ExecutionSession(request_id, str(session_id))
         try:
@@ -3688,6 +3772,12 @@ class NamiSyncService:
                 terminal_digest=terminal_digest,
                 dispatcher_truth_observed=dispatcher_truth_observed,
             )
+            retired = True
+            if retire_plan and task_id is not None and self._recovery is not None:
+                try:
+                    retired = self._recovery.retire(task_id, session_id)
+                except RecoveryRefused as error:
+                    raise TaskCloseSaveRefused(str(error)) from error
             self._capture_task_execution_review(
                 work,
                 task_id,
@@ -3723,13 +3813,15 @@ class NamiSyncService:
                         self._drop_exact_plan_selection(work.plan_token)
                         self._lifecycle.complete_plan_retirement(retirement)
                         retirement = None
+            if not retired:
+                self._recovery.retire(task_id, session_id, cleaned=True)
             self._lifecycle.complete_settlement(work)
             if retire_plan and task_id is not None:
                 self._drop_task(task_id, detach)
-        except BaseException:
+        except BaseException as error:
             if retirement is not None:
                 self._lifecycle.abandon_plan_retirement(retirement)
-            self._lifecycle.abandon_settlement(claim)
+            self._lifecycle.abandon_settlement(claim, save_refused=isinstance(error, TaskCloseSaveRefused))
             raise
 
     def _reconcile_terminal_delivery(

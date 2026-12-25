@@ -138,6 +138,10 @@ and progress and control capabilities. No raw Progress or outcome map
 crosses with this observation. A new Gap clears both IDs. Terminal
 delivery retains them.
 
+A planning task admitted only in memory carries the optional snapshot
+field `unsaved: true`. It warns of loss on exit and disables Execute.
+The service enforces this independently of the page.
+
 `verify_entered` keeps evidence of a brief linked verification through
 completion. A zero-item final phase alone cannot establish entry.
 `lifecycle_changes` distinguishes a round trip from unchanged controls. It does
@@ -606,6 +610,8 @@ service shutdown retryable.
 | `planning_refused` | NamiSync could not start a plan for those folders. Review both folders and try again. |
 | `task_unavailable` | That desktop task is no longer available. |
 | `task_capacity` | All 128 task slots are in use, including the one kept for replacing a task. Close a finished task, then try again. |
+| `save_refused` | The task change could not be saved. Try again. |
+| `save_uncertain` | The task change could not be confirmed. Reopen NamiSync to check saved tasks. |
 | `task_slot_reserved` | The last of 128 task slots is kept for replacing a task. Close a finished task, then try again. |
 | `admission_busy` | NamiSync is busy starting or cleaning up a session. Try again in a moment. |
 | `maintenance_pending` | NamiSync is finishing maintenance. Try again in a moment. |
@@ -752,7 +758,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v7 | 30 s client / 25 s server, repeatable read |
 | `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `close_task` | `{task_id:TaskId,session_id:null\|HexId}` | `{task_id:TaskId,session_id:null\|HexId,disposition:"pending"\|"closed"}` | observed original result; 5 s feedback; no mutation replay |
-| `close_tasks` | `{tasks:[{task_id:TaskId,session_id:null\|HexId}]}`, 1 to 128 entries with distinct task ids | `{tasks:[{task_id:TaskId,session_id:null\|HexId,disposition:"closed"\|"kept"\|"failed"}]}`, one per entry in request order. `closed`: closed now, or no longer listed. `kept`: not [safe to close](INTERFACES.md#closing-several-tasks), and nothing was done to it. `failed`: its close began and did not finish; the others went on | async-small; observed original result; 5 s feedback; no mutation replay |
+| `close_tasks` | `{tasks:[{task_id:TaskId,session_id:null\|HexId}]}`, 1 to 128 entries with distinct task ids | `{tasks:[{task_id:TaskId,session_id:null\|HexId,disposition:"closed"\|"kept"\|"failed"\|"save_refused"\|"save_uncertain"}]}`, one per entry in request order. A closed task is gone. A [kept task](INTERFACES.md#closing-several-tasks) was left alone. A failed Close did not finish. A refused save preserves prior actions and an uncertain one requires reopening. Both count as failures and apply only to session tasks. | async-small; observed original result; 5 s feedback; no mutation replay |
 | `read_cosmetic_section` | `{section:"appearance",value_version:1,applied_presentation_revision:SafeInt\|null}` | `{section:"appearance",value_version:1,revision:SafeInt,dirty:boolean,value:{theme:Theme}}` | 5 s; one identical-payload retry |
 | `replace_cosmetic_section` | `{section:"appearance",value_version:1,expected_revision:SafeInt,value:{theme:Theme}}` | same cosmetic snapshot plus `disposition:"applied"\|"noop"\|"conflict"` | current-state recovery; 5 s feedback; no mutation replay |
 

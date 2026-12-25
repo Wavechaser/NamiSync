@@ -20,6 +20,7 @@ from namisync.interfaces.task_port import (
     BulkTaskCloseItemView,
     BulkTaskCloseView,
     TaskCloseRequestView,
+    TaskCloseSaveRefused,
     TaskCloseView,
     TaskDeliveryFactory,
     TaskDeliveryUpdate,
@@ -62,6 +63,8 @@ from namisync.workflows.views import (
 from namisync.workflows.execution_review import RETAINED_EXECUTION_READ_LIMIT
 from namisync.workflows.inventory import LocationCandidate, RememberedLocations
 from namisync.workflows import (
+    RecoveryRefused,
+    RecoveryUncertain,
     CopiedSubjectScope,
     ExecutionEvidenceResult,
     ExecutionEvidenceWindow,
@@ -111,6 +114,8 @@ _START_FAILURE_INTERRUPTED = "interrupted"
 _START_FAILURE_GENERIC = "start_failed"
 _START_FAILURES = MappingProxyType(
     {
+        "save_refused": (RecoveryRefused, "task change was not saved"),
+        "save_uncertain": (RecoveryUncertain, "task change could not be confirmed"),
         _START_FAILURE_OBSERVATION_CONFLICT: (
             ObservationConflictError,
             "task start observation conflicted",
@@ -148,6 +153,10 @@ _START_FAILURES = MappingProxyType(
 )
 
 def _classify_start_failure(error: BaseException) -> str:
+    if isinstance(error, RecoveryRefused):
+        return "save_refused"
+    if isinstance(error, RecoveryUncertain):
+        return "save_uncertain"
     if isinstance(error, TaskAdmissionBusyError):
         return _START_FAILURE_ADMISSION_BUSY
     if isinstance(error, TaskMaintenancePendingError):
@@ -317,6 +326,7 @@ class _TaskState:
     # only as a session is released; what each run did is told elsewhere.
     last_run_token: str | None = None
     run_degraded: bool = False
+    unsaved: bool = False
     closing: bool = False
     retiring: bool = False
     start_command_id: str | None = None
@@ -556,6 +566,7 @@ class TaskRegistry:
         self._plan_views: dict[str, PlanReviewState] = {}
         self._inventory_views: dict[str, InventoryReviewState] = {}
         self._provisional: dict[str, _TaskState] = {}
+        self._rail: list[str] = []
         self._start_responses: OrderedDict[str, _StartResponse] = OrderedDict()
         self._close_receipts: OrderedDict[
             tuple[str, str | None], TaskCloseView | TaskShellView
@@ -564,6 +575,27 @@ class TaskRegistry:
         # is withheld until the slot is released.
         self._closes_in_flight: set[tuple[str, str | None]] = set()
         self._closing = False
+        self.save_release: Callable[[str, str, str | None, bool, str | None], None] | None = None
+
+    def bind_recovery_order(self, saved: tuple[str, ...]) -> Callable[[], tuple[str, ...]]:
+        """Reserve cold ids before accepting any new shells or starts."""
+        with self._condition:
+            if self._rail:
+                raise RuntimeError("task order is already in use")
+            self._rail.extend(saved)
+        return self.recovery_order
+
+    def recovery_order(self) -> tuple[str, ...]:
+        with self._condition:
+            return tuple(self._rail)
+
+    def _reserve_locked(self, task: _TaskState) -> None:
+        # Publication changes visibility only. Replies may arrive in any order.
+        if task.predecessor is None:
+            self._rail.append(task.task_id)
+        else:
+            self._rail.insert(self._rail.index(task.predecessor.task_id) + 1, task.task_id)
+        self._provisional[task.task_id] = task
 
     def create_task_shell(self, command_id: str) -> TaskShellView:
         """Publish one lifecycle-owned task without a session or domain result."""
@@ -588,7 +620,7 @@ class TaskRegistry:
                         raise RuntimeError("application reused an adapter task id")
                     return
                 task = _TaskState(task_id, command_id, self._clock)
-                self._provisional[task_id] = task
+                self._reserve_locked(task)
                 registered = task
                 self._condition.notify_all()
 
@@ -614,10 +646,7 @@ class TaskRegistry:
             return result
         except BaseException:
             if registered is not None:
-                with self._condition:
-                    if self._provisional.get(registered.task_id) is registered:
-                        self._provisional.pop(registered.task_id, None)
-                    self._condition.notify_all()
+                self._discard_provisional(registered)
             raise
 
     def list_tasks(self) -> TaskListView:
@@ -633,7 +662,7 @@ class TaskRegistry:
         with self._condition:
             if self._closing:
                 raise TaskUnavailableError("task registry is closing")
-            tasks = tuple(self._task_summary(task) for task in self._tasks.values())
+            tasks = tuple(self._task_summary(self._tasks[key]) for key in self._rail if key in self._tasks)
         return TaskListView(tasks)
 
     def _task_summary(self, task: _TaskState) -> TaskSummaryView:
@@ -2764,7 +2793,7 @@ class TaskRegistry:
                 provisional = _TaskState(task_id, command_id, self._clock)
                 provisional.start_command_id = command_id
                 provisional.predecessor = predecessor
-                self._provisional[task_id] = provisional
+                self._reserve_locked(provisional)
                 self._condition.notify_all()
                 return provisional.sink(provisional.generation)
 
@@ -2774,6 +2803,7 @@ class TaskRegistry:
             if type(candidate) is TaskStartOutcome:
                 assert provisional is not None
                 provisional.setup_folders = candidate.folders
+                provisional.unsaved = candidate.unsaved
                 provisional.task_kind = candidate.task_kind
                 provisional.request_id = candidate.start.request_id
                 candidate = candidate.start
@@ -2823,6 +2853,7 @@ class TaskRegistry:
             task.plan_request_id = result.request_id if task.task_kind == "sync-plan" else None
             task.session_kind = "sync-plan" if task.task_kind == "sync-plan" else "inventory"
             task.setup_folders = candidate.folders
+            task.unsaved = candidate.unsaved
             task.start_response_ids.add(command_id)
             task.transition = False
             task.condition.notify_all()
@@ -2911,13 +2942,7 @@ class TaskRegistry:
             if provisional.task_id in self._tasks:
                 raise RuntimeError("task delivery publication was repeated")
             self._provisional.pop(provisional.task_id, None)
-            order = tuple(self._tasks)
             self._tasks[provisional.task_id] = provisional
-            if provisional.predecessor is not None:
-                # Listed directly after the task it replaces.
-                place = order.index(provisional.predecessor.task_id) + 1
-                for later in order[place:]:
-                    self._tasks[later] = self._tasks.pop(later)
             self._condition.notify_all()
         return candidate
 
@@ -2929,6 +2954,7 @@ class TaskRegistry:
         with self._condition:
             if self._provisional.get(task.task_id) is task:
                 self._provisional.pop(task.task_id, None)
+                self._rail.remove(task.task_id)
             self._condition.notify_all()
 
     def read_task_snapshot(
@@ -2974,7 +3000,10 @@ class TaskRegistry:
             if task.transition or task.observer_failed:
                 raise ObservationConflictError("task observation interrupted")
             state = task._presentation(session_id)
-        return state.snapshot()
+        snapshot = state.snapshot()
+        if task.unsaved:
+            snapshot["unsaved"] = True
+        return snapshot
 
     def _repair_observer(
         self, task: _TaskState, session_id: str, generation: int, next_sequence: int,
@@ -3146,6 +3175,7 @@ class TaskRegistry:
                 elif not scan.selected_paths and not scan.subtree_roots:
                     task.scan_unread = False
             self._note_run_locked(task, delivery.record)
+            run_facts = task.last_run_token, task.run_degraded, task.lost_inventory_audit
             task.session_released = True
             task.closing = True
             if task.task_kind == "sync-plan":
@@ -3154,6 +3184,8 @@ class TaskRegistry:
                 task_id, session_id, task.scan_unread, bool(unanswered),
                 self._mismatch_cleared_locked(task))
             task.condition.notify_all()
+        if self.save_release is not None:
+            self.save_release(task_id, session_id, *run_facts)
         return released
 
     def _clears_execution_mismatch(
@@ -3244,6 +3276,10 @@ class TaskRegistry:
                 self._close_retired_task(task, session_id, delivery)
         except Exception as error:
             _retire_exception_graph(error)
+            if isinstance(error, TaskCloseSaveRefused):
+                return "save_refused"
+            if isinstance(error, RecoveryUncertain):
+                return "save_uncertain"
             _LOG.error("a task in a bulk close could not be closed")
             return "failed"
         return "closed"
@@ -3385,6 +3421,12 @@ class TaskRegistry:
                 if response is None:
                     raise RuntimeError("task start response is unavailable")
                 if not response.delivery_retiring:
+                    # A concurrent Close may have yielded the task to a
+                    # new action after a definite refusal.
+                    with task.condition:
+                        if task.session_id != session_id or task.transition:
+                            raise TaskUnavailableError("task is unavailable")
+                        task.retiring = True
                     response.delivery_retiring = True
                     self._condition.notify_all()
                     break
@@ -3417,6 +3459,10 @@ class TaskRegistry:
             _retire_exception_graph(error)
             with self._condition:
                 response.delivery_retiring = False
+                if isinstance(error, TaskCloseSaveRefused):
+                    with task.condition:
+                        task.retiring = False
+                        task.condition.notify_all()
                 if (
                     self._closing
                     and self._start_responses.get(response_key) is response
@@ -3447,6 +3493,7 @@ class TaskRegistry:
                 self._close_receipts.popitem(last=False)
             if self._tasks.get(task.task_id) is task:
                 self._tasks.pop(task.task_id, None)
+                self._rail.remove(task.task_id)
             self._plan_views.pop(task.task_id, None)
             self._inventory_views.pop(task.task_id, None)
             for command_id in task.start_response_ids:

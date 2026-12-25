@@ -1791,6 +1791,37 @@ cases in `tests/workflows/test_database_maintenance.py`.
   the rename's directory entry is not forced to disk beyond the image's
   `fsync`, as for migration backups.
 
+## Desktop recovery
+
+The desktop owns `recovery.db` beside `ledger.db` and `history.db`. Its
+exclusive [claim](#maintenance-claim) lasts from inspection through writer
+shutdown. The window mutex has a different purpose. Inspect the store before
+classifying a missing main. Publish a new database only beside a ready pair.
+Keep the app path lease through shutdown. Database placement, settings,
+presets and plan output checks protect the main, claim and SQLite sidecars.
+
+`db/recovery.py` uses a rollback journal. It checks the schema, bounded task
+records and rail order. Workflows validate Setup options. A transaction
+compares the expected rail, writes the changes and checks the resulting
+records. After a failed acknowledgement a fresh connection compares both
+possible outcomes. An inconclusive read leaves the decision unresolved.
+Neither History nor the ledger is a fallback copy of the rail.
+
+For reset and restore, identify the desktop sibling of the affected main
+independently of the other command-line path. Keep the exclusive claim
+through the read and replacement. Admission takes shared claims in ledger,
+History order even for planning without an observer. Maintenance only
+reads. An absent store clears this check. A busy or unreadable image or a
+journal needing the desktop writer does not. Setup alone permits replacement.
+Forget and purge also check unresolved work for the reviewed volume and
+relative path under the ledger claim, after local task guidance.
+
+Before normal commands open, the desktop owner can ask to discard a rejected
+image. Declining preserves it. Consent covers only the same file and contents.
+For readable stores only tasks blocking pair repair may be discarded, with
+the reviewed set checked again at commit. This first format has no stored
+reviews, waiting commitments or pauses. No CLI command discards saved tasks.
+
 ## Maintenance Claim
 
 Status: implemented in

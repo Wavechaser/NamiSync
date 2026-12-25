@@ -21,6 +21,7 @@ export const FULL_RAIL_REFUSALS = new Set(["task_capacity", "task_slot_reserved"
 
 // Fixed bridge refusals before session admission carry their own guidance.
 export const START_ADMISSION_REFUSALS = new Set(["admission_busy", "maintenance_pending", "database_maintenance",
+  "save_refused", "save_uncertain",
   "ledger_restoring", "ledger_restored", "inventory_capacity", ...FULL_RAIL_REFUSALS]);
 
 export function taskStartFailureMessage(error, fallback) {
@@ -624,14 +625,22 @@ export function createTaskCommands(commands) {
       if (lost) await reconcileCreation(cause("list_unread_closed"));
       return;
     }
-    const [closed, kept, failed] = ["closed", "kept", "failed"].map((disposition) =>
+    const [closed, kept] = ["closed", "kept"].map((disposition) =>
       answered.filter((item) => item.disposition === disposition));
+    const failed = answered.filter((item) => !["closed", "kept"].includes(item.disposition));
     removeClosedTasks(closed.map((item) => tasks.get(item.task_id)).filter(Boolean));
-    for (const { task_id, session_id } of failed) {
+    for (const { task_id, session_id, disposition } of failed) {
       const task = tasks.get(task_id);
       // Its own Close can be tried again; a blank task may be usable as it is.
       if (session_id === null || task === undefined || !current(task, session_id)) continue;
-      noteRetirement(task, "failed");
+      if (disposition === "save_refused") {
+        if (task.attempts.close !== null) continue;
+        task.attempts.close = { sessionId: session_id, state: "failed", recovery: null, retired: false };
+        task.causes.error = cause("save_refused");
+      } else {
+        noteRetirement(task, "failed");
+        if (disposition === "save_uncertain") noteUncertainSave(task);
+      }
     }
     endBulk(attempt, { code: "bulk_result", kept: kept.map((item) => item.task_id),
       counts: { closed: closed.length, kept: kept.length, failed: failed.length } });
@@ -652,6 +661,12 @@ export function createTaskCommands(commands) {
   function prepareClose(task) {
     commands.setup.prepareBatchClose(task.id);
     prepareReviewClose(task);
+  }
+
+  function noteUncertainSave(task) {
+    task.attempts.close.retired = true;
+    task.attempts.close.saveUncertain = true;
+    task.causes.error = cause("save_uncertain");
   }
 
   function removeTask(task) {
@@ -692,6 +707,7 @@ export function createTaskCommands(commands) {
   }
 
   function taskCloseBlockReason(task) {
+    if (task.attempts.close?.saveUncertain) return cause("save_uncertain");
     if (closePending(task) && !closeManualReady(task)) {
       return closeRecovery(task)?.message ?? task.causes.closeMessage ?? cause("close_wait");
     }
@@ -774,7 +790,8 @@ export function createTaskCommands(commands) {
         attempt.recovery = null;
         // The same refusal on a live session can be its Cancel, before retirement.
         if (released && error?.code === "task_unavailable") attempt.retired = true;
-        task.causes.error = cause("close_refused");
+        if (error?.code === "save_uncertain" || attempt.saveUncertain) noteUncertainSave(task);
+        else task.causes.error = cause(error?.code === "save_refused" ? "save_refused" : "close_refused");
         if (setupUnread && task.snapshot.sessionReleased) readEndedSetup(task, attempt.sessionId);
       }
       resumeReviewReads(task);
@@ -808,7 +825,7 @@ export function createTaskCommands(commands) {
     if (changed) {
       task.attempts.close = null;
       task.causes.closeMessage = null;
-      if (task.causes.error?.code === "close_refused") task.causes.error = null;
+      if (["close_refused", "save_refused"].includes(task.causes.error?.code)) task.causes.error = null;
       task.causes.startMessage = null;
     }
     if (changed || (task.snapshot.sessionReleased && !previous.sessionReleased)) {

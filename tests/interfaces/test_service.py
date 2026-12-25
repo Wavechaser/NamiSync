@@ -5597,6 +5597,30 @@ def test_bulk_task_controls_return_dispatcher_counts_and_refuse_after_close() ->
     assert calls == ["pause_all", "resume_all", "cancel_all"]
 
 
+def test_desktop_recovery_needs_adoption_and_excludes_direct_sessions(tmp_path):
+    from namisync.interfaces.web.drain import TaskRegistry
+    from namisync.workflows import RecoveryRefused
+    from tests.interfaces.web._drain_fixtures import _start, _wait_terminal
+
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    path = tmp_path / "recovery.db"
+    with service_module.NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        registry = TaskRegistry(service)
+        publish = service.prepare_recovery(path, pytest.fail, registry.bind_recovery_order)
+        assert not path.exists()
+        service.initialize_database_contracts()
+        publish()
+        with pytest.raises(RecoveryRefused):
+            _start(registry, source=str(source), target=str(target))
+        assert service.adopt_database_contracts().state == "ready"
+        direct = service.start_inventory(root_path=str(source))
+        _wait_terminal(service._dispatcher, direct.session_id)
+        assert not service._recovery.store.read()
+        assert not service._dispatcher._admission_cleanups
+
+
 def test_cancel_all_through_the_registry_stops_every_live_session_and_no_ended_one(
     tmp_path: Path,
 ) -> None:

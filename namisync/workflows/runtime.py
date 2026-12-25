@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import sqlite3
@@ -10,7 +11,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, closing, contextmanager
-from dataclasses import dataclass, fields, replace
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -27,6 +28,7 @@ from namisync.core.execution import (
     TaskRecordingIssue,
 )
 from namisync.core.database_work import DatabaseWorkReporter
+from namisync.core.recovery import RecoveryStore, RecoveryTask
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.integrity import (
@@ -126,6 +128,9 @@ from namisync.db.history import (
     HistorySummaryCursor,
 )
 from namisync.db.recorder import LedgerRecorder, SyncRunRecorder
+from namisync.db.recovery import (
+    DesktopRecovery, RECOVERY_NAME, RecoveryRejected, recovery_path, saved_work_blocks,
+)
 from namisync.db.repositories import (
     InventoryCursorError,
     InventorySnapshot,
@@ -578,6 +583,8 @@ def prune_removals(result: HistoryPruneResult) -> str:
 class LocalWorkflowRuntime:
     """Own injected local collaborators and workflow-owned result artifacts."""
 
+    _recovery: DesktopRecovery | None = None
+
     def __init__(
         self,
         ledger_path: str | Path,
@@ -594,6 +601,9 @@ class LocalWorkflowRuntime:
     ) -> None:
         self.ledger_path = Path(ledger_path).resolve()
         self.history_path = Path(history_path).resolve()
+        self._recovery_paths = tuple(dict.fromkeys(
+            main.parent / RECOVERY_NAME for main in (self.ledger_path, self.history_path)
+        ))
         # The store owns the settings path's spelling: resolving the file
         # itself can race a save (M2-B18).
         self._settings_store = SemanticSettingsStore(
@@ -607,7 +617,7 @@ class LocalWorkflowRuntime:
         if any(
             file_set_member(self.settings_path, main, ("", *DATABASE_FILE_SUFFIXES))
             is not None
-            for main in (self.ledger_path, self.history_path)
+            for main in (self.ledger_path, self.history_path, *self._recovery_paths)
         ):
             raise ValueError(
                 "semantic settings must use a path distinct from both databases"
@@ -1083,7 +1093,10 @@ class LocalWorkflowRuntime:
             raise ValueError(
                 f"{path} is not a path to an ordinary file: {error}"
             ) from None
-        for role, main in (("ledger", self.ledger_path), ("history", self.history_path)):
+        for role, main in (
+            ("ledger", self.ledger_path), ("history", self.history_path),
+            *(("recovery", path) for path in self._recovery_paths),
+        ):
             suffix = file_set_member(logical, main, ("", *DATABASE_FILE_SUFFIXES))
             if suffix is not None:
                 which = "database" if not suffix else f"database's {suffix} file"
@@ -1648,6 +1661,18 @@ class LocalWorkflowRuntime:
                         ForgetRefusal.TASKS, location_id,
                         _forget_tasks_text(tasks, location_id, kind), tasks,
                     )
+            try:
+                blocked = saved_work_blocks(
+                    self.ledger_path, claim,
+                    location=(location.volume_id, subject.volume_relative_path_key),
+                )
+            except OSError as error:
+                raise refused(ForgetRefusal.LEDGER_IN_USE, location_id, str(error)) from error
+            if blocked:
+                raise refused(
+                    ForgetRefusal.LEDGER_IN_USE, location_id,
+                    f"Saved work uses location {location_id}. Close that task in the desktop app first.",
+                )
             text = _forget_location_text(location)
             recording = _MaintenanceRecording(
                 self, kind, "location", str(location_id), text,
@@ -1890,6 +1915,62 @@ class LocalWorkflowRuntime:
             return SettingsSaveView(before, before, False)
         after = _saved_settings(self._settings_store.commit(semantic))
         return SettingsSaveView(before, after, True)
+
+    def prepare_recovery(
+        self, path: Path, confirm: Callable[[], bool],
+    ) -> tuple[RecoveryStore, tuple[RecoveryTask, ...]]:
+        self._require_open()
+        if self._recovery is not None or any(
+            candidate is None or not same_place(path, candidate)
+            for candidate in (recovery_path(self.ledger_path), recovery_path(self.history_path))
+        ):
+            raise ValueError("Recovery requires the desktop database pair.")
+        self._recovery = DesktopRecovery(path)
+        return self._recovery, self._recovery.prepare(self.recovered_options, confirm)
+
+    def publish_recovery(self) -> None:
+        assert self._recovery is not None
+        self._recovery.publish()
+
+    def discard_repair_blockers(self, confirm: Callable[[], bool]) -> None:
+        assert self._recovery is not None
+        self._recovery.discard_blockers(confirm)
+
+    def recovered_options(self, task: RecoveryTask) -> SetupOptionsView | None:
+        try:
+            if task.kind not in (PLAN_KIND, EXECUTION_KIND, INVENTORY_KIND, *_INTEGRITY_KINDS):
+                raise ValueError("unknown workflow")
+            if task.options is None:
+                if task.kind in (PLAN_KIND, EXECUTION_KIND):
+                    raise ValueError("Sync requires Setup options")
+                return None
+            data = json.loads(task.options)
+            data["filters"] = tuple(data["filters"])
+            data["preservation"] = PreservationSettingsView(**data["preservation"])
+            value = self.prepare_setup_options(SetupOptionsView(**data))
+            if self.recovery_options(value) != task.options:
+                raise ValueError("Setup changed")
+            return value
+        except (ValueError, KeyError, TypeError, RecursionError) as error:
+            raise RecoveryRejected("Invalid saved task Setup.") from error
+
+    @staticmethod
+    def recovery_options(options: SetupOptionsView | None) -> str | None:
+        return None if options is None else json.dumps(asdict(options), separators=(",", ":"))
+
+    @contextmanager
+    def recovery_admission(self) -> Iterator[None]:
+        """Also covers plans, which have no audit observer."""
+        try:
+            with (
+                acquire_database_claim(self.ledger_path, exclusive=False),
+                acquire_database_claim(self.history_path, exclusive=False),
+            ):
+                yield
+                return
+        except DatabaseMaintenanceActive as error:
+            message = str(error)
+        raise SessionAdmissionRefused(message)
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
         """Canonicalize a complete task-local Setup snapshot."""
@@ -2157,7 +2238,7 @@ class LocalWorkflowRuntime:
         return same_place(self.presets_path, self.settings_path) or any(
             file_set_member(self.presets_path, main, ("", *DATABASE_FILE_SUFFIXES))
             is not None
-            for main in (self.ledger_path, self.history_path)
+            for main in (self.ledger_path, self.history_path, *self._recovery_paths)
         )
 
     def _require_presets_placement(self) -> None:
@@ -3556,6 +3637,8 @@ class LocalWorkflowRuntime:
                 if self._ledger_database is not None:
                     self._ledger_database.close()
                     self._ledger_database = None
+            if self._recovery is not None:
+                self._recovery.close()
             with self._lock:
                 self._plans.clear()
                 self._execution_details.clear()
@@ -3834,6 +3917,9 @@ class LocalWorkflowRuntime:
         managed_roots = tuple(Path(root) for root in roots)
         validate_database_path(self.ledger_path, managed_roots=managed_roots)
         validate_database_path(self.history_path, managed_roots=managed_roots)
+        for path in self._recovery_paths:
+            for suffix in ("", *DATABASE_FILE_SUFFIXES):
+                validate_database_path(f"{path}{suffix}", managed_roots=managed_roots)
         try:
             validate_database_path(
                 self.settings_path,

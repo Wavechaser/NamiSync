@@ -1,0 +1,55 @@
+"""Light desktop recovery records, independent of dispatcher metadata and History."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from .models import VolumeId
+
+
+MAX_RECOVERY_TASKS = 128
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryFolder:
+    volume_id: VolumeId
+    relative_path: str
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryTask:
+    """One admitted Setup and the identity of its latest attempt, never permission to run."""
+
+    task_id: str
+    folders: tuple[RecoveryFolder, ...]
+    options: str | None
+    kind: str
+    request_id: str
+    session_id: str
+    unresolved: bool
+    predecessor_id: str | None = None
+    predecessor_session: str | None = None
+    predecessor_run: str | None = None
+    close_only: bool = False
+    last_run: str | None = None
+    degraded: bool = False
+    lost_inventory_audit: str | None = None
+
+
+class RecoveryRefused(RuntimeError):
+    """The expected state is still current. No change was made."""
+
+
+class RecoveryUncertain(RuntimeError):
+    """The commit could not be reconciled. No protected action may follow."""
+
+
+class RecoveryStore(Protocol):
+    def read(self) -> tuple[RecoveryTask, ...]: ...
+
+    def commit(
+        self, expected: tuple[RecoveryTask, ...], desired: tuple[RecoveryTask, ...],
+    ) -> None: ...
+
+    def close(self) -> None: ...

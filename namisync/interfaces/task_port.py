@@ -12,6 +12,8 @@ from namisync.interfaces.database_guidance import DesktopGuidance
 from namisync.interfaces.ui_state import MAX_JAVASCRIPT_SAFE_INTEGER
 
 from namisync.workflows import (
+    MAX_RECOVERY_TASKS,
+    RecoveryRefused,
     BASELINE_KIND, REBASELINE_KIND, VERIFY_KIND,
     EXECUTION_KIND,
     INVENTORY_KIND,
@@ -63,7 +65,7 @@ from namisync.workflows.views import (
 )
 
 
-TASK_EFFECT_CAPACITY = 128
+TASK_EFFECT_CAPACITY = MAX_RECOVERY_TASKS
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
 _TASK_KINDS = frozenset({PLAN_KIND, INVENTORY_KIND})
@@ -131,6 +133,10 @@ class TaskMaintenancePendingError(TimeoutError):
 
 class TaskDatabaseMaintenanceError(RuntimeError):
     """No session was admitted because database maintenance holds the pair."""
+
+
+class TaskCloseSaveRefused(RecoveryRefused):
+    """No retirement was saved and no cleanup began. The task remains usable."""
 
 
 class LedgerRestoringError(SessionAdmissionRefused):
@@ -251,10 +257,13 @@ class TaskStartOutcome:
     start: TaskStartView
     task_kind: str
     folders: tuple[TaskSetupLocationView, ...]
+    unsaved: bool = False
 
     def __post_init__(self) -> None:
         if type(self.start) is not TaskStartView:
             raise TypeError("task start outcome has invalid identity")
+        if type(self.unsaved) is not bool or self.unsaved and self.task_kind != PLAN_KIND:
+            raise TypeError("only a new plan can start in memory")
         if self.task_kind not in _TASK_KINDS:
             raise ValueError("task start outcome kind is invalid")
         if (
@@ -448,6 +457,7 @@ class BulkTaskCloseItemView:
 
     ``closed``: closed now, or no longer listed. ``kept``: not safe to close,
     and nothing was done to it. ``failed``: its close began and did not finish.
+    A refused save leaves the task usable. An uncertain save needs reopening.
     """
 
     task_id: str
@@ -458,7 +468,9 @@ class BulkTaskCloseItemView:
         _require_task_id(self.task_id)
         if self.session_id is not None:
             _require_opaque_id(self.session_id, "task session id")
-        if self.disposition not in {"closed", "kept", "failed"}:
+        if self.disposition not in {"closed", "kept", "failed"} and (
+            self.session_id is None or self.disposition not in {"save_refused", "save_uncertain"}
+        ):
             raise ValueError("bulk task close disposition is invalid")
 
 
@@ -851,6 +863,7 @@ __all__ = [
     "TASK_EFFECT_CAPACITY",
     "TaskCapacityError",
     "TaskCloseView",
+    "TaskCloseSaveRefused",
     "TaskCloseRequestView",
     "TaskDeliveryFactory",
     "TaskDeliverySink",

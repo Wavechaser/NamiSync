@@ -85,9 +85,9 @@ extraction and first use, and the archived [M1 delivery register](docs/obsolete/
 for release evidence and known qualifications. M2 has started; its plan is
 [M2_PLAN](docs/M2_PLAN.md).
 
-Inventory, integrity evidence and recorded history persist. Open tasks and
-unexecuted plans do not survive restart; pause/resume applies within the current
-application session.
+Inventory, integrity evidence and recorded history persist. The desktop saves
+admitted task settings, but does not yet reopen tabs or plans. Pause and
+resume apply within the current application session.
 
 ## Compatibility
 
@@ -347,6 +347,12 @@ README intentionally stops at milestone and phase summaries.
 
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
+
+### M2 Segment C
+
+[Segment C](docs/M2_PLAN.md#segment-c--work-survives-the-app) started on
+2026-12-25 with desktop task recovery. A single desktop writer saves task
+admissions and replacements beside the ledger and History.
 
 ### M2 Segment S
 

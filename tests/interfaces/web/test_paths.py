@@ -28,6 +28,7 @@ def test_injected_root_moves_every_gui_artifact_together(tmp_path: Path) -> None
     assert {
         paths.ledger,
         paths.history,
+        paths.recovery,
         paths.settings,
         paths.ui_state,
         paths.logs,
@@ -36,6 +37,7 @@ def test_injected_root_moves_every_gui_artifact_together(tmp_path: Path) -> None
     } == {
         paths.root / "ledger.db",
         paths.root / "history.db",
+        paths.root / "recovery.db",
         paths.root / "settings.json",
         paths.root / "ui-state.json",
         paths.root / "logs",
@@ -47,6 +49,7 @@ def test_injected_root_moves_every_gui_artifact_together(tmp_path: Path) -> None
         for path in (
             paths.ledger,
             paths.history,
+            paths.recovery,
             paths.settings,
             paths.ui_state,
             paths.logs,
@@ -65,6 +68,7 @@ def test_source_checkout_root_is_the_development_root(
 
     assert paths.root == Path(r"C:\Users\Alice\AppData\Local\NamiSync-Development")
     assert paths.ledger == paths.root / "ledger.db"
+    assert paths.recovery == paths.root / "recovery.db"
 
 
 def test_frozen_release_root_is_the_live_root(
@@ -75,6 +79,7 @@ def test_frozen_release_root_is_the_live_root(
     paths = AppPaths.production({"LOCALAPPDATA": r"C:\Users\Alice\AppData\Local"})
 
     assert paths.root == Path(r"C:\Users\Alice\AppData\Local\NamiSync")
+    assert paths.recovery == paths.root / "recovery.db"
 
 
 @pytest.mark.parametrize("frozen", (False, True))
@@ -291,6 +296,7 @@ def test_path_lease_binds_directories_and_databases_and_retries_close(
     lease = paths.acquire_lease(native=native)
     paths.ledger.touch()
     paths.history.touch()
+    paths.recovery.touch()
 
     lease.bind_databases()
     lease.bind_databases()
@@ -301,6 +307,7 @@ def test_path_lease_binds_directories_and_databases_and_retries_close(
         (paths.webview2, True),
         (paths.ledger, False),
         (paths.history, False),
+        (paths.recovery, False),
     ]
     failed_handle = f"handle:{paths.logs}"
     native.fail_once.add(failed_handle)
@@ -318,6 +325,7 @@ def test_real_path_lease_blocks_replacement_until_release(tmp_path: Path) -> Non
     paths.ensure_directories()
     paths.ledger.touch()
     paths.history.touch()
+    paths.recovery.touch()
     lease = paths.acquire_lease()
     lease.bind_databases()
     try:
@@ -325,6 +333,8 @@ def test_real_path_lease_blocks_replacement_until_release(tmp_path: Path) -> Non
             paths.logs.rename(paths.root / "moved-logs")
         with pytest.raises(OSError):
             paths.ledger.replace(paths.root / "moved-ledger.db")
+        with pytest.raises(OSError):
+            paths.recovery.replace(paths.root / "moved-recovery.db")
     finally:
         lease.close()
 

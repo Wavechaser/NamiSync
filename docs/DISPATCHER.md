@@ -68,10 +68,18 @@ owner before raising supplies an exact `AdmissionAttachment`: Dispatcher rejects
 subclasses, snapshots its attach and rollback callbacks before workflow
 preparation, and transfers that pre-registered rollback only after attachment
 invocation begins. A successful attachment must return that exact callback.
-Dispatcher emits `PENDING` to the adopted
-stream, then atomically publishes its maps/pending entry and notifies the
-scheduler. Every exception through `PENDING` emission and publication takes
-the same cleanup path. After adoption, dispatcher invokes the returned rollback
+After attachment, a desktop admission has a final commit callback. The
+dispatcher checks shutdown under its condition, then releases the condition
+for that callback. Shutdown accounts for an admission already in progress.
+If shutdown wins before acceptance, the attempt rolls back. If the callback
+commits during shutdown, the dispatcher cancels the accepted session before
+the scheduler can start it.
+
+Dispatcher emits `PENDING` to the adopted stream, then atomically publishes
+its maps and pending entry and notifies the scheduler. A lost observation
+after commit cannot revoke acceptance. Failures before commit, or through
+publication for submissions without that callback, share a cleanup path.
+After adoption, dispatcher invokes the returned rollback
 first so it signals, closes, joins, and identity-removes that observation, then
 closes its remaining stream/hub ownership and drops the store row. Cleanup
 failure is retained as non-schedulable cleanup-pending ownership and makes

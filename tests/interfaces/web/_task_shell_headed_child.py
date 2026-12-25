@@ -2935,14 +2935,13 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         )
 
     def extension(_document: object, registry: object) -> dict[str, object]:
-        control.bind(registry)
         return {"task_shell_test_control": _test_spec(control.command)}
 
     recorder.set("runtime", _runtime_identity())
     with ExitStack() as stack:
         if plan_again_trace is not None:
             stack.enter_context(patch.object(host, "_production_commands", commands))
-        stack.enter_context(headed_command_extension(host, extension))
+        stack.enter_context(headed_command_extension(host, extension, seed_tasks=control.bind))
         stack.enter_context(
             patch.object(
                 host,

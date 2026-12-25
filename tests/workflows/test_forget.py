@@ -105,6 +105,34 @@ def _forget_runs(runs) -> list:
     return [run for run in runs.values() if run.activity_kind == "forget"]
 
 
+@pytest.mark.parametrize("action", ["forget", "purge"])
+def test_location_maintenance_rechecks_saved_work_under_the_claim(tmp_path, action):
+    from dataclasses import replace
+    from namisync.core.models import VolumeId
+    from namisync.core.recovery import RecoveryFolder, RecoveryTask
+    from namisync.db.recovery import DesktopRecovery
+
+    ledger, history = _databases(tmp_path)
+    location = _location(ledger, "1234")
+    _rows(ledger, location)
+    with closing(sqlite3.connect(ledger)) as conn:
+        volume = VolumeId(*conn.execute("SELECT serial,fs_type FROM volumes").fetchone())
+    with closing(LocalWorkflowRuntime(ledger, history)) as runtime, closing(
+        DesktopRecovery(tmp_path / "recovery.db")
+    ) as owner:
+        owner.prepare(lambda task: None, pytest.fail)
+        owner.publish()
+        review = getattr(runtime, f"review_{action}")(location)
+        commit = getattr(runtime, f"commit_{action}")
+        task = RecoveryTask("task-" + _token(1), (RecoveryFolder(volume, "1234"),),
+                            None, "inventory", _token(2), _token(3), True)
+        owner.commit((), (task,))
+        with pytest.raises((ForgetRefused, PurgeRefused), match="Saved work"):
+            commit(location, review.token)
+        owner.commit((task,), (replace(task, unresolved=False),))
+        commit(location, review.token)
+
+
 def test_forget_records_itself_and_history_shows_the_location_forgotten(tmp_path: Path) -> None:
     ledger, history = _databases(tmp_path)
     photos = _location(ledger, "Photos")

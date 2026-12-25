@@ -1,0 +1,310 @@
+"""Single-owner desktop recovery and the side-effect-free maintenance veto."""
+
+from __future__ import annotations
+
+from contextlib import closing
+from dataclasses import asdict
+from hashlib import file_digest
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+from threading import Lock
+from typing import Callable, Iterator
+from uuid import uuid4
+
+from namisync.core.models import VolumeId
+from namisync.core.pathing import fold_path_text, validate_relative_path
+from namisync.core.place_identity import same_place
+from namisync.core.recovery import (
+    MAX_RECOVERY_TASKS, RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain,
+)
+
+from .claims import DatabaseClaim, acquire_database_claim, require_exclusive_claim
+from .connections import validate_database_path
+
+
+RECOVERY_NAME = "recovery.db"
+# Two UTF-16 paths and a filter set, even when JSON-escaped.
+_TASK_BYTES = 1024 * 1024
+_SCHEMA = "CREATE TABLE tasks (position INTEGER PRIMARY KEY, body BLOB NOT NULL)"
+_VERSION = 1
+_ID = re.compile("[0-9a-f]{32}")
+_TASK = re.compile("task-[0-9a-f]{32}")
+
+
+class RecoveryRejected(ValueError):
+    """An image was read but is not a supported set of saved tasks."""
+
+
+def recovery_path(main: Path) -> Path | None:
+    """An override of either desktop main reaches that main's own store."""
+
+    main = validate_database_path(main)
+    if any(same_place(main, main.parent / name) for name in ("ledger.db", "history.db")):
+        return main.parent / RECOVERY_NAME
+    return None
+
+
+def _exists(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise OSError("The saved task files must be separate local files.")
+    return True
+
+
+def _present(path: Path, *, writer: bool) -> bool:
+    present = _exists(path)
+    for suffix in ("-wal", "-shm", "-journal"):
+        if _exists(Path(f"{path}{suffix}")):
+            if not present or not writer or suffix != "-journal":
+                raise OSError("The saved task database has unsettled sidecars.")
+    if present:
+        # Even a mode=ro SQLite open of a WAL database can create sidecars.
+        with path.open("rb") as stream:
+            header = stream.read(20)
+        if header.startswith(b"SQLite format 3\0") and header[18:] != b"\1\1":
+            raise RecoveryRejected("Unsupported saved task database format.")
+    return present
+
+
+def _encode(task: RecoveryTask) -> bytes:
+    body = json.dumps(asdict(task), separators=(",", ":"), ensure_ascii=False).encode()
+    if len(body) > _TASK_BYTES:
+        raise ValueError("saved task exceeds its size limit")
+    return body
+
+
+def _decode(body: bytes) -> RecoveryTask:
+    data = json.loads(body.decode())
+    data["folders"] = tuple(
+        RecoveryFolder(VolumeId(**folder["volume_id"]), folder["relative_path"])
+        for folder in data["folders"]
+    )
+    task = RecoveryTask(**data)
+    if (not _TASK.fullmatch(task.task_id) or not _ID.fullmatch(task.request_id)
+            or not _ID.fullmatch(task.session_id)
+            or any(type(flag) is not bool for flag in (task.unresolved, task.close_only, task.degraded))
+            or task.lost_inventory_audit not in (None, "scan", "check")
+            or (task.predecessor_id is None) != (task.predecessor_session is None)
+            or (task.predecessor_id is not None and not _TASK.fullmatch(task.predecessor_id))
+            or task.task_id == task.predecessor_id
+            or any(token is not None and not _ID.fullmatch(token) for token in (
+                task.predecessor_session, task.predecessor_run, task.last_run,
+            ))
+            or type(task.kind) is not str
+            or len(task.folders) != (1 if task.options is None else 2)
+            or (task.options is not None and type(task.options) is not str)
+            or any(validate_relative_path(f.relative_path, allow_root=True) != f.relative_path
+                   for f in task.folders)
+            or _encode(task) != body):
+        raise ValueError("invalid saved task")
+    return task
+
+
+def _tasks(conn: sqlite3.Connection) -> Iterator[RecoveryTask]:
+    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _TASK_BYTES + 1024)
+    conn.execute("PRAGMA trusted_schema=OFF")
+    if (conn.execute("PRAGMA user_version").fetchone() != (_VERSION,)
+            or conn.execute("SELECT sql FROM sqlite_schema LIMIT 2").fetchall() != [(_SCHEMA,)]):
+        raise RecoveryRejected("Unsupported saved task database schema.")
+    seen = set()
+    for index, (position, body) in enumerate(conn.execute(
+        "SELECT position,body FROM tasks ORDER BY position"
+    )):
+        try:
+            if index >= MAX_RECOVERY_TASKS or index != position:
+                raise ValueError("invalid rail position")
+            task = _decode(body)
+            if task.task_id in seen:
+                raise ValueError("duplicate task")
+            seen.add(task.task_id)
+        except (TypeError, ValueError, KeyError, AttributeError, RecursionError) as error:
+            raise RecoveryRejected("Invalid saved task record.") from error
+        yield task
+
+
+def _blocks(task: RecoveryTask, location: tuple[VolumeId, str] | None) -> bool:
+    # There is no saved review, hold or continuation in this format.
+    return location is not None and task.unresolved and any(
+        (folder.volume_id, fold_path_text(folder.relative_path)) == location for folder in task.folders
+    )
+
+
+def saved_work_blocks(
+    main: Path, claim: DatabaseClaim, *, location: tuple[VolumeId, str] | None = None,
+) -> bool:
+    """One private read under the affected main's claim. Never open a writer."""
+
+    require_exclusive_claim(claim, main, "maintenance needs the database's exclusive claim")
+    path = recovery_path(main)
+    if path is None:
+        return False
+    try:
+        if not _present(path, writer=False):
+            return False
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0)) as conn:
+            conn.execute("BEGIN")
+            return any(_blocks(task, location) for task in _tasks(conn))
+    except (OSError, sqlite3.Error, RecoveryRejected) as error:
+        raise OSError(
+            "Saved tasks could not be checked. They must be checked in the desktop app first."
+        ) from error
+
+
+def _create(path: Path) -> None:
+    with closing(sqlite3.connect(path, timeout=0)) as conn:
+        conn.execute("BEGIN")
+        conn.execute(_SCHEMA)
+        conn.execute(f"PRAGMA user_version={_VERSION}")
+        conn.commit()
+
+
+def _image(path: Path) -> tuple[int, int, bytes]:
+    with path.open("rb") as stream:
+        info = os.fstat(stream.fileno())
+        return info.st_dev, info.st_ino, file_digest(stream, "sha256").digest()
+
+
+class DesktopRecovery:
+    """The owner claim outlives every connection, including a rejected open."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = Lock()
+        _exists(Path(f"{path}.claim"))
+        _exists(path)
+        self._owner = acquire_database_claim(path, exclusive=True)
+        self._missing = False
+
+    def close(self) -> None:
+        with self._lock:
+            self._owner.release()
+
+    def _connect(self) -> sqlite3.Connection:
+        if not self._owner.held:
+            raise RuntimeError("saved task owner is closed")
+        return sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=0)
+
+    def publish(self) -> None:
+        """Only a ready pair needs a new store. Never overwrite a late arrival."""
+
+        if not self._missing:
+            return
+        root = self.path.parent
+        with (
+            acquire_database_claim(root / "ledger.db", exclusive=False),
+            acquire_database_claim(root / "history.db", exclusive=False),
+        ):
+            temporary = self.path.with_name(f"{RECOVERY_NAME}.{uuid4().hex}.tmp")
+            try:
+                _create(temporary)
+                temporary.rename(self.path)
+                self._missing = False
+            finally:
+                temporary.unlink(missing_ok=True)
+
+    def prepare(
+        self, validate: Callable[[RecoveryTask], None], confirm: Callable[[], bool],
+    ) -> tuple[RecoveryTask, ...]:
+        """Inspect before pair creation. Only proven damage or rejection allows discard."""
+
+        root = self.path.parent
+        with (
+            acquire_database_claim(root / "ledger.db", exclusive=False),
+            acquire_database_claim(root / "history.db", exclusive=False),
+        ):
+            try:
+                if not _present(self.path, writer=True):
+                    self._missing = True
+                    return ()
+                tasks = self.read()
+                for task in tasks:
+                    validate(task)
+                return tasks
+            except sqlite3.Error as error:
+                if getattr(error, "sqlite_errorcode", -1) & 255 not in (
+                    sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_TOOBIG,
+                ):
+                    raise
+            except RecoveryRejected:
+                pass
+            if any(_exists(Path(f"{self.path}{s}")) for s in ("-wal", "-shm", "-journal")):
+                raise OSError("Cannot discard a saved task database with unsettled sidecars.")
+            image = _image(self.path)
+            if not confirm():
+                raise RecoveryRejected("Saved tasks were left unchanged.")
+            temporary = self.path.with_name(f"{RECOVERY_NAME}.{uuid4().hex}.tmp")
+            try:
+                _create(temporary)
+                if image != _image(self.path) or any(
+                    _exists(Path(f"{self.path}{s}")) for s in ("-wal", "-shm", "-journal")
+                ):
+                    raise RecoveryRejected("The saved task database changed during review.")
+                os.replace(temporary, self.path)
+            finally:
+                temporary.unlink(missing_ok=True)
+            return ()
+
+    def discard_blockers(self, confirm: Callable[[], bool]) -> None:
+        """For a broken pair only. Recheck the reviewed set in the transaction."""
+
+        if self._missing:
+            return
+        expected = self.read()
+        remaining = tuple(task for task in expected if not _blocks(task, None))
+        if expected == remaining:
+            return
+        if not confirm():
+            raise RecoveryRefused("Saved tasks were left unchanged.")
+        self.commit(expected, remaining)
+
+    def read(self) -> tuple[RecoveryTask, ...]:
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN")
+            return tuple(_tasks(conn))
+
+    def commit(
+        self, expected: tuple[RecoveryTask, ...], desired: tuple[RecoveryTask, ...],
+    ) -> None:
+        if len(desired) > MAX_RECOVERY_TASKS:
+            raise RecoveryRefused("Saved task capacity is exhausted.")
+        with self._lock:
+            try:
+                with closing(self._connect()) as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    if tuple(_tasks(conn)) != expected:
+                        raise RecoveryUncertain("Saved tasks changed during review.")
+                    conn.execute("DELETE FROM tasks WHERE position >= ?", (len(desired),))
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO tasks VALUES (?,?)",
+                        ((i, _encode(task)) for i, task in enumerate(desired)
+                         if i >= len(expected) or expected[i] != task),
+                    )
+                    if tuple(_tasks(conn)) != desired:
+                        raise ValueError("saved task round trip failed")
+                    self._commit(conn)
+            except (sqlite3.Error, OSError, ValueError) as error:
+                # The failed connection is closed first. A fresh owner read
+                # distinguishes a refusal from a lost acknowledgement.
+                try:
+                    with closing(self._connect()) as check:
+                        check.execute("BEGIN")
+                        current = tuple(_tasks(check))
+                except (sqlite3.Error, OSError, ValueError):
+                    current = None
+                if current == desired:
+                    return
+                if current == expected:
+                    raise RecoveryRefused("Could not save the task change. Try again.") from error
+                raise RecoveryUncertain("Could not confirm the saved task change.") from error
+
+    @staticmethod
+    def _commit(conn: sqlite3.Connection) -> None:
+        conn.commit()

@@ -21,6 +21,17 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment C
+
+#### Save admitted desktop tasks (2026-12-25)
+
+The desktop saves Setup and folder identities before scheduling work.
+Replacement saves the new task and its predecessor's disposition together.
+Close retires a saved task. A new Sync plan can still finish in memory
+after a definite save failure, with a warning and Execute unavailable.
+Maintenance checks the affected database's saved work before replacement,
+forget or purge. History remains independent.
+
 ### M2 Segment G
 
 #### Preview high contrast in the development shell (2026-12-22)

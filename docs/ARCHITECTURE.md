@@ -423,6 +423,7 @@ such as the session states, outcome vocabulary, or observation/judgment split.
 | Contract family | Canonical source |
 | --- | --- |
 | Live/stored session records, derived session progress, phase/run results, `SessionStore`, and the admission refusal `SessionAdmissionRefused` | `namisync/core/session.py` |
+| Desktop recovery records, capacity, save outcomes and `RecoveryStore` | `namisync/core/recovery.py` |
 | Exception lifecycle-link retirement and rendered retained-failure projection | `namisync/core/exception_graph.py` |
 | Event bodies, envelopes, delivery classes, domain-to-v5 projector, and history-boundary validator | `namisync/core/events.py`, `namisync/core/event_v5.py` |
 | Filesystem identity, complete Windows file-id adaptation, capability, metadata, records, and scan scopes | `namisync/core/models.py`, `namisync/core/file_identity.py` |
@@ -1002,11 +1003,11 @@ may construct provisional adapter observation state before admission. Its call
 frame discards that state locally on failure. Neither the service nor `TaskLifecycle`
 retains or invokes an adapter rollback.
 
-Dispatcher's existing `_AdmissionCleanup` remains unchanged and separate from
-this application cleanup rule. No recovery is claimed across the inherited gap
-between `Dispatcher.submit` returning and application start publication;
-closing that gap would require separately authorized dispatcher/application
-reconciliation.
+Dispatcher's `_AdmissionCleanup` owns pre-commit failure. For desktop tasks
+the [recovery contract](#m2--durable-sessions-and-queue-ownership) binds the
+admitted task and session before scheduler publication. A lost start reply
+cannot authorize a second admission. Direct service submissions without
+desktop ownership retain the process-local contract.
 
 The adapter-facing `TaskLifecyclePort` exposes only shell create/close, Setup
 option reads and default commits, task-bound starts and execution recovery,

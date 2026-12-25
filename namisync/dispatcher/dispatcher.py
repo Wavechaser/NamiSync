@@ -72,6 +72,7 @@ from namisync.dispatcher.store import InMemorySessionStore
 
 _AdmissionRollback = Callable[[], None]
 _AdmissionAttach = Callable[[SessionId, EventStream], _AdmissionRollback]
+_AdmissionCommit = Callable[[SessionId], None]
 _KeyReader = Callable[[object], frozenset[Hashable]]
 # A reading is fresh only while its session's record is the same object.
 _KeyReadings = dict[SessionId, tuple[SessionRecord, frozenset[Hashable]]]
@@ -81,16 +82,21 @@ _WORKER_RETIRE_POLL_SECONDS = 0.01
 class AdmissionAttachment:
     """Expose one retryable rollback even when attachment itself raises."""
 
-    __slots__ = ("_callbacks",)
+    __slots__ = ("_callbacks", "commit")
 
     def __init__(
         self,
         attach: _AdmissionAttach,
         rollback: _AdmissionRollback,
+        *,
+        commit: _AdmissionCommit | None = None,
     ) -> None:
         if not callable(attach) or not callable(rollback):
             raise TypeError("admission attachment callbacks must be callable")
         self._callbacks = (attach, rollback)
+        if commit is not None and not callable(commit):
+            raise TypeError("admission commit must be callable")
+        self.commit = commit
 
     def capture(self) -> tuple[_AdmissionAttach, _AdmissionRollback]:
         """Return one validated callback-pair snapshot."""
@@ -357,6 +363,7 @@ class Dispatcher:
                 registration,
                 attach=captured_attach,
                 attachment_rollback=attachment_rollback,
+                commit=attach.commit if isinstance(attach, AdmissionAttachment) else None,
             )
         finally:
             with self._condition:
@@ -371,6 +378,7 @@ class Dispatcher:
         *,
         attach: _AdmissionAttach | None,
         attachment_rollback: _AdmissionRollback | None,
+        commit: _AdmissionCommit | None,
     ) -> SessionId:
         if not self._claim_admission_liability():
             self._start_admission_cleanup_worker(self._audit_timeout)
@@ -386,6 +394,7 @@ class Dispatcher:
                 registration,
                 attach=attach,
                 attachment_rollback=attachment_rollback,
+                commit=commit,
                 liability=liability,
             )
         finally:
@@ -420,6 +429,7 @@ class Dispatcher:
         *,
         attach: _AdmissionAttach | None,
         attachment_rollback: _AdmissionRollback | None,
+        commit: _AdmissionCommit | None,
         liability: _AdmissionLiability,
     ) -> SessionId:
         session_id = SessionId(uuid4().hex)
@@ -472,6 +482,7 @@ class Dispatcher:
         attachment_started = False
         store_touched = False
         publication_lock = Lock()
+        committed = False
         try:
             store_touched = True
             self._store.put(stored)
@@ -491,9 +502,17 @@ class Dispatcher:
                         "admission attachment returned a different rollback callback"
                     )
                 rollback = attached_rollback
-            with publication_lock:
+            if commit is not None:
+                # Reserve final acceptance against shutdown. No storage or
+                # attachment callback runs under the scheduler condition.
                 with self._condition:
                     if not self._accepting:
+                        raise AdmissionClosed("dispatcher stopped during admission")
+                commit(session_id)
+                committed = True
+            with publication_lock:
+                with self._condition:
+                    if not committed and not self._accepting:
                         raise AdmissionClosed(
                             "dispatcher stopped during admission"
                         )
@@ -502,7 +521,14 @@ class Dispatcher:
                     # adopted sink may react to PENDING immediately; any
                     # dispatcher lookup it makes must wait until publication
                     # completes instead of observing an unpublished session.
-                    hub.emit(StateChanged(SessionState.PENDING))
+                    try:
+                        hub.emit(StateChanged(SessionState.PENDING))
+                    except BaseException as error:
+                        if not committed:
+                            raise
+                        # The accepted record remains the authoritative
+                        # observation even when the first delivery fails.
+                        retire_exception_graph(error)
                     try:
                         self._records[session_id] = record
                         self._controls[session_id] = _Control()
@@ -520,8 +546,15 @@ class Dispatcher:
                         self._controls.pop(session_id, None)
                         self._records.pop(session_id, None)
                         raise
+                    if not self._accepting:
+                        # Shutdown took its candidate snapshot during commit.
+                        # It waits for this submit and the scheduler is still
+                        # here to settle the cancellation without running it.
+                        self._cancel_with_publication_lock(session_id)
                     self._condition.notify_all()
         except BaseException as error:
+            if committed:
+                raise
             retire_exception_graph(error)
             if rollback is None and attachment_started:
                 rollback = attachment_rollback
@@ -1503,6 +1536,7 @@ class Dispatcher:
                     # cancel that shutdown still owes it needs this thread.
                     if (
                         not self._accepting
+                        and self._admitting == 0
                         and not self._pending
                         and not self._workers
                         and all(

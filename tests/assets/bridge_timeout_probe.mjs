@@ -662,6 +662,7 @@ bulkResult = null;
   delivery = immediate;
   for (const [dispositions, settles] of [
     [["closed", "kept", "failed"], 1], [["closed", "closed", "closed"], 1], [["kept", "failed", "kept"], 0],
+    [["save_refused", "kept", "save_uncertain"], 0],
   ]) {
     closeTasksResult = answer(...dispositions);
     const [requestCount, settledBefore] = [asyncRequests.length, settledCount];
@@ -704,6 +705,7 @@ bulkResult = null;
     (tasks) => ({ tasks: good(tasks).tasks.map(({ session_id, ...task }) => task) }),
     (tasks) => ({ tasks: good(tasks).tasks.map((task) => ({ ...task, session_id: "f".repeat(32) })) }),
     answer("closed", "pending", "kept"), answer("closed", null, "kept"), answer("closed", ["closed"], "kept"),
+    answer("closed", "save_refused", "kept"), answer("closed", "save_uncertain", "kept"),
   ]) {
     closeTasksResult = malformed;
     const [requestCount, settledBefore] = [asyncRequests.length, settledCount];

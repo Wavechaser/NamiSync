@@ -974,13 +974,41 @@ class TaskLifecycle:
             self._condition.notify_all()
             return self._association_token(admission)
 
+    def stage_start(self, token: AdmissionToken, session_id: str, request_id: str) -> str | None:
+        """Check everything a desktop start needs before committing its recovery entry."""
+
+        self._require_opaque_id(request_id, "request id")
+        with self._condition:
+            admission = self._admission_locked(token)
+            task = self._task_for_association_locked(admission)
+            if (self._closed or task is None or admission.session_id != session_id
+                    or admission.rollback_claim is not None or task.admission_identity != token.identity
+                    or admission.command_id in self._start_receipts
+                    or (admission.kind in _PLAN_EFFECT_KINDS and request_id in self._plans)
+                    or (admission.kind == "task-execution" and task.plan_token is None)):
+                raise LifecycleAssociationError("task admission is stale")
+            return admission.prior_session_id
+
     def publish_start(
+        self, token: AdmissionToken, session_id: str, request_id: str, *,
+        setup: object | None = None, committed: bool = False,
+    ) -> tuple[AssociationToken, StartReceipt]:
+        return self._publish_start(token, session_id, request_id, setup=setup, committed=committed)
+
+    def recover_committed_start(
+        self, token: AdmissionToken, session_id: str, request_id: str, setup: object | None,
+    ) -> StartReceipt:
+        """Complete or read back this exact staged association without resubmitting it."""
+        return self._publish_start(token, session_id, request_id, setup=setup, committed=True)[1]
+
+    def _publish_start(
         self,
         token: AdmissionToken,
         session_id: str,
         request_id: str,
         *,
         setup: object | None = None,
+        committed: bool = False,
     ) -> tuple[AssociationToken, StartReceipt]:
         self._require_opaque_id(session_id, "session id")
         self._require_opaque_id(request_id, "request id")
@@ -1015,7 +1043,7 @@ class TaskLifecycle:
                 raise LifecycleAssociationError(
                     "dispatcher published another admission session"
                 )
-            if self._closed:
+            if self._closed and not committed:
                 task = self._task_for_association_locked(admission)
                 if task is not None:
                     task.start_failed = True
@@ -1404,7 +1432,7 @@ class TaskLifecycle:
                 association.settlement_claim = None
             self._condition.notify_all()
 
-    def abandon_settlement(self, claim: SettlementClaim) -> None:
+    def abandon_settlement(self, claim: SettlementClaim, *, save_refused: bool = False) -> None:
         with self._condition:
             association = self._sessions.get(claim.token.session_id)
             if (
@@ -1421,6 +1449,9 @@ class TaskLifecycle:
                     and task.retirement_claim_id == claim.claim_id
                 ):
                     task.retirement_claim_id = None
+                    if save_refused:
+                        task.retiring = False
+                        association.settlement_target = "session" if association.session_released else None
             self._condition.notify_all()
 
     def settlement_binding(self, work: SettlementWork) -> SettlementBinding:

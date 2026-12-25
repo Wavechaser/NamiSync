@@ -30,6 +30,7 @@ from namisync.core.session import (
     StoredSessionRecord,
 )
 from namisync.dispatcher import (
+    AdmissionAttachment,
     BulkControlResult,
     ControlAction,
     ControlCode,
@@ -78,6 +79,37 @@ def test_failed_work_result_contains_only_accepted_items(accept_item: bool) -> N
     assert record.result.error.type_name == "OSError"
     assert record.result.error.message == str(original)
     assert dispatcher.shutdown().complete
+
+
+def test_shutdown_during_commit_cancels_the_original_admission_without_running():
+    entered, release, ran = Event(), Event(), Event()
+    accepted, rolled_back = [], []
+    dispatcher = Dispatcher({"task": registration(lambda payload: lambda ctx: ran.set())})
+
+    def attach(session_id, stream):
+        stream.close()
+        return rollback
+
+    def rollback():
+        rolled_back.append(True)
+
+    def commit(session_id):
+        entered.set()
+        assert release.wait(5)
+
+    thread = Thread(target=lambda: accepted.append(dispatcher.submit(
+        "task", b"", attach=AdmissionAttachment(attach, rollback, commit=commit),
+    )))
+    thread.start()
+    try:
+        assert entered.wait(3)
+        assert dispatcher.list() == ()
+        assert not dispatcher.shutdown(0.01).complete
+    finally:
+        release.set()
+        thread.join(5)
+    assert dispatcher.shutdown(5).complete
+    assert len(accepted) == 1 and not rolled_back and not ran.is_set()
 
 
 def test_disjoint_resources_overlap() -> None:

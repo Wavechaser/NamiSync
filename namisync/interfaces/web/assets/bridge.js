@@ -3107,7 +3107,8 @@ function validateTasksCloseResult(value, proposed) {
     && value.tasks.length === proposed.length
     && value.tasks.every((task, index) => isExactObject(task, ["task_id", "session_id", "disposition"])
       && task.task_id === proposed[index].task_id && task.session_id === proposed[index].session_id
-      && ["closed", "kept", "failed"].includes(task.disposition));
+      && (["closed", "kept", "failed"].includes(task.disposition)
+        || (task.session_id !== null && ["save_refused", "save_uncertain"].includes(task.disposition))));
 }
 
 function rearmTask(task, delayMs = 0) {
@@ -3562,6 +3563,7 @@ function validEstimate(value) {
 
 function validateTaskSnapshot(snapshot, task) {
   if (!isExactObject(snapshot, [
+    ...(snapshot?.unsaved === true ? ["unsaved"] : []),
     "wire_version", "task_id", "session_id", "revision", "session_state",
     "verify_entered", "lifecycle_changes", "loss_count",
     "lifecycle_state", "phase", "active_item", "last_settled_operation_id",

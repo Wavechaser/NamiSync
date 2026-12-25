@@ -406,7 +406,8 @@ def test_the_table_counts() -> None:
     # M2-B11 adds an Unreachable: HistoryNoteInvalid, since no command saves a note.
     # M2-B22 makes RememberedLocationReplaced a Site: verify --run and the
     # missing-row changes name the ledger they read their ids from.
-    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 29}
+    # M2-C1 adds three Unreachable errors owned by desktop recovery.
+    assert kinds == {"Row": 26, "Site": 16, "Unreachable": 32}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 
