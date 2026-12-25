@@ -373,7 +373,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 [Segment C](docs/M2_PLAN.md#segment-c--work-survives-the-app) started on
 2026-12-25 with desktop task recovery. A single desktop writer saves task
 admissions and replacements beside the ledger and History. Reopening restores
-Setup and waits for the user to start work.
+Setup and waits for the user to start work. Closing the desktop pauses
+resumable work and warns before losing unsaved pauses or unsubmitted
+pairs. Staying open leaves tasks paused until you resume them.
 
 ### M2 Segment S
 

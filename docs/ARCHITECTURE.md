@@ -1014,7 +1014,8 @@ desktop ownership retain the process-local contract.
 The adapter-facing `TaskLifecyclePort` exposes only shell create/close, Setup
 option reads and default commits, task-bound starts and execution recovery,
 task-bound projection, detail, scan detail and result reads, inventory visibility changes,
-task-session cancel, pause and resume, Pause all, Resume all and Cancel
+task-session cancel, pause and resume, the resume generation across input
+loading, Pause all, Resume all and Cancel
 all, exact task/session reobservation, terminal-session release, and task close. It exposes no raw unsubscribe, dispatcher/session close, plan
 drop, compensation, stream, or rollback primitive. The import contract named
 `Web task drain cannot reach domain lifecycle owners` forbids every direct or

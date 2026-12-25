@@ -233,7 +233,10 @@ async function loadScenario({
     harness.StartPlanUncertainError = StartPlanUncertainError;
     harness.TaskCreateUncertainError = TaskCreateUncertainError;
     harness.TaskCloseUncertainError = TaskCloseUncertainError;
-    export const acknowledgeShellReady = () => Promise.resolve({ acknowledged: true });
+    export const acknowledgeShellReady = async () => {
+      harness.closeAtReady = globalThis.namiCloseBatch;
+      return { acknowledged: true };
+    };
     export const admitLocation = (...args) => harness.admitLocation(...args);
     export const closeTask = (...args) => harness.closeTask(...args);
     export const closeTasks = () => Promise.reject(new Error("unused bulk close"));
@@ -4492,6 +4495,93 @@ async function haltScenario(pairs = 3) {
     resume: async (reply = NO_COUNTS) => { railCallbacks.onResumeAll(); requests.at(-1).reply.resolve(reply); await turns(40); },
   };
 }
+
+cases.set("batch-exit-page", async () => {
+  const s = await haltScenario(0);
+  assert.equal(s.harness.closeAtReady(1), 0, "the hook is installed before shell_ready");
+  assert.equal(globalThis.namiStayOpen(1), true);
+  s.add(2);
+  await s.secondTask();
+  s.add(47, "other");
+  assert.equal(s.harness.setup.batch.length, 46);
+  s.railCallbacks.onSettings();
+  assert.equal(globalThis.namiCloseBatch(2), 48, "all origins, even away from Setup");
+  const status = globalThis.document.querySelector("#host-status");
+  assert.equal(status.textContent, "Pausing all tasks…");
+  assert.equal(status.hidden, false);
+  assert.equal(globalThis.namiStayOpen(1), false, "an earlier Stay cannot retire this close");
+  assert.equal(globalThis.namiCloseBatch(2), 48);
+  assert.equal(globalThis.namiStayOpen(2), true);
+  assert.notEqual(status.textContent, "Pausing all tasks…");
+});
+
+cases.set("batch-exit-check", async () => {
+  const s = await haltScenario(2);
+  const release = s.hold("source");
+  s.callbacks.onStartBatch();
+  await until(() => s.admitted.length === 1, "checking a folder");
+  assert.equal(globalThis.namiStayOpen(1), true, "Stay can arrive before a delayed close");
+  for (const stale of [1, "2", 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(globalThis.namiCloseBatch(stale), -2);
+  }
+  assert.equal(s.harness.batchControl.pause, true);
+  assert.equal(globalThis.namiCloseBatch(2), 2, "the folder check cannot lead to a submission");
+  assert.equal(s.card(), PAUSED);
+  assert.equal(globalThis.namiStayOpen(2), true);
+  release();
+  await s.settle();
+  assert.deepEqual([s.states(), s.created.length, s.requests.length], [["queued", "queued"], 0, 0]);
+  await s.resume();
+  assert.equal(globalThis.namiCloseBatch(2), -2, "a late poll cannot halt the resumed batch");
+  await until(() => s.started.length === 2, "Resume all starts both pairs");
+});
+
+cases.set("batch-exit-submission", async () => {
+  const s = await haltScenario(3);
+  const release = s.hold("create");
+  const reply = deferred();
+  const { startPlan } = s.harness;
+  s.harness.startPlan = (...args) => reply.promise.then(() => startPlan(...args));
+  s.callbacks.onStartBatch();
+  await until(() => s.created.length === 1, "creating a child");
+  assert.equal(globalThis.namiCloseBatch(1), -1);
+  release();
+  await until(() => s.rows[0].stage === "starting", "starting the plan");
+  assert.equal(globalThis.namiCloseBatch(1), -1, "a blank task alone proves no admission");
+  reply.resolve();
+  await s.settle();
+  assert.deepEqual(s.states(), ["created", "queued", "queued"]);
+  assert.equal(globalThis.namiCloseBatch(1), 2);
+  assert.equal(globalThis.namiStayOpen(1), true);
+  assert.equal(s.card(), PAUSED);
+  await s.resume();
+  await until(() => s.rows[2].state === "created", "remaining pairs created");
+  assert.equal(globalThis.namiCloseBatch(2), 0);
+  assert.deepEqual(s.started, s.created);
+});
+
+cases.set("batch-exit-outcomes", async () => {
+  const s = await haltScenario(3);
+  const { createTask, startPlan } = s.harness;
+  s.harness.createTask = async () => {
+    s.harness.createTask = createTask;
+    throw new s.harness.TaskCreateUncertainError();
+  };
+  s.harness.startPlan = async (...args) => {
+    if (s.created.length === 1) throw new Error("refused");
+    await startPlan(...args);
+    throw new s.harness.StartPlanUncertainError();
+  };
+  s.callbacks.onStartBatch();
+  await s.settle();
+  assert.deepEqual(s.states(), ["unknown", "refused", "unknown"]);
+  assert.equal(globalThis.namiCloseBatch(1), 2, "only the last child has a listed plan");
+  const lost = await haltScenario(1);
+  lost.harness.startPlan = async () => { throw new lost.harness.StartPlanUncertainError(); };
+  lost.callbacks.onStartBatch();
+  await lost.settle();
+  assert.equal(globalThis.namiCloseBatch(1), -2, "a lost start reply without a listed plan is uncertain");
+});
 
 cases.set("batch-halt-before-first", async () => {
   const s = await haltScenario();

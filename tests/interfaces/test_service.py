@@ -5523,7 +5523,7 @@ def test_task_controls_require_exact_live_task_association() -> None:
             control_calls.append(("pause", session_id))
             return self._receipt(session_id, "paused")
 
-        def resume(self, session_id: str) -> object:
+        def resume(self, session_id: str, *, generation=None) -> object:
             control_calls.append(("resume", session_id))
             return self._receipt(session_id, "running")
 
@@ -5562,7 +5562,7 @@ def test_bulk_task_controls_return_dispatcher_counts_and_refuse_after_close() ->
             calls.append("pause_all")
             return BulkControlResult(paused=1, held=2, already_pausing=3, still_running=4)
 
-        def resume_all(self) -> BulkControlResult:
+        def resume_all(self, *, generation=None) -> BulkControlResult:
             calls.append("resume_all")
             return BulkControlResult(resumed=5)
 

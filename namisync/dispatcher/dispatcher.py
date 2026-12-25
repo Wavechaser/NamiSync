@@ -47,6 +47,7 @@ from namisync.dispatcher.contracts import (
     ControlCode,
     ControlAction,
     ControlResult,
+    ExitSummary,
     Registry,
     SessionCleanupPending,
     SessionNotFound,
@@ -325,6 +326,8 @@ class Dispatcher:
         self._queued: set[SessionId] = set()
         self._unopened: set[SessionId] = set()
         self._unsaved_pauses: set[SessionId] = set()
+        self._preparing_exit = False
+        self._resume_generation = 0
         self._quiescing = False
         self._save_queue = None
         self._save_pause = None
@@ -350,6 +353,10 @@ class Dispatcher:
         self._clear_pause = clear_pause
 
     def _change_queue_locked(self, ids, action: str) -> None:
+        if action == "exit":
+            # Admission already guarantees a hold on restart. The live
+            # hold survives Stay and requires no second recovery write.
+            return
         queued = tuple(key for key in ids if key in self._queued)
         if not queued:
             return
@@ -397,6 +404,74 @@ class Dispatcher:
                 self._records[key] = SessionRecord._from_stored(record.stored, checkpoint)
                 self._unopened.remove(key)
 
+    def prepare_exit(self) -> ExitSummary:
+        """Fence starts and pause now, then account for any admission in flight."""
+        with self._condition:
+            self._preparing_exit = True
+            existing = set(self._records)
+            active = sum(
+                not is_terminal(record.state)
+                and not self._user_may_release(record, self._controls[key])
+                for key, record in self._records.items()
+            )
+            # Fence workers that have already left the scheduler. Like
+            # Pause all, leave a committed pre-run settlement alone.
+            for key, worker in self._current_workers.items():
+                attempt = self._workers[worker]
+                if self._records[key].state is SessionState.PENDING and not attempt.settling.is_set():
+                    attempt.withdrawn.set()
+        self._pause_all("exit")
+        with self._condition:
+            self._condition.wait_for(lambda: not self._admitting)
+            late = len(self._records.keys() - existing)
+        if late:
+            # These started admission before the fence. The scheduler
+            # cannot start them even if they published after Pause all.
+            self._pause_all("exit")
+        with self._condition:
+            self._condition.wait_for(lambda: all(
+                record.state is not SessionState.PAUSING for record in self._records.values()
+            ))
+            return self._exit_summary_locked(active + late)
+
+    def stay_open(self) -> None:
+        """Lift the reversible fence only. Resume remains an explicit control."""
+        with self._condition:
+            # A command opening saved inputs before or during the decision
+            # cannot release work that the user just chose to leave paused.
+            self._resume_generation += 1
+            self._preparing_exit = False
+            self._condition.notify_all()
+
+    def resume_generation(self) -> int:
+        """Capture at the start of a Resume command, before loading any inputs."""
+        with self._condition:
+            return self._resume_generation
+
+    def stopping_count(self) -> int:
+        with self._condition:
+            return self._exit_summary_locked(0).stopping
+
+    def _exit_summary_locked(self, active: int) -> ExitSummary:
+        paused = held = unsaved = stopping = uncertain = 0
+        for key, record in self._records.items():
+            if self._is_settled(record):
+                continue
+            if not self._user_may_release(record, self._controls[key]):
+                stopping += 1
+            elif record.stored.resume_notice == "recovery-uncertain":
+                uncertain += 1
+            elif key in self._unsaved_pauses:
+                unsaved += 1
+            elif key not in self._queued:
+                # A hold on non-resumable work lasts only through Stay.
+                stopping += 1
+            elif record.started_at is None:
+                held += 1
+            else:
+                paused += 1
+        return ExitSummary(active, paused, held, unsaved, stopping, uncertain)
+
     def quiesce_queue(self) -> None:
         """Fence new starts first, including workers already waiting for custody."""
         with self._condition:
@@ -406,6 +481,7 @@ class Dispatcher:
             self._queued.update(
                 key for key in self._unsaved_pauses
                 if self._records[key].state in (SessionState.PAUSED, SessionState.PENDING)
+                and not self._controls[key].cancel_requested()
             )
             for session_id in self._queued:
                 self._withdraw_locked(session_id)
@@ -419,7 +495,7 @@ class Dispatcher:
         attach: _AdmissionAttach | AdmissionAttachment | None = None,
     ) -> SessionId:
         with self._condition:
-            if not self._accepting:
+            if not self._accepting or self._preparing_exit:
                 raise AdmissionClosed("dispatcher is no longer accepting sessions")
             registration = self._registry.get(kind)
             if registration is not None:
@@ -893,7 +969,9 @@ class Dispatcher:
             "pause requested; custody releases after the next checkpoint",
         )
 
-    def resume(self, session_id: SessionId) -> ControlResult:
+    def resume(self, session_id: SessionId, *, generation: int | None = None) -> ControlResult:
+        if generation is None:
+            generation = self.resume_generation()
         publication_lock = self._publication_lock_for(session_id)
         if publication_lock is None:
             return self._missing_control(session_id)
@@ -902,6 +980,11 @@ class Dispatcher:
                 record = self._records.get(session_id)
                 if record is None:
                     return self._missing_control(session_id)
+                if self._preparing_exit or generation != self._resume_generation:
+                    return ControlResult(
+                        ControlCode.ILLEGAL_STATE, session_id, record.state, record.state,
+                        "Close interrupted Resume. Select Resume again to continue.",
+                    )
                 if control_decision(
                     ControlAction.RESUME, record.state, record.supports_pause
                 ) is not ControlCode.ACCEPTED:
@@ -934,6 +1017,9 @@ class Dispatcher:
         Point in time, not a mode: sessions admitted afterwards run normally.
         """
 
+        return self._pause_all("hold")
+
+    def _pause_all(self, action: str) -> BulkControlResult:
         counts = dict.fromkeys(
             ("paused", "held", "already_pausing", "still_running"), 0
         )
@@ -963,16 +1049,18 @@ class Dispatcher:
                 counts["already_pausing"] += 1
             return None
 
-        self._bulk_control(act, "hold")
+        self._bulk_control(act, action)
         return BulkControlResult(**counts)
 
-    def resume_all(self) -> BulkControlResult:
+    def resume_all(self, *, generation: int | None = None) -> BulkControlResult:
         """Release every paused session the user may release, in admission order.
 
         Each joins the back of resource admission, behind sessions admitted
         while it was paused. ``INTERRUPTED`` sessions are left for single resume.
         """
 
+        if generation is None:
+            generation = self.resume_generation()
         resumed = 0
 
         def act(record: SessionRecord) -> tuple[SessionRecord, EventHub] | None:
@@ -983,7 +1071,7 @@ class Dispatcher:
             resumed += 1
             return self._release_locked(record.session_id)
 
-        self._bulk_control(act, "release")
+        self._bulk_control(act, "release", generation=generation)
         return BulkControlResult(resumed=resumed)
 
     def cancel_all(self, *, skipped=None) -> BulkControlResult:
@@ -1012,6 +1100,8 @@ class Dispatcher:
         act: Callable[[SessionRecord], tuple[SessionRecord, EventHub] | None],
         action: str,
         skipped=None,
+        *,
+        generation: int | None = None,
     ) -> None:
         """Apply ``act`` to every nonterminal session in one atomic section.
 
@@ -1031,13 +1121,14 @@ class Dispatcher:
         """
 
         with self._bulk_control_lock:
-            self._bulk_control_serialized(act, action, skipped)
+            self._bulk_control_serialized(act, action, skipped, generation)
 
     def _bulk_control_serialized(
         self,
         act: Callable[[SessionRecord], tuple[SessionRecord, EventHub] | None],
         action: str,
-        skipped=None,
+        skipped,
+        generation: int | None,
     ) -> None:
         held: dict[SessionId, Lock] = {}
         try:
@@ -1069,6 +1160,10 @@ class Dispatcher:
                         # session can start, be controlled or settle: this is
                         # the call's one moment for membership and state.
                         locks = {}
+                        if action == "release" and (
+                            self._preparing_exit or generation != self._resume_generation
+                        ):
+                            return
                         current = sorted(
                             (
                                 record
@@ -1779,6 +1874,8 @@ class Dispatcher:
                         self._register_attempt_locked(record, reserve=False)
                     )
                     selected.append(session_id)
+                continue
+            if self._preparing_exit:
                 continue
             keys = self._fresh_keys_locked(record, readings)
             if keys is None:

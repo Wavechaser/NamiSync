@@ -246,12 +246,17 @@ selected. The `background_headed` marker selects both task-shell and execution
 review sizes, reopened Setup with Back, Plan again and Full scan,
 Inventory, the rail's Pause all and Resume all, Open anyway after a
 process dies loading a saved execution, Resume verification on a reopened
-Sync task, closing the
-window during a restore, Setup, the three-launch Presets journey, the keyboard
+Sync task, closing the window during a restore, staying open then confirming
+exit with a scan and a held execution, Setup, the three-launch Presets journey, the keyboard
 tree, and the component gallery.
 Invoking pytest with the marker alone still creates windows on the caller's
 desktop. This route was exercised in a signed-in interactive session. The
 ordinary non-headed default is unchanged.
+
+The exit journey answers only an owned native dialog in the isolated
+host and checks History and the held session after reopening. Ordinary
+tests send session messages only to a private test window. They exercise
+the Windows hook and the grace period without signing the user out.
 
 Reserve the input desktop for `-m native_desktop` (real activation, native
 dialogs and the shared picker scenario). The complete headed command also runs

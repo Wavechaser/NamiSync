@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Close the desktop with work in progress (2026-12-26)
+
+Closing pauses resumable work and asks once if tasks are active or
+work could be lost. Stay open keeps pauses and holds in place. Exit
+waits for scans and plans to stop. Windows sign-out and shutdown give
+pauses a short time to save without asking for a decision.
+
 #### Follow related runs in History (2026-12-25)
 
 Move between recorded scans, checks and Sync executions on a desktop

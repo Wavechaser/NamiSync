@@ -22,7 +22,7 @@ from namisync.core.recovery import RecoveryRefused, RecoveryUncertain
 from namisync.core.session import RunContext
 from namisync.db.claims import acquire_database_claim, hold_maintenance_claims
 from namisync.dispatcher import SessionCleanupPending
-from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.service import DesktopExit, NamiSyncService
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 from namisync.interfaces.task_port import (
     TaskAdmissionBusyError, TaskDatabaseMaintenanceError, TaskPredecessorView, TaskUnavailableError,
@@ -1783,6 +1783,41 @@ def _saved_execution(d):
     return plan, run
 
 
+@pytest.mark.parametrize("stay", [False, True])
+def test_exit_holds_a_commitment_but_only_confirm_stops_scans(durable, stay):
+    d = durable
+    plan = d.planned()
+    with _folders_busy(d) as running:
+        run = d.begin_execution(plan)
+        pending = d.begin_scan()
+        before = d.store.read()
+        assert d.service.prepare_desktop_exit() == DesktopExit(active=3, held=1, stopping=2)
+        assert _state(d, running) == "running"
+        assert _state(d, run) == _state(d, pending) == "paused"
+        assert d.store.read() == before
+        if stay:
+            d.service.stay_open()
+        else:
+            d.registry.begin_close()
+            _, finish = _later(d.service.close)
+            _until(lambda: _state(d, running) == "canceling" and _state(d, pending) == "canceled")
+            _until(lambda: d.service.desktop_stopping_count() == 1)
+    if stay:
+        assert d.ended(running) == "completed"
+        assert _state(d, run) == _state(d, pending) == "paused"
+        assert d.registry.control_all_tasks("resume").resumed == 2
+        assert d.ended(pending) == "completed"
+    else:
+        assert finish().complete and d.service.desktop_stopping_count() == 0
+        _reopen(d)
+        assert d.service.prepare_desktop_exit() == DesktopExit(held=1)
+        d.service.stay_open()
+        assert not list(d.target.iterdir())
+        assert d.registry.control_all_tasks("resume").resumed == 1
+    assert d.ended(run) == "completed"
+    assert [row.run_token for row in _sync_history(d)] == [run.request_id]
+
+
 def test_saved_queue_carries_a_missing_history_prefix_across_a_second_hold(durable):
     from tests.interfaces.web._drain_fixtures import _queue_blocked
 
@@ -2183,8 +2218,9 @@ def test_a_session_that_has_not_ended_is_not_replaced(desktop: _Desktop) -> None
     assert set(desktop.listed()) == {ready.task_id, running.task_id}
 
 
-def _paused_run(desktop: _Desktop, plan):
-    """An execution paused by the user after its first file."""
+@contextmanager
+def _after_first_file(desktop: _Desktop, plan):
+    """Hold the next checkpoint until the user requests a pause or exit."""
 
     real, gate, settled = desktop.runtime._deps, _Gate(), []
 
@@ -2205,12 +2241,10 @@ def _paused_run(desktop: _Desktop, plan):
     try:
         run = desktop.begin_execution(plan)
         assert gate.entered.wait(WAIT_SECONDS)
-        assert _control(desktop, run, "pause")["accepted"] is True
+        yield run
     finally:
         gate.go.set()
         desktop.runtime._deps = real
-    _until(lambda: _state(desktop, run) == "paused")
-    return run
 
 
 def _until(condition: Callable[[], bool]) -> None:
@@ -2220,10 +2254,45 @@ def _until(condition: Callable[[], bool]) -> None:
         sleep(0.005)
 
 
+@pytest.mark.parametrize("refused", [False, True])
+def test_exit_saves_a_running_execution_once_before_reporting(durable, monkeypatch, refused):
+    d = durable
+    writes = []
+    with _after_first_file(d, d.planned()) as run:
+        commit = d.store.commit
+
+        def save(before, after, body=None):
+            writes.append(after)
+            if refused:
+                raise RecoveryRefused("disk full")
+            commit(before, after, body)
+
+        monkeypatch.setattr(d.store, "commit", save)
+        preparing, finish = _later(d.service.prepare_desktop_exit)
+        _until(lambda: _state(d, run) == "pausing")
+        assert preparing.is_alive() and not writes
+    assert finish() == DesktopExit(active=1, paused=int(not refused), unsaved=int(refused))
+    assert _state(d, run) == "paused"
+    _reopen(d)
+    assert len(writes) == 1 and writes[0][0].queue.started_at is not None
+    assert [path.name for path in d.target.iterdir() if path.is_file()] == ["a.txt"]
+    assert d.service.get_history_summary(run.request_id).completion_status == "incomplete"
+    if refused:
+        assert d.listed()[run.task_id].restore_state == "interrupted"
+        assert d.registry.control_all_tasks("resume").resumed == 0
+    else:
+        assert d.registry.control_all_tasks("resume").resumed == 1
+        assert d.ended(run) == "completed"
+        assert [row.run_token for row in _sync_history(d)] == [run.request_id]
+        assert sorted(path.name for path in d.target.iterdir() if path.is_file()) == ["a.txt", "b.txt"]
+
+
 def test_a_paused_run_is_neither_edited_nor_replaced(desktop: _Desktop) -> None:
     plan = desktop.planned()
     draft = desktop.draft(plan)
-    run = _paused_run(desktop, plan)
+    with _after_first_file(desktop, plan) as run:
+        assert _control(desktop, run, "pause")["accepted"] is True
+    _until(lambda: _state(desktop, run) == "paused")
     assert [path.name for path in desktop.target.iterdir() if path.is_file()] == ["a.txt"]
     refused = {"error": "task_unavailable"}
 

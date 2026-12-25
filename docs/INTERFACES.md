@@ -657,7 +657,7 @@ inventory refresh and integrity, Plan again, replacement and execution) and
 execution recovery; task-bound reads of plan setup, projections, selection
 membership, inventory detail, a released scan's details, execution summary, items
 and evidence, integrity items and copied paths; inventory visibility changes;
-cancel, pause and resume, Pause all, Resume all and Cancel all across task
+cancel, pause and resume, the resume generation, Pause all, Resume all and Cancel all across task
 sessions; exact task/session reobservation; terminal-session release; and task
 close. It exposes no raw unsubscribe, dispatcher/session close, plan drop,
 compensation, stream or rollback primitive
@@ -988,6 +988,10 @@ For an eligible held session, bind the original request and session to
 the task and restore observation without submitting. Rebuild the committed
 review on demand. Selecting a task or explicitly releasing it opens its
 input once. Resume all opens eligible inputs even on unvisited tabs.
+Before opening inputs, single and bulk Resume capture the dispatcher's
+current resume generation through the task port. Close blocks release
+and Stay advances the generation. A delayed request cannot release a hold from that
+decision. Only a new Resume can do so.
 When a previous opening did not finish, wait for Open anyway and skip
 that task in Resume all. Stop can withdraw a never-started admission
 without opening it, including one whose previous load died.
@@ -1517,7 +1521,26 @@ The pinned native adapter distinguishes content loading from pywebview's bridge
 reinjection after canceled navigation; repeated API-ready notifications do not
 restart the shell or its observation machinery.
 
-Window close is host-owned. It rejects new dispatch while waiting boundedly for admitted calls, closes adapter delivery and wakes waiters, then invokes service close. Incomplete or exceptional closure leaves the window open with one owned Retry/Cancel interaction; only a completed shutdown closes appearance and permits programmatic destroy. A repeated load replaces the cached status target, so a late worker never queries a destroyed document.
+### Closing the desktop
+
+When the user closes an open window, the host vetoes the synchronous
+close and starts one worker. Repeated requests join that decision.
+It disables input to the WebView, posts the [pair-batch halt](BRIDGE.md#desktop-exit-and-unsubmitted-pairs)
+and calls [dispatcher preparation](DISPATCHER.md#teardown) through
+the service. The page gets up to two seconds after preparation to
+resolve an in-flight pair. An unavailable count gets a warning. No page
+value decides task state, cancellation or the recovery write.
+
+The [single decision](DESKTOP_UI.md#closing-namisync) precedes any
+permanent shutdown. Staying open lifts the admission fence and restores
+input, retaining pauses and holds. Confirming, or closing with no
+decision needed, cancels readiness, rejects dispatch, wakes waiters,
+waits for maintenance and admitted calls and closes the service.
+While tasks stop, the host updates the count from the dispatcher.
+It retains the window through settlement. Other incomplete or exceptional
+shutdowns keep the owned Retry/Cancel interaction. Only completed
+shutdown closes appearance and permits programmatic destroy. A repeated
+load replaces the cached status target.
 
 **Database work at close (M2-B3b, M2-B3c).** A check, backup, restore, prune, forget or purge
 running in the window ends before the bounded wait for handlers starts, however
@@ -1541,13 +1564,15 @@ replaces it ([DESKTOP_UI](DESKTOP_UI.md) owns the marker). After the page has
 died there is no line, and a page reloaded meanwhile shows its own
 "Starting..." until the work ends; the window stays in both cases.
 
-Windows sign-out and shutdown reach the same path: the window answers
-`WM_QUERYENDSESSION` with a refusal and starts this close, which then finishes
-even if the user stays signed in. Windows documents that it shows such an app
-as blocking the shutdown and lets the user go on or cancel. If the user goes
-on, the window closes and the process keeps waiting for the restore, but
-Windows may end it at any time. [DATABASE](DATABASE.md#data-protection) owns
-what a killed restore leaves.
+**Windows sign-out and shutdown.** A window subclass independent of
+the optional caption answers [WM_QUERYENDSESSION](https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-queryendsession)
+immediately with TRUE. A canceled [WM_ENDSESSION](https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession)
+changes nothing. A confirmed end suppresses new dialogs and gives the
+same pause preparation up to three seconds on a worker. It requires no
+renderer, maintenance completion or window destruction before returning
+to Windows. Windows owns process termination. A failed hook installation
+is logged and leaves the native framework's closing behavior in place.
+[DATABASE](DATABASE.md#data-protection) owns what a killed restore leaves.
 
 Publishing native closing or retry guidance also reveals the status label that
 ordinary Ready hides. Text is written before revealing it, so a failed write

@@ -24,6 +24,7 @@ from _startup_test_support import (
 
 import namisync.interfaces.web.host as host
 from namisync.interfaces.task_port import BulkTaskCloseItemView, BulkTaskCloseView
+from namisync.interfaces.service import DesktopExit
 from namisync.interfaces.web.drain import TaskCloseRequestView, TaskSessionReleaseView
 from namisync.core.models import VolumeId
 from namisync.db.schema import HISTORY_SCHEMA_VERSION
@@ -349,6 +350,9 @@ class _Document:
 
 
 class _Service:
+    def prepare_desktop_exit(self):
+        return DesktopExit()
+
     def quiesce_queue(self):
         pass
 
@@ -707,6 +711,9 @@ def _patch_primary(
     order: list[object] = []
     reports: list[str] = []
     webview = _Webview(order)
+    monkeypatch.setattr(host, "_exit_page", lambda *_args, **_kwargs: SimpleNamespace(
+        Wait=lambda _ms: True, Result="0",
+    ))
     document = _Document()
     path_lease = SimpleNamespace(
         bind_databases=lambda: order.append("path_lease.bind_databases"),
@@ -2237,6 +2244,9 @@ class _RecordedService:
 
     def prepare_recovery(self, *args):
         return self._service.prepare_recovery(*args)
+
+    def prepare_desktop_exit(self):
+        return self._service.prepare_desktop_exit()
 
     def discard_repair_blockers(self, confirm):
         self._service.discard_repair_blockers(confirm)
@@ -3816,7 +3826,9 @@ def test_frame_registers_at_before_show_and_follows_appearance_material(
     assert len(configured) == 1
     assert observers == [configured[0].material_presented]
     events = webview.window.events
-    assert events.before_show.handlers == [configured[0]._before_show]
+    session, caption = events.before_show.handlers
+    assert session.__qualname__ == "configure_session_end.<locals>.before_show"
+    assert caption == configured[0]._before_show
     assert configured[0]._before_show not in events.before_load.handlers
 
 
@@ -5203,6 +5215,130 @@ def test_initial_handshake_opens_with_the_existing_close_controller() -> None:
     assert gate.is_open()
     assert controller._is_open()
     assert service.close_count == 0
+
+
+@pytest.mark.parametrize("pairs", ["-2", "49", "false", "1.0", "[]", "9" * 100, None])
+def test_unusable_pair_count_never_claims_the_batch_is_empty(pairs):
+    pending = SimpleNamespace(Wait=lambda _ms: True, Result=pairs)
+    assert host._unsubmitted_pairs(None, 1, pending) is None
+    question = host._exit_question(DesktopExit(), None)
+    assert "Could not confirm the pair list" in question
+
+
+def test_close_decision_waits_for_the_actual_pair_and_preserves_the_desktop_on_stay(monkeypatch):
+    order = []
+    window = _ControllerWindow(order)
+    service = _ControllerService(order, [_shutdown_view(complete=True)])
+    service.prepare_desktop_exit = lambda: order.append("pause") or DesktopExit(active=1, paused=1)
+    service.stay_open = lambda: order.append("stay")
+    answers = iter(["-1", "2", "0"])
+    asked, release = Event(), Event()
+    questions = []
+
+    def page(owner, attempt, *, stay=False):
+        assert owner is window
+        order.append((attempt, stay))
+        if not stay:
+            return SimpleNamespace(Wait=lambda _ms: True, Result=next(answers))
+
+    def confirm(title, question):
+        assert title == "NamiSync Test"
+        questions.append(question)
+        asked.set()
+        assert release.wait(3)
+        return len(questions) == 2
+
+    monkeypatch.setattr(host, "_exit_page", page)
+    monkeypatch.setattr(host, "_confirm_recovery_discard", confirm)
+    controller = window.controller = host._DesktopCloseController(
+        window, service, _close_hooks(order), window_title="NamiSync Test",
+        accept_close=lambda: order.append("accept"), render_status=lambda *_: None,
+    )
+    assert controller._mark_loaded()
+    assert controller._on_closing() is False
+    assert asked.wait(3)
+    assert controller._mark_loaded(), "a replaced document still gets reopen guidance during review"
+    assert controller._on_closing() is False
+    assert order == [(1, False), "pause", (1, False)]
+    assert "Unsubmitted pairs that will be lost: 2" in questions[0]
+    assert "Saved for Resume: 1" in questions[0]
+    release.set()
+    assert controller._attempt_done.wait(3) and controller._is_open()
+    assert order[3:] == ["stay", (1, True)]
+    assert controller._on_closing() is False
+    assert window.destroyed.wait(3)
+    assert "Unsubmitted" not in questions[1]
+    assert order[5:] == [(2, False), "pause", "accept", "reject", "wake", "wait", "service.close", "destroy"]
+
+
+def test_predecision_worker_failure_preserves_review_and_renderer_loss_still_warns(monkeypatch):
+    order = []
+    window = _ControllerWindow(order)
+    service = _ControllerService(order, [_shutdown_view(complete=False), _shutdown_view(complete=True)])
+    service.prepare_desktop_exit = lambda: order.append("pause") or DesktopExit(active=1, stopping=1)
+    service.desktop_stopping_count = lambda: 1
+    prompts = []
+    controller = window.controller = host._DesktopCloseController(
+        window, service, _close_hooks(order), window_title="NamiSync Test",
+        accept_close=lambda: order.append("accept"), render_status=lambda *_: None,
+    )
+    assert controller._mark_loaded()
+
+    def unavailable(**kwargs):
+        raise RuntimeError("worker unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(host, "Thread", unavailable)
+        assert controller._on_closing() is False
+        assert controller._is_open() and not order
+    monkeypatch.setattr(host, "_exit_page", lambda *_: SimpleNamespace(Wait=lambda _ms: False))
+    monkeypatch.setattr(host, "_confirm_recovery_discard", lambda title, question: prompts.append(question) or True)
+    assert controller._on_closing() is False
+    assert window.destroyed.wait(3)
+    assert len(prompts) == 1 and "Could not confirm the pair list" in prompts[0]
+    assert order == ["pause", "accept", "reject", "wake", "wait", "service.close", "service.close", "destroy"]
+
+
+def test_idle_exit_asks_only_for_work_at_risk():
+    saved = DesktopExit(paused=3, held=1)
+    assert host._exit_question(saved, 0) is None
+    assert "Unsubmitted pairs that will be lost: 4" in host._exit_question(saved, 4)
+    assert "only if you stay open" in host._exit_question(DesktopExit(unsaved=2), 0)
+    assert "Unconfirmed saves: 1" in host._exit_question(DesktopExit(uncertain=1), 0)
+
+
+def test_session_end_does_not_wait_for_a_dialog_renderer_or_blocked_save(monkeypatch):
+    entered, release = Event(), Event()
+    calls = []
+
+    def pause():
+        calls.append("pause")
+        entered.set()
+        assert release.wait(3)
+
+    monkeypatch.setattr(host, "_SESSION_END_GRACE", 0.05)
+    controller = host._DesktopCloseController(
+        None, SimpleNamespace(prepare_desktop_exit=pause), _close_hooks(calls),
+        window_title="NamiSync Test", accept_close=lambda: calls.append("ordinary"),
+    )
+    assert controller._mark_loaded()
+    before = monotonic()
+    try:
+        controller._end_session()
+        assert monotonic() - before < 1.5
+        assert entered.wait(1) and not controller._prepared.is_set()
+        assert controller._on_closing() is False
+    finally:
+        release.set()
+    assert controller._prepared.wait(1)
+    assert calls == ["pause"]
+
+
+def test_closing_status_counts_remaining_work_and_gives_priority_to_maintenance():
+    closing = host._ClosePhase.CLOSING
+    assert host._close_status_message(closing, stopping=3) == "Closing: waiting for 3 tasks to stop"
+    assert host._close_status_message(closing, stopping=1) == "Closing: waiting for 1 task to stop"
+    assert host._close_status_message(closing, "restore", 2) == "NamiSync closes when the restore finishes."
 
 
 def test_close_callback_is_nonblocking_and_quiesces_in_exact_order() -> None:

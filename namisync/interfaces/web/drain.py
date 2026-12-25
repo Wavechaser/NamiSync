@@ -2720,6 +2720,8 @@ class TaskRegistry:
     def control_integrity(self, task_id: str, session_id: str, action: str) -> object | None:
         """None means the task is closed, as a late control finds it."""
 
+        if action == "resume":
+            generation = self._lifecycle.resume_generation()
         task = self._controlled_task(task_id, session_id)
         if task is None:
             return None
@@ -2729,10 +2731,12 @@ class TaskRegistry:
                 raise TaskUnavailableError("ordinary integrity session is unavailable")
         if action not in {"pause", "resume", "cancel"}:
             raise ValueError("integrity control action is invalid")
-        if action == "resume" or (action == "cancel" and task.unopened and task.presentation_state.started):
+        if action == "resume":
+            self._open_input(task, release=True)
+            return self._lifecycle.resume_task_session(task_id, session_id, generation=generation)
+        if action == "cancel" and task.unopened and task.presentation_state.started:
             self._open_input(task, release=True)
         return {"pause": self._lifecycle.pause_task_session,
-                "resume": self._lifecycle.resume_task_session,
                 "cancel": self._lifecycle.cancel_task_session}[action](task_id, session_id)
 
     def control_execution(
@@ -2743,6 +2747,8 @@ class TaskRegistry:
     ) -> object | None:
         """None means the task is closed, as a late control finds it."""
 
+        if action == "resume":
+            generation = self._lifecycle.resume_generation()
         task = self._controlled_task(task_id, session_id)
         if task is None:
             return None
@@ -2754,7 +2760,7 @@ class TaskRegistry:
             result = self._lifecycle.pause_task_session(task_id, session_id)
         elif action == "resume":
             self._open_input(task, release=True)
-            result = self._lifecycle.resume_task_session(task_id, session_id)
+            result = self._lifecycle.resume_task_session(task_id, session_id, generation=generation)
         elif action == "cancel":
             if task.unopened and task.presentation_state.started:
                 self._open_input(task, release=True)
@@ -2792,6 +2798,8 @@ class TaskRegistry:
     def control_all_tasks(self, action: str) -> object:
         """Pause all, Resume all or Cancel all; blocking, so only a command worker calls it."""
 
+        if action == "resume":
+            generation = self._lifecycle.resume_generation()
         with self._condition:
             if self._closing:
                 raise TaskUnavailableError("task registry is closing")
@@ -2807,7 +2815,7 @@ class TaskRegistry:
                     except RecoveryRefused:
                         # A still-unopened task cannot be released by the dispatcher.
                         continue
-            return self._lifecycle.resume_all_task_sessions()
+            return self._lifecycle.resume_all_task_sessions(generation=generation)
         if action == "cancel":
             skipped = []
             result = self._lifecycle.cancel_all_task_sessions(skipped=skipped)

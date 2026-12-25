@@ -1847,6 +1847,9 @@ ineligible for recovery. A later pause atomically replaces the old
 frames and mark for the same session. Settlement clears them. A failed
 clear leaves no permission to resume. Database replacement checks include
 all eligible holds and pauses, even with no desktop process running.
+During [desktop exit](DISPATCHER.md#teardown), a running task uses the
+same pause transaction. Existing commitments and pauses need no rewrite.
+Closing while a Resume waits for custody leaves its pause eligible.
 
 The second recovery format uses an identity for the store and ordered
 frames for each session. Bind the checksum to that identity, the admission
@@ -2431,7 +2434,9 @@ and `tests/interfaces/test_cli.py`.
   History writer open and both files pinned.
   - *Locks.* The service's `_claims_lock` runs its window's forget, purge,
     leftover listing, deletion, check, backup and restore one at a time, so none refuses
-    another as in use; a closing window waits for its holder
+    another as in use. Ordinary window close waits for its holder once
+    the exit decision is final. Preparing to exit leaves maintenance open.
+    Windows owns the cutoff at session end
     ([INTERFACES](INTERFACES.md#logging-and-host-startup)). The runtime's `_database_pair_lock` guards the two
     owners (one adoption per role, classification against them, creation and
     update before they exist, their close) and is not held across a

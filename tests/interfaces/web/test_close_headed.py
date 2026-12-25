@@ -1,4 +1,4 @@
-"""Installed-wheel headed journey: closing the window during a restore (M2-B3b O6)."""
+"""Installed-wheel journeys for Close during a restore and with active tasks."""
 
 from __future__ import annotations
 
@@ -79,3 +79,49 @@ def test_the_window_waits_for_its_restore_says_so_and_closes_by_itself(
     assert "kept" in locations and "later" not in locations
     (restored,) = cli("history", "--kind", "restore")["runs"]
     assert restored["current_state"] == "completed", restored
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_close_twice_stay_then_confirm_keeps_the_execution_and_cancels_the_scan(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
+) -> None:
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.drain import TaskRegistry
+    from namisync.interfaces.web.paths import AppPaths
+    from tests.interfaces.web._drain_fixtures import _open_saved_tasks
+
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    data, evidence, target = (root / name for name in ("data", "evidence", "target"))
+    for directory in (data, evidence, target):
+        directory.mkdir()
+    token = uuid4().hex
+    title = f"NamiSync Stay {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
+        "--target", target, "--mutex", rf"Local\NamiSync.Stay.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(150.0)) as (_, initial):
+        report = initial["report"]
+        assert report["held"]["toggle"] == "Resume execution"
+        assert report["held"]["title"] == "Execution paused, not started"
+        assert not list(target.iterdir())
+    # The parent's final WM_CLOSE gets the second decision.
+    for name in ("stay", "confirm"):
+        question = (evidence / f"{name}.txt").read_text(encoding="utf-8")
+        assert "Held for later: 1" in question and "Tasks to stop before closing: 1" in question, question
+        assert "Unsubmitted" not in question, question
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        registry = TaskRegistry(service)
+        _open_saved_tasks(service, registry, paths.recovery)
+        execution = service.get_session(report["held"]["session"])
+        assert (execution.state, execution.started_at) == ("paused", None)
+        runs = {run.session_id: run for run in service.list_history()}
+        assert set(runs) == {execution.session_id, report["scan"]["session_id"]}
+        held = runs[execution.session_id]
+        assert (held.current_state, held.started_at, held.completion_status) == ("paused", None, "incomplete")
+        scan = runs[report["scan"]["session_id"]]
+        assert (scan.current_state, scan.completion_status) == ("canceled", "finalized")
+        registry.begin_close()
+    assert not list(target.iterdir())

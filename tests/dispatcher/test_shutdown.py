@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -17,6 +18,7 @@ from namisync.core.session import (
     SessionState,
 )
 from namisync.dispatcher import (
+    AdmissionAttachment,
     AdmissionClosed,
     ControlCode,
     Dispatcher,
@@ -32,6 +34,106 @@ from tests.dispatcher._dispatcher_fixtures import (
     unique_resource,
     wait_for,
 )
+
+
+@pytest.mark.parametrize("queued", [True, False])
+def test_exit_pauses_before_a_late_admission_and_holds_it_until_stay(queued) -> None:
+    running, committing, release = Event(), Event(), Event()
+    opened = []
+
+    def commit(record):
+        committing.set()
+        assert release.wait(HANG_GUARD)
+        return queued
+
+    def rollback():
+        pytest.fail("admission rolled back")
+
+    def attach(key, stream):
+        stream.close()
+        return rollback
+
+    dispatcher = Dispatcher({
+        "work": registration(lambda _: checkpoint_loop(running), supports_pause=True),
+        "late": registration(lambda data: opened.append(data) or completed, supports_pause=queued),
+    })
+    writes = []
+    dispatcher.bind_queue(lambda keys, action: writes.append(action), save_pause=lambda *_: True)
+    try:
+        key = dispatcher.submit("work", b"running")
+        assert running.wait(HANG_GUARD)
+        with ThreadPoolExecutor(2) as pool:
+            late = pool.submit(dispatcher.submit, "late", b"late",
+                               attach=AdmissionAttachment(attach, rollback, commit=commit))
+            assert committing.wait(HANG_GUARD)
+            exit_work = pool.submit(dispatcher.prepare_exit)
+            try:
+                wait_for(dispatcher, key, SessionState.PAUSED)
+                assert not exit_work.done()
+                with pytest.raises(AdmissionClosed):
+                    dispatcher.submit("late", b"new")
+                assert not dispatcher.resume(key).accepted
+                assert dispatcher.resume_all().resumed == 0
+            finally:
+                release.set()
+            later = late.result(HANG_GUARD)
+            summary = exit_work.result(HANG_GUARD)
+        assert summary.active == 2 and summary.paused == 1
+        assert summary.held == int(queued) and summary.stopping == int(not queued)
+        assert dispatcher.get(later).state is SessionState.PAUSED
+        assert not opened and not writes
+        assert not dispatcher.resume(later).accepted and dispatcher.resume_all().resumed == 0
+        dispatcher.stay_open()
+        assert dispatcher.resume(later).accepted
+        wait_for(dispatcher, later, SessionState.COMPLETED)
+        wait_for(dispatcher, dispatcher.submit("late", b"new"), SessionState.COMPLETED)
+        assert opened == [b"late", b"new"]
+    finally:
+        release.set()
+        assert dispatcher.shutdown(HANG_GUARD).complete
+
+
+def test_exit_counts_a_prior_stop_and_waits_for_only_the_pause_save() -> None:
+    running, canceling, saving, release_save, release_stop = (Event() for _ in range(5))
+
+    def save(*_):
+        saving.set()
+        assert release_save.wait(HANG_GUARD)
+        return True
+
+    def stop(context):
+        canceling.set()
+        assert release_stop.wait(HANG_GUARD)
+        context.checkpoint()
+
+    dispatcher = Dispatcher({
+        "work": registration(lambda _: checkpoint_loop(running), supports_pause=True),
+        "prior": registration(lambda _: stop, supports_pause=True),
+    })
+    dispatcher.bind_queue(lambda *_: None, save_pause=save)
+    try:
+        saved = dispatcher.submit("work", b"saved")
+        prior = dispatcher.submit("prior", b"stop")
+        assert running.wait(HANG_GUARD) and canceling.wait(HANG_GUARD)
+        assert dispatcher.cancel(prior).accepted
+        with ThreadPoolExecutor(1) as pool:
+            preparing = pool.submit(dispatcher.prepare_exit)
+            try:
+                assert saving.wait(HANG_GUARD)
+                assert not preparing.done()
+            finally:
+                release_save.set()
+            summary = preparing.result(HANG_GUARD)
+        assert (summary.active, summary.paused, summary.held, summary.unsaved) == (2, 1, 0, 0)
+        assert summary.stopping == dispatcher.stopping_count() == 1
+        release_stop.set()
+        wait_for(dispatcher, prior, SessionState.CANCELED)
+        assert dispatcher.stopping_count() == 0
+        assert dispatcher.get(saved).state is SessionState.PAUSED
+    finally:
+        release_stop.set()
+        release_save.set()
+        assert dispatcher.shutdown(HANG_GUARD).complete
 
 
 def test_shutdown_deadline_does_not_wait_for_a_blocked_publication_lock() -> None:

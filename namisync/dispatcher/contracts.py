@@ -198,6 +198,18 @@ class BulkControlResult:
 
 
 @dataclass(frozen=True, slots=True)
+class ExitSummary:
+    """Activity at the exit request and outcomes once requested pauses settle."""
+
+    active: int = 0
+    paused: int = 0
+    held: int = 0
+    unsaved: int = 0
+    stopping: int = 0
+    uncertain: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class ShutdownResult:
     complete: bool
     unfinished: tuple[SessionId, ...]

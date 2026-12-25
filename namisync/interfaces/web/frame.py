@@ -32,6 +32,8 @@ _CAPTION_BUTTON_FALLBACK_DIP = 46
 _MINIMUM_BUTTON_DIP = 16
 
 _WM_SIZE = 0x0005
+_WM_QUERYENDSESSION = 0x0011
+_WM_ENDSESSION = 0x0016
 _WM_SETTINGCHANGE = 0x001A
 _WM_WINDOWPOSCHANGED = 0x0047
 _WM_NCDESTROY = 0x0082
@@ -628,13 +630,8 @@ class _WindowsFrameNative:
         self._callback: object | None = None
         self._resolved = False
 
-    def resolve(self) -> None:
-        if self._resolved:
-            return
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+    def resolve_subclass(self) -> None:
         comctl32 = ctypes.WinDLL("comctl32", use_last_error=True)
-        gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
-        dwmapi = ctypes.WinDLL("dwmapi")
         comctl32.SetWindowSubclass.argtypes = (
             wintypes.HWND, _SUBCLASSPROC, ctypes.c_size_t, ctypes.c_size_t,
         )
@@ -645,6 +642,15 @@ class _WindowsFrameNative:
         comctl32.RemoveWindowSubclass.restype = wintypes.BOOL
         comctl32.DefSubclassProc.argtypes = (wintypes.HWND, wintypes.UINT, WPARAM, LPARAM)
         comctl32.DefSubclassProc.restype = LRESULT
+        self._comctl32 = comctl32
+
+    def resolve(self) -> None:
+        if self._resolved:
+            return
+        self.resolve_subclass()
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+        dwmapi = ctypes.WinDLL("dwmapi")
         dwmapi.DwmDefWindowProc.argtypes = (
             wintypes.HWND, wintypes.UINT, WPARAM, LPARAM, ctypes.POINTER(LRESULT),
         )
@@ -681,7 +687,6 @@ class _WindowsFrameNative:
         gdi32.DeleteObject.argtypes = (wintypes.HANDLE,)
         gdi32.DeleteObject.restype = wintypes.BOOL
         self._user32 = user32
-        self._comctl32 = comctl32
         self._gdi32 = gdi32
         self._dwmapi = dwmapi
         self._resolved = True
@@ -859,6 +864,43 @@ class _WindowsFrameNative:
         if not self._user32.GetWindowRect(hwnd, ctypes.byref(rect)):
             raise ctypes.WinError(ctypes.get_last_error())
         return (rect.left, rect.top, rect.right, rect.bottom)
+
+
+def configure_session_end(window: object, end_session: Callable[[], None]) -> None:
+    """Keep Windows session messages out of WinForms' ordinary closing event."""
+
+    # A distinct callback owns this subclass, including when the optional
+    # caption removes its own. The before_show handler keeps it alive.
+    native = _WindowsFrameNative()
+    ending = False
+
+    def procedure(hwnd: int, message: int, wparam: int, lparam: int) -> int:
+        nonlocal ending
+        if message == _WM_QUERYENDSESSION:
+            return 1
+        if message == _WM_ENDSESSION:
+            if wparam and not ending:
+                ending = True
+                try:
+                    end_session()
+                except Exception as error:
+                    _log_failure("shutdown.session_end_failed", error)
+            return 0
+        if message == _WM_NCDESTROY:
+            try:
+                native.unsubclass(hwnd)
+            except Exception as error:
+                _log_failure("shutdown.unsubclass_failed", error)
+        return native.default_procedure(hwnd, message, wparam, lparam)
+
+    def before_show() -> None:
+        try:
+            native.resolve_subclass()
+            native.subclass(native.window_handle(window.native), procedure)
+        except Exception as error:
+            _log_failure("shutdown.session_hook_failed", error)
+
+    window.events.before_show += before_show
 
 
 def configure_window_frame(

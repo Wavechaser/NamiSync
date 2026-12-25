@@ -16,8 +16,10 @@ from uuid import uuid4
 
 from namisync.dispatcher import (
     AdmissionAttachment,
+    AdmissionClosed,
     Dispatcher,
     EventStream,
+    ExitSummary as DesktopExit,
     PreparedSession,
     retire_exception_graph,
     SessionAdmissionRefused,
@@ -665,6 +667,16 @@ class NamiSyncService:
         # changing the expected on-disk rail or writing anything at launch.
         self._recovery.tasks = tuple(item.saved for item in tasks)
         return tuple(tasks)
+
+    def prepare_desktop_exit(self) -> DesktopExit:
+        """Pause before the decision, without closing maintenance or observers."""
+        return self._dispatcher.prepare_exit()
+
+    def stay_open(self) -> None:
+        self._dispatcher.stay_open()
+
+    def desktop_stopping_count(self) -> int:
+        return self._dispatcher.stopping_count()
 
     def quiesce_queue(self) -> None:
         if self._recovery is not None:
@@ -3053,12 +3065,17 @@ class NamiSyncService:
             raise TaskUnavailableError("task is unavailable") from None
         return _control_view(self._dispatcher.pause(session_id))
 
-    def resume_task_session(self, task_id: str, session_id: str) -> ControlView:
+    def resume_generation(self) -> int:
+        return self._dispatcher.resume_generation()
+
+    def resume_task_session(
+        self, task_id: str, session_id: str, *, generation: int | None = None,
+    ) -> ControlView:
         try:
             self._lifecycle.require_session(session_id, task_id=task_id)
         except LifecycleAssociationError:
             raise TaskUnavailableError("task is unavailable") from None
-        return _control_view(self._dispatcher.resume(session_id))
+        return _control_view(self._dispatcher.resume(session_id, generation=generation))
 
     def pause_all_task_sessions(self) -> BulkControlView:
         """Pause or hold every live session at once (every desktop session is a task's).
@@ -3069,11 +3086,11 @@ class NamiSyncService:
         self._require_bulk_control_open()
         return _bulk_control_view(self._dispatcher.pause_all())
 
-    def resume_all_task_sessions(self) -> BulkControlView:
+    def resume_all_task_sessions(self, *, generation: int | None = None) -> BulkControlView:
         """Release every paused session in admission order; see ``pause_all_task_sessions``."""
 
         self._require_bulk_control_open()
-        return _bulk_control_view(self._dispatcher.resume_all())
+        return _bulk_control_view(self._dispatcher.resume_all(generation=generation))
 
     def cancel_all_task_sessions(self, *, skipped=None) -> BulkControlView:
         """Request cancellation of every live session at once; see ``pause_all_task_sessions``.
@@ -3852,7 +3869,7 @@ class NamiSyncService:
                 rollback()
             except BaseException as cleanup_error:
                 retire_exception_graph(cleanup_error)
-            if task_id is not None and isinstance(error, SessionCleanupPending):
+            if task_id is not None and isinstance(error, (AdmissionClosed, SessionCleanupPending)):
                 raise TaskAdmissionBusyError("session admission is busy") from None
             raise
         if accepted is not None:

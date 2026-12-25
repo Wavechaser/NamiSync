@@ -1331,6 +1331,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "quiesce_queue",
         "get_held_inventory",
         "pause_task_session",
+        "resume_generation",
         "resume_task_session",
         "pause_all_task_sessions",
         "resume_all_task_sessions",

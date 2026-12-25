@@ -269,7 +269,10 @@ class _Service:
             "accepted", session_id, "running", "paused", "", True
         )
 
-    def resume_task_session(self, task_id, session_id):
+    def resume_generation(self):
+        return 0
+
+    def resume_task_session(self, task_id, session_id, *, generation):
         self.lifecycle_calls.append(("resume_task_session", task_id, session_id))
         return service_module.ControlView(
             "accepted", session_id, "paused", "running", "", True
@@ -279,7 +282,7 @@ class _Service:
         self.lifecycle_calls.append(("pause_all_task_sessions",))
         return service_module.BulkControlView(1, 2, 0, 0, 0, 0)
 
-    def resume_all_task_sessions(self):
+    def resume_all_task_sessions(self, *, generation):
         self.lifecycle_calls.append(("resume_all_task_sessions",))
         return service_module.BulkControlView(0, 0, 0, 0, 3, 0)
 

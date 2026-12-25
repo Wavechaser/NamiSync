@@ -62,6 +62,10 @@ class _Queue:
         self.sessions: list[dict[str, str]] = []
         self.controls: list[dict[str, object]] = []
 
+    def wait_for_scan(self, context: object) -> None:
+        if not self.release.wait(90):
+            raise RuntimeError("rail bulk scan gate timed out")
+
     def bind(self, registry: object) -> None:
         from namisync.workflows import LocationCandidate
 
@@ -77,8 +81,7 @@ class _Queue:
                 first = self.scanner_calls == 1
             if first:
                 self.entered.set()
-                if not self.release.wait(90):
-                    raise RuntimeError("rail bulk scan gate timed out")
+                self.wait_for_scan(args[2])
             return original.scanner(*args, **kwargs)
 
         runtime._inventory_deps = replace(original, scanner=gated_scan)

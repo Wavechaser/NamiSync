@@ -69,6 +69,10 @@ document.addEventListener?.("focusout", (event) => {
 // line as closing, it alone writes there.
 function renderHostCause(value) {
   if (status.dataset.state === "closing") return;
+  if (status.dataset.state === "preparing-exit") {
+    hostStatusCause = value;
+    return;
+  }
   delete status.dataset.state;
   renderText(status, wording(value));
   status.hidden = value.code === "host_ready";
@@ -435,6 +439,30 @@ function selectTask(taskId) {
 function currentTask() {
   return nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
 }
+
+// Install before shell_ready. A delayed exit poll must not halt a batch the
+// user resumed after Stay. The host owns input while the decision is pending.
+let firstOpenAttempt = 1;
+globalThis.namiCloseBatch = (attempt) => {
+  if (!Number.isSafeInteger(attempt) || attempt < firstOpenAttempt) return -2;
+  firstOpenAttempt = attempt;
+  // A replacement page never opened. Keep its native reopen guidance.
+  if (hostStatusCause !== null && status.dataset.state !== "closing") {
+    status.dataset.state = "preparing-exit";
+    renderText(status, wording(cause("pausing_all")));
+    status.hidden = false;
+  }
+  return setup.closeBatch();
+};
+globalThis.namiStayOpen = (attempt) => {
+  if (!Number.isSafeInteger(attempt) || attempt < firstOpenAttempt) return false;
+  firstOpenAttempt = attempt + 1;
+  if (status.dataset.state === "preparing-exit") {
+    delete status.dataset.state;
+    renderHostCause(hostStatusCause ?? HOST_IDLE);
+  }
+  return true;
+};
 
 async function finishStartup() {
   await startBridge(readiness);

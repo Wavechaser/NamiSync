@@ -28,15 +28,19 @@ workflows.
 ```python
 submit(kind, request, *, attach=None) -> SessionId
 pause(session_id) -> ControlResult
-resume(session_id) -> ControlResult
+resume_generation() -> int
+resume(session_id, *, generation=None) -> ControlResult
 cancel(session_id) -> ControlResult
 pause_all() -> BulkControlResult
-resume_all() -> BulkControlResult
+resume_all(*, generation=None) -> BulkControlResult
 cancel_all() -> BulkControlResult
 subscribe(session_id, from_seq=None) -> EventStream
 get(session_id) -> SessionRecord
 list(query=None) -> Sequence[SessionRecord]
 close(session_id) -> None
+prepare_exit() -> ExitSummary
+stay_open() -> None
+stopping_count() -> int
 shutdown(timeout) -> ShutdownResult
 ```
 
@@ -813,12 +817,34 @@ learning domain meaning or inferring from an empty operation list.
 
 ## Teardown
 
-On desktop exit, fence the saved queue before waiting for admitted
-commands. Withdraw workers still waiting for custody. Leave unstarted
-admissions and saved pauses in recovery, including a pending resume and
-a late admission that finishes saving while closing. An unsaved pause
-returns interrupted. An explicit Stop already accepted still settles. Release
-all live resources and finish observer cleanup before yielding ownership.
+Before asking about desktop exit, `prepare_exit` blocks new submissions,
+scheduler starts and both forms of Resume. It withdraws pending attempts
+still waiting for custody or about to start, leaving any committed failure
+settlement alone. Apply Pause all immediately. Let a submission already
+inside admission finish and hold any late acceptance before reporting.
+The live holds need no recovery write. An unstarted commitment already
+returns held on launch and a pending Resume retains its original pause.
+Wait for requested pauses to settle through the existing save path.
+
+`ExitSummary.active` counts work active at the request, including pending,
+pausing, canceling and late accepted work. The other counts describe the
+outcome at reporting time. Distinguish saved pauses, saved unstarted
+commitments, live-only pauses and unconfirmed recovery changes. Count
+the rest until settlement, including running or held scans and plans and
+previously accepted Stops. `stopping_count` refreshes this last count
+during shutdown.
+
+`stay_open` advances the Resume generation and lifts the fence. A desktop
+Resume captures that generation before opening any saved inputs. Single
+and bulk release check it under the dispatcher condition before changing
+the queue. An earlier request that finishes loading after Stay therefore
+leaves pauses and holds for a fresh Resume.
+Running scans and plans can continue. Confirm keeps the fence through
+shutdown. Preserve unstarted commitments and saved pauses. A live-only
+pause returns interrupted. An explicit Stop already accepted still settles.
+Release all live resources and finish observer cleanup before yielding
+ownership. The [host](INTERFACES.md#logging-and-host-startup) owns the
+decision, database maintenance wait and Windows session deadline.
 
 Stop admission, request drain/cancel under policy, continue event delivery,
 flush session store/required observers, wait without blocking the presentation

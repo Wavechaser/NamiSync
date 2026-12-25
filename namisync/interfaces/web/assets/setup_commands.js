@@ -76,6 +76,25 @@ export function createSetupCommands({
     return true;
   }
 
+  // Desktop exit asks about all origins. Halting makes folder checks unsent,
+  // but a child already being created still gets its one start attempt.
+  function closeBatch() {
+    if (haltBatch()) renderTasks();
+    if (batchControl().creating) return -1;
+    let count = 0;
+    for (const row of batch.rows) {
+      if (row.state === "created") continue;
+      // A lost Create reply could leave only a blank task. A lost Start
+      // reply needs the task list to establish that its plan was admitted.
+      if (row.state === "unknown" && row.stage === "starting") {
+        if (tasks.get(row.taskId)?.snapshot.taskKind === "sync-plan") continue;
+        return -2;
+      }
+      count += 1;
+    }
+    return count;
+  }
+
   // Continue the halted batch from its own task; answers whether it does. A run
   // still finishing the pair it had started goes on to the next one.
   function resumeBatch() {
@@ -1495,7 +1514,7 @@ export function createSetupCommands({
   return {
     setupView, loadDefaultSetup, loadTaskSetup, enterFolders, prepareBatchClose, removeBatchOrigin,
     batchTaskBlockReason, batchTaskState, canStartPlanAgain, planAgainFromReview, abandonFolderCheck,
-    haltBatch, resumeBatch, batchControl, batchPausedMessage,
+    haltBatch, resumeBatch, batchControl, batchPausedMessage, closeBatch,
     canEditSetup, openSetupDraft, setupDraft, leaveSetupDraft,
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
     setupCallbacks: {

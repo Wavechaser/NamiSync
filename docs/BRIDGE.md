@@ -258,8 +258,8 @@ refuses MSHTML fallback, disables debugging/external navigation, and checks an
 exact committed-source snapshot independently for each dispatch. Canceled
 navigation does not change that snapshot; committed off-origin navigation does.
 Attachment failure is sticky and refuses dispatch. Only `dispatch(command_json)`
-is exposed; NamiSync adds no evaluate-js, Window.state, static-server domain API,
-or constructed-JavaScript data channel. Pywebview's return escaper remains
+is exposed to the page. No domain data travels through constructed JavaScript,
+Window.state or a static-server API. Pywebview's return escaper remains
 covered by installed hostile-text witnesses on dependency changes.
 
 The shipped page has exactly one CSP meta element, first in `head`, whose raw
@@ -282,6 +282,27 @@ posts run; each post rechecks currency. Buffered challenge arrival is retained.
 `shell_ready` is unavailable after OPEN; an exact echo replay can still acknowledge.
 False/uncertain echo permits one identical-payload retry. Appearance enhancement
 can degrade without revoking a confirmed safe base surface.
+
+### Desktop exit and unsubmitted pairs
+
+Before `shell_ready`, the packaged page installs two synchronous hooks for
+ordinary desktop exit. The host supplies only its increasing positive integer
+attempt number. `globalThis.namiCloseBatch(attempt)` halts the running
+[pair batch](DESKTOP_UI.md#recent-pairs-and-batches) as Pause all does.
+It returns one integer, covering all origins. The host accepts 0 through 48
+as the number of unsubmitted pairs. A folder check is still unsent, as is a
+refused pair or one whose Create could have left only a blank task. An
+admitted plan is excluded, even if only the task list confirms its start.
+
+While Create or Start is in flight, `-1` asks the host to poll the same
+attempt. Polling never submits work. An unresolved Start, stale attempt or
+invalid attempt returns `-2`. Missing, invalid or unresolved results leave
+the count unknown. No task identity, folder or option crosses this boundary.
+Task counts and save outcomes come from the host.
+
+`globalThis.namiStayOpen(attempt)` retires that attempt, including delayed
+polls. The batch remains halted until Resume all. The page holds no input
+lock that would depend on delivery of Stay.
 
 ## Current envelopes and admission
 

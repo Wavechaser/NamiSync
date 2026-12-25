@@ -950,11 +950,12 @@ as the preceding rows land. C9 is optional for both Segment C and release.
     Confirm uses existing shutdown, with progress as work settles.
     Windows owns the final cutoff. No new writer or forced interruption
     of database maintenance.
-  - **One feature commit.** Dispatcher and service exit controls,
+  - **One feature commit.** Dispatcher and service exit controls, the
+    task port and registry for Resume across delayed input loading,
     desktop host, native session messages, page and pair-batch owner,
     status and prompt. Update affected dispatcher, recovery, host,
     frame, page, batch, maintenance and installed close tests, their
-    drivers and fixtures, DISPATCHER, INTERFACES, DESKTOP_UI, BRIDGE,
+    drivers and fixtures, ARCHITECTURE, DISPATCHER, INTERFACES, DESKTOP_UI, BRIDGE,
     DATABASE, FEATURES and TESTS. Preserve C5–C9 recovery semantics.
   - **Gate.** Exercise real host Close, Stay and Confirm with running,
     pending and paused work. Inspect counts, failed saves, continued

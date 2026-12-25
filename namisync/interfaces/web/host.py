@@ -45,6 +45,9 @@ _MB_SETFOREGROUND = 0x00010000
 _WM_CLOSE = 0x0010
 _ACTIVATION_WAIT_SECONDS = 2.0
 _ACTIVATION_POLL_SECONDS = 0.1
+_SESSION_END_GRACE = 3.0
+_BATCH_REVIEW_SECONDS = 2.0
+_MAX_BATCH_PAIRS = 48
 _INSTANCE_BUSY_MESSAGE = (
     "Another NamiSync is starting or closing. Wait for it to finish, then try again."
 )
@@ -764,6 +767,7 @@ def _post_native_window_close(window: object) -> None:
 class _ClosePhase(Enum):
     STARTING = "starting"
     OPEN = "open"
+    REVIEWING = "reviewing"
     CLOSING = "closing"
     RETRYABLE = "retryable"
     PROGRAMMATIC_CLOSE = "programmatic_close"
@@ -810,6 +814,69 @@ def _quiesce_desktop(
             after_waiters_wake()
 
 
+def _exit_question(work, pairs: int | None) -> str | None:
+    if not (work.active or work.unsaved or work.uncertain) and pairs == 0:
+        return None
+    lines = ["Close NamiSync?"]
+    if work.active:
+        lines.append(f"Active tasks when you asked to close: {work.active}")
+    for count, message in (
+        (work.paused, "Saved for Resume"),
+        (work.held, "Held for later"),
+        (work.stopping, "Tasks to stop before closing"),
+    ):
+        if count:
+            lines.append(f"{message}: {count}")
+    if work.unsaved:
+        lines.append(f"Unsaved pauses: {work.unsaved}. You can resume these tasks only if you stay open.")
+    if work.uncertain:
+        lines.append(f"Unconfirmed saves: {work.uncertain}. Reopen NamiSync to check these tasks.")
+    if pairs is None:
+        lines.append("Could not confirm the pair list. Unsubmitted pairs will be lost.")
+    elif pairs:
+        lines.append(f"Unsubmitted pairs that will be lost: {pairs}")
+    lines.append("Choose No to stay open. Paused and held tasks will wait for Resume.")
+    return "\n\n".join(lines)
+
+
+def _exit_page(window, attempt: int, *, stay: bool = False):
+    """Post the exit signal on the UI thread. A stalled renderer cannot hold exit."""
+    from System import Func, Object
+
+    control = window.native.browser.webview
+
+    def post():
+        if stay:
+            control.Enabled = True
+            script = f"void globalThis.namiStayOpen({attempt})"
+        else:
+            control.Enabled = False
+            script = f"""(() => {{
+              const n = globalThis.namiCloseBatch({attempt});
+              return Number.isInteger(n) && n >= -1 && n <= {_MAX_BATCH_PAIRS} ? n : -2;
+            }})()"""
+        return control.CoreWebView2.ExecuteScriptAsync(script)
+
+    return control.Invoke(Func[Object](post))
+
+
+def _unsubmitted_pairs(window, attempt, pending) -> int | None:
+    deadline = time.monotonic() + _BATCH_REVIEW_SECONDS
+    while pending is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not pending.Wait(int(remaining * 1000)):
+            break
+        raw = pending.Result
+        if raw != "-1":
+            if (isinstance(raw, str) and len(raw) <= 2 and raw.isascii()
+                    and raw.isdecimal() and int(raw) <= _MAX_BATCH_PAIRS):
+                return int(raw)
+            break
+        time.sleep(0.05)
+        pending = _exit_page(window, attempt)
+    return None
+
+
 class _DesktopCloseController:
     """Veto synchronous user closes while one orderly worker owns teardown."""
 
@@ -825,6 +892,7 @@ class _DesktopCloseController:
         retry_prompt: Callable[[], bool] | None = None,
         startup_close_requested: Callable[[], None] | None = None,
         close_status: Callable[[str], None] | None = None,
+        accept_close: Callable[[], None] | None = None,
     ) -> None:
         self._window = window
         self._service = service
@@ -857,6 +925,12 @@ class _DesktopCloseController:
         self._service_shutdown_complete = False
         # The database work a close waits for, as the service names it.
         self._maintenance: str | None = None
+        self._accept_close = accept_close
+        self._review = 0
+        self._ending = Event()
+        self._prepared = Event()
+        self._preparing = Lock()
+        self._stopping = 0
 
     @property
     def service_shutdown_complete(self) -> bool:
@@ -894,6 +968,8 @@ class _DesktopCloseController:
         return True
 
     def _on_closing(self) -> bool | None:
+        if self._ending.is_set():
+            return False
         start_attempt = False
         start_prompt = False
         starting = False
@@ -907,7 +983,7 @@ class _DesktopCloseController:
                 self._startup_close_requested = True
                 starting = True
             elif self._phase is _ClosePhase.OPEN:
-                self._phase = _ClosePhase.CLOSING
+                self._phase = _ClosePhase.REVIEWING if self._accept_close is not None else _ClosePhase.CLOSING
                 self._attempt_done.clear()
                 start_attempt = True
             elif (
@@ -917,7 +993,7 @@ class _DesktopCloseController:
                 self._prompt_active = True
                 start_prompt = True
         if start_attempt:
-            self._start_attempt()
+            self._start_attempt(review=self._accept_close is not None)
         elif start_prompt:
             self._start_prompt()
         elif starting:
@@ -939,7 +1015,9 @@ class _DesktopCloseController:
                 else:
                     self._phase = _ClosePhase.OPEN
                     opened = True
-            elif self._phase is _ClosePhase.OPEN:
+            elif self._phase in (_ClosePhase.OPEN, _ClosePhase.REVIEWING):
+                # A replacement still needs the host's reopen guidance
+                # if the user decides to keep this window.
                 opened = True
         if start_attempt:
             self._start_attempt()
@@ -955,20 +1033,104 @@ class _DesktopCloseController:
             self._phase = _ClosePhase.STARTUP_REFUSED
             return True
 
-    def _start_attempt(self) -> None:
+    def _start_attempt(self, *, review: bool = False) -> None:
         try:
             Thread(
                 target=self._run_attempt,
+                args=(review,),
                 name="namisync-desktop-close",
                 daemon=True,
             ).start()
         except Exception as error:
-            self._attempt_done.set()
             _log_cleanup_failure("shutdown.worker_start_failed", error)
+            if review:
+                # The next Close still needs the full decision.
+                with self._lock:
+                    self._phase = _ClosePhase.OPEN
+                    self._attempt_done.set()
+                return
+            self._attempt_done.set()
             self._become_retryable()
 
-    def _run_attempt(self) -> None:
+    def _end_session(self) -> None:
+        """WM_ENDSESSION(TRUE). Windows owns termination when this returns."""
+        self._ending.set()
+
+        def pause() -> None:
+            with self._preparing:
+                if not self._prepared.is_set():
+                    try:
+                        self._service.prepare_desktop_exit()
+                    except Exception as error:
+                        _log_cleanup_failure("shutdown.session_pause_failed", error)
+                    finally:
+                        self._prepared.set()
+
+        if not self._prepared.is_set():
+            Thread(target=pause, daemon=True, name="namisync-session-end").start()
+            self._prepared.wait(_SESSION_END_GRACE)
+
+    def _review_exit(self) -> bool:
+        self._review += 1
+        attempt = self._review
+        accepted = False
+        try:
+            try:
+                pending = _exit_page(self._window, attempt)
+            except Exception as error:
+                _log_presentation_failure("shutdown.batch_start_failed", error)
+                pending = None
+            with self._preparing:
+                if self._ending.is_set():
+                    return False
+                work = self._service.prepare_desktop_exit()
+                self._prepared.set()
+            try:
+                pairs = _unsubmitted_pairs(self._window, attempt, pending)
+            except Exception as error:
+                _log_presentation_failure("shutdown.batch_review_failed", error)
+                pairs = None
+            question = _exit_question(work, pairs)
+            if self._ending.is_set():
+                return False
+            if question is not None and not _confirm_recovery_discard(self._window_title, question):
+                return False
+            if self._ending.is_set():
+                return False
+            if work.stopping:
+                self._stopping = self._service.desktop_stopping_count()
+            self._accept_close()
+            accepted = True
+            return True
+        except Exception as error:
+            _log_cleanup_failure("shutdown.review_failed", error)
+            return False
+        finally:
+            if not accepted and not self._ending.is_set():
+                self._prepared.clear()
+                self._service.stay_open()
+                try:
+                    _exit_page(self._window, attempt, stay=True)
+                except Exception as error:
+                    _log_presentation_failure("shutdown.batch_stay_failed", error)
+
+    def _watch_stopping(self) -> None:
+        while self._stopping and not self._attempt_done.wait(0.25):
+            count = self._service.desktop_stopping_count()
+            if self._stopping != count:
+                self._stopping = count
+                self._show_status(_ClosePhase.CLOSING)
+
+    def _run_attempt(self, review: bool = False) -> None:
         retryable = False
+        if review:
+            accepted = self._review_exit()
+            with self._lock:
+                if not accepted:
+                    self._phase = _ClosePhase.OPEN
+                    self._attempt_done.set()
+                    return
+                self._phase = _ClosePhase.CLOSING
         try:
             _quiesce_desktop(
                 self._hooks,
@@ -977,7 +1139,14 @@ class _DesktopCloseController:
                 ),
                 maintenance_waits=self._show_maintenance,
             )
+            if self._stopping:
+                try:
+                    Thread(target=self._watch_stopping, daemon=True, name="namisync-close-count").start()
+                except Exception as error:
+                    _log_presentation_failure("shutdown.count_worker_failed", error)
             shutdown = self._service.close()
+            while not shutdown.complete and self._stopping and self._service.desktop_stopping_count():
+                shutdown = self._service.close()
         except Exception as error:
             _log_cleanup_failure("shutdown.attempt_failed", error)
             retryable = True
@@ -1018,7 +1187,7 @@ class _DesktopCloseController:
     def _become_retryable(self) -> None:
         start_prompt = False
         with self._lock:
-            if self._phase is _ClosePhase.STARTUP_REFUSED:
+            if self._phase is _ClosePhase.STARTUP_REFUSED or self._ending.is_set():
                 return
             self._phase = _ClosePhase.RETRYABLE
             if not self._prompt_active:
@@ -1035,7 +1204,7 @@ class _DesktopCloseController:
 
     def _start_status(self, phase: _ClosePhase) -> None:
         try:
-            self._on_close_status(_close_status_message(phase, self._maintenance))
+            self._on_close_status(_close_status_message(phase, self._maintenance, self._stopping))
         except Exception as error:
             _log_presentation_failure("shutdown.close_notice_failed", error)
         try:
@@ -1095,7 +1264,7 @@ class _DesktopCloseController:
                             "shutdown.status_target_unavailable"
                         )
                         return
-                    _render_close_status_target(status, phase, maintenance, held=held)
+                    _render_close_status_target(status, phase, maintenance, held=held, stopping=self._stopping)
                 else:
                     self._render_status(self._window, phase)
             except _RendererExitedError:
@@ -1363,6 +1532,7 @@ def run_desktop(
             close_appearance=close_appearance,
             startup_close_requested=notice.request_close,
             close_status=notice.show_close_status,
+            accept_close=startup_gate.cancel,
         )
 
         replacement_retired = False
@@ -1630,14 +1800,10 @@ def run_desktop(
                 )
             startup_gate.refuse(error)
 
-        def on_closing() -> bool | None:
-            cancel_readiness = close_controller._is_open()
-            result = close_controller._on_closing()
-            if cancel_readiness:
-                startup_gate.cancel()
-            return result
+        from .frame import configure_session_end
 
-        window.events.closing += on_closing
+        configure_session_end(window, close_controller._end_session)
+        window.events.closing += close_controller._on_closing
         # Database work overlaps WebView2 initialization; once loaded, the
         # page shows its startup notice and the readiness gate holds commands.
         startup_databases.start()
@@ -2150,9 +2316,11 @@ _CLOSE_STATUS_MESSAGES = MappingProxyType({
 })
 
 
-def _close_status_message(phase: _ClosePhase, maintenance: str | None = None) -> str:
+def _close_status_message(phase: _ClosePhase, maintenance: str | None = None, stopping: int = 0) -> str:
     if phase is _ClosePhase.CLOSING and maintenance is not None:
         return f"NamiSync closes when the {maintenance} finishes."
+    if phase is _ClosePhase.CLOSING and stopping:
+        return f"Closing: waiting for {stopping} {'task' if stopping == 1 else 'tasks'} to stop"
     try:
         return _CLOSE_STATUS_MESSAGES[phase]
     except KeyError as error:
@@ -2160,9 +2328,9 @@ def _close_status_message(phase: _ClosePhase, maintenance: str | None = None) ->
 
 
 def _render_close_status_target(
-    status: object, phase: _ClosePhase, maintenance: str | None = None, *, held: bool = True,
+    status: object, phase: _ClosePhase, maintenance: str | None = None, *, held: bool = True, stopping: int = 0,
 ) -> None:
-    message = _close_status_message(phase, maintenance)
+    message = _close_status_message(phase, maintenance, stopping)
     # Before the text, in place of any starting marker: while it is there the
     # page's one writer of this line leaves it alone (app.js renderHostCause).
     status.attributes["data-state"] = "closing" if held else None

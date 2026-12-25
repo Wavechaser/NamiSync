@@ -1,9 +1,11 @@
 """Saved rail and database state across a killed owner and two new owners."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 import sqlite3
+from threading import Event
 
 import pytest
 
@@ -11,14 +13,14 @@ from _child_process import Child, run_child
 from _db_fixtures import replace_ledger_instance
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
 from namisync.db.recovery import DesktopRecovery
-from namisync.interfaces.service import NamiSyncService
-from namisync.interfaces.task_port import TaskUnavailableError
+from namisync.interfaces.service import DesktopExit, NamiSyncService
+from namisync.interfaces.task_port import TaskAdmissionBusyError, TaskUnavailableError
 from namisync.interfaces.web.drain import TaskRegistry
-from namisync.workflows import RecoveryRefused, RecoveryUncertain
+from namisync.workflows import LocationCandidate, RecoveryRefused, RecoveryUncertain
 from tests.interfaces.web._drain_fixtures import (
     _open_saved_tasks, _release_terminal, _wait_terminal_snapshot, _recovery_desktop as _desktop, _queue_blocked,
 )
-from tests.interfaces.web._recovery_child import _pause_execution, _await_pause
+from tests.interfaces.web._recovery_child import _pause_execution, _pause_integrity, _await_pause
 
 
 _CHILD = "from tests.interfaces.web._recovery_child import run; run()"
@@ -84,6 +86,10 @@ def test_unconfirmed_pause_cannot_resume_without_durable_withdrawal(tmp_path, mo
         record = _paused(tmp_path, service, registry)
         task, = store.read()
         assert bool(task.queue) == uncertain and record.stored.resume_notice
+        assert service.prepare_desktop_exit() == DesktopExit(
+            uncertain=int(uncertain), unsaved=int(not uncertain),
+        )
+        service.stay_open()
         if uncertain:
             for action in ("resume", "cancel"):
                 with pytest.raises(RecoveryUncertain):
@@ -258,19 +264,117 @@ def test_holding_a_waiting_resume_preserves_the_original_pause(tmp_path):
         assert tasks == [saved] and after == facts and state == "paused"
 
 
-def test_exit_during_pending_resume_does_not_mark_the_pause_used(tmp_path):
+@pytest.mark.parametrize("unsaved", [False, True])
+def test_exit_during_pending_resume_does_not_mark_the_pause_used(tmp_path, monkeypatch, unsaved):
     with _desktop(tmp_path) as (service, registry, store):
+        if unsaved:
+            def refuse(*_):
+                raise RecoveryRefused("disk full")
+
+            monkeypatch.setattr(service._recovery, "pause", refuse)
         _paused(tmp_path, service, registry)
         saved, = store.read()
+        prefix = service.get_history_items(saved.request_id)
         with _queue_blocked(service) as waiting:
             assert registry.control_all_tasks("resume").resumed == 1
             assert waiting.wait(5)
+            assert service.prepare_desktop_exit() == DesktopExit(
+                active=1, paused=int(not unsaved), unsaved=int(unsaved),
+            )
+            assert service.desktop_stopping_count() == 0
+            assert not registry.control_execution(saved.task_id, saved.session_id, "resume").accepted
+            assert registry.control_all_tasks("resume").resumed == 0
             registry.begin_close()
             assert service.close().complete
     with _desktop(tmp_path) as (service, registry, store):
         assert store.read() == (saved,)
-        assert service.get_session(saved.session_id).state == "paused"
+        assert service.get_history_summary(saved.request_id).completion_status == "incomplete"
+        assert service.get_history_items(saved.request_id) == prefix
+        if unsaved:
+            assert registry.list_tasks().tasks[0].restore_state == "interrupted"
+            assert not service._dispatcher.list()
+        else:
+            assert service.get_session(saved.session_id).state == "paused"
+            assert service.prepare_desktop_exit() == DesktopExit(paused=1)
         assert len(list((tmp_path / "target").iterdir())) == 1
+
+
+@pytest.mark.parametrize("action", ["execution", "integrity", "all"])
+def test_resume_opening_a_saved_input_cannot_release_work_after_stay(tmp_path, monkeypatch, action):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    with _desktop(tmp_path) as (service, registry, store):
+        execution = _pause_execution(service, registry, source, target)
+        _await_pause(service, execution.session_id)
+        check = _pause_integrity(service, registry, source)
+        _await_pause(service, check.session_id)
+        saved = store.read()
+    with _desktop(tmp_path) as (service, registry, store):
+        entered, release = Event(), Event()
+        open_input = registry._open_input
+
+        def delayed(task, **options):
+            if action == "all" and task.session_id == check.session_id:
+                # The first input has already opened and released its lock.
+                assert not registry._tasks[execution.task_id].unopened
+                entered.set()
+                assert release.wait(10)
+            open_input(task, **options)
+            if action != "all":
+                entered.set()
+                assert release.wait(10)
+
+        def resume():
+            if action == "all":
+                return registry.control_all_tasks("resume").resumed
+            if action == "integrity":
+                return registry.control_integrity(check.task_id, check.session_id, "resume").accepted
+            return registry.control_execution(execution.task_id, execution.session_id, "resume").accepted
+
+        with monkeypatch.context() as patch, ThreadPoolExecutor(1) as pool:
+            patch.setattr(registry, "_open_input", delayed)
+            request = pool.submit(resume)
+            try:
+                assert entered.wait(10)
+                assert service.prepare_desktop_exit() == DesktopExit(paused=2)
+                service.stay_open()
+            finally:
+                release.set()
+            assert not request.result(10)
+        assert store.read() == saved
+        assert all(service.get_session(item.session_id).state == "paused" for item in saved)
+        assert registry.control_all_tasks("resume").resumed == 2
+        for item in saved:
+            _wait_terminal_snapshot(registry, item.task_id, item.session_id)
+
+
+def test_stay_keeps_a_held_scan_and_reopens_admission(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    with _desktop(tmp_path) as (service, registry, store):
+        def scan(task_id, command_id):
+            return registry.start_setup_inventory(
+                task_id, LocationCandidate.literal(str(source)),
+                command_id=command_id, wire_intent=("scan",),
+            )
+
+        first = registry.create_task_shell("1" * 32)
+        second = registry.create_task_shell("2" * 32)
+        with _queue_blocked(service) as waiting:
+            earlier = scan(first.task_id, "3" * 32)
+            assert waiting.wait(5)
+            assert service.prepare_desktop_exit() == DesktopExit(active=1, stopping=1)
+            with pytest.raises(TaskAdmissionBusyError):
+                scan(second.task_id, "4" * 32)
+            assert [task.task_id for task in store.read()] == [first.task_id]
+            service.stay_open()
+        assert service.get_session(earlier.session_id).state == "paused"
+        later = scan(second.task_id, "5" * 32)
+        assert registry.control_all_tasks("resume").resumed == 1
+        for session in (earlier, later):
+            snapshot = _wait_terminal_snapshot(registry, session.task_id, session.session_id)
+            assert snapshot["session_state"] == "completed"
 
 
 def test_execution_and_linked_verify_survive_two_pauses_in_one_run(tmp_path):

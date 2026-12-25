@@ -470,11 +470,29 @@ Keep first-head CSP, inert text/layout-control markers and bidi isolation. No
 innerHTML or executable/attribute/URL/style/command interpolation of filesystem
 text. Ordinary Unicode stays exact; raw callback IDs remain separate from display.
 Only bridge.js references window.pywebview. Static assets are not an API channel.
-Native shutdown runs off the UI thread with visible Closing; the service allowance
-may reach twelve seconds. Incomplete shutdown retains the window, owned Retry/
-Cancel and original diagnosis; no silent force-close or authority reopening.
+Native shutdown runs off the UI thread with visible Closing. See
+[Closing NamiSync](#closing-namisync) for its decision and waiting states.
 
 ## Interaction contract
+
+### Closing NamiSync
+
+Closing the window shows “Pausing all tasks…” while NamiSync pauses
+resumable work, holds pending tasks and halts pair submission.
+The [host](INTERFACES.md#closing-the-desktop) asks once
+if work was active or closing could lose a pair or a pause. The owned
+dialog shows the active count and what is now saved, held or still to
+stop. It distinguishes live-only pauses from unconfirmed saves. A pair
+whose start is uncertain gets a warning without a guessed count.
+Saved pauses and held tasks alone close silently.
+
+**No** is the default. The window stays open, running scans and plans
+may continue, and pauses and holds remain. Resume all continues a halted
+batch. **Yes** keeps saved commitments and pauses for the next launch.
+The window stays until the remaining tasks settle, showing the count
+as it changes, for example “Closing: waiting for 3 tasks to stop”.
+Maintenance takes precedence on this line. A failed shutdown still
+offers Retry or Cancel. Windows ending the session skips the decision.
 
 ### Desktop command behavior
 
@@ -561,6 +579,11 @@ starting marker; a host close write replaces the marker, so "Closing safely…"
 still shows, and a close held until startup finishes also shows it in the
 notice. `finishStartup` removes the notice once the bridge opens, before
 the task list is read.
+
+During the reversible close decision the open page marks the line
+`preparing-exit` and remembers its latest status for Stay. It leaves
+a replacement document's reopen guidance alone. Confirm gives the
+line to the host until shutdown ends.
 
 Automatic post-copy Verify opens once when observed, then respects manual return
 to Plan. Keep that switch while Sync's card can read Execution completed beside
