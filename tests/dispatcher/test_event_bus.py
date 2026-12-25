@@ -88,6 +88,33 @@ def test_held_session_continues_above_the_last_receipt_with_a_sticky_gap() -> No
     assert observer.events == [envelope]
 
 
+def test_external_wait_reaches_late_subscriber_without_consuming_events_or_history():
+    observer = Observer()
+    hub = make_hub(observer=observer)
+    notices = []
+
+    def observe(session_id, waiting):
+        notices.append((session_id, waiting))
+
+    try:
+        pending = hub.emit(StateChanged(SessionState.PENDING))
+        hub.set_external_wait(True)
+        stream = hub.subscribe()
+        assert stream.next(0, observe) == pending
+        with pytest.raises(TimeoutError):
+            stream.next(0, observe)
+        hub.set_external_wait(False)
+        with pytest.raises(TimeoutError):
+            stream.next(0, observe)
+        assert notices == [(pending.session_id, True), (pending.session_id, False)]
+        running = hub.emit(StateChanged(SessionState.RUNNING))
+        assert stream.next(0, observe) == running
+        assert running.seq == pending.seq + 1
+    finally:
+        assert hub.close(1)
+    assert observer.events == [pending, running]
+
+
 def test_audit_flush_interval_must_be_positive() -> None:
     with pytest.raises(ValueError, match="audit flush interval must be positive"):
         make_hub(audit_flush_interval=0)

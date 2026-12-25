@@ -39,15 +39,22 @@ lease.release()
         assert process.stdout.readline().strip() == "acquired"
         acquired = Event()
         release = Event()
+        waiting = Event()
+        notices = []
+
+        def on_wait() -> None:
+            notices.append(True)
+            waiting.set()
 
         def acquire() -> None:
-            lease = WindowsNamedMutexProvider().acquire([resource], lambda: False)
+            lease = WindowsNamedMutexProvider().acquire([resource], lambda: False, on_wait)
             acquired.set()
             assert release.wait(2)
             lease.release()
 
         thread = Thread(target=acquire)
         thread.start()
+        assert waiting.wait(2)
         assert not acquired.wait(0.2)
         process.kill()
         process.wait(2)
@@ -55,6 +62,7 @@ lease.release()
         release.set()
         thread.join(2)
         assert not thread.is_alive()
+        assert notices == [True]
     finally:
         if process.poll() is None:
             process.kill()
@@ -84,6 +92,7 @@ lease.release()
         assert process.stdout.readline().strip() == "acquired"
         cancel = Event()
         finished = Event()
+        waiting = Event()
         errors = []
 
         def acquire_both() -> None:
@@ -91,6 +100,7 @@ lease.release()
                 WindowsNamedMutexProvider().acquire(
                     [ResourceId("volume", "partial-a"), ResourceId("volume", "partial-b")],
                     cancel.is_set,
+                    waiting.set,
                 )
             except BaseException as error:
                 errors.append(error)
@@ -99,12 +109,14 @@ lease.release()
 
         thread = Thread(target=acquire_both)
         thread.start()
+        assert waiting.wait(2)
         assert not finished.wait(0.2)
         cancel.set()
         assert finished.wait(2)
         assert len(errors) == 1 and isinstance(errors[0], Canceled)
         lease = WindowsNamedMutexProvider().acquire(
-            [ResourceId("volume", "partial-a")], lambda: False
+            [ResourceId("volume", "partial-a")], lambda: False,
+            lambda: pytest.fail("free mutex reported a wait"),
         )
         lease.release()
         thread.join(2)

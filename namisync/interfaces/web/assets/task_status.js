@@ -830,9 +830,10 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   const control = taskControls(task);
   // Pause all holds a waiting session before it starts; it is paused, not running.
   const held = control.state === "held" && record.error(task) == null && record.releaseRecovery(task)?.message == null;
-  // Admitted but not yet started: queued behind other work.
+  // Pending covers both local scheduling and a volume held in another process.
   const waiting = control.state === "pending" && executionState === "active"
     && record.error(task) == null && record.releaseRecovery(task)?.message == null;
+  const externalWait = waiting && snapshot?.external_wait === true;
   const progress = snapshot !== null ? snapshotProgress(snapshot) : held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
     : checkingFolders || scanning || planning
     ? { value: 0, determinate: false, indeterminate: true, phase: "plan" }
@@ -889,7 +890,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (attempt !== null && !attempt.running && record.sessionId(task) == null) [title, state] = ["Outcome unknown", "error"];
   else if (finalizing) [title, state] = [lifecycleTitle(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task"), "waiting"];
   else if (held) [title, state] = ["Paused, not started", "paused"];
-  else if (waiting) [title, state] = ["Waiting to start", "waiting"];
+  else if (waiting) [title, state] = [externalWait ? "Waiting for volume" : "Waiting to start", "waiting"];
   else if (changing) [title, state] = [lifecycleTitle(control.state, sessionSubject(record.sessionKind(task)) ?? "Task"),
     control.state === "paused" ? "paused" : currentOrdinary !== null ? "verifying" : currentExecution ? "executing" : "planning"];
   else if (scanning) [title, state] = ["Scanning", "planning"];
@@ -935,6 +936,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
   else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {});
   else if (held) detail = view?.bulkResumeAvailable === true ? "Paused before it started. Use Resume all to start it." : "Paused before it started.";
+  else if (externalWait) detail = "Another NamiSync process is using this volume. Work starts automatically when it’s free.";
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
   else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
   else if (scanning) detail = "Inventory scan in progress.";

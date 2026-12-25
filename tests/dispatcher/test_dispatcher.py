@@ -1658,7 +1658,7 @@ def test_stale_generation_cleanup_cannot_touch_successor() -> None:
         def __init__(self) -> None:
             self.leases = []
 
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if canceled():
                 raise Canceled()
             lease = TrackingLease()
@@ -2350,8 +2350,8 @@ def test_contained_failure_retires_traceback_and_cause_graph_after_close(
         def __init__(self):
             self.delegate = InProcessResourceLockProvider()
 
-        def acquire(self, resources, canceled):
-            lease = self.delegate.acquire(resources, canceled)
+        def acquire(self, resources, canceled, on_external_wait=None):
+            lease = self.delegate.acquire(resources, canceled, on_external_wait)
 
             class Lease:
                 def release(self):
@@ -2701,7 +2701,7 @@ def test_stored_record_preserves_detached_review_limit_refusal_witness() -> None
 
 def test_lock_acquisition_failure_is_failed_unrun_terminal() -> None:
     class BrokenLocks:
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             raise OSError("lock unavailable")
 
     dispatcher = Dispatcher(
@@ -2791,10 +2791,10 @@ def test_pre_run_failure_retires_raw_graph_before_terminal_store(
         def __init__(self) -> None:
             self._delegate = InProcessResourceLockProvider()
 
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if failure_stage == "acquire":
                 fail()
-            return self._delegate.acquire(resources, canceled)
+            return self._delegate.acquire(resources, canceled, on_external_wait)
 
     entered = Event()
 
@@ -2877,10 +2877,10 @@ def test_a_resumed_session_failing_before_it_runs_again_still_reports_ran(
     settled: list[tuple[object, Disposition, FailureDetail]] = []
 
     class LockProvider(InProcessResourceLockProvider):
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if failure_stage == "acquire" and failing.is_set():
                 raise PermissionError("reacquisition failed")
-            return super().acquire(resources, canceled)
+            return super().acquire(resources, canceled, on_external_wait)
 
     def settle_failed(checkpoint, disposition, failure):
         settled.append((checkpoint, disposition, failure))
@@ -2980,10 +2980,10 @@ def test_a_failure_whose_diagnostic_is_omitted_is_still_settled(
     settled: list[tuple[object, Disposition, FailureDetail | None]] = []
 
     class LockProvider(InProcessResourceLockProvider):
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if failing.is_set():
                 raise PermissionError("x" * 1025)
-            return super().acquire(resources, canceled)
+            return super().acquire(resources, canceled, on_external_wait)
 
     def settle_failed(checkpoint, disposition, failure):
         settled.append((checkpoint, disposition, failure))
@@ -3048,12 +3048,12 @@ def test_pause_all_and_a_failed_settlement_never_both_act(hold_first: bool) -> N
     calls = []
 
     class LockProvider(InProcessResourceLockProvider):
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if failing.is_set():
                 in_acquire.set()
                 assert release_acquire.wait(HANG_GUARD)
                 raise PermissionError("reacquisition failed")
-            return super().acquire(resources, canceled)
+            return super().acquire(resources, canceled, on_external_wait)
 
     def settle_failed(checkpoint, disposition, failure):
         calls.append(failure)
@@ -3147,7 +3147,7 @@ def test_a_fresh_session_failing_before_it_runs_is_not_settled_as_started() -> N
     settled = []
 
     class LockProvider(InProcessResourceLockProvider):
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             raise PermissionError("acquisition failed")
 
     dispatcher = Dispatcher(
@@ -3192,10 +3192,10 @@ def test_pre_run_process_fatal_is_not_normalized_and_retries(
         def __init__(self) -> None:
             self._delegate = InProcessResourceLockProvider()
 
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if failure_stage == "acquire":
                 fail_once()
-            return self._delegate.acquire(resources, canceled)
+            return self._delegate.acquire(resources, canceled, on_external_wait)
 
     def open_invocation(payload):
         if failure_stage == "open":

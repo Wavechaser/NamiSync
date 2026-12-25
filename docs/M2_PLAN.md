@@ -18,7 +18,9 @@ full record.
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. G25 remains a
 proposed follow-up to GUI Polish. C1 through C5 are complete.
-The remaining C, D and release rows are proposed. No fallback work was selected.
+The user accepted C6 through C10 in order, including optional C9. Expand
+each row against its integrated predecessor. C11, D and release remain
+proposed. No fallback work was selected.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -891,14 +893,41 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 Rechecked at `f5cd9490` (user decisions, 2026-12-25). Revisit the details
 as the preceding rows land. C9 is optional for both Segment C and release.
 
-- **M2-C6 Show cross-process waits** (proposed, after B8). When the desktop
+- **M2-C6 Show cross-process waits** (active, accepted 2026-12-25). When the desktop
   or CLI waits for another NamiSync process to release a volume, say so.
   Keep local queuing and user holds distinct. The user can cancel the wait.
   When the owner releases the volume or exits, waiting work can proceed
   without Resume. Test both holder directions, the rail, human stderr and
   one JSON wait event on stderr. No recovery store or control of other
   processes is needed.
-- **M2-C7 Resume a paused execution** (proposed, after C5). Save once at
+  - **Boundary at `562cdfd2`.** B8's [holds and waits](DISPATCHER.md#holds-and-waits)
+    apply. Only Windows custody can observe contention. The dispatcher
+    owns its lifetime within one acquisition. The CLI owns stderr wording
+    and the task rail owns desktop wording. Preserve lifecycle, workflow
+    progress, lock order, local FIFO, maintenance refusal and audit truth.
+    The archived M1 visibility deferral grants no peer listing or scheduling.
+  - **CLI decision (user, 2026-12-25).** Strict stderr readers must accept
+    one distinct JSON wait line per affected CLI session. Keep core event
+    envelopes, workflow progress and History unchanged.
+  - **One feature commit.** Cover dispatcher custody and publication,
+    session observation, CLI, desktop task delivery, snapshot and rail,
+    their provider doubles, dispatcher and workflow resume fixtures,
+    interface process, JSON, drain, bridge and browser cases. Reconcile
+    DISPATCHER, FEATURES, COMMANDLINE, INTERFACES, BRIDGE and DESKTOP_UI.
+    The required wait field moves the exact snapshot to v8, including
+    the command guard, transport and custody fixtures, TESTS and the
+    architecture page. Strict CLI test readers recognize the new line.
+  - **Gate.** Challenge the signal with a local queue and a hold, attach
+    during contention, hold and resume again, cancel before entry and
+    check clearing after normal and abandoned release. Exercise both
+    directions across Windows processes and check the actual rail and CLI
+    streams. Require independent diff and integrated reviews, ordinary
+    tests, import contracts and installed private-desktop journeys.
+    On the clean feature commit renew [BR-G-42](PERFORMANCE.md#reference-profile-and-collection)
+    with the wire v7 collection method and unchanged budgets.
+    Stop under [SCOPE](procedures/SCOPE.md) for any change to custody
+    or recovery authority.
+- **M2-C7 Resume a paused execution** (active, accepted 2026-12-25, follows C6). Save once at
   pause using C5's committed input. Include published copies, operation outcomes
   and linked Verify candidates and progress. Mark resuming before work,
   clear at settlement. Kill around each transition, including a second
@@ -913,6 +942,14 @@ as the preceding rows land. C9 is optional for both Segment C and release.
     first bound at recording. Refuse mismatch. Preserve the committed
     items behind a History page across restore and resume
     ([BUG-0459](BUGS.md#bug-0459)). Apply both checks to C8 too.
+  - **Stop all (C7 and C8, user, 2026-12-25).** The dispatcher first
+    cancels live and loaded work and withdraws never-started admissions in
+    the existing atomic step. Never open an unstarted admission to cancel,
+    even after a failed load. Then open, cancel and settle unopened started
+    pauses one at a time. Kill during a load and verify the first group
+    was already stopped. Skip a started pause whose prior load died.
+    Keep its right to resume behind Open anyway and keep restore and reset
+    blocked. Explain the skip where possible. Resume all still loads first.
   - **Recoverable failure to resume (C7 and C8).** If a temporary obstacle
     such as an offline drive prevents work from restarting, keep the run
     paused with its progress intact. Explain what to fix. Resume all lets
@@ -921,7 +958,7 @@ as the preceding rows land. C9 is optional for both Segment C and release.
     Keep the [restore check](#c1c5-design-for-review)
     for unknown or conflicting evidence. Once work has resumed, ordinary
     failure handling accounts for the whole run ([BUG-0327](BUGS.md#bug-0327)).
-- **M2-C8 Resume standalone integrity checks** (proposed, after C7). Continue
+- **M2-C8 Resume standalone integrity checks** (active, accepted 2026-12-25, after C7). Continue
   Verify, Baseline and Rebaseline with their original scope, progress and
   settled results. Apply C7's recoverable failure rule. Test a missing drive,
   a new file and changed or missing candidates. Report what happened to each
@@ -929,14 +966,14 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   Rebaseline. Repeat the relevant mark, maintenance and mismatch cases.
   Check absent, unstarted, unfinished and finalized History against the
   [restore check](#c1c5-design-for-review).
-- **M2-C9 Recognize related attempts in History** (proposed, optional, after B9).
+- **M2-C9 Recognize related attempts in History** (active, accepted 2026-12-25, follows C8).
   Keep chronological History and [Previous run](DESKTOP_UI.md#starting-a-task-again).
-  If selected, let users find related desktop attempts from a run, even
+  Let users find related desktop attempts from a run, even
   after the saved tasks are gone. Check a chain through a task that never
   ran, a refused replacement, loss of the recovery store and older History.
   Never invent a run or infer a link from matching folders. No grouped
   list is required.
-- **M2-C10 Close the desktop** (proposed, after C8). Apply B10's Pause all
+- **M2-C10 Close the desktop** (active, accepted 2026-12-25, follows C9). Apply B10's Pause all
   and the [close rules](#for-segment-c) in the real host. Check confirm,
   staying open, idle exit and sign-out or shutdown. Include a pair batch
   partway through submission, a pause that cannot be saved and a run

@@ -86,7 +86,7 @@ class LeaseWaitProvider:
         self._idle = Event()
         self._lock = Lock()
 
-    def acquire(self, resources, canceled):
+    def acquire(self, resources, canceled, on_external_wait=None):
         with self._lock:
             self.acquisitions += 1
             waits = self.acquisitions == self.wait_on
@@ -1463,7 +1463,7 @@ def test_pause_requested_before_running_is_an_adapter_failure(stage: str) -> Non
     entered = Event()
 
     class Locks:
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if stage == "acquire":
                 raise PauseRequested()
             return FreeLease()
@@ -1611,7 +1611,7 @@ class CancelCase:
         case = self
 
         class Locks(InProcessResourceLockProvider):
-            def acquire(self, resources, canceled):
+            def acquire(self, resources, canceled, on_external_wait=None):
                 if case.failing.is_set():
                     raise PermissionError("reacquisition failed")
                 if case.name == "acquiring":
@@ -1619,7 +1619,7 @@ class CancelCase:
                     while not canceled():
                         sleep(0.005)
                     raise Canceled()
-                return super().acquire(resources, canceled)
+                return super().acquire(resources, canceled, on_external_wait)
 
         class DrainingInvocation(Invocation):
             def snapshot(self) -> object:

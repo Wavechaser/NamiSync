@@ -53,8 +53,15 @@ def _result(code: int, output: str, errors: str) -> dict:
     assert result["schema"] == "namisync.result"
     assert result["version"] == 1
     assert result["exit_code"] == code
+    waiting = set()
     for line in errors.splitlines():
         event = json.loads(line)
+        if event["type"] == "wait":
+            session = event["session_id"]
+            assert event == {"type": "wait", "session_id": session, "reason": "another-process"}
+            assert session not in waiting
+            waiting.add(session)
+            continue
         assert event["type"] == "event"
         assert type(event["schema_version"]) is int
     return result

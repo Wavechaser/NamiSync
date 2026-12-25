@@ -64,12 +64,12 @@ def _queue_blocked(service):
     provider = service._dispatcher._lock_provider
 
     class Busy:
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             entered.set()
             while not release.wait(0.01):
                 if canceled():
                     raise Canceled()
-            return provider.acquire(resources, canceled)
+            return provider.acquire(resources, canceled, on_external_wait)
 
     service._dispatcher._lock_provider = Busy()
     try:

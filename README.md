@@ -94,6 +94,11 @@ interrupted task, **Retry** starts fresh from Setup. The previous outcome
 remains unknown. If the app cannot verify the attempt, it blocks Retry.
 Work that already started can resume from a pause only in the current session.
 
+When another NamiSync process holds a volume, the desktop and CLI explain
+the wait. You can cancel or let the task continue automatically when the
+volume is free. CLI scripts should accept the [JSON wait notice](docs/COMMANDLINE.md#machine-output)
+on standard error.
+
 ## Compatibility
 
 **Windows 11 x64 is the supported and actively serviced platform.** The desktop

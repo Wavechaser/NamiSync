@@ -411,8 +411,18 @@ class _TaskState:
                 if latched.revision != state.revision:
                     self.condition.notify_all()
 
+        def external_wait(session_id: str, waiting: bool) -> None:
+            with self.condition:
+                if self.closing or generation != self.generation or self.terminal_record is not None:
+                    return
+                state = self._presentation(session_id)
+                self.presentation_state = state.note_external_wait(waiting)
+                if self.presentation_state is not state:
+                    self.condition.notify_all()
+
         return TaskObservationSink(
             lambda update: self._offer(generation, update), recover, fail, audit_degraded,
+            external_wait=external_wait,
         )
 
     def _presentation(self, session_id: str) -> TaskPresentationState:

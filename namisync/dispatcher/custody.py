@@ -18,7 +18,8 @@ class ResourceLease(Protocol):
 
 class ResourceLockProvider(Protocol):
     def acquire(
-        self, resources: Iterable[ResourceId], canceled: Callable[[], bool]
+        self, resources: Iterable[ResourceId], canceled: Callable[[], bool],
+        on_external_wait: Callable[[], None] | None = None,
     ) -> ResourceLease: ...
 
 
@@ -49,7 +50,8 @@ class InProcessResourceLockProvider:
         self._poll_interval = poll_interval
 
     def acquire(
-        self, resources: Iterable[ResourceId], canceled: Callable[[], bool]
+        self, resources: Iterable[ResourceId], canceled: Callable[[], bool],
+        on_external_wait: Callable[[], None] | None = None,
     ) -> ResourceLease:
         ordered = tuple(sorted(set(resources)))
         with _LOCAL_CONDITION:
@@ -91,7 +93,8 @@ class WindowsNamedMutexProvider:
         return rf"Global\NamiSync.Resource.{digest}"
 
     def acquire(
-        self, resources: Iterable[ResourceId], canceled: Callable[[], bool]
+        self, resources: Iterable[ResourceId], canceled: Callable[[], bool],
+        on_external_wait: Callable[[], None] | None = None,
     ) -> ResourceLease:
         import ctypes
         from ctypes import wintypes
@@ -128,6 +131,9 @@ class WindowsNamedMutexProvider:
                             handle = None
                             break
                         if outcome == self._WAIT_TIMEOUT:
+                            if on_external_wait is not None:
+                                on_external_wait()
+                                on_external_wait = None
                             continue
                         if outcome == self._WAIT_FAILED:
                             raise ctypes.WinError(ctypes.get_last_error())

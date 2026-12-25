@@ -3181,6 +3181,7 @@ def test_br_g_33_read_task_snapshot_refuses_nonexact_payloads(payload: object) -
         _task_snapshot(session_id="9" * 32),
         dict(_task_snapshot(), wire_version=5),
         dict(_task_snapshot(), wire_version=6),
+        dict(_task_snapshot(), wire_version=7),
         dict(_task_snapshot(), revision=True),
         dict(_task_snapshot(), revision=2**53),
     ],

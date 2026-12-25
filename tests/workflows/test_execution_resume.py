@@ -568,10 +568,10 @@ def test_a_resume_failing_before_it_runs_keeps_its_completed_work(
     class LockProvider(InProcessResourceLockProvider):
         failing = False
 
-        def acquire(self, resources, canceled):
+        def acquire(self, resources, canceled, on_external_wait=None):
             if self.failing:
                 raise PermissionError(message)
-            return super().acquire(resources, canceled)
+            return super().acquire(resources, canceled, on_external_wait)
 
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()

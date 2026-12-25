@@ -3587,17 +3587,19 @@ function validateTaskSnapshot(snapshot, task) {
     ...(snapshot?.unsaved === true ? ["unsaved"] : []),
     "wire_version", "task_id", "session_id", "revision", "session_state",
     "verify_entered", "lifecycle_changes", "loss_count",
-    "lifecycle_state", "phase", "active_item", "last_settled_operation_id",
+    "lifecycle_state", "external_wait", "phase", "active_item", "last_settled_operation_id",
     "last_settled_integrity_item_id", "progress_inconsistent", "live_audit_degraded",
     "presentation", "gap_first_missed_seq", "terminal_result", "started_at", "ended_at",
     "session_progress", "can_pause", "can_resume", "can_stop",
-  ]) || snapshot.wire_version !== 7 || typeof snapshot.verify_entered !== "boolean"
+  ]) || snapshot.wire_version !== 8 || typeof snapshot.verify_entered !== "boolean"
     || !isNonnegativeInteger(snapshot.lifecycle_changes) || !isNonnegativeInteger(snapshot.loss_count)
     || snapshot.task_id !== task.taskId
     || snapshot.session_id !== task.sessionId || !isNonnegativeInteger(snapshot.revision)
     || (task.snapshotRevision !== null && snapshot.revision < task.snapshotRevision)
     || !isOneOf(snapshot.session_state, ["active", ...TERMINAL_STATES])
     || !isOneOf(snapshot.lifecycle_state, SESSION_LIFECYCLE_STATES)
+    || typeof snapshot.external_wait !== "boolean"
+    || (snapshot.external_wait && snapshot.lifecycle_state !== "pending")
     || (snapshot.session_state !== "active" && snapshot.lifecycle_state !== snapshot.session_state)
     || !(snapshot.phase === null || (typeof snapshot.phase === "string"
       && snapshot.phase.length > 0 && isValidUnicode(snapshot.phase)))

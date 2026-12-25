@@ -1838,6 +1838,7 @@ class Dispatcher:
                 control = self._controls[session_id]
                 publication_lock = self._state_publication_locks[session_id]
                 withdrawn = self._workers[key].withdrawn
+                hub = self._hubs[session_id]
             if record.state is SessionState.CANCELING:
                 self._run_canceled(key, registration, record)
                 return
@@ -1846,11 +1847,23 @@ class Dispatcher:
             # A resumed attempt that fails before running again has still run:
             # its earlier attempts may already have changed the filesystem.
             pre_run_disposition = self._disposition(record)
+
+            def report_wait() -> None:
+                # A hold and release can have reset control while this worker
+                # was polling. Never attribute its wait to the next attempt.
+                with publication_lock:
+                    if not withdrawn.is_set() and not control.cancel_requested():
+                        hub.set_external_wait(True)
+
             try:
-                lease = self._lock_provider.acquire(
-                    resources,
-                    lambda: control.cancel_requested() or withdrawn.is_set(),
-                )
+                try:
+                    lease = self._lock_provider.acquire(
+                        resources,
+                        lambda: control.cancel_requested() or withdrawn.is_set(),
+                        report_wait,
+                    )
+                finally:
+                    hub.set_external_wait(False)
             except Canceled as error:
                 retire_exception_graph(error)
                 with self._condition:

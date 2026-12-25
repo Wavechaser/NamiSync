@@ -319,7 +319,7 @@ const inventoryTask = (patch = {}) => taskFixture({
   inventoryReview: inventoryReview(), inventoryLoading: false, inventoryError: null, inventoryViewUnconfirmed: false,
   inventoryAction: null, close: null, form: null, snapshot: null, ...patch,
 });
-// Task snapshot wire v5, shaped as task_snapshot.py emits it: lifecycle_state
+// Task snapshot wire v8, shaped as task_snapshot.py emits it: lifecycle_state
 // words the session and capabilities follow it. phase and progress come only
 // from PhaseChanged and Progress events, so a pending session has phase null
 // and no progress, and the terminal record clears both; started_at and
@@ -329,10 +329,10 @@ const presentation = (value) => ({ item_percent: null, value, determinate: true,
   items_done: 2, items_total: 5, throughput_bytes_per_second: null, eta_seconds: null });
 const NO_PROGRESS = { item_percent: null, value: 0, determinate: false, indeterminate: false,
   items_done: null, items_total: null, throughput_bytes_per_second: null, eta_seconds: null };
-const snapshotBase = (sessionId) => ({ wire_version: 7,
+const snapshotBase = (sessionId) => ({ wire_version: 8,
   task_id: sessionId === PLAN_SESSION ? "task-plan" : "task-inventory", session_id: sessionId, revision: 1,
   active_item: null, last_settled_operation_id: null, last_settled_integrity_item_id: null,
-  gap_first_missed_seq: null, progress_inconsistent: false, live_audit_degraded: false, terminal_result: null, started_at: null, ended_at: null });
+  gap_first_missed_seq: null, progress_inconsistent: false, live_audit_degraded: false, external_wait: false, terminal_result: null, started_at: null, ended_at: null });
 const liveSnapshot = (sessionId, phase, lifecycle) => {
   const started = lifecycle !== "pending";
   return { ...snapshotBase(sessionId), session_state: "active", lifecycle_state: lifecycle,

@@ -1645,9 +1645,11 @@ also stays in its tooltip.
 `railProgressFacts` in `task_status.js` owns it, beside the cards' `progressFacts`.
 A task held before it ran reads Paused, not started, distinct from a paused run
 with a continuation; once released it drops the paused label while it waits.
-Any task waiting to start, whether new or released, reads Waiting to start
-("Queued behind other work; it starts automatically.") with an idle progress
-bar, never Scanning or Planning, until its running state arrives.
+New and released tasks in the local queue read Waiting to start. When
+[the snapshot](BRIDGE.md#authoritative-task-snapshots) reports a volume wait,
+the rail reads Waiting for volume and explains that another NamiSync process
+is using it. Both waits keep the bar idle and allow cancellation. Work starts
+automatically when the volume is free unless the user has put it on hold.
 A task whose terminal state event arrives before its session record reads
 finishing, with controls withdrawn and the bar idle. The result appears
 once the record arrives.

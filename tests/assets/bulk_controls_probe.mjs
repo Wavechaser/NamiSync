@@ -70,6 +70,14 @@ if (process.argv[3] === "rail") {
   const cardTexts = () => walk(walk(bulkRail.element).find(element => element.dataset?.taskLabel === "Bulk"))
     .map(element => element.textContent);
   assert.ok(cardTexts().includes("Waiting to start"), "a queued task reads as waiting, not running");
+  for (const session_progress of ["none", "continuation"]) {
+    renderBulk([live({ external_wait: true, session_progress })]);
+    assert.ok(cardTexts().includes("Waiting for volume"));
+    assert.ok(cardTexts().some(text => /another NamiSync process/i.test(text)));
+    assert.deepEqual([usable(pauseAll), usable(resumeAll), usable(stopAll)], [true, false, true]);
+  }
+  renderBulk([live({})]);
+  assert.ok(!cardTexts().some(text => /another NamiSync process/i.test(text)));
   for (const sessionKind of ["inventory", "sync-plan"]) {
     const queued = taskWith(live({}), { sessionKind, taskKind: sessionKind === "inventory" ? "inventory" : "sync",
       executionExists: false });

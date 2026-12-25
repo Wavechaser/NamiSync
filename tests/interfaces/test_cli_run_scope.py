@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.interfaces._cli_output import diagnostics
+
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome
 from namisync.core.evidence import Outcome, RecordingStatus
 from namisync.core.session import OperationResult, SessionId, SessionRecord, SessionState
@@ -43,7 +45,7 @@ def _cli(*arguments: str, stdin: str = "") -> tuple[int, str, str]:
     code = main(
         list(arguments), stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr
     )
-    return code, stdout.getvalue(), stderr.getvalue()
+    return code, stdout.getvalue(), diagnostics(stderr.getvalue())
 
 
 def _databases(tmp_path: Path) -> tuple[str, ...]:

@@ -262,11 +262,12 @@ For noninteractive use, mandatory review cannot be waived by a casual `--yes`.
 A commitment binds plan fingerprint plus exact selection digest; no flag
 combination plans and executes in one unreviewed invocation. The CLI has no flag
 that releases the desktop's queue, and its runs never join that queue. A
-mutating run that needs a volume another NamiSync process holds, the desktop or
-another command, waits rather than being refused, and Ctrl+C ends it unrun.
-From M2-C6 it says on standard error, and in one `--json` event line, that it
-is waiting for another NamiSync process; today the wait is silent
-([Holds and waits](DISPATCHER.md#holds-and-waits)).
+run that needs a volume another NamiSync process holds waits for its release
+or the holder's exit. Ctrl+C during the wait cancels that session before it
+starts. The CLI identifies the wait on standard error, as one line of text or
+one [JSON line](#machine-output) per session observed waiting. A brief wait
+can end before the CLI observes it. Planning and execution are separate
+sessions. See [Holds and waits](DISPATCHER.md#holds-and-waits).
 
 #### Commit tokens
 
@@ -1220,6 +1221,11 @@ Every command accepts `--json`. With it:
   `namisync/core/events.py`) with its `schema_version` unchanged. Human phase
   and progress lines are not printed, and the human text a command prints on
   either stream goes into the result's `messages`.
+- When the CLI observes a session waiting for another NamiSync process, standard error also
+  carries one `{"type":"wait","session_id":"…","reason":"another-process"}`
+  line for that session. Readers must distinguish this live notice by
+  `type` before reading an event envelope. It has no sequence number,
+  workflow phase, History entry or copy in `messages`.
 - Exit codes and their precedence are those of [Output And Exit
   Status](#output-and-exit-status); the result's `exit_code` always equals the
   process exit code.

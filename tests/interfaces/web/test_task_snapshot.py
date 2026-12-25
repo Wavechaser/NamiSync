@@ -66,6 +66,24 @@ def _state() -> TaskPresentationState:
     return TaskPresentationState(TASK, SESSION, supports_pause=True)
 
 
+def test_external_wait_changes_no_progress_or_controls_and_ends_with_pending():
+    state = _state().advance(_event(1, StateChanged(SessionState.RUNNING)), 0)
+    state = state.advance(_event(2, _progress(done=20)), 1)
+    assert state.note_external_wait(True) is state
+    for seq, lifecycle in enumerate((SessionState.PAUSING, SessionState.PAUSED, SessionState.PENDING), 3):
+        state = state.advance(_event(seq, StateChanged(lifecycle)), seq)
+    waiting = state.note_external_wait(True)
+    assert waiting.snapshot() == {**state.snapshot(), "external_wait": True, "revision": state.revision + 1}
+    assert waiting.urgent_revision == waiting.revision
+    assert waiting.note_external_wait(True) is waiting
+    assert not waiting.note_external_wait(False).snapshot()["external_wait"]
+    for lifecycle in (SessionState.PAUSED, SessionState.CANCELING, SessionState.RUNNING):
+        after = waiting.advance(_event(6, StateChanged(lifecycle)), 6)
+        assert not after.snapshot()["external_wait"]
+        assert after.note_external_wait(True) is after
+        assert not waiting.recover_lifecycle(lifecycle.value, True).snapshot()["external_wait"]
+
+
 def test_reliable_phase_rejects_disagreement_and_gap_allows_self_described_tail() -> None:
     state = _state().advance(_event(1, PhaseChanged("execute")), 0)
     state = state.advance(_event(2, _progress(done=10)), 1)
@@ -435,7 +453,7 @@ def test_capabilities_agree_with_the_dispatcher_control_matrix(
     ).advance(_event(1, StateChanged(state)), 0)
     snapshot = reduced.snapshot()
 
-    assert snapshot["wire_version"] == 7
+    assert snapshot["wire_version"] == 8
     assert "control_state" not in snapshot
     assert snapshot["lifecycle_state"] == state.value
     assert snapshot["can_pause"] is accepted(ControlAction.PAUSE)

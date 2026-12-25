@@ -112,6 +112,7 @@ class TaskPresentationState:
     ended_at: str | None = None
     lifecycle_state: str = "pending"
     started: bool = False
+    external_wait: bool = False
     # The session's audit-degraded latch and whether a terminal lifecycle
     # state or Terminal event was reduced (sticky, so a replayed older state
     # cannot revive the warning); see ``live_audit_degraded``.
@@ -122,6 +123,12 @@ class TaskPresentationState:
     def __post_init__(self) -> None:
         if type(self.supports_pause) is not bool:
             raise TypeError("task presentation pause support must be a Boolean")
+
+    def note_external_wait(self, waiting: bool) -> TaskPresentationState:
+        if self.lifecycle_state != "pending" or self.terminal_observed or waiting == self.external_wait:
+            return self
+        return replace(self, external_wait=waiting, revision=self.revision + 1,
+                       urgent_revision=self.revision + 1)
 
     @property
     def live_audit_degraded(self) -> bool:
@@ -166,7 +173,7 @@ class TaskPresentationState:
             raise ValueError("recovered task lifecycle is invalid")
         if self.session_state != "active":
             return self
-        recovered = replace(self, lifecycle_state=state, started=self.started or started,
+        recovered = replace(self, lifecycle_state=state, started=self.started or started, external_wait=False,
                             terminal_observed=self.terminal_observed or state in _TERMINAL_STATES)
         if recovered == self:
             return self
@@ -178,7 +185,7 @@ class TaskPresentationState:
         return replace(
             self._clear_progress(), revision=self.revision + 1, urgent_revision=self.revision + 1,
             gap_first_missed_seq=first_missed if minimum is None else min(minimum, first_missed),
-            loss_count=self.loss_count + 1,
+            loss_count=self.loss_count + 1, external_wait=False,
             last_settled_operation_id=None, last_settled_integrity_item_id=None,
         )
 
@@ -200,7 +207,7 @@ class TaskPresentationState:
             axes = None if result is None else asdict(result)
             return replace(
                 self._clear_progress(), revision=self.revision + 1, urgent_revision=self.revision + 1,
-                session_state=record.state, lifecycle_state=record.state,
+                session_state=record.state, lifecycle_state=record.state, external_wait=False,
                 lifecycle_changes=self.lifecycle_changes + int(self.lifecycle_state != record.state),
                 verify_entered=self.verify_entered or bool(result and any(
                     phase.phase == "verify" and phase.items_done > 0 for phase in result.phases
@@ -259,7 +266,7 @@ class TaskPresentationState:
             if value not in _SESSION_STATES:
                 raise ValueError("task state change names an unknown state")
             state = replace(
-                state, lifecycle_state=value,
+                state, lifecycle_state=value, external_wait=False,
                 lifecycle_changes=self.lifecycle_changes + int(value != self.lifecycle_state),
                 started=state.started or value in _STARTED_STATES,
                 terminal_observed=state.terminal_observed or value in _TERMINAL_STATES,
@@ -271,7 +278,7 @@ class TaskPresentationState:
                     throughput_bytes_per_second=None, eta_seconds=None,
                 )
         elif kind == "Terminal":
-            state = replace(state._clear_progress(), terminal_observed=True)
+            state = replace(state._clear_progress(), terminal_observed=True, external_wait=False)
         return replace(state, revision=self.revision + 1,
                        urgent_revision=self.urgent_revision if kind in _BATCHED_EVENTS else self.revision + 1,
                        verify_entered=self.verify_entered or state.phase == "verify"
@@ -376,7 +383,7 @@ class TaskPresentationState:
         lifecycle = self.lifecycle_state
         live = self.session_state == "active" and lifecycle not in _TERMINAL_STATES
         return {
-            "wire_version": 7,
+            "wire_version": 8,
             "verify_entered": self.verify_entered,
             "loss_count": self.loss_count,
             "lifecycle_changes": self.lifecycle_changes,
@@ -385,6 +392,7 @@ class TaskPresentationState:
             "revision": self.revision,
             "session_state": self.session_state,
             "lifecycle_state": lifecycle,
+            "external_wait": self.external_wait,
             "phase": self.phase,
             "active_item": None if active is None else {
                 "item_id": active["item_id"], "item_type": active["item_type"],

@@ -346,11 +346,17 @@ assert.equal(acceptedSnapshots.at(-1).revision, 3, "a read may skip revisions");
 // A finishing session: its terminal lifecycle precedes its record.
 const finishing = { lifecycle_state: "completed", session_progress: null, can_stop: false };
 const invalidSnapshots = [
+  ["retired wire v7", {wire_version:7}],
   ["retired wire v6", {wire_version:6}],
   ["retired wire v5", {wire_version:5}],
   ["missing live audit", { live_audit_degraded: undefined }],
   ["non-Boolean live audit", { live_audit_degraded: 1 }],
   ["live audit after the terminal state", { ...finishing, live_audit_degraded: true }],
+  ["missing external wait", { external_wait: undefined }],
+  ["non-Boolean external wait", { external_wait: 1 }],
+  ["external wait after a hold", { lifecycle_state: "paused", can_resume: true, external_wait: true }],
+  ["external wait during work", { lifecycle_state: "running", external_wait: true }],
+  ["external wait after the terminal state", { ...finishing, external_wait: true }],
   ["events", {updates:[]}],
   ["wrong Verify fact", {verify_entered:1}],
   ["missing lifecycle count", {lifecycle_changes:undefined}],
@@ -409,12 +415,13 @@ for (const [label, invalid] of invalidSnapshots) {
 assert.equal(refusedSnapshots.length, 0);
 // The live audit warning is admitted while the session is live, and the same
 // finishing facts without it are admitted, so the refusal above is the rule's.
-for (const facts of [{ live_audit_degraded: true }, finishing]) {
+for (const facts of [{ external_wait: true }, { live_audit_degraded: true }, finishing]) {
   const revision = acceptedSnapshots.at(-1).revision;
   success(pendingSnapshot, { ...activeFacts, ...facts });
   pendingSnapshot = await nextRequest(requests.length);
   assert.equal(acceptedSnapshots.at(-1).revision, revision + 1);
   assert.equal(acceptedSnapshots.at(-1).live_audit_degraded, facts.live_audit_degraded ?? false);
+  assert.equal(acceptedSnapshots.at(-1).external_wait, facts.external_wait ?? false);
 }
 const final = terminalSnapshot(snapshotTask, snapshotSession, acceptedSnapshots.at(-1).revision + 1);
 success(pendingSnapshot, {...final, last_settled_operation_id:activeFacts.last_settled_operation_id,

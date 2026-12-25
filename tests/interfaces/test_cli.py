@@ -79,6 +79,7 @@ from namisync.workflows.database_maintenance import (
 from namisync.workflows.views import result_item_view, session_record_view
 
 from _place_aliases import admin_share
+from tests.interfaces._cli_output import diagnostics
 
 from _db_fixtures import (
     FakeClock,
@@ -229,7 +230,7 @@ def test_real_process_review_results_and_history_escape_layout_controls(
         capture_output=True, check=False, env=environment,
     )
     assert synced.returncode == EXIT_SUCCESS, (synced.stdout, synced.stderr)
-    assert synced.stderr == ""
+    assert diagnostics(synced.stderr) == ""
     for case in cases:
         assert synced.stdout.count(case["cli"]) >= 2
         assert (target / case["raw"]).read_bytes() == b"reviewed bytes"
@@ -1389,7 +1390,7 @@ def test_declined_plan_mutates_neither_files_nor_databases(tmp_path: Path) -> No
     assert not history.exists()
     assert "Policy: trash; trash-on-update=enabled" in stdout.getvalue()
     assert "Plan left uncommitted" in stdout.getvalue()
-    assert stderr.getvalue() == ""
+    assert diagnostics(stderr.getvalue()) == ""
 
 
 def test_terminal_items_reconstruct_a_healthy_fixed_history_watermark() -> None:
@@ -1592,7 +1593,7 @@ def test_first_use_work_during_database_maintenance_is_refused_with_retry_guidan
             _arguments(source, target, ledger, history),
             stdin=io.StringIO("execute\n"), stdout=io.StringIO(), stderr=stderr,
         )
-    assert (result, stderr.getvalue()) == (EXIT_REFUSED, f"Execution refused: {in_use}")
+    assert (result, diagnostics(stderr.getvalue())) == (EXIT_REFUSED, f"Execution refused: {in_use}")
     assert not (target / "payload.bin").exists()
     # Nothing but the claim files is left, and the retry the guidance names works.
     assert sorted(path.name for path in tmp_path.iterdir()) == [
@@ -1650,7 +1651,7 @@ def test_sync_execution_during_database_maintenance_is_refused_at_admission(
 
     assert result == EXIT_REFUSED, (stdout.getvalue(), stderr.getvalue())
     assert not (target / "payload.bin").exists()
-    assert stderr.getvalue() == (
+    assert diagnostics(stderr.getvalue()) == (
         "Execution refused: Database maintenance is in progress on "
         f"{ledger}. New work is refused, not queued; wait for maintenance "
         "to finish, then start this again.\n"
@@ -1932,7 +1933,7 @@ def test_cli_uses_semantic_settings_beside_explicit_ledger(
     assert "Policy: trash; trash-on-update=disabled" in override_output.getvalue()
     assert "Filters: *.tmp" in override_output.getvalue()
     assert "source-casing=enabled" in override_output.getvalue()
-    assert override_errors.getvalue() == ""
+    assert diagnostics(override_errors.getvalue()) == ""
     with NamiSyncService(ledger, history) as service:
         stored = service.read_semantic_settings()
     assert stored.filters == ("*.tmp",)
@@ -1971,7 +1972,7 @@ def test_cli_typed_execute_acknowledges_an_irreversible_update(
     assert "trash-on-update=disabled" in stdout.getvalue()
     assert "acknowledge this irreversible risk" in stdout.getvalue()
     assert "AttributeError" not in stderr.getvalue()
-    assert stderr.getvalue() == ""
+    assert diagnostics(stderr.getvalue()) == ""
 
 
 def test_cli_runs_real_reviewed_sync_and_browses_history(tmp_path: Path) -> None:
@@ -1998,7 +1999,7 @@ def test_cli_runs_real_reviewed_sync_and_browses_history(tmp_path: Path) -> None
     assert ledger.exists()
     assert history.exists()
     assert "filesystem=completed; ledger=ok; audit=ok" in stdout.getvalue()
-    assert stderr.getvalue() == ""
+    assert diagnostics(stderr.getvalue()) == ""
 
     history_output = io.StringIO()
     history_errors = io.StringIO()
@@ -2052,7 +2053,7 @@ def test_cli_reconstructs_items_when_observation_starts_after_terminal(
 
     assert result == EXIT_SUCCESS, (output.getvalue(), errors.getvalue())
     assert "payload.bin: succeeded" in output.getvalue()
-    assert errors.getvalue() == ""
+    assert diagnostics(errors.getvalue()) == ""
 
 
 def test_cli_verify_after_copy_renders_compound_typed_result(
@@ -2084,7 +2085,7 @@ def test_cli_verify_after_copy_renders_compound_typed_result(
     assert "Phase verify: status=completed" in rendered
     assert "integrity=verified" in rendered
     assert "verify/integrity" in rendered
-    assert stderr.getvalue() == ""
+    assert diagnostics(stderr.getvalue()) == ""
 
 
 @pytest.mark.parametrize("initial_mode", ("baseline", "rebaseline"))
@@ -2126,7 +2127,7 @@ def test_cli_runs_inventory_and_integrity_lifecycle(
     assert "state=resolved" in inventory_output.getvalue()
     assert "Rows: 1" in inventory_output.getvalue()
     assert "Mappings: none" in inventory_output.getvalue()
-    assert inventory_errors.getvalue() == ""
+    assert diagnostics(inventory_errors.getvalue()) == ""
     assert ledger.exists()
     assert history.exists()
     location_id = location_match.group(1)
@@ -2155,7 +2156,7 @@ def test_cli_runs_inventory_and_integrity_lifecycle(
         baseline_errors.getvalue(),
     )
     assert "baselined=1" in baseline_output.getvalue()
-    assert baseline_errors.getvalue() == ""
+    assert diagnostics(baseline_errors.getvalue()) == ""
 
     added = root / "added.bin"
     added.write_bytes(b"new file")
@@ -2224,7 +2225,7 @@ def test_cli_runs_inventory_and_integrity_lifecycle(
         rebaseline_errors.getvalue(),
     )
     assert "baselined=2" in rebaseline_output.getvalue()
-    assert rebaseline_errors.getvalue() == ""
+    assert diagnostics(rebaseline_errors.getvalue()) == ""
     final = main(
         ["verify", *common],
         stdout=io.StringIO(),
@@ -2294,7 +2295,7 @@ def test_case_only_name_advisory_does_not_suppress_changed_content(
     assert (target / "keep.txt").read_bytes() == b"changed source content"
     assert [entry.name for entry in target.iterdir() if entry.is_file()] == ["keep.txt"]
     assert "update=1" in stdout.getvalue()
-    assert stderr.getvalue() == ""
+    assert diagnostics(stderr.getvalue()) == ""
 
 
 def test_successful_rerun_removes_prior_run_temp_from_touched_parent(

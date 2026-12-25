@@ -46,7 +46,7 @@ class NoLease:
 class NoLockProvider:
     """Keys are not custody; resource locking is irrelevant to these tests."""
 
-    def acquire(self, resources, canceled):
+    def acquire(self, resources, canceled, on_external_wait=None):
         return NoLease()
 
 
@@ -59,7 +59,7 @@ class GatedFirstAcquire:
         self._lock = Lock()
         self._count = 0
 
-    def acquire(self, resources, canceled):
+    def acquire(self, resources, canceled, on_external_wait=None):
         with self._lock:
             self._count += 1
             first = self._count == 1

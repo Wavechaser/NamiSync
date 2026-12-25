@@ -14,7 +14,7 @@ Identifiers are opaque. `HexId` is 32 lowercase hexadecimal characters; current 
 
 Core v5 events remain ordered on the backend. Each desktop task reduces
 them as its observer receives them, even when the page is absent. The
-page receives only a v7 snapshot inside the v1 bridge response. Plan
+page receives only a v8 snapshot inside the v1 bridge response. Plan
 and Inventory scans cannot pause. Execution and integrity sessions can.
 
 For a row-limit refusal, the event-v5 and browser result validators recognize
@@ -131,7 +131,7 @@ existing event fields. PRESENTATION and DESKTOP_UI own view/interaction semantic
 The Python desktop adapter owns task presentation reduction and progress
 estimation. `web/task_snapshot.py` owns the state under the task lock.
 Each publication carries exact task/session identity and a safe revision.
-The browser validates identity, v7 shape, revision, lifecycle and result
+The browser validates identity, v8 shape, revision, lifecycle and result
 before invoking task code once per changed observation. The page reads
 display facts, active and latest settled operation and integrity IDs,
 and progress and control capabilities. No raw Progress or outcome map
@@ -171,6 +171,12 @@ lifecycle. Desktop pages and the rail take control availability from the
 capability fields
 ([DESKTOP_UI](DESKTOP_UI.md#live-execution-controls)). Unknown progress is
 indeterminate only while the lifecycle is running, pausing or canceling.
+
+`external_wait` is a required Boolean. Only a pending session can report it
+as true. It distinguishes [volume contention](DISPATCHER.md#holds-and-waits)
+from local scheduling. A change publishes an urgent revision without
+changing phase, progress or controls. State transitions, loss and lifecycle
+recovery clear the value. The new stream can report a continuing wait.
 
 `live_audit_degraded` is true while the session's audit has degraded and no
 terminal lifecycle state, Terminal event or terminal record has been reduced.
@@ -761,7 +767,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `control_execution` | `{task_id:TaskId,session_id:HexId,action:"pause"\|"resume"\|"cancel"}` | `{code:string,session_id:HexId,before:null\|string,after:null\|string,detail:string,accepted:boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `cancel_task_session` | `{task_id:TaskId,session_id:HexId}` | as `control_execution`; a session that is no longer the task's own answers `code:"not-found"`, `accepted:false` | observed original result; 5 s feedback; no mutation replay |
 | `control_all_tasks` | `{action:"pause"\|"resume"\|"cancel"}` | `{paused:SafeInt,held:SafeInt,already_pausing:SafeInt,still_running:SafeInt,resumed:SafeInt,canceling:SafeInt}`; every key is always present. Resume all reports only `resumed`, Cancel all only `canceling`, and Pause all neither; a nonzero count another action owns is malformed. `canceling` counts the sessions this call asked to cancel, not ones that ended `canceled` | async-small; observed original result; 5 s feedback; no mutation replay |
-| `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v7 | 30 s client / 25 s server, repeatable read |
+| `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v8 | 30 s client / 25 s server, repeatable read |
 | `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `close_task` | `{task_id:TaskId,session_id:null\|HexId}` | `{task_id:TaskId,session_id:null\|HexId,disposition:"pending"\|"closed"}` | observed original result; 5 s feedback; no mutation replay |
 | `close_tasks` | `{tasks:[{task_id:TaskId,session_id:null\|HexId}]}`, 1 to 128 entries with distinct task ids | `{tasks:[{task_id:TaskId,session_id:null\|HexId,disposition:"closed"\|"kept"\|"failed"\|"save_refused"\|"save_uncertain"}]}`, one per entry in request order. A closed task is gone. A [kept task](INTERFACES.md#closing-several-tasks) was left alone. A failed Close did not finish. A refused save preserves prior actions and an uncertain one requires reopening. Both count as failures and apply only to session tasks. | async-small; observed original result; 5 s feedback; no mutation replay |

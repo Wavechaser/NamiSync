@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Protocol
 
@@ -82,16 +82,21 @@ TaskDeliverySink = Callable[[TaskDeliveryUpdate], None]
 
 
 @dataclass(frozen=True, slots=True)
-class TaskObservationSink:
+class SessionObservationSink:
     offer: TaskDeliverySink
+    external_wait: Callable[[str, bool], None] | None = field(default=None, kw_only=True)
+
+    def __call__(self, update: TaskDeliveryUpdate) -> None:
+        self.offer(update)
+
+
+@dataclass(frozen=True, slots=True)
+class TaskObservationSink(SessionObservationSink):
     recover: Callable[[SessionRecordView], None]
     fail: Callable[[str], None]
     # The observed session's stream reported its audit degraded: advisory,
     # monotonic, and given precedence by the terminal result.
     audit_degraded: Callable[[str], None]
-
-    def __call__(self, update: TaskDeliveryUpdate) -> None:
-        self.offer(update)
 
 
 TaskDeliveryFactory = Callable[[str], TaskDeliverySink]
@@ -945,6 +950,7 @@ __all__ = [
     "TaskDeliverySink",
     "TaskDeliveryUpdate",
     "TaskDetach",
+    "SessionObservationSink",
     "TaskObservationSink",
     "TaskPredecessorView",
     "TaskIntentConflictError",

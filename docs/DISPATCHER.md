@@ -500,16 +500,22 @@ alone:
   only if a predecessor wait is built, and no M2 row builds one.
 - A database maintenance claim is not a wait: admission refuses, and nothing is
   queued.
-- A cross-process custody wait is explicit on both sides. The dispatcher
-  exposes, domain-blind, that a session waits on a holder outside this process,
-  so the desktop and the CLI each say they are waiting for another NamiSync
-  process, and both stay cancelable. Planned for M2-C6; today the wait is silent
-  and reads as queued. Cross-process waits are not ordered: a later arrival in
-  another process may acquire first.
+- The first timeout on a Windows resource mutex signals a wait outside this
+  dispatcher. Local conflicts stay in the scheduler. The worker reports only
+  for its current attempt, checking withdrawal and cancellation under the
+  session publication lock. Leaving acquisition or changing state clears the
+  wait. The desktop and CLI both identify a wait for another NamiSync process
+  and keep cancellation available. Another process may acquire first even if
+  it arrived later.
 
 ## Events And Subscription
 
 Dispatcher assigns envelope timestamp/schema/sequence and fans out events.
+The [external wait](#holds-and-waits) is a live advisory. The hub supplies
+the current value to new streams and wakes existing readers when it changes.
+After draining queued events, an interested reader receives the latest value
+outside the stream lock. Brief waits can end before observation. The advisory
+takes no sequence number, buffer or replay slot and never enters History.
 Progress is lossy/coalescible. History is the distinguished admission-time
 reliable subscriber: its bounded buffer backpressures only at a safe checkpoint
 boundary and only until an injected generous timeout. Failure/timeout degrades

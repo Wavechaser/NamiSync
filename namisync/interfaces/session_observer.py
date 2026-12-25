@@ -14,7 +14,7 @@ from namisync.dispatcher import (
     SessionNotFound,
     retire_exception_graph,
 )
-from namisync.interfaces.task_port import TaskObservationSink
+from namisync.interfaces.task_port import SessionObservationSink, TaskObservationSink
 from namisync.workflows.views import (
     SessionEventView,
     SessionRecordView,
@@ -305,12 +305,14 @@ class SessionObserver:
             # is seen, waits time out after the detection interval to re-check
             # it; then, and for every other sink, the wait blocks.
             watch_audit = self._audit_watched(subscription, stream)
+            sink = subscription.sink
+            wait_changed = sink.external_wait if isinstance(sink, SessionObservationSink) else None
             while not subscription.stop.is_set():
                 try:
-                    envelope = (
-                        stream.next(_AUDIT_DETECTION_SECONDS) if watch_audit
-                        else stream.next()
-                    )
+                    if wait_changed is not None:
+                        envelope = stream.next(_AUDIT_DETECTION_SECONDS if watch_audit else None, wait_changed)
+                    else:
+                        envelope = stream.next(_AUDIT_DETECTION_SECONDS) if watch_audit else stream.next()
                 except TimeoutError:
                     # Raised only by an open, empty stream past the interval;
                     # it consumes and closes nothing.

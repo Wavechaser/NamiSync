@@ -69,6 +69,13 @@ class EventStream:
         self._ejected = False
         self._on_close = on_close
         self._audit_degraded = audit_degraded
+        self._external_wait = False
+        self._reported_wait = False
+
+    def _set_external_wait(self, waiting: bool) -> None:
+        with self._condition:
+            self._external_wait = waiting
+            self._condition.notify()
 
     @property
     def audit_degraded(self) -> bool:
@@ -122,19 +129,33 @@ class EventStream:
             self._items.append(envelope)
             if isinstance(envelope.body, StateChanged):
                 self.current_state = envelope.body.state
+                self._external_wait = False
             self._condition.notify()
 
-    def next(self, timeout: float | None = None) -> Envelope:
+    def next(
+        self, timeout: float | None = None,
+        on_external_wait: Callable[[SessionId, bool], None] | None = None,
+    ) -> Envelope:
+        """Drain ordered events first, then report current custody outside the lock."""
+
         deadline = None if timeout is None else monotonic() + timeout
-        with self._condition:
-            while not self._items:
+        while True:
+            with self._condition:
+                if self._items:
+                    envelope = self._items.popleft()
+                    if isinstance(envelope.body, StateChanged):
+                        self._reported_wait = False
+                    return envelope
                 if self._closed:
                     raise StopIteration
-                remaining = None if deadline is None else deadline - monotonic()
-                if remaining is not None and remaining <= 0:
-                    raise TimeoutError("event stream timed out")
-                self._condition.wait(remaining)
-            return self._items.popleft()
+                if on_external_wait is None or self._reported_wait == self._external_wait:
+                    remaining = None if deadline is None else deadline - monotonic()
+                    if remaining is not None and remaining <= 0:
+                        raise TimeoutError("event stream timed out")
+                    self._condition.wait(remaining)
+                    continue
+                self._reported_wait = self._external_wait
+            on_external_wait(self.session_id, self._reported_wait)
 
     def close(self) -> None:
         callback = None
@@ -518,6 +539,7 @@ class EventHub:
         self._audit_offer_timeout = audit_offer_timeout
         self._replay: deque[Envelope] = deque(maxlen=replay_capacity)
         self._subscribers: list[EventStream] = []
+        self._external_wait = False
         self._seq = last_sequence
         self._lock = Lock()
         self._subscriptions_closed = False
@@ -529,6 +551,15 @@ class EventHub:
     @property
     def audit_degraded(self) -> bool:
         return self._audit.degraded
+
+    def set_external_wait(self, waiting: bool) -> None:
+        """Live only. No event, replay slot, sequence number or History entry."""
+
+        with self._lock:
+            if self._external_wait != waiting:
+                self._external_wait = waiting
+                for stream in self._subscribers:
+                    stream._set_external_wait(waiting)
 
     @property
     def detached(self) -> bool:
@@ -580,6 +611,7 @@ class EventHub:
         self._seq = next_sequence
         if isinstance(body, StateChanged):
             self._state = body.state
+            self._external_wait = False
         if isinstance(body, Progress):
             for index in range(len(self._replay) - 1, -1, -1):
                 if isinstance(self._replay[index].body, Progress):
@@ -654,6 +686,7 @@ class EventHub:
                 self._unsubscribe,
                 self._audit._degraded.is_set,
             )
+            stream._set_external_wait(self._external_wait)
             self._subscribers.append(stream)
             return stream
 

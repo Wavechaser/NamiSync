@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Explain waits for another NamiSync process (2026-12-25)
+
+The task rail and CLI identify volume waits separately from local queuing
+and user holds. The CLI adds a `wait` line to JSON stderr for each session
+it observes waiting. History and workflow progress stay unchanged.
+
 #### Hold unstarted desktop work across restarts (2026-12-25)
 
 Queued Sync executions and integrity checks reopen held. Resume keeps

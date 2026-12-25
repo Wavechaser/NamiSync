@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.interfaces._cli_output import diagnostics
+
 from namisync.db.schema import initialize_history, initialize_ledger
 from namisync.interfaces.cli import (
     EXIT_REFUSED,
@@ -61,7 +63,7 @@ def _sync(
         stdout=stdout,
         stderr=stderr,
     )
-    return code, stdout.getvalue(), stderr.getvalue()
+    return code, stdout.getvalue(), diagnostics(stderr.getvalue())
 
 
 def _token(output: str) -> str:

@@ -28,6 +28,7 @@ from namisync.workflows.runtime import LocalWorkflowRuntime
 from _child_process import Child, PROJECT_ROOT, WAIT_SECONDS
 from _db_fixtures import snapshot_ledger_instance
 from _maintenance_children import RESTORE
+from tests.interfaces._cli_output import diagnostics
 
 
 @pytest.fixture(autouse=True)
@@ -228,6 +229,7 @@ def test_verify_run_started_before_a_restore_checks_nothing_in_the_restored_ledg
             item["text"] + "\n" for item in result["messages"] if item["stream"] == "stderr")
     else:
         assert "Integrity results:" not in output
+        errors = diagnostics(errors)
     assert errors == f"{stopped}\n"
     assert restored and pair.rows() == restored
     code, output, errors = pair.cli("history", "--kind", "verify")

@@ -300,7 +300,7 @@ assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", execu
   sessionId: "8".repeat(32), snapshot: liveSnapshot("8".repeat(32), "paused") })).title, "Execution paused");
 assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionExists: true, sessionState: "active",
   sessionId: "8".repeat(32),
-  snapshot: { wire_version: 7, session_id: "8".repeat(32),
+  snapshot: { wire_version: 8, external_wait: false, session_id: "8".repeat(32),
     session_state: "active", progress_inconsistent: false, phase: "verify", presentation: {
     value: 50, determinate: true, indeterminate: false,
     items_done: 2, items_total: 4,
@@ -388,7 +388,7 @@ assert.equal(taskStatusDigest(taskFixture({
 })).title, "Execution failed", "the page owns capacity detail");
 assert.equal(taskStatusDigest(taskFixture({
   sessionKind: "sync-execution", executionExists: true, sessionId: "8".repeat(32), sessionState: "failed",
-  snapshot: { wire_version: 7, session_id: "8".repeat(32), session_state: "failed",
+  snapshot: { wire_version: 8, external_wait: false, session_id: "8".repeat(32), session_state: "failed",
     terminal_result: { ...capacityRailResult, integrity: "mismatch" },
     presentation: { value: 0, determinate: false, indeterminate: false,
       items_done: null, items_total: null, throughput_bytes_per_second: null,

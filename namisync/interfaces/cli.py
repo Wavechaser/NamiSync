@@ -36,6 +36,7 @@ from namisync.interfaces.database_guidance import (
     cli_refusal,
 )
 from namisync.interfaces.powershell import powershell_quoted as _powershell_quoted
+from namisync.interfaces.task_port import SessionObservationSink
 from namisync.interfaces.service import (
     HISTORY_ACTIVITY_KINDS,
     SELECTION_KINDS,
@@ -210,6 +211,12 @@ class _JsonReport:
             # Text that is not Unicode scalar values is refused, as at every
             # NamiSync JSON boundary; the outcome stays, its data does not.
             return _json_text({**head, "text_refused": True, "messages": []})
+
+    def wait(self, session_id: str) -> None:
+        self.events.write(_json_text({
+            "type": "wait", "session_id": session_id, "reason": "another-process",
+        }) + "\n")
+        self.events.flush()
 
     def event(self, event: SessionEventView) -> None:
         try:
@@ -3328,6 +3335,15 @@ def _wait_for_result(
     # Read here: the observer calls back on its own thread.
     report = _JSON.get()
 
+    def external_wait(session: str, waiting: bool) -> None:
+        if not waiting:
+            return
+        if report is not None:
+            report.wait(session)
+        else:
+            print("Waiting for another NamiSync process to release the volume. Press Ctrl+C to cancel.",
+                  file=stderr, flush=True)
+
     def receive(update: SessionEventView | SessionRecordView) -> None:
         if isinstance(update, SessionRecordView):
             return
@@ -3348,7 +3364,7 @@ def _wait_for_result(
         if event.body_type in {"ItemOutcome", "IntegrityOutcome"}:
             if observed_items is not None:
                 observed_items.append(SimpleNamespace(**event.body))
-    current = service.observe(session_id, receive)
+    current = service.observe(session_id, SessionObservationSink(receive, external_wait=external_wait))
     if current.result is not None:
         return current
     try:

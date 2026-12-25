@@ -110,7 +110,7 @@ class GatedAcquireProvider:
         with self._lock:
             return self._acquire_count
 
-    def acquire(self, resources, canceled):
+    def acquire(self, resources, canceled, on_external_wait=None):
         with self._lock:
             self._acquire_count += 1
             attempt = self._acquire_count

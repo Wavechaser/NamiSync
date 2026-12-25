@@ -296,7 +296,7 @@ stays page-bounded. Every current event view requires nested schema version 5;
 byte/size/nanosecond fields in public views are canonical `Scalar64` strings,
 while counts, cursors, and revisions stay exact JavaScript-safe integers. The
 host checks terminal records and reduces ordered v5 events before any page read.
-The browser validates the complete v7 snapshot before adoption, including result
+The browser validates the complete v8 snapshot before adoption, including result
 consistency, lifecycle, identity and timestamps; a rejected response leaves the
 previous observation in force.
 
@@ -1148,6 +1148,12 @@ Losing service publication after that point leaves the original admission
 in force. The desktop never resubmits the operation to recover its reply.
 
 ### Session observation and task snapshots
+
+The CLI and desktop opt into [live custody notices](DISPATCHER.md#events-and-subscription)
+through `SessionObservationSink`. The observer delivers them on the same
+thread as events. The CLI writes a [wait line](COMMANDLINE.md#machine-output)
+and the desktop checks the task generation before updating its snapshot.
+Other sinks keep their ordinary event and record delivery.
 
 The web registry binds a sink to each task generation before Dispatcher admission.
 Under the task condition it reduces each accepted observation with
