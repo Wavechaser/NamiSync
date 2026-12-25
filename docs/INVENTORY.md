@@ -94,9 +94,10 @@ baseline/verify/rebaseline (pause supported), and the CLI reaches all four only
 through the shared service. In the current implementation, a fresh baseline
 selection admits eligible non-directory rows without evidence; fresh
 rebaseline and verify selections admit eligible rows with or without evidence.
-Integrity continuation stores the
-exact admitted inventory row ids plus completed ids/bytes. A resume always
-refreshes physical inventory but reconstructs the original ordered candidate
+Once selection is frozen, integrity
+continuation stores the exact admitted inventory row ids plus completed
+ids/bytes; a pause before that stores none, and its resume selects afresh. A
+resume always refreshes physical inventory but, with stored ids, reconstructs the original ordered candidate
 set without reapplying those mode filters, so evidence drift cannot drop
 pending work and a newly appeared row cannot enter an admitted session.
 Fresh full, selected-path, and stale candidate reads apply their eligibility in
