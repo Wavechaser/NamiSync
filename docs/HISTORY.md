@@ -219,6 +219,36 @@ skips stages already marked. There is no review token, compaction or
 advisory run for these passes. The latest pruning date and its detail count
 come from the same marks for manual and automatic pruning, grouped by local day.
 
+Only the private pruning
+writer disables triggers and foreign keys. The receipt self-reference
+has no child index, so each affected run checks surviving links once against
+the parent key before commit. Each batch commits deletes, counts and marks
+together. Failure or interruption reports completed batches. An
+`INTERRUPTED` result excludes the rolled-back batch, if any. A later
+review reports any free pages.
+With no eligible details, a confirmed manual commit can still reclaim that
+space.
+
+Allow space beside History for the write-ahead log (WAL) of the largest
+batch. A batch takes up to 32 runs and budgets 5,000 receipts using the sum
+of `last_committed_seq`, an upper bound because progress can leave gaps.
+One larger run commits alone, so allow for all pages and indexes it changes
+in one transaction. The [batch measurement](PERFORMANCE.md#history-prune-batches)
+found a 4.37 MiB WAL for 5,000 short no-ops. Larger receipts, page layout
+and readers delaying checkpoints can increase that figure. The receipt
+budget gives no fixed byte ceiling.
+
+After a manual prune's deletions, allow roughly the kept database size twice
+for compaction,
+once in the temporary folder and once beside History. `VACUUM` and a
+truncating WAL checkpoint return space to disk. A reader in another process
+can delay that until it finishes and History is next written, which is not a
+failure. Only compaction needs a usable temporary folder. A failure leaves
+committed deletions in force. If both stages are empty and free pages remain, commit
+retries compaction. For a `PRUNED` result, `compacted` is true on success.
+When false, an error indicates failed compaction and no error means there
+was nothing to do.
+
 After releasing the exclusive claim, a manual prune that removed receipts records
 one advisory `prune` run without a ledger stamp. Its source context gives
 each stage's committed run and file counts and any stop or compaction

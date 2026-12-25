@@ -8,10 +8,9 @@ backup rotation ([Data Protection](#data-protection)). History supports reviewed
 
 ## Persistence Versions
 
-Status: ledger v6 (M2-B21, 2026-12-19) and history v11 (M2-B11)
-are current. Each
-database is judged on its own as current, older and supported, newer, or
-refused; [Schema Evolution](#schema-evolution) owns the rules and the migrator.
+Ledger v6 and history v11 are current. Each database is judged on its own as
+current, older and supported, newer, or refused;
+[Schema Evolution](#schema-evolution) owns the rules and the migrator.
 
 | Database | Schema | `schema_metadata` rows |
 | --- | ---: | --- |
@@ -19,81 +18,88 @@ refused; [Schema Evolution](#schema-evolution) owns the rules and the migrator.
 | history | 11 | `role`, `schema_version`, `format.event`, `format.numeric`, `format.preimage`, `format.recording` |
 
 `LEDGER_FORMATS` and `HISTORY_FORMATS` in `schema.py` declare the embedded
-formats; each row holds that format's `FORMAT_VERSIONS` value. Ledger v6 adds
-only two indexes to v5, `mapping_correspondence_source_idx` and
-`mapping_correspondence_target_idx` on `mapping_correspondence(source_inventory_id)`
-and `(target_inventory_id)`, so that deleting inventory rows finds the
-correspondence rows its foreign keys cascade to without scanning the table;
-its tables and metadata rows are v5's. On a ledger that reached v6 through
-the step, deleting a 150,000-row location with 150,000 pairs searches both
-indexes and stays under a VM-step bound linear in the rows and pairs deleted,
-derived from the compiled delete
+formats; each row holds that format's `FORMAT_VERSIONS` value.
+
+**Ledger v6** adds only two indexes to v5, `mapping_correspondence_source_idx`
+and `mapping_correspondence_target_idx` on
+`mapping_correspondence(source_inventory_id)` and `(target_inventory_id)`, so
+that deleting inventory rows finds the correspondence rows its foreign keys
+cascade to without scanning the table; its tables and metadata rows are v5's.
+On a ledger that reached v6 through the step, deleting a 150,000-row location
+with 150,000 pairs searches both indexes and stays under a VM-step bound linear
+in the rows and pairs deleted, derived from the compiled delete
 (`test_forgetting_a_location_at_the_row_ceiling_on_a_stepped_ledger_is_linear`;
 without the indexes each cascade scans every pair). Its duration is a
 diagnostic ([PERFORMANCE](PERFORMANCE.md#forget-at-the-row-ceiling--2026-12-19)).
-The ledger (since v5) also
-holds the `ledger_lineage` table, added to the unreleased schema in place by
-M2-A4, amended in place for a `migrated-released` kind and amended back
-without it ([Ledger instance and ids](#ledger-instance-and-ids)). Two absent main
-files with no sidecars remain the only fresh state; a `-wal` or `-shm` beside
-its main is normal. One main present, current or older and supported, with the
-other absent and no sidecar of it, is `incomplete`: only an explicit call
-creates the missing database ([One database missing](#one-database-missing)).
-A journal or an orphan sidecar is
-refused by read-only validation before mutating startup or CLI work, with
-non-destructive inspection or retry guidance, as are access failures and
-observed activity ([A missing database](#a-missing-database)). Older supported
-and newer databases are typed admission refusals without reset guidance, as is
-a database at the other role's path (the two paths look swapped) or one whose
-`role` this version does not know, and a ledger backup copied into place by hand
-(`ledger-is-backup`). If SQLite reports corruption, an invalid database file or
-schema text that cannot be decoded during cold admission,
-the refusal identifies the affected role, and each interface directs the user to
-preserve both databases and their sidecars for inspection, to check them, and,
-given a backup NamiSync made, to restore it
-([Data Protection](#data-protection)).
-Only a stable confirmed unsupported
-database — a pre-release version or contract id, missing or
-mismatched metadata, an incomplete or poisoned topology, an empty or
-markerless SQLite file — directs the user to close NamiSync and
-archive or delete that database main and its sidecars. Both databases are
-named only when both are unsupported; beside a current or supported older
-peer, the direction names only the unsupported database and its path, says to
-keep the peer, and says that the next start creates a new one
-([Migration](#migration)); it also offers `namisync restore` of a backup except
-for a stamped `format.path-key` that differs, since every backup of that ledger
-carries the same stamp and would be refused. The desktop puts its check before
-the discarding, since a backup may replace the database. Startup never
-repairs or deletes artifacts. A standalone read-only history command may open
-one current history database without creating or requiring its ledger peer; it
-still validates role, version, formats and complete topology through the shared
-nonmutating file preflight, and it refuses an older history with direction to
-start NamiSync once.
+The ledger (since v5) also holds the `ledger_lineage` table
+([Ledger instance and ids](#ledger-instance-and-ids)). Since v4 it stores
+complete file identities as canonical `FileIndex128` text and strengthens pair,
+canonical-domain, and attestation checks. It does not add an operation digest.
+Bounded recent-location readback uses the existing schema; new recent-query
+indexes remain unrealized. Process-local command and task ids remain outside
+the ledger. Ledger numeric and native-identity storage follows
+`DEFENSE.md` §1.3 and the mapped bridge decision without a database-local
+domain or codec variant. History receipts, event versions and the review-limit
+group are [HISTORY](HISTORY.md#active-schema-v11-persistence-boundary)'s;
+`namisync/core/events.py` owns the exact shared internal shape.
 
-**Conditions here, next steps in the interfaces (M2-B23).** Nothing below
-`interfaces` names a `namisync` command or tells the user to start NamiSync,
-because neither is right everywhere. An error or pair contract states the
-condition in its text and carries its reason code and, where the next step
-depends on the interface, `DatabaseFacts` (`db/schema.py`): the role, whether a
-backup NamiSync made could replace it (never one at 0.1.0), what else is wrong
-with the pair (`PeerState`), which of a reason's causes applied
-(`DatabaseCause`: why a backup failed where the step depends on it, swapped
-paths, incomplete set-aside rollback),
-whether a restore met it and, where a discard must name them, both paths. A
-History record that failed carries a `HistoryRemedy` kind
-(`workflows/models.py`) the same way. `namisync/interfaces/database_guidance.py`
-turns them into the command line's sentences and the desktop's
-([INTERFACES](INTERFACES.md#database-guidance)); a direction in this document
-that says what to run, discard or start is that module's. A text without facts
-is complete as it stands, in both interfaces. A test scans the literals below
-`interfaces` for such phrases; a phrase split across strings escapes it.
+### Admission outcomes
 
-Pre-release epochs are history. Epoch 6 separated the corrected
-identity-bearing hash preimages from epoch 5's numeric file-index preimages
-under the former ledger-v4/history-v6 pair; those facts and their frozen
-receipt fixtures remain historical evidence. History v7 removed the redundant
-duplicate-link UPDATE guard, and history v8 changed the SQL row-limit
-constraint so refusals record 150,000 exactly while still recognizing 120,000.
+- **Fresh** is only two absent main files with no sidecars. A `-wal` or `-shm`
+  beside its main is normal.
+- **`incomplete`**: one main present, current or older and supported, with the
+  other absent and no sidecar of it. Only an explicit call creates the missing
+  database ([One database missing](#one-database-missing)).
+- A journal or an orphan sidecar is refused by read-only validation before
+  mutating startup or CLI work, with non-destructive inspection or retry
+  guidance, as are access failures and observed activity
+  ([A missing database](#a-missing-database)).
+- Older supported and newer databases are typed admission refusals without reset
+  guidance, as is a database at the other role's path (the two paths look
+  swapped) or one whose `role` this version does not know, and a ledger backup
+  copied into place by hand (`ledger-is-backup`).
+- If SQLite reports corruption, an invalid database file or schema text that
+  cannot be decoded during cold admission, the refusal identifies the affected
+  role, and each interface directs the user to preserve both databases and their
+  sidecars for inspection, to check them, and, given a backup NamiSync made, to
+  restore it ([Data Protection](#data-protection)).
+- Only a stable confirmed unsupported database (a pre-release version or
+  contract id, missing or mismatched metadata, an incomplete or poisoned
+  topology, an empty or markerless SQLite file) directs the user to close
+  NamiSync and archive or delete that database main and its sidecars. Both
+  databases are named only when both are unsupported; beside a current or
+  supported older peer, the direction names only the unsupported database and
+  its path, says to keep the peer, and says that the next start creates a new
+  one ([Migration](#migration)). It also offers `namisync restore` of a backup,
+  except for a stamped `format.path-key` that differs, since every backup of
+  that ledger carries the same stamp and would be refused. The desktop puts its
+  check before the discarding, since a backup may replace the database.
+
+Startup never repairs or deletes artifacts. A standalone read-only history
+command may open one current history database without creating or requiring its
+ledger peer; it still validates role, version, formats and complete topology
+through the shared nonmutating file preflight, and it refuses an older history
+with direction to start NamiSync once.
+
+**Conditions here, next steps in the interfaces.** Nothing below `interfaces`
+names a `namisync` command or tells the user to start NamiSync, because neither
+is right everywhere. An error or pair contract states the condition in its text
+and carries its reason code and, where the next step depends on the interface,
+`DatabaseFacts` (`db/schema.py`): the role, whether a backup NamiSync made could
+replace it (never one at 0.1.0), what else is wrong with the pair (`PeerState`),
+which of a reason's causes applied (`DatabaseCause`: why a backup failed where
+the step depends on it, swapped paths, incomplete set-aside rollback), whether a
+restore met it and, where a discard must name them, both paths. A History record
+that failed carries a `HistoryRemedy` kind (`workflows/models.py`) the same way.
+`namisync/interfaces/database_guidance.py` turns them into the command line's
+sentences and the desktop's ([INTERFACES](INTERFACES.md#database-guidance)); a
+direction in this document that says what to run, discard or start is that
+module's. A text without facts is complete as it stands, in both interfaces. A
+test scans the literals below `interfaces` for such phrases; a phrase split
+across strings escapes it.
+
+### Released and refused versions
+
 NamiSync 0.1.0 released ledger v4 (`m1-ledger-v4-event-v5-evidence-v2`) and
 history v8 (`m1-history-v8-event-v5-recording-v1`) at data epoch 8; that pair
 migrates. Epoch-5 and epoch-6 pairs, history v7, and mixed directions with
@@ -103,34 +109,13 @@ archived files may be kept for separate inspection. It does not delete or
 modify source files, target files, semantic settings, or sync trash. No
 application startup or reader performs this destructive reset automatically.
 
-Refusal tests write old markers onto copies of the released fixture: captured
-epoch-5 markers on both roles or one role beside a current peer, the epoch-6
-ledger's prior contract id, epoch-7 history, and old markers committed only in
-WAL with or without source SHM; source main/WAL/SHM/journal membership and
-bytes stay unchanged. Because `data_epoch` is not read, a ledger of the
-released shape and contract id with any epoch row classifies as older and
-supported (`test_released_data_epoch_is_not_read`). Fresh pairs reopen only
-with the exact current metadata. These tests never reset user data.
-
-The ledger (since v4) stores complete file identities as canonical `FileIndex128` text and
-strengthens pair, canonical-domain, and attestation checks. It does not add an
-operation digest. Bounded recent-location readback uses the existing schema;
-new recent-query indexes remain unrealized.
-Process-local command and task ids remain outside the ledger.
-
-Ledger numeric and native-identity storage follows
-`DEFENSE.md` §1.3 and the mapped bridge decision without a database-local
-domain or codec variant. `HISTORY.md` owns canonical event-envelope
-persistence.
-
-History (since v8) admits only its coordinated core-event version and retains a nullable,
-all-or-complete review-limit terminal group. `HISTORY.md` owns its durable
-observer/finalization consequences; `namisync/core/events.py` owns the exact shared internal shape.
-Presentation-only omission state is never stored. The duplicate-link INSERT
-guard remains the writer admission for canonical receipt links. The
-unconditional append-only UPDATE guard rejects every history-event rewrite,
-including a duplicate-link rewrite, so schema v7 removes only the redundant
-duplicate-link UPDATE guard.
+Refusal tests write old markers onto copies of the released fixture, including
+ones committed only in WAL with or without source SHM; source
+main/WAL/SHM/journal membership and bytes stay unchanged. Because `data_epoch`
+is not read, a ledger of the released shape and contract id with any epoch row
+classifies as older and supported (`test_released_data_epoch_is_not_read`).
+Fresh pairs reopen only with the exact current metadata. These tests never
+reset user data.
 
 ### Exact topology authority
 
@@ -208,16 +193,17 @@ artifact drift, at most three validation attempts with a 10 ms pause between
 attempts. Pair admission retries the whole classification and both cold roles;
 standalone first reads use the same policy without nested retries. This bounds
 attempt count, not total time spent reading database-sized snapshots. The typed
-file-contract probe remains a single-attempt observation. A cleanup failure prevents
-retry, preserving its primary error and cleanup evidence. Quiescent
-ready/refusal/error fixtures preserve all source bytes, and injected-drift
-fixtures retain only the external mutation. Private SQLite handles close before
-temporary cleanup. One preflight-local cleanup guard covers source/copy handles,
-the validation connection, and the temporary directory. Ordinary cleanup
-errors annotate and preserve the primary error; an existing control
-interruption wins, while a cleanup interruption outranks an ordinary primary
-error. Outer cleanup is still attempted after inner failures. A cleanup
-failure after successful validation refuses admission.
+file-contract probe remains a single-attempt observation.
+
+One preflight-local cleanup guard covers source/copy handles, the validation
+connection, and the temporary directory; private SQLite handles close before
+temporary cleanup. A cleanup failure prevents retry, preserving its primary
+error and cleanup evidence. Ordinary cleanup errors annotate and preserve the
+primary error; an existing control interruption wins, while a cleanup
+interruption outranks an ordinary primary error. Outer cleanup is still
+attempted after inner failures. A cleanup failure after successful validation
+refuses admission. Quiescent ready/refusal/error fixtures preserve all source
+bytes, and injected-drift fixtures retain only the external mutation.
 
 A schema failure is provisional until its source evidence passes the same final
 stability check. Persistent drift refuses with busy/retry guidance. Missing,
@@ -250,7 +236,7 @@ absence-to-writer-open race is not an exclusive cross-process creation boundary.
 
 ### Runtime reader ownership and admission diagnostics
 
-Cold file admission above remains byte-preserving. A runtime adopts a database
+Cold file admission above is byte-preserving. A runtime adopts a database
 role when it first needs a SQLite reader or recorder, except that the desktop
 adopts both at startup (below). Adoption owns one
 read-only SQLite connection for that role until runtime close; a standalone
@@ -262,25 +248,27 @@ this live phase. Planning a fresh pair and explicit cold classification do not
 create databases or adopt connections merely to report readiness. Pair checks
 combine live validation of owned roles with cold preflight of unopened roles.
 
-Desktop startup (M2-B21 O2c) adopts both roles once it has bound the files of
-a pair it classified ready: `adopt_database_contracts` constructs the ledger
-owner, then the History owner, and validates the pair live through them, in
-place of a second cold classification. Each construction is the owner's own
-cold file check (snapshot and recheck) followed by its main-file identity and
-live contract validation, so a file replaced or edited after the startup
-classification is admitted afresh, never on that earlier evidence. If either
-owner cannot be adopted or the live check is not ready, the owners adopted by
-that call are closed and the pair is classified as `validate_database_contracts`
-does, so the startup refusal and its text are the cold classification's. A
-ledger adopted before its History is refused keeps the empty sidecars its
-read-only connection made, as after any first read; the changed file and every
-other existing file are unchanged. After it, the first command after opening
-neither classifies the pair cold nor adopts. The CLI and every other runtime
-still adopt on first need. Witnesses:
-`test_a_ready_start_adopts_its_databases_and_the_first_commands_admit_nothing_cold`,
-`test_a_database_changed_before_adoption_is_refused_with_the_cold_classification`,
+Desktop startup adopts both roles once it has bound the files of a pair it
+classified ready: `adopt_database_contracts` constructs the ledger owner, then
+the History owner, and validates the pair live through them, in place of a
+second cold classification. Each construction is the owner's own cold file check
+(snapshot and recheck) followed by its main-file identity and live contract
+validation, so a file replaced or edited after the startup classification is
+admitted afresh, never on that earlier evidence. If either owner cannot be
+adopted or the live check is not ready, the owners adopted by that call are
+closed and the pair is classified as `validate_database_contracts` does, so the
+startup refusal and its text are the cold classification's. A ledger adopted
+before its History is refused keeps the empty sidecars its read-only connection
+made, as after any first read; the changed file and every other existing file
+are unchanged. After it, the first command after opening neither classifies the
+pair cold nor adopts. The CLI and every other runtime still adopt on first need.
+Witnesses:
+`test_a_ready_start_adopts_its_databases_and_the_first_commands_admit_nothing_cold`
+and `test_a_database_changed_before_adoption_is_refused_with_the_cold_classification`
+(`tests/interfaces/web/test_host.py`),
 `test_adoption_validates_the_pair_live_or_returns_the_cold_result` and
-`test_adoption_whose_live_pair_check_refuses_returns_the_cold_result`.
+`test_adoption_whose_live_pair_check_refuses_returns_the_cold_result`
+(`tests/workflows/test_runtime_readers.py`).
 
 Live ownership is not a cached pathname verdict: opens require the same role
 and main-file identity, no journal entry, and current SQL contract validation.
@@ -289,9 +277,10 @@ identity check also refuses observed replacement. Reader/writer connections
 opened through `DatabaseConnectionOwner` are validated on their own SQLite
 snapshot. HistoryStore's internal `_load_existing` and `_load_event_receipt`
 readers connect directly and do not repeat schema admission. Placement checks
-still precede recording. Standalone constructors without a runtime owner retain the cold
-file preflight. Runtime shutdown releases these ownership connections after
-its readers and history writer; callers must finish task recording before close.
+still precede recording. Standalone constructors without a runtime owner retain
+the cold file preflight. Runtime shutdown releases these ownership connections
+after its readers and history writer; callers must finish task recording before
+close.
 
 `LocalWorkflowRuntime` owns at most one lazy ledger reader and one lazy history
 reader for its ledger and History read methods.
@@ -318,58 +307,45 @@ after quiescing starts. The service's dispatcher shutdown timeout is not a new
 reader-query or reader-close deadline. The two query readers and two role-owner
 connections are not a bound on native SQLite cache memory.
 
-This change amortizes admission, not query work or first-open validation. Let
-`M`, `W`, and `S` denote source main, WAL, and SHM lengths, with absent sidecars
-counted as zero. The current preflight's Python streams read/hash `2M` logical
-bytes without sidecars; the private-copy branch reads/hashes `3M + 3W + 2S` and
-writes `M + W` copied bytes plus SQLite's private SHM. Pair admission adds a final
-`M + W + S` recheck per role. These are source-derived diagnostics, excluding
-SQLite page reads, small EOF probes, cache effects, and filesystem allocation;
-they are not measured physical I/O, latency limits, or database-size walls.
-These formulas apply to cold preflight. Runtime planning correspondence,
-location binding, integrity selection, pair checks and recorders share the
-role-owner admission above. Public initializers and standalone repositories
-without a runtime owner retain full cold preflight.
+This amortizes admission, not query work or first-open validation. Runtime
+planning correspondence, location binding, integrity selection, pair checks and
+recorders share the role-owner admission above. Public initializers and
+standalone repositories without a runtime owner retain full cold preflight.
+With `M`, `W`, `S` the source main, WAL and SHM lengths (absent counts zero),
+the cold preflight's streams read/hash `2M` logical bytes without sidecars, the
+private-copy branch reads/hashes `3M + 3W + 2S` and writes `M + W` plus SQLite's
+private SHM, and pair admission adds an `M + W + S` recheck per role. These are
+source-derived diagnostics, excluding SQLite page reads, small EOF probes, cache
+effects and filesystem allocation; they are not measured physical I/O, latency
+limits, or database-size walls. Re-derive them when the admission stream/copy
+sequence changes.
 
-Standalone-integrity candidate reads are a distinct bounded repository path.
-Fresh full and exact-path reads apply directory and mode eligibility in SQL;
-stale scope unions exact completed rows by row identity; and saved resume reads
+`test_repeated_runtime_reads_admit_once_per_owned_handle`
+(`tests/workflows/test_runtime_readers.py`) is the retained admission-count
+fixture; it does not measure database byte scaling, and there is no empirical
+timing or memory baseline. Rerun it after changes to runtime ownership,
+repository transactions, schema/connection factories, file admission, or
+SQLite/Python behavior. Quantitative classification is owned by `DEFENSE.md`
+§7. `tests/workflows/test_database_contracts.py` witnesses private-copy
+placement and source no-mutation; it does not measure physical disk allocation,
+cleanup latency, or a maximum database size.
+
+Standalone-integrity candidate reads are a distinct bounded repository path
+([INVENTORY](INVENTORY.md#implemented-inventory-slice) owns selection and
+resume). Fresh full and exact-path reads apply directory and mode eligibility in
+SQL; stale scope unions exact completed rows by row identity; saved resume reads
 only its exact row ids and restores their original order. Every branch uses one
 explicit read snapshot, streams raw rows into typed projections, and refuses at
-the first eligible row beyond the core-owned candidate count. Chunking cannot
-publish a torn or partial population, and SQLite's numeric affinity cannot make
-a noncanonical saved spelling satisfy exact missing-row validation. The direct
-exact-path reader may retain one normalized lookahead key so SQL mode
-eligibility, rather than raw request cardinality, decides that boundary; the
-workflow request itself admits at most 150,000 raw selected paths. Database
-reads refuse before publishing a partial population. Repository input and
+the first eligible row beyond the core-owned candidate count, before publishing
+a partial population. Chunking cannot publish a torn population, and SQLite's
+numeric affinity cannot make a noncanonical saved spelling satisfy exact
+missing-row validation. The direct exact-path reader may retain one normalized
+lookahead key so SQL mode eligibility, rather than raw request cardinality,
+decides that boundary; the workflow request itself admits at most 150,000 raw
+selected paths. Inventory and integrity own their exact error/fact outcomes; raw
+occurrences are checked before normalization or deduplication, and returned rows
+before first-excess typed projection. Repository input and
 output gates use the core population ceiling and excess comparison.
-Inventory and integrity own their exact error/fact outcomes; raw occurrences are checked before
-normalization or deduplication, and returned rows before first-excess typed
-projection.
-
-The retained fixture is `test_repeated_runtime_reads_admit_once_per_owned_handle`
-in `tests/workflows/test_runtime_readers.py`. Its admission-count matrix
-uses the shipped role DDL with two SQLite page sizes (1,024 and 8,192 bytes), an
-empty ledger or a five-event history run, and initially absent sidecars or a live
-WAL writer with a benign committed `user_version` change. It executes each role's
-four read methods for three cycles, asserting one admission/open after 4, 8, and
-12 requests, one close on owner shutdown, and another full admission on a new
-runtime and on a standalone repository. It does not measure actual database byte
-scaling. A service summary-plus-page traversal and live-writer fixtures separately
-exercise public reachability and visibility of later commits. Counts are exact
-per-case observations, never averaged; the committed tests are the rerunnable
-artifact, with no empirical timing or memory baseline. Rerun after changes to
-runtime ownership, repository transactions, schema/connection factories, file
-admission, or SQLite/Python behavior. The I/O algebra must also be re-derived when
-the admission stream/copy sequence changes. Quantitative classification remains
-owned by `DEFENSE.md` §7.
-
-`tests/workflows/test_database_contracts.py` separately exercises both roles with a
-redirected ambient temp directory, exact private main/WAL bytes, absent copied
-SHM, failed child creation without fallback, cleanup faults, and an immutable
-no-scratch control. These functional placement and no-mutation witnesses do not
-measure physical disk allocation, cleanup latency, or a maximum database size.
 
 ### Atomic execution-evidence read
 
@@ -391,10 +367,9 @@ cannot silently become execution evidence. Later task failure does not revoke
 an independently committed item receipt.
 
 Verify copied uses the ordinary selected-path scan and integrity
-reader. The former complete-population manual-handoff reader is retired; the
-bounded atomic execution-evidence reader remains unchanged. An inventory scan
-can supersede execution-relative evidence even when bytes are unchanged. Current
-ledger verification is separate from evidence attributed to that original run.
+reader. An inventory scan can supersede execution-relative evidence even when
+bytes are unchanged. Current ledger verification is separate from evidence
+attributed to that original run.
 
 ## Purpose And Boundaries
 
@@ -417,229 +392,171 @@ state is interface-owned and never shares this file.
 
 `schema.py` creates a version-6 ledger, with a random `instance_id` and
 `AUTOINCREMENT` ids for locations, mappings and inventory, and a version-11
-history schema. The ledger
-freezes hosts, stable volumes plus mutable evidence, role-free locations,
-mappings, current versus attested inventory state, mapping-scoped
-correspondence, run/operation tokens, generic annotations, restore lineage, and
-nullable hardlink group room. Database triggers reject correspondence whose
-rows do not belong to the mapping's source and target locations.
+history schema. The ledger freezes hosts, stable volumes plus mutable evidence,
+role-free locations, mappings, current versus attested inventory state,
+mapping-scoped correspondence, run/operation tokens, generic annotations,
+restore lineage, and nullable hardlink group room. Database triggers reject
+correspondence whose rows do not belong to the mapping's source and target
+locations. `timestamps.py` is the single fixed-width aware-UTC representation
+used by both schemas. History storage, its window policy, receipts, hashes and
+readback are [HISTORY](HISTORY.md)'s; a crash can lose only the last uncommitted
+window.
 
 `connections.py` enables foreign keys, WAL, and bounded busy timeout on writers;
 read repositories open SQLite in `mode=ro` and enable `query_only`. Both
 repository constructors use the shared cold preflight or the runtime's live
 role owner before opening that reader, then check the exact current contract
 before exposing it.
-Live database paths can be validated against
-managed roots before creation. `validate_database_path` returns the ordinary
-logical spelling, converting long paths only at the native I/O boundary, and
-decides containment with `core/place_identity.py`'s `is_at_or_under`: by
-volume and file identity from the path's real path, so a place inside a root
-spelled through an admin share (`\\localhost\C$`), `\\?\`, an 8.3 name or a
-junction is inside it. Identity the filesystem cannot give falls back, inside
-that owner, to the spelling comparison, which also still refuses whatever it
-refused before, except where the old spelling comparison equated names NTFS
-keeps distinct (`k.db` and `K.db` with U+212A KELVIN SIGN are two files and
-are admitted as a pair). A volume root that reports no file index of its own,
-as exFAT's does, contains every place on its volume; so does a network share's, even
-when it maps to a subfolder. A hard link outside a root to a file inside it is not
-seen as inside. `subst` and folder-mount aliases are untested. This is not a claim that
-SQLite database files themselves may use overlong paths. `timestamps.py` is
-the single fixed-width aware-UTC representation used by both schemas.
 
-The M1 desktop shell service composes these per-file checks into one
-read-only `validate_database_contracts()` preflight returning a
-`fresh`/`ready`/`migration-required`/`incomplete`/`refused` pair state — including the
-orphaned-sidecar refusals — enforced by the CLI mutation paths and ready for
-the product host to consume on its startup database worker, after window creation and before any command is admitted, so history cannot
-be initialized without the ledger. Cold validation uses the shared immutable or
-private-WAL path above, never source SHM recovery authority. Already-owned roles
-use current SQLite snapshot validation as described above.
-Fresh creation is a separate, serialized workflow operation: it
-publishes ledger then history after reserving every main and sidecar cleanup
-target through a Windows ownership lease. Failure cleanup derives a new delete
-handle from the retained reservation with `ReOpenFile` and requests
-exact-object disposition; a displaced foreign pathname is retained rather than
-removed through a check/use race. These leases require a stable file identity;
-an absent native identity is an `OSError` refusal, never a usable lease token.
-Rollback covers ordinary exceptions,
-`KeyboardInterrupt`, and `SystemExit`; handles release stepwise and an
-incomplete cleanup carries the coordinated reset direction, naming both main
-paths. A claim refusal (another process holds a claim on either path) is
-raised as itself once cleanup completed, so admission reports it as below
-([Maintenance Claim](#maintenance-claim)). It never invokes
-the destructive development reset. A crash-shaped one-main pair is
-`incomplete`, and the next start creates the missing database. An orphan
-sidecar or a `-journal` is refused as `inconsistent-pair` with direction to
-keep the files and run `namisync check`, and a database of another role as
-`<role>-wrong-role`; neither gets reset advice. Only an empty or unversioned
-file, or unsupported metadata, topology or version, is refused with the
-manual-reset direction ([Migration](#migration)). None of these mutates.
+**Placement.** Live database paths can be validated against managed roots before
+creation. `validate_database_path` returns the ordinary logical spelling,
+converting long paths only at the native I/O boundary, and decides containment
+with `core/place_identity.py`'s `is_at_or_under`: by volume and file identity
+from the path's real path, so a place inside a root spelled through an admin
+share (`\\localhost\C$`), `\\?\`, an 8.3 name or a junction is inside it.
+Identity the filesystem cannot give falls back, inside that owner, to the
+spelling comparison, which also still refuses whatever it refused before, except
+where the old spelling comparison equated names NTFS keeps distinct (`k.db` and
+`K.db` with U+212A KELVIN SIGN are two files and are admitted as a pair). A
+volume root that reports no file index of its own, as exFAT's does, contains
+every place on its volume; so does a network share's, even when it maps to a
+subfolder. A hard link outside a root to a file inside it is not seen as inside.
+`subst` and folder-mount aliases are untested. This is not a claim that SQLite
+database files themselves may use overlong paths.
 
-`repositories.py` returns immutable inventory, run, and `MappingSnapshot`
-values. Canonical path, file-identity, and canonical positive-decimal row-ID
-selections are queried in chunks bounded by
+**Pair preflight and fresh creation.** The service composes the per-file checks
+into one read-only `validate_database_contracts()` preflight returning a
+`fresh`/`ready`/`migration-required`/`incomplete`/`refused` pair state, including
+the orphaned-sidecar refusals. CLI mutation paths enforce it, and the desktop
+runs it on its startup database worker, after window creation and before any
+command is admitted, so history cannot be initialized without the ledger. Cold
+validation uses the shared immutable or private-WAL path above, never source SHM
+recovery authority. Already-owned roles use current SQLite snapshot validation.
+Fresh creation is a separate, serialized workflow operation: it publishes ledger
+then history after reserving every main and sidecar cleanup target through a
+Windows ownership lease. Failure cleanup derives a new delete handle from the
+retained reservation with `ReOpenFile` and requests exact-object disposition; a
+displaced foreign pathname is retained rather than removed through a check/use
+race. These leases require a stable file identity; an absent native identity is
+an `OSError` refusal, never a usable lease token. Rollback covers ordinary
+exceptions, `KeyboardInterrupt`, and `SystemExit`; handles release stepwise and
+an incomplete cleanup carries the coordinated reset direction, naming both main
+paths. A claim refusal (another process holds a claim on either path) is raised
+as itself once cleanup completed, so admission reports it as below
+([Maintenance Claim](#maintenance-claim)). It never invokes the destructive
+development reset. A crash-shaped one-main pair is `incomplete`, and the next
+start creates the missing database. An orphan sidecar or a `-journal` is refused
+as `inconsistent-pair` with direction to keep the files and run
+`namisync check`, and a database of another role as `<role>-wrong-role`; neither
+gets reset advice. Only an empty or unversioned file, or unsupported metadata,
+topology or version, is refused with the manual-reset direction
+([Migration](#migration)). None of these mutates.
+
+**Repositories.** `repositories.py` returns immutable inventory, run, and
+`MappingSnapshot` values. Canonical path, file-identity, and canonical
+positive-decimal row-ID selections are queried in chunks bounded by
 `connections.QUERY_SUBJECT_BATCH_SIZE` (400) inside one read transaction, so a
 concurrent commit cannot split one selection across different database
-snapshots. Row-ID lookups are location-scoped, deduplicate in
-first-requested order, and omit malformed or missing identifiers rather than
-broadening the query. Every supplied path, row-id, and mapping-identity
-occurrence also consumes its independent 150,000-entry request wall before
-normalization, deduplication, sorting, or query construction. Thus duplicates,
-malformed ids, and absent keys within the wall preserve their established
-result semantics, while the first raw excess refuses without consuming another
-value or starting SQL work.
-
-Query subjects count against the shared batch bound before execution. Path,
-integrity, and mapping-pair statements use at most the batch size plus two
+snapshots. Row-ID lookups are location-scoped, deduplicate in first-requested
+order, and omit malformed or missing identifiers rather than broadening the
+query. Every supplied path, row-id, and mapping-identity occurrence also
+consumes its independent 150,000-entry request wall before normalization,
+deduplication, sorting, or query construction. Thus duplicates, malformed ids,
+and absent keys within the wall preserve their established result semantics,
+while the first raw excess refuses without consuming another value or starting
+SQL work. Query subjects count against the shared batch bound before execution.
+Path, integrity, and mapping-pair statements use at most the batch size plus two
 parameters, row-ID statements use at most the batch size plus one, and
 two-column identity statements use at most twice the batch size plus one.
 
-History (version 11) creates a provisional `history_runs` row at the first durable
-window and appends disposition-bound reliable receipts to `history_events`.
-Canonical and exact-duplicate rows retain their envelopes; a supported
-oversized event retains only bounded metadata, reason, and its original payload
-hash; an oversized result item additionally retains fixed-size identity and
-semantic hashes. Typed canonical-item projection columns are derived by the
-writer from retained envelope JSON, become immutable with the receipt row, and
-are checked against decoded envelopes on detail reads. The strict composite-key event
-table is `WITHOUT ROWID`; official writers require recursive triggers, while
-insert/update/delete and run-finality guards make committed receipts and runs
-append-only for ordinary connections. Dense one-based `item_order` supports bounded item pages and fixed-size
-conditional summary aggregates without decoding event JSON. Exact semantic
-duplicates advance sequence and the receipt chain without allocating item
-order or outcome counts; changed item identity remains corruption even when
-the first occurrence was rejected for size. Free-form kind/reason values never
-create one summary object per group. Receipt hashes bind retained event
-metadata, disposition, item hashes/link/reason, and item order. Rolling outcome
-and duplicate/rejection counts, state, phase, hashes, and watermarks advance in
-the same transaction as each window. Terminal axes and bounded execute/verify
-phase summaries remain null until finalization commits its tail and terminal
-marker atomically.
-Each identity has one indexed recorded or unlinked-rejected representative.
-Later exact oversized copies remain rejected and increment the rejection count,
-but link to that representative; a bulk bounded lookup never scans the linked
-history for that identity.
-Commit time is sampled under serialized transaction ownership and remains
-logically nondecreasing across wall-clock rollback, never preceding admission
-or any newly committed event timestamp. Terminal phase names, failure type
-names, phase errors, and terminal failure messages are each capped at 1,024
-UTF-8 bytes in both observer validation and schema checks.
-Each window also stores a prefix-projection hash over context/receipt-chain
-hashes, lifecycle timestamps/state/phase, watermarks, and every rolling count.
-Summary reads validate it for incomplete and finalized runs. Repeat
-finalization and finalized reads additionally recompute the terminal hash from
-that prefix, stored terminal axes, and ordered phase rows before accepting
-finalized truth. A modified context, projection, counter, or ordering value is
-therefore not returned as trusted truth.
-On unmarked runs indexed physical event/item tails are compared with the official watermarks in
-summary/page reads, observer reopen, and writer admission, so an out-of-band
-tail cannot affect classification or reopen a committed prefix. Marked runs
-also account for removed details ([HISTORY](HISTORY.md#pruning)).
-
-`HistoryWindowPolicy` bounds one pending window to 256 reliable events and
-1 MiB of canonical serialized data. Core event v5 refuses a reliable envelope
-over that same ceiling before sequence or queue mutation; the history observer
-retains its hash-only rejection path as defensive policy for directly injected
-or deliberately stricter-policy tests. The policy also supplies the one-second
-age used by the dispatcher flush scheduler. Count,
-byte, pause, age, clean-close, and finalization boundaries all commit; a crash
-can lose only the last uncommitted window. A nonterminal committed row is
-readable as `incomplete` after restart and is not classified as interrupted or
-resumable without future durable custody.
-
-The current schemas carry the metadata rows in
-[Persistence Versions](#persistence-versions). `classify_database` reads only
-the catalog and those rows: opening ledger v1-v3, history v1-v7, a v4/v8
-database with another contract id, or a current database with a
-missing/mismatched row raises `SchemaResetRequired` without altering it; a
-released v0.1.0 database raises `DatabaseMigrationRequired` and a newer one
+**Versions, reset.** `classify_database` reads only the catalog and the metadata
+rows of [Persistence Versions](#persistence-versions): opening ledger v1-v3,
+history v1-v7, a v4/v8 database with another contract id, or a current database
+with a missing/mismatched row raises `SchemaResetRequired` without altering it;
+a released v0.1.0 database raises `DatabaseMigrationRequired` and a newer one
 `DatabaseNewerVersion` from every reader and writer admission path.
-`reset_databases()` is an explicit
-development/test helper that validates both exact paths before deleting their
-database/WAL/SHM/journal artifacts and recreates both current schemas; normal startup
-never calls it. The reset is intentionally destructive and non-transactional:
-all NamiSync and SQLite handles must already be closed, and a locked sidecar can
-make a later delete fail after an earlier artifact was removed. The caller must
-clear the lock and rerun the coordinated reset/recreation; this helper is not a
-user-data recovery guarantee. Released pairs move forward only through
-[Migration](#migration); backup, restore and reset are owned by
-[Data Protection](#data-protection), and history pruning by
-[HISTORY](HISTORY.md#pruning). Export and import are not claimed yet.
+`reset_databases()` is an explicit development/test helper that validates both
+exact paths before deleting their database/WAL/SHM/journal artifacts and
+recreates both current schemas; normal startup never calls it. The reset is
+intentionally destructive and non-transactional: all NamiSync and SQLite handles
+must already be closed, and a locked sidecar can make a later delete fail after
+an earlier artifact was removed. The caller must clear the lock and rerun the
+coordinated reset/recreation; this helper is not a user-data recovery guarantee.
+Released pairs move forward only through [Migration](#migration); backup,
+restore and reset are owned by [Data Protection](#data-protection), and history
+pruning by [HISTORY](HISTORY.md#pruning). Export and import are not claimed yet.
 
-`settings.py` owns `SemanticSettingsStore`. A commit takes a deterministic
-Windows named mutex, rereads the latest document while holding it, applies only
-the supplied patch fields, flushes the replacement payload, and atomically
-replaces the UTF-8 JSON file. This prevents two processes editing unrelated
-settings from reverting one another. Reads take no mutex: each opens the file
-sharing read, write and delete and reads it from that one handle, and the
-replacement renames with POSIX semantics, so on NTFS a store read and a store
-save do not fail each other and the read finishes the whole document it opened
-(M2-B18). A replaced file still held open moves to `$Extend\$Deleted`, so the
-store spells its path from the resolved parent folder and the file's name,
-never by asking the file for its final path; a `\\?\` prefix is dropped.
-Spellings that differ in case, that prefix, a trailing dot or the folder's
-short name or junction give one path and one mutex name; an admin-share or
-other drive spelling of the folder still does not, as the mutex name remains a
-spelling site (M2-B16). A settings file that is itself a link is still
-followed, so in that configuration a store built during a save can still bind
-to the replaced file. A place check that resolves the settings file during a save
-can miss a refusal. The POSIX rename was observed on NTFS only; whenever it fails the replacement falls back to
-`os.replace`, which fails while any handle is open. A reader outside NamiSync
-that does not share delete still fails a save. Such a save reports the
-replacement's error and leaves the old document whole. The settings store does
-not claim parent-directory write-through across sudden power loss; preferences
-are not part of the audit ledger's durability contract.
-Schema v3 adds `all_details_days` (30) and `changes_days` (365). Both are
-whole numbers from 1 to 18,250. Keep changes at least as long as all
-details. A v2 read supplies both defaults. Schema v4 adds `auto_prune`,
-false by default and when reading v2 or v3. Reading leaves older files
-alone. Under the write mutex, shortening either period clears the switch
-in the same save. Lengthening preserves it. Turning it on requires the
-stored periods still to match the pair the desktop just pruned.
-Each version requires its exact keys. Other schemas are refused
-without rewriting or deleting their files. Partial preservation
-patches merge creation-time and ACL switches into the latest stored policy under
-the same mutex, preserving ADS and omitted sibling switches. A full preservation
-replacement cannot be combined with partial preservation switches.
-During pre-release development, an old-schema refusal is resolved with the app
-closed: move only that data root's `settings.json` aside as a backup and reopen
-with fresh defaults. The packaged release uses the root selected by `AppPaths`
-(`%LOCALAPPDATA%\NamiSync`); every other run defaults to
-`%LOCALAPPDATA%\NamiSync-Development` with the same layout, and an explicit
-data-dir selects another root.
-Never delete the ledger/history pair or `ui-state.json` for a settings reset.
-Reads require the exact integer schema discriminator and reject duplicate JSON
-object keys rather than accepting boolean/integer equivalence or last-key-wins
-ambiguity.
-Before UTF-8 decoding or JSON construction, a binary read stops at one byte
-past an exact schema-derived ceiling. The ceiling is the longest fixed
-canonical schema document plus six output bytes for each of the filters'
-16,384 admitted UTF-8 bytes and the exact quotes/comma expansion for 64 list
-items. The canonical writer attains that bound with control-character filters;
-arbitrary whitespace or noncanonical JSON that exceeds it is refused even if
-its decoded values would otherwise fit. Filter count is checked before the
-decoded list is copied into the immutable settings contract, and exact patches
-are reconstructed before taking the write mutex so forged frozen fields cannot
-bypass validation.
-The store accepts user-facing `trash` and `additive`; hidden `mirror` is not a
-persistable preference. Runtime composition defaults the path to
-`settings.json` beside the selected ledger, so an explicit ledger override
-also isolates its semantic defaults. The shared service exposes primitive
-snapshot/patch views and never imports this package or leaks
-`SemanticSettingsStore`, `SemanticSettings`, core enums, or `SyncOptions`.
-Missing settings mean the schema defaults; malformed or wrong-schema settings
-refuse planning before dispatcher submission.
-Runtime refuses a settings path that is either database main or one of its
-files (`DATABASE_FILE_SUFFIXES`: claim and SQLite sidecars), decided by
+**Semantic settings.** `settings.py` owns `SemanticSettingsStore`. A commit
+takes a deterministic Windows named mutex, rereads the latest document while
+holding it, applies only the supplied patch fields, flushes the replacement
+payload, and atomically replaces the UTF-8 JSON file. This prevents two
+processes editing unrelated settings from reverting one another. Reads take no
+mutex: each opens the file sharing read, write and delete and reads it from that
+one handle, and the replacement renames with POSIX semantics, so on NTFS a store
+read and a store save do not fail each other and the read finishes the whole
+document it opened. A replaced file still held open moves to `$Extend\$Deleted`,
+so the store spells its path from the resolved parent folder and the file's
+name, never by asking the file for its final path; a `\\?\` prefix is dropped.
+Spellings that differ in case, that prefix, a trailing dot or the folder's short
+name or junction give one path and one mutex name; an admin-share or other drive
+spelling of the folder still does not, as the mutex name remains a spelling
+site. A settings file that is itself a link is still followed, so in that
+configuration a store built during a save can still bind to the replaced file. A
+place check that resolves the settings file during a save can miss a refusal.
+The POSIX rename was observed on NTFS only; whenever it fails the replacement
+falls back to `os.replace`, which fails while any handle is open. A reader
+outside NamiSync that does not share delete still fails a save. Such a save
+reports the replacement's error and leaves the old document whole. The settings
+store does not claim parent-directory write-through across sudden power loss;
+preferences are not part of the audit ledger's durability contract.
+
+Schema v3 adds `all_details_days` (30) and `changes_days` (365). Both are whole
+numbers from 1 to 18,250. Keep changes at least as long as all details. A v2
+read supplies both defaults. Schema v4 adds `auto_prune`, false by default and
+when reading v2 or v3. Reading leaves older files alone. Under the write mutex,
+shortening either period clears the switch in the same save. Lengthening
+preserves it. Turning it on requires the stored periods still to match the pair
+the desktop just pruned. Each version requires its exact keys. Other schemas are
+refused without rewriting or deleting their files. During pre-release
+development, an old-schema refusal is resolved with the app closed: move only
+that data root's `settings.json` aside as a backup and reopen with fresh
+defaults ([INTERFACES](INTERFACES.md#launch-and-installation) owns the data
+roots). Never delete the ledger/history pair or `ui-state.json` for a settings
+reset.
+
+Partial preservation patches merge creation-time and ACL switches into the
+latest stored policy under the same mutex, preserving ADS and omitted sibling
+switches. A full preservation replacement cannot be combined with partial
+preservation switches. Reads require the exact integer schema discriminator and
+reject duplicate JSON object keys rather than accepting boolean/integer
+equivalence or last-key-wins ambiguity. Before UTF-8 decoding or JSON
+construction, a binary read stops at one byte past an exact schema-derived
+ceiling. The ceiling is the longest fixed canonical schema document plus six
+output bytes for each of the filters' 16,384 admitted UTF-8 bytes and the exact
+quotes/comma expansion for 64 list items. The canonical writer attains that
+bound with control-character filters; arbitrary whitespace or noncanonical JSON
+that exceeds it is refused even if its decoded values would otherwise fit.
+Filter count is checked before the decoded list is copied into the immutable
+settings contract, and exact patches are reconstructed before taking the write
+mutex so forged frozen fields cannot bypass validation. The store accepts
+user-facing `trash` and `additive`; hidden `mirror` is not a persistable
+preference. Runtime composition defaults the path to `settings.json` beside the
+selected ledger, so an explicit ledger override also isolates its semantic
+defaults. The shared service exposes primitive snapshot/patch views and never
+imports this package or leaks `SemanticSettingsStore`, `SemanticSettings`, core
+enums, or `SyncOptions`. Missing settings mean the schema defaults; malformed or
+wrong-schema settings refuse planning before dispatcher submission. Runtime
+refuses a settings path that is either database main or one of its files
+(`DATABASE_FILE_SUFFIXES`: claim and SQLite sidecars), decided by
 `core/place_identity.py` so a `\\?\` or admin-share spelling counts, or that
-lies inside a managed root. Primitive view validation rejects non-boolean scalar values,
-non-tuple/non-string filters, hidden deletion values, and wrong preservation
-objects before the store can replace an existing or missing file.
+lies inside a managed root. Primitive view validation rejects non-boolean scalar
+values, non-tuple/non-string filters, hidden deletion values, and wrong
+preservation objects before the store can replace an existing or missing file.
 
 ### Presets Store
 
-`presets.py` owns `PresetStore` and `presets.json` beside `settings.json`
-(M2-B13a): saved Setup choices the user names, at most 32, each name 1 to 64
+`presets.py` owns `PresetStore` and `presets.json` beside `settings.json`:
+saved Setup choices the user names, at most 32, each name 1 to 64
 characters without control characters or edge spaces and unique ignoring case.
 A sync preset holds its source, target and the full Setup options (filters,
 deletion policy, trash on update, creation-time and ACL preservation, source
@@ -833,8 +750,8 @@ so rows can be skipped or repeated.
 `missing=True` reads missing rows, unacknowledged or with `acknowledged=True`
 acknowledged ones. Both forms are a range on `UNIQUE(location_id,
 rel_path_key)` or `inventory_location_presence_idx`, so no sort is materialized;
-acknowledgement is checked on each missing row the range holds (M2-B12e: the
-CLI's ledger listings). For a visibility change by path,
+acknowledgement is checked on each missing row the range holds (the CLI's ledger
+listings). For a visibility change by path,
 `get_missing_row_page(location_id, path_key=, after_key=, limit=)` reads the
 missing rows at a key and under it (`k`, then `k\` up to `k]`, two ranges on
 `inventory_location_presence_idx`, so a sibling such as `k.txt` is outside
@@ -842,24 +759,13 @@ both), or anywhere in the location, a page at a time after a key, and
 `has_rows_at_or_under` probes the same ranges for one row; neither reads the
 whole location. The filtered, resumable History summary
 reader is `HistoryRepository.list_summary_page`
-([HISTORY](HISTORY.md#bounded-readback)). History readers
-branch by activity kind rather than rendering every activity as source-to-target. History list and
-summary reads use a fixed query count with indexed facts for held and
-removed items per run; workflow-supplied predicates preserve workflow ownership of selection and
-headline interpretation. Items on pruned runs page by held position. Other
-items and reliable events use keyset pages. All pages have a
-hard 256-row decoded/returned ceiling and a fixed watermark captured in the
-same read transaction as the first page. Reliable sequences are sparse, so a
-caller-supplied event watermark is an inclusive upper bound rather than a
-promise that its sequence has a retained row. Event reads use one indexed
-lookahead row for continuation and separately verify the run's official maximum
-event sequence on every request. A fresh event traversal already ahead of that
-maximum ends empty and must omit its watermark again when it later checks for
-newly committed history. No public repository method materializes all detail
-for a run.
+([HISTORY](HISTORY.md#bounded-readback), which owns History's pages, limits and
+watermarks). History readers branch by activity kind rather than rendering
+every activity as source-to-target. No public repository method materializes
+all detail for a run.
 
-The location read model (M2-B3a: Locations and `namisync locations`) is
-two ledger reads. `LedgerRepository.list_locations(after_location_id=, matches=)`
+The location read model (Locations and `namisync locations`) is two ledger
+reads. `LedgerRepository.list_locations(after_location_id=, matches=)`
 returns at most `LOCATION_PAGE_SIZE` (256) locations after an id, in id
 order, each joined to its volume (serial, filesystem, label, mount hint) with
 its `created_at` and `last_seen_at`, and whether more follow. The reader
@@ -879,7 +785,7 @@ grows with that location alone, and the mapping counts scan the whole
 `mappings` table (no index serves `source_location_id = ? OR
 target_location_id = ?`), which holds one row per pairing ever made. An
 all-locations aggregate is not offered, since one took 0.41 s at 450,000
-rows (M2-B3a's expansion). It returns None for a location the ledger does
+rows. It returns None for a location the ledger does
 not hold, such as one forgotten after a listing named it. The verification
 state in SQL is `INVENTORY_VERIFICATION_STATE_SQL`, written once beside
 `InventorySnapshot.verification_state`; a database test classifies every
@@ -975,8 +881,7 @@ only a guarded positive evidence transaction can make the row current again.
 
 ## Forget
 
-Status: implemented by M2-B3a outcome O3 in `namisync/db/forget.py`, composed
-by `LocalWorkflowRuntime.review_forget` and `commit_forget`. Forget removes
+Status: implemented in `namisync/db/forget.py`, composed by `LocalWorkflowRuntime.review_forget` and `commit_forget`. Forget removes
 everything the ledger knows about one location, after the user reviewed exactly that population; no file is
 touched.
 
@@ -1007,8 +912,7 @@ touched.
   cascades through the v6 indexes), then the location, and commits. A crash
   before the commit leaves the whole location; `PRAGMA foreign_key_check`
   stays empty. There is no row ceiling: time and WAL grow with the rows
-  (measured: about 4.5 to 5 s and 60 to 72 MiB of WAL at 150,000 rows with
-  150,000 pairs, [PERFORMANCE](PERFORMANCE.md#forget-review-and-commit--2026-12-19)).
+  ([measured](PERFORMANCE.md#forget-review-and-commit--2026-12-19)).
 - **History record** (advisory, user decision). Before the transaction the
   runtime opens a History run of kind `forget` (`subject_kind` `location`,
   `subject_id` the id, `source_context` the path as last recorded, else
@@ -1073,8 +977,7 @@ touched.
 
 ## Purge
 
-Status: implemented by M2-B3a outcome O4 in `namisync/db/purge.py`, composed
-by `LocalWorkflowRuntime.review_purge` and `commit_purge`. Purge deletes one
+Status: implemented in `namisync/db/purge.py`, composed by `LocalWorkflowRuntime.review_purge` and `commit_purge`. Purge deletes one
 location's acknowledged-missing rows
 (`presence = 'missing'` with `acknowledged_at` set, which only
 `LedgerRecorder.change_inventory_visibility` writes and reconcile clears when
@@ -1098,16 +1001,15 @@ other rows and its mappings stay, and no file is touched.
   keys on recomputes the digest, refuses a missing location or another token
   with nothing deleted, deletes the eligible rows (their pairs cascade through
   the v6 indexes), checks the count deleted equals the count reviewed, and
-  commits. No row ceiling (measured: about 3.7 to 4.1 s and 60 to 63 MiB of WAL
-  at 150,000 rows with 150,000 pairs,
-  [PERFORMANCE](PERFORMANCE.md#purge-review-and-commit--2026-12-19)).
+  commits. No row ceiling
+  ([measured](PERFORMANCE.md#purge-review-and-commit--2026-12-19)).
 - **History and desktop tasks** as forget's, sharing its runtime path: a
   `purge` run with one phase `purge` counting the rows, advisory; under the
   claim the service refuses while its window holds work bound to the
   location, naming it, and admits no plan while its purge runs ("A
   location's acknowledged-missing rows are being purged in this window. Plan
   again when it finishes.").
-- **Later plans** (user decisions, 2026-12-19). The planner finds a rename
+- **Later plans** (user decisions). The planner finds a rename
   through a pair whose source identity is now at a new path. Purging a
   renamed file's old row removes that pair, so the next sync copies the new
   name and trashes the old target file instead of moving it (recoverable from
@@ -1126,8 +1028,7 @@ other rows and its mappings stay, and no file is touched.
 
 ## Schema Evolution
 
-Status: implemented by M2-A3 (2026-11-25): classification in `schema.py`, the
-migrator in `namisync/db/migration.py`, pair admission in
+Status: implemented: classification in `schema.py`, the migrator in `namisync/db/migration.py`, pair admission in
 `namisync/workflows/database_pair.py`. Tests: `tests/database/test_migration.py`,
 `tests/workflows/test_database_pair_migration.py`, `tests/interfaces/test_cli_migration.py` and the
 desktop startup cases in `tests/interfaces/web/test_host.py`.
@@ -1148,7 +1049,7 @@ own database, and the pair operation supplies anything that needs both. A step
 that cannot convert a value keeps the observations and marks the attestations
 unverified instead of resetting them.
 
-Steps transform; callers own policy (M2-B21, user decision 2026-12-19). A
+Steps transform; callers own policy (user decision). A
 step changes one database from version N to its target inside a transaction
 its caller opened, and `run_steps` applies the registered steps from a
 database's version to the one the caller asks for. The caller owns claims,
@@ -1158,7 +1059,7 @@ current contract, publication and recovery, and passes what it decided in a
 History v8) each name a fixed target version (ledger 5, History 9), their
 schema statements and their metadata rows, rebuild the schema and check their
 own result ([below](#migration)). They stay pinned to v5 and v9 as the
-schema moves on (user decision, 2026-12-19): the statements are the current
+schema moves on (user decision): the statements are the current
 ones without every later step's additions (`_ADDED_STATEMENTS`), the metadata
 rows are v5's and v9's literal values (`_FROZEN_VERSIONS`), never the current
 `FORMAT_VERSIONS`, and the import refuses a result whose topology is not the
@@ -1231,10 +1132,8 @@ transaction, verified once, with one backup of its source version.
   format, ledger v4 or history v8 with its released contract id, no `role`
   row, and exactly the released topology, and ledger v5 and History v9 and v10
   with exactly their frozen metadata and topology (`_FROZEN_VERSIONS`).
-  `data_epoch` is not read; every 0.1.0 database is treated as epoch 8 (user
-  decision, 2026-11-19).
-- Each database is judged and migrated on its own, in its own transaction (user
-  decision, 2026-11-17). A pair left at different versions by an interrupted
+  `data_epoch` is not read; every 0.1.0 database is treated as epoch 8 (user decision).
+- Each database is judged and migrated on its own, in its own transaction (user decision). A pair left at different versions by an interrupted
   upgrade therefore finishes on the next start, and pairwise agreement follows
   from each role matching the application's current formats.
 
@@ -1244,8 +1143,7 @@ transaction, verified once, with one backup of its source version.
   ledger migrates. Every history run records the ledger instance it was
   recorded against. Runs already in a v0.1.0 history are stamped with a
   ledger's instance only when the same pair upgrade, under the same held
-  claims, migrated that ledger from 0.1.0 in that call (user decision,
-  2026-11-26, replacing the lineage marker of 2026-11-25). The decision is one
+  claims, migrated that ledger from 0.1.0 in that call (user decision, replacing an earlier lineage marker). The decision is one
   in-memory fact of the call; the ledger records nothing for it. In every
   other case the History migrates unstamped and its runs are `earlier`: the
   ledger was already current when the call began (a fresh one, a restored
@@ -1286,7 +1184,7 @@ transaction, verified once, with one backup of its source version.
   ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)). A `--location-id` means the
   ledger open when the command reads it, and an inventory or integrity run
   started with one names no instance ([BUG-0463](BUGS.md#bug-0463)).
-- **Restore lineage** (M2-A4, user decisions 2026-11-20 and 2026-11-25). Ledger
+- **Restore lineage** (user decisions). Ledger
   v5 holds `ledger_lineage`, added to the unreleased schema in place with no
   new version or migration step. A `backup-cut` row `(X, T)` says that History
   runs recorded against ledger instance X that started before T belong to this
@@ -1296,9 +1194,8 @@ transaction, verified once, with one backup of its source version.
   replaced. A `replaced-missing` row (no instance) is the boundary written when
   a lone History gains a new ledger; it joins nothing. `at` is canonical UTC
   text, an instance appears at most once, and CHECK constraints tie the
-  instance to the kind. The kind list was amended in place on 2026-11-25 to
-  add `migrated-released` and amended back on 2026-11-26: a schema-5 ledger a
-  source-tree run created or migrated while that kind was allowed, with or
+  instance to the kind. A schema-5 ledger a source-tree run created or
+  migrated while a since-removed `migrated-released` kind was allowed, with or
   without such a row, fails the exact topology check and is refused with the
   reset direction. Fresh creation and migration both create the table empty.
   A backup writes its own cut into the copy only, and restore keeps the
@@ -1359,8 +1256,7 @@ transaction, verified once, with one backup of its source version.
   therefore classify its copy as a current ledger and accept exactly this
   refusal; check and restore-source validation read the fact itself
   (`ledger_backup_cut`) after their one classification. An older ledger from
-  v5 on is held to the same rule before it is updated (user decision,
-  2026-12-19): the cold probe refuses it as `ledger-is-backup` rather than
+  v5 on is held to the same rule before it is updated (user decision): the cold probe refuses it as `ledger-is-backup` rather than
   `ledger-older`, `migrate_database` refuses it before any backup is
   written, and `check` reports it as `is-backup`, not `older`. Otherwise each
   start would back up and update the copy, then refuse the result. The
@@ -1371,16 +1267,13 @@ transaction, verified once, with one backup of its source version.
   and marks membership unknown.
 - A schema-5 ledger made by a source-tree run before the table existed fails
   the exact topology check and is refused with the reset direction, like any
-  other unsupported topology (user decision, 2026-11-25). Tests for lineage,
-  the read rule and these refusals: `tests/workflows/test_ledger_lineage.py`, the
-  history and backup cases in `tests/interfaces/test_cli.py`, and the startup case in
-  `tests/interfaces/web/test_host.py`.
-- An id referenced from outside its own database is never reused (user
-  decision, 2026-11-21). A plain `INTEGER PRIMARY KEY` hands a new row the
+  other unsupported topology (user decision). Tests for lineage,
+  the read rule and these refusals: `tests/workflows/test_ledger_lineage.py`,
+  `tests/interfaces/test_cli.py` and `tests/interfaces/web/test_host.py`.
+- An id referenced from outside its own database is never reused (user decision). A plain `INTEGER PRIMARY KEY` hands a new row the
   highest id plus one, so deleting the highest-numbered location would give its
   id to the next new one, and History would resolve the old runs to the new
-  path. M1 never deletes such rows; forget and purge do. The
-  design-time inventory (2026-11-25) found:
+  path. Forget and purge delete such rows. The ids held outside the ledger:
   - `locations.id` and `inventory.id` are stored durably outside the ledger:
     History keeps a location id as a run's `subject_id` and both ids inside
     integrity event envelopes.
@@ -1393,8 +1286,8 @@ transaction, verified once, with one backup of its source version.
   `locations`, `mappings` and `inventory` therefore use `AUTOINCREMENT`, and no
   History table needs it. A table whose ids start to leave its database later
   gets it through a migration.
-- A sync plan records the ledger instance it was planned against (M2-A4, user
-  decisions 2026-11-20 and 2026-11-24). The runtime reads it when it prepares
+- A sync plan records the ledger instance it was planned against (user
+  decisions). The runtime reads it when it prepares
   planning, before the plan reads the ledger, so a replacement while it plans
   is caught too. A fresh pair gives none, and a plan with none reads no ledger:
   it plans against empty correspondence even when another process creates the
@@ -1436,17 +1329,12 @@ transaction, verified once, with one backup of its source version.
     refusals and wording as above.
   - Inventory review's row-id actions (acknowledge, restore) are not plans and
     are not covered here.
-  - The CLI case in `tests/interfaces/test_cli.py` runs a real in-place restore while the
-    plan waits at the prompt. The other replaced-ledger cases stand in for
-    restore by rewriting the id under the ledger's exclusive claim:
-    `tests/workflows/test_execution_resume.py` (start, paused execute and verify resumes of
-    a run admitted without an observer, the under-claim check). The desktop case
-    in `tests/interfaces/web/test_drain.py` runs a real restore while the plan
-    waits in review.
-    The first-use resume refusal in `tests/workflows/test_execution_resume.py` restores a real pre-execution backup
-    while the run is paused.
+  - Tests: `tests/interfaces/test_cli.py`,
+    `tests/workflows/test_execution_resume.py` and
+    `tests/interfaces/web/test_drain.py`; some run a real restore, the others
+    stand in for it by rewriting the id under the ledger's exclusive claim.
 - A paused integrity session (baseline, verify, rebaseline) records the ledger
-  instance its saved progress belongs to (user decision, 2026-11-26). Each
+  instance its saved progress belongs to (user decision). Each
   stretch reads the instance right after its `LedgerRecorder` takes the
   ledger's shared claim, and the continuation keeps it beside the saved
   selection and completed items; before any progress is saved it keeps the
@@ -1465,8 +1353,7 @@ transaction, verified once, with one backup of its source version.
   pause stay in the session's terminal record, exactly once: they are the run's
   account of what it did, and the message says they belong to the replaced
   ledger. A view that presents one as the current ledger's attestation is
-  defective. Inventory does not pause. Tests: the restored-ledger,
-  audit-failed, placement and under-claim cases in
+  defective. Inventory does not pause. Tests:
   `tests/workflows/test_inventory_runtime.py`, with a real in-place restore.
 
 ### Migration
@@ -1529,7 +1416,7 @@ return a `refused` contract with
 guidance and no direction to reset: `database-in-use` (a claim or an open
 handle), `database-damaged` (the database to be updated is itself damaged:
 SQLite reports it corrupt or not a database while step 2 reads its tables or
-copies it, or step 2's check of the copy fails; B21 closure, 2026-12-19),
+copies it, or step 2's check of the copy fails),
 `backup-failed` (step 2 could not write its backup), `migration-failed` (the
 rollback below, naming the backup) or `migration-unavailable` (an access or
 stability failure). `database-damaged` gets the same direction as a
@@ -1587,8 +1474,7 @@ For each database that needs it, ledger first:
    checked (`integrity_check`, classification as the source version, and every
    table's row count against the source), flushed with `fsync`, and renamed to
    `<main>.backup-v<source version>-<UTC yyyymmddThhmmss + microseconds>Z`.
-   From ledger v5 on the backup is in the maintenance backup format (user
-   decision, 2026-12-19): before it is checked, the copy, and only the copy,
+   From ledger v5 on the backup is in the maintenance backup format (user decision): before it is checked, the copy, and only the copy,
    gains a `backup-cut` row naming its own instance at the backup's time
    (`record_backup_cut`, which `namisync backup` also uses), its row counts
    expect that one more lineage row, and the check also requires the cut
@@ -1675,7 +1561,7 @@ migration backup, which is put back by hand to return to 0.1.0. A ledger v5
 migration backup carries its own cut, so the version that wrote it
 refuses it copied into place as a live ledger, which is intended; returning
 to that version means its own `namisync restore ledger <backup file>`, which
-accepts the backup as its own maintenance backup (user decision, 2026-12-19;
+accepts the backup as its own maintenance backup (user decision;
 not yet verified).
 Rotation never removes migration backups ([Data Protection](#data-protection)),
 so each migration leaves one backup per database it migrated, of its original
@@ -1707,8 +1593,7 @@ table ([CORE](CORE.md)), observed from Windows 11's ntdll
 `RtlUpcaseUnicodeChar`, not read from a volume's `$UpCase`, and checked on
 Windows by a drift guard, not acceptance. The ledger v4 step therefore rebuilds
 `locations.volume_relative_path_key` and `inventory.rel_path_key` from each
-row's stored spelling after the copy, in the same transaction (user decision,
-2026-12-02). ASCII keys never change. A changing key is first moved to a
+row's stored spelling after the copy, in the same transaction (user decision). ASCII keys never change. A changing key is first moved to a
 placeholder no path can hold, so no row takes another's key while that row
 still has it.
 
@@ -1741,11 +1626,11 @@ Limits of the v0.1.0 import, left as they are under
   instead of refusing: the losing inventory row with its correspondence, or a
   losing location with everything that depends on it. The removed rows remain
   only in the step 2 migration backup, and the migration reports no count of
-  them (user decision, 2026-12-02). The location rule keeps the most recently
+  them (user decision). The location rule keeps the most recently
   seen location, which can be one without the mapping: the mapping's runs,
   operations and correspondence then stay only in the backup, and the next
   sync rebuilds the mapping. It takes one root recorded under both spellings
-  of a Greek iota-subscript name (accepted, 2026-12-02; refine it only if such
+  of a Greek iota-subscript name (accepted; refine it only if such
   collisions become common).
 - A command given `--location-id` migrates before placement is checked. It
   matters only for a v0.1.0 database moved inside one of its own registered
@@ -1776,13 +1661,13 @@ Limits of the v0.1.0 import, left as they are under
 - The stamp decision is a fact of one upgrade call. An interruption after the
   ledger's migration commits and before History's leaves the next call to
   migrate History unstamped, so a genuine pair's 0.1.0 runs show as belonging
-  to an earlier ledger; nothing is lost (user decision, 2026-11-26).
+  to an earlier ledger; nothing is lost (user decision).
 - v0.1.0 records no shared pair identity, so the decision trusts the paths:
   an unrelated v0.1.0 History that sits beside the v0.1.0 ledger when one
   call migrates both is stamped with that ledger's instance, and its runs show
   as current for a ledger they were not recorded with, every file kept.
 
-Left as it is after M2-A4:
+Also left as it is:
 
 - A damaged v0.1.0 database is refused at every start with direction to keep
   its files. Restore replaces a database that fails admission, but only from
@@ -1798,18 +1683,16 @@ volume/location correspondence.
 
 ### One database missing
 
-Status: implemented by M2-A4 outcome 5 (2026-11-25), since 2026-11-26 as
-the incomplete branch of `upgrade_database_pair`
+Status: implemented as the incomplete branch of `upgrade_database_pair`
 (`namisync/workflows/database_pair.py`) over
-`create_database` (`namisync/db/maintenance.py`). Policy (user decisions,
-2026-11-20): with only a ledger, create a History and tell the user; with only
+`create_database` (`namisync/db/maintenance.py`). Policy (user decision): with only a ledger, create a History and tell the user; with only
 a History, tell the user, create a ledger with a new instance id and record a
 durable lineage boundary. The old History is kept and never treated as
 describing the new ledger, and ledger records are never rebuilt from History.
 A restore can also leave History with more runs than the ledger or, like
 pruning, with fewer; neither is repaired.
-Tests: `tests/workflows/test_database_pair_completion.py` (real child processes: kills
-per stage, claims and open handles), `tests/interfaces/test_cli_completion.py`, the
+Tests: `tests/workflows/test_database_pair_completion.py` (real child processes),
+`tests/interfaces/test_cli_completion.py`, the
 startup case in `tests/interfaces/web/test_host.py` and the backup and restore
 cases in `tests/workflows/test_database_maintenance.py`.
 
@@ -1910,16 +1793,16 @@ cases in `tests/workflows/test_database_maintenance.py`.
 
 ## Maintenance Claim
 
-Status: implemented by M2-A3 outcome 1 (2026-11-25) in
+Status: implemented in
 `namisync/db/claims.py`. Its maintenance consumers are migration
-(`namisync/db/migration.py`) and, since M2-A4 outcome 4, check, backup and
+(`namisync/db/migration.py`), check, backup and
 restore (`namisync/db/maintenance.py`, [Data Protection](#data-protection)),
 and History pruning (`namisync/db/prune.py`).
-User decisions (2026-11-20, 2026-11-24).
+User decisions.
 
 Maintenance (migration, check, backup, restore, reset and History pruning) must not run while any run's
 records are still being written to either database, in any process. Forget and
-purge (M2-B3a) each hold the ledger's claim exclusively for their one
+purge each hold the ledger's claim exclusively for their one
 transaction and History's shared while they record themselves
 ([Forget](#forget), [Purge](#purge)).
 
@@ -1933,33 +1816,9 @@ automatic pruning on. Ledger restore leaves the switch alone.
 Automatic pruning takes and releases History's claim per batch and
 rechecks the switch under that claim. It scans up to 32 run ids before filtering
 and applies the same receipt budget before reading details.
-Neither needs the ledger or a backup. Only the private pruning
-writer disables triggers and foreign keys. The receipt self-reference
-has no child index, so each affected run checks surviving links once against
-the parent key before commit. Each batch commits deletes, counts and marks
-together. Failure or interruption reports completed batches. An
-`INTERRUPTED` result excludes the rolled-back batch, if any. A later
-review reports any free pages.
-With no eligible details, a confirmed commit can still reclaim that space.
-
-Allow space beside History for the write-ahead log (WAL) of the largest
-batch. A batch takes up to 32 runs and budgets 5,000 receipts using the sum
-of `last_committed_seq`, an upper bound because progress can leave gaps.
-One larger run commits alone, so allow for all pages and indexes it changes
-in one transaction. The [batch measurement](PERFORMANCE.md#history-prune-batches)
-found a 4.37 MiB WAL for 5,000 short no-ops. Larger receipts, page layout
-and readers delaying checkpoints can increase that figure. The receipt
-budget gives no fixed byte ceiling.
-
-After deletion, allow roughly the kept database size twice for compaction,
-once in the temporary folder and once beside History. `VACUUM` and a
-truncating WAL checkpoint return space to disk. A reader in another process
-can delay that until it finishes and History is next written, which is not a
-failure. Only compaction needs a usable temporary folder. A failure leaves
-committed deletions in force. If both stages are empty and free pages remain, commit
-retries compaction. For a `PRUNED` result, `compacted` is true on success.
-When false, an error indicates failed compaction and no error means there
-was nothing to do.
+Neither needs the ledger or a backup. A batch takes up to 32 runs and budgets
+5,000 receipts. Pruning's writer, batches, space needs and compaction are
+[HISTORY](HISTORY.md#pruning)'s.
 
 - **Owner.** The db layer, because only its writers know when a run's last
   write has landed. The dispatcher stays domain-blind.
@@ -2017,7 +1876,7 @@ was nothing to do.
   because maintenance holds the claim fails its admission with a typed refusal;
   new runs are refused, not queued.
 
-  **Admission refuses** (M2-A4). Both shared claims are taken when the
+  **Admission refuses.** Both shared claims are taken when the
   dispatcher's audit-observer factory (`LocalWorkflowRuntime.audit_observer`)
   opens the session's observer: the ledger's first, in maintenance's order,
   then History's, and both before either database is opened for it, so a
@@ -2106,20 +1965,13 @@ was nothing to do.
   exits 4, still beside the generic recording-degraded lines; the desktop shows
   it as the task's terminal detail, while a visibility batch reports unresolved
   rows without the reason.
-- **Tests.** `tests/database/test_claims.py` (real child processes: shared
-  coexistence, bounded no-wait refusal, release, killed holders, handle
-  inheritance, in-process conflict, path resolution, open and lock failures
-  that are not refusals, recorder and observer lifetimes including failed
-  closes, schema creation and the pair helper); the live-data guard's view of
-  claim creation in `tests/tools/test_live_data_guard.py`; the workflow and
-  dispatcher seam, admission refusals on either database, the observer's
-  ledger claim against maintenance naming another History and its release,
-  and the degraded-audit recorder refusal included, in
-  `tests/workflows/test_inventory_runtime.py`; the dispatcher's refusal contract in
-  `tests/dispatcher/test_dispatcher.py`; the CLI in `tests/interfaces/test_cli.py`; the
-  desktop task starts and fixed bridge error in
-  `tests/interfaces/web/test_drain.py` and `tests/interfaces/web/test_transport.py`,
-  with the page's handling in the frontend probes.
+- **Tests.** `tests/database/test_claims.py` (real child processes), the
+  live-data guard's view of claim creation in
+  `tests/tools/test_live_data_guard.py`, the workflow and dispatcher seam in
+  `tests/workflows/test_inventory_runtime.py` and
+  `tests/dispatcher/test_dispatcher.py`, and the adapters in
+  `tests/interfaces/test_cli.py`, `tests/interfaces/web/test_drain.py`,
+  `tests/interfaces/web/test_transport.py` and the frontend probes.
 - **Limits.** A claim is keyed by the resolved main path like SQLite's own
   sidecars, so a hard-link alias of a main file is not covered. The `HistoryStore` writer
   connection opens without a claim; migration's own exclusive file access is
@@ -2151,34 +2003,22 @@ was nothing to do.
 
 ## Data Protection
 
-Status: check, backup, restore and count-based rotation implemented by M2-A4
-outcome 4 (2026-11-25) in `namisync/db/maintenance.py`, met for the pair in
+Status: check, backup, restore and count-based rotation are implemented in `namisync/db/maintenance.py`, met for the pair in
 `namisync/workflows/database_maintenance.py`. The CLI commands `namisync check`,
-`namisync backup` and `namisync restore` are their first consumer (M2-A4
-outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)). The service of
-an open desktop runs all three too (M2-B3b outcome 3), from its Database page
+`namisync backup` and `namisync restore` use them
+([COMMANDLINE](COMMANDLINE.md#maintenance-commands)). The service of
+an open desktop runs all three too, from its Database page
 ([DESKTOP_UI](DESKTOP_UI.md#locations-and-database)). Tests:
-`tests/database/test_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
-child processes: kills per stage, readers, writers, an idle desktop),
-`tests/interfaces/test_open_desktop_maintenance.py` (a service with both
-databases open: its own references, starts, readers and a kill),
-`tests/interfaces/test_cli_maintenance.py` (the commands' output and exit codes, pairs
-as found, and the row's closing conditions through the real entry point),
-the restored-at-the-prompt case in `tests/interfaces/test_cli.py`, and the
-files beside a database in `tests/database/test_database_leftovers.py` (the
-name grammar) and `tests/interfaces/test_cli_leftovers.py` (real updates and
-restores killed midway, then the real entry point).
+`tests/database/test_maintenance.py`, `tests/database/test_database_leftovers.py`,
+`tests/workflows/test_database_maintenance.py` (real child processes),
+`tests/interfaces/test_open_desktop_maintenance.py`,
+`tests/interfaces/test_cli_maintenance.py`, `tests/interfaces/test_cli_leftovers.py`
+and `tests/interfaces/test_cli.py`.
 
 - **The CLI** calls the pair operations below through the service, before any
   database is opened, on the pair as found: it never migrates, completes or
-  creates, and it creates no folder. A refusal prints the condition and its
-  next step, then a closing line decided from the result, and exits `3`.
-  `backup-failed` exits `4` from `backup`, but `3`
-  from `restore` (the pre-restore backup could not be written, so nothing was
-  restored); `restore-failed` and `restore-unconfirmed` exit `4`. `check`
-  exits `0` when both roles are `ok` or no database exists at all, and `4`
-  for any other state, a missing role included; a folder that does not exist
-  is an input error (`2`) unless both are missing.
+  creates, and it creates no folder. Its output and exit codes are
+  [COMMANDLINE](COMMANDLINE.md#maintenance-commands)'s.
 - **Pointers to the commands.** A damaged database refused at cold admission
   or by an update (`DatabaseDamagedError`) and a backup that fails verification
   because its source is damaged say to keep the files, and the command line adds
@@ -2225,7 +2065,7 @@ restores killed midway, then the real entry point).
   which no `namisync backup` copied. An `unsupported` role's problem says only
   what was found: which databases a reset discards is the pair contract's
   decision, once the other role is classified.
-- **Files beside each database** (B21 closure, 2026-12-19). Under the same
+- **Files beside each database.** Under the same
   claims check also lists, per role, by name alone (`find_database_leftovers`
   in `db/maintenance.py`, never opening a file or following a link, regular
   files only), in the database's own folder, where every writer puts them:
@@ -2268,7 +2108,7 @@ restores killed midway, then the real entry point).
   be listed is never reported as an empty one: check leaves that role out of
   `files`, a missing main there is `unavailable`, and the Database page says it
   could not be listed. Ownership records and automatic removal are
-  not part of this. The desktop's Database page (M2-B3a) lists the same files while
+  not part of this. The desktop's Database page lists the same files while
   tasks run (`list_pair_leftovers`), each role under its own shared claim held
   only for the listing. That keeps the guarantee: no exclusive claim is held
   beside a shared one, so no writer's temporary can exist meanwhile. A role
@@ -2352,7 +2192,7 @@ restores killed midway, then the real entry point).
     the source names the kept file. A new History starts with this run.
 - **Restore** replaces the ledger or History, one per call, from a backup at
   the current schema or, for a ledger, at v5 or later but older (user
-  decision, 2026-12-19: the backup taken just before an update is the one
+  decision: the backup taken just before an update is the one
   most likely needed after it); the pair need not be ready. The backup must
   be a standalone regular file (no `-wal` or `-journal` beside it) that
   passes the content check and classifies as a database of the role at the
@@ -2393,16 +2233,16 @@ restores killed midway, then the real entry point).
   kept.
 - **The pair rule.** A ledger is restored beside a History in any state but
   two, refused before anything is written: `history-wrong-role` (History's
-  path holds another role; the paths look swapped) and `history-newer` (it
+  path holds another role, where the paths look swapped, or a role this version
+  does not know) and `history-newer` (it
   points to the NamiSync that wrote it). A restored ledger never stamps a
   0.1.0 History's runs, since only a ledger the same upgrade call migrated
   from 0.1.0 does ([Ledger instance and ids](#ledger-instance-and-ids)), so a
   damaged, unsupported, unreadable or 0.1.0 History does not block it, and a
-  user with both roles damaged can repair either first (user decision,
-  2026-11-26). One refusal is advice rather than protection: when the live
+  user with both roles damaged can repair either first (user decision). One refusal is advice rather than protection: when the live
   ledger checks `older` with no problem listed beside a History that checks
   `older` with no problem listed or `ok` (a healthy older pair, or a ledger
-  v5 beside a current History; widened by M2-B21), the restore is refused
+  v5 beside a current History), the restore is refused
   with `pair-older` and direction to start NamiSync, or run a sync or
   inventory command, once to update the pair (or the ledger, when only it is
   older), then restore if still needed, because replacing a readable ledger
@@ -2419,14 +2259,6 @@ restores killed midway, then the real entry point).
   missing or older database leaves the pair `incomplete` or
   `migration-required` until the next start completes or updates it
   ([One database missing](#one-database-missing)).
-
-  | Restoring | Beside | Outcome |
-  | --- | --- | --- |
-  | ledger | History `newer` | `history-newer` |
-  | ledger | History of another or unknown role | `history-wrong-role` |
-  | ledger, itself `older` with no problem | History `older` with no problem, or `ok` | `pair-older` |
-  | ledger | History in any other state, or none | restored, after the target checks |
-  | History | a ledger in any state, or none | restored, after the target checks |
 
 - **No backup, no change** decides how the image is published:
   - For a live database that checks `ok`, restore and reset first refuse
@@ -2491,8 +2323,7 @@ restores killed midway, then the real entry point).
   `check` and reads still name the kept files, and rerunning the restore works.
   A start, sync or inventory then creates an empty database beside them. A
   crash's image temporary stays, is never reused, and check reports it.
-- **A completed restore is recorded in History** (M2-B3b outcome 4; user
-  decision) as one `restore` run, from the desktop's service and from
+- **A completed restore is recorded in History** (user decision) as one `restore` run, from the desktop's service and from
   `namisync restore` alike. Check and backup are not, nor is a restore that
   was refused, failed or could not be confirmed.
   [HISTORY](HISTORY.md#incomplete-runs) owns the run's fields.
@@ -2514,7 +2345,7 @@ restores killed midway, then the real entry point).
     0.1.0 or cannot be read, for example while another program is writing it,
     leaves the run unstamped, and it then reads as `unrecorded`
     ([Ledger instance and ids](#ledger-instance-and-ids)).
-- **From an open desktop** (M2-B3b outcome 3) the service runs check, backup
+- **From an open desktop** the service runs check, backup
   and restore with both connection owners adopted, both readers and the
   History writer open and both files pinned.
   - *Locks.* The service's `_claims_lock` runs its window's forget, purge,
@@ -2532,8 +2363,7 @@ restores killed midway, then the real entry point).
     record then adopts History).
   - *The window's ledger references.* A ledger restore refuses as `tasks`,
     under both claims and before anything is read or written, while the window
-    holds anything read from the ledger, whatever the location (user decision,
-    2026-12-20): a start being admitted, a session not yet terminal, a
+    holds anything read from the ledger, whatever the location (user decision): a start being admitted, a session not yet terminal, a
     retained plan, an Inventory view (settled into its task or not) or an
     integrity result. The result's `tasks` name each task and its kind from
     forget's own read (`_task_references`). Claims refused as in use are
@@ -2553,8 +2383,7 @@ restores killed midway, then the real entry point).
     not.
   - *Readers* keep reading the database as it was until the copy commits, then
     the restored one; none waits or fails on the copy's lock.
-  - *Duration.* Linear in the ledger's size: a ledger restore took about 22 s at
-    399 MiB and 76 s at 1.33 GiB on one NVMe disk
+  - *Duration.* Linear in the ledger's size
     ([PERFORMANCE](PERFORMANCE.md#database-maintenance)).
 - **Limits**, disclosed and not defended under
   [DEFENSE §2.5](DEFENSE.md#25-proportional-defense) and
@@ -2605,13 +2434,3 @@ and capacity planning; undo creates an ordinary reviewed plan.
   paths hidden from test overrides.
 - History has an independent connection/schema/failure domain and no foreign key
   to the ledger.
-
-## PoC Hardening
-
-The schema/connection/repository contract covers role coupling, unrelated
-location foreign keys, unbounded missing tombstones, short busy timeout, false
-copy verification time, unexpected-error audit loss, SQL parameter overflow,
-move/missing unique collision, readonly retention, baseline stat overwrite,
-unread integrity detail, stale skipped-move rows, O(n²) transaction work,
-casefold over-merge, lost path guards, missing paired-noop evidence, excessive
-round trips, and duplicated time/host formatting.
