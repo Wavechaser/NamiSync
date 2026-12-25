@@ -1,11 +1,17 @@
 # Interfaces Layer
 
-This document owns the implemented CLI and desktop adapters, service/task lifecycle, and desktop host/package rules. It does not define domain policy: workflows own domain admission and execution, the dispatcher owns generic session custody, and repositories remain behind application services.
+This document owns the implemented CLI and desktop adapters, service/task
+lifecycle, and desktop host/package rules. It does not define domain policy:
+workflows own domain admission and execution, the dispatcher owns generic
+session custody, and repositories remain behind application services.
 
-`BRIDGE.md` owns external desktop protocol, transport, retry/recovery, and its exact evidence. `PRESENTATION.md` owns tree/view/search/sort/selection behavior and visual scale evidence. The frozen v1 event-and-transport custody result is scoped to its bridge evidence and does not establish whole-runtime containment. The former BR-G-45 aggregate terminal-artifact model is retired. SH-G-15 is a scoped release criterion defined below, accepted for the R4 candidate.
-
-The active service and CLI support sync, inventory, baseline, verify and rebaseline. The desktop exposes the bounded host/transport foundation and process-live tasks with frozen Setup, typed/picker/recent locations, plan and standalone inventory starts, Plan again, navigation, reconstruction, and explicit close. Plan review supplies bounded hierarchy, sibling sorting, server-owned selection, destructive confirmation and same-task execution with live controls and retained result review. Inventory read projections, whole/selected Refresh, missing-item visibility and standalone integrity selection/controls use the same-task bridge actions. Same-task copied-file verification uses ordinary Inventory scan/Verify over workflow-admitted copied paths. Settings exposes saved Setup defaults and theme preferences. The History page reads recorded runs, and Locations lists ledger locations, purges and forgets. Database checks, backs up and restores the databases. It also prunes History after review. Further settings remain unrealized outcomes. Their delivery register is [M2_PLAN.md](M2_PLAN.md).
-
+`BRIDGE.md` owns external desktop protocol, transport, retry/recovery, and its
+exact evidence. `PRESENTATION.md` owns tree/view/search/sort/selection behavior
+and visual scale evidence. The frozen v1 event-and-transport custody result is
+scoped to its bridge evidence and does not establish whole-runtime containment.
+SH-G-15 is a scoped release criterion defined below, accepted for the R4
+candidate. Product outcomes are in [FEATURES.md](FEATURES.md); unrealized ones
+are registered in [M2_PLAN.md](M2_PLAN.md).
 
 ## Purpose
 
@@ -21,10 +27,9 @@ adapter, when added, follows the same rule.
 
 ## Service-Backed CLI Adapter
 
-`interfaces/cli.py` is a thin service-backed adapter; [COMMANDLINE.md](COMMANDLINE.md)
-owns its subcommands. It renders typed
-plan/refusal/result/inventory views; requests cooperative cancellation on
-Ctrl+C; and never imports core, modules, or the database layer. It does not
+`interfaces/cli.py` is a thin service-backed adapter. It renders typed
+plan/refusal/result/inventory views, requests cooperative cancellation on
+Ctrl+C, and never imports core, modules, or the database layer. It does not
 construct a dispatcher, registry, workflow request, or runtime directly. Human
 confirmation occurs only after the plan session is terminal and closed. Both
 real entry points consume `sys.argv[1:]`; with no subcommand the CLI prints
@@ -32,151 +37,69 @@ usage and exits nonzero.
 
 Plan review identifies the exact runnable selection plus blocked and deferred
 items. A filesystem-completed safe subset is rendered as `completed with
-exceptions` and returns the documented partial exit category; it is not
-collapsed into either clean success or execution failure. Detailed history uses
-the same outcome/reason fields. Rename-shaped review rows prefer the workflow
-view's prior target path as their displayed origin, so recase, move, and
-move-update approvals show the actual old-to-new target spelling.
-For an irreversible in-place update, the CLI renders the authoritative risk in
-the reviewed plan and treats the exact typed `execute` response as the
-destructive acknowledgement. It never guesses acknowledgement from a truthy
-adapter value.
+exceptions` and returns the partial exit category; it is collapsed into neither
+clean success nor execution failure. Detailed history uses the same
+outcome/reason fields. Rename-shaped review rows prefer the workflow view's
+prior target path as their displayed origin, so recase, move, and move-update
+approvals show the actual old-to-new target spelling. For an irreversible
+in-place update, the CLI renders the authoritative risk in the reviewed plan and
+treats the exact typed `execute` response as the destructive acknowledgement. It
+never guesses acknowledgement from a truthy adapter value.
 
-The event-v5 terminal summary is intentionally item-free. For a healthy audit,
-terminal sync and integrity rendering therefore reads canonical item pages
-through the finalized fixed watermark; this preserves item order even when a
-fast session finishes before observation begins. If audit is degraded, the CLI
-falls back to the item events it actually observed and reports the independent
-audit warning rather than inventing missing detail.
-
-The implemented options and numeric exits are recorded in
-[COMMANDLINE.md](COMMANDLINE.md). The service composition root registers
+[COMMANDLINE.md](COMMANDLINE.md) owns subcommands, options, numeric exits,
+[machine output](COMMANDLINE.md#machine-output), location arguments and how the
+item-free terminal summary is rendered from the finalized item pages, which keeps
+item order even when a fast session finishes before observation begins; a
+degraded audit is reported as its own warning, never filled with invented detail. The service composition root registers
 plan, execution, inventory, baseline, verify, and rebaseline with their exact
-pause capabilities. Each location command supplies exactly one root or retained
-location id plus an optional exact selected scope and ambiguity-resolving mount;
-no adapter infers location from a mapping or another argument. Rebaseline also
-requires an explicit selected scope and exact boolean current-evidence acceptance
-before command custody, selected-node resolution or native work. The CLI forwards
-its required `--accept-current-evidence` flag into that shared admission. The CLI
-has no queue control ([queue contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership));
-machine output is in [COMMANDLINE](COMMANDLINE.md#machine-output). Standalone
-Inventory exposes ordinary integrity selection, starts and live controls.
+pause capabilities. No adapter infers location from a mapping or another
+argument. Rebaseline requires an explicit selected scope and exact
+boolean current-evidence acceptance before command custody, selected-node
+resolution or native work; the CLI forwards `--accept-current-evidence` into
+that shared admission. The CLI has no queue control
+([queue contract](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)).
 
-## M1 Shared Service
+## Shared Service
+
+### Composition and registration
 
 `interfaces/service.py` composes one process-local `LocalWorkflowRuntime`, the
 domain-blind dispatcher, `SessionObserver`, the exact six-kind registration
-table, sync
-plan/review/commit sequencing, history access, controls, and primitive workflow
-views. Runtime plan storage remains the existing process-local dictionary behind
-named `save_plan`/`get_plan`/`drop_plan` methods; it is not a `PlanStore` and
-does not survive process exit.
+table, sync plan/review/commit sequencing, history access, controls, and
+primitive workflow views. Runtime plan storage is the process-local dictionary
+behind `save_plan`/`get_plan`/`drop_plan`; it is not a `PlanStore` and does not
+survive process exit.
 
-`_workflow_registry` is the single production workflow-registration surface.
-It wires workflow-owned constructors and materializers to the detachment
-contract in [DISPATCHER.md](DISPATCHER.md#public-contract). Constructors
-establish the built-in checkpoints' ownership; public tests prove it. The
-service adds no checkpoint certification or authority/adoption wrapper.
-Each of the six registrations passes the workflow-owned disk-key reader
-through unchanged ([WORKFLOWS](WORKFLOWS.md#physical-disk-scheduling-keys));
-the service decides nothing about disks.
-Execution checkpoints share their construction-validated immutable operation
-index through the core execution snapshot while reopening detached mutable state.
-This changes neither service admission nor receipt timing guarantees; the
-[architecture retention account](ARCHITECTURE.md#35-plan-and-execution-types)
-describes the paused-index lifetime.
+The public service surface is the public methods of `NamiSyncService`, which
+owns their signatures.
 
-Released execution tasks also expose current target-ledger Inventory reads and
-selection, bound to their committed original Plan and retained execution review.
-Opening needs an existing location and performs no native admission or scan.
-Plan reads/detail and exact Close remain available. After the released original
-execution, the same task may run ordinary Verify on successful copied paths or
-its selected Inventory files, Refresh, and change Inventory visibility.
-Each new session has a fresh current request/session; the original
-Plan request, execution session, terminal record, and review results remain
-independent. Once the original execution is released, an existing Inventory
-publication remains readable during later active or paused auxiliary sessions.
-The current session must still be released before selection or another activity;
-live reads neither create a new publication nor grant mutation authority.
-A ledger read has no scan provenance until an actual scan occurs;
-later ordinary operations publish their actual scan provenance. Successful
-copied paths in partial or linked executions remain eligible for ordinary Verify.
-New commands may repeat it; equal command replay returns the original outcome.
-The retained summary also reports whether any successful copied subject exists.
-This is unavailable until terminal capture and independent of current auxiliary
-activity; it guides the copied action without replacing start admission.
+`_workflow_registry` is the single production workflow-registration surface. It
+wires workflow-owned constructors and materializers to the detachment contract
+in [DISPATCHER.md](DISPATCHER.md#public-contract). Constructors establish the
+built-in checkpoints' ownership and public tests prove it; the service adds no
+checkpoint certification or authority/adoption wrapper. Each of the six
+registrations passes the workflow-owned disk-key reader through unchanged
+([WORKFLOWS](WORKFLOWS.md#physical-disk-scheduling-keys)); the service decides
+nothing about disks. The execution, baseline, verify and rebaseline
+registrations supply their runtime's `settle_canceled_*` settlement and its
+`settle_failed_*` settlement for a resumed session that fails before running
+again; the service does not decode continuations or decide cancellation or
+failure policy. Execution checkpoints share their immutable operation index
+through the core execution snapshot while reopening detached mutable state,
+which changes neither service admission nor receipt timing
+([retention account](ARCHITECTURE.md#35-plan-and-execution-types)).
 
-Inventory tasks additionally retain their exact `InventoryDetails` metadata at
-task scope before terminal release drops runtime request details, including
-the producing scan's exact paths and recursive subtree roots. The read summary
-reduces this to a bounded scope descriptor; it never derives scan coverage from
-the whole ledger projection or the user's current row choice. A legitimate
-initial refusal can have no details; that typed unavailability does not prevent
-custody release. A later scan that recorded nothing (refused, canceled or failed)
-retains the last location-bearing metadata for fresh Refresh admission, while its
-current terminal record retains the outcome. That metadata's original request
-identity prevents publication as a falsely current snapshot. A check that recorded
-no scan leaves the earlier one published instead, so it can run again at once: the
-view belongs to the check's request, its `scan_request_id` still names the earlier
-scan, and a replaced ledger still refuses it. Close retires the task metadata.
-Opening the read view lazily reads one complete ledger snapshot and builds its
-immutable projection, so projection construction failure cannot delay or undo terminal release. Repeated
-and concurrent opens reuse one published view. Windows perform no ledger read;
-current detail queries one location-scoped row id and refuses a removed or
-renamed subject. Task/session/request/generation and view revision fence adoption.
-Refresh follows the exact current request's terminal delivery and successful
-release. Its scope comes only from a node in the retained complete view: root
-means full scan, a leaf means exact path, and a folder means recursive subtree.
-Warnings refuse before submission. The service creates a fresh request and admits
-the location anew, retaining only the previously chosen mount as an admission
-hint. Successful starts replace the released session association; old exact
-start receipts remain task-owned until Close. Failed admission restores the
-prior request and delivery even when the delivery factory was never called.
-Fresh Refresh can recover from a location-less refusal using the current released
-request and prior complete view revision; it never reuses prior root authority.
-The desktop retires its prior session observation when Refresh changes that task's
-session identity, then observes and releases the fresh terminal session.
-Current durable evidence retains observed and attested subjects, raw scalar
-values, full native identity and digest provenance separately from scan metadata.
+`cli` and `web` occupy one import-linter layer above `service`: neither adapter
+may import the other, and the service may import neither adapter.
+`interfaces.launcher` is the top layer. Its console and GUI functions import only
+the selected sibling lazily, so explicit CLI work never imports pywebview. The
+`interfaces` package initializer keeps its public `main` entry point through a
+lazy wrapper.
 
-Task-bound acknowledge/restore additionally require a current complete
-publication. Execution tasks validate its location through the retained original
-execution binding; no Refresh or synthetic scan metadata is required. The current
-released request still owns the visibility claim and does not change identity.
-The registry resolves complete missing-row membership independently
-of visible filtering, windows and collapse, then reserves an original-result
-entry in the 48-entry inventory command capacity. The service freezes one UTC
-timestamp, retains task-owned aggregate receipts and invokes existing conditional
-row writers; direct CLI visibility signatures and tuple results are unchanged.
-Known applied/noop/stale/conflict counts and an unresolved suffix disclose actual
-partial success. A failed row may have committed and is never reported untouched.
-The existing association claim holds Close until the invocation settles and
-excludes Refresh; exact successful Close retires only that task's visibility
-receipts. Registry read gestures remain available during the effect. The original
-aggregate is retained before complete replacement construction; failed construction
-preserves reads and marks the publication dirty, refusing another visibility
-effect until a complete reload. Original replay does not repeat writes or rebuilds.
+### Setup admission
 
-Every admitted execution, inventory, baseline, verify, or rebaseline session
-also receives one exact process-local detail owner: the dispatcher session id
-maps to either its execution run id or its inventory request id. Terminal detail
-ownership is attached before dispatcher publication and is removed by the
-admission rollback if publication fails, so shutdown cannot pass an admitted
-but unowned detail session. Readback remains available until explicit session
-close. `close_session()`
-first waits for the dispatcher's exact worker/publication/audit retirement fence;
-only a successful return removes that owner and drops the matching runtime
-details, with the runtime drop performed after leaving dispatcher and service
-locks. Timeout, self-close, and other dispatcher-close failures preserve both
-objects for retry and cannot affect another session's details. Service shutdown
-leaves all owners intact after an incomplete dispatcher result or failed runtime
-close. A successful runtime close clears retained plans and execution-start
-claims together with both detail maps, after which the service clears the now-
-ownerless session relation. A dependency-close failure preserves all four maps
-for the same serialized retry.
-
-`start_plan` delegates fresh root admission to the shared workflow candidate
-route after checking command replay and before creating a request or session.
+`start_plan` checks command replay, then delegates fresh root admission to the
+shared workflow candidate route before creating a request or session.
 `start_task_setup_plan` and `start_task_plan_again` return an equal receipt
 replay immediately, then admit the fresh Setup candidates or resolve the
 reviewed identities before claiming task-start custody or creating delivery or
@@ -185,333 +108,207 @@ new root probe or effect. Setup admission checks distinct, nonnested roots and
 uses extended-length native I/O while returning ordinary logical paths; the
 service owns no path policy and does not expose native prefixes as user paths.
 
-`start_execution(request_id, *, verify_after_execute=False,
-expected_revision=None, destructive_acknowledged=False, command_id=None)`
-preserves the untouched M0/CLI default and opts into the Stage 4
-execute→verify workflow only when requested. An omitted revision is valid only
-for pristine revision-zero selection. Edited review state requires the current
-revision; commitment transitions `reviewing → committing → committed`, with
-admission failure restoring `reviewing`. At the direct service boundary, an
-internal replacement of an artifact under one request resets user selection
-and advances that request's revision monotonically, even when deterministic
-operation ids repeat. Recognized selection command ids remain retry tombstones
-across that replacement, so a lost response cannot reapply old intent to the
-new artifact. Workflow selection facts are the single owner of the selected
-destructive-operation count, required-byte total, and closed UPDATE/MOVE_UPDATE/
-TRASH/DELETE breakdown. The breakdown includes zero-valued kinds and must sum to
-the destructive aggregate. Its irreversible aggregate is DELETE plus UPDATE only
-when trash-on-update is disabled; MOVE_UPDATE and TRASH remain reversible. The
-compatibility irreversible-update count is retained for precise file-replacement
-wording and does not decide admission. UPDATE, MOVE_UPDATE, TRASH, and DELETE
-require an exact Boolean acknowledgment even when the operation is recoverable;
-COPY, MKDIR, MOVE, RECASE, and NOOP do not. Required bytes use the same workflow
-calculation as execution preflight and are published as canonical scalar text,
-while all counts stay within the bounded plan-operation SafeInt population.
+### Selection and execution commit
 
-The desktop execution command names the exact task id, plan request id, selection
-revision, and acknowledgment in one retained intent. The adapter rejects a
-request id that no longer belongs to that task before calling the application
-lifecycle. The service then checks the monotone selection revision and workflow
-confirmation requirement before commitment or Dispatcher submission. An exact
-workflow-derived decision is reused for commitment only while bound to that same
-immutable plan and deselection snapshot; direct workflow calls still derive their
-own decision. This does not bypass the service's revision or acknowledgement
-checks. The service retains one decision per current selection state and reuses
-it for previews, projection construction and commitment. Desktop Plan view-open
-captures a small internal revision/state/aggregate summary with that decision;
-the projection carries its immutable selected membership. It does not build a
-per-operation public preview solely to open the view. Artifact identity and
-selection revision/state are checked again after projection construction before
-the task owner publishes the view. The public CLI/API preview remains complete.
-A selection mutation derives the next decision before publishing its deselection
-and revision; artifact replacement replaces the state. Projection membership
-shares the decision's frozenset. Subsequent selection edits use a separate
-revision-checked internal membership read. Plan bulk and folder gestures
-additionally guard the active view revision, resolve matching operation
-membership entirely under the task
-owner, and pass one batch to the existing workflow mutation. The browser sends
-no operation-id list; navigation alone never changes selection.
+`start_execution(..., verify_after_execute=False)` keeps the CLI default and runs
+execute→verify only when requested. An omitted `expected_revision` is valid only
+for pristine revision-zero selection; edited review state requires the current
+revision. Commitment transitions `reviewing → committing → committed`, and
+admission failure restores `reviewing`. A direct-service replacement of an
+artifact under one request resets user selection and advances that request's
+revision monotonically, even when deterministic operation ids repeat.
+Recognized selection command ids remain retry tombstones across the replacement,
+so a lost response cannot reapply old intent to the new artifact.
 
-Derivation also prepares the canonical selection digest. Review and confirmation
-reuse those bytes only with the exact decision; commitment still checks current
+Workflow selection facts are the single owner of the selected
+destructive-operation count, required-byte total, and closed
+UPDATE/MOVE_UPDATE/TRASH/DELETE breakdown, which includes zero-valued kinds and
+must sum to the destructive aggregate. The irreversible aggregate is DELETE plus
+UPDATE only when trash-on-update is disabled; MOVE_UPDATE and TRASH stay
+reversible. The compatibility irreversible-update count is kept for precise
+file-replacement wording and does not decide admission. UPDATE, MOVE_UPDATE,
+TRASH, and DELETE require an exact Boolean acknowledgment even when the
+operation is recoverable; COPY, MKDIR, MOVE, RECASE, and NOOP do not. Required
+bytes use the same workflow calculation as execution preflight and are published
+as canonical scalar text; all counts stay within the bounded plan-operation
+SafeInt population.
+
+The desktop execution command names the exact task id, plan request id,
+selection revision, and acknowledgment in one retained intent. The adapter
+rejects a request id that no longer belongs to that task before calling the
+application lifecycle. The service then checks the monotone selection revision
+and workflow confirmation requirement before commitment or Dispatcher
+submission.
+
+The service keeps one workflow-derived decision per current selection state and
+reuses it for previews, projection construction and commitment, only while it is
+bound to that immutable plan and deselection snapshot; direct workflow calls
+still derive their own. Reuse does not bypass revision or acknowledgement
+checks. A selection mutation derives the next decision before publishing its
+deselection and revision; artifact replacement replaces the state. Derivation
+also prepares the canonical selection digest, whose bytes review and
+confirmation reuse only with the exact decision; commitment still checks current
 artifact/selection authority and creates its timestamp at admission. Public
-`ExecutionSet` construction and admission-time validation remain unchanged, and
-the typed receipt follows actual admission, attachment and publication.
+`ExecutionSet` construction and admission-time validation are unchanged, and the
+typed receipt follows actual admission, attachment and publication.
 
-Retention follows the existing plan lifecycle: replacement, exact retirement and
-service close release the state-owned decision. Its selected membership and
-exclusions are bounded by the admitted plan's operations; count/scalar facts are
-fixed-size fields, including one 32-byte digest and its object/slot overhead per
-decision. No sorted digest input, encoded payload or additional operation index
-is retained. Preview operation DTOs are constructed for each response,
-not stored in the decision cache. Exclusions remain newly retained state even
-when membership is shared; the projection-only memory fixture does not measure
-this service retention. Owner tests account for sharing and invalidation rather
-than claiming zero additional memory.
+Desktop Plan view-open captures only a small internal
+revision/state/aggregate summary with the decision, not a per-operation public
+preview; the projection carries its immutable selected membership (sharing the
+decision's frozenset), and later selection edits use a separate revision-checked
+membership read. Artifact identity and selection revision/state are checked again
+after projection construction before the task owner publishes the view. The
+public CLI/API preview remains complete. Plan bulk and folder gestures also
+guard the active view revision, resolve matching operation membership entirely
+under the task owner, and pass one batch to the existing workflow mutation. The
+browser sends no operation-id list, and navigation alone never changes
+selection. Folder gestures expand only toggleable descendants; a safety-disabled
+row stays disabled without making selectable siblings inert.
 
-An exact
-retry recovers the retained command or application receipt; changing any snapshot
-field under the same command id is an intent conflict. In the desktop flow, changed Setup
-or explicit Plan again creates a new task, while the old plan slot stays
-immutable. Plan again asks the backend to resolve the task's admitted
-volume identities into freshly admitted roots; it never submits the old display path
-or copies selection state. Only a failed admission restores `reviewing` today;
-a preflight refusal after successful admission leaves selection committed. M1
-does not add terminal subset retry or reopen that committed selection. Its
-recovery is explicit Plan again, fresh scans, and new review/authorization. This
-also accounts for source or target files removed while freeing disk space;
-neither an old selection digest nor a new free-space reading certifies an
-unchanged filesystem. The direct-service replacement behavior above is not a
-desktop recovery command.
-Folder gestures expand only toggleable descendants; a
-safety-disabled row remains disabled without making selectable siblings inert.
-The execution, baseline, verify and rebaseline registrations supply their
-runtime's `settle_canceled_*` settlement and its `settle_failed_*` settlement
-for a resumed session that fails before running again; the service does not
-decode continuations or decide cancellation or failure policy. Retained `HistoryRunSummaryView`
-exposes primitive lifecycle/watermark fields, filesystem/integrity/recording/
-audit axes, disposition, cancellation, headline, counts, and bounded phases,
-using the same workflow classification source as live result views, plus the
-run's ledger membership (`current`, `earlier`, `unrecorded` or `unknown`, by the
-[DATABASE](DATABASE.md#ledger-instance-and-ids) read rule; `read_ledger=False`
-reads no ledger and reports `unknown`, or `unrecorded` as always). Ordered
-canonical items and reliable receipts are separate bounded page views; a
-`HistoryEventView` exposes sequence/time/schema/body type,
-disposition/hash/link/rejection metadata, and an optional body rather than
-fabricating a live session event for a hash-only receipt. All detail readback
-remains page-bounded. Every current event view requires nested schema version 5;
-byte/size/nanosecond fields in public views are canonical `Scalar64` strings,
-while counts, cursors, and revisions remain exact JavaScript-safe integers.
-The host checks terminal records and reduces ordered v5 events before any
-page read. The browser validates the complete v7 snapshot before adoption,
-including result consistency, lifecycle, identity and timestamps. Python
-snapshot tests cover progress and attempts. Node tests cover snapshot
-admission, stale sessions and terminal presentation. A rejected response
-leaves the previous observation in force.
+A decision lives with the plan: replacement, exact retirement and service close
+release it. Its membership and exclusions are bounded by the admitted plan's
+operations; counts and scalars are fixed-size, including one 32-byte digest. No
+sorted digest input, encoded payload or extra operation index is retained, and
+preview DTOs are built per response, not cached. Exclusions are newly retained
+state even when membership is shared, and the projection-only memory fixture
+does not measure this service retention; owner tests account for sharing and
+invalidation rather than claiming zero added memory.
 
-The reliable-event byte wall is enforced once by `canonical_event_bytes`
-before EventHub mutation. ASCII and mixed-Unicode exact-maximum/plus-one
-cases prove its UTF-8 accounting. Persistence readback retains exact
-timestamp, Unicode, scalar and cross-field validation.
+An exact retry recovers the retained command or application receipt; changing
+any snapshot field under the same command id is an intent conflict. In the
+desktop, changed Setup or explicit Plan again creates a new task while the old
+plan slot stays immutable. Plan again resolves the task's admitted volume
+identities into freshly admitted roots; it never submits the old display path or
+copies selection state. Only a failed admission restores `reviewing`; a preflight
+refusal after successful admission leaves selection committed. M1 adds no
+terminal subset retry and does not reopen that selection. Recovery is explicit
+Plan again, fresh scans, and new review/authorization, which also covers source
+or target files removed to free disk space: neither an old selection digest nor
+a new free-space reading certifies an unchanged filesystem. The direct-service
+replacement above is not a desktop recovery command.
 
-Verify copied reads successful copied paths from the task's retained
-execution binding and uses the existing ordinary-integrity route. It has ordinary
+### Inventory views, Refresh, visibility and Verify copied
+
+Released execution tasks also expose current target-ledger Inventory reads and
+selection, bound to their committed original Plan and retained execution review.
+Opening needs an existing location and performs no native admission or scan.
+Plan reads/detail and exact Close stay available. After the released original
+execution, the same task may run ordinary Verify on successful copied paths or
+its selected Inventory files, Refresh, and change Inventory visibility. Each new
+session has a fresh current request/session; the original Plan request, execution
+session, terminal record and review results stay independent. An existing
+Inventory publication remains readable during later active or paused auxiliary
+sessions, but the current session must be released before selection or another
+activity; live reads create no publication and grant no mutation authority. A
+ledger read has no scan provenance until a scan occurs.
+
+Successful copied paths in partial or linked executions remain eligible for
+ordinary Verify, and new commands may repeat it; equal command replay returns the
+original outcome. The retained summary reports whether any successful copied
+subject exists. It is unavailable until terminal capture, independent of current
+auxiliary activity, and guides the action without replacing start admission.
+
+Inventory tasks retain their exact `InventoryDetails` metadata, including the
+producing scan's exact paths and recursive subtree roots, at task scope before
+terminal release drops runtime request details. The read summary reduces it to a
+bounded scope descriptor and never derives scan coverage from the whole ledger
+projection or the user's row choice. A legitimate initial refusal can have no
+details; that typed unavailability does not prevent custody release. A later scan
+that recorded nothing (refused, canceled or failed) keeps the last
+location-bearing metadata for fresh Refresh admission, while its current terminal
+record keeps the outcome. That metadata's original request identity prevents
+publication as a falsely current snapshot. A check that recorded no scan leaves
+the earlier one published instead, so it can run again at once: the view belongs
+to the check's request, its `scan_request_id` still names the earlier scan, and a
+replaced ledger still refuses it. Close retires the task metadata.
+
+Opening the read view lazily reads one complete ledger snapshot and builds its
+immutable projection, so a projection failure cannot delay or undo terminal
+release. Repeated and concurrent opens reuse one published view. Windows perform
+no ledger read; current detail queries one location-scoped row id and refuses a
+removed or renamed subject. Task/session/request/generation and view revision
+fence adoption. Current durable evidence keeps observed and attested subjects,
+raw scalar values, full native identity and digest provenance separately from
+scan metadata.
+
+[BRIDGE](BRIDGE.md#implemented-command-map) owns the Refresh and visibility
+request rules. The service side of Refresh: it follows the exact current
+request's terminal delivery and successful release, creates a fresh request and
+admits the location anew, keeping only the previously chosen mount as an
+admission hint. A successful start replaces the released session association;
+old exact start receipts remain task-owned until Close. Failed admission restores
+the prior request and delivery, even when the delivery factory was never called.
+Fresh Refresh can recover from a location-less refusal using the current released
+request and prior complete view revision; it never reuses prior root authority.
+The desktop retires its prior session observation when Refresh changes the task's
+session identity, then observes and releases the fresh terminal session.
+
+Task-bound acknowledge/restore require a current complete publication. Execution
+tasks validate its location through the retained original execution binding, with
+no Refresh or synthetic scan metadata; the current released request still owns
+the visibility claim and does not change identity. The service invokes the
+existing conditional row writers and keeps task-owned aggregate receipts; direct
+CLI visibility signatures and tuple results are unchanged. The existing
+association claim holds Close until the invocation settles and excludes Refresh;
+exact successful Close retires only that task's visibility receipts. Registry
+read gestures stay available during the effect. The original aggregate is
+retained before the replacement view is built; a failed build keeps reads, marks
+the publication dirty and refuses another visibility effect until a complete
+reload. Original replay repeats no writes or rebuilds.
+
+Verify copied reads successful copied paths from the task's retained execution
+binding and uses the existing ordinary-integrity route, with ordinary
 session/history identity, bounded latest results and current-session controls.
 There is no manual runtime kind or first-attempt receipt. Its result never
 changes original execution or automatic verification truth.
 
-The public service surface is the public methods of `NamiSyncService` in
-`interfaces/service.py`, which owns their signatures.
+### Session detail ownership and close
 
-The preset methods (M2-B13a) forward primitive workflow views: the runtime owns
-the presets store and fresh admission of each saved location. A change or apply
-returns its refusal as a refused view; the two reads raise only when
-`presets.json` is misplaced on settings or a database file. Saves take `LocationCandidate`
-values the adapter resolved from its own folder slots; no CLI command reaches
-presets. Their bridge commands are in [BRIDGE](BRIDGE.md#preset-values).
+Every admitted execution, inventory, baseline, verify, or rebaseline session
+receives one process-local detail owner: the dispatcher session id maps to its
+execution run id or inventory request id. It is attached before dispatcher
+publication and removed by admission rollback if publication fails, so shutdown
+cannot pass an admitted but unowned detail session. Readback stays available
+until explicit session close. `close_session()` first waits for the dispatcher's
+exact worker/publication/audit retirement fence; only a successful return removes
+that owner and drops the matching runtime details, with the runtime drop done
+after leaving dispatcher and service locks. Timeout, self-close and other
+dispatcher-close failures keep both objects for retry and cannot affect another
+session's details. Service shutdown leaves all owners intact after an incomplete
+dispatcher result or failed runtime close. A successful runtime close clears
+retained plans, execution-start claims and both detail maps, after which the
+service clears the now-ownerless session relation. A dependency-close failure
+keeps all four maps for the same serialized retry.
 
-The History reads forward the runtime's existing readers unchanged and write
-nothing. The desktop reaches `list_history_page`, `get_history_summary` and
-`get_history_items` through the task lifecycle port as plain, task-free reads;
-its commands fix the page sizes and answer reader states in band
-([BRIDGE](BRIDGE.md#history-values)). A summary's `subject_location` is the
-runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
-resolves a location itself, and none words an unfinished purge, forget or
-restore: both show the summary's `unfinished` sentence. The CLI's human output shows a
-recorded or forgotten path beside the id; its `--json` summaries hold all of
-them and `history_holds`.
+### Retained history, results and event limits
 
-The location methods and `list_database_leftovers` (M2-B3a) serve the desktop's
-Locations and Database pages through the same port, again task-free
-([BRIDGE](BRIDGE.md#data-page-values)), as do the check, backup, restore review
-and restore (M2-B3b), whose backup is `listed`: a name looked up among the
-backups beside the database, where the CLI passes a path. The CLI uses the
-location methods and lists leftovers through `check_databases`. The service owns the in-window gates
-of a forget, a purge ([DATABASE](DATABASE.md#forget)) and a ledger restore
-([DATABASE](DATABASE.md#data-protection)), and runs these, a leftover listing or deletion,
-a check, a backup and a History restore one at a time, so none of them makes
-another refuse as in use.
+`HistoryRunSummaryView` exposes primitive lifecycle/watermark fields,
+filesystem/integrity/recording/audit axes, disposition, cancellation, headline,
+counts and bounded phases, using the same workflow classification as live result
+views, plus the run's ledger membership (`current`, `earlier`, `unrecorded` or
+`unknown`, by the [DATABASE](DATABASE.md#ledger-instance-and-ids) read rule;
+`read_ledger=False` reads no ledger and reports `unknown`, or `unrecorded` as
+always). Items and reliable receipts are separate bounded page views; a
+`HistoryEventView` exposes sequence/time/schema/body type,
+disposition/hash/link/rejection metadata and an optional body rather than
+fabricating a live session event for a hash-only receipt. All detail readback
+stays page-bounded. Every current event view requires nested schema version 5;
+byte/size/nanosecond fields in public views are canonical `Scalar64` strings,
+while counts, cursors, and revisions stay exact JavaScript-safe integers. The
+host checks terminal records and reduces ordered v5 events before any page read.
+The browser validates the complete v7 snapshot before adoption, including result
+consistency, lifecycle, identity and timestamps; a rejected response leaves the
+previous observation in force.
 
-The desktop lists reset archives with the backups. Restore looks up each
-exact name again under the same claims. Archives cannot be deleted.
-Database reads and saves pruning days through the CLI's settings owner.
-Each save changes one field and returns both limits. A conflict leaves
-the saved limits in effect. They stay separate from Setup defaults.
-Prune review waits its turn. Commit waits for an automatic batch or a
-file listing and can refuse while other maintenance runs.
-Closing names the prune and waits through recording.
-Only a completed counted prune can enable automatic pruning. A compaction
-failure still counts as completion. A changed pair at the settings write
-leaves the switch off. A failed settings write preserves the prune result
-and reports that automatic pruning could not be enabled.
+The reliable-event byte wall is enforced once, by `canonical_event_bytes`, before
+EventHub mutation. ASCII and mixed-Unicode exact-maximum/plus-one cases prove its
+UTF-8 accounting. Persistence readback keeps exact timestamp, Unicode, scalar and
+cross-field validation.
 
-The desktop starts one worker after ordinary commands open and after
-each successful task settlement, following renderer collection. Passes
-never overlap. Each batch rereads settings in its own service idle
-interval. A waiting start gets the next interval. Manual database work
-goes first after the current batch, and closing prevents another batch.
-Busy History, a refused interval or unreadable settings end the pass
-quietly until another settlement. Completion or failure suppresses
-further passes for that local date in this window. A completed manual
-prune, a History restore here or a switch change clears the failure and
-allows another pass. Nothing schedules work at midnight.
-History shows original counts and pages through the remaining items.
-
-`read_execution_evidence` is a read-only forwarding surface. The runtime owns
-the reusable ledger reader and the workflow owns all five-state attribution.
-The retained-task read resolves requested operation IDs against the workflow's
-retained review and derives the evidence subjects from that review, including
-complete-run target-ownership uniqueness. The service and bridge carry the
-result without reclassifying database facts.
-
-The plan/session lifecycle deliberately has two live service surfaces. The
-session-oriented family is `start_plan`, `reobserve`, `unsubscribe`,
-`close_session`, and `drop_plan`; the CLI currently calls `start_plan`,
-`unsubscribe`, and `close_session`, while the other two remain supported direct
-service operations. The task-bound family is `start_task_setup_plan`,
-`start_task_plan_again`, `start_task_replacement`, `reobserve_task`,
-`release_task_session`, and `close_task`; the desktop bridge reaches them through `TaskLifecyclePort`.
-Neither family is dead code. Both delegate to the same application authority:
-starts use the `TaskLifecycle` command/admission path, both reobservation forms
-share
-`_reobserve_session`, session/task settlement shares `_settle_session`, and
-direct plan drop uses the same exact plan-retirement owner as task settlement.
-
-### Task lifecycle ownership
-
-Exact wire and scalar encoding live in [BRIDGE](BRIDGE.md). Implemented lifecycle is described here; [DEFENSE](DEFENSE.md) owns quantitative authority and boundary policy.
-
-Workflow owns parsing, fresh admission, and canonical Setup. The application
-lifecycle owns command effects, domain-effect receipts, exact task/session
-association, compensation, and logical settlement. Every admitted session,
-including a direct CLI session without a desktop task, receives an application
-association. Dispatcher independently owns session admission, custody,
-concurrency, control, and close. The service-owned `SessionObserver` is
-implemented in `interfaces/session_observer.py`; it alone owns adopted stream,
-callback, thread, and subscription lifetime. External release waits for every
-retained worker. Callback self-release skips self-join but leaves the exact
-physical subscription observer-owned until that callback unwinds, so a
-concurrent external release can still wait truthfully.
-
-The adapter owns bounded command response replay, observation generations,
-terminal evidence, connection and presentation state.
-Its process-live task binds at most one current session and keeps a published
-H2 plan immutable without inventing domain lifecycle or volume locks.
-
-An attachment rejected before execution delivery capture releases its
-reservation. After capture the adapter restores the prior delivery only
-when the original receipt is absent. If reading or publishing that receipt
-fails, complete the response for all participants as uncertain and retain
-its identity in the same bounded response slot. Task listing retries only
-that receipt read outside the registry lock. On reconciliation, preserve
-reduced evidence for an admitted session or restore the released Plan.
-Neither path submits work. Close cannot consume the prior Plan while an
-execution delivery is unresolved.
-
-The page requests that listing itself when Execute ends uncertain. The host
-has finished the original command by then, so a list requested afterwards is
-conclusive. One requested earlier is read again. A listed execution settles
-the attempt. Without one, the attempt ends and the Plan is read again, and
-only a selection that is still editable says that Execution did not start. A
-failed list leaves the attempt held, and selecting the task reads it again.
-
-The lifecycle owns task existence and its capacity slot; the adapter attaches
-delivery state to a slot holder through the delivery factory. This paragraph
-owns the task drop order. Shell close and task close retire the task in the
-lifecycle, which keeps its slot counted until the slot is released after
-detach: the service's one `_drop_task` calls the adapter's `detach` callable,
-passed in by that close call, then frees the slot, then retires per-task
-service and runtime state. `detach` removes, under the registry lock, the task
-entry, both view maps and every start response the task owns, and writes the
-close tombstone; a concurrent close of the same task waits until the first close
-returns before it answers `closed`. A create racing a close therefore meets
-truthful capacity until the slot is released and never finds an adapter entry
-without a slot. If `detach` raises, the slot stays leaked for the process
-lifetime, the task stays listed, and a retried close answers unavailable. A
-failure after `detach` leaves the adapter consistent and a retried close
-replays its tombstone. The lifecycle never calls the adapter under its
-condition.
-
-Only complete review generations and compact overlays become task state.
-Terminal reconciliation repairs delivery gaps; full result items and transient
-hashes never enter JavaScript. Server projections own hierarchy, scope, paging,
-and framing. Task reads rehydrate the UI, exact release removes session custody,
-and close destroys task presentation/receipts. Interfaces follow and recheck
-bridge authority around outside work.
-
-Plan and Inventory sort siblings by filename, size or modification time in
-their server projections. Sort keys derive from workflow-owned facts. New views
-and reset use canonical path-key order. Sorting reorders presentation before
-windowing and preserves domain selection, recursive scope, execution authority
-and execution order.
-Revisions, indexes, anchors and late-response guards follow the shared sorting
-contract. [Sorting contract](PRESENTATION.md#search-filters-sorting-and-follow)
-
-External values are validated before presentation construction. Numeric
-encoding follows bridge/defense domains and identity remains non-arithmetic.
-Execution evidence is an atomic ledger view, never later-start authority; exact
-classification lives in the bridge and [DATABASE.md](DATABASE.md).
-
-`DatabaseContractView` contains `state`, `reason`, `facts` and `guidance`, for
-in-process callers only: no bridge command returns it. The guidance states the
-condition, and [each interface words the next step](#database-guidance); reset
-directions are reserved for confirmed incompatibility on stable evidence.
-Observed cold-file drift receives bounded validation retries and then retry
-guidance without reset advice. Its validation method is strictly read-only and
-classifies the ledger/history mains plus WAL/SHM/journal sidecars as fresh,
-ready, migration-required, incomplete (one database missing), or refused.
-Initialization is a separate call and
-never resets an existing file. Adoption, used only by the desktop once it has
-pinned a ready pair's files, adopts both databases and validates the pair live;
-a pair it cannot adopt gets the cold classification's result. Upgrade is another separate call, made before
-the process opens either database: it migrates an older pair, or, when the
-caller permits creation (`create`; desktop startup does, a CLI command only
-with roots), creates the missing database of an incomplete pair after
-migrating the present one when NamiSync 0.1.0 wrote it, and returns any other
-pair unchanged. It returns the
-resulting contract and, to in-process callers only, the role, source schema
-version and backup path of each database it migrated, and the role and path of each database it
-created (no bridge shape carries them;
-[DATABASE](DATABASE.md#migration)). Check, backup and restore
-are three more, made whether or not the process has the databases open and on the
-pair as found, never migrating, completing or creating: each returns the
-workflow's result (`DatabasePairCheck`, `DatabasePairBackup`,
-`DatabasePairRestore`, to which the service adds the command line for a
-restore that must wait until NamiSync is closed), none exported from the service
-module. The CLI prints them
-([COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the bridge projects them
-for the Locations and Database pages ([BRIDGE](BRIDGE.md#data-page-values)). Sync and location CLI
-compositions validate, and migrate a NamiSync 0.1.0 pair or complete an
-incomplete one, before their first admission; fresh sync review remains
-database-free until execution commitment.
-Execution, inventory, integrity, and direct inventory-visibility mutations
-revalidate and ensure the pair before any history observer can open. The
-standalone read-only history composition intentionally does not require or
-create its missing ledger peer. Typed admission refusals, including its first
-history read, use CLI exit 3; other history read failures retain exit 4.
-
-History summary/page limits are `1..256`. Omitting `through_order` or
-`through_seq` starts a fresh traversal and captures the current durable
-watermark in the read transaction; callers reuse that returned watermark on
-later pages for a stable prefix while recording continues. A later item page
-also repeats the first's `removed_item_count`
-([History](HISTORY.md#pruning)). Caller-supplied event
-watermarks are inclusive upper bounds in a sequence space where omitted lossy
-events create legitimate gaps. Pages decode and return at most the requested
-limit; an indexed lookahead decides whether more reliable events exist.
-Summaries decode no event payloads and may represent a nonterminal run as
-`completion_status="incomplete"`, with nullable terminal axes plus its current
-state, phase, committed sequence, item count, and commit time. After a restart
-the service exposes that committed prefix as incomplete; it does not infer
-`INTERRUPTED` or claim execution resumability without M2 custody.
-
-If a fresh event traversal's `after_seq` is ahead of the durable window, its
-empty page reports the durable `through_seq`, preserves the supplied cursor as
-`next_after_seq`, and sets `has_more=False`. That traversal is complete; a later
-check omits `through_seq` again rather than combining the older watermark with
-the preserved cursor. Explicitly supplying a watermark below `after_seq`
-remains invalid. Every request also verifies the run's official maximum event
-sequence, even when traversing an older fixed watermark.
+[HISTORY](HISTORY.md#incomplete-runs) owns incomplete runs, which the service
+exposes after a restart without inferring `INTERRUPTED` or claiming execution can
+resume, and its [read shapes](HISTORY.md#bounded-readback) own page limits
+(`1..256`) and watermarks; [pruning](HISTORY.md#pruning) owns `removed_item_count`.
 
 Reliable-event pages are the catch-up source after an ordinary subscriber
 reports `Gap`: retain the last successfully applied non-`Gap` sequence rather
@@ -523,254 +320,482 @@ traversal if live replay or durability advanced again. Missing sequence numbers
 may be lossy `Progress` events, which history deliberately does not retain, and
 are not themselves durable history loss.
 
-`admit_location_candidate()` exposes the workflow-owned typed candidate result
-for literal input or remembered identity; `remembered_locations()` returns its
-bounded source, target and pair suggestions and, read in the same transaction,
-the instance id of the ledger they name locations of. A candidate remembered
-from them carries it, and admission raises `RememberedLocationReplaced` when the
-ledger it looks the id up in is another one; a restore changes that instance
-([DATABASE](DATABASE.md#ledger-instance-and-ids)). An id typed on the command
-line carries none. Their immutable types remain with
-the workflow owner rather than becoming a second service/bridge view registry.
-Fresh Plan and Inventory starts display their review shells as soon as the
-local attempt begins: Checking folders precedes dispatch, then Planning or
-Scanning. This presentation does not admit a task or publish partial results.
-The original start delivery retains custody, including its explicit Check
-outcome action and unknown-outcome fence; a definitive admission refusal
-returns to editable Setup. An admitted session retains its shell through
-terminal delivery, release and review loading or failure. Plan again and batch
-starts retain their existing task/coordinator ownership.
+### Presets, History, Data pages and database maintenance
 
-Typed/picker/recent Setup commands adapt these application APIs. Reading
-suggestions or admitting a candidate creates
-no task, session, location, mapping, run or recent activity.
+The preset methods (M2-B13a) forward primitive workflow views: the runtime owns
+the presets store and fresh admission of each saved location. A change or apply
+returns its refusal as a refused view; the two reads raise only when
+`presets.json` is misplaced on settings or a database file. Saves take
+`LocationCandidate` values the adapter resolved from its own folder slots; no CLI
+command reaches presets. Bridge commands: [BRIDGE](BRIDGE.md#preset-values).
 
-The desktop's separate `probe_recent_pairs` read composes remembered pairs and
-the existing fresh candidate resolver without issuing choice/continuation slots.
-It returns the ledger instance of the pairs it probed with at most five pair
-identity tuples and raw endpoint states, deduping at most ten location probes.
-Availability is presentation evidence only; selecting an online pair and
-starting still use ordinary fresh admission. The browser loads Setup before
-probing, coalesces refreshes and rejects superseded, identity-mismatched or
-other-ledger observations. No background polling is introduced.
+The History reads forward the runtime's readers unchanged and write nothing. The
+desktop reaches `list_history_page`, `get_history_summary` and
+`get_history_items` through the task lifecycle port as plain, task-free reads;
+its commands fix page sizes and answer reader states in band
+([BRIDGE](BRIDGE.md#history-values)). A summary's `subject_location` is the
+runtime's display lookup ([HISTORY](HISTORY.md#incomplete-runs)); no adapter
+resolves a location itself, and none words an unfinished purge, forget or
+restore: both show the summary's `unfinished` sentence. The CLI's human output
+shows a recorded or forgotten path beside the id; its `--json` summaries hold all
+of them and `history_holds`.
 
-Location starts use the same candidate admission route, preserving their
-existing five-state resolution synchronously before dispatcher
-admission and return a primitive `LocationSession`. An unresolved binding raises
-`LocationResolutionError` with a `LocationResolutionView`; the adapter renders
-offline, ambiguous, missing-root, and unavailable-root guidance without
-starting work. `LocationResolutionView` carries primitive state, root/id,
-selected mount, candidates, and detail.
-`InventoryDetailsView` adds request/scope, observed/missing counts,
-completeness, and primitive typed warnings. `InventoryRowView` carries
-primitive path/presence/evidence fields. `list_inventory()`,
-`list_unacknowledged_missing()`, `list_stale_inventory()`, and
-`mapping_ids_for_location()` expose role-free reads without leaking
-repositories or domain objects. Visibility mutations return the recorder's
-typed disposition per row; a retry reuses the gesture id, derived per-row
-receipt ids, and the original UTC timestamp.
+The location methods, `list_database_leftovers` (M2-B3a), and check, backup,
+restore review and restore (M2-B3b) serve the desktop's Locations and Database
+pages through the same task-free port ([BRIDGE](BRIDGE.md#data-page-values)).
+The desktop restores a `listed` backup, a name looked up among the backups beside
+the database, where the CLI passes a path. The desktop lists reset archives with
+the backups; restore looks up each exact name again under the same claims, and
+archives cannot be deleted. The CLI uses the location methods and lists leftovers
+through `check_databases`. The service owns the in-window gates of a forget, a
+purge ([DATABASE](DATABASE.md#forget)) and a ledger restore
+([DATABASE](DATABASE.md#data-protection)), and runs these, a leftover listing or
+deletion, a check, a backup and a History restore one at a time, so none of them
+makes another refuse as in use.
 
-The id-based location form rejects an explicit empty collection and ids from a
-different location. Row ids remain exact subjects. Folder node ids resolve
-through the location-scoped workflow tree using the bridge-owned opaque codec.
-Refresh carries a recursive subtree root so it can discover new descendants,
-while integrity freezes the indexed subtree to exact paths before admission.
-Path-based CLI calls retain their existing full/exact behavior.
-The desktop Inventory view separately owns a file selection
-([initial state](PRESENTATION.md#views-windows-and-selection)).
-Its bounded node gesture resolves matching files across complete server-side scope, requires the
-current released publication and advances the existing view revision. It does
-not call the location service, claim a session, or decide baseline/verify/
-rebaseline eligibility. Folder/header/highlighted-range gestures respect current
-search/facets, including collapsed and off-window matches. Total selection still
-includes hidden files; starts freeze that complete selection. Independent
-revisioned highlights reuse Plan's range reducer, without its operation policy.
-Replacement retains surviving exact file selection and highlighted node identities,
-including anchor/focus, within the same location; advancing revisions reject old gestures.
-No view, first or replacement, starts with a file acknowledged as missing selected:
-hidden by default, it would make every check of the selection report it missing. The
-user can still select it under the Acknowledged filter, until the next replacement.
-Inventory tasks also admit ordinary baseline, verify and confirmed rebaseline
-sessions after exact prior release. They retain task kind `inventory` and have no
-Plan token. `task-integrity` associations can be followed by another ordinary
-operation or Refresh; original start receipts remain recoverable until Close.
-The adapter freezes nonempty selected file paths at the current publication
-revision before admission. Empty selection is never a full-location request.
-Each newly admitted ordinary session replaces the latest ordinary result overlay;
-failed admission restores the prior session, publication and results. Pause,
-resume and cancel require the exact current ordinary task/session.
-Read-only Follow lookup uses that same current association and its frozen scope,
-while the displayed Inventory publication may precede the auxiliary request.
-It resolves current integrity-item identity through the retained projection,
-without admitting effects or changing scope. BRIDGE owns request validation and
-PRESENTATION owns visible-ancestor and passive reveal behavior.
+Database reads and saves pruning days through the CLI's settings owner. Each save
+changes one field and returns both limits; a conflict leaves the saved limits in
+effect. They stay separate from Setup defaults. Prune review waits its turn.
+Commit waits for an automatic batch or a file listing and can refuse while other
+maintenance runs. Closing names the prune and waits through recording. Only a
+completed counted prune can enable automatic pruning; a compaction failure still
+counts as completion. A changed pair at the settings write leaves the switch off.
+A failed settings write preserves the prune result and reports that automatic
+pruning could not be enabled.
 
-Terminal release captures ordinary results before Dispatcher/detail cleanup and
-retains the actual workflow scan details for current-ledger publication. Result
-facts are bound to request/session/mode/location/row and remain separate from
-ledger evidence, execution outcomes and automatic verification. Live loss is
-marked incomplete until terminal reconciliation replaces the complete map,
-including an empty result. Refresh retains these prior activity facts; Close
-retires them. Standalone desktop controls expose these starts and current-session
-controls with bounded row/detail results. Execution tasks reuse these ordinary
-sessions for selected current-state Verify or server-derived copied-file scope.
-Successful copied paths may be verified again after partial or linked executions;
-the action neither changes checkbox selection nor rewrites execution truth.
+The desktop starts one automatic-pruning worker after ordinary commands open and
+after each successful task settlement, following renderer collection. Passes
+never overlap. Each batch rereads settings in its own service idle interval; a
+waiting start gets the next interval, manual database work goes first after the
+current batch, and closing prevents another batch. Busy History, a refused
+interval or unreadable settings end the pass quietly until another settlement.
+Completion or failure suppresses further passes for that local date in this
+window. A completed manual prune, a History restore here or a switch change
+clears the failure and allows another pass. Nothing schedules work at midnight.
+History shows original counts and pages through the remaining items.
+
+`read_execution_evidence` is a read-only forwarding surface. The runtime owns the
+reusable ledger reader and the workflow owns all five-state attribution. The
+retained-task read resolves requested operation IDs against the workflow's
+retained review and derives the evidence subjects from it, including
+complete-run target-ownership uniqueness. The service and bridge carry the result
+without reclassifying database facts.
+
+### Two lifecycle surfaces
+
+The plan/session lifecycle deliberately has two live service surfaces. The
+session-oriented family is `start_plan`, `reobserve`, `unsubscribe`,
+`close_session` and `drop_plan`; the CLI calls `start_plan`, `unsubscribe` and
+`close_session`, and the other two remain supported direct service operations.
+The task-bound family is `start_task_setup_plan`, `start_task_plan_again`,
+`start_task_replacement`, `reobserve_task`, `release_task_session` and
+`close_task`; the desktop bridge reaches them through `TaskLifecyclePort`.
+Neither family is dead code. Both delegate to the same application authority:
+starts use the `TaskLifecycle` command/admission path, both reobservation forms
+share `_reobserve_session`, session/task settlement shares `_settle_session`, and
+direct plan drop uses the same exact plan-retirement owner as task settlement.
+
+### Task lifecycle ownership
+
+Exact wire and scalar encoding live in [BRIDGE](BRIDGE.md);
+[DEFENSE](DEFENSE.md) owns quantitative authority and boundary policy.
+
+#### Owners
+
+Workflow owns parsing, fresh admission, and canonical Setup. The application
+lifecycle owns command effects, domain-effect receipts, exact task/session
+association, compensation, and logical settlement. Every admitted session,
+including a direct CLI session with no desktop task, receives an application
+association. Dispatcher independently owns session admission, custody,
+concurrency, control, and close. The service-owned `SessionObserver`
+(`interfaces/session_observer.py`) alone owns adopted stream, callback, thread,
+and subscription lifetime. External release waits for every retained worker;
+callback self-release skips self-join but leaves the exact physical subscription
+observer-owned until that callback unwinds, so a concurrent external release can
+still wait truthfully. The adapter owns bounded command response replay,
+observation generations, terminal evidence, connection and presentation state.
+Its process-live task binds at most one current session and keeps a published H2
+plan immutable without inventing domain lifecycle or volume locks.
+
+#### Task drop order
+
+The lifecycle owns task existence and its capacity slot; the adapter attaches
+delivery state to a slot holder through the delivery factory. This paragraph owns
+the task drop order. Shell close and task close retire the task in the lifecycle,
+which keeps its slot counted until the slot is released after detach: the
+service's one `_drop_task` calls the adapter's `detach` callable, passed in by
+that close call, then frees the slot, then retires per-task service and runtime
+state. `detach` removes, under the registry lock, the task entry, both view maps
+and every start response the task owns, and writes the close tombstone; a
+concurrent close of the same task waits until the first close returns before it
+answers `closed`. A create racing a close therefore meets truthful capacity until
+the slot is released and never finds an adapter entry without a slot. If `detach`
+raises, the slot stays leaked for the process lifetime, the task stays listed, and
+a retried close answers unavailable. A failure after `detach` leaves the adapter
+consistent and a retried close replays its tombstone. The lifecycle never calls
+the adapter under its condition.
+
+#### Uncertain execution admission
+
+An attachment rejected before execution delivery capture releases its
+reservation. After capture the adapter restores the prior delivery only when the
+original receipt is absent. If reading or publishing that receipt fails, complete
+the response for all participants as uncertain and retain its identity in the
+same bounded response slot. Task listing retries only that receipt read, outside
+the registry lock. On reconciliation, preserve reduced evidence for an admitted
+session or restore the released Plan. Neither path submits work. Close cannot
+consume the prior Plan while an execution delivery is unresolved.
+
+The page requests that listing itself when Execute ends uncertain. The host has
+finished the original command by then, so a list requested afterwards is
+conclusive; one requested earlier is read again. A listed execution settles the
+attempt. Without one, the attempt ends and the Plan is read again, and only a
+selection that is still editable says that Execution did not start. A failed list
+leaves the attempt held, and selecting the task reads it again.
+
+#### Review state
+
+Only complete review generations and compact overlays become task state. Terminal
+reconciliation repairs delivery gaps; full result items and transient hashes
+never enter JavaScript. Server projections own hierarchy, scope, paging, and
+framing. Task reads rehydrate the UI, exact release removes session custody, and
+close destroys task presentation/receipts. Interfaces follow and recheck bridge
+authority around outside work. External values are validated before presentation
+construction; numeric encoding follows bridge/defense domains and identity stays
+non-arithmetic. Execution evidence is an atomic ledger view, never later-start
+authority ([classification](PRESENTATION.md#retained-execution-review-and-evidence-classification),
+[DATABASE.md](DATABASE.md)). Plan and Inventory sort siblings by filename, size
+or modification time in their server projections
+([sorting contract](PRESENTATION.md#search-filters-sorting-and-follow)).
+
+#### Database contract, upgrade and maintenance calls
+
+`DatabaseContractView` contains `state`, `reason`, `facts` and `guidance`, for
+in-process callers only: no bridge command returns it. The guidance states the
+condition, and [each interface words the next step](#database-guidance); reset
+directions are reserved for confirmed incompatibility on stable evidence.
+Observed cold-file drift receives bounded validation retries and then retry
+guidance without reset advice. Validation is strictly read-only and classifies
+the ledger/history mains plus WAL/SHM/journal sidecars as fresh, ready,
+migration-required, incomplete (one database missing), or refused.
+Initialization is a separate call and never resets an existing file. Adoption,
+used only by the desktop once it has pinned a ready pair's files, adopts both
+databases and validates the pair live; a pair it cannot adopt gets the cold
+classification's result. Upgrade is another separate call, made before the
+process opens either database: it migrates an older pair, or, when the caller
+permits creation (`create`; desktop startup does, a CLI command only with
+roots), creates the missing database of an incomplete pair after migrating the
+present one when NamiSync 0.1.0 wrote it, and returns any other pair unchanged.
+It returns the resulting contract and, to in-process callers only, the role,
+source schema version and backup path of each database it migrated, and the role
+and path of each database it created; no bridge shape carries them
+([DATABASE](DATABASE.md#migration)).
+
+Check, backup and restore are three more calls, made whether or not the process
+has the databases open and on the pair as found, never migrating, completing or
+creating: each returns the workflow's result (`DatabasePairCheck`,
+`DatabasePairBackup`, `DatabasePairRestore`, to which the service adds the command
+line for a restore that must wait until NamiSync is closed), none exported from
+the service module. The CLI prints them
+([COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the bridge projects them for
+the Locations and Database pages ([BRIDGE](BRIDGE.md#data-page-values)). Sync and
+location CLI compositions validate, and migrate a NamiSync 0.1.0 pair or complete
+an incomplete one, before their first admission; fresh sync review stays
+database-free until execution commitment. Execution, inventory, integrity, and
+direct inventory-visibility mutations revalidate and ensure the pair before any
+history observer can open. The standalone read-only history composition
+intentionally does not require or create its missing ledger peer. Typed admission
+refusals, including its first history read, use CLI exit 3; other history read
+failures keep exit 4.
+
+#### Location admission and recent pairs
+
+`admit_location_candidate()` exposes the workflow-owned typed candidate result for
+literal input or remembered identity; `remembered_locations()` returns its bounded
+source, target and pair suggestions and, read in the same transaction, the
+instance id of the ledger they name locations of. A candidate remembered from them
+carries it, and admission raises `RememberedLocationReplaced` when the ledger it
+looks the id up in is another one; a restore changes that instance
+([DATABASE](DATABASE.md#ledger-instance-and-ids)). An id typed on the command line
+carries none. Their immutable types remain with the workflow owner rather than
+becoming a second service/bridge view registry. Reading suggestions or admitting a
+candidate creates no task, session, location, mapping, run or recent activity.
+
+The desktop's `probe_recent_pairs` read composes remembered pairs and the existing
+fresh candidate resolver without issuing choice/continuation slots. It returns the
+ledger instance it probed with at most five pair identity tuples and raw endpoint
+states, deduping to at most ten location probes. Availability is presentation
+evidence only; selecting an online pair and starting still use ordinary fresh
+admission. The browser loads Setup before probing, coalesces refreshes and rejects
+superseded, identity-mismatched or other-ledger observations. There is no
+background polling.
+
+Fresh Plan and Inventory starts show their review shells as soon as the local
+attempt begins: Checking folders precedes dispatch, then Planning or Scanning.
+This presentation admits no task and publishes no partial results. The original
+start delivery keeps custody, including its explicit Check outcome action and
+unknown-outcome fence; a definitive admission refusal returns to editable Setup.
+An admitted session keeps its shell through terminal delivery, release and review
+loading or failure. Plan again and batch starts keep their existing
+task/coordinator ownership.
+
+Location starts use the same candidate admission route, keeping their five-state
+resolution synchronously before dispatcher admission, and return a primitive
+`LocationSession`. An unresolved binding raises `LocationResolutionError` with a
+`LocationResolutionView` (state, root/id, selected mount, candidates, detail);
+the adapter renders offline, ambiguous, missing-root and unavailable-root guidance
+without starting work. `InventoryDetailsView` adds request/scope,
+observed/missing counts, completeness and typed warnings. `list_inventory()`,
+`list_unacknowledged_missing()`, `list_stale_inventory()` and
+`mapping_ids_for_location()` expose role-free reads without leaking repositories
+or domain objects. Visibility mutations return the recorder's typed disposition
+per row; a retry reuses the gesture id, derived per-row receipt ids, and the
+original UTC timestamp. The id-based location form rejects an explicit empty
+collection and ids from a different location. Row ids remain exact subjects.
+Folder node ids resolve through the location-scoped workflow tree using the
+bridge-owned opaque codec. Refresh carries a recursive subtree root so it can
+discover new descendants, while integrity freezes the indexed subtree to exact
+paths before admission. Path-based CLI calls keep their full/exact behavior.
+
 If a queued or resumed activity becomes unresolved at wake-up, its retained
 `InventoryDetailsView` carries the same state/candidates and the CLI renders the
 same corrective guidance. A provisional ambiguous binding exposes no selected
 mount; only an actual prior explicit choice is reported as selected.
 
-Session-creating plan, execution, inventory, and integrity commands use bounded
-command-id stripes for same-command single flight while disjoint commands may
+#### Inventory selection and ordinary integrity
+
+The desktop Inventory view separately owns a file selection, bounded node gestures
+over the complete server-side scope, and independent revisioned highlights;
+[PRESENTATION](PRESENTATION.md#views-windows-and-selection) owns their behavior,
+including that no view starts with a file acknowledged as missing selected (hidden
+by default, it would make every check of the selection report it missing). The
+gesture does not call the location service, claim a session, or decide
+baseline/verify/rebaseline eligibility. Folder, header and highlighted-range
+gestures respect the current search/facets, including collapsed and off-window
+matches, and an acknowledged file can still be selected under the Acknowledged
+filter until the next replacement. Total selection includes hidden files, and
+starts freeze that complete selection.
+
+Inventory tasks admit ordinary baseline, verify and confirmed rebaseline sessions
+only after exact prior release. They keep task kind `inventory` and have no Plan
+token. `task-integrity` associations can be followed by another ordinary operation
+or Refresh; original start receipts stay recoverable until Close. The adapter
+freezes nonempty selected file paths at the current publication revision before
+admission. Empty selection is never a full-location request. Each newly admitted
+ordinary session replaces the latest ordinary result overlay; failed admission
+restores the prior session, publication and results. Pause, resume and cancel
+require the exact current ordinary task/session. Read-only Follow lookup uses that
+same current association and its frozen scope, while the displayed publication may
+precede the auxiliary request; it admits no effects and changes no scope
+([PRESENTATION](PRESENTATION.md#search-filters-sorting-and-follow)).
+
+Terminal release captures ordinary results before Dispatcher/detail cleanup and
+keeps the actual workflow scan details for current-ledger publication. Result
+facts are bound to request/session/mode/location/row and stay separate from ledger
+evidence, execution outcomes and automatic verification. Live loss is marked
+incomplete until terminal reconciliation replaces the complete map, including an
+empty result. Refresh keeps these activity facts; Close retires them. Execution
+tasks reuse these ordinary sessions for selected current-state Verify or
+server-derived copied-file scope; the action neither changes checkbox selection
+nor rewrites execution truth.
+
+#### Receipts and response custody
+
+Session-creating plan, execution, inventory and integrity commands use bounded
+command-id stripes for same-command single flight, while disjoint commands may
 enter lower application work concurrently. `TaskLifecycle` is the sole
 domain-effect receipt authority and owns exact session associations; Dispatcher
 custody is not a receipt lifetime. Every admitted direct or task-bound session
 receives an application association before publication.
 
-Desktop transport retains original responses for the effect/lifecycle
-commands listed in BRIDGE, using existing bounded custody. Read-only observation
-cannot call the mutation handler or replace application effect receipts. A bounded
-observation round reports pending or unavailable communication without abandoning
-the original promise; late valid completion reaches its issuing owner. [Current-state
-commands](BRIDGE.md#current-state-command-recovery) instead use revisioned refresh or deliberate folder rechoice,
-without claiming that current state proves an earlier effect's outcome. Retained
-originals remain recoverable until capture/ACK (including fixed unusable result
-classification) or document/host
-ownership ends; actual worker settlement remains independent. BRIDGE owns the
-wire shape, bounds, acknowledgment ordering and observation budgets. CLI and
-direct service behavior retain their existing contracts.
-Each issuing page owner retains the bridge's stable recovery handle instead of
-copying its pending, checking and unavailable state. Review uncertainty stays on
-its retained review and execution-control observation on its issuing control
-attempt; workflow stages and exact ownership guards remain page responsibilities.
-Execution and ordinary Inventory start/control callbacks share only owned-handle
-attachment and repaint. Their callers retain the ownership predicate and feedback,
-including independent Cancel and Refresh's feedback-only notifications. Result
-settlement and Check routing remain with those callers and the original bridge
-attempt; sharing does not add a second request or recovery state machine.
-An explicit Close after a fixed
-review/control error uses the existing exact task/session cleanup; it neither
-replays the uncertain action nor claims its outcome is known.
+Direct start receipts retire after successful direct `close_session`. A task start
+receipt survives terminal-session release and retires only at task close.
+Selection-mutation receipts survive artifact replacement and retire with the exact
+plan on `drop_plan` or service shutdown. Other application receipts retire with
+their owning session, plan, task, or service shutdown. Receipt lookup joins an
+active direct close or full task close rather than replaying a closing session;
+task replay stays available during terminal-session release.
 
-Direct start receipts retire after successful direct `close_session`. A task
-start receipt survives terminal-session release and retires only at task close.
-Selection-mutation receipts survive artifact replacement and retire with the
-exact plan on `drop_plan` or service shutdown. Other application receipts retire
-with their owning session, plan, task, or service shutdown. Receipt lookup joins
-an active direct close or full task close rather than replaying a closing
-session; task replay remains available during terminal-session release.
+Desktop transport retains original responses for the effect/lifecycle commands
+[BRIDGE](BRIDGE.md#original-result-observation) lists, with its bounds, ACK order
+and observation budgets. Read-only observation cannot call the mutation handler or
+replace application effect receipts, and
+[current-state commands](BRIDGE.md#current-state-command-recovery) claim nothing
+about an earlier effect's outcome. Page owners keep the bridge's recovery handle
+rather than copying its pending, checking and unavailable state. Execution and
+ordinary Inventory start/control callbacks share only owned-handle attachment and
+repaint; callers keep the ownership predicate and feedback, including independent
+Cancel and Refresh's feedback-only notifications, and settlement and Check routing
+stay with them and the original bridge attempt. CLI and direct service behavior
+are unchanged.
 
-The adapter may independently retain bounded transport-response replay for
-plan/inventory starts, Plan again, replacements, Inventory Refresh and ordinary integrity starts. One entry contains only command id, wire intent, in-flight/result
-delivery state, and an exact `TaskStartView`; it contains no resolved root,
-session association, compensation, observer resource, or cleanup authority. A
-retained successful response may therefore replay before resolving expired or
-evicted source/target slots. A fresh resolution refusal for which no response is
-retained creates no application receipt, association, observer, or dispatcher
-session. Inventory Refresh and ordinary integrity starts additionally retain their original failure result at
-the adapter until task Close, preventing the same command from becoming a new
-activity after admission conditions change. Other start refusals are not cached.
+The adapter may also keep bounded transport-response replay for plan/inventory
+starts, Plan again, replacements, Inventory Refresh and ordinary integrity starts.
+One entry holds only command id, wire intent, in-flight/result delivery state and
+an exact `TaskStartView`; it holds no resolved root, session association,
+compensation, observer resource or cleanup authority. A retained successful
+response may therefore replay before resolving expired or evicted source/target
+slots. A fresh resolution refusal with no retained response creates no application
+receipt, association, observer or dispatcher session. Inventory Refresh and
+ordinary integrity starts also keep their original failure result at the adapter
+until task Close, so the same command cannot become a new activity after admission
+conditions change. Other start refusals are not cached.
 
-`TaskLifecyclePort` exposes lifecycle-only shell create/close; Setup option
-reads, preparation and default commits; task-bound starts (Setup plan and
-inventory, inventory refresh and integrity, Plan again, replacement and execution) and
+#### Shell tasks, claims and the Setup record
+
+`TaskLifecyclePort` exposes lifecycle-only shell create/close; Setup option reads,
+preparation and default commits; task-bound starts (Setup plan and inventory,
+inventory refresh and integrity, Plan again, replacement and execution) and
 execution recovery; task-bound reads of plan setup, projections, selection
 membership, inventory detail, a released scan's details, execution summary, items
 and evidence, integrity items and copied paths; inventory visibility changes;
-cancellation, pause and resume, Pause all, Resume all and Cancel all across task sessions,
-exact task/session reobservation, terminal-session release,
-and task close. A shell owns only its task id; it creates no request, plan,
-session, observer, or domain result. The application mints the task id and
-supplies it to the factory before publication or dispatcher admission. A
-factory may create provisional adapter state; its own call frame discards that
-state on failure, and no application or service rollback refers back into the
-adapter. The web registry enumerates only successfully published tasks.
-Follow-up delivery factories share one typed private snapshot and capture/restore
-owner. Their callers retain admission, effect ordering and the different result-map
-copy policies. Rollback restores prior delivery and execution facts under the task
-condition while advancing generation to retire the previous sink.
+cancel, pause and resume, Pause all, Resume all and Cancel all across task
+sessions; exact task/session reobservation; terminal-session release; and task
+close. It exposes no raw unsubscribe, dispatcher/session close, plan drop,
+compensation, stream or rollback primitive
+([ARCHITECTURE](ARCHITECTURE.md#410-interfaces)).
+
+A shell owns only its task id; it creates no request, plan, session, observer or
+domain result. The application mints the task id and supplies it to the factory
+before publication or dispatcher admission. A factory may create provisional
+adapter state; its own call frame discards it on failure, and no application or
+service rollback refers back into the adapter. The web registry enumerates only
+successfully published tasks. Follow-up delivery factories share one typed private
+snapshot and capture/restore owner; callers keep admission, effect ordering and
+their different result-map copy policies. Rollback restores prior delivery and
+execution facts under the task condition while advancing generation to retire the
+previous sink.
 Transition summaries and installed diagnostics read named snapshot fields.
 
 The same lifecycle owner atomically claims a published blank task for its first
 plan or inventory session, preserving attach-before-schedulability. Competing
 starts cannot attach two sessions; refusal rolls back that claim and leaves the
-original shell. A single Close of a blank task is refused while a start that has
-attached is not yet published or undone, and changes nothing: claiming the task
+original shell. A single Close of a blank task is refused, changing nothing, while
+a start that has attached is not yet published or undone, as claiming the task
 would end that start's delivery. Once the start is published, Close names its
 session; once it is undone, the task is blank and closes. A start undoes only what
-its own attachment set, because after a refused one the next start may already hold
-the task ([BUG-0481](BUGS.md#bug-0481)). Every start claim and start replay refusal, execution
-included, maps through the service's one start-error table to a port error, so
-none reaches the bridge raw; BRIDGE [Fixed errors](BRIDGE.md#fixed-errors) owns
-the codes. Close joins the existing owner transition. Inventory records
-its own kind and retires its exact detail without inventing a plan or mapping.
-Each started task has one Setup record on the lifecycle owner (M2-B9a): its kind, its
-options, and per folder the admitted volume identity and relative path. It holds
-no ledger id, drive letter or absolute path, is published with the first session
-and stays whether that session completes, fails or is canceled before any plan
-or scan. It is process memory: nothing is written to disk, and it ends with the
-task. Plan again, its readiness and Edit setup all read this record; the plan
-artifact adds only the mounts it was reviewed at, as a place to look for the
-volume. `task_port.admit_task_setup` finds the folders again by identity
-through the presets' admission, never by an earlier letter. Without a mount to
-look at, a volume mounted only in a folder reads as offline there, as it does
-for a preset ([BUG-0474](BUGS.md#bug-0474)). The web registry keeps the started display paths for wording only, and decides
-whether Edit setup is offered (`can_edit`): a started Setup, no session running, paused or
-held, and no close in progress. That lets a draft open; it is not eligibility to
-replace the task, and it can stay true briefly while an execution start is in
-transition, until the new session is attached.
+its own attachment set, because after a refused one the next start may already
+hold the task ([BUG-0481](BUGS.md#bug-0481)). Every start claim and start replay
+refusal, execution included, maps through the service's one start-error table to a
+port error, so none reaches the bridge raw; BRIDGE
+[Fixed errors](BRIDGE.md#fixed-errors) owns the codes. Close joins the existing
+owner transition. Inventory records its own kind and retires its exact detail
+without inventing a plan or mapping.
+
+Each started task has one Setup record on the lifecycle owner (M2-B9a): kind,
+options, and per folder the admitted volume identity and relative path. It holds no
+ledger id, drive letter or absolute path, is published with the first session and
+stays whether that session completes, fails or is canceled before any plan or
+scan. It is process memory: nothing is written to disk, and it ends with the task.
+Plan again, its readiness and Edit setup all read this record; the plan artifact
+adds only the mounts it was reviewed at, as a place to look for the volume.
+`task_port.admit_task_setup` finds the folders again by identity through the
+presets' admission, never by an earlier letter. Without a mount to look at, a
+volume mounted only in a folder reads as offline there, as for a preset
+([BUG-0474](BUGS.md#bug-0474)). The web registry keeps the started display paths
+for wording only, and decides whether Edit setup is offered (`can_edit`): a started
+Setup, no session running, paused or held, and no close in progress. That lets a
+draft open; it is not eligibility to replace the task, and it can stay true briefly
+while an execution start is in transition, until the new session is attached.
 
 Task enumeration stays lightweight; `read_setup` returns one default/frozen
 snapshot, keeping roots and options out of aggregate lists and small async
-responses. The browser's serial pair coordinator uses ordinary independent
-starts and never rolls back previously admitted rows.
+responses. The browser's serial pair coordinator uses ordinary independent starts
+and never rolls back previously admitted rows. Plan task records keep the
+workflow's exact `sync-plan` kind across the service and browser boundary;
+database history is independent of task presentation cleanup.
 
 The page adopts an admitted Plan, inventory or Plan-again start's exact task,
-request and session identity before refreshing the task list and invalidates
-list reads launched before admission. A newly observed session starts active
-and unreleased; a late start receipt for the already observed session preserves
-its newer state and release observations.
-Task-list observation failure cannot restore the prior terminal presentation.
-Replacing a session stops its prior observation before attaching the new one. Callbacks
-from the old session cannot update or release its replacement. A session change
-implies execution only for the same sync-plan request, so a fresh Plan request
-does not inherit execution state from a retained review.
+request and session identity before refreshing the task list and invalidates list
+reads launched before admission. A newly observed session starts active and
+unreleased; a late start receipt for an already observed session preserves its
+newer state and release observations. A failed task-list observation cannot
+restore the prior terminal presentation. Replacing a session stops its prior
+observation before attaching the new one; old-session callbacks cannot update or
+release its replacement. A session change implies execution only for the same
+sync-plan request, so a fresh Plan request does not inherit execution state from a
+retained review.
 
 Picker ambiguity uses a non-startable continuation in the adapter's existing
-bounded slot table. It retains reviewed identity and current mount ordering,
-accepts only an explicit indexed choice, then repeats workflow admission before
-publishing a resolved slot. It introduces no application receipt, session or
-durable activity. Exact continuation encoding, expiry and prepublication size
-admission are owned by BRIDGE.
+bounded slot table ([BRIDGE](BRIDGE.md#slot-lifetime)). It keeps reviewed identity
+and current mount ordering, accepts only an explicit indexed choice, then repeats
+workflow admission before publishing a resolved slot. It introduces no application
+receipt, session or durable activity.
 
-A task-bound execution release supplies the record and any Terminal event
-for the presented revision. Application settlement confirms the exact
+#### Release and Close
+
+A task-bound execution release supplies the record and any Terminal event for the
+presented revision. Application settlement confirms the exact
 task/Plan/committed selection/session/run binding and retains the
-Dispatcher-owned immutable core result before any cleanup effect. The delivered view is item-free and is never
-used to reconstruct that result. Capture is exact and idempotent: a retry after
-partial cleanup can use the already-sealed terminal digest and retained binding
-when Dispatcher custody is gone. A capture error performs no release effect.
+Dispatcher-owned immutable core result before any cleanup effect. The delivered
+view is item-free and is never used to reconstruct that result. Capture is exact
+and idempotent: a retry after partial cleanup can use the sealed terminal digest
+and retained binding when Dispatcher custody is gone. A capture error performs no
+release effect.
 
-The release then confirms service-observer release, closes Dispatcher
-custody, retires the exact runtime detail, and only then optionally retires the
-plan/task. The fixed cleanup owners are independently idempotent or monotone.
-Terminal-session release closes only the current delivery generation; it does
-not mark the retained task for retirement: Plan review and captured execution
-review remain available. Execute still requires an eligible uncommitted Plan.
-Explicit task Close instead reserves retirement after any
-already-reserved follow-up transition settles. Execute reserves that transition
-under the task condition before application work, so Close-first refuses every
-Plan view, selection, and execution consumer, while Execute-first supersedes the
-planning session and makes its raced Close stale. Neither condition is held
-across service, workflow, runtime, or Dispatcher work.
+The release then confirms observer release, closes Dispatcher custody, retires the
+exact runtime detail, and only then optionally retires the plan/task. These fixed
+cleanup owners are independently idempotent or monotone. Terminal-session release
+closes only the current delivery generation and does not mark the retained task for
+retirement, and keeps its actual terminal headline: Plan review and captured execution review stay available, and only
+explicit task close retires the card and remaining task/plan ownership. Execute
+still requires an eligible uncommitted Plan. Explicit task Close instead reserves
+retirement after any already-reserved follow-up transition settles. Execute
+reserves that transition under the task condition before application work, so
+Close-first refuses every Plan view, selection and execution consumer, while
+Execute-first supersedes the planning session and makes its raced Close stale.
+Neither condition is held across service, workflow, runtime, or Dispatcher work.
 
-Fresh Plan again uses the same source-task transition reservation, so Close
-waits for its new-task publication or failure before retiring the source. An
-exact retained Plan-again response is resolved before source-task lookup; it
-therefore remains replayable after the source task closes without repeating
-location resolution, planning, or native work. Fresh intent never uses that
-exception: a retiring source or another source transition is unavailable.
+Fresh Plan again uses the same source-task reservation, so Close waits for its
+new-task publication or failure before retiring the source. An exact retained
+Plan-again response is resolved before source-task lookup, so it stays replayable
+after the source closes without repeating location resolution, planning or native
+work. Fresh intent never uses that exception: a retiring source or another source
+transition is unavailable.
+
+Busy close is an exact task/session cancellation request, then a close after
+presentation and release. Canceling a scan or planning from its page is that same
+request without the close, so the task keeps its Setup and bindings. A failed close
+leaves the task unavailable to new Plan actions once retirement is sealed; exact
+Close retry and the concurrent release/Close receipt convergence remain available.
+
+The host verifies exact view types, session identity, positive integer sequences
+and terminal result agreement. The browser cannot infer a terminal result from
+progress, lifecycle alone or a Terminal event. The task list reports an active
+session until successful release, so a page attaching through the list must read
+and present its result. A failed render keeps the result for another attempt; a
+failed release leaves the terminal revision readable. Acknowledging that revision
+again after success is idempotent, and Close waits for acknowledgement even if the
+terminal record is already in memory
+([BRIDGE](BRIDGE.md#authoritative-task-snapshots)).
+
+The application lifecycle repeats the same ordering for direct callers. A task
+close claim excludes a later follow-up; a prior follow-up reservation makes close
+wait without holding the lifecycle condition, then revalidate the exact session
+after admission or rollback. Terminal validation seals retirement before physical
+cleanup. An unconfirmed close failure abandons its reservation and leaves the plan
+usable, while a confirmed cleanup failure keeps the task retirement-only for exact
+Close retry. Follow-up refusal or rollback clears its start claim and restores the
+released planning association and receipt truth. The durable owner-call contract
+is: settlement may repeat exact-owner calls, but each exact physical transition and
+observable effect occurs at most once; after failure or interruption the whole
+cleanup sequence may repeat from current owner truth. Observer and runtime
+detail/plan owners accept repeated exact-subject absence; Dispatcher close remains
+strict, and only a sealed exact application settlement reads `SessionNotFound` as
+custody already absent. Plan retirement uses one tolerant exact-token claim: a
+retired token produces no new work, while active mutation and retirement remain
+mutually exclusive. `TaskLifecycle.publish_start` requires a retained reviewed plan
+when publishing task execution and records the original execution session
+identity; once recorded, the task admits no other execution follow-up, whatever
+inventory or integrity starts follow. Auxiliary Inventory/integrity publication
+carries an existing plan association when present, without requiring one for
+standalone Inventory. Plan publication deliberately does not wait for plan
+retirement. Fresh service-minted plan request ids are not intentionally reused by
+supported callers, so a live or retiring collision fails fast. The application
+keeps only the exact association, terminal digest, settlement target and one
+coarse single-flight claim: never physical-step acknowledgements or cursors, a
+sink, stream, callback, observer thread, connection, delivery generation or bridge
+response.
 
 #### Closing several tasks
 
@@ -1014,46 +1039,73 @@ exact replay of that command finds neither a reply nor a listed replacement, and
 starts another one. The page never resends the command, and `plan_again` has the
 same property.
 
-The application lifecycle repeats the same ordering for direct callers. A task
-close claim excludes a later follow-up; a prior follow-up reservation makes
-close wait without holding the lifecycle condition, then revalidate the exact
-session after admission or rollback. Terminal validation seals retirement
-before physical cleanup. An unconfirmed close failure abandons its reservation
-and leaves the plan usable, while a confirmed cleanup failure keeps the task
-retirement-only for exact Close retry. Follow-up refusal or rollback clears its
-start claim and restores the released planning association and receipt truth.
-The durable owner-call contract is: settlement may repeat exact-owner calls,
-but each exact physical transition and observable effect occurs at most once.
-After failure or interruption, the whole cleanup call sequence may repeat from
-current owner truth. The
-observer and runtime detail/plan owners accept repeated exact-subject absence;
-Dispatcher close remains strict, and only a sealed exact application settlement
-interprets `SessionNotFound` as custody already absent. Plan retirement uses one
-tolerant exact-token claim: a retired token produces no new work, while active
-mutation and retirement remain mutually exclusive. `TaskLifecycle.publish_start`
-requires a retained reviewed plan when publishing task execution and records
-its original execution session identity; once recorded, the task admits no
-other execution follow-up, whatever inventory or integrity starts follow.
-Auxiliary Inventory/integrity
-publication carries an existing plan association when present, without making
-it a requirement for standalone Inventory. Plan publication deliberately does
-not wait for plan retirement. Fresh service-minted plan
-request ids are not intentionally reused by supported callers, so a live or
-retiring collision fails fast instead of treating the id as a reusable key. The
-application retains the exact association, terminal digest, settlement target,
-and one coarse single-flight claim, never physical-step acknowledgements or
-cursors, a sink, stream, callback, observer thread, connection,
-delivery generation, or bridge response.
+#### Admission capacity and command retention
 
-The web registry binds a sink to each task generation before Dispatcher
-admission. Under the task condition it reduces each accepted observation
-with `web/task_snapshot.py` and updates review facts. A snapshot read may
-wait for a revision change. Concurrent readers see independent copies and
-never delay the producer for page consumption. Shutdown retires generations
-and wakes waiting readers before service observer release. The import
-contract `Web task drain cannot reach domain lifecycle owners` still
-forbids direct and indirect paths from `web/drain.py` to Dispatcher,
-the service, lifecycle aggregate and `SessionObserver`.
+The application admits at most 128 active desktop task effects before invoking a
+delivery factory or lower application work. One count covers listed and closing
+tasks. With 127 in use an ordinary new task (New task, Plan again, a batch pair) is
+refused as `task_slot_reserved` and a replacement is admitted; with all 128 in use
+both are refused as `task_capacity`. A task whose creation or first start
+succeeded keeps its slot through any later refused start. A replacement that closes the old task needs the last slot only
+until that task is detached; one that keeps it holds the slot until a Close.
+Independently, the adapter keeps at
+most 48 task-owned inventory command entries (Refresh, integrity and visibility,
+including their failures) and at most two task start and execution entries per
+task (Setup plan or inventory start, Plan again or a replacement, then one execution) under
+the task bound, retiring task-associated entries with their tasks, and one
+shared population of 48 shell/session close-response tombstones with
+least-recently-used eviction. Start responses therefore total at most 304
+(2 × 128 + 48). These are exact count bounds (a closing task's entries
+retire at detach, before its application slot frees) and make no retained-byte
+or whole-runtime memory claim. They bound transport: no start is refused on
+memory.
+Refresh reserves inventory command capacity before claiming or scanning (the
+refusal text is in [BRIDGE](BRIDGE.md#fixed-errors)). This adds no per-task scan
+cap and does not change Plan's single execution follow-up. Decoupling settled
+command-result retention from task lifetime is proposed in
+[M2_PLAN](M2_PLAN.md); it must preserve unresolved original-outcome recovery and
+prevent replay after retirement. M1 keeps the existing bound.
+
+#### Failed starts and partial admission
+
+Failed single-flight starts retain only a failure code from the closed set
+`_START_FAILURES` in `drain.py`. Every participant and retained failure replay receives a fresh fixed
+exception without chaining; the initiating exception and any domain-cleanup
+failure, including message, type, traceback, cause, context, and attached graph,
+never enter adapter state.
+A failed host reattachment retires the private exception graph, discards
+the unadmitted view, invalidates its callbacks and reports a fixed
+observation conflict or a fresh `KeyboardInterrupt` on interruption.
+The adapter has no direct unsubscribe or domain cleanup authority.
+
+The application admission token owns the exact partial-admission liabilities:
+session association, detail installation, observer adoption or stream
+retirement, and dispatcher publication after attachment. A coarse single-flight
+claim excludes concurrent rollback for the same exact admission. Physical work
+runs outside the lifecycle condition; after failure or interruption, cleanup
+abandons the claim and a retry may replay the whole fixed cleanup sequence from
+current owner truth. Calls may repeat, while completed observable effects remain
+unique. Initiating and cleanup exception graphs are retired before a fixed
+failure escapes. The service's ordinary path-refusal wrapper likewise clears
+the workflow validation graph before raising the existing unchained
+`SyncPathInputError`; bridge and host code retain only their final adapter
+failure frame.
+
+Dispatcher's existing `_AdmissionCleanup` remains unchanged. The application
+cleanup contract does not claim recovery across the inherited gap between
+`Dispatcher.submit` returning and application start publication; closing that
+gap requires separate dispatcher/application reconciliation.
+
+### Session observation and task snapshots
+
+The web registry binds a sink to each task generation before Dispatcher admission.
+Under the task condition it reduces each accepted observation with
+`web/task_snapshot.py` and updates review facts. A snapshot read may wait for a
+revision change; concurrent readers see independent copies and never delay the
+producer. Shutdown retires generations and wakes waiting readers before service
+observer release. The import contract `Web task drain cannot reach domain
+lifecycle owners` forbids direct and indirect paths from `web/drain.py` to
+Dispatcher, the service, lifecycle aggregate and `SessionObserver`.
 
 `SessionObserver` reports the current lifecycle through `TaskObservationSink`
 when resubscribing after stream exhaustion. It does so before reducing the
@@ -1070,6 +1122,44 @@ a failed subscription eligible for one reattachment attempt per later read.
 Only that host failure triggers reattachment. Losing a browser reply
 requires a fresh snapshot read. [BRIDGE](BRIDGE.md) owns transport and
 adoption. [PRESENTATION](PRESENTATION.md) owns item windows and details.
+
+`SessionObserver.observe(session_id, sink)` does a synchronous
+get-before-subscribe check, returns an already-terminal view without opening a
+stream, and otherwise forwards primitive session event and record views to the
+sink; the desktop sink also receives the recovered lifecycle and a
+session-specific failure signal. Its worker blocks on `EventStream.next()` without
+polling, recovers an ejected stream from the first undelivered sequence, and never
+exposes the raw stream. Any worker `BaseException`, including stream-close failure,
+retains only a Boolean, and `wait()` raises a fresh fixed `RuntimeError` without
+chaining or invoking `threading.excepthook`. Each observation keeps only its
+current stream; recovery temporarily owns the previous stream and its replacement,
+then closes and releases the retired one without accumulating a history. Stop,
+observation identity and replacement adoption share the observer lock. Cleanup
+snapshots current streams under that lock, while every stream close and worker join
+runs outside it. Every snapshotted stream gets an independent close attempt even
+if an earlier close raises `BaseException`; cleanup still joins and retires all
+stopped observations before exposing one fresh fixed unchained failure. A stream
+still live after a failed close keeps the observation only through the existing
+bounded join-timeout retry. `SessionObserver.close()` retires its completed
+snapshot and loop alias before raising a fresh fixed cleanup error. An unexpected
+ordinary join failure follows that path; an unexpected join `KeyboardInterrupt`,
+`SystemExit` or `GeneratorExit` becomes a fresh fixed `KeyboardInterrupt`, and a
+join timeout stays a fresh fixed `TimeoutError`. Stopped observations are always
+retired; only live ones remain for retry. Adoption closes an offer it cannot keep
+and returns no rollback or cleanup capability; an accepted subscription can be
+released only through `SessionObserver`. Neither `TaskLifecycle` nor an adapter
+holds observer cleanup authority.
+
+Reobservation uses an explicit positive first-desired-sequence seam. A task-bound
+plan start transfers its factory-created sink directly to the service observer
+during admission; direct CLI starts stay session-oriented and observe afterward.
+In both forms the sink is excluded from receipt identity, and attach failure or a
+shutdown race rolls back the unpublished application liabilities and starts no
+work. Unsubscribe delegates only to the service observer, which closes the current
+stream before joining its worker; a racing replacement is either included in that
+cleanup or rejected and closed by the worker.
+
+#### Execution overlay
 
 For a Plan execution, the same task owner also keeps one adapter execution epoch.
 The epoch is armed inside the application delivery factory before its sink is
@@ -1111,87 +1201,12 @@ returns a typed conflict and never combines old Plan structure with newer
 execution facts.
 
 `interfaces/web/_exception_graph.py` intentionally keeps the small
-exception-retirement operation adapter-local because the interface import law
-bars core and the drain-specific contract bars lifecycle owners. Do not relax
-either boundary merely to deduplicate it; reconsider a neutral owner only if
-another interface consumer needs the operation.
+exception-retirement operation adapter-local, because the interface import law
+bars core and the drain contract bars lifecycle owners. Do not relax either
+boundary to deduplicate it; reconsider a neutral owner only if another interface
+consumer needs the operation.
 
-The application admits at most 128 active desktop task effects before invoking a
-delivery factory or lower application work. One count covers listed and closing
-tasks. With 127 in use an ordinary new task (New task, Plan again, a batch pair) is
-refused as `task_slot_reserved` and a replacement is admitted; with all 128 in use
-both are refused as `task_capacity`. A task whose creation or first start
-succeeded keeps its slot through any later refused start. A replacement that closes the old task needs the last slot only
-until that task is detached; one that keeps it holds the slot until a Close.
-Independently, the adapter keeps at
-most 48 task-owned inventory command entries (Refresh, integrity and visibility,
-including their failures) and at most two task start and execution entries per
-task (Setup plan or inventory start, Plan again or a replacement, then one execution) under
-the task bound, retiring task-associated entries with their tasks, and one
-shared population of 48 shell/session close-response tombstones with
-least-recently-used eviction. Start responses therefore total at most 304
-(2 × 128 + 48). These are exact count bounds (a closing task's entries
-retire at detach, before its application slot frees) and make no retained-byte
-or whole-runtime memory claim. They bound transport: no start is refused on
-memory.
-Terminal-session release closes observer and Dispatcher custody while
-retaining the task and its actual terminal headline; only explicit task close
-retires the card and remaining
-task/plan ownership. Busy close is an exact task/session cancellation request,
-then a close after presentation and release. Canceling a scan or planning from its
-page is that same request without the close, so the task keeps its Setup and
-bindings. A failed close leaves the task
-unavailable to new Plan actions once retirement is sealed; exact Close retry and
-the existing concurrent release/Close receipt convergence remain available.
-Refresh reserves this inventory command capacity before claiming or scanning;
-capacity refusal directs the user to close a task where they used Refresh,
-Verify, Baseline, Acknowledge or Restore. It adds no per-task scan cap
-and does not change Plan's single execution follow-up.
-Decoupling settled command-result retention from task lifetime is proposed in
-[M2_PLAN](M2_PLAN.md); it must preserve unresolved original-outcome
-recovery and prevent replay after retirement. M1 retains the existing bound.
-
-Plan task records retain the workflow's exact `sync-plan` kind across the
-service and browser boundary; retained database history remains independent of
-task presentation cleanup.
-
-The host verifies exact view types, session identity, positive integer
-sequences and terminal result agreement. The browser cannot infer a terminal
-result from progress, lifecycle alone or a Terminal event. The task list
-continues to report an active session until successful release so a page
-attaching through the list must read and present its result. A failed
-render retains the result for another attempt. A failed release leaves
-the terminal revision readable. Acknowledging that revision again after
-success is idempotent. Close waits for acknowledgement even if the
-terminal record is already in memory.
-
-Failed single-flight starts retain only a failure code from the closed set
-`_START_FAILURES` in `drain.py`. Every participant and retained failure replay receives a fresh fixed
-exception without chaining; the initiating exception and any domain-cleanup
-failure, including message, type, traceback, cause, context, and attached graph,
-never enter adapter state.
-A failed host reattachment retires the private exception graph, discards
-the unadmitted view, invalidates its callbacks and reports a fixed
-observation conflict or a fresh `KeyboardInterrupt` on interruption.
-The adapter has no direct unsubscribe or domain cleanup authority.
-
-The application admission token owns the exact partial-admission liabilities:
-session association, detail installation, observer adoption or stream
-retirement, and dispatcher publication after attachment. A coarse single-flight
-claim excludes concurrent rollback for the same exact admission. Physical work
-runs outside the lifecycle condition; after failure or interruption, cleanup
-abandons the claim and a retry may replay the whole fixed cleanup sequence from
-current owner truth. Calls may repeat, while completed observable effects remain
-unique. Initiating and cleanup exception graphs are retired before a fixed
-failure escapes. The service's ordinary path-refusal wrapper likewise clears
-the workflow validation graph before raising the existing unchained
-`SyncPathInputError`; bridge and host code retain only their final adapter
-failure frame.
-
-Dispatcher's existing `_AdmissionCleanup` remains unchanged. The application
-cleanup contract does not claim recovery across the inherited gap between
-`Dispatcher.submit` returning and application start publication; closing that
-gap requires separate dispatcher/application reconciliation.
+### Settings and result classification
 
 The runtime owns `SemanticSettingsStore`; the service accepts optional
 keyword-only `settings_path` but imports no database package. Its default is
@@ -1225,74 +1240,28 @@ uses only that headline for its numeric exit and continues rendering every
 secondary axis. It never rebuilds domain lists by attribute shape or parses a
 diagnostic string.
 
-`SessionObserver.observe(session_id, sink)` performs a synchronous
-get-before-subscribe check, returns an already-terminal view without opening a
-stream, and otherwise forwards primitive session event and record views to
-the sink. The desktop sink also receives the recovered lifecycle and a
-session-specific failure signal. Its worker blocks on `EventStream.next()` without polling, recovers an
-ejected stream from the first undelivered sequence, and never exposes the raw
-stream. Any worker `BaseException`, including stream-close failure, retains only
-a Boolean and `wait()` raises a fresh fixed `RuntimeError` without chaining or
-invoking `threading.excepthook`. Each observation
-retains only its current stream; recovery temporarily
-owns the previous stream and its replacement, then closes and releases the
-retired stream without accumulating a history. Stop, observation identity, and
-replacement adoption share the observer lock. Cleanup snapshots current streams
-under that same lock, while every stream close and worker join runs outside it.
-Every snapshotted stream receives an independent close attempt even if an
-earlier close raises `BaseException`; cleanup still joins and retires all stopped
-observations before exposing one fresh fixed unchained cleanup failure. A stream
-that remains live after its failed close retains the observation only through
-the existing bounded join-timeout retry path. `SessionObserver.close()` retires
-its completed observation snapshot and loop alias before raising a fresh fixed
-cleanup error. An unexpected ordinary join failure follows that fixed path;
-an unexpected join `KeyboardInterrupt`, `SystemExit`, or `GeneratorExit` becomes
-a fresh fixed `KeyboardInterrupt`, and a join timeout remains a fresh fixed
-`TimeoutError`. Stopped observations are retired in every case, while only live
-observations remain for retry. Adoption closes an offer that it cannot retain
-and returns no rollback or cleanup capability; an accepted subscription can be
-released only through `SessionObserver`. Neither `TaskLifecycle` nor an adapter
-retains observer cleanup authority. The service
-converts any observer close exception to one ordinary/interrupted
-Boolean before dispatcher and runtime shutdown, clears its
-traceback/cause/context without formatting it, then raises a fresh fixed
-`RuntimeError` or `KeyboardInterrupt` in the same categories. Observer retry,
-cached dispatcher success, runtime-close ordering, and incomplete-shutdown
-truth are unchanged.
-Reobservation uses an explicit positive-first-desired-sequence seam. A
-task-bound plan start transfers its factory-created sink directly to the
-service observer during admission; direct CLI starts remain session-oriented
-and observe afterward. In both forms the sink is excluded from receipt identity,
-and attach failure or a shutdown race rolls back the unpublished application
-liabilities and starts no work. Unsubscribe delegates only to the service
-observer, which closes the current stream before joining its worker; a racing
-replacement is either included in that cleanup or rejected and closed by the
-worker. Service shutdown closes all observer streams and joins all observer
-threads before
-dispatcher shutdown, then closes the workflow runtime last so audit finalization
-cannot reach a closed history store. A join timeout retains the unjoined
-observation and makes the service close fail; later close retries that join, and
-cached success is unavailable until it completes. If dispatcher shutdown
-reaches its deadline with unfinished custody or observer work, the service
-leaves the runtime open and a later `close()` retries shutdown. A complete
-dispatcher result is cached,
-but the overall close becomes final/cacheable only after runtime dependency
-closure also succeeds; a dependency-close exception leaves its store retained
-and a later serialized `close()` retries that step without repeating dispatcher
-shutdown. The runtime serializes its own store-close attempt as well, so a
-concurrent caller cannot return success before an earlier close fails. Once the
-first shutdown attempt begins,
-the domain facade rejects new starts, plan/selection/settings/inventory/history
-access, mutations, and new observation even when dependencies remain open for
-settlement. Existing session status, control, unsubscribe/wait, explicit
-session close, and the shutdown retry remain available for cleanup.
+### Service shutdown
 
-`cli` and `web` occupy one import-linter layer above `service`: neither adapter
-may import the other, and the service may import neither adapter. Stage 6 adds
-`interfaces.launcher` as the top layer. Its console and GUI functions import
-only the selected sibling lazily, so explicit CLI work never imports pywebview.
-The `interfaces` package initializer preserves its public `main` entry point
-through a lazy wrapper.
+Shutdown closes all observer streams and joins all observer threads before
+dispatcher shutdown, then closes the workflow runtime last so audit finalization
+cannot reach a closed history store. A join timeout keeps the unjoined observation
+and makes the service close fail; a later close retries that join, and cached
+success is unavailable until it completes. The service converts any observer close
+exception to one ordinary/interrupted Boolean before dispatcher and runtime
+shutdown, clears its traceback/cause/context without formatting it, then raises a
+fresh fixed `RuntimeError` or `KeyboardInterrupt` in the same category. If
+dispatcher shutdown reaches its deadline with unfinished custody or observer work,
+the service leaves the runtime open and a later `close()` retries. A complete
+dispatcher result is cached, but the overall close is final only after runtime
+dependency closure also succeeds; a dependency-close exception keeps its store and
+a later serialized `close()` retries that step without repeating dispatcher
+shutdown. The runtime serializes its own store-close attempt too, so a concurrent
+caller cannot return success before an earlier close fails. Once the first attempt
+begins, the domain facade rejects new starts,
+plan/selection/settings/inventory/history access, mutations and new observation,
+even while dependencies stay open for settlement. Session status, control,
+unsubscribe/wait, explicit session close and the shutdown retry remain available
+for cleanup.
 
 ## Desktop host, package, and release criteria
 
@@ -1342,13 +1311,13 @@ for asynchronous commands; asynchronous completion does not remove that race.
 The native bridge separates admission from completion only for commands whose
 `CommandSpec` selects the small asynchronous work class
 ([BRIDGE](BRIDGE.md#small-asynchronous-native-commands)); custom commands and
-ordinary Python dispatch retain synchronous results. The host binds the dispatcher to its existing DocumentChannel after
-construction. A genuine document replacement permanently retires command and
-completion delivery for this window, while admitted handlers continue through their existing task/session
-owners. Close rejects new admission, wakes snapshot readers and retires completion
-delivery before waiting for both native and command workers. A bounded wait
-failure leaves shutdown retryable and cannot close the service under live work.
-BRIDGE owns the exact delivery phases, bounds and recovery contract.
+ordinary Python dispatch stay synchronous. The host binds the dispatcher to its
+existing DocumentChannel after construction. A genuine document replacement
+permanently retires command and completion delivery for this window, while
+admitted handlers continue through their existing task/session owners. Close
+rejects new admission, wakes snapshot readers and retires completion delivery
+before waiting for both native and command workers. A bounded wait failure leaves
+shutdown retryable and cannot close the service under live work.
 
 One immutable `AppPaths` resolves all GUI artifacts. Only the frozen (PyInstaller) release uses `%LOCALAPPDATA%\NamiSync`; every other run, including `namisync-gui` from the source tree, defaults to `%LOCALAPPDATA%\NamiSync-Development` with the same layout, so reaching the live root takes an explicit `--data-dir`. Tests inject an isolated root, including for every headed test, and the [suite guard](TESTS.md#live-data-guard) refuses the file, database and directory operations that would change it. The root contains ledger/history databases, settings and UI state, logs, and WebView2 storage. The data-dir override is application composition input only: it is never browser supplied or persisted as session authority. Pywebview uses private mode and the explicit root-local WebView2 storage path.
 
@@ -1356,11 +1325,97 @@ One immutable `AppPaths` resolves all GUI artifacts. Only the frozen (PyInstalle
 
 ### Logging and host startup
 
-GUI logging is standard-library-only and configured before pywebview import. It eagerly opens `logs/namisync.log` with an UTF-8 `RotatingFileHandler`, 5 MiB maximum, five backups, and `backslashreplace`. The one shared handler serves the non-propagating `namisync` and `pywebview` loggers at INFO and neither configures nor mutates the root logger. It is idempotent, installs one wrapper each for `sys.excepthook` and `threading.excepthook`, and uses UTC millisecond records with level, PID, thread, logger, and message. It records startup/runtime version facts and typed stable diagnostics without formatting raw bridge bodies, returned domain objects, settings, filenames, or paths. Tracebacks and external errors can still contain paths, so logs require review before sharing. Log failure never changes operational, ledger, history, or shutdown truth; normal finalization logs then calls `logging.shutdown()`.
+GUI logging is standard-library-only and configured before pywebview import. It
+eagerly opens `logs/namisync.log` with a UTF-8 `RotatingFileHandler`, 5 MiB
+maximum, five backups, and `backslashreplace`. The one shared handler serves the
+non-propagating `namisync` and `pywebview` loggers at INFO and neither configures
+nor mutates the root logger. It is idempotent, installs one wrapper each for
+`sys.excepthook` and `threading.excepthook`, and uses UTC millisecond records with
+level, PID, thread, logger, and message. It records startup/runtime version facts
+and typed stable diagnostics without formatting raw bridge bodies, returned domain
+objects, settings, filenames, or paths. Tracebacks and external errors can still
+contain paths, so logs require review before sharing. Log failure never changes
+operational, ledger, history, or shutdown truth; normal finalization logs then
+calls `logging.shutdown()`.
 
-The host acquires fixed instance identity before logging or webview import and prepares the renderer before service/window composition. The service opens no database until asked, so the task registry, UI state, commands and window are composed before any database work. That work runs on one non-daemon worker started just before WebView2 starts, overlapping its initialization, in unchanged order: it validates the database pair and then initializes a fresh one, migrates an older one, or completes one with a database missing before pinning both database files, then adopts both databases and validates the pair live through them instead of classifying it cold again, so the first command after opening neither classifies the pair nor adopts it ([DATABASE](DATABASE.md#runtime-reader-ownership-and-admission-diagnostics)); the page shows the startup notice (below) meanwhile, and only the bootstrap readiness commands are admitted until the databases are ready and readiness opens. A close requested during the work is vetoed as during any startup and honoured after it, and the notice says so; a close after a document replacement waits for the worker before closing the service, and final cleanup joins the worker before closing the service or releasing the instance mutex. A database refusal or failure is kept for the dialog; once the page has loaded it closes the window through the startup refusal path, and the pair is finalized before the startup dialog shows its unchanged text. If the page never loads, the window stays blank and refuses to close. The desktop announces a migration only in its log, as `startup.databases_migrated` with the migrated roles and their source versions and no paths, because an ordinary startup logs no filenames or paths; the backups sit beside the databases under the name DATABASE documents, and the startup notice names only the phase. A created database is announced the same way, as `startup.database_created role=<role> reason=missing`. The host binds its loopback origin once after renderer-checked initialization, and snapshots the bridge mapping before exposing the page. Startup refusal performs only the applicable owner-bound teardown and retains the initiating diagnosis; every post-logging failure records typed `startup.failed` before final cleanup. That record is the one exception to the no-paths rule: it keeps the exception with its message, which for a database refusal names the database paths and the recovery direction shown in the startup dialog, so both can be read again after the dialog is dismissed. An ordinary startup records no filenames or paths.
+The host acquires fixed instance identity before logging or webview import and
+prepares the renderer before service/window composition. The service opens no
+database until asked, so the task registry, UI state, commands and window are
+composed before any database work. That work runs on one non-daemon worker started
+just before WebView2 starts, overlapping its initialization, in this order: it
+validates the database pair, then initializes a fresh one, migrates an older one,
+or completes one with a database missing before pinning both files, then adopts
+both databases and validates the pair live through them instead of classifying it
+cold again, so the first command after opening neither classifies the pair nor
+adopts it ([DATABASE](DATABASE.md#runtime-reader-ownership-and-admission-diagnostics)).
+The page shows the startup notice (below) meanwhile, and only the bootstrap
+readiness commands are admitted until the databases are ready and readiness opens.
+A close requested during the work is vetoed as during any startup and honoured
+after it, and the notice says so; a close after a document replacement waits for
+the worker before closing the service, and final cleanup joins the worker before
+closing the service or releasing the instance mutex.
 
-The startup notice (M2-B21 O2b) shows on every start, for all database work however brief, with no reveal delay. It is static hidden markup in `index.html`; on the first loaded document the host reveals it and writes its heading, status line and advisory, so no bridge command, envelope, document-channel message or ingress carries it, and only fixed strings reach the page. It shows and hides with the same pywebview DOM attribute writes that publish close status; its text is written by one fixed host script, with the selector and text embedded as JSON string literals, that changes each line's text node in place, because pywebview's text setter replaces the node and leaves the accessibility tree without the line's text until the next layout. Each status is written no later than its heading, and the notice is revealed only after its first text. The status follows the phase the database work reports: the host reports checking before each classification and before the adoption, and creating before a fresh pair is made, and `upgrade_database_contracts(report=...)` passes the upgrade's own phases ([DATABASE](DATABASE.md#migration)) as a phase value and role. One table in `host.py` maps each to its text: "Checking the databases…", "Creating a backup of the ledger…" (or "of History…"), "Checking the backup…", "Updating the ledger…" ("Updating History…"), "Checking the updated ledger…" ("…History…"), "Creating the databases…" (or the one missing database), and "Opening NamiSync…" once the databases are ready. While an upgrade runs the heading reads "Updating the databases" and the advisory "NamiSync opens when the update finishes."; otherwise the heading reads "Starting NamiSync" and there is no advisory. A close requested before readiness opens replaces the advisory with "NamiSync closes when the update finishes." during an upgrade, or "NamiSync closes when startup finishes."; once that held close begins, the heading reads "Closing NamiSync" and the status takes the close status ("Closing safely…", or the retry guidance), with no advisory. The bar is the indeterminate progress component throughout: the copy is about 5% of an upgrade and the integrity checks report no total. Reports only record the latest state, and a short-lived worker writes it, so neither the database worker nor the window's thread waits on the page, and a reporter can change no outcome. A failed write logs `startup.notice_render_failed` with the exception type only and changes nothing else. Once a document is replaced, the host starts no further notice write and reveals nothing in it; a write already under way may still change text in the new document's hidden notice, because the script finds its line by id and the replacement cannot wait for that write. The page's startup removes the notice once the bridge opens and the host writes no more once it has opened; a notice found missing after the databases are ready is the page having already opened (a start whose databases were ready before the page loaded) and is left quietly, not logged; while it shows, CSS hides the shell below the header. Before the window has loaded (WebView2 import and probe, then WebView2's own start) there is no page to show it in; refusals and failed upgrades keep the startup dialog path above.
+A database refusal or failure is kept for the dialog; once the page has loaded it
+closes the window through the startup refusal path, and the pair is finalized
+before the startup dialog shows its unchanged text. If the page never loads, the
+window stays blank and refuses to close. The desktop announces a migration only in
+its log, as `startup.databases_migrated` with the migrated roles and source
+versions and no paths, and a created database as
+`startup.database_created role=<role> reason=missing`; the backups sit beside the
+databases under the name DATABASE documents, and the startup notice names only the
+phase. The host binds its loopback origin once after renderer-checked
+initialization, and snapshots the bridge mapping before exposing the page. Startup
+refusal performs only the applicable owner-bound teardown and keeps the initiating
+diagnosis. Every post-logging failure records typed `startup.failed` before final
+cleanup. That record is the one exception to the no-paths rule: it keeps the
+exception with its message, which for a database refusal names the database paths
+and the recovery direction shown in the startup dialog, so both can be read again
+after the dialog is dismissed. An ordinary startup records no filenames or paths.
+
+The startup notice (M2-B21 O2b) shows on every start, for all database work however
+brief, with no reveal delay. It is static hidden markup in `index.html`; on the
+first loaded document the host reveals it and writes its heading, status line and
+advisory, so no bridge command, envelope, document-channel message or ingress
+carries it, and only fixed strings reach the page. It shows and hides with the same
+pywebview DOM attribute writes that publish close status. Its text is written by
+one fixed host script, with selector and text embedded as JSON string literals,
+that changes each line's text node in place, because pywebview's text setter
+replaces the node and leaves the accessibility tree without the line's text until
+the next layout. Each status is written no later than its heading, and the notice is
+revealed only after its first text.
+
+The status follows the phase the database work reports: the host reports checking
+before each classification and before the adoption, and creating before a fresh
+pair is made, and `upgrade_database_contracts(report=...)` passes the upgrade's own
+phases ([DATABASE](DATABASE.md#migration)) as a phase value and role. One table in
+`host.py` maps each to its text: "Checking the databases…", "Creating a backup of
+the ledger…" (or "of History…"), "Checking the backup…", "Updating the ledger…"
+("Updating History…"), "Checking the updated ledger…" ("…History…"), "Creating the
+databases…" (or the one missing database), and "Opening NamiSync…" once the
+databases are ready. While an upgrade runs the heading reads "Updating the
+databases" and the advisory "NamiSync opens when the update finishes."; otherwise
+the heading reads "Starting NamiSync" and there is no advisory. A close requested
+before readiness opens replaces the advisory with "NamiSync closes when the update
+finishes." during an upgrade, or "NamiSync closes when startup finishes."; once that
+held close begins, the heading reads "Closing NamiSync" and the status takes the
+close status ("Closing safely…", or the retry guidance), with no advisory. The bar
+is the indeterminate progress component throughout: the copy is about 5% of an
+upgrade and the integrity checks report no total.
+
+Reports only record the latest state, and a short-lived worker writes it, so neither
+the database worker nor the window's thread waits on the page, and a reporter can
+change no outcome. A failed write logs `startup.notice_render_failed` with the
+exception type only and changes nothing else. Once a document is replaced, the host
+starts no further notice write and reveals nothing in it; a write already under way
+may still change text in the new document's hidden notice, because the script finds
+its line by id and the replacement cannot wait for that write. The page's startup
+removes the notice once the bridge opens and the host writes no more once it has
+opened; a notice found missing after the databases are ready is the page having
+already opened (a start whose databases were ready before the page loaded) and is
+left quietly, not logged. While it shows, CSS hides the shell below the header.
+Before the window has loaded (WebView2 import and probe, then WebView2's own start)
+there is no page to show it in; refusals and failed upgrades keep the startup dialog
+path above.
 
 The initial loaded document has a fixed five-second readiness deadline, which starts only once that document has loaded and the startup database work is ready, so database time never counts against it. The packaged readiness receiver starts before appearance/shell, acknowledges its current generation through dispatch, waits for a host challenge, and echoes the identical nonce. Commands and task observations remain unavailable until the truthful acknowledgement. Transport uncertainty permits one identical-payload retry. Appearance may degrade independently of readiness and command admission.
 
@@ -1559,21 +1614,20 @@ unmarked and never changes startup, readiness or close.
 
 ### Exception-retention follow-up
 
-The 2026-10-01 bounded disposition covers host startup/finalization,
-close-attempt/status/Retry consumers and DocumentChannel callbacks, with their
-direct readiness and logging consumers. Further retirement changes require a
-measured case where a product-owned exception graph retains a request, plan,
-result or callback payload after its relevant endpoint: `run_desktop` returns,
-a close/status/Retry callback exits, or document completion retires. Repeated
-completed attempts accumulating such graphs also qualify.
-
-Evidence must identify the retaining product owner and exclude probe-held
-exceptions, traceback objects and externally retained log records, using weak
-references/referrer inspection or a scoped lifetime measurement. An exception
-held for ongoing startup diagnosis or unfinished cleanup does not by itself
-establish excess retention. Preserve diagnostics, cleanup ownership and
-Retry/Cancel behavior. No blanket exception sweep is required, and this bounded
-disposition does not establish universal leak freedom or close SH-G-15.
+Further exception-retirement changes require a measured case where a
+product-owned exception graph keeps a request, plan, result or callback payload
+past its relevant endpoint (`run_desktop` returns, a close/status/Retry callback
+exits, or document completion retires), or repeated completed attempts
+accumulate such graphs. Evidence must identify the retaining product owner and
+exclude probe-held exceptions, traceback objects and externally retained log
+records, using weak references/referrer inspection or a scoped lifetime
+measurement; an exception held for ongoing startup diagnosis or unfinished
+cleanup is not by itself excess retention. Preserve diagnostics, cleanup
+ownership and Retry/Cancel behavior. No blanket exception sweep is required, and
+the 2026-10-01 bounded disposition (host startup/finalization,
+close/status/Retry consumers, DocumentChannel callbacks and their readiness and
+logging consumers) establishes no universal leak freedom and does not close
+SH-G-15.
 
 ### Package and frontend placement
 
@@ -1583,126 +1637,113 @@ Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only 
 
 ### Desktop ownership traces
 
-The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies
-now. `task_record.js` publishes read-only task observations. The shell
-wires commands and routes task selection. `review_commands.js` coordinates
-reads, selection, Follow and publication for both review pages.
-`setup_commands.js`
-owns task and default reads, recent-pair probes, folder admission, form
-edits, preset installation, Plan and Inventory starts, Plan again and the Edit
-setup draft.
-The same batch rows govern child submission, Start and Close. Close can
-abandon a pending folder check. Once child creation starts, the origin
-stays held through submission and any unresolved child outcome.
-Folder checks can change a
-choice without incrementing the form revision. A picker or mount also
-checks the originating form revision before it installs the result.
-`session_commands.js` owns Execute, controls, Refresh and integrity
-actions. `task_commands.js` owns listing, shell creation, capacity,
-snapshot adoption, bulk controls, Close and release recovery. Close and an
-authoritative list omission share task removal, which discards the batch
-rows the task originated, since only its Setup shows them. A row whose own
-task has an unresolved start stays, to hold that task's Close.
-`startup_commands.js` confirms the
-buffered readiness challenge before the first task list.
-
-A Create or Plan again receipt identifies the child. It cannot reopen a
-removed task or replace a later session. Each submission captures a shared token.
-Confirmed Close and authoritative omission renew it. Reuse an exact
-listed child. For an unseen child after a removal, or a Plan identity
-mismatch, wait for a fresh accepted list. Otherwise adopt directly and
-fence earlier lists. If reconciliation fails, offer a list retry on the
-rail. It cannot replay creation, navigation or a stopped batch start.
-A batch may start its plan only on a still-blank child with no intervening
-edit or Close hold.
-
-`settings_commands.js` owns the defaults patch, read and save recovery.
-`theme_commands.js` reconciles appearance revisions and outstanding writes.
-The controls own input, focus and rendering. See
+The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies now.
+`task_record.js` publishes read-only task observations. The shell wires commands
+and routes task selection. `review_commands.js` coordinates reads, selection,
+Follow and publication for both review pages. `setup_commands.js` owns task and
+default reads, recent-pair probes, folder admission, form edits, preset
+installation, Plan and Inventory starts, Plan again and the Edit setup draft.
+`session_commands.js` owns Execute, controls, Refresh and integrity actions.
+`task_commands.js` owns listing, shell creation, capacity, snapshot adoption, bulk
+controls, Close and release recovery. `startup_commands.js` confirms the buffered
+readiness challenge before the first task list. `settings_commands.js` owns the
+defaults patch, read and save recovery. `theme_commands.js` reconciles appearance
+revisions and outstanding writes. The controls own input, focus and rendering. See
 [delivery evidence](BRIDGE.md#desktop-result-ownership),
 [projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
 [user behavior](DESKTOP_UI.md#desktop-command-behavior).
 
-**Execute through Verify (S3–S4).** `start_task_execution` and
-`_start_execution_once` share the service's `_freeze_execution` under the
-selection lock. Both check revision and confirmation before freezing.
-Task preflight precedes the freeze. Direct token validation in `commit_plan`
-and submission run outside the lock. `_settle_execution`
-reopens the same selection on failed admission and commits it once the
-dispatcher returns a session, even if the publication reply is lost.
-A direct winner does not transfer its session to a desktop task. Each
-Plan summary reads the service phase for its exact selection revision.
-Attachment checks view revision capacity before submission. Successful
-task publication invalidates the old view once.
-`TaskLifecycle.publish_start` binds the original execution session. The
-task summary publishes it with current custody. Verify replaces the current
-session and release ends custody. Neither erases the execution's identity
-for the retained plan. Retire it with that plan or task. List and start
-replies enter `observeSession`. Plan evidence can identify the execution
-before a list catches up. A committed selection alone locks editing
-without implying task custody. A listed execution ID settles the matching
-attempt and retires any open confirmation even during Verify, without
-forcing a Plan read. An intervening mutation or accepted list invalidates
-outstanding list reads. Snapshots must match the retained task and
-session. Terminal and release evidence survive older progress.
+**Batch rows.** The same rows govern child submission, Start and Close. Close can
+abandon a pending folder check. Once child creation starts, the origin stays held
+through submission and any unresolved child outcome. Folder checks can change a
+choice without incrementing the form revision; a picker or mount also checks the
+originating form revision before it installs the result. Close and an authoritative
+list omission share task removal, which discards the batch rows the task
+originated, since only its Setup shows them; a row whose own task has an unresolved
+start stays, to hold that task's Close.
 
-**Close during a review read (S4–S5).** One attempt binds Close to
-the task and current session. Both reviews derive their hold from it,
-even across a replacement read. Host Close checks binding and custody.
-Pending waits for terminal progress, uncertainty retains recovery, refusal
-releases the hold and confirmed closure retires the task and its reads.
-Navigation alone retires no command. Close checks the task's pending
-selection, Plan again, control and fixed outcome even with no review.
-An independent Cancel has its own attempt. A terminal or superseding
-session observation retires the prior session's control outcome even
-when a refused Cancel has already left the controls. A Plan selection
-submitted after planning ended retains its own outcome through observations
-of that completed Plan.
-The task retains the native session that accepted a protected selection
-or control request. Before Execute this is the Plan session. A fixed
-unreadable final response permits explicit Close on that exact pair,
-including Inventory visibility and integrity control. Reload and refused
-Close preserve the warning and block replay. Cleanup says nothing about
-the original effect. Unknown starts, admission, release and Close retain
-their separate fences.
+**Adopting a child.** A Create or Plan again receipt identifies the child. It
+cannot reopen a removed task or replace a later session. Each submission captures a
+shared token, which confirmed Close and authoritative omission renew. Reuse an exact
+listed child. For an unseen child after a removal, or a Plan identity mismatch, wait
+for a fresh accepted list; otherwise adopt directly and fence earlier lists. If
+reconciliation fails, offer a list retry on the rail: it cannot replay creation,
+navigation or a stopped batch start. A batch may start its plan only on a
+still-blank child with no intervening edit or Close hold.
 
-**Plan again (S4).** The originating form retains its attempt across
-navigation. Check follows that attempt even when a read replaces the
-review. A list can show the child before the start reply names it. Reuse
-a matching child, including one already executing or verifying. Create and Plan again use the same removal tracking described above.
+**Execute through Verify.** `start_task_execution` and `_start_execution_once`
+share the service's `_freeze_execution` under the selection lock; both check
+revision and confirmation before freezing. Task preflight precedes the freeze.
+Direct token validation in `commit_plan` and submission run outside the lock.
+`_settle_execution` reopens the same selection on failed admission and commits it
+once the dispatcher returns a session, even if the publication reply is lost. A
+direct winner does not transfer its session to a desktop task. Each Plan summary
+reads the service phase for its exact selection revision. Attachment checks view
+revision capacity before submission, and successful task publication invalidates
+the old view once. `TaskLifecycle.publish_start` binds the original execution
+session, and the task summary publishes it with current custody. Verify replaces the
+current session and release ends custody; neither erases the execution's identity
+for the retained plan, which retires with that plan or task. List and start replies
+enter `observeSession`. Plan evidence can identify the execution before a list
+catches up. A committed selection alone locks editing without implying task
+custody. A listed execution ID settles the matching attempt and retires any open
+confirmation, even during Verify, without forcing a Plan read. An intervening
+mutation or accepted list invalidates outstanding list reads. Snapshots must match
+the retained task and session. Terminal and release evidence survive older progress.
 
-**Edit setup draft and replacement (M2-B9).** `setup_commands.js` holds the one unsaved draft:
-a form filled once from the `edit_setup` reply, bound to its task and to the
-navigation token of the page showing it. Any move away discards it, so a late reply or folder
-check finds no draft and changes nothing. The draft never writes the task's own form,
-session or review. Add pair, Create batch and Plan again keep reading
-the task's own form, which is frozen.
+**Close during a review read.** One attempt binds Close to the task and current
+session, and both reviews derive their hold from it, even across a replacement read.
+Host Close checks binding and custody. Pending waits for terminal progress,
+uncertainty retains recovery, refusal releases the hold and confirmed closure
+retires the task and its reads. Navigation alone retires no command. Close checks
+the task's pending selection, Plan again, control and fixed outcome even with no
+review. An independent Cancel has its own attempt. A terminal or superseding session
+observation retires the prior session's control outcome, even when a refused Cancel
+has already left the controls. A Plan selection submitted after planning ended
+keeps its own outcome through observations of that completed Plan. The task keeps
+the native session that accepted a protected selection or control request; before
+Execute this is the Plan session. A fixed unreadable final response permits explicit
+Close on that exact pair, including Inventory visibility and integrity control.
+Reload and refused Close preserve the warning and block replay. Cleanup says nothing
+about the original effect. Unknown starts, admission, release and Close keep their
+separate fences.
+
+**Plan again.** The originating form keeps its attempt across navigation, and Check
+follows that attempt even when a read replaces the review. A list can show the
+child before the start reply names it: reuse a matching child, including one already
+executing or verifying. Create and Plan again use the removal tracking above.
+
+**Edit setup draft and replacement (M2-B9).** `setup_commands.js` holds the one
+unsaved draft: a form filled once from the `edit_setup` reply, bound to its task and
+to the navigation token of the page showing it. Any move away discards it, so a late
+reply or folder check finds no draft and changes nothing. The draft never writes the
+task's own form, session or review. Add pair, Create batch and Plan again keep
+reading the task's own form, which is frozen.
 
 Retry and a submitted draft share one attempt of kind `replace`, held by the task's
-form as Plan again's is, so it outlives the draft; the draft's form reads it from there.
-Each accepted task list first settles it (`settleReplacements`): a listed task that names
-this one as predecessor is its answer, and none after the host finished the command means
-that nothing started. Only then are absent tasks removed, the task Map put in the
-host's order, and a vanished selection moved to the task that replaced it. A task
-that takes a vanished one's place takes its label, unless the host had kept that one.
-If that list cannot be read, the receipt's new task is
+form as Plan again's is, so it outlives the draft; the draft's form reads it from
+there. Each accepted task list first settles it (`settleReplacements`): a listed
+task that names this one as predecessor is its answer, and none after the host
+finished the command means that nothing started. Only then are absent tasks removed,
+the task Map put in the host's order, and a vanished selection moved to the task that
+replaced it. A task that takes a vanished one's place takes its label, unless the
+host had kept that one. If that list cannot be read, the receipt's new task is
 adopted beside the old one: while the attempt stands, no accepted list has shown it.
-The predecessor record is the last list's; the page derives nothing the host decides from it.
+The predecessor record is the last list's; the page derives nothing the host decides
+from it.
 
-**Late preset save (S7).** The workflow admits folders and the preset
-store decides the write. Bind the command to the originating task, draft
-revision, kind and editor context at submission. The shell gives Setup one
-`createPresetsStore` from `preset_commands.js`. It owns the shared listing,
-retires superseded probes and reconciles writes by rereading. A failed
-read changes availability. A failing listener cannot suppress the other
-listeners, prevent the reread or change the write result. Switching tasks
-ends permission to paint in the old editor. The card binds Apply to the
-current visit, draft revision and folder choices, and Save to the visit and
-draft revision. A folder recheck clears only a save's expired-choice
-answer. A confirmed save depends on the visit alone, so a later edit still
-closes its editor silently. Leaving Setup,
-including for Settings, retires that visit. Installation checks
-that the originating form is still the selected task's visible draft.
+**Late preset save.** The workflow admits folders and the preset store decides the
+write. Bind the command to the originating task, draft revision, kind and editor
+context at submission. The shell gives Setup one `createPresetsStore` from
+`preset_commands.js`, which owns the shared listing, retires superseded probes and
+reconciles writes by rereading. A failed read changes availability. A failing
+listener cannot suppress the other listeners, prevent the reread or change the write
+result. Switching tasks ends permission to paint in the old editor. The card binds
+Apply to the current visit, draft revision and folder choices, and Save to the visit
+and draft revision. A folder recheck clears only a save's expired-choice answer. A
+confirmed save depends on the visit alone, so a later edit still closes its editor
+silently. Leaving Setup, including for Settings, retires that visit. Installation
+checks that the originating form is still the selected task's visible draft.
 
 ### SH-G release criteria
 
@@ -1722,12 +1763,10 @@ that the originating form is still the selected task's visible draft.
 | SH-G-15 | Scoped release acceptance. Before measuring, declare the installed build, runtime/hardware profile, observed process scope, finite cold-start/repeated/long workloads, repetitions/durations, warm-up/quiescence, fresh-process count, statistics, separate resource predicates, budgets, and validator. Measure stable host and relevant runtime/renderer-child identities; preserve raw observations and dispersion without materially contaminating the product. Require absolute cold-start peak and settled use plus retained-growth and trend checks. An incomplete workload or missing observation cannot pass. Scoped Tier-2 acceptance applies only to named profiles/workloads; relevant source, dependency, or runtime changes rerun affected profiles against unchanged budgets unless explicitly revised. Tier-3 rules govern calibration-derived ceilings or invalidated authority. **Accepted 2026-11-10 by the user's judgment** of the measured 17-run SH-G-15 v1 schedule (startup, 10k/100k scale, payload, three 100-cycle soaks, 60-minute open idle). The schedule ran on the R4 package, whose app content matches candidate `3ece185f`. The historical validator reported `FAIL` on three predicates covering two topics. The 100k execution peak exceeded its yardstick, as did the soak whole-app growth slope and one retained shift of 26.629 MiB. The user accepted the schedule as measured. This does not revive BR-G-45 or weaken runtime-enforced request/population bounds. [Results and artifacts](PERFORMANCE.md#r4-candidate-resource-schedule-on-1f632b13--2026-11-10) |
 
 The user's 2026-11-10 clarification keeps the serviced `cfeac2d9` resource
-measurements non-blocking under this SH-G-15 disposition, including the familiar
-approximately 2.4 GB peak. Resources03's raw incomplete receipt and missing
-open-idle observation remain recorded in PERFORMANCE; neither is relabeled a
-passing measurement. The requested follow-up targets the Close timeout without
-another long soak. The archived [M1 register](obsolete/M1_REGISTER.md) records
-that investigation and release status.
+measurements non-blocking under this SH-G-15 disposition, including the
+approximately 2.4 GB peak. That attempt's raw incomplete receipt and missing
+open-idle observation stay recorded in PERFORMANCE; neither is relabeled a passing
+measurement.
 
 ## Common Adapter Contract
 
