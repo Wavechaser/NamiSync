@@ -1105,6 +1105,21 @@ and maximum over 200 samples each were 20.60 and 23.43 ms, 19.87 and
 23.80 ms respectively. The fixture measures the shared snapshot path.
 Pause notices have functional coverage only.
 
+### BR-G-42 renewal for History v12 — 2026-12-25
+
+The [validated collection](../evidence/EV-0069/validation.json) at
+`a6faccb2` passed both cases under the wire v8 profile and budgets.
+The installed reports identify SQLite 3.53.4, pywebview 6.2.1, pythonnet
+3.2.1 and Bottle 0.13.5. The .NET Framework CLR version was reported as
+`<undefined>`.
+Five fresh children per case ran once without concurrent project work.
+Worst child p95 and overall maximum were 46 and 62 ms for 3,100 reliable
+and terminal publications, 46 and 74 ms for 30,000 progress publications.
+History summary peaked at 1.753 s rounded up. Item and event page p95
+and maximum over 200 samples each were 20.91 and 24.52 ms, 19.54 and
+23.79 ms respectively. The shared fixture does not measure navigation
+between related runs.
+
 ### Live checks
 
 Run `python -m tools performance bridge-event installed --json

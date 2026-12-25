@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. G25 remains a
-proposed follow-up to GUI Polish. C1 through C8 are complete.
+proposed follow-up to GUI Polish. C1 through C9 are complete.
 The user accepted C6 through C10 in order, including optional C9. Expand
 each row against its integrated predecessor. C11, D and release remain
 proposed. No fallback work was selected.
@@ -918,54 +918,53 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   tests passed 11,733 with six environmental skips and all 13 import
   contracts held. All 25 installed journeys passed after the restored
   check test waited for the ledger to accept row gestures.
-- **M2-C9 Recognize related attempts in History** (active, accepted 2026-12-25, follows C8).
-  Keep chronological History and [Previous run](DESKTOP_UI.md#starting-a-task-again).
-  Let users find related desktop attempts from a run, even
-  after the saved tasks are gone. Check a chain through a task that never
-  ran, a refused replacement, loss of the recovery store and older History.
-  Never invent a run or infer a link from matching folders. No grouped
-  list is required.
-  - **Which runs (user, 2026-12-25).** Include every recorded desktop
-    run on the same task and its replacements, including scans, Refresh
-    and integrity checks. A task without a run passes its origin on.
-    Keep the execution-first rule for Previous run, including after
-    [a held check](BUGS.md#bug-0501). Planning and refused replacements
-    create no run. Plan again starts an independent task whose execution
-    belongs to that task. Keep independent tasks, CLI and maintenance
-    runs separate.
-  - **Boundary.** Traced at `529b4472` and refreshed at `fc8cee67`.
-    The service opens the audit observer before committing admission.
-    Use one desktop origin for that submission and its recovery record.
-    History stores it only with a real run, in that run's transaction.
-    Reopening an observer must never rewrite a link. Use a History v12
-    table and index with a v11 fixture and additive migration. Keep ledger
-    v6, event v5, notes, stamps, receipt hashes and older rows intact.
-    Leave old History without links. No reconstruction from folder names,
-    timestamps or a live task list.
-  - **One feature commit.** Core and db recovery, service submission,
-    workflows runtime and History views, History store, reader, schema,
-    migration and fixture producer, desktop History detail, bridge and
-    browser navigation. Update direct database, migration, maintenance,
-    tools, replacement, recovery, command, CLI and page tests and fixtures,
-    ARCHITECTURE, CORE, DATABASE, HISTORY, INTERFACES, BRIDGE, DESKTOP_UI,
-    FEATURES, COMMANDLINE, TESTS and TOOLS. Keep chronological list
-    behavior. Detail links use bounded indexed lookups in recording order.
-  - **Gate.** Traverse in both directions after task closure and recovery
-    loss, including the cases above, an unrelated identical folder pair,
-    a held or resumed run and an older database. Challenge transaction
-    ordering with a refused admission and verify no phantom link. Check
-    migration from each supported version, note and item reads and
-    existing navigation. Require ordinary tests, imports, installed
-    journeys, independent diff and integrated reviews and clean BR-G-42
-    renewal of the shared transport under the existing profile. Inspect
-    the lookup plan separately and test the new links on the page. Apply SCOPE for changes to
-    authority, effects or acceptance.
+- **M2-C9 Recognize related attempts in History** (complete, 2026-12-25, `a6faccb2`).
+  [History v12](HISTORY.md#related-desktop-runs) links recorded desktop
+  runs on a task and its replacements, including scans and checks.
+  Previous run keeps execution priority. Migrated runs stay unlinked.
+  Independent diff and integrated reviews passed, including 33 runs,
+  a refused replacement, recovery loss and both indexed lookups.
+  Ordinary tests passed 11,744 with six environmental skips, all 13
+  import contracts held and 25 installed journeys passed. The clean
+  [BR-G-42 collection](../evidence/EV-0069/validation.json) passed.
 - **M2-C10 Close the desktop** (active, accepted 2026-12-25, follows C9). Apply B10's Pause all
   and the [close rules](#for-segment-c) in the real host. Check confirm,
   staying open, idle exit and sign-out or shutdown. Include a pair batch
   partway through submission, a pause that cannot be saved and a run
   waiting to resume. Reuse C5's exit handling for unstarted work. Close
   adds no second save path.
+  - **Decision (user, 2026-12-25).** Ask once if closing would lose
+    unsubmitted pairs or a pause that can resume only in this window,
+    even if nothing is running. Saved pauses and holds alone close
+    silently. Keep the ordinary maintenance wait. Windows ending the
+    session gets no prompt and one short grace period.
+  - **Boundary.** Traced at `a417ed51` and refreshed at `a6faccb2`.
+    The host needs a reversible step before rejecting commands and
+    tearing down the service. The dispatcher owns admission, Pause all,
+    counts and the save outcome. Stop new starts and Resume from racing
+    the decision. Let an in-flight admission resolve. Wait for requested
+    pauses to settle before reporting what was saved. A prior Stop still
+    settles. The page alone knows unsubmitted pairs. Halt submission and
+    bound that warning at ingress. A blank child proves no admission.
+    Staying open preserves normal controls and leaves the batch halted.
+    Confirm uses existing shutdown, with progress as work settles.
+    Windows owns the final cutoff. No new writer or forced interruption
+    of database maintenance.
+  - **One feature commit.** Dispatcher and service exit controls,
+    desktop host, native session messages, page and pair-batch owner,
+    status and prompt. Update affected dispatcher, recovery, host,
+    frame, page, batch, maintenance and installed close tests, their
+    drivers and fixtures, DISPATCHER, INTERFACES, DESKTOP_UI, BRIDGE,
+    DATABASE, FEATURES and TESTS. Preserve C5–C9 recovery semantics.
+  - **Gate.** Exercise real host Close, Stay and Confirm with running,
+    pending and paused work. Inspect counts, failed saves, continued
+    scans on Stay, cancellation on Confirm, restart and History. Delay
+    a pair and a resume across Close. Check repeated clicks, idle exit,
+    renderer loss, maintenance waits, canceled Windows shutdown and
+    confirmed session end under a controlled deadline. Target private
+    windows only. Require ordinary tests, imports, installed journeys,
+    independent diff and integrated reviews. Apply SCOPE for changes
+    to authority, effects or acceptance. C11 remains proposed.
 - **M2-C11 Recovery across a restart** (proposed, after C1–C8 and C10).
   Exercise ordinary exit and forced termination with Setup, held work,
   paused Sync and integrity checks, an interrupted task and an offline
@@ -1343,7 +1342,9 @@ User decisions of 2026-11-20, 2026-11-24 and 2026-12-25.)
   follows its actual admission outcome.
 - If a pause cannot survive exit, warn the user that the affected task
   can resume only while NamiSync stays open. This needs no extra
-  confirmation. With nothing running, close without asking.
+  confirmation. With nothing running, ask once if unsubmitted pairs or
+  a live-only pause would be lost. Saved pauses and holds alone close
+  without asking.
 - Windows sign-out and shutdown, including Windows Update restarts, allow no
   dialog and end the app after a short grace period. NamiSync pauses and saves
   what it can in that time, and the rest comes back interrupted.

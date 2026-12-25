@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 69,
+  "next_id": 70,
   "records": [
     {
       "id": "EV-0001",
@@ -2308,6 +2308,24 @@
           "path": "validation.json",
           "bytes": 2466,
           "sha256": "e03889f2ebe58c87482be8c6f245b211138d364289e0801b20866fc85cb701c3"
+        }
+      ]
+    },
+    {
+      "id": "EV-0069",
+      "title": "C9 History timing renewal, 2026-12-25",
+      "date": "2026-12-25",
+      "origin": "build/c9-history-a6faccb2 at a6faccb2",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 565,
+          "sha256": "72a0164520e57cf5dc021f5e3a991a540868698060384aeb7bf04cff9f2a2969"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 2466,
+          "sha256": "94a45ea66f5494ff7b7727b6ee1376dd0cccb935efd09a940ffeeca282644a94"
         }
       ]
     }
