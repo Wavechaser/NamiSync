@@ -29,6 +29,8 @@ A refused load no longer looks like a crash after a normal exit. An
 unconfirmed opening still requires Open anyway.
 If a corrupt saved input cannot be read or deleted, the interrupted task
 can be retried from Setup or closed without discarding other tasks.
+Resumed Sync and linked Verify keep a reason when the full list of
+preflight failures is too long to display.
 
 #### Verify desktop recovery across restarts (2026-12-26)
 

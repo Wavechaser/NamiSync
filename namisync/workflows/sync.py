@@ -1146,16 +1146,11 @@ def _run_execution(
             sink=sink,
         )
     if not verdict.ok:
-        if isinstance(current, VerifyContinuation):
-            detail = "; ".join(
-                f"{refusal.code}: {refusal.detail}" for refusal in refusals
-            ) or "verification preflight refused"
-            failure = FailureDetail("VerificationPreflightRefused", detail)
-        else:
-            detail = "; ".join(
-                f"{refusal.code}: {refusal.detail}" for refusal in refusals
-            ) or "execution resume preflight refused"
-            failure = FailureDetail("ExecutionResumePreflightRefused", detail)
+        failure = _preflight_failure(
+            "VerificationPreflightRefused" if isinstance(current, VerifyContinuation)
+            else "ExecutionResumePreflightRefused",
+            refusals,
+        )
         return _settle_prerun_failure(
             current,
             ctx,
@@ -2249,6 +2244,20 @@ def _settle_canceled_execution_admitted(
             ),
         )
     return terminal
+
+
+def _preflight_failure(type_name: str, refusals: tuple[RefusalView, ...]) -> FailureDetail:
+    # ExecutionDetails retains every refusal. The phase also needs room for the type.
+    message = ""
+    for refusal in refusals:
+        reason = f"{refusal.code}: {refusal.detail}" if refusal.detail else refusal.code
+        message = f"{message}; {reason}" if message else reason
+        if bounded_utf8_text(f"{type_name}: {message}", "preflight failure") is None:
+            message = refusals[0].code
+            if len(refusals) > 1:
+                message += f" (and {len(refusals) - 1} more)"
+            break
+    return FailureDetail(type_name, message)
 
 
 def refusal_views(verdict: Verdict) -> tuple[RefusalView, ...]:

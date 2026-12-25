@@ -4787,6 +4787,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## WORKFLOW AND CLI
 
+### Sync preflight
+
+<a id="bug-0504"></a>
+
+- MINOR - FIXED (2026-12-26). Resume refusal overflow. With 48 pending
+  destinations created during a pause, resumed Sync failed with two
+  omitted details and no explanation. Sync joined every refusal before
+  the terminal size check dropped both messages. It now budgets for the
+  phase prefix and falls back to a refusal code and count. Checked four
+  and 48 pending copies and multibyte Verify details. Raw wording remains
+  [BUG-0476](#bug-0476).
+
 ### Preset availability
 
 <a id="bug-0474"></a>

@@ -941,8 +941,12 @@ def test_resumed_execute_preflight_refusal_finishes_existing_partial_run(
     assert rows[0]["filesystem_status"] == SessionState.FAILED.value
 
 
+@pytest.mark.parametrize(("detail", "message"), [
+    ("fault-injected resume refusal", "root_changed: fault-injected resume refusal"),
+    ("界" * 330, "root_changed"),
+], ids=["short", "long"])
 def test_real_resumed_verify_preflight_refusal_finishes_existing_run(
-    tmp_path: Path,
+    tmp_path: Path, detail: str, message: str,
 ) -> None:
     source = tmp_path / "source"
     target = tmp_path / "target"
@@ -994,7 +998,7 @@ def test_real_resumed_verify_preflight_refusal_finishes_existing_run(
                 (
                     Refusal(
                         RefusalCode.ROOT_CHANGED,
-                        detail="fault-injected resume refusal",
+                        detail=detail,
                     ),
                 ),
                 world,
@@ -1013,6 +1017,9 @@ def test_real_resumed_verify_preflight_refusal_finishes_existing_run(
     assert result.phases[1].items_done == 0
     assert result.error is not None
     assert result.error.type_name == "VerificationPreflightRefused"
+    assert result.error.message == message
+    assert result.phases[1].error == f"{result.error.type_name}: {result.error.message}"
+    assert len(result.phases[1].error.encode("utf-8")) <= 1024
 
     connection = connect_ledger_reader(tmp_path / "ledger.db")
     try:

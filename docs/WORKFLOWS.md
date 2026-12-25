@@ -634,6 +634,11 @@ policy while keeping fresh commitment refusal item-free and fresh preflight
 refusal responsible for its accepted exclusion suffix. Cancellation remains a
 separate control dispatch.
 
+For resumed Execute and linked Verify, keep the full refusal list in
+`ExecutionDetails`. If the joined reasons and phase error type exceed
+the terminal text budget, report the first refusal code and the number
+of additional reasons. The run and any reported phase keep a reason.
+
 All terminal paths after recorder entry share one finish-once boundary.
 `PauseRequested`, `KeyboardInterrupt`, `SystemExit`, and other
 `BaseException` subclasses are not normalized into a workflow failure.

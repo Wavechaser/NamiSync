@@ -902,7 +902,7 @@ def _pausing_once(original, entered: Event, checkpoint):
     return pausing
 
 
-def _first_use_run_paused_in(tmp_path, phase: str):
+def _first_use_run_paused_in(tmp_path, phase: str, *, files=1):
     """A plan made before either database existed, paused in ``phase`` after
     its first recorder wrote the run. No History observer, as with degraded
     audit, so the paused run holds no claim and a restore can land."""
@@ -911,6 +911,8 @@ def _first_use_run_paused_in(tmp_path, phase: str):
     source.mkdir()
     target.mkdir()
     (source / "payload.bin").write_bytes(b"first use")
+    for index in range(1, files):
+        (source / f"payload-{index}.bin").write_bytes(b"first use")
     ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
     runtime = LocalWorkflowRuntime(ledger, history)
     entered = Event()
@@ -951,6 +953,27 @@ def _first_use_run_paused_in(tmp_path, phase: str):
         sleep(0.01)
     assert _ledger_rows(ledger, "runs", "run_token") == [("b" * 32,)]
     return runtime, dispatcher, session_id, backup
+
+
+@pytest.mark.parametrize("files", [4, 48])
+def test_resume_reports_destinations_that_appeared_while_paused(tmp_path, files):
+    runtime, dispatcher, session_id, _backup = _first_use_run_paused_in(tmp_path, "execute", files=files)
+    try:
+        for path in (tmp_path / "source").iterdir():
+            (tmp_path / "target" / path.name).write_bytes(path.read_bytes())
+        assert dispatcher.resume(session_id).accepted
+        result = _settled(dispatcher, session_id).result
+        assert result.status is SessionState.FAILED and result.disposition is Disposition.RAN
+        assert result.error is not None and result.error.type_name == "ExecutionResumePreflightRefused"
+        assert "destination_appeared" in result.error.message
+        if files == 48:
+            assert result.error.message == "destination_appeared (and 47 more)"
+        assert result.phases[0].error == f"{result.error.type_name}: {result.error.message}"
+        assert result.omitted_detail_count == 0
+        assert len(runtime.get_execution_details("b" * 32).refusals) == files
+    finally:
+        dispatcher.shutdown()
+        runtime.close()
 
 
 def test_resume_preflights_pending_copies_against_the_current_source(tmp_path):
