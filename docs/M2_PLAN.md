@@ -17,8 +17,8 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. The user
-opened Segment C and accepted C1 and C2 in order. C1 is underway. C2 waits
-for C1's integrated gate. All other C, D and release rows remain proposed.
+opened Segment C and accepted C1 and C2 in order. C1 is closed. C2 is
+underway. All other C, D and release rows remain proposed.
 No fallback work was selected.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -795,111 +795,29 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 
 | Pause | Row | Mechanism | Area | Record | Acceptance |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-25 | C1 | The list and the save independently place a task among its neighbors | Task rail and recovery | C1 order cases below | Not applied |
+| 2026-12-25 | C1 | The list and the save independently place a task among its neighbors | Task rail and recovery | C1 order cases below | Met at `341d2e73` |
 
 #### Recovery checkpoints
 
-- **M2-C1 One recovery writer and durable admission** (active, accepted 2026-12-25).
-  - **Order cases, 2026-12-25.** Both reached the registry and the service's
-    saved rail. The common decision is where a task belongs at reservation.
-
-    | Case in web `test_replace_task` | Consequence | Owner and check |
-    | --- | --- | --- |
-    | `test_saved_rail_reserves_plan_again_before_late_publication` | An earlier blank starts while Plan again awaits publication. The saved order can reverse the tabs. | Registry must include provisional reservations when supplying order. |
-    | `test_replacing_a_retained_task_again_keeps_one_rail_order` | A degraded A retains its place through A → B → C. B closes. A → D saves A,D,C but lists A,C,D. | Registry must insert the child directly after A even among descendants. |
-
-    **Recurrence.** The review found the same mechanism as A9 and
-    A13c, carried into B. Separate consumers decide the same fact on either
-    side of a transition. One still uses its earlier answer after the other
-    has changed. Compared BUG-0336, BUG-0337, BUG-0341 and BUG-0342 across
-    action retirement, review demand, capacity and execution projection.
-    Existing ledger identity, run outcome and missing-main cases do not
-    determine rail order. No earlier bug matched rail order, task order
-    or rail position directly. Both new cases are pre-commit regressions.
-
-    **C1 reorganization approved by the user, 2026-12-25.** Remove tied positions and service-side
-    insertion rules. Seed one ordered sequence in the registry with the
-    cold ids. Reserve shells and Plan again at the end and replacements
-    immediately after the predecessor. Publication keeps the position.
-    Refusal drops only its reservation and detach removes only its task.
-    Project the sequence onto published tasks for display and admitted
-    tasks for persistence. Refuse an incomplete projection. Challenge both
-    examples, reverse replies, refusal, detach, drafts, retained predecessors,
-    fresh admission beside cold ids and two cold reads. Any missing id or
-    disagreement disproves the design. Preserve the admission decision,
-    B9 routes and 127+1 bound. Apply once under fresh review. The C1 gate
-    and C2 dependency remain in force.
-  - **First consumer.** Save Setup and admitted bindings at desktop admission.
-    Read them on cold start. Retire on explicit task Close, never
-    on session release or process teardown. Only admitted tasks count.
-    Unsaved drafts, unsubmitted batch rows, transport buffers and CLI
-    sessions stay out. The SQLite store lives beside the pair in
-    `AppPaths`. Cover development, release and explicit roots, path aliases,
-    leases, managed-root exclusion, claims, sidecars and existing placement
-    and output checks. Take the recovery owner's lock before creation or
-    repair and hold through writer shutdown, independently of window identity.
-    In the host's `prepare_databases`, inspect recovery before a missing
-    main can be mistaken for a fresh installation. Preserve B3c's kept
-    original checks. Enable recovered actions only after pair adoption.
-  - **Admission.** In `Dispatcher._admit_owned` the metadata put precedes
-    attachment, which can still fail. In `NamiSyncService._submit_session`,
-    `TaskLifecycle.publish_start` follows scheduler publication. Neither is
-    the commit point. Explicitly cover the [current gap](ARCHITECTURE.md#410-interfaces)
-    for desktop tasks. Stage the association and attach the sink, serialize
-    final acceptance against shutdown, attempt the save, then expose PENDING
-    and schedule only on commit or the explicit planning exception above.
-    Failure after commit recovers the original admission. Keep
-    rollback and `_AdmissionCleanup` on the pre-commit side only. Include
-    B9's retirement move here, before adding a fallible commit. Save the
-    successor and the old task's disposition together. Keep the old plan
-    intact on refusal. No page call or unbounded storage wait inside the
-    scheduler lock.
-  - **Maintenance.** Resolve the database being replaced by its own physical
-    placement. CLI overrides can pair a desktop ledger with a different
-    History or vice versa. Check the affected desktop store under
-    [exclusive claims](DATABASE.md#maintenance-claim) in
-    `reset_one_database` and `restore_database_from_backup` before replacement.
-    Serialize creation of blockers under corresponding shared claims in
-    ledger then History order, including plan publication without an audit
-    observer. Stop at the first relevant blocker. A maintenance reader
-    cannot create, repair or write sidecars. Refuse on a read error.
-    Test an absent store separately from a busy or unreadable one. A hot
-    journal requiring recovery goes to the desktop writer. CLI-only paths
-    with no corresponding desktop main must not create or scan for stores.
-  - **Scope.** C5 blocks restore and reset for saved held and queued
-    commitments and waiting integrity work. C7 and C8 add paused work.
-    Read-only Setup and rescan-only records alone do not block replacement.
-    Test both roles, desktop and CLI restore, CLI reset, an unrelated pair
-    and an alias. For forget and purge
-    derive a yes/no answer for the reviewed location in db and preserve
-    the existing exclusion of queued, running and paused sessions across
-    exit. Recheck the stored blockers inside the ledger claim in
-    `_commit_location_maintenance` for both routes. Keep live local checks.
-    No general ban on reads, check or backup.
-  - **Gate.** Race two owners, owner death, failed attach, shutdown during
-    admission, commit before the first event and a lost service publication.
-    Check one admission or none. Fail the first task save, finish a new
-    plan in memory, and prove a replacement or execution cannot take this
-    exception. An uncertain commit always requires reconciliation.
-    Exercise the pre-readiness repair path with damaged databases and
-    a rejected store without losing History. Extend `test_claims`,
-    `test_database_maintenance`, `test_cli_maintenance`, web `test_paths`,
-    `test_dispatcher`, `test_service` and `test_task_lifecycle`.
-  - **Population and review.** One atomic change across core recovery and
-    admission contracts, db placement, claims and recovery, workflow pair,
-    maintenance and runtime, dispatcher admission and shutdown, task port,
-    lifecycle, service and web paths, host, registry and save feedback. Include
-    their composition fixtures, admission, bridge service, host, output,
-    forget, purge and replacement tests and corresponding owner docs.
-    Trace the registered plan, execution, inventory and integrity runners
-    through preparation, resources, audit and settlement. Refresh, execution
-    and checks update the same task. Challenge that with a lost publication
-    and a degraded run followed by a canceled scan. Neither shutdown nor
-    release deletes a tab. A plan admitted only in memory cannot Execute
-    without saved admission. No new workflow family, audit terminal,
-    heavy review, queue restore or continuation. Keep the prior alias
-    limits of database claims. Apply the crash matrix above, ordinary suite,
-    import law and independent diff and integrated reviews before closure.
+- **M2-C1 One recovery writer and durable admission** (complete, 2026-12-25,
+  `341d2e73`, accepted at `b3dc8ef1`). [Database](DATABASE.md) owns
+  the exclusive desktop store, repair and maintenance reads. [Dispatcher](DISPATCHER.md)
+  serializes admission with shutdown. [Interfaces](INTERFACES.md) saves
+  Setup and replacement disposition before publication and retires tasks
+  on explicit Close. A definitely unsaved independent plan can finish in
+  memory with a warning. It cannot Execute. C2 owns reopening tabs.
+  - **Order.** The user approved one host sequence for saved ids, shells and
+    provisional starts. Display and persistence project that sequence.
+    Web `test_replace_task` covers late Plan again publication and repeated
+    replacement beside retained descendants. Web `test_recovery` checks
+    cold order across two launches. Both pre-commit cases matched the
+    split decisions in A9 and A13c (compared BUG-0336, 0337, 0341, 0342).
+  - **Gate.** Independent change and integrated reviews (889 focused
+    passes), 17 process-death cases,
+    11,505 ordinary passes with six symlink privilege skips, 13 import
+    contracts kept and 21 private-desktop journeys passed across reruns.
+    `28686c7c` separately corrected the Inventory selection check
+    ([BUG-0500](BUGS.md#bug-0500)).
 - **M2-C2 Reopen tasks and Edit setup** (active, accepted 2026-12-25, after C1).
   - **Restore.** Rebuild the service and host registry from bounded light
     records before opening normal commands. Count restored tasks against the
@@ -911,7 +829,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     Offer a clearly labeled full Scan for Inventory and fresh planning for
     Sync. Never replay auxiliary Refresh, including file and subtree scopes.
     Edit setup re-admits folders. Launch and tab selection start nothing.
-  - **Replacement and Close.** C1 moves `start_task_replacement`'s
+  - **Replacement and Close.** C1 moved `start_task_replacement`'s
     irreversible `on_attached` retirement behind durable acceptance. Reopen
     the child and predecessor from that one decision. Preserve
     [B9's degraded and failed-Close cases](INTERFACES.md#replacing-a-task).
@@ -922,8 +840,11 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     scans, full rail, rejected and accepted replacement, lost replies,
     interrupted cleanup and repeated Close. Extend web `test_edit_setup`,
     `test_replace_task`, `test_close_tasks` and `test_task_shell_headed`.
-  - **Population and review.** Recheck C1's integrated records and startup
-    order before this separate commit. Service, lifecycle, task port,
+  - **Population and review.** Rechecked at `341d2e73` with the Setup-only
+    decision at `161e4203`. Use the registry's reserved order after pair
+    adoption. Derive the original task from validated Setup options, never
+    the latest attempt. Plan again starts with default selections.
+    Deliver as one separate commit. Service, lifecycle, task port,
     web host, registry, bridge and task and Setup views own restoration.
     Cover their fixtures, snapshots, inventory tasks, frontend and bridge
     validators and update INTERFACES, BRIDGE, DESKTOP_UI and FEATURES.
