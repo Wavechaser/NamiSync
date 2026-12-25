@@ -16,12 +16,9 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-25).** Segments A, G, S and B are closed. G25 is a
-proposed follow-up to GUI Polish. The user
-opened Segment C and completed C1 and C2. The user accepted C3 through
-C5 in order. Close and review each separately before its successor starts.
-All other C, D and release rows remain proposed.
-No fallback work was selected.
+**Work order (2026-12-25).** Segments A, G, S and B are closed. G25 remains a
+proposed follow-up to GUI Polish. C1 through C5 are complete.
+The remaining C, D and release rows are proposed. No fallback work was selected.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -807,8 +804,8 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 | Pause | Row | Mechanism | Area | Record | Acceptance |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | C1 | The list and the save independently place a task among its neighbors | Task rail and recovery | C1 order cases below | Met at `341d2e73` |
-| 2026-12-25 | C5 | Controls infer permission separately from a partial view of the task | Restored checks | C5 action review below, [BUG-0342](BUGS.md#bug-0342) | Met, shared rule approved by user, menu and detail gestures passed |
-| 2026-12-25 | C5 | A direction names a control the page no longer offers | Stop all after an interrupted load | C5 follow-up below, [BUG-0335](BUGS.md#bug-0335) | User approved, verification pending |
+| 2026-12-25 | C5 | Controls infer permission separately from a partial view of the task | Restored checks | [BUG-0342](BUGS.md#bug-0342), C5 | Met, shared rule and menu gestures |
+| 2026-12-25 | C5 | A direction names a control the page no longer offers | Stop all after an interrupted load | [BUG-0335](BUGS.md#bug-0335), C5 | Met, from cancellation through release and relist |
 
 #### Recovery checkpoints
 
@@ -869,114 +866,25 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     six skips, plus 13 import contracts and 22 installed journeys. Incomplete
     scan exclusions and preflight, the first recorder and exact recorder
     reopen remain intact. No wider coverage consolidation.
-- **M2-C5 Restore the queue held** (active, accepted 2026-12-25).
-  - **Approved C5 follow-up — Stop all after an interrupted load.**
-    Include cancellation while the session is still active. Check the
-    observed lifecycle before offering or dispatching Open anyway.
-    The installed journey killed the owner during opening, restarted,
-    confirmed Stop all and saw Open anyway disappear. The target stayed
-    empty but the card still said "Could not open task" and directed the
-    user to Open anyway. This matches A6a's direction to an absent control
-    (BUG-0335). It differs from A9's conflicting controls (BUG-0342)
-    and B3b's incorrect explanation of a read error (BUG-0446).
-
-    | Route | Consequence | Proposed owner |
-    | --- | --- | --- |
-    | Rail and Setup directions | The interrupted load hides the cancellation and still invites opening | Derive whether the saved input can still be opened from the opening marker and current session in `task_record.js` |
-    | Setup action and click | The button disappears but its handler still relies on the marker alone | Consume the same decision in `task_status.js` and `setup_commands.js`, retaining Setup routing and Close |
-
-    Check execution and integrity, before and after Stop all, including
-    terminal updates followed by a list refresh. No new stored or bridge
-    state, change to Stop or additional start path. Reject the design if
-    cancellation still invites opening, a stopped task reloads its input,
-    or an eligible task loses Open anyway. Include the installed gesture,
-    fresh review and C5 gates in the same atomic delivery.
-  - **Shared rule approved by the user, 2026-12-25.** A restored check can finish without the live
-    scan or execution publication required for another action. The host
-    refuses these commands. The first review found the toolbar and details,
-    the correction review found the separate row menu. As in A9
-    [BUG-0342](BUGS.md#bug-0342), controls disagree on what the task allows.
-    BUG-0106, BUG-0335, BUG-0341 and BUG-0446 concern loading, directions
-    or retained notices. No change to those cases or host authority.
-
-    | Route | Consequence | Proposed owner |
-    | --- | --- | --- |
-    | Toolbar and details | Refresh, integrity starts or visibility changes offered without a publication | Derive follow-up availability once from the current task in `task_record.js` |
-    | Row menu and command handlers | Refresh selected, Acknowledge or Restore offered after release even when the toolbar withholds them | Read that same decision at render and action time in `inventory_review.js` and `session_commands.js` |
-
-    Keep ordinary Refresh, viewing, selection, Resume, Stop and Edit setup.
-    Check the actual menu gesture after release, including missing and
-    acknowledged rows, details and normal live controls. Any unsupported
-    offer or lost normal action disproves the design. Fresh review required.
-  - **Boundary.** Design at `6a310ca5`, checked against `edb4b39b`.
-    One integrated change across core recovery and session contracts,
-    db recovery and History, workflow codec, runtime and committed review,
-    dispatcher, event hub, task service, recovery, lifecycle, port,
-    registry, host, bridge and page controls. Include the tests below,
-    claims, recovery child, replacement and service, bridge and page
-    helpers. Update ARCHITECTURE, DATABASE, HISTORY, DISPATCHER, WORKFLOWS,
-    INTERFACES, BRIDGE, DESKTOP_UI, FEATURES and README. Keep explicit
-    Stop distinct from exit. No pause continuation, wait display, lineage
-    expansion, close dialog or CLI queue. Apply shared death, failure,
-    independent diff and integrated gates.
-  - **Challenges.** Treat explicit Resume as opening the work it releases.
-    Try Resume all before visiting any tab and Stop without decoding the
-    plan. Interrupt a load, then select a sibling. Compare admission with
-    rail order. Check a late admission during exit, pre-start failure,
-    a withdrawn worker, a missing selected file and a changed ledger.
-    After startup repair discards blockers, compare the remaining saved
-    set with the rail and its next write.
-  - **Execution evidence.** Only a restorable commitment needs the heavy
-    body. For C5 and C7 protect the exact plan including scan completeness,
-    explicit exclusions, linked Verify choice and ledger binding together
-    with the admission identity. The plan fingerprint alone omits Verify.
-    Workflows re-derive selection and safety exclusions and check membership
-    and the committed digest before use. Never persist full scans, review
-    verdicts, projections, derived selections, cached summaries or live
-    checkpoint objects.
-  - **Admission and start.** Refine C4's frozen commitment with an explicit
-    never-started state. At admission save the exact committed input from
-    C4 with the original run, session, admission order and holds. Retire
-    heavy inputs when no continuation needs them. Rebuild once without
-    calling fresh submit. Restore execution, Verify and Baseline variants
-    held. Preserve the bound integrity mode and original selection, including
-    a restricted rebaseline. Never broaden it when an item disappears.
-    Restored scans still require Scan. Reload no leases or disk keys.
-    Resume rechecks the exact original scope, current scheduling, custody
-    and preflight. Serialize the used mark against hold and cancel before
-    entering RUNNING or any effect. A failed mark cannot fall through
-    `_persist_locked`'s best-effort path.
-  - **Load.** Bound decoding before allocation under core review and scalar
-    limits. No Python object loading. Validate the body against store, task,
-    request, session, run and ledger. Install it with the exact committed
-    revision and selection before exposing controls. Never replan or pass it
-    through `_selection_state` as a fresh review. Reject stale or swapped
-    bodies, invalid selections and incompatible formats. Apply the
-    [opening mark](#for-segment-c) around heavy loads. Kill mid-open and
-    check Open anyway, Close and a healthy sibling. Race both maintenance
-    routes with admission and withdrawal across exit.
-  - **Audit.** Preserve `history._context_payload` identity and the ledger
-    stamp. Continue event numbering above the committed watermark, including
-    rejected receipts. A fresh `EventHub` starts at zero today. Never reopen
-    a finalized or mismatched run. Apply the [restore check](#c1c5-design-for-review)
-    before publishing a restored hold. Test absent History, PENDING and a
-    flushed PAUSED hold, a recorded start, a terminal and a failed read.
-  - **Controls and exit.** Preserve B10's atomic bulk decisions. Commit
-    changes for the affected unstarted set together before reporting them.
-    If a write fails, never start a held item, report a stop as accepted
-    before withdrawal, or hide running work that has already paused.
-    Preserve accepted cancellation across worker retirement. C5 owns
-    ordinary exit for unstarted work (user, 2026-12-25). Stop scheduling,
-    retain unstarted holds and release live resources
-    without `Dispatcher.shutdown` canceling those runs. Keep explicit Stop
-    distinct. Running continuations belong to C7 and C8.
-  - **Gate.** Test normal exit and kill while queued, held, waiting for
-    custody, released, canceling and just starting. Race Resume all with
-    Stop all and launch twice. Check original order, no spontaneous start,
-    exactly one run and a continuous audit or an explicit gap. Include
-    malformed and oversized inputs in `test_plan_review_limits`. Extend
-    `test_dispatcher`, `test_bulk_controls`, `test_history`, `test_event_bus`,
-    `test_inventory_tasks`, `test_task_rail_bulk_headed` and `test_host`.
+- **M2-C5 Restore the queue held** (complete, 2026-12-25, `1a4e0c17`).
+  [Desktop recovery](DATABASE.md#desktop-recovery) preserves admitted
+  executions and integrity checks that never started. [Workflows](WORKFLOWS.md#opening-an-unstarted-admission)
+  validate the original run and scope. [Resume all](INTERFACES.md#reopening-saved-tasks)
+  opens eligible work even on unvisited tabs. Stop withdraws it.
+  [Ordinary exit](DISPATCHER.md#teardown) keeps it. Scans start fresh.
+  Running and paused continuations remain outside C5.
+  - **Controls.** The user approved one rule for follow-up actions on a
+    [saved check](DESKTOP_UI.md#reopened-setup). Only a confirmed hold
+    offers Open anyway after an interrupted load. A canceling session
+    can still be active. Rail and Setup keep the cancellation visible
+    through release and a later task list.
+  - **Gate.** Independent diff and integrated reviews passed. The integrated
+    reviewer ran 387 focused cases and 11 installed journeys. Independent
+    probes exercised an interrupted load beside a held Baseline, linked
+    Verify with exclusions, and Resume all racing Stop all. Two relaunches
+    preserved scope, audit and withdrawal without replay.
+    The ordinary suite passed 11,621 with six skips, all 13 import
+    contracts held and 25 installed private-desktop journeys passed.
 
 #### Further recovery work
 
