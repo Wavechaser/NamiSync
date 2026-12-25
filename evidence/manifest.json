@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 66,
+  "next_id": 67,
   "records": [
     {
       "id": "EV-0001",
@@ -2259,6 +2259,19 @@
           "path": "xcheck.py",
           "bytes": 2683,
           "sha256": "0132923b8c3a026d9a6249c32f84f5f86b39c047266d55398c217e693c739246"
+        }
+      ]
+    },
+    {
+      "id": "EV-0066",
+      "title": "Performance measurements kept from PERFORMANCE",
+      "date": "2026-12-25",
+      "origin": "docs/PERFORMANCE.md at 028b8df4",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 42769,
+          "sha256": "929939c67e2f1b9a445f176c6c07091d3d6a746876004ab6b3004fa451fa7f58"
         }
       ]
     }
