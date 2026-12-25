@@ -1273,7 +1273,7 @@ does not block replacement. An unavailable store cannot establish clearance.
 - A CLI run is a foreground session in its own process-local queue. It never
   inspects, writes, releases or owns the desktop queue. A cross-process custody
   wait is explicit on both sides ([DISPATCHER](DISPATCHER.md#holds-and-waits)).
-  For maintenance only (user, 2026-12-25, planned for C1), db may check under
+  For maintenance only (user, 2026-12-25), db may check under
   the database claims whether saved work blocks the requested operation.
   Return yes or no. No task details, counts or queue controls cross that
   boundary. Failure to check never counts as clearance.
@@ -1298,10 +1298,10 @@ enforced now; a row named for a later checkpoint is built there.
 | A start for an already committed plan, or a repeated command id after a lost reply | Answers with the existing run; never admits a second. | Current |
 | User resumes a held execution | Continues the original admitted run after fresh preflight. A hold that never started starts that run for the first time. | Current |
 | User resumes a paused execution | Continues the same run from its continuation after fresh preflight. | Current in process; across a restart, M2-C7 |
-| Queued or held execution survives a restart | Restored held, keeping its original commitment and run id; starts only on the user's Resume. | M2-C5 |
+| Queued or held execution survives a restart | Restored held, keeping its original commitment and run id. Starts only on Resume or Resume all. | Current |
 | Execution interrupted after effects may have begun | Recovered only through the continuation contract. A run saved as paused, and still marked paused, may continue after fresh preflight. A run that was running, or marked resuming, comes back interrupted with an unknown outcome and never restarts from its commitment; Retry plans afresh. | M2-C3 and M2-C7 |
 | Execution refused at preflight, canceled or discarded before it started, or ended | The commitment is consumed. Running again needs a new plan, review and commitment. | Current |
-| A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current at admission. C5 separates admission from first start for the restored queue. |
+| A consumed commitment is submitted again | Refuse another execution. Withdraw the stored start permission before RUNNING or a pre-start cancellation or refusal. | Current |
 | A CLI commit token is presented again | A token is not a commitment: the CLI plans afresh, and a match mints a new commitment and run under fresh preflight ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). | Current |
 | Same-task retry or Edit setup | A new plan, review, commitment and run. | Current |
 

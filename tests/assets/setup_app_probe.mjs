@@ -261,6 +261,7 @@ async function loadScenario({
     export const probeRecentPairs = () => harness.probeRecentPairs();
     export const editSetup = (...args) => harness.editSetup(...args);
     export const readSetup = (...args) => harness.readSetup(...args);
+    export const openSavedTask = (...args) => harness.openSavedTask(...args);
     export const startInventory = (...args) => harness.startInventory(...args);
     export const startPlan = (...args) => harness.startPlan(...args);
     export const startTaskDrain = (...args) => {
@@ -3234,7 +3235,7 @@ cases.set("history-open-in-setup-refused", async () => {
 const { liveSnapshot, terminalSnapshot } = await import("./task_fixture.mjs");
 const { stopAttempt } = await import(pathToFileURL(join(process.argv[2], "task_record.js")).href);
 const { controlNotice } = await import(pathToFileURL(join(process.argv[2], "review_status.js")).href);
-const { stopTarget, taskStatusDigest } = await import(pathToFileURL(join(process.argv[2], "task_status.js")).href);
+const { restartOffers, stopTarget, taskStatusDigest } = await import(pathToFileURL(join(process.argv[2], "task_status.js")).href);
 const STARTED = {
   "sync-plan": { command: "startPlan", call: "start-plan", request_id: "4".repeat(32), session_id: "5".repeat(32), subject: "Planning" },
   inventory: { command: "startInventory", call: "start-inventory", request_id: "6".repeat(32), session_id: "7".repeat(32), subject: "Inventory scan" },
@@ -3665,6 +3666,48 @@ cases.set("restored-close-fallback", async () => {
   assert.equal(harness.model?.setup.setup_state, "frozen");
   assert.equal(harness.setup.restored.canStart, true);
   assert.equal(harness.drains.length, 0);
+});
+
+for (const kind of ["execution", "verify"]) cases.set(`interrupted-open-${kind}`, async () => {
+  const execution = kind === "execution";
+  const saved = { ...(execution ? completedPlan(TASK_A) : completedInventory(TASK_A, "active")),
+    session_state: "active", session_released: false, restore_state: "opening",
+    session_kind: execution ? "sync-execution" : "verify" };
+  const harness = await loadScenario({ initialSummary: saved, snapshot: execution ? editablePlan : editableInventory,
+    extra: [observer] });
+  Object.assign(window, { setTimeout, clearTimeout });
+  const { task } = harness;
+  const opens = [];
+  harness.openSavedTask = async (...args) => opens.push(args);
+  const id = saved.session_id;
+  const check = async (allowed, title) => {
+    await turns();
+    const digest = taskStatusDigest(task);
+    assert.equal(harness.setup.restored.opening, allowed);
+    assert.equal(harness.setup.restored.guidance.includes("Open anyway"), allowed);
+    assert.equal(digest.detail.includes("Open anyway"), allowed);
+    assert.deepEqual(restartOffers(task), { retry: false, editSetup: false, planAgain: false });
+    assert.match(digest.title, title);
+    await harness.callbacks.onPlanAgain(button());
+    assert.equal(opens.length, Number(allowed));
+    opens.length = 0;
+  };
+  await check(false, /Checking task status/);
+  deliver(harness, liveSnapshot(id, "held"));
+  await check(true, /Could not open task/);
+  deliver(harness, liveSnapshot(id, "canceling", { revision: 2, lifecycle_changes: 1, session_progress: "none" }));
+  await check(false, /Canceling/);
+  deliver(harness, liveSnapshot(id, "canceled", { revision: 3, lifecycle_changes: 2, session_progress: null, can_stop: false }));
+  await check(false, /finishing/);
+  const ended = terminalSnapshot(TASK_A, id, 4);
+  Object.assign(saved, { session_state: "canceled", session_released: true });
+  deliver(harness, { ...ended, session_state: "canceled", lifecycle_state: "canceled", started_at: null,
+    terminal_result: { ...ended.terminal_result, disposition: "unrun", headline: "canceled", canceled: true } });
+  harness.drains.at(-1).args[5](TASK_A, id);
+  await check(false, /canceled/i);
+  assert.equal(task.snapshot.sessionReleased, true);
+  await (await holdList(harness))([saved]);
+  await check(false, /canceled/i);
 });
 
 async function replaceScenario({ inventory = false, state = "canceled", released = true, restored = false,

@@ -17,6 +17,7 @@ from namisync.core.exception_graph import (
 )
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import StateChanged
+from namisync.core.recovery import RecoveryRefused, RecoveryUncertain
 from namisync.core.session import (
     Canceled,
     Disposition,
@@ -72,7 +73,7 @@ from namisync.dispatcher.store import InMemorySessionStore
 
 _AdmissionRollback = Callable[[], None]
 _AdmissionAttach = Callable[[SessionId, EventStream], _AdmissionRollback]
-_AdmissionCommit = Callable[[SessionId], None]
+_AdmissionCommit = Callable[[SessionRecord], bool]
 _KeyReader = Callable[[object], frozenset[Hashable]]
 # A reading is fresh only while its session's record is the same object.
 _KeyReadings = dict[SessionId, tuple[SessionRecord, frozenset[Hashable]]]
@@ -321,6 +322,10 @@ class Dispatcher:
         self._retiring_workers: set[_WorkerKey] = set()
         self._admitting = 0
         self._admission_order = 0
+        self._queued: set[SessionId] = set()
+        self._unopened: set[SessionId] = set()
+        self._quiescing = False
+        self._save_queue = None
         self._accepting = True
         self._admission_liability_claimed = False
         self._admission_cleanups: dict[SessionId, _AdmissionCleanup] = {}
@@ -333,6 +338,65 @@ class Dispatcher:
             daemon=True,
         )
         self._scheduler.start()
+
+    def bind_queue(self, save: Callable[[tuple[SessionId, ...], str], None], *, next_order: int = 0) -> None:
+        self._admission_order = max(self._admission_order, next_order)
+        self._save_queue = save
+
+    def _change_queue_locked(self, ids, action: str) -> None:
+        queued = tuple(key for key in ids if key in self._queued)
+        if not queued:
+            return
+        if self._quiescing:
+            raise RecoveryRefused("The saved queue is closing.")
+        if action == "release" and self._unopened.intersection(queued):
+            raise RecoveryRefused("Open the saved task before resuming it.")
+        self._save_queue(queued, action)
+        if action == "consume":
+            self._queued.difference_update(queued)
+            self._unopened.difference_update(queued)
+
+    def restore_held(self, record: SessionRecord, last_sequence: int, degraded: bool) -> None:
+        """Adopt one existing admission, with no preparation, event or scheduler entry."""
+        key = record.session_id
+        with self._condition:
+            if self._quiescing or key in self._records or not self._accepting:
+                raise AdmissionClosed("cannot restore this session")
+            if (record.state is not SessionState.PAUSED or record.started_at is not None
+                    or not self._registry[record.kind].supports_pause or self._save_queue is None):
+                raise ValueError("expected an unstarted held admission")
+            hub = self._open_hub(record, last_sequence, degraded)
+            self._store.put(record.stored)
+            self._admission_order = max(self._admission_order, record.admission_order + 1)
+            self._records[key] = record
+            self._controls[key] = _Control()
+            self._hubs[key] = hub
+            self._state_publication_locks[key] = Lock()
+            self._item_events[key] = []
+            self._queued.add(key)
+            self._unopened.add(key)
+
+    def open_held(self, key: SessionId, load: Callable[[object], object]) -> None:
+        lock = self._publication_lock_for(key)
+        if lock is None:
+            return
+        with lock:
+            with self._condition:
+                if key not in self._unopened or self._quiescing:
+                    return
+                record = self._records[key]
+            checkpoint = load(record.checkpoint)
+            with self._condition:
+                self._records[key] = SessionRecord._from_stored(record.stored, checkpoint)
+                self._unopened.remove(key)
+
+    def quiesce_queue(self) -> None:
+        """Fence new starts first, including workers already waiting for custody."""
+        with self._condition:
+            self._quiescing = True
+            for session_id in self._queued:
+                self._withdraw_locked(session_id)
+            self._condition.notify_all()
 
     def submit(
         self,
@@ -449,40 +513,13 @@ class Dispatcher:
             created_at=created_at,
         )
         record = SessionRecord._from_stored(stored, checkpoint)
-        try:
-            observer = self._audit_factory(record)
-        except SessionAdmissionRefused:
-            # Before store, hub, attachment or publication: the caller's
-            # liability release leaves nothing admitted.
-            raise
-        except BaseException as error:
-            retire_exception_graph(error)
-            observer = _DegradedAuditObserver()
-        try:
-            hub = EventHub(
-                session_id=session_id,
-                initial_state=record.state,
-                clock=self._clock,
-                observer=observer,
-                replay_capacity=self._replay_capacity,
-                subscriber_capacity=self._subscriber_capacity,
-                audit_capacity=self._audit_capacity,
-                audit_timeout=self._audit_timeout,
-                audit_offer_timeout=self._audit_offer_timeout,
-                audit_flush_interval=self._audit_flush_interval,
-            )
-        except ValueError:
-            # A capacity or interval this dispatcher was configured with was
-            # refused before the hub took the observer, so it is closed here.
-            if observer is not None:
-                observer.close()
-            raise
+        hub = self._open_hub(record)
         stream: EventStream | None = None
         rollback: _AdmissionRollback | None = None
         attachment_started = False
         store_touched = False
         publication_lock = Lock()
-        committed = False
+        committed = queued = False
         try:
             store_touched = True
             self._store.put(stored)
@@ -508,7 +545,7 @@ class Dispatcher:
                 with self._condition:
                     if not self._accepting:
                         raise AdmissionClosed("dispatcher stopped during admission")
-                commit(session_id)
+                queued = commit(record)
                 committed = True
             with publication_lock:
                 with self._condition:
@@ -516,42 +553,7 @@ class Dispatcher:
                         raise AdmissionClosed(
                             "dispatcher stopped during admission"
                         )
-                    # Keep the acceptance decision, first observable event,
-                    # and map/pending publication in one transaction.  An
-                    # adopted sink may react to PENDING immediately; any
-                    # dispatcher lookup it makes must wait until publication
-                    # completes instead of observing an unpublished session.
-                    try:
-                        hub.emit(StateChanged(SessionState.PENDING))
-                    except BaseException as error:
-                        if not committed:
-                            raise
-                        # The accepted record remains the authoritative
-                        # observation even when the first delivery fails.
-                        retire_exception_graph(error)
-                    try:
-                        self._records[session_id] = record
-                        self._controls[session_id] = _Control()
-                        self._hubs[session_id] = hub
-                        self._state_publication_locks[session_id] = publication_lock
-                        self._item_events[session_id] = []
-                        self._pending.append(session_id)
-                    except BaseException:
-                        self._pending = deque(
-                            item for item in self._pending if item != session_id
-                        )
-                        self._item_events.pop(session_id, None)
-                        self._state_publication_locks.pop(session_id, None)
-                        self._hubs.pop(session_id, None)
-                        self._controls.pop(session_id, None)
-                        self._records.pop(session_id, None)
-                        raise
-                    if not self._accepting:
-                        # Shutdown took its candidate snapshot during commit.
-                        # It waits for this submit and the scheduler is still
-                        # here to settle the cancellation without running it.
-                        self._cancel_with_publication_lock(session_id)
-                    self._condition.notify_all()
+                    self._publish_admission(record, hub, publication_lock, committed, queued)
         except BaseException as error:
             if committed:
                 raise
@@ -582,6 +584,82 @@ class Dispatcher:
                     retire_exception_graph(cleanup_error)
             raise
         return session_id
+
+    def _open_hub(self, record, last_sequence=0, degraded=False):
+        session_id = record.session_id
+        try:
+            observer = self._audit_factory(record)
+        except SessionAdmissionRefused:
+            # Before store, hub, attachment or publication: the caller's
+            # liability release leaves nothing admitted.
+            raise
+        except BaseException as error:
+            retire_exception_graph(error)
+            if record.state is SessionState.PAUSED:
+                raise RecoveryRefused("Could not reopen the saved History prefix.") from None
+            observer = _DegradedAuditObserver()
+        try:
+            return EventHub(
+                last_sequence=last_sequence, degraded=degraded,
+                session_id=session_id,
+                initial_state=record.state,
+                clock=self._clock,
+                observer=observer,
+                replay_capacity=self._replay_capacity,
+                subscriber_capacity=self._subscriber_capacity,
+                audit_capacity=self._audit_capacity,
+                audit_timeout=self._audit_timeout,
+                audit_offer_timeout=self._audit_offer_timeout,
+                audit_flush_interval=self._audit_flush_interval,
+            )
+        except ValueError:
+            # A capacity or interval this dispatcher was configured with was
+            # refused before the hub took the observer, so it is closed here.
+            if observer is not None:
+                observer.close()
+            raise
+
+    def _publish_admission(self, record, hub, publication_lock, committed, queued):
+        session_id = record.session_id
+        # Keep the acceptance decision, first observable event,
+        # and map/pending publication in one transaction.  An
+        # adopted sink may react to PENDING immediately; any
+        # dispatcher lookup it makes must wait until publication
+        # completes instead of observing an unpublished session.
+        try:
+            hub.emit(StateChanged(SessionState.PENDING))
+        except BaseException as error:
+            if not committed:
+                raise
+            # The accepted record remains the authoritative
+            # observation even when the first delivery fails.
+            retire_exception_graph(error)
+        try:
+            self._records[session_id] = record
+            self._controls[session_id] = _Control()
+            self._hubs[session_id] = hub
+            self._state_publication_locks[session_id] = publication_lock
+            self._item_events[session_id] = []
+            if queued:
+                self._queued.add(session_id)
+            if not queued or not self._quiescing:
+                self._pending.append(session_id)
+        except BaseException:
+            self._pending = deque(
+                item for item in self._pending if item != session_id
+            )
+            self._item_events.pop(session_id, None)
+            self._state_publication_locks.pop(session_id, None)
+            self._hubs.pop(session_id, None)
+            self._controls.pop(session_id, None)
+            self._records.pop(session_id, None)
+            raise
+        if not self._accepting and not queued:
+            # Shutdown took its candidate snapshot during commit.
+            # It waits for this submit and the scheduler is still
+            # here to settle the cancellation without running it.
+            self._cancel_with_publication_lock(session_id)
+        self._condition.notify_all()
 
     def _attempt_admission_cleanup(
         self,
@@ -825,6 +903,7 @@ class Dispatcher:
                         record.state,
                         "cancel already accepted; the session settles as canceled",
                     )
+                self._change_queue_locked((session_id,), "release")
                 updated, hub = self._release_locked(session_id)
                 self._condition.notify_all()
             hub.emit(StateChanged(updated.state))
@@ -871,7 +950,7 @@ class Dispatcher:
                 counts["already_pausing"] += 1
             return None
 
-        self._bulk_control(act)
+        self._bulk_control(act, "hold")
         return BulkControlResult(**counts)
 
     def resume_all(self) -> BulkControlResult:
@@ -886,12 +965,12 @@ class Dispatcher:
         def act(record: SessionRecord) -> tuple[SessionRecord, EventHub] | None:
             nonlocal resumed
             control = self._controls[record.session_id]
-            if not self._user_may_release(record, control):
+            if record.session_id in self._unopened or not self._user_may_release(record, control):
                 return None
             resumed += 1
             return self._release_locked(record.session_id)
 
-        self._bulk_control(act)
+        self._bulk_control(act, "release")
         return BulkControlResult(resumed=resumed)
 
     def cancel_all(self) -> BulkControlResult:
@@ -912,12 +991,13 @@ class Dispatcher:
             canceling += 1
             return self._request_cancel_locked(record)
 
-        self._bulk_control(act)
+        self._bulk_control(act, "consume")
         return BulkControlResult(canceling=canceling)
 
     def _bulk_control(
         self,
         act: Callable[[SessionRecord], tuple[SessionRecord, EventHub] | None],
+        action: str,
     ) -> None:
         """Apply ``act`` to every nonterminal session in one atomic section.
 
@@ -937,11 +1017,12 @@ class Dispatcher:
         """
 
         with self._bulk_control_lock:
-            self._bulk_control_serialized(act)
+            self._bulk_control_serialized(act, action)
 
     def _bulk_control_serialized(
         self,
         act: Callable[[SessionRecord], tuple[SessionRecord, EventHub] | None],
+        action: str,
     ) -> None:
         held: dict[SessionId, Lock] = {}
         try:
@@ -981,6 +1062,14 @@ class Dispatcher:
                             ),
                             key=lambda record: record.admission_order,
                         )
+                        self._change_queue_locked((
+                            record.session_id for record in current
+                            if action == "consume"
+                            or action == "hold" and record.state is SessionState.PENDING
+                            or action == "release" and record.session_id not in self._unopened and self._user_may_release(
+                                record, self._controls[record.session_id]
+                            )
+                        ), action)
                         for record in current:
                             transition = act(record)
                             if transition is not None:
@@ -1019,12 +1108,15 @@ class Dispatcher:
         """Move a pending session to PAUSED and withdraw its current attempt."""
 
         transition = self._transition_locked(session_id, SessionState.PAUSED)
+        self._withdraw_locked(session_id)
+        return transition
+
+    def _withdraw_locked(self, session_id: SessionId) -> None:
         key = self._current_workers.get(session_id)
         if key is not None:
             self._workers[key].withdrawn.set()
         if session_id in self._pending:
             self._pending.remove(session_id)
-        return transition
 
     def _release_locked(
         self,
@@ -1071,6 +1163,7 @@ class Dispatcher:
                 ControlAction.CANCEL, record.state, record.supports_pause
             ) is not ControlCode.ACCEPTED:
                 return self._illegal_control(record, "cancel")
+            self._change_queue_locked((session_id,), "consume")
             transition = self._request_cancel_locked(record)
             if transition is None:
                 return ControlResult(
@@ -1313,6 +1406,7 @@ class Dispatcher:
             raise ValueError("shutdown timeout cannot be negative")
         deadline = monotonic() + timeout
         with self._condition:
+            self.quiesce_queue()
             self._accepting = False
             candidates = tuple(
                 (
@@ -1320,7 +1414,7 @@ class Dispatcher:
                     self._state_publication_locks.get(record.session_id),
                 )
                 for record in self._records.values()
-                if not is_terminal(record.state)
+                if not is_terminal(record.state) and record.session_id not in self._queued
             )
             self._condition.notify_all()
         blocked: list[tuple[SessionId, Lock]] = []
@@ -1362,7 +1456,7 @@ class Dispatcher:
                 unfinished = tuple(
                     record.session_id
                     for record in self._records.values()
-                    if not self._is_settled(record)
+                    if not self._shutdown_ready(record)
                 )
                 if not unfinished and not self._workers and self._admitting == 0:
                     break
@@ -1379,7 +1473,7 @@ class Dispatcher:
                     (
                         record.session_id
                         for record in self._records.values()
-                        if not self._is_settled(record)
+                        if not self._shutdown_ready(record)
                     ),
                 )
             )
@@ -1409,7 +1503,7 @@ class Dispatcher:
                     self._state_publication_locks.get(session_id),
                 )
                 for session_id, record in self._records.items()
-                if self._is_settled(record)
+                if self._shutdown_ready(record)
             )
             self._closing.update(session_id for session_id, _, _ in terminal_hubs)
         for session_id, hub, publication_lock in terminal_hubs:
@@ -1455,6 +1549,8 @@ class Dispatcher:
         return ShutdownResult(complete, all_unfinished, custody_released)
 
     def _enqueue_once_locked(self, session_id: SessionId) -> None:
+        if self._quiescing and session_id in self._queued:
+            return
         if session_id not in self._pending:
             self._pending.append(session_id)
 
@@ -1540,7 +1636,7 @@ class Dispatcher:
                         and not self._pending
                         and not self._workers
                         and all(
-                            is_terminal(record.state)
+                            is_terminal(record.state) or record.session_id in self._queued
                             for record in self._records.values()
                         )
                     ):
@@ -1831,14 +1927,14 @@ class Dispatcher:
                     # dropped unrun, as it already is when a cancel lands here.
                     current = self._require_acting_worker_locked(key)
                     if current.state is SessionState.PENDING:
-                        updated, hub = self._transition_locked(
-                            session_id, SessionState.RUNNING
-                        )
+                        updated, hub = self._consume_and_transition_locked(session_id, SessionState.RUNNING)
                     else:
                         updated = None
                         hub = None
                 if updated is not None and hub is not None:
                     hub.emit(StateChanged(updated.state))
+                    if updated.state is SessionState.PAUSED:
+                        return
             if updated is None:
                 self._run_canceled(key, registration, current)
                 return
@@ -2060,10 +2156,21 @@ class Dispatcher:
                 # A pre-run failure or cancellation racing a hold settles
                 # nothing: the held session stays PAUSED.
                 self._require_acting_worker_locked(key)
-                updated, hub = self._transition_locked(
+                updated, hub = self._consume_and_transition_locked(
                     session_id, state, transition_result
                 )
             hub.emit(StateChanged(updated.state))
+            if state is not updated.state:
+                raise _StaleWorkerAttempt()
+
+    def _consume_and_transition_locked(self, session_id, state, result=None):
+        # First start and every failure before it consume the same admission.
+        # On refusal no terminal may be finalized over a still releasable hold.
+        try:
+            self._change_queue_locked((session_id,), "consume")
+        except (RecoveryRefused, RecoveryUncertain):
+            return self._hold_locked(session_id)
+        return self._transition_locked(session_id, state, result)
 
     def _publish_result(self, key: _WorkerKey, result: OperationResult) -> None:
         with self._condition:
@@ -2218,6 +2325,9 @@ class Dispatcher:
     @staticmethod
     def _disposition(record: SessionRecord) -> Disposition:
         return Disposition.RAN if record.started_at is not None else Disposition.UNRUN
+
+    def _shutdown_ready(self, record: SessionRecord) -> bool:
+        return record.session_id in self._queued or self._is_settled(record)
 
     @staticmethod
     def _is_settled(record: SessionRecord) -> bool:

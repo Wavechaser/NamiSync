@@ -815,7 +815,7 @@ export function createSetupPanel(callbacks) {
     startBatch.disabled = !starts || selectedMode !== "sync-plan" || view.closePending || locked
       || (!view.canCheckBatch && (view.batchRunning || view.batchHalted || view.batchUnknown
         || view.batch.every((row) => row.state !== "queued")));
-    planAgain.hidden = !model.canPlanAgain;
+    planAgain.hidden = Boolean(view.restored) || !model.canPlanAgain;
     const unresolved = setup.plan_again !== null && [
       [setup.plan_again.source_state, model.planAgainMounts.source],
       [setup.plan_again.target_state, model.planAgainMounts.target],
@@ -823,7 +823,11 @@ export function createSetupPanel(callbacks) {
     planAgain.disabled = retryKind === "plan-again"
       ? view.batchRunning || view.closePending
       : view.closePending || !model.canPlanAgain || locked || view.batchRunning || view.batchPending || unresolved;
-    if (view.restored?.offered) {
+    if (view.restored?.opening) {
+      planAgain.hidden = false;
+      planAgain.disabled = view.closePending;
+      renderText(planAgain, "Open anyway");
+    } else if (view.restored?.offered) {
       planAgain.hidden = false;
       planAgain.disabled = !checkable && !view.restored.canStart;
       renderText(planAgain, checkable ? "Check outcome" : view.restored.interrupted ? "Retry"

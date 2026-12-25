@@ -81,10 +81,14 @@ def test_failed_work_result_contains_only_accepted_items(accept_item: bool) -> N
     assert dispatcher.shutdown().complete
 
 
-def test_shutdown_during_commit_cancels_the_original_admission_without_running():
+@pytest.mark.parametrize("saved", [False, True])
+def test_shutdown_during_commit_never_runs_or_withdraws_a_saved_admission(saved):
     entered, release, ran = Event(), Event(), Event()
     accepted, rolled_back = [], []
     dispatcher = Dispatcher({"task": registration(lambda payload: lambda ctx: ran.set())})
+    changes = []
+    if saved:
+        dispatcher.bind_queue(lambda *change: changes.append(change))
 
     def attach(session_id, stream):
         stream.close()
@@ -96,6 +100,7 @@ def test_shutdown_during_commit_cancels_the_original_admission_without_running()
     def commit(session_id):
         entered.set()
         assert release.wait(5)
+        return saved
 
     thread = Thread(target=lambda: accepted.append(dispatcher.submit(
         "task", b"", attach=AdmissionAttachment(attach, rollback, commit=commit),
@@ -110,6 +115,7 @@ def test_shutdown_during_commit_cancels_the_original_admission_without_running()
         thread.join(5)
     assert dispatcher.shutdown(5).complete
     assert len(accepted) == 1 and not rolled_back and not ran.is_set()
+    assert not changes
 
 
 def test_disjoint_resources_overlap() -> None:
@@ -3098,6 +3104,43 @@ def test_pause_all_and_a_failed_settlement_never_both_act(hold_first: bool) -> N
         release_acquire.set()
         release_settle.set()
         dispatcher.shutdown(HANG_GUARD)
+
+
+@pytest.mark.parametrize("fail_before_start", [False, True])
+def test_used_mark_refusal_reholds_before_running_or_finalizing_a_prestart_failure(fail_before_start):
+    from namisync.core.recovery import RecoveryRefused
+
+    attempts, ran = [], []
+
+    def consume(ids, action):
+        attempts.append((ids, action))
+        if len(attempts) == 1:
+            raise RecoveryRefused("disk full")
+
+    def attach(key, stream):
+        stream.close()
+        return rollback
+
+    def rollback():
+        pytest.fail("accepted task rolled back")
+
+    def prepare(data):
+        if fail_before_start:
+            raise PermissionError()
+        return lambda ctx: ran.append(True) or completed(ctx)
+
+    dispatcher = Dispatcher({"saved": registration(prepare, supports_pause=True)})
+    dispatcher.bind_queue(consume)
+    try:
+        key = dispatcher.submit("saved", b"x", attach=AdmissionAttachment(attach, rollback, commit=lambda r: True))
+        held = wait_for(dispatcher, key, SessionState.PAUSED)
+        assert held.started_at is held.result is None and not ran
+        assert dispatcher.resume_all().resumed == 1
+        wait_for(dispatcher, key, SessionState.FAILED if fail_before_start else SessionState.COMPLETED)
+        assert bool(ran) != fail_before_start
+        assert attempts == [((key,), action) for action in ("consume", "release", "consume")]
+    finally:
+        assert dispatcher.shutdown(HANG_GUARD).complete
 
 
 def test_a_fresh_session_failing_before_it_runs_is_not_settled_as_started() -> None:

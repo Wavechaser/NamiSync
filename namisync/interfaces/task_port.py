@@ -198,6 +198,7 @@ class RestoredTask:
     task_kind: str
     folders: tuple[TaskSetupLocationView, ...]
     interrupted: bool = False
+    held: bool = False
 
     @property
     def state(self) -> str:
@@ -432,7 +433,20 @@ class TaskSummaryView:
             raise ValueError("released task requires terminal session truth")
         if self.task_kind is not None and self.task_kind not in _TASK_KINDS:
             raise ValueError("task summary kind is invalid")
-        if self.restore_state is not None or self.prior_session_id is not None:
+        if self.restore_state in ("opening", "check"):
+            if (self.session_id is None or self.prior_session_id is not None or self.task_kind is None
+                    or self.request_id is None or self.session_kind not in (
+                        EXECUTION_KIND, VERIFY_KIND, BASELINE_KIND, REBASELINE_KIND,
+                    )):
+                raise ValueError("invalid restored session")
+            if self.session_kind != EXECUTION_KIND:
+                _require_opaque_id(self.request_id, "integrity request")
+                if self.plan_request_id is not None or self.execution_session_id is not None:
+                    raise ValueError("unexpected restored execution")
+                return
+            if self.restore_state == "check":
+                raise ValueError("unexpected saved check")
+        elif self.restore_state is not None or self.prior_session_id is not None:
             _require_opaque_id(self.prior_session_id, "prior session id")
             if (self.restore_state not in {"ready", "interrupted", "unknown", "close-only"}
                     or self.task_kind is None or self.session_id is not None
@@ -595,6 +609,14 @@ class TaskLifecyclePort(Protocol):
     def close_task_shell(self, task_id: str, detach: TaskDetach) -> TaskShellView: ...
 
     def restore_tasks(self) -> tuple[RestoredTask, ...]: ...
+
+    def quiesce_queue(self) -> None: ...
+
+    def open_held_task(
+        self, task_id: str, session_id: str, install: Callable[[tuple[str, ...]], None],
+    ) -> None: ...
+
+    def get_held_inventory(self, task_id: str, ledger_instance: str) -> InventoryPublication: ...
 
     def close_restored_task(
         self, task_id: str, prior_session_id: str, detach: TaskDetach,

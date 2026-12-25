@@ -2012,6 +2012,16 @@ function ownedContext(target, type, fields = {}) {
   assert.equal(stopped, true, "owned context gestures do not reach another owner");
 }
 const menuPointer = (row) => ownedContext(menuRow(row), "contextmenu", {clientX: 1279, clientY: 799});
+function checkSavedMenu() {
+  menuTask.snapshot.restoreState = "check";
+  menuPane.render(menuTask);
+  menuPointer(missingRow);
+  assert.deepEqual(menuPopup.children.map(item => item.textContent), ["Show details"]);
+  menuPopup.children[0].click();
+  assert.deepEqual(menuCalls.at(-1), ["detail", menuReview, missingRow.node_id]);
+  menuTask.snapshot.restoreState = null;
+  menuPane.render(menuTask);
+}
 menuPointer(missingRow);
 assert.equal(menuCalls.length, 0, "right-click has no read or mutation effect");
 assert.equal(menuReview.detail.row, menuFolder, "opening context preserves unrelated details");
@@ -2056,8 +2066,10 @@ const restoreMissing = menuPopup.children.find(value => value.dataset.action ===
 assert.equal(restoreMissing.textContent, "Restore missing");
 restoreMissing.click();
 assert.deepEqual(menuCalls.at(-1), ["visibility", menuReview, "restore", missingRow.node_id]);
+checkSavedMenu();
 menuReview.window = {...menuReview.window, rows:menuReview.window.rows.map(row =>
   row.node_id === missingRow.node_id ? {...row, acknowledged:false} : row)};
+checkSavedMenu();
 menuPane.render(menuTask);
 menuPointer(missingRow);
 const overlayRefresh = menuPopup.children.find(value => value.dataset.action === "row-refresh");
@@ -2078,6 +2090,7 @@ const replacedField = (owner, key, replacement) => () => {
 for (const [key, invalidate] of [["view_revision", replacedField(menuReview.summary, "view_revision", 19)],
   ["request_id", replacedField(menuReview.summary, "request_id", "f".repeat(32))],
   ["action", () => { menuReview.action.renew(); return () => {}; }],
+  ["restoreState", replacedField(menuTask.snapshot, "restoreState", "check")],
   ["sessionId", replacedField(menuTask.snapshot, "sessionId", "e".repeat(32))]]) {
   menuPointer(missingRow);
   const stale = menuPopup.children[0];

@@ -496,6 +496,8 @@ class EventHub:
         audit_timeout: float,
         audit_offer_timeout: float,
         audit_flush_interval: float = 1.0,
+        last_sequence: int = 0,
+        degraded: bool = False,
     ) -> None:
         if replay_capacity < 1:
             raise ValueError("replay capacity must be positive")
@@ -516,11 +518,13 @@ class EventHub:
         self._audit_offer_timeout = audit_offer_timeout
         self._replay: deque[Envelope] = deque(maxlen=replay_capacity)
         self._subscribers: list[EventStream] = []
-        self._seq = 0
+        self._seq = last_sequence
         self._lock = Lock()
         self._subscriptions_closed = False
         self._detached = Event()
         self._audit = _AuditPump(observer, audit_capacity, audit_flush_interval)
+        if degraded:
+            self._audit._degraded.set()
 
     @property
     def audit_degraded(self) -> bool:

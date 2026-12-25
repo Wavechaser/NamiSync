@@ -678,16 +678,34 @@ class TaskLifecycle:
                 self._release_slot_locked(claim.task_id)
 
     def restore_task(self, restored: RestoredTask, setup: object) -> None:
-        """Count a cold Setup without creating a start receipt or session."""
+        """Count a cold Setup and adopt any original session without a fresh start."""
 
         with self._condition:
             task_id = restored.saved.task_id
             if self._closed or task_id in self._tasks or task_id in self._retired_slots:
                 raise LifecycleAssociationError("task cannot be reopened")
             self._require_free_slot_locked(replacement=True)
-            self._tasks[task_id] = _TaskEffect(
+            self._tasks[task_id] = task = _TaskEffect(
                 task_id, None, ("restored",), published=True, setup=setup, restored=restored,
             )
+            if restored.held:
+                saved = restored.saved
+                task.restored = None
+                task.session_id = saved.session_id
+                if saved.execution is not None:
+                    request_id = saved.execution.plan_request_id
+                    self._next_identity += 1
+                    plan = _PlanEffect(self._next_identity, request_id, saved.session_id, {})
+                    self._plans[request_id] = plan
+                    task.plan_token = self._plan_token(plan)
+                    task.execution_session_id = saved.session_id
+                self._next_identity += 1
+                self._sessions[saved.session_id] = _SessionAssociation(
+                    self._next_identity, "task-execution" if saved.execution else "task-integrity",
+                    None, ("restored",), task_id, saved.session_id,
+                    ("execution" if saved.execution else "inventory", saved.request_id),
+                    request_id=saved.request_id, plan_token=task.plan_token,
+                )
 
     def close_restored_task(
         self, task_id: str, prior_session_id: str, retire: Callable[[], None],

@@ -340,6 +340,10 @@ class _TaskState:
     # service keeps what they are and the options (read_task_setup).
     setup_folders: tuple[TaskSetupLocationView, ...] = ()
     restored: RestoredTask | None = None
+    unopened: bool = False
+    opening_failed: bool = False
+    restored_check: bool = False
+    delivery_retiring: bool = False
     start_response_ids: set[str] = field(default_factory=set)
     prior_session_id: str | None = None
     prior_delivery: _TaskDeliverySnapshot | None = None
@@ -604,12 +608,85 @@ class TaskRegistry:
                         task.predecessor_id, task.predecessor_session, task.predecessor_run,
                         None if prior is None else "close-failed" if prior.close_only else "audit-degraded",
                     )
-                self._tasks[task.task_id] = _TaskState(
+                self._tasks[task.task_id] = state = _TaskState(
                     task.task_id, None, self._clock, task_kind=item.task_kind,
-                    setup_folders=item.folders, restored=item, predecessor=predecessor,
+                    setup_folders=item.folders, restored=None if item.held else item, predecessor=predecessor,
                     last_run_token=task.last_run, run_degraded=task.degraded,
                     lost_inventory_audit=task.lost_inventory_audit, retiring=task.close_only,
                 )
+                if item.held:
+                    state.unopened = True
+                    state.opening_failed = task.queue.opening
+                    state.session_id, state.request_id, state.session_kind = task.session_id, task.request_id, task.kind
+                    if task.execution:
+                        state.execution_session_id = task.session_id
+                        state.plan_request_id = task.execution.plan_request_id
+                        state.execution_revision = 1
+                    else:
+                        state.restored_check = True
+                        state.ordinary_integrity = _InventoryIntegrityState(
+                            task.kind, task.queue.location_id, frozenset(),
+                            task.request_id, task.session_id, ledger_instance=task.ledger_instance_id,
+                        )
+                    current = self._lifecycle.reobserve_task(
+                        task.task_id, task.session_id, state.sink(state.generation), 1,
+                    )
+                    with state.condition:
+                        state.presentation_state = state._presentation(task.session_id).recover_lifecycle(
+                            current.state, False,
+                        )
+
+    def open_saved_task(self, task_id: str, session_id: str) -> None:
+        self._open_input(self._require_task(task_id, session_id), explicit=True)
+
+    def _open_input(self, task: _TaskState, *, explicit=False, release=False):
+        with task.condition:
+            if not task.unopened or task.terminal_record is not None or task.closing:
+                return
+            if task.opening_failed and not explicit:
+                raise RecoveryRefused("NamiSync closed while opening this task. Select Open anyway.")
+            view = None
+            installed = False
+
+            def install(scope):
+                nonlocal view, installed
+                if task.restored_check:
+                    original = task.ordinary_integrity
+                    subjects = CopiedSubjectScope(scope)
+                    original.copied_scope = subjects
+                    original.asked = subjects.path_keys
+                    if not release:
+                        publication = self._lifecycle.get_held_inventory(task.task_id, original.ledger_instance)
+                        projection = publication.projection
+                        view = InventoryReviewState(
+                            task.task_id, task.request_id, projection, task.setup_folders[-1].display,
+                            None, None, None, scan_scope=None, selected_row_ids=self._saved_rows(task, projection),
+                            ledger_instance=original.ledger_instance,
+                        )
+                else:
+                    task.execution_membership = dict.fromkeys(scope)
+                    if not release:
+                        view = self._new_plan_view(task.task_id, task.plan_request_id)
+                installed = True
+
+            try:
+                self._lifecycle.open_held_task(task.task_id, task.session_id, install)
+            except (StopIteration, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                raise RecoveryRefused("The saved input is invalid. Stop this task and retry from Setup.") from None
+            if installed:
+                if view is not None:
+                    views = self._inventory_views if task.restored_check else self._plan_views
+                    views[task.task_id] = view
+                task.unopened = task.opening_failed = False
+
+    @staticmethod
+    def _saved_rows(task, projection):
+        scope = task.ordinary_integrity.copied_scope
+        return frozenset(
+            node.row.row_id for node in projection.nodes
+            if scope is not None and node.row is not None and node.row.entry_kind is not None
+            and node.row.entry_kind.value == "file" and node.row.rel_path_key in scope.path_keys
+        )
 
     def recovery_order(self) -> tuple[str, ...]:
         with self._condition:
@@ -726,7 +803,8 @@ class TaskRegistry:
                 bool(task.unanswered),
                 self._mismatch_cleared_locked(task),
                 None if task.restored is None else task.restored.saved.session_id,
-                None if task.restored is None else "close-only" if task.retiring else task.restored.state,
+                ("opening" if task.opening_failed else "check" if task.restored_check
+                 else None if task.restored is None else "close-only" if task.retiring else task.restored.state),
             )
 
     @staticmethod
@@ -1340,10 +1418,13 @@ class TaskRegistry:
     def _require_inventory_task_locked(self, task: _TaskState) -> None:
         if (self._closing or task.task_kind not in {"inventory", "sync-plan"} or task.request_id is None
                 or task.session_id is None or (task.transition and not task.inventory_visibility_pending)
-                or task.retiring or (task.task_kind == "sync-plan" and task.execution_session_id is None)):
+                or task.retiring or task.restored_check
+                or (task.task_kind == "sync-plan" and task.execution_session_id is None)):
             raise TaskUnavailableError("inventory task is unavailable")
 
     def _require_inventory_read_task_locked(self, task: _TaskState) -> None:
+        if task.restored_check and not (self._closing or task.retiring or task.transition):
+            return
         if task.task_kind == "inventory":
             self._require_inventory_task_locked(task)
             return
@@ -1358,6 +1439,8 @@ class TaskRegistry:
             task = self._tasks.get(task_id)
             if task is None:
                 raise TaskUnavailableError("inventory task is unavailable")
+        if task.restored_check:
+            self._open_input(task)
         with task.condition:
             self._require_inventory_read_task_locked(task)
             if task.inventory_visibility_pending:
@@ -1368,7 +1451,7 @@ class TaskRegistry:
             existing = self._inventory_views.get(task_id)
             if existing is not None and existing.request_id == task.request_id and not task.inventory_view_dirty:
                 return existing.summary()
-            if not task.session_released or task.terminal_record is None:
+            if not task.restored_check and (not task.session_released or task.terminal_record is None):
                 if existing is not None:
                     return existing.summary()
                 raise TaskUnavailableError("inventory terminal session is not released")
@@ -1378,7 +1461,11 @@ class TaskRegistry:
             prior_revision = None if existing is None else existing.view_revision
             task.inventory_view_loading = True
         try:
-            if task.task_kind == "sync-plan":
+            if task.restored_check:
+                ledger_instance = task.ordinary_integrity.ledger_instance
+                publication = self._lifecycle.get_held_inventory(task_id, ledger_instance)
+                projection, root_path, details = publication.projection, task.setup_folders[-1].display, None
+            elif task.task_kind == "sync-plan":
                 publication = self._lifecycle.get_task_execution_inventory(
                     task_id, task.plan_request_id, task.execution_session_id,
                     ledger_instance=None if existing is None else existing.ledger_instance)
@@ -1390,6 +1477,8 @@ class TaskRegistry:
             make_view = InventoryReviewState if existing is None else existing.replacement
             args = (task_id, identity[1]) if existing is None else (identity[1],)
             selection = {}
+            if existing is None and task.restored_check:
+                selection["selected_row_ids"] = self._saved_rows(task, projection)
             if (existing is None and scan_activity and details is not None
                     and details.request_id == identity[1]):
                 selection["selected_row_ids"] = frozenset(
@@ -1407,7 +1496,7 @@ class TaskRegistry:
                 ledger_instance=ledger_instance,
                 **selection,
             )
-            if unanswered:  # So a check ran, which needs an earlier view.
+            if unanswered and existing is not None:
                 unanswered = unanswered_in_inventory(
                     unanswered, existing.projection, projection, ledger_instance)
         except BaseException:
@@ -1796,32 +1885,13 @@ class TaskRegistry:
                             existing.summary(),
                         )
         task, request_id = self._require_plan_review_task(task_id)
+        self._open_input(task)
         with task.condition:
+            if task_id in self._plan_views:
+                return self._decorate_plan_summary_locked(task, self._plan_views[task_id].summary())
             generation = task.generation
             session_id = task.session_id
-        projection, selection, source_path, target_path = (
-            self._lifecycle.get_plan_projection(request_id)
-        )
-        view = PlanReviewState(
-            task_id=task_id,
-            request_id=request_id,
-            projection=projection,
-            selection_revision=selection.revision,
-            source_path=source_path,
-            target_path=target_path,
-            requires_destructive_confirmation=(
-                selection.requires_destructive_confirmation
-            ),
-            irreversible_update_count=selection.irreversible_update_count,
-            destructive_operation_count=selection.destructive_operation_count,
-            irreversible_operation_count=selection.irreversible_operation_count,
-            destructive_operation_counts=selection.destructive_operation_counts,
-            required_bytes=selection.required_bytes,
-            collapsed_node_ids=frozenset(
-                node.node_id for node in projection.nodes
-                if node.row_kind == "prior-group"
-            ),
-        )
+        view = self._new_plan_view(task_id, request_id)
         with self._condition:
             if self._closing or self._tasks.get(task_id) is not task:
                 raise TaskUnavailableError("task is unavailable")
@@ -1846,6 +1916,31 @@ class TaskRegistry:
                     task,
                     view.summary(disposition="opened"),
                 )
+
+    def _new_plan_view(self, task_id: str, request_id: str) -> PlanReviewState:
+        projection, selection, source_path, target_path = (
+            self._lifecycle.get_plan_projection(request_id)
+        )
+        return PlanReviewState(
+            task_id=task_id,
+            request_id=request_id,
+            projection=projection,
+            selection_revision=selection.revision,
+            source_path=source_path,
+            target_path=target_path,
+            requires_destructive_confirmation=(
+                selection.requires_destructive_confirmation
+            ),
+            irreversible_update_count=selection.irreversible_update_count,
+            destructive_operation_count=selection.destructive_operation_count,
+            irreversible_operation_count=selection.irreversible_operation_count,
+            destructive_operation_counts=selection.destructive_operation_counts,
+            required_bytes=selection.required_bytes,
+            collapsed_node_ids=frozenset(
+                node.node_id for node in projection.nodes
+                if node.row_kind == "prior-group"
+            ),
+        )
 
     def update_plan_view(
         self,
@@ -2577,6 +2672,8 @@ class TaskRegistry:
                 raise TaskUnavailableError("ordinary integrity session is unavailable")
         if action not in {"pause", "resume", "cancel"}:
             raise ValueError("integrity control action is invalid")
+        if action == "resume":
+            self._open_input(task, release=True)
         return {"pause": self._lifecycle.pause_task_session,
                 "resume": self._lifecycle.resume_task_session,
                 "cancel": self._lifecycle.cancel_task_session}[action](task_id, session_id)
@@ -2599,6 +2696,7 @@ class TaskRegistry:
         if action == "pause":
             result = self._lifecycle.pause_task_session(task_id, session_id)
         elif action == "resume":
+            self._open_input(task, release=True)
             result = self._lifecycle.resume_task_session(task_id, session_id)
         elif action == "cancel":
             result = self._lifecycle.cancel_task_session(task_id, session_id)
@@ -2641,6 +2739,11 @@ class TaskRegistry:
         if action == "pause":
             return self._lifecycle.pause_all_task_sessions()
         if action == "resume":
+            with self._condition:
+                tasks = tuple(self._tasks.values())
+            for task in tasks:
+                if task.unopened and not task.opening_failed:
+                    self._open_input(task, release=True)
             return self._lifecycle.resume_all_task_sessions()
         if action == "cancel":
             return self._lifecycle.cancel_all_task_sessions()
@@ -3057,6 +3160,8 @@ class TaskRegistry:
     def begin_close(self) -> None:
         """Reject tasks and withdraw adapter-local delivery state."""
 
+        if self.save_release is not None:
+            self._lifecycle.quiesce_queue()
         with self._condition:
             self._closing = True
             self._plan_views.clear()
@@ -3139,7 +3244,7 @@ class TaskRegistry:
             raise RuntimeError("task lifecycle returned invalid release data")
         result.__post_init__()
         retained_summary = None
-        if execution_release:
+        if execution_release and not task.unopened:
             retained_summary = self._lifecycle.read_task_execution_summary(task_id)
             if (
                 type(retained_summary) is not RetainedExecutionSummary
@@ -3180,6 +3285,7 @@ class TaskRegistry:
                 replacement = _InventoryIntegrityState(ordinary.mode, ordinary.location_id,
                     ordinary.membership, ordinary.request_id, ordinary.session_id, ordinary.revision + 1,
                     copied_scope=ordinary.copied_scope,
+                    ledger_instance=ordinary.ledger_instance,
                     path_rows=dict(ordinary.path_rows), row_paths=dict(ordinary.row_paths))
                 for item in retained_ordinary.items:
                     replacement.add(asdict(item))
@@ -3198,7 +3304,7 @@ class TaskRegistry:
             run_facts = task.last_run_token, task.run_degraded, task.lost_inventory_audit
             task.session_released = True
             task.closing = True
-            if task.task_kind == "sync-plan":
+            if task.task_kind == "sync-plan" or task.restored_check:
                 task.inventory_view_dirty = True
             released = TaskSessionReleaseView(
                 task_id, session_id, task.scan_unread, bool(unanswered),
@@ -3457,16 +3563,18 @@ class TaskRegistry:
                     raise TaskUnavailableError("task registry is closing")
                 response_key = task.start_command_id or task.command_id
                 response = self._start_responses.get(response_key)
-                if response is None:
+                if response is None and response_key is not None:
                     raise RuntimeError("task start response is unavailable")
-                if not response.delivery_retiring:
+                # Restored sessions have no start command or replay receipt.
+                owner = response if response is not None else task
+                if not owner.delivery_retiring:
                     # A concurrent Close may have yielded the task to a
                     # new action after a definite refusal.
                     with task.condition:
                         if task.session_id != session_id or task.transition:
                             raise TaskUnavailableError("task is unavailable")
                         task.retiring = True
-                    response.delivery_retiring = True
+                    owner.delivery_retiring = True
                     self._condition.notify_all()
                     break
                 self._condition.wait()
@@ -3497,7 +3605,7 @@ class TaskRegistry:
         except BaseException as error:
             _retire_exception_graph(error)
             with self._condition:
-                response.delivery_retiring = False
+                owner.delivery_retiring = False
                 if isinstance(error, TaskCloseSaveRefused):
                     with task.condition:
                         task.retiring = False

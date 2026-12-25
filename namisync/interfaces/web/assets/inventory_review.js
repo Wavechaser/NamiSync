@@ -219,6 +219,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
 
   function blocked() { return record.closePending(task) || record.inventoryLoading(task) || current?.pending
     || record.inventoryAction(task)?.pending || record.inventoryAction(task)?.accepted; }
+  function canFollowUp() { return record.inventoryFollowUp(task) === "available" && !blocked(); }
   function matchingIntegrity(candidate) {
     const result = candidate ?? null;
     return result !== null && current !== null
@@ -262,7 +263,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (!editSetup.hidden && !editSetup.disabled) callbacks.onEditSetup?.(task, editSetup);
   });
   refresh.addEventListener("click", () => {
-    if (task !== null && current !== null && !blocked()) callbacks.onRefresh(current, null, refresh);
+    if (current !== null && canFollowUp()) callbacks.onRefresh(current, null, refresh);
   });
   function openBaselineMenu(event) {
     if (baselineMenuTrigger.disabled || baselineGroup.hidden || current === null) return;
@@ -274,7 +275,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const actionToken = review.action.token;
     const sessionId = record.sessionId(owner);
     const isCurrent = () => current === review && task === owner && !baselineGroup.hidden
-      && !baselineMenuTrigger.disabled && !blocked()
+      && !baselineMenuTrigger.disabled && canFollowUp()
       && review.summary.request_id === publication && review.summary.view_revision === revision
       && review.action.token === actionToken && record.sessionId(owner) === sessionId;
     baselineMenu.open(event, baselineGroup, baselineMenuTrigger,
@@ -282,19 +283,19 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }
   for (const [control, mode] of [[baseline, "baseline"], [verify, "verify"]]) {
     control.addEventListener("click", () => {
-      if (current !== null && !control.disabled) callbacks.onStart?.(current, mode, control);
+      if (current !== null && !control.disabled && canFollowUp()) callbacks.onStart?.(current, mode, control);
     });
   }
   copiedVerify.addEventListener("click", () => {
-    if (current !== null && !copiedVerify.disabled) callbacks.onCopiedStart?.(current);
+    if (current !== null && !copiedVerify.disabled && canFollowUp()) callbacks.onCopiedStart?.(current);
   });
   acknowledge.addEventListener("click", () => {
     const row = current?.detail?.row;
-    if (row !== undefined && row.warning === null && !blocked()) callbacks.onVisibility(current, "acknowledge", row.node_id);
+    if (row !== undefined && row.warning === null && canFollowUp()) callbacks.onVisibility(current, "acknowledge", row.node_id);
   });
   restore.addEventListener("click", () => {
     const row = current?.detail?.row;
-    if (row !== undefined && row.warning === null && !blocked()) callbacks.onVisibility(current, "restore", row.node_id);
+    if (row !== undefined && row.warning === null && canFollowUp()) callbacks.onVisibility(current, "restore", row.node_id);
   });
 
   function renderPresence(state, row, ordinary = {
@@ -480,12 +481,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         const viewRevision = review.summary.view_revision;
         const publication = review.summary.request_id;
         const sessionId = record.sessionId(owner);
+        const followUp = record.inventoryFollowUp(owner);
         const isCurrent = () => current === review && task === owner
           && review.activeNodeId === nodeId && review.action.token === actionToken
           && review.summary.view_revision === viewRevision && review.summary.request_id === publication
-          && record.sessionId(owner) === sessionId
+          && record.sessionId(owner) === sessionId && record.inventoryFollowUp(owner) === followUp
           && !blocked() && record.closeRecovery(owner) == null;
-        const actionBlocked = !record.sessionReleased(owner) || record.sessionState(owner) === "active";
         const actions = [{ id: "row-details", label: "Show details", run: () => {
           surface.showDetails();
           callbacks.onDetail(review, nodeId);
@@ -494,7 +495,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           actions.push({ id: "row-collapse", label: row.expanded ? "Collapse" : "Expand",
             run: () => callbacks.onViewChange(review, { collapseNodeId: nodeId, collapsed: row.expanded }) });
         }
-        if (row.warning === null && !actionBlocked) {
+        if (row.warning === null && followUp === "available") {
           actions.push({ id: "row-refresh", label: "Refresh selected",
             run: () => callbacks.onRefresh(review, nodeId,
               [...rows.children].find(value => value.dataset.nodeId === nodeId) ?? rows) });
@@ -794,14 +795,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const copiedScopeEmpty = copiedExecution?.has_successful_copied_files === false;
     const unclosed = wording(view?.unclosedNotice);
     const reloadAvailable = unclosed === null && (record.inventoryError(value) ? record.inventoryReloadAvailable(value) === true : review?.reload != null);
-    const actionBlocked = !available || blocked() || !record.sessionReleased(value) || record.sessionState(value) === "active";
+    const restored = record.inventoryFollowUp(value) === "read-only";
+    const actionBlocked = !available || !canFollowUp();
     refresh.disabled = actionBlocked;
-    refresh.hidden = !available;
+    refresh.hidden = !available || restored;
     // A Sync task's Setup is edited from its Plan.
     replaced = view?.replaced === true;
     const offers = restartOffers(value, replaced);
     const replacement = record.replacement(value);
-    const ownSetup = record.taskKind(value) === "inventory";
+    const ownSetup = record.taskKind(value) === "inventory" || restored;
     editSetup.hidden = !ownSetup || !offers.editSetup;
     editSetup.disabled = view?.canEditSetup !== true || Boolean(review?.pending);
     // Starting the task again keeps the focus on Retry until its answer.
@@ -888,12 +890,13 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const refreshAgain = unpublishedRefresh && !actionBlocked && !record.inventoryError(value)
       ? "Select Refresh inventory again to select files or use Baseline or Verify." : "";
     const currentPublication = available && review.summary.request_id === record.requestId(value) && !record.inventoryViewUnconfirmed(value);
-    const copiedOffered = available && syncTask && !currentAuxiliary && copiedExecution != null;
-    const copiedReady = !copiedScopeEmpty && record.sessionReleased(value) && currentPublication && !blocked();
+    const copiedOffered = available && !restored && syncTask && !currentAuxiliary && copiedExecution != null;
+    const copiedReady = !copiedScopeEmpty && currentPublication && !actionBlocked;
     // An automatic Verify that did not finish can be run again; what one that finished found stays.
     const verifyCopiedAgain = copiedOffered && copiedReady && ["canceled", "incomplete"].includes(linkedVerify?.outcome)
       ? "Select Verify copied to check the copied files." : "";
-    const publicationAdvice = !available ? "" : !hasScan ? actionBlocked || refreshAgain ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
+    const publicationAdvice = restored ? "Saved check. The current ledger is read-only here."
+      : !available ? "" : !hasScan ? actionBlocked || refreshAgain ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
       : [review.summary.scan_request_id === record.requestId(value) ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
         scanScope.kind === "location" ? "" : "Only the selected scope was rescanned."].filter(Boolean).join(" ");
@@ -933,7 +936,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       guidance, actionNotice, stopNotice(stopAttempt, stopCheck, checkEnabled),
       reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
-      available && syncTask && copiedScopeEmpty && record.sessionReleased(value)
+      available && !restored && syncTask && copiedScopeEmpty && record.sessionReleased(value)
         ? review.summary.selectable_file_count === 0
           ? "Execution copied no files successfully. There are no files available for verification."
           : review.summary.selected_file_count > 0 && !blocked() && !record.inventoryViewUnconfirmed(value)
@@ -1000,13 +1003,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const selected = review.detail?.row ?? null;
     const domain = selected !== null && selected.warning === null;
     const currentOrdinary = currentAuxiliary;
-    const canStart = record.sessionReleased(value) && currentPublication
-      && review.summary.selected_file_count > 0 && !blocked();
-    baselineGroup.hidden = currentOrdinary;
+    const canStart = !actionBlocked && currentPublication && review.summary.selected_file_count > 0;
+    baselineGroup.hidden = currentOrdinary || restored;
     baseline.disabled = baselineMenuTrigger.disabled = !canStart;
-    verify.hidden = currentOrdinary;
-    verify.disabled = !record.sessionReleased(value) || !currentPublication
-      || review.summary.selected_file_count === 0 || Boolean(blocked());
+    verify.hidden = currentOrdinary || restored;
+    verify.disabled = !canStart;
     renderText(verify, syncTask ? "Verify selected" : "Verify");
     copiedVerify.hidden = !copiedOffered;
     copiedVerify.disabled = !copiedReady;
@@ -1014,7 +1015,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       : selected?.presence === "missing" && !selected.acknowledged ? 1 : 0;
     const acknowledgedCount = selected?.is_container ? selected.rollup.acknowledged
       : selected?.presence === "missing" && selected.acknowledged ? 1 : 0;
-    detailActions.hidden = !domain || (missingCount === 0 && acknowledgedCount === 0);
+    detailActions.hidden = restored || !domain || (missingCount === 0 && acknowledgedCount === 0);
     renderText(acknowledge, selected?.is_container ? "Acknowledge all" : "Acknowledge");
     renderText(restore, selected?.is_container ? "Restore all" : "Restore");
     acknowledge.hidden = !domain || missingCount === 0;

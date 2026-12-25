@@ -422,6 +422,8 @@ def test_late_terminal_after_failed_release_uses_admission_stamp_and_its_own_run
     d = durable
     scan = d.scanned()
     check = d.begin_integrity(scan)
+    # The first start now has its own mandatory save. Fail only the terminal release.
+    _wait_terminal_snapshot(d.registry, check.task_id, check.session_id)
     before = d.store.read()
     assert before[0].last_run == scan.request_id
     assert before[0].ledger_instance_id == d.service.read_ledger_instance()
@@ -1684,6 +1686,213 @@ def _unrun(desktop: _Desktop, plan, wait: str):
 
 def _sync_history(desktop: _Desktop) -> list[object]:
     return [run for run in desktop.service.list_history() if run.activity_kind == "sync"]
+
+
+def _saved_execution(d):
+    plan = d.planned()
+    with _folders_busy(d) as scan:
+        run = d.begin_execution(plan)
+        assert d.registry.control_all_tasks("pause").held == 1
+    assert d.ended(scan) == "completed"
+    _reopen(d)
+    return plan, run
+
+
+def test_saved_queue_carries_a_missing_history_prefix_across_a_second_hold(durable):
+    from tests.interfaces.web._drain_fixtures import _queue_blocked
+
+    d = durable
+    d.degraded.add("sync-execution")
+    _, run = _saved_execution(d)
+    assert not _sync_history(d)
+    with _queue_blocked(d.service) as entered:
+        assert d.registry.control_all_tasks("resume").resumed == 1
+        assert entered.wait(5)
+        assert d.registry.control_all_tasks("pause").held == 1
+    assert _sync_history(d)[0].run_token == run.request_id
+    _reopen(d)
+    assert d.registry.control_all_tasks("resume").resumed == 1
+    assert d.ended(run) == "completed"
+    audit, = _sync_history(d)
+    assert audit.run_token == run.request_id and audit.audit_status == "degraded"
+
+
+@pytest.mark.parametrize("evidence", ("context", "ledger", "read", "observer", "recorded", "started", "terminal"))
+def test_saved_queue_requires_both_matching_databases_before_publishing(durable, monkeypatch, evidence):
+    from namisync.db.repositories import LedgerRepository
+    from namisync.db.history import HistoryStore, HistoryRepository
+
+    d = durable
+    _, run = _saved_execution(d)
+    if evidence == "context":
+        before = d.store.read()
+        changed = replace(before[0], queue=replace(before[0].queue, host_key="different"))
+        d.store.commit(before, (changed, *before[1:]))
+    elif evidence == "ledger":
+        monkeypatch.setattr(LedgerRepository, "ledger_instance_id", lambda _: "c"*32)
+    elif evidence == "read":
+        monkeypatch.setattr(LedgerRepository, "read_run_record", _save_fails)
+    elif evidence == "observer":
+        monkeypatch.setattr(HistoryStore, "observer", _save_fails)
+    elif evidence == "started":
+        read = HistoryRepository.read_attempts
+        def started(*args):
+            return tuple(replace(row, started_at=datetime.now(timezone.utc)) if row.run_token == run.request_id
+                         else row for row in read(*args))
+        monkeypatch.setattr(HistoryRepository, "read_attempts", started)
+    elif evidence == "terminal":
+        before = d.store.read()
+        marked = replace(before[0], queue=replace(before[0].queue, opening=True))
+        d.store.commit(before, (marked, *before[1:]))
+        body = tuple(d.store.load(marked))
+        d.store.commit((marked, *before[1:]), before)
+        assert d.registry.control_all_tasks("cancel").canceling == 1
+        assert d.ended(run) == "canceled"
+        d.store.commit(d.store.read(), before, body)
+    else:
+        monkeypatch.setattr(LedgerRepository, "read_run_record", lambda *_: object())
+    _reopen(d)
+    row = d.listed()[run.task_id]
+    assert row.session_id is None and row.restore_state == (
+        "unknown" if evidence in ("read", "observer") else "ready" if evidence == "terminal" else "interrupted"
+    )
+    assert d.registry.control_all_tasks("resume").resumed == 0
+    assert not d.service._dispatcher.list() and not list(d.target.iterdir())
+
+
+def test_saved_queue_release_uses_admission_order_and_reconciles_lost_acks(durable, monkeypatch):
+    from tests.interfaces.web._drain_fixtures import _queue_blocked
+
+    d = durable
+    earlier, later = d.planned(), d.planned()
+    with _folders_busy(d) as scan:
+        first, second = d.begin_execution(later), d.begin_execution(earlier)
+        assert d.registry.control_all_tasks("pause").held == 2
+    assert d.ended(scan) == "completed"
+    _reopen(d)
+    assert tuple(d.listed())[:2] == (second.task_id, first.task_id)
+    def lose_ack(conn):
+        conn.commit()
+        raise OSError("ack")
+    monkeypatch.setattr(d.store, "_commit", lose_ack)
+    with _queue_blocked(d.service) as entered:
+        assert d.registry.control_all_tasks("resume").resumed == 2
+        assert entered.wait(5)
+        assert tuple(d.service._dispatcher._current_workers) == (first.session_id,)
+        assert d.registry.control_all_tasks("cancel").canceling == 2
+        assert not any(task.queue for task in d.store.read())
+    for run in (first, second):
+        assert d.ended(run) == "canceled"
+    _reopen(d)
+    assert not d.service._dispatcher.list() and not list(d.target.iterdir())
+
+
+@pytest.mark.parametrize("action", ("open", "close", "retry"))
+def test_interrupted_open_skips_body_and_resume_all_can_run_a_sibling(durable, action, monkeypatch):
+    d = durable
+    _, first = _saved_execution(d)
+    _, sibling = _saved_execution(d)
+    entered = []
+
+    def interrupt(request_id):
+        entered.append(request_id)
+        raise OSError("projection interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(d.service, "get_plan_projection", interrupt)
+        with pytest.raises(OSError):
+            d.registry.open_plan_view(first.task_id)
+    assert len(entered) == 1
+    _reopen(d)
+    assert d.listed()[first.task_id].restore_state == "opening"
+    with pytest.raises(RecoveryRefused):
+        d.registry.open_plan_view(first.task_id)
+    assert not d.runtime._plans
+    if action == "open":
+        d.registry.open_saved_task(first.task_id, first.session_id)
+        assert d.listed()[first.task_id].restore_state is None
+        assert d.registry.open_plan_view(first.task_id)["selection_state"] == "committed"
+        assert d.registry.control_execution(first.task_id, first.session_id, "cancel").accepted
+    else:
+        assert d.registry.request_task_close(first.task_id, first.session_id).disposition == "pending"
+    assert d.ended(first) == "canceled"
+    if action == "retry":
+        assert d.ended(d.replace(first)) == "completed"
+    else:
+        assert d.registry.request_task_close(first.task_id, first.session_id).disposition == "closed"
+    assert d.registry.control_all_tasks("resume").resumed == 1
+    assert d.ended(sibling) == "completed"
+
+
+@pytest.mark.parametrize("role", ("history", "ledger"))
+def test_saved_queue_blocks_maintenance_online_and_after_exit_until_withdrawal(durable, role):
+    from namisync.db.claims import DatabaseInUse
+    from namisync.db.recovery import saved_work_blocks
+
+    d = durable
+    _, run = _saved_execution(d)
+    main = getattr(d, role)
+    with pytest.raises(DatabaseInUse), acquire_database_claim(main, exclusive=True):
+        pytest.fail("held work lost its database claim")
+    d.registry.begin_close()
+    assert d.service.close().complete
+    with acquire_database_claim(main, exclusive=True) as claim:
+        assert saved_work_blocks(main, claim)
+    d.open()
+    d.store = _open_saved_tasks(d.service, d.registry, d.ledger.with_name("recovery.db"))
+    assert d.registry.control_all_tasks("cancel").canceling == 1
+    assert d.ended(run) == "canceled"
+    with acquire_database_claim(main, exclusive=True) as claim:
+        assert not saved_work_blocks(main, claim)
+
+
+@pytest.mark.parametrize("mode", ("execute", "baseline", "verify", "rebaseline"))
+@pytest.mark.parametrize("action", ("open", "resume", "stop"))
+def test_saved_queue_restores_only_the_original_held_session(durable, mode, action):
+    d = durable
+    original = d.planned() if mode == "execute" else d.scanned()
+    with _folders_busy(d) as scan:
+        if mode == "execute":
+            run = d.begin_execution(original)
+        else:
+            view = d.registry.open_inventory_view(original.task_id)
+            view = d.registry.set_inventory_selection(
+                original.task_id, original.request_id, expected_revision=view["view_revision"],
+                node_id=None, selected=True,
+            )
+            run = d.registry.start_inventory_integrity(
+                original.task_id, original.request_id, expected_revision=view["view_revision"],
+                mode=mode, accept_current_evidence=mode == "rebaseline",
+                command_id=next(d.ids), wire_intent=(mode,),
+            )
+        assert d.registry.control_all_tasks("pause").held == 1
+    assert d.ended(scan) == "completed"
+    for _ in range(2):
+        _reopen(d)
+        assert _state(d, run) == "paused"
+        assert not d.runtime._plans and not list(d.target.iterdir())
+        assert d.listed()[run.task_id].session_id == run.session_id
+    if action == "open":
+        if mode == "execute":
+            assert d.registry.open_plan_view(run.task_id)["selection_state"] == "committed"
+        else:
+            d.registry.read_task_setup(run.task_id)
+            assert d.registry.open_inventory_view(run.task_id)["request_id"] == run.request_id
+        assert _state(d, run) == "paused"
+    if action == "stop":
+        assert d.registry.control_all_tasks("cancel").canceling == 1
+        assert not d.runtime._plans
+    else:
+        assert d.registry.control_all_tasks("resume").resumed == 1
+    assert d.ended(run) == ("canceled" if action == "stop" else "completed")
+    assert d.registry.request_task_close(run.task_id, run.session_id).disposition == "closed"
+    _reopen(d)
+    assert not d.service._dispatcher.list()
+    rows = [row for row in d.service.list_history() if row.run_token == run.request_id]
+    assert len(rows) == 1 and rows[0].completion_status == "finalized"
+    assert rows[0].session_id == run.session_id
+    assert rows[0].audit_status == "ok"
+    assert bool(list(d.target.iterdir())) == (mode == "execute" and action != "stop")
 
 
 @pytest.mark.parametrize("how", ("retry", "draft"))

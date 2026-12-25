@@ -1819,8 +1819,23 @@ revision, commitment, run and session in the admission transaction.
 A selection can return to the same digest at a later revision. Selection
 edits write nothing here. The commitment names the planned ledger, which
 can differ from the audit stamp on a refusal. The first recorder still
-binds a plan made without a ledger. Until held work is supported, admission
-consumes the commitment. Reopening needs no executable plan body.
+binds a plan made without a ledger.
+
+Only a never-started execution or integrity check needs its full input.
+Keep that body separate from the light rail. Bind it to the original
+admission and validate it before use. A transaction that withdraws the
+right to start also retires its input. An acknowledged Stop cannot leave
+an eligible hold on disk. Database replacement checks include these
+holds, even when no desktop process is running.
+
+The second recovery format uses an identity for the store and ordered
+frames for each session. Bind the checksum to that identity, the admission
+and the framed input, excluding mutable hold, opening and audit-gap flags.
+Validate the version and frame size before decoding. Load only after
+committing the opening mark. Earlier Setup records remain readable.
+Clear the mark only after loading succeeds. If a process dies while
+opening the task, the next launch must skip that load until the user
+chooses Open anyway. Keep unrelated tasks available.
 
 For reset and restore, identify the desktop sibling of the affected main
 independently of the other command-line path. Keep the exclusive claim
@@ -1834,8 +1849,8 @@ relative path under the ledger claim, after local task guidance.
 Before normal commands open, the desktop owner can ask to discard a rejected
 image. Declining preserves it. Consent covers only the same file and contents.
 For readable stores only tasks blocking pair repair may be discarded, with
-the reviewed set checked again at commit. This first format has no stored
-reviews, waiting commitments or pauses. No CLI command discards saved tasks.
+the reviewed set checked again at commit. Restore the remaining rail
+from that decision. No CLI command discards saved tasks.
 
 ## Maintenance Claim
 

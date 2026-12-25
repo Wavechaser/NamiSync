@@ -8,7 +8,7 @@ from typing import Callable
 
 from namisync.workflows import (
     EXECUTION_KIND, PLAN_KIND, RecoveryExecution, RecoveryFolder, RecoveryRefused,
-    RecoveryStore, RecoveryTask, RecoveryUncertain,
+    RecoveryQueue, RecoveryStore, RecoveryTask, RecoveryUncertain,
 )
 
 
@@ -25,12 +25,12 @@ class TaskRecovery:
         self._unsaved: dict[str, tuple[str, str]] = {}
         self._uncertain = False
 
-    def _save(self, tasks: list[RecoveryTask]) -> None:
+    def _save(self, tasks: list[RecoveryTask], body=None) -> None:
         if self._uncertain:
             raise RecoveryUncertain("Reopen NamiSync to check saved tasks.")
         desired = tuple(tasks)
         try:
-            self.store.commit(self._saved, desired)
+            self.store.commit(self._saved, desired, body)
         except RecoveryUncertain:
             self._uncertain = True
             raise
@@ -45,6 +45,7 @@ class TaskRecovery:
         prior_session: str | None, folders: tuple[RecoveryFolder, ...] | None,
         options: str | None, replacement: tuple[str, str, bool] | None,
         ledger_instance_id: str | None, execution: RecoveryExecution | None = None,
+        queue: RecoveryQueue | None = None, body=None,
     ) -> None:
         order = self._order()
         with self._lock:
@@ -60,9 +61,9 @@ class TaskRecovery:
                     raise RecoveryRefused("The saved plan changed before execution.")
                 tasks[tasks.index(old)] = replace(
                     old, kind=kind, request_id=request_id, session_id=session_id, unresolved=True,
-                    ledger_instance_id=ledger_instance_id, execution=execution,
+                    ledger_instance_id=ledger_instance_id, execution=execution, queue=queue,
                 )
-                self._save(tasks)
+                self._save(tasks, body)
                 return
             if task_id in current or task_id in self._unsaved:
                 raise RecoveryUncertain("Task identity is already in use.")
@@ -97,6 +98,34 @@ class TaskRecovery:
                 if replacement is not None or kind != PLAN_KIND:
                     raise
                 self._unsaved[task_id] = request_id, session_id
+
+    def change_queue(self, sessions: tuple[str, ...], action: str) -> None:
+        with self._lock:
+            tasks = list(self.tasks)
+            pending = set(sessions)
+            for index, task in enumerate(tasks):
+                if task.session_id not in pending or task.queue is None:
+                    continue
+                pending.remove(task.session_id)
+                queue = None if action == "consume" else replace(task.queue, held=action == "hold")
+                tasks[index] = replace(task, queue=queue)
+            if pending:
+                raise RecoveryUncertain("The saved queue changed. Reopen NamiSync.")
+            self._save(tasks)
+
+    def open(self, saved: RecoveryTask, load):
+        with self._lock:
+            tasks = list(self.tasks)
+            index = next(i for i, task in enumerate(tasks) if task.session_id == saved.session_id)
+            task = tasks[index]
+            if task.queue is None:
+                raise RecoveryRefused("Saved work is no longer available.")
+            tasks[index] = replace(task, queue=replace(task.queue, opening=True))
+            self._save(tasks)
+            result = load(tasks[index])
+            tasks[index] = replace(task, queue=replace(task.queue, opening=False))
+            self._save(tasks)
+            return result
 
     def release(
         self, task_id: str, session_id: str, last_run: str | None, degraded: bool,

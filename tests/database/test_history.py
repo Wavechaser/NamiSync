@@ -1026,6 +1026,8 @@ def test_rejected_oversized_item_still_guards_later_identity_reuse(
 
         with HistoryRepository(store.path) as repository:
             summary = repository.get_summary("run-rejected-conflict")
+            attempt, = repository.read_attempts((("run-rejected-conflict", str(record.session_id)),))
+            assert attempt.rejected and attempt.last_committed_seq == 1
 
     assert summary.item_count == 0
     assert summary.rejected_event_count == 1

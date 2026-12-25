@@ -244,7 +244,9 @@ interactive session. It starts pytest suspended, admits it to a kill-on-close
 Job before resuming, and returns its exit code. The user's input desktop stays
 selected. The `background_headed` marker selects both task-shell and execution
 review sizes, reopened Setup with Back, Plan again and Full scan,
-Inventory, the rail's Pause all and Resume all, closing the
+Inventory, the rail's Pause all and Resume all, Open anyway after a
+process dies loading a saved execution, Resume verification on a reopened
+Sync task, closing the
 window during a restore, Setup, the three-launch Presets journey, the keyboard
 tree, and the component gallery.
 Invoking pytest with the marker alone still creates windows on the caller's

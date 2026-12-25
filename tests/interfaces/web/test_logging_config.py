@@ -196,6 +196,9 @@ class Service:
     def save_task_release(self, *args):
         pass
 
+    def quiesce_queue(self):
+        pass
+
     def validate_database_contracts(self):
         return SimpleNamespace(state="ready", reason=None, guidance=None)
 

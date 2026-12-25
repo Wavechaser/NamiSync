@@ -808,7 +808,7 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | C1 | The list and the save independently place a task among its neighbors | Task rail and recovery | C1 order cases below | Met at `341d2e73` |
 | 2026-12-25 | C5 | Controls infer permission separately from a partial view of the task | Restored checks | C5 action review below, [BUG-0342](BUGS.md#bug-0342) | Met, shared rule approved by user, menu and detail gestures passed |
-| 2026-12-25 | C5 | A direction names a control the page no longer offers | Stop all after an interrupted load | C5 follow-up below, [BUG-0335](BUGS.md#bug-0335) | Not yet applied |
+| 2026-12-25 | C5 | A direction names a control the page no longer offers | Stop all after an interrupted load | C5 follow-up below, [BUG-0335](BUGS.md#bug-0335) | User approved, verification pending |
 
 #### Recovery checkpoints
 
@@ -869,8 +869,10 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     six skips, plus 13 import contracts and 22 installed journeys. Incomplete
     scan exclusions and preflight, the first recorder and exact recorder
     reopen remain intact. No wider coverage consolidation.
-- **M2-C5 Restore the queue held** (active, accepted 2026-12-25, parked for the follow-up below).
-  - **Proposed C5 follow-up — Stop all after an interrupted load.**
+- **M2-C5 Restore the queue held** (active, accepted 2026-12-25).
+  - **Approved C5 follow-up — Stop all after an interrupted load.**
+    Include cancellation while the session is still active. Check the
+    observed lifecycle before offering or dispatching Open anyway.
     The installed journey killed the owner during opening, restarted,
     confirmed Stop all and saw Open anyway disappear. The target stayed
     empty but the card still said "Could not open task" and directed the
@@ -1398,13 +1400,8 @@ each recovery situation are in
   admission, never authority ([BUG-0167](BUGS.md#bug-0167)). A removable drive
   that returns under another letter is matched by volume identity, never by the
   letter; one that cannot be matched shows as offline or changed.
-- **Lazy restore.** Launch restores only rail tabs, state, paths, settings and
-  pointers. A task's heavy data loads when its tab opens. The store records
-  that the task is opening before the load and clears the record after success.
-  A task whose record is still set at the next launch comes back without its
-  heavy data, says NamiSync closed while opening it, and offers Open anyway and
-  Close; other tasks restore normally. A process killed for memory cannot clear
-  the record, so one bad task cannot cause a launch loop.
+- **Lazy restore.** Apply the [opening mark](DATABASE.md#desktop-recovery)
+  and [Open anyway](DESKTOP_UI.md#reopened-setup) to later heavy loads too.
 - **Lineage.** Every task records the task it replaced, also when an attempt
   never ran. Keep the [replacement link](INTERFACES.md#replacing-a-task) on
   saved tasks independently of [optional C9](#further-recovery-work).
@@ -1428,8 +1425,8 @@ each recovery situation are in
 **Closing the app** (C5 for unstarted work, C10 for the close flow.
 User decisions of 2026-11-20, 2026-11-24 and 2026-12-25.)
 
-- Today a window close cancels every session and shows "Closing safely…" until
-  they settle. Instead, closing while anything runs immediately applies Pause
+- [Ordinary exit](DISPATCHER.md#teardown) preserves unstarted commitments.
+  C10 extends this to running work. Closing while anything runs immediately applies Pause
   all, as Stop all does, then asks for confirmation with counts. The counts come
   from the host's own facts, as in Close finished tasks, never from page state.
 - Staying open leaves paused and held work in place. Running scans and

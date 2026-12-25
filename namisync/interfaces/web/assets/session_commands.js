@@ -8,7 +8,8 @@ import {
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   closeHoldsReview, controlState as taskControlState, observeVisibility,
   executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists,
-  executionControlsCurrent, originalExecution, planCommand, planScopeReady, selectionCommitted, sessionState as taskSessionState, startRecovery,
+  executionControlsCurrent, inventoryFollowUp, originalExecution, planCommand, planScopeReady, selectionCommitted,
+  sessionState as taskSessionState, startRecovery,
 } from "./task_record.js";
 import { stopTarget, taskControls } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, taskStartFailureMessage } from "./task_commands.js";
@@ -407,7 +408,7 @@ export function createSessionCommands({
       && (task.snapshot.taskKind === "inventory" || task.snapshot.taskKind === "sync-plan")
       && (scope !== "copied" || (task.snapshot.taskKind === "sync-plan" && taskExecutionExists(task)
         && originalExecution(task) !== null && originalExecution(task).has_successful_copied_files !== false))
-      && task.snapshot.sessionReleased && taskSessionState(task) !== "active" && !task.review.inventoryViewUnconfirmed
+      && inventoryFollowUp(task) === "available" && !task.review.inventoryViewUnconfirmed
       && review.summary.request_id === task.snapshot.requestId
       && (scope === "copied" || review.summary.selected_file_count > 0);
   }
@@ -552,7 +553,7 @@ export function createSessionCommands({
     if (task === null || currentInventoryTask(review) !== task || task.review.inventoryLoading
         || task.attempts.inventoryAction?.pending || task.attempts.inventoryAction?.accepted
         || (kind !== "refresh" && task.review.inventoryViewUnconfirmed) || review.pending !== null
-        || !task.snapshot.sessionReleased || taskSessionState(task) === "active"
+        || inventoryFollowUp(task) !== "available"
         || closeHoldsReview(task)) return false;
     if (nodeId !== null) {
       const row = review.window.rows.find((value) => value.node_id === nodeId)

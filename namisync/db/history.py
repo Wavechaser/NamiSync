@@ -266,6 +266,12 @@ class HistoryAttempt:
     started_at: datetime | None
     current_state: SessionState
     terminal: TerminalSummary | None
+    last_committed_seq: int
+    rejected: bool
+    context_hash: bytes
+
+    def matches(self, record: SessionRecord, context: HistoryContext) -> bool:
+        return self.context_hash == _hash(_context_payload(record, context))
 
 
 @dataclass(frozen=True, slots=True)
@@ -2020,6 +2026,7 @@ class HistoryRepository:
                     row["ledger_instance_id"], _optional_utc(row["started_at"]),
                     SessionState(row["current_state"]),
                     _validate_terminal_snapshot(row, tuple(phases[row["id"]])),
+                    row["last_committed_seq"], bool(row["rejected_event_count"]), bytes(row["context_hash"]),
                 )
                 for row in rows
             )

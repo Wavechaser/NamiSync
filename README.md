@@ -85,12 +85,14 @@ extraction and first use, and the archived [M1 delivery register](docs/obsolete/
 for release evidence and known qualifications. M2 has started; its plan is
 [M2_PLAN](docs/M2_PLAN.md).
 
-Inventory, integrity evidence and recorded history persist. The desktop reopens
-saved tasks at Setup. **Plan again** starts a fresh Sync review with default
+Inventory, integrity evidence and recorded history persist. The desktop
+holds queued Sync executions and integrity checks that never started.
+**Resume** releases the original work after a restart. Opening the app
+starts nothing. For saved Setup, **Plan again** starts a fresh Sync review with default
 selections. **Full scan** checks the entire Inventory folder. On an
 interrupted task, **Retry** starts fresh from Setup. The previous outcome
 remains unknown. If the app cannot verify the attempt, it blocks Retry.
-Pause and resume apply within the current application session.
+Work that already started can resume from a pause only in the current session.
 
 ## Compatibility
 
@@ -289,7 +291,7 @@ never hides the other result axes in rendered output.
 
 ## What is deliberately not promised yet
 
-- No durable plan/session queue or restart-resume.
+- No restart from a running or paused operation.
 - No cross-process desktop task visibility, background integrity, concurrent
   file execution, or automatic History pruning.
 - No automatic execution or bypass of reviewed-plan confirmation.

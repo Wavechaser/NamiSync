@@ -467,6 +467,7 @@ class TaskAuthority(Protocol):
     def control_execution(self, *args, **kwargs) -> object | None: ...
     def control_integrity(self, *args, **kwargs) -> object | None: ...
     def cancel_task_session(self, task_id: str, session_id: str) -> object | None: ...
+    def open_saved_task(self, task_id: str, session_id: str) -> None: ...
     def control_all_tasks(self, action: str) -> object: ...
     def start_inventory_integrity(self, *args, **kwargs) -> object: ...
 
@@ -2162,6 +2163,12 @@ def production_command_specs(
             raise RuntimeError("task registry returned invalid control data")
         return result
 
+    def open_saved_task(payload: object) -> object:
+        if type(payload) is not _CancelTaskSessionPayload:
+            raise TypeError("open_saved_task received an unvalidated payload")
+        registry.open_saved_task(payload.task_id, payload.session_id)
+        return {"session_id": payload.session_id}
+
     def cancel_task_session(payload: object) -> object:
         if type(payload) is not _CancelTaskSessionPayload:
             raise TypeError("cancel_task_session received an unvalidated payload")
@@ -2938,6 +2945,16 @@ def production_command_specs(
                 revision=FieldRequirement.FORBIDDEN,
                 response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
                 retry=CommandRetry.NONE,
+            ),
+            "open_saved_task": CommandSpec(
+                validate_payload=_validate_cancel_task_session,
+                handler=open_saved_task,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
             ),
             "cancel_task_session": CommandSpec(
                 validate_payload=_validate_cancel_task_session,

@@ -35,6 +35,7 @@ from namisync.workflows import (
     CommitToken,
     CommitTokenError,
     CommitTokenMismatch,
+    CommittedPlan,
     DatabaseAdmissionError,
     DatabasePairContract,
     EXECUTION_KIND,
@@ -592,13 +593,20 @@ class NamiSyncService:
             "NamiSync cannot read this saved task format. Discard ALL saved tasks? "
             "This cannot be undone. History and your files will stay intact."
         ))
-        order = bind_order(tuple(task.task_id for task in tasks))
-        self._recovery = TaskRecovery(store, tasks, order)
         self._recovery_ready = False
-        return self._runtime.publish_recovery
+
+        def publish() -> None:
+            self._runtime.publish_recovery()
+            remaining = store.read()
+            order = bind_order(tuple(task.task_id for task in remaining))
+            self._recovery = TaskRecovery(store, remaining, order)
+            next_order = max((task.queue.order + 1 for task in remaining if task.queue), default=0)
+            self._dispatcher.bind_queue(self._recovery.change_queue, next_order=next_order)
+
+        return publish
 
     def restore_tasks(self) -> tuple[RestoredTask, ...]:
-        """Reopen only the original Setup, even after an auxiliary scan or check."""
+        """Restore unstarted admissions held. Other attempts carry only Setup."""
 
         if self._recovery is None or not self._recovery_ready:
             raise RuntimeError("desktop recovery is not ready")
@@ -608,12 +616,28 @@ class NamiSyncService:
             options = self._runtime.recovered_options(saved)
             kind = INVENTORY_KIND if options is None else PLAN_KIND
             interrupted = False
+            held = None
             if saved.task_id in attempts:
                 run, execution = attempts[saved.task_id]
-                if run is None or run.terminal is None:
+                if saved.queue is not None:
+                    try:
+                        held = self._runtime.held_record(saved, run)
+                        if held:
+                            gap = saved.queue.audit_gap or run is None or run.rejected
+                            self._dispatcher.restore_held(held, 0 if run is None else run.last_committed_seq, gap)
+                            saved = replace(saved, queue=replace(saved.queue, audit_gap=gap))
+                    except (RecoveryRefused, SessionAdmissionRefused):
+                        # A later launch can recheck. Never consume on a read failure.
+                        held = False
+                if held:
+                    if saved.execution is None:
+                        self._task_integrity_locations[saved.task_id] = saved.queue.location_id
+                elif held is False:
+                    pass
+                elif run is None or run.terminal is None:
                     # Keep a missing outcome visible alongside a fresh Retry.
                     interrupted = True
-                    saved = replace(saved, degraded=True)
+                    saved = replace(saved, degraded=True, queue=None)
                 else:
                     # A lightweight terminal cannot prove check coverage. Keep
                     # any earlier missing check without reading item history.
@@ -622,18 +646,45 @@ class NamiSyncService:
                         saved.request_id, execution, saved.last_run, saved.degraded,
                         saved.lost_inventory_audit, checked_files=False,
                     )
-                    saved = replace(saved, unresolved=False, last_run=token, degraded=degraded,
+                    saved = replace(saved, unresolved=False, last_run=token, degraded=degraded, queue=None,
                                     lost_inventory_audit=lost)
             restored = RestoredTask(saved, kind, tuple(
                 TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
                 for folder in saved.folders
-            ), interrupted)
+            ), interrupted, bool(held))
             self._lifecycle.restore_task(restored, _TaskSetup(kind, saved.folders, options))
             tasks.append(restored)
         # Carry reconciled replacement facts into the next transaction without
         # changing the expected on-disk rail or writing anything at launch.
         self._recovery.tasks = tuple(item.saved for item in tasks)
         return tuple(tasks)
+
+    def quiesce_queue(self) -> None:
+        if self._recovery is not None:
+            self._dispatcher.quiesce_queue()
+
+    def open_held_task(self, task_id, session_id, install):
+        """Install the exact committed selection before dispatcher release."""
+        def load(saved):
+            if saved.task_id != task_id:
+                raise TaskUnavailableError("task is unavailable")
+            checkpoint, artifact = self._runtime.load_input(saved)
+            if artifact is not None:
+                execution = saved.execution
+                token = self._lifecycle.require_plan(execution.plan_request_id)
+                state = _PlanSelectionState(
+                    artifact, token, execution.revision, artifact.user_deselected, "committed",
+                    ExecutionSession(saved.request_id, session_id), artifact.decision,
+                )
+                with self._lock:
+                    self._plan_selections[token.request_id] = state
+                self._runtime.save_plan(artifact)
+                install(tuple(op.op_id for op in artifact.plan.operations))
+            else:
+                install(checkpoint.selected_paths)
+            return checkpoint
+
+        self._dispatcher.open_held(session_id, lambda saved: self._recovery.open(saved, load))
 
     def discard_repair_blockers(self, confirm: Callable[[str], bool]) -> None:
         self._runtime.discard_repair_blockers(lambda: confirm(
@@ -805,6 +856,8 @@ class NamiSyncService:
         none runs.
         """
 
+        if self._recovery is not None:
+            self._dispatcher.quiesce_queue()
         with self._prune_gate:
             self._maintenance_finished = True
             work = "prune" if self._claims_work == "prune review" else self._claims_work
@@ -3120,6 +3173,14 @@ class NamiSyncService:
         self._runtime.require_ledger_instance(details.ledger_instance)
         return build_inventory_projection(details.location_id, rows, details.warnings), details
 
+    def get_held_inventory(self, task_id: str, ledger_instance: str) -> InventoryPublication:
+        with self._lock:
+            location = self._task_integrity_locations[task_id]
+        self._runtime.require_ledger_instance(ledger_instance)
+        rows = self._runtime.list_inventory(location)
+        self._runtime.require_ledger_instance(ledger_instance)
+        return InventoryPublication(build_inventory_projection(location, rows), None, None, ledger_instance)
+
     def get_task_execution_inventory(
         self, task_id: str, request_id: str, session_id: str,
         *, ledger_instance: str | None = None,
@@ -3457,6 +3518,8 @@ class NamiSyncService:
             return self._close_once(timeout)
 
     def _close_once(self, timeout: float) -> ShutdownView:
+        if self._recovery is not None:
+            self._dispatcher.quiesce_queue()
         close_lifecycle = False
         with self._lock:
             if self._closed:
@@ -3644,8 +3707,9 @@ class NamiSyncService:
                 if plan_request_id is not None:
                     self.drop_plan(plan_request_id)
 
-        def commit(session_id: SessionId) -> None:
+        def commit(record) -> bool:
             nonlocal accepted
+            session_id = record.session_id
             assert recovery is not None and task_id is not None
             if not self._recovery_ready:
                 raise RecoveryRefused("The desktop databases have not been adopted.")
@@ -3659,11 +3723,12 @@ class NamiSyncService:
             saved = False
             try:
                 with self._runtime.recovery_admission(kind, request) as stamp:
+                    queue, body = self._runtime.queue_input(record, decision)
                     recovery.admit(
                         task_id, str(session_id), kind, request_id, prior,
                         None if setup is None else setup.folders,
                         None if setup is None else self._runtime.recovery_options(setup.options),
-                        replacement, stamp, decision,
+                        replacement, stamp, decision, queue, body,
                     )
                     saved = True
             except BaseException as error:
@@ -3693,6 +3758,7 @@ class NamiSyncService:
                 # The old task is already Close-only. Its ordinary Close
                 # retries the cleanup, without withdrawing this admission.
                 retire_exception_graph(error)
+            return queue is not None
 
         def attach(
             session_id: SessionId,
@@ -3965,8 +4031,10 @@ class NamiSyncService:
         with self._lock:
             state = self._plan_selections.get(token.request_id)
             if state is None:
-                plan = None
-                selection = None
+                if (result is not None and result.disposition.value == "unrun"
+                        or result is None and task_id not in self._task_execution_bindings):
+                    return None
+                plan = selection = None
             else:
                 if state.plan_token != token or state.phase != "committed":
                     raise RuntimeError("execution review Plan binding changed")
@@ -4032,6 +4100,8 @@ class NamiSyncService:
         with self._lock:
             state = self._plan_selections.get(request_id)
             if state is None:
+                if isinstance(artifact, CommittedPlan):
+                    raise TaskUnavailableError("The committed selection is unavailable.")
                 state = _PlanSelectionState(
                     artifact,
                     plan_token,

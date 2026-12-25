@@ -19,6 +19,112 @@ _CHILD = Path(__file__).with_name("_task_rail_bulk_headed_child.py")
 
 @pytest.mark.headed
 @pytest.mark.background_headed
+@pytest.mark.parametrize("route", ["execution", "stop"])
+def test_installed_open_anyway_keeps_execution_held_until_resume_all(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path, route: str,
+) -> None:
+    from _child_process import Child, run_child
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.paths import AppPaths
+
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    fixture = "from tests.interfaces.web._recovery_child import run; run()"
+    saved, = json.loads(run_child(fixture, str(root), "held", "exit"))
+    opening = Child(fixture, str(root), "open", "after")
+    try:
+        assert json.loads(opening.read()) == [saved]
+    finally:
+        opening.kill()
+    run_child(fixture, str(root), "read", "after")
+    assert not list((root / "target").iterdir())
+    evidence = root / "evidence"
+    evidence.mkdir()
+    token = uuid4().hex
+    title = f"NamiSync Restored {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", root / "app", "--evidence-dir", evidence,
+        "--source", root / "source", "--screenshot", evidence / "unused.png", "--restored", route,
+        "--mutex", rf"Local\NamiSync.Restored.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(180.0)) as (_, initial):
+        if route == "stop":
+            stopped = initial["report"]["stopped"]
+            assert not list((root / "target").iterdir())
+            assert stopped == {"offered": False, "directed": False, "canceled": True,
+                               "status": "Canceled before starting."}
+            return
+        held = initial["report"]["held"]
+        assert held["blocked"] and held["toggle"] == "Resume execution"
+        assert held["task_count"] == 1 and not held["retry"]
+    assert (root / "target" / "one.txt").read_text() == "review me"
+    paths = AppPaths.from_root(root / "app")
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        run, = service.list_history()
+        assert (run.session_id, run.run_token) == (saved["session_id"], saved["request_id"])
+        assert run.completion_status == "finalized" and run.current_state == "completed"
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_installed_restored_verify_copied_on_sync_has_its_own_resume(
+    headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
+) -> None:
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.drain import TaskRegistry
+    from namisync.interfaces.web.paths import AppPaths
+    from tests.interfaces.web._drain_fixtures import (
+        _open_saved_tasks, _queue_blocked, _release_terminal, _start, _wait_terminal_snapshot,
+    )
+
+    root = require_absolute_local_test_root(tmp_path.resolve())
+    data, evidence, source, target = (root / name for name in ("data", "evidence", "source", "target"))
+    for folder in (data, evidence, source, target):
+        folder.mkdir()
+    (source / "one.txt").write_text("check this copy")
+    paths = AppPaths.from_root(data)
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        service.initialize_database_contracts()
+        registry = TaskRegistry(service)
+        _open_saved_tasks(service, registry, paths.recovery)
+        plan = _start(registry, source=str(source), target=str(target))
+        _wait_terminal_snapshot(registry, plan.task_id, plan.session_id)
+        _release_terminal(registry, plan.task_id, plan.session_id)
+        run = registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0,
+            destructive_acknowledged=False, command_id="6" * 32, wire_intent=("execute",),
+        )
+        _wait_terminal_snapshot(registry, run.task_id, run.session_id)
+        _release_terminal(registry, run.task_id, run.session_id)
+        view = registry.open_inventory_view(run.task_id)
+        with _queue_blocked(service) as entered:
+            check = registry.start_inventory_integrity(
+                run.task_id, run.request_id, expected_revision=view["view_revision"],
+                mode="verify", scope="copied", accept_current_evidence=False,
+                command_id="7" * 32, wire_intent=("verify",),
+            )
+            assert entered.wait(5)
+            assert registry.control_all_tasks("pause").held == 1
+        registry.begin_close()
+
+    token = uuid4().hex
+    title = f"NamiSync Restored Verify {token}"
+    args = (
+        headed_installed_wheel.python, _CHILD, "--data-dir", data, "--evidence-dir", evidence,
+        "--source", source, "--screenshot", evidence / "unused.png", "--restored", "check",
+        "--mutex", rf"Local\NamiSync.Check.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(180.0)) as (_, initial):
+        assert initial["report"]["verification"] == {
+            "label": "Resume verification", "count": 1, "menu": ["Show details"], "offered": [],
+        }
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        verified, = (row for row in service.list_history() if row.activity_kind == "verify")
+        assert verified.session_id == check.session_id and verified.run_token == check.request_id
+        assert verified.current_state == "completed" and verified.item_count == 1
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
 def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_them(
     headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path,
 ) -> None:

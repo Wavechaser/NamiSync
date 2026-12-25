@@ -430,6 +430,14 @@ rejected rather than influencing classification or later admission.
 
 ## Incomplete Runs
 
+The desktop can continue a saved unstarted admission only with no History
+row or the same unfinished PENDING or PAUSED attempt without a start.
+Check the original context, including creation time and ledger stamp.
+Cancellation, a terminal, a conflicting identity or a recorded start
+precludes this restore. A failed read gives no permission to run.
+Continue above the committed sequence watermark, including rejected
+receipts. Preserve gaps. Never replay the original admission as a new run.
+
 A committed row without a terminal payload hash is returned as `incomplete`,
 including after restart. Its committed state, phase, watermarks, counts, and
 pages remain useful, but its terminal axes are absent and its headline is

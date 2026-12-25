@@ -90,6 +90,7 @@ const COMMAND_POLICY_JSON = `{
   "mutate_plan_highlighted_selection": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "start_execution": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "control_execution": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "open_saved_task": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "cancel_task_session": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "control_all_tasks": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "read_task_snapshot": {"response_policy": "drain-30-seconds", "retry": "none", "phase": "open"},
@@ -1329,6 +1330,14 @@ export function startExecution(taskId, requestId, expectedRevision, destructiveA
     if (error instanceof OutcomeUnavailableError) throw new StartPlanUncertainError();
     throw error;
   });
+}
+
+export function openSavedTask(taskId, sessionId) {
+  requireTaskId(taskId, "openSavedTask");
+  if (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)) throw new TypeError("invalid saved session");
+  return dispatchAttempt("open_saved_task", Object.freeze({task_id: taskId, session_id: sessionId}),
+    value => isExactObject(value, ["session_id"]) && value.session_id === sessionId,
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.open_saved_task.response_policy], true);
 }
 
 export function controlExecution(taskId, sessionId, action, onDelayed = null) {
@@ -3055,7 +3064,12 @@ function validateTaskSummary(value) {
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
     (value.plan_request_id === null || (typeof value.plan_request_id === "string" && ID_PATTERN.test(value.plan_request_id))) &&
-    (value.restore_state === null
+    (["opening", "check"].includes(value.restore_state)
+      ? value.prior_session_id === null && value.task_kind !== null && value.session_id !== null
+        && value.request_id !== null && (value.session_kind === "sync-execution"
+          ? value.restore_state === "opening" && value.plan_request_id !== null
+          : ["verify", "baseline", "rebaseline"].includes(value.session_kind) && value.plan_request_id === null)
+      : value.restore_state === null
       ? value.prior_session_id === null && ((value.task_kind === null) === (value.request_id === null))
         && ((value.task_kind === "sync-plan") === (value.plan_request_id !== null))
       : ["ready", "interrupted", "unknown", "close-only"].includes(value.restore_state)
@@ -3070,7 +3084,8 @@ function validateTaskSummary(value) {
     ((value.session_id === null) === (value.session_kind === null)) &&
     (value.execution_session_id === null ||
       (typeof value.execution_session_id === "string" && ID_PATTERN.test(value.execution_session_id))) &&
-    ((value.task_kind === "sync-plan" && ![null, "sync-plan"].includes(value.session_kind))
+    ((value.task_kind === "sync-plan" && ![null, "sync-plan"].includes(value.session_kind)
+      && (value.restore_state === null || value.session_kind === "sync-execution"))
       === (value.execution_session_id !== null)) &&
     ((value.session_kind === "sync-execution")
       === (value.execution_session_id !== null && value.execution_session_id === value.session_id)) &&

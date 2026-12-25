@@ -11,6 +11,7 @@ import sys
 from threading import Event
 from time import monotonic, sleep
 
+from namisync.core.session import Canceled
 from namisync.db.claims import DatabaseInUse
 from namisync.db.history import HistoryObserver
 from namisync.interfaces.service import NamiSyncService
@@ -95,7 +96,8 @@ def run():
     root = Path(folder)
     paths = AppPaths.from_root(root / "app")
     source, target = root / "source", root / "target"
-    if scenario not in ("read", "append"):
+    reopen = scenario in ("read", "append", "open", "clear")
+    if not reopen:
         source.mkdir()
         target.mkdir()
         (source / "one.txt").write_text("review me")
@@ -110,7 +112,7 @@ def run():
                 if monotonic() > deadline:
                     raise
                 sleep(0.02)
-        if scenario not in ("read", "append"):
+        if not reopen:
             service.initialize_database_contracts()
         publish()
         lease.bind_databases()
@@ -125,6 +127,8 @@ def run():
         def rail():
             tasks = [asdict(task) for task in store.read()]
             for task in tasks:
+                if task["queue"] is not None:
+                    task["queue"]["created_at"] = task["queue"]["created_at"].isoformat()
                 if task["execution"] is not None:
                     commitment = task["execution"]["commitment"]
                     commitment["selection_digest"] = commitment["selection_digest"].hex()
@@ -132,12 +136,17 @@ def run():
             return tasks
 
         if scenario in ("read", "append"):
-            assert not service._dispatcher.list()
             assert registry.recovery_order() == tuple(task.task_id for task in store.read())
             listed = registry.list_tasks().tasks
             assert tuple(row.task_id for row in listed) == registry.recovery_order()
             runs = service.list_history()
             for task, row in zip(store.read(), listed, strict=True):
+                if task.queue:
+                    assert row.session_id == task.session_id and row.request_id == task.request_id
+                    record = service._dispatcher.get(row.session_id)
+                    assert record.state == "paused" and record.started_at is None
+                    assert not service._runtime._plans
+                    continue
                 terminal = any(run.run_token == task.request_id and run.completion_status == "finalized"
                                for run in runs)
                 assert row.restore_state == (
@@ -154,7 +163,8 @@ def run():
                 if row.predecessor is not None:
                     assert row.predecessor.run_token == task.predecessor_run
                     assert row.predecessor.kept == ("close-failed" if row.predecessor.task_id in registry.recovery_order() else None)
-            assert not service._dispatcher.list() and not service._lifecycle._start_receipts
+            assert len(service._dispatcher.list()) == sum(task.queue is not None for task in store.read())
+            assert not service._lifecycle._start_receipts
             if scenario == "append":
                 draft = registry.create_task_shell("4" * 32)
                 new = _start(registry, source=str(source), target=str(target))
@@ -164,6 +174,24 @@ def run():
                 assert store.read()[-1].task_id == new.task_id
             print(json.dumps([rail(), _snapshot(paths, source, target)]))
             return
+
+        def interrupt(conn):
+            if side == "after":
+                conn.commit()
+            print(json.dumps(before), flush=True)
+            sys.stdin.read()
+
+        if scenario in ("open", "clear"):
+            before = rail()
+            def on_open(conn):
+                if scenario == "clear":
+                    conn.commit()
+                    store._commit = interrupt
+                else:
+                    interrupt(conn)
+            store._commit = on_open
+            registry.open_plan_view(before[0]["task_id"])
+            raise AssertionError("expected process death")
 
         if scenario in ("refresh", "check", "release"):
             shell = registry.create_task_shell("5" * 32)
@@ -179,6 +207,50 @@ def run():
                 _release_terminal(registry, old.task_id, old.session_id)
 
         before = rail()
+        if scenario in ("hold", "withdraw", "resume", "start", "waiting", "held", "released"):
+            entered = Event()
+            provider = service._dispatcher._lock_provider
+
+            class Busy:
+                def acquire(self, resources, canceled):
+                    entered.set()
+                    while not canceled():
+                        sleep(0.01)
+                    raise Canceled()
+
+            service._dispatcher._lock_provider = Busy()
+            run = registry.start_execution(
+                old.task_id, request_id=old.request_id, expected_revision=0,
+                destructive_acknowledged=False, command_id="8" * 32, wire_intent=("execute",),
+            )
+            assert entered.wait(5)
+            if scenario not in ("waiting", "hold"):
+                assert registry.control_all_tasks("pause").held == 1
+                entered.clear()
+            if scenario in ("start", "released"):
+                if scenario == "start":
+                    # The release and its used mark are two separate commits.
+                    def release(conn):
+                        conn.commit()
+                        store._commit = interrupt
+                    store._commit = release
+                    service._dispatcher._lock_provider = provider
+                    before = rail()
+                assert registry.control_all_tasks("resume").resumed == 1
+                if scenario == "start":
+                    Event().wait(60)
+                    raise AssertionError("expected used mark")
+                assert entered.wait(5)
+            before = rail()
+            assert before[0]["session_id"] == run.session_id
+            if scenario in ("waiting", "held", "released"):
+                print(json.dumps(before), flush=True)
+                if side == "kill":
+                    sys.stdin.read()
+                return
+            store._commit = interrupt
+            registry.control_all_tasks({"hold": "pause", "withdraw": "cancel", "resume": "resume"}[scenario])
+            raise AssertionError("expected process death")
         commits = 0
 
         def stop(conn):

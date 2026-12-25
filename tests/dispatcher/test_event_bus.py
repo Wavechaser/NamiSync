@@ -77,6 +77,17 @@ def make_hub(**overrides) -> EventHub:
     return EventHub(**options)
 
 
+def test_held_session_continues_above_the_last_receipt_with_a_sticky_gap() -> None:
+    observer = Observer()
+    hub = make_hub(observer=observer, initial_state=SessionState.PAUSED, last_sequence=7, degraded=True)
+    try:
+        envelope = hub.emit(PhaseChanged("resume"))
+        assert envelope.seq == 8 and hub.audit_degraded
+    finally:
+        assert hub.close(1)
+    assert observer.events == [envelope]
+
+
 def test_audit_flush_interval_must_be_positive() -> None:
     with pytest.raises(ValueError, match="audit flush interval must be positive"):
         make_hub(audit_flush_interval=0)

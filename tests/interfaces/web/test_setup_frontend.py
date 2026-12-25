@@ -224,6 +224,8 @@ SETUP_APP_SCENARIOS = (
     "stop-late-inventory",
     "stop-checking-note-batch",
     "restored-close-fallback",
+    "interrupted-open-execution",
+    "interrupted-open-verify",
     "restored-sync",
     "interrupted-sync",
     "retry-sync",

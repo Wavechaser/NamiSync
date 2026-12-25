@@ -50,6 +50,7 @@ export const taskShellBridgeSource = `
   export const openPlanView = (...args) => globalThis.taskHarness.openPlanView(...args);
   export const editSetup = (...args) => globalThis.taskHarness.editSetup(...args);
   export const readSetup = (...args) => globalThis.taskHarness.readSetup(...args);
+  export const openSavedTask = (...args) => globalThis.taskHarness.openSavedTask(...args);
   export const admitLocation = () => Promise.reject(new BridgeTransportError());
   export const pickFolder = () => Promise.reject(new BridgeTransportError());
   export const prepareSetup = () => Promise.reject(new BridgeTransportError());

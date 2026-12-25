@@ -156,7 +156,8 @@ export function createReviewCommands({
   // always available. A task still starting has only its start attempt's kind.
   function taskFunctionOptions(task) {
     const shown = shownFunction(task);
-    const sync = shown === "plan" || (task.snapshot.taskKind ?? task.attempts.start.form?.attempt?.kind) === "sync-plan";
+    const sync = task.snapshot.restoreState !== "check" && (shown === "plan"
+      || (task.snapshot.taskKind ?? task.attempts.start.form?.attempt?.kind) === "sync-plan");
     const integrity = shown === "verify" || !sync || verifyPaneAvailable(task);
     const unreleasedRun = task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
     return [
@@ -441,7 +442,7 @@ export function createReviewCommands({
     read: readInventoryReview,
     gate(task) {
       const live = taskSessionState(task) === "active" && ["baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind);
-      if ((task.snapshot.taskKind !== "inventory" && !taskExecutionExists(task)) || task.snapshot.sessionId === null
+      if ((task.snapshot.taskKind !== "inventory" && !taskExecutionExists(task) && task.snapshot.restoreState !== "check") || task.snapshot.sessionId === null
           || (!task.snapshot.sessionReleased && !live)) return "refuse";
       // Its own view change or highlight, pending under this navigation, reads after itself.
       const review = task.review.inventoryReview;
@@ -839,7 +840,7 @@ export function createReviewCommands({
     const task = currentTask();
     return task !== null && taskPageShown() && !closePending(task)
       && task.review.inventoryReview === review
-      && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify") ? task : null;
+      && shownFunction(task) === "verify" ? task : null;
   }
 
   async function refreshInventoryOverlay(task, sessionId = task.snapshot.sessionId, dirty = true) {
@@ -863,7 +864,7 @@ export function createReviewCommands({
         attemptedDemand = request;
         const review = task.review.inventoryReview;
         if (review === null || nav.location.taskId !== task.id || !taskPageShown() || closePending(task)
-            || (task.snapshot.taskKind === "sync-plan" && task.review.workPane !== "verify")) break;
+            || shownFunction(task) !== "verify") break;
         if (reads.busy) break;
         task.review.inventoryOverlayDirty = false;
         const action = review.action.token;
@@ -891,7 +892,7 @@ export function createReviewCommands({
         const disposition = reads.refreshDisposition(ticket, stillCurrent,
           nav.location.taskId === task.id && nav.view.token === navigation && taskPageShown()
           && !closePending(task)
-          && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
+          && shownFunction(task) === "verify"
           && review.action.token === action && review.summary.view_revision === revision
           && review.highlightRun.token === highlightRun && review.windowRequest.token === windowRequest
           && review.window.offset === offset && review.summary.highlight_revision === highlightRevision,
@@ -957,7 +958,7 @@ export function createReviewCommands({
     renderTasks();
     const stillCurrent = () => run.owns() && lease()
       && task.snapshot.sessionId === sessionId && nav.location.taskId === task.id
-      && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
+      && shownFunction(task) === "verify"
       && taskPageShown() && !closePending(task);
     run.current = stillCurrent;
     try {
@@ -1160,6 +1161,7 @@ export function createReviewCommands({
   }
 
   async function requestReviewRead(surface, task, reason) {
+    if (task?.snapshot.restoreState === "opening") return "refused";
     if (!task || tasks.get(task.id) !== task) return "refused";
     if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closeBlocksRead(task)) return "deferred";
     const gate = surface.gate(task, reason);

@@ -65,6 +65,11 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       inventory.dispose();
     }
     renderedTaskId = record.taskId(task);
+    if (record.restoreState(task) === "opening" && record.form(task) !== null) {
+      show(setup.element);
+      setup.render(record.form(task), view.setup);
+      return;
+    }
     const starting = record.form(task)?.attempt?.kind;
     if (record.taskKind(task) === "sync-plan" && record.shownFunction(task) === "verify" && !record.linkedRun(task)) {
       showTaskPane(inventory, review, task, view);

@@ -975,11 +975,18 @@ app. Once cleanup has started, an ended task is left only its own Close.
 After database adoption and before the host opens commands,
 `TaskRegistry.restore_tasks` fills its reserved rail from the service's
 recovery records. The lifecycle counts each restored effect against the
-same 127 ordinary slots and one replacement slot. It creates no command
+same 127 ordinary slots and one replacement slot. For Setup alone it creates no command
 receipt, session, delivery, terminal, plan or selection. Validated Sync
 options distinguish Sync from Inventory even when the last session was
 a scan or integrity check. Setup shows folder names without a mount.
 Edit setup and replacement admit saved locations afresh.
+
+For an eligible held session, bind the original request and session to
+the task and restore observation without submitting. Rebuild the committed
+review on demand. Selecting a task or explicitly releasing it opens its
+input once. Resume all opens eligible inputs even on unvisited tabs.
+When a previous opening did not finish, wait for Open anyway and skip
+that task in Resume all. Stop can withdraw an unopened admission.
 
 Ready and interrupted tasks can be edited or replaced. The latter has
 no session to stop, resume or settle. Retry uses the original Setup even
@@ -1483,7 +1490,7 @@ Window close is host-owned. It rejects new dispatch while waiting boundedly for 
 running in the window ends before the bounded wait for handlers starts, however
 long it takes; nothing stops a restore partway. The order is: refuse new
 commands, wake the waiting readers, finish maintenance, wait at most 35 seconds
-for handlers, close the service (which cancels every session and waits for it),
+for handlers, close the service (preserving eligible unstarted work),
 then destroy the window. The service owns the fact: its one window-wide claims
 lock is held across each of these calls, a restore's History record included,
 and names its holder. `finish_maintenance` refuses, for good, whatever has not

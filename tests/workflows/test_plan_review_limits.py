@@ -71,6 +71,50 @@ from tests._plan_review_fixtures import (
 )
 
 
+@pytest.mark.parametrize("bad", [[], {}, 42, "x" * 32768])
+@pytest.mark.parametrize("subject", ["mount", "path"])
+def test_saved_input_refuses_out_of_domain_subjects_before_the_next_frame(subject, bad):
+    from namisync.core.models import VolumeId
+    from namisync.core.planning import canonical_json_bytes
+    from namisync.workflows import queued
+
+    folder = SimpleNamespace(volume_id=VolumeId("1", "NTFS"), relative_path="")
+    task = SimpleNamespace(execution=None, folders=(folder,), queue=SimpleNamespace(location_id=1))
+    binding = queued.LocationBinding(folder.volume_id, "", "C:\\", ("C:\\",), False, 1)
+
+    def frames():
+        yield b"NamiSync/queue/1"
+        if subject == "mount":
+            yield next(queued._bindings(replace(binding, expected_mounts=("C:\\", "D:\\"))))
+        else:
+            yield from queued._bindings(binding)
+            yield b"2"
+        yield canonical_json_bytes(bad)
+        pytest.fail("invalid subject was retained")
+
+    with pytest.raises((TypeError, ValueError)):
+        queued.decode_input(frames(), task, None)
+
+
+def test_saved_input_refuses_oversize_and_malformed_frames_and_aggregate_reference_overflow():
+    from namisync.workflows import queued
+    from namisync.core.planning import canonical_json_bytes
+
+    for bad in (b" " * (queued.MAX_RECOVERY_FRAME + 1), b"{}", b"null", b"[", b"1.0 "):
+        with pytest.raises((TypeError, KeyError, ValueError)):
+            queued._binding(iter([bad]), None)
+    with pytest.raises(ValueError):
+        queued._count(MAX_PLAN_REVIEW_ROWS + 1)
+    admission = PlanReviewAdmission()
+    admission.admit(domain_bytes=review_module.MAX_PLAN_DOMAIN_RETAINED_BYTES)
+    row = dict(kind="copy", reason="source_only", blocked_reason=None, source_expected=None,
+               target_expected=None, prior_target_expected=None, intended=None, metadata=None,
+               dependencies=0, excluded=False, op_id="a"*32, target_rel_path="a", source_rel_path="a")
+    stream = iter([canonical_json_bytes(row), canonical_json_bytes(dict(row, dependencies=1))])
+    with pytest.raises(_PlanReviewLimitSignal):
+        tuple(queued._operations(stream, 2, set(), admission))
+
+
 @pytest.mark.parametrize(
     "name",
     ("representative", "identity", "unsupported", "incomplete", "cleanup"),

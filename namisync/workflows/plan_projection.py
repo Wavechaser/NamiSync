@@ -15,6 +15,7 @@ from namisync.core.planning import OpId, OperationKind, Plan, PlanOperation
 from namisync.core.scalars import MAX_SIGNED_64
 
 from .models import PlanArtifact
+from .queued import CommittedPlan
 from .recall import RecallSummary, recall_paths, scan_recall_summary
 from .node_tree import (
     NodeTree,
@@ -274,7 +275,7 @@ class _PlanProjectionDraft:
 
 def build_plan_projection(
     request_id: str,
-    artifact: PlanArtifact,
+    artifact: PlanArtifact | CommittedPlan,
     *,
     user_deselected: frozenset[OpId] = frozenset(),
     selection_decision: ExecutionSelection | None = None,
@@ -283,7 +284,7 @@ def build_plan_projection(
 
     if type(request_id) is not str or not request_id:
         raise ValueError("request_id must be a nonempty string")
-    if type(artifact) is not PlanArtifact:
+    if type(artifact) not in (PlanArtifact, CommittedPlan):
         raise TypeError("artifact must be an exact PlanArtifact")
     plan = artifact.plan
     operations = {str(item.op_id): item for item in plan.operations}
@@ -331,6 +332,14 @@ def build_plan_projection(
         if item.prior_target_rel_path is not None
         and _presentation_kind(item) != "rename"
     )
+    if isinstance(artifact, CommittedPlan):
+        # Only operation facts survived. Do not reconstruct scan notices,
+        # prior-directory groupings or a preflight verdict.
+        return _materialize_projection(
+            request_id, drafts, selected, operation_draft_by_id,
+            source_recall=RecallSummary(), target_recall=RecallSummary(),
+            preflight_ready=False, preflight_refusal_count=0, warning_count=0,
+        )
     groups = _prior_move_groups(artifact, prior_operations)
     target_directories = (
         {item.rel_path_key: item for item in artifact.target_scan.directories} if groups else {}

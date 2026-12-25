@@ -306,6 +306,24 @@ place. Proven non-admission restores reviewing. A preflight refusal after
 admission leaves selection committed. Terminal subset retry and selection
 reopening are deferred, not implicit workflow recovery.
 
+### Opening an unstarted admission
+
+`queued.py` encodes only the original inputs. For Sync these are the
+bound plan, including scan completeness, explicit exclusions and the
+reviewed options. Check the linked Verify choice separately because the
+plan fingerprint does not cover it. On load, check membership, rederive
+selection and safety exclusions and verify the fingerprint and committed
+digest. Keep the committed revision. Never manufacture scans, projections,
+review verdicts or a new commitment. The workflow still observes and
+preflights under current custody before effects.
+
+Integrity work keeps the bound location, mode and exact original scope.
+A missing selected item cannot turn a restricted rebaseline into a
+whole-location request. Restore no lease, scheduling key or active
+checkpoint. Check the original audit and ledger before admitting a
+held session. A Sync run already present in the ledger rules out a
+never-started hold, even if History lacks a start.
+
 ### Plan again
 
 Desktop Setup freezes complete canonical options and reviewed location bindings.
@@ -666,8 +684,8 @@ complete recorded identity, or no identity only when the same operation carries
 `record-write-failed` (rowless candidates are kept when copy recording failed).
 This survives an in-process pause because evidence, recording attribution, task
 issues, and aggregate byte high-water are retained in the typed checkpoint
-beside execution status. Neither the continuation nor process-local plans
-survive closing/restarting the application; later standalone integrity sessions
+beside execution status. Only the input to a never-started execution
+survives restart. Later standalone integrity sessions
 use durable ledger evidence. The transient hashes are not retained for the
 deferred Verify copied action below.
 

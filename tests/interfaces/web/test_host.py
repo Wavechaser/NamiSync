@@ -349,6 +349,9 @@ class _Document:
 
 
 class _Service:
+    def quiesce_queue(self):
+        pass
+
     def prepare_recovery(self, path, confirm, order):
         return lambda: None
 
@@ -2241,6 +2244,9 @@ class _RecordedService:
     def save_task_release(self, *args):
         self._service.save_task_release(*args)
 
+    def quiesce_queue(self):
+        self._service.quiesce_queue()
+
     def restore_tasks(self):
         return self._service.restore_tasks()
 
@@ -2350,6 +2356,51 @@ def test_repair_before_readiness_discards_only_confirmed_work(tmp_path, monkeypa
     assert paths.ledger.read_bytes() == b"damaged ledger"
     with closing(recovery.DesktopRecovery(paths.recovery)) as owner:
         assert owner.read() == (() if rejected else (task,))
+
+
+def test_repair_discard_reloads_the_surviving_rail_before_its_next_write(tmp_path):
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.interfaces.web.drain import TaskRegistry
+    from tests.interfaces.web._drain_fixtures import (
+        _open_saved_tasks, _queue_blocked, _release_terminal, _start, _wait_terminal_snapshot,
+    )
+
+    paths = AppPaths.from_root(tmp_path / "data")
+    paths.root.mkdir()
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one").write_bytes(b"data")
+
+    def plan(number):
+        start = _start(registry, f"{number:032x}", source=str(source), target=str(target))
+        _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+        _release_terminal(registry, start.task_id, start.session_id)
+        return start
+
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        service.initialize_database_contracts()
+        registry = TaskRegistry(service)
+        store = _open_saved_tasks(service, registry, paths.recovery)
+        kept, blocked = plan(1), plan(2)
+        with _queue_blocked(service):
+            registry.start_execution(blocked.task_id, request_id=blocked.request_id, expected_revision=0,
+                destructive_acknowledged=False, command_id="7"*32, wire_intent=("execute",))
+            assert registry.control_all_tasks("pause").held == 1
+        retained, _ = store.read()
+        registry.begin_close()
+    with NamiSyncService(paths.ledger, paths.history) as service:
+        registry = TaskRegistry(service)
+        publish = service.prepare_recovery(paths.recovery, pytest.fail, registry.bind_recovery_order)
+        service.discard_repair_blockers(lambda message: True)
+        publish()
+        assert service.adopt_database_contracts().state == "ready"
+        registry.save_release = service.save_task_release
+        registry.restore_tasks()
+        assert registry.recovery_order() == (kept.task_id,)
+        fresh = plan(3)
+        saved = service._recovery.store.read()
+        assert saved[:-1] == (retained,) and saved[-1].task_id == fresh.task_id
 
 
 def test_startup_migrates_a_released_pair_before_binding_it(

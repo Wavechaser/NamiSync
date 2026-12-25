@@ -342,6 +342,7 @@ export function bulkControlAvailability(tasks, batch = null) {
   let pause = batch?.pause === true;
   let resume = batch?.resume === true;
   for (const task of tasks) {
+    if (record.restoreState(task) === "opening") continue;
     const last = record.currentSnapshot(task);
     if (last === null ? record.sessionState(task) === "active" && !ending(task)
       : unobserved(task) && (last.can_pause || last.can_resume || ["pending", "pausing"].includes(last.lifecycle_state))) {
@@ -605,6 +606,7 @@ export const planningEnded = (task) => record.sessionKind(task) === "sync-plan" 
 // that finished and found a mismatch, or whose recording degraded, does not.
 // Without its result, its state says, when that is known.
 function lastAttemptUnsuccessful(task) {
+  if (record.restoreState(task) === "check") return ["canceled", "failed", "refused"].includes(record.sessionState(task));
   if (record.taskKind(task) === "inventory") {
     return record.sessionKind(task) === "inventory" && ["canceled", "failed", "refused"].includes(record.sessionState(task))
       && record.inventoryReview(task) == null && !record.inventoryLoading(task) && !record.inventoryError(task);
@@ -620,6 +622,11 @@ function lastAttemptUnsuccessful(task) {
 // released. replaced: a listed task already replaced this one, so only Plan
 // again, which starts another task, is left.
 export function restartOffers(task, replaced = false) {
+  // The interrupted-load page offers only Open anyway and Close. A late
+  // Setup read after Stop cannot turn it into a fresh-start page.
+  if (record.restoreState(task) === "opening") {
+    return Object.freeze({ editSetup: false, retry: false, planAgain: false });
+  }
   const editSetup = !replaced && record.setupEditable(task);
   return Object.freeze({
     editSetup, retry: editSetup && record.sessionReleased(task) === true && lastAttemptUnsuccessful(task),
@@ -629,6 +636,15 @@ export function restartOffers(task, replaced = false) {
 
 export function restoredGuidance(task, replaced) {
   const state = record.restoreState(task);
+  if (state === "opening") {
+    if (record.canOpenSavedTask(task)) return "NamiSync closed while opening this task. Open anyway to try again, or close the task.";
+    if (record.sessionState(task) === "canceled") return "Canceled before starting.";
+    const lifecycle = record.controlState(task);
+    if (lifecycle === "canceling" || TERMINAL_STATES.has(lifecycle)) {
+      return lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)), {});
+    }
+    return "Checking task status…";
+  }
   if (state === "unknown") return "The previous run's outcome is unknown. Starting again is unavailable. Check History before closing this task.";
   if (state === "close-only") return "This task was replaced. Select Close to finish removing it.";
   if (state === "interrupted" && !replaced) {
@@ -863,6 +879,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
   else if (restored === "unknown") [title, state] = ["Outcome unknown", "attention"];
+  else if (record.canOpenSavedTask(task)) [title, state] = ["Could not open task", "attention"];
+  else if (restored === "opening" && snapshot === null && executionState === "active") [title, state] = ["Checking task status", "waiting"];
   else if (restored === "interrupted") [title, state] = ["Interrupted · outcome unknown", "attention"];
   else if (restored === "close-only") [title, state] = ["Close needed", "attention"];
   else if (restored === "ready") title = record.taskKind(task) === "inventory" ? "Saved inventory" : "Saved Sync setup";
@@ -912,7 +930,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   if (releaseMessage !== null) detail = releaseMessage;
   else if (record.error(task) != null) detail = taskErrorText(task, unselected);
   else if (refusal !== null) detail = planLimitDetail(refusal);
-  else if (restored !== null) detail = restoredGuidance(task, view?.replaced);
+  else if (restored !== null && restored !== "check") detail = restoredGuidance(task, view?.replaced);
   else if (attempt?.recovery?.message) detail = wording(attempt.recovery.message);
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
   else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {});

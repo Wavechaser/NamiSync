@@ -131,6 +131,38 @@ def test_commit_reconciles_exact_state_or_keeps_uncertainty(tmp_path, monkeypatc
         assert owner.read() == ()
 
 
+@pytest.mark.parametrize("change", ["owner", "frame", "oversize", "revision"])
+def test_queue_frames_belong_only_to_the_exact_admission_and_store(tmp_path, change):
+    from namisync.core.recovery import MAX_RECOVERY_FRAME, RecoveryQueue
+    path = tmp_path / "recovery.db"
+    queue = RecoveryQueue(3, NOW, "host", None, None, 1, opening=True)
+    task = RecoveryTask("task-" + "1"*32, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
+                        None, "verify", "2"*32, "3"*32, True, ledger_instance_id="4"*32, queue=queue)
+    with closing(DesktopRecovery(path)) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (task,), [b"first", b"second"])
+        assert tuple(store.load(task)) == (b"first", b"second")
+        if change == "revision":
+            revised = replace(task, queue=replace(queue, order=4))
+            store.commit((task,), (revised,))
+            task = revised
+        else:
+            with closing(sqlite3.connect(path)) as conn:
+                if change == "owner":
+                    conn.execute("UPDATE owner SET identity=randomblob(16)")
+                else:
+                    length = 4 if change == "frame" else MAX_RECOVERY_FRAME + 8192
+                    conn.execute("UPDATE inputs SET body=zeroblob(?) WHERE ordinal=1", (length,))
+                conn.commit()
+        assert store.read() == (task,)
+        with pytest.raises(ValueError):
+            tuple(store.load(task))
+        store.commit((task,), ())
+        with closing(sqlite3.connect(path)) as conn:
+            assert conn.execute("SELECT count(*) FROM inputs").fetchone() == (0,)
+
+
 def test_maintenance_never_creates_or_repairs_recovery(tmp_path):
     path = tmp_path / "recovery.db"
     main = tmp_path / "history.db"

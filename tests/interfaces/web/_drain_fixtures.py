@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from threading import Condition, Event
@@ -53,6 +54,29 @@ from namisync.workflows.views import (
 
 
 REQUEST = "1" * 32
+
+
+@contextmanager
+def _queue_blocked(service):
+    from namisync.core.session import Canceled
+
+    entered, release = Event(), Event()
+    provider = service._dispatcher._lock_provider
+
+    class Busy:
+        def acquire(self, resources, canceled):
+            entered.set()
+            while not release.wait(0.01):
+                if canceled():
+                    raise Canceled()
+            return provider.acquire(resources, canceled)
+
+    service._dispatcher._lock_provider = Busy()
+    try:
+        yield entered
+    finally:
+        service._dispatcher._lock_provider = provider
+        release.set()
 
 
 def _open_saved_tasks(service, registry, path):

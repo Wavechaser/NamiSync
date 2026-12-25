@@ -218,6 +218,60 @@ def test_inventory_real_integrity_and_refresh_preserve_subset_missing_and_new_fi
         registry.close_task(scan.task_id, refresh.session_id)
 
 
+@pytest.mark.parametrize("visited", [True, False])
+def test_saved_rebaseline_never_expands_a_disappeared_selection(tmp_path, visited):
+    from tests.interfaces.web._drain_fixtures import _open_saved_tasks, _queue_blocked
+    root = tmp_path / "files"
+    root.mkdir()
+    for name in ("a", "b"):
+        (root / name).write_bytes(b"data")
+    ledger, history, path = (tmp_path / name for name in ("ledger.db", "history.db", "recovery.db"))
+    with NamiSyncService(ledger, history) as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service)
+        _open_saved_tasks(service, registry, path)
+        shell = registry.create_task_shell("1"*32)
+        scan = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
+            command_id="2"*32, wire_intent=("inventory",))
+        _wait_terminal_snapshot(registry, scan.task_id, scan.session_id)
+        _release_terminal(registry, scan.task_id, scan.session_id)
+        view = registry.open_inventory_view(scan.task_id)
+        rows = registry.get_inventory_window(
+            scan.task_id, expected_revision=view["view_revision"], offset=0, limit=128,
+        )["rows"]
+        subset = registry.set_inventory_selection(
+            scan.task_id, scan.request_id, expected_revision=view["view_revision"],
+            node_id=rows[0]["node_id"], selected=False,
+        )
+        with _queue_blocked(service):
+            run = registry.start_inventory_integrity(
+                scan.task_id, scan.request_id, expected_revision=subset["view_revision"],
+                mode="rebaseline", accept_current_evidence=True,
+                command_id="3"*32, wire_intent=("rebaseline",),
+            )
+            assert registry.control_all_tasks("pause").held == 1
+        registry.begin_close()
+    (root / rows[1]["display"]).unlink()
+    with NamiSyncService(ledger, history) as service:
+        registry = _make_registry(service)
+        _open_saved_tasks(service, registry, path)
+        with _queue_blocked(service) as entered:
+            if visited:
+                assert registry.open_inventory_view(scan.task_id)["selected_file_count"] == 1
+                assert registry.control_integrity(scan.task_id, run.session_id, "resume").accepted
+            else:
+                assert registry.control_all_tasks("resume").resumed == 1
+            assert entered.wait(5)
+            assert registry.open_inventory_view(scan.task_id)["selected_file_count"] == 1
+            checkpoint = service._dispatcher.get(run.session_id).checkpoint
+            assert checkpoint.selected_paths == (rows[1]["display"],)
+        _wait_terminal_snapshot(registry, run.task_id, run.session_id)
+        _release_terminal(registry, run.task_id, run.session_id)
+        result = service.read_task_inventory_integrity(scan.task_id)
+        assert all(item.path == rows[1]["display"] for item in result.items)
+        assert not any(row.attestation for row in service._runtime.list_inventory(checkpoint.binding.location_id))
+
+
 def test_inventory_selection_real_scan_release_view_and_close(tmp_path):
     from namisync.interfaces.service import SessionObserver, _dispatcher
     from namisync.workflows import LocationCandidate

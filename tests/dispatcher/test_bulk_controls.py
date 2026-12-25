@@ -19,6 +19,7 @@ from namisync.core.session import (
     session_progress,
 )
 from namisync.dispatcher import (
+    AdmissionAttachment,
     BulkControlResult,
     ControlCode,
     ControlResult,
@@ -98,6 +99,62 @@ class LeaseWaitProvider:
                 self._idle.wait(0.005)
             raise Canceled()
         return FreeLease()
+
+
+def test_queued_bulk_save_is_one_decision_even_as_a_retired_worker_returns():
+    from namisync.core.recovery import RecoveryRefused
+
+    provider = LeaseWaitProvider(late=True)
+    changes, ran = [], []
+
+    def persist(ids, action):
+        changes.append((ids, action))
+        if refuse:
+            raise RecoveryRefused("disk full")
+
+    def attach(key, stream):
+        stream.close()
+        return rollback
+
+    def rollback():
+        pytest.fail("accepted work rolled back")
+
+    dispatcher = Dispatcher({"work": registration(lambda data: lambda ctx: ran.append(data),
+        supports_pause=True, resources=(unique_resource("queue"),))}, lock_provider=provider)
+    dispatcher.bind_queue(persist)
+    try:
+        ids = tuple(dispatcher.submit("work", data, attach=AdmissionAttachment(
+            attach, rollback, commit=lambda record: True)) for data in (b"1", b"2"))
+        assert provider.entered.wait(HANG_GUARD)
+        for command, action, before in (
+            (dispatcher.pause_all, "hold", SessionState.PENDING),
+            (dispatcher.resume_all, "release", SessionState.PAUSED),
+            (dispatcher.cancel_all, "consume", SessionState.PAUSED),
+        ):
+            refuse = True
+            with pytest.raises(RecoveryRefused):
+                command()
+            assert changes.pop() == (ids, action) and not changes
+            assert all(dispatcher.get(key).state == before for key in ids)
+            if action == "hold":
+                refuse = False
+                assert command().held == 2
+                assert changes.pop() == (ids, action)
+        refuse = False
+        outcomes = []
+        resume = Thread(target=lambda: outcomes.append(dispatcher.resume_all().resumed))
+        resume.start()
+        assert dispatcher.cancel_all().canceling == 2
+        resume.join(HANG_GUARD)
+        assert outcomes in ([0], [2])
+        assert changes == ([(ids, "release")] if outcomes == [2] else []) + [(ids, "consume")]
+        provider.release.set()
+        for key in ids:
+            assert wait_for(dispatcher, key, SessionState.CANCELED).started_at is None
+        assert not ran
+    finally:
+        provider.release.set()
+        assert dispatcher.shutdown(HANG_GUARD).complete
 
 
 class SignalingLock:

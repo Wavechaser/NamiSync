@@ -728,11 +728,12 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_database_file` | `{role:"ledger"\|"history",token:HexId}` | `{state:"done"\|"gone"\|"database-in-use"\|"unavailable"}` | 5 s feedback, no deadline or retry |
 | `restore_database` | `{role:"ledger"\|"history",backup:BackupName}` | `DatabaseRestoreResult` | 5 s feedback; no deadline; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,prior_session_id:null\|HexId,restore_state:null\|"ready"\|"interrupted"\|"unknown"\|"close-only",predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean,prior_session_id:null\|HexId,restore_state:null\|"ready"\|"interrupted"\|"unknown"\|"close-only"\|"opening"\|"check",predecessor:null\|TaskPredecessor,scan_unread:boolean,check_unanswered:boolean,mismatch_cleared:null\|boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `replace_task` | `{command_id:HexId,task_id:TaskId,session_id:HexId,setup:null\|{source_id:SlotId,target_id:SlotId,options:SetupOptions}\|{root_id:SlotId},accept_loss:boolean}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` of the new task, or `{disposition:"confirmation-required",revision:SafeInt,state:"reviewing",session:null,refusal:null}` | observed original result; 5 s feedback; no mutation replay |
+| `open_saved_task` | `{task_id:TaskId,session_id:HexId}` | `{session_id:HexId}` | async-small, feedback only, no retry |
 | `open_plan_view` | `{task_id:TaskId}` | `PlanViewSummary` | 5 s; one identical-payload retry |
 | `open_inventory_view` | `{task_id:TaskId}` | `InventoryViewSummary` | 5 s; one identical-payload retry |
 | `refresh_inventory` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,node_id:null\|NodeId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1206,15 +1207,22 @@ Terminal-session release and task close remain distinct operations. The browser
 rejects stale document, navigation, and list generations before adopting task
 state.
 
-On a [restored task](INTERFACES.md#reopening-saved-tasks), `task_kind`
+On a [restored task](INTERFACES.md#reopening-saved-tasks) without a session, `task_kind`
 names the original Setup, `prior_session_id` identifies its last attempt
 and `restore_state` is `ready`, `interrupted`, `unknown` or `close-only`. The session,
 request, plan and execution fields are null, `session_released`, `scan_unread`
 and `check_unanswered` are false, and `mismatch_cleared` is null. These
-values convey no previous result. All other tasks have null
+values convey no previous result. Tasks without a saved origin have null
 `prior_session_id` and `restore_state`. Individual `close_task` uses
-`session_id: null` on restored and blank tasks. Bulk Close keeps restored
+`session_id: null` on sessionless and blank tasks. Bulk Close keeps restored
 tasks. A restored id cannot take a blank shell start.
+
+An unstarted hold retains its admitted session and request. It has no
+`prior_session_id`. A restored execution keeps its plan request. A
+restored integrity session uses `check` without a plan request, even
+when its Setup is Sync. A load interrupted by exit uses `opening`
+instead. Open anyway calls `open_saved_task` for that exact pair
+and refreshes the list. Opening never releases a hold or starts work.
 
 After active update delivery exhausts its automatic recovery budget, the browser
 suspends reads for that session. Retry updates asks for the current

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ import re
 import sqlite3
 import stat
 from threading import Lock
-from typing import Callable, Iterator
+from typing import Callable, Iterable, Iterator
 from uuid import uuid4
 
 from namisync.core.execution import Commitment
@@ -22,8 +22,9 @@ from namisync.core.pathing import fold_path_text, validate_relative_path
 from namisync.core.place_identity import same_place
 from namisync.core.recovery import (
     MAX_RECOVERY_TASKS, RecoveryExecution, RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain,
+    MAX_RECOVERY_FRAME, RecoveryQueue,
 )
-from namisync.core.scalars import require_safe_int
+from namisync.core.scalars import require_safe_int, require_utf16_path
 
 from .claims import DatabaseClaim, acquire_database_claim, require_exclusive_claim
 from .connections import validate_database_path
@@ -33,7 +34,10 @@ RECOVERY_NAME = "recovery.db"
 # Two UTF-16 paths and a filter set, even when JSON-escaped.
 _TASK_BYTES = 1024 * 1024
 _SCHEMA = "CREATE TABLE tasks (position INTEGER PRIMARY KEY, body BLOB NOT NULL)"
-_VERSION = 1
+_STORE = "CREATE TABLE owner (identity BLOB NOT NULL)"
+_INPUTS = ("CREATE TABLE inputs (session TEXT, ordinal INTEGER, body BLOB NOT NULL, "
+           "PRIMARY KEY(session,ordinal)) WITHOUT ROWID")
+_VERSION = 2
 _ID = re.compile("[0-9a-f]{32}")
 _TASK = re.compile("task-[0-9a-f]{32}")
 
@@ -79,6 +83,10 @@ def _present(path: Path, *, writer: bool) -> bool:
 
 def _encode(task: RecoveryTask) -> bytes:
     data = asdict(task)
+    if task.queue is None:
+        del data["queue"]
+    else:
+        data["queue"]["created_at"] = task.queue.created_at.isoformat()
     if task.ledger_instance_id is None:
         # The first format predates admission stamps.
         del data["ledger_instance_id"]
@@ -114,6 +122,26 @@ def _decode(body: bytes) -> RecoveryTask:
                 or type(execution["verify_after_execute"]) is not bool):
             raise ValueError("invalid saved execution")
         data["execution"] = RecoveryExecution(**execution)
+    if "queue" in data:
+        queue = data["queue"]
+        queue["created_at"] = datetime.fromisoformat(queue["created_at"])
+        value = RecoveryQueue(**queue)
+        require_safe_int(value.order, "queue order")
+        if (not data["unresolved"] or data["close_only"] or not data.get("ledger_instance_id")
+                or value.created_at.utcoffset() is None or value.created_at.utcoffset().total_seconds()
+                or type(value.host_key) is not str or not value.host_key
+                or any(type(flag) is not bool for flag in (value.held, value.opening, value.audit_gap))):
+            raise ValueError("invalid saved queue")
+        if data.get("execution") is not None:
+            require_utf16_path(value.source, "source")
+            require_utf16_path(value.target, "target")
+            if value.location_id is not None:
+                raise ValueError("invalid saved execution scope")
+        else:
+            require_safe_int(value.location_id, "location")
+            if not value.location_id or value.source is not None or value.target is not None:
+                raise ValueError("invalid saved integrity scope")
+        data["queue"] = value
     task = RecoveryTask(**data)
     if (not _TASK.fullmatch(task.task_id) or not _ID.fullmatch(task.request_id)
             or not _ID.fullmatch(task.session_id)
@@ -139,10 +167,16 @@ def _decode(body: bytes) -> RecoveryTask:
 def _tasks(conn: sqlite3.Connection) -> Iterator[RecoveryTask]:
     conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _TASK_BYTES + 1024)
     conn.execute("PRAGMA trusted_schema=OFF")
-    if (conn.execute("PRAGMA user_version").fetchone() != (_VERSION,)
-            or conn.execute("SELECT sql FROM sqlite_schema LIMIT 2").fetchall() != [(_SCHEMA,)]):
+    version, = conn.execute("PRAGMA user_version").fetchone()
+    schema = conn.execute("SELECT sql FROM sqlite_schema ORDER BY rowid LIMIT 4").fetchall()
+    if (version, schema) not in ((1, [(_SCHEMA,)]), (_VERSION, [(_SCHEMA,), (_STORE,), (_INPUTS,)])):
         raise RecoveryRejected("Unsupported saved task database schema.")
+    if version == _VERSION and conn.execute(
+        "SELECT typeof(identity),length(identity) FROM owner LIMIT 2"
+    ).fetchall() != [("blob", 16)]:
+        raise RecoveryRejected("Invalid saved task owner.")
     seen = set()
+    orders = set()
     for index, (position, body) in enumerate(conn.execute(
         "SELECT position,body FROM tasks ORDER BY position"
     )):
@@ -150,6 +184,10 @@ def _tasks(conn: sqlite3.Connection) -> Iterator[RecoveryTask]:
             if index >= MAX_RECOVERY_TASKS or index != position:
                 raise ValueError("invalid rail position")
             task = _decode(body)
+            if task.queue is not None:
+                if version == 1 or task.queue.order in orders:
+                    raise ValueError("invalid queue order")
+                orders.add(task.queue.order)
             if task.task_id in seen:
                 raise ValueError("duplicate task")
             seen.add(task.task_id)
@@ -159,7 +197,8 @@ def _tasks(conn: sqlite3.Connection) -> Iterator[RecoveryTask]:
 
 
 def _blocks(task: RecoveryTask, location: tuple[VolumeId, str] | None) -> bool:
-    # There is no saved review, hold or continuation in this format.
+    if location is None:
+        return task.queue is not None
     return location is not None and task.unresolved and any(
         (folder.volume_id, fold_path_text(folder.relative_path)) == location for folder in task.folders
     )
@@ -186,11 +225,24 @@ def saved_work_blocks(
         ) from error
 
 
+def _add_inputs(conn: sqlite3.Connection) -> None:
+    conn.execute(_STORE)
+    conn.execute("INSERT INTO owner VALUES (?)", (uuid4().bytes,))
+    conn.execute(_INPUTS)
+    conn.execute(f"PRAGMA user_version={_VERSION}")
+
+
+def _checksum(conn: sqlite3.Connection, task: RecoveryTask):
+    identity, = conn.execute("SELECT identity FROM owner").fetchone()
+    admitted = replace(task, queue=replace(task.queue, held=False, opening=False, audit_gap=False))
+    return sha256(b"NamiSync queued input v1\0" + identity + _encode(admitted))
+
+
 def _create(path: Path) -> None:
     with closing(sqlite3.connect(path, timeout=0)) as conn:
         conn.execute("BEGIN")
         conn.execute(_SCHEMA)
-        conn.execute(f"PRAGMA user_version={_VERSION}")
+        _add_inputs(conn)
         conn.commit()
 
 
@@ -300,6 +352,7 @@ class DesktopRecovery:
 
     def commit(
         self, expected: tuple[RecoveryTask, ...], desired: tuple[RecoveryTask, ...],
+        body: Iterable[bytes] | None = None,
     ) -> None:
         if len(desired) > MAX_RECOVERY_TASKS:
             raise RecoveryRefused("Saved task capacity is exhausted.")
@@ -309,6 +362,24 @@ class DesktopRecovery:
                     conn.execute("BEGIN IMMEDIATE")
                     if tuple(_tasks(conn)) != expected:
                         raise RecoveryUncertain("Saved tasks changed during review.")
+                    before = {task.session_id for task in expected if task.queue is not None}
+                    after = {task.session_id: task for task in desired if task.queue is not None}
+                    if before or after:
+                        if conn.execute("PRAGMA user_version").fetchone() == (1,):
+                            _add_inputs(conn)
+                        for session in before - after.keys():
+                            conn.execute("DELETE FROM inputs WHERE session=?", (session,))
+                        for session in after.keys() - before:
+                            if body is None:
+                                raise ValueError("missing saved input")
+                            digest = _checksum(conn, after[session])
+                            for ordinal, frame in enumerate(body):
+                                if len(frame) > MAX_RECOVERY_FRAME:
+                                    raise ValueError("saved input exceeds its frame limit")
+                                digest.update(len(frame).to_bytes(4))
+                                digest.update(frame)
+                                conn.execute("INSERT INTO inputs VALUES (?,?,?)", (session, ordinal, frame))
+                            conn.execute("INSERT INTO inputs VALUES (?,-1,?)", (session, digest.digest()))
                     conn.execute("DELETE FROM tasks WHERE position >= ?", (len(desired),))
                     conn.executemany(
                         "INSERT OR REPLACE INTO tasks VALUES (?,?)",
@@ -332,6 +403,32 @@ class DesktopRecovery:
                 if current == expected:
                     raise RecoveryRefused("Could not save the task change. Try again.") from error
                 raise RecoveryUncertain("Could not confirm the saved task change.") from error
+
+    def load(self, task: RecoveryTask) -> Iterator[bytes]:
+        """Read one bounded input, only after its opening mark was committed."""
+        try:
+            with self._lock, closing(self._connect()) as conn:
+                conn.execute("BEGIN")
+                if not task.queue.opening or task not in tuple(_tasks(conn)):
+                    raise RecoveryUncertain("Saved work changed while opening.")
+                conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_RECOVERY_FRAME + 1024)
+                digest = _checksum(conn, task)
+                rows = conn.execute(
+                    "SELECT ordinal,body FROM inputs WHERE session=? ORDER BY ordinal", (task.session_id,),
+                )
+                receipt = next(rows, None)
+                for index, (ordinal, frame) in enumerate(rows):
+                    if ordinal != index or type(frame) is not bytes or len(frame) > MAX_RECOVERY_FRAME:
+                        raise ValueError("invalid saved input frame")
+                    digest.update(len(frame).to_bytes(4))
+                    digest.update(frame)
+                    yield frame
+                if receipt != (-1, digest.digest()):
+                    raise ValueError("saved input is missing or changed")
+        except (sqlite3.Error, OSError) as error:
+            if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_TOOBIG:
+                raise ValueError("oversized saved input") from error
+            raise RecoveryRefused("Could not read saved work. Try again.") from error
 
     @staticmethod
     def _commit(conn: sqlite3.Connection) -> None:

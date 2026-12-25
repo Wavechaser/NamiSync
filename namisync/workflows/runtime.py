@@ -28,7 +28,7 @@ from namisync.core.execution import (
     TaskRecordingIssue,
 )
 from namisync.core.database_work import DatabaseWorkReporter
-from namisync.core.recovery import RecoveryExecution, RecoveryStore, RecoveryTask
+from namisync.core.recovery import RecoveryExecution, RecoveryQueue, RecoveryRefused, RecoveryStore, RecoveryTask
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, StateChanged
 from namisync.core.integrity import (
@@ -81,6 +81,7 @@ from namisync.core.session import (
     PhaseResult,
     PhaseStatus,
     SessionAdmissionRefused,
+    ResourceId,
     SessionId,
     SessionRecord,
     SessionState,
@@ -309,6 +310,7 @@ from .sync import (
     settle_failed_execution as settle_failed_sync_execution,
 )
 from .node_tree import NodeTree, NodeTreeKind, NodeTreeMember, build_node_tree
+from .queued import CommittedPlan, decode_input, encode_input
 from .selection import (
     SELECTION_EXCLUSION_REASONS,
     ExecutionSelection,
@@ -664,7 +666,7 @@ class LocalWorkflowRuntime:
         self._history_reader_lock = Lock()
         self._ledger_reader: LedgerRepository | None = None
         self._history_reader: HistoryRepository | None = None
-        self._plans: dict[str, PlanArtifact] = {}
+        self._plans: dict[str, PlanArtifact | CommittedPlan] = {}
         self._execution_details: dict[str, ExecutionDetails] = {}
         self._retained_execution_reviews: dict[str, RetainedExecutionReview] = {}
         self._retained_inventory_integrity: dict[str, RetainedInventoryIntegrity] = {}
@@ -1941,6 +1943,11 @@ class LocalWorkflowRuntime:
         try:
             if task.kind not in (PLAN_KIND, EXECUTION_KIND, INVENTORY_KIND, *_INTEGRITY_KINDS):
                 raise ValueError("unknown workflow")
+            if task.queue is not None and (
+                task.kind not in (EXECUTION_KIND, *_INTEGRITY_KINDS)
+                or (task.kind == EXECUTION_KIND) != (task.execution is not None)
+            ):
+                raise ValueError("invalid queued workflow")
             if task.options is None:
                 if task.kind in (PLAN_KIND, EXECUTION_KIND) or task.execution is not None:
                     raise ValueError("Sync requires Setup options")
@@ -2034,6 +2041,71 @@ class LocalWorkflowRuntime:
                 )
                 matched[task.task_id] = run, task.last_run if keep_prior else None
         return matched
+
+    def queue_input(self, record: SessionRecord, execution: RecoveryExecution | None):
+        if record.kind not in (EXECUTION_KIND, *_INTEGRITY_KINDS):
+            return None, None
+        checkpoint = record.checkpoint
+        if execution is None:
+            if not isinstance(checkpoint, IntegrityWorkflowRequest) or not checkpoint.binding.location_id:
+                raise ValueError("missing bound integrity scope")
+            request = source = target = None
+            location = checkpoint.binding.location_id
+        else:
+            request = self.get_plan(execution.plan_request_id).request
+            source, target = checkpoint.plan.source_root.path, checkpoint.plan.target_root.path
+            location = None
+        return RecoveryQueue(record.admission_order, record.created_at, self.host_key,
+                             source, target, location), encode_input(checkpoint, request)
+
+    @staticmethod
+    def _held_context(task: RecoveryTask) -> HistoryContext:
+        queue = task.queue
+        return HistoryContext(
+            run_token=task.request_id, host_key=queue.host_key,
+            activity_kind="sync" if task.execution else task.kind,
+            source_context=queue.source, target_context=queue.target,
+            subject_kind=None if task.execution else "location",
+            subject_id=None if task.execution else str(queue.location_id),
+            ledger_instance_id=task.ledger_instance_id,
+        )
+
+    def held_record(self, task: RecoveryTask, run: HistoryAttempt | None) -> SessionRecord | None:
+        """Check for a matching, unstarted audit and absence of a prior Sync start."""
+        queue = task.queue
+        folders = task.folders if task.execution else task.folders[-1:]
+        resources = {ResourceId("volume", _volume_resource_key(folder.volume_id)) for folder in folders}
+        record = SessionRecord(SessionId(task.session_id), task.kind, SessionState.PAUSED,
+                               tuple(sorted(resources)), task, True, queue.order, queue.created_at)
+        if run is not None and (
+            run.terminal is not None or run.started_at is not None
+            or run.current_state not in (SessionState.PENDING, SessionState.PAUSED)
+            or not run.matches(record, self._held_context(task))
+        ):
+            return None
+        try:
+            with self._ledger_read() as ledger:
+                stamp = ledger.ledger_instance_id()
+                if task.ledger_instance_id != stamp or task.execution and (
+                    task.execution.commitment.ledger_instance_id not in (None, stamp)
+                    or ledger.read_run_record(task.request_id) is not None
+                ):
+                    return None
+        except (OSError, sqlite3.Error, ValueError) as error:
+            raise RecoveryRefused("Could not check saved work.") from error
+        return record
+
+    def load_input(self, task: RecoveryTask):
+        frames = self._recovery.load(task)
+        try:
+            checkpoint, artifact = decode_input(frames, task, self.recovered_options(task))
+        finally:
+            frames.close()
+        if artifact is not None:
+            self._validate_database_locations(artifact.plan)
+        else:
+            self._validate_prepared_location(checkpoint.binding)
+        return checkpoint, artifact
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
         """Canonicalize a complete task-local Setup snapshot."""
@@ -2627,6 +2699,10 @@ class LocalWorkflowRuntime:
         if record.checkpoint is None:
             raise ValueError("audit observer requires a nonterminal checkpoint")
         checkpoint = record.checkpoint
+        if isinstance(checkpoint, RecoveryTask):
+            queue = checkpoint.queue
+            roots = (queue.source, queue.target) if checkpoint.execution else ()
+            return self._stamped_observer(roots, record, self._held_context(checkpoint))
         if record.kind == EXECUTION_KIND:
             if type(checkpoint) is not ExecutionCheckpoint:
                 raise TypeError("execution history requires its typed checkpoint")
@@ -2929,7 +3005,7 @@ class LocalWorkflowRuntime:
         artifact = self.get_plan(request_id)
         if expected_artifact is not None and artifact is not expected_artifact:
             raise ValueError("plan changed before selection commitment")
-        if not artifact.verdict.ok:
+        if isinstance(artifact, CommittedPlan) or not artifact.verdict.ok:
             raise ValueError("a refused plan cannot be committed")
         decision = (
             derive_execution_selection(
@@ -3944,11 +4020,11 @@ class LocalWorkflowRuntime:
         with self._lock:
             self._forget_execution(run_token)
 
-    def save_plan(self, artifact: PlanArtifact) -> None:
+    def save_plan(self, artifact: PlanArtifact | CommittedPlan) -> None:
         with self._lock:
             self._plans[artifact.request.request_id] = artifact
 
-    def get_plan(self, request_id: str) -> PlanArtifact:
+    def get_plan(self, request_id: str) -> PlanArtifact | CommittedPlan:
         with self._lock:
             artifact = self._plans.get(request_id)
         if artifact is None:

@@ -126,6 +126,36 @@ def test_desktop_commit_survives_process_death(tmp_path, transition, side):
             assert decision["commitment"]["ledger_instance_id"] == tasks[0]["ledger_instance_id"]
 
 
+@pytest.mark.parametrize("transition,side", [
+    *((transition, side) for transition in ("hold", "withdraw", "resume", "start", "open", "clear")
+      for side in ("before", "after")),
+    *((transition, side) for transition in ("waiting", "held", "released") for side in ("exit", "kill")),
+])
+def test_saved_queue_survives_two_cold_launches_at_each_boundary(tmp_path, transition, side):
+    if transition in ("open", "clear"):
+        run_child(_CHILD, str(tmp_path), "held", "exit")
+    if side == "exit":
+        before, = json.loads(run_child(_CHILD, str(tmp_path), transition, side))
+    else:
+        child = Child(_CHILD, str(tmp_path), transition, side)
+        try:
+            before, = json.loads(child.read())
+        finally:
+            child.kill()
+    first, second = [json.loads(run_child(_CHILD, str(tmp_path), "read", side)) for _ in range(2)]
+    assert first == second
+    [task], facts = first
+    assert facts["ledger"][0] == 0 and facts["target"] == []
+    queue = before["queue"]
+    if transition in ("withdraw", "start") and side == "after":
+        queue = None
+    elif transition in ("hold", "resume", "start"):
+        queue["held"] = (transition == "hold") == (side == "after") and transition != "start"
+    elif transition in ("open", "clear"):
+        queue["opening"] = (transition == "open") == (side == "after")
+    assert task == {**before, "queue": queue}
+
+
 def test_first_new_admission_preserves_cold_order_and_omits_drafts(tmp_path):
     child = Child(_CHILD, str(tmp_path), "replace", "after")
     try:

@@ -1,11 +1,11 @@
 import {
   admitLocation, BridgeTransportError, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs,
-  readSetup, replaceTask, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
+  openSavedTask, readSetup, replaceTask, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
 import {
-  closeHoldsReview, executionSaveUncertain, inventoryAction, planCommand, predecessor, replacement, setupEditable, startRecovery,
-  sessionReleased, sessionState as taskSessionState,
+  closeHoldsReview, executionSaveUncertain, inventoryAction, planCommand, predecessor, replacement, startRecovery,
+  canOpenSavedTask, sessionReleased, sessionState as taskSessionState,
 } from "./task_record.js";
 import { keptNotice, restartOffers, restoredGuidance, startAgainNotice } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, FULL_RAIL_REFUSALS, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
@@ -135,7 +135,7 @@ export function createSetupCommands({
   function canEditSetup(task) {
     const form = task.attempts.start.form;
     const action = inventoryAction(task);
-    return setupEditable(task) && form.attempt === null && !closeHoldsReview(task) && !listedSessionStale(task)
+    return restartOffers(task).editSetup && form.attempt === null && !closeHoldsReview(task) && !listedSessionStale(task)
       && planCommand(task) === null && !action?.pending && !action?.accepted && replacedBy(task) === null;
   }
 
@@ -204,10 +204,11 @@ export function createSetupCommands({
     const syncBatchOwner = form.editable && !form.draft && form.mode === "sync-plan";
     const originPending = syncBatchOwner && originHasPendingBatch(task.id);
     const batchBlockReason = batchTaskBlockReason(task.id);
-    const restored = !form.draft && task.snapshot.restoreState != null;
+    const restored = !form.draft && task.snapshot.restoreState != null && task.snapshot.restoreState !== "check";
     const replaced = restored && replacedBy(task) !== null;
     return Object.freeze({
       restored: restored ? {
+        opening: canOpenSavedTask(task),
         guidance: restoredGuidance(task, replaced),
         offered: canRestartSaved(task) && !replaced,
         interrupted: task.snapshot.restoreState === "interrupted",
@@ -1518,8 +1519,21 @@ export function createSetupCommands({
       onRemoveBatchRow: removeBatchRow,
       onClearBatchResults: clearBatchResults,
       onStartBatch: () => { void createPairBatch(); },
-      onPlanAgain: (button) => {
+      onPlanAgain: async (button) => {
         const task = currentTask();
+        if (task?.snapshot.restoreState === "opening") {
+          if (!canOpenSavedTask(task)) return;
+          button.disabled = true;
+          try {
+            await openSavedTask(task.id, task.snapshot.sessionId);
+            await refreshTasks(true);
+          } catch {
+            if (currentTask() === task) task.causes.error = cause("setup_unreadable");
+          } finally {
+            renderTasks();
+          }
+          return;
+        }
         if (!canRestartSaved(task)) void startPlanAgain();
         else if (replacement(task) !== null) void checkReplacement(task);
         else void retryTask(task, button);

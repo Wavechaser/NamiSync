@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from datetime import datetime
+from typing import Iterable, Iterator, Protocol
 
 from .execution import Commitment
 from .models import VolumeId
 
 
 MAX_RECOVERY_TASKS = 128
+MAX_RECOVERY_FRAME = 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +28,21 @@ class RecoveryExecution:
     revision: int
     commitment: Commitment
     verify_after_execute: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryQueue:
+    """Evidence for an admitted, never-started run. Removing this consumes it."""
+
+    order: int
+    created_at: datetime
+    host_key: str
+    source: str | None
+    target: str | None
+    location_id: int | None
+    held: bool = False
+    opening: bool = False
+    audit_gap: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +66,7 @@ class RecoveryTask:
     ledger_instance_id: str | None = None
     execution_ran: bool = False
     execution: RecoveryExecution | None = None
+    queue: RecoveryQueue | None = None
 
 
 class RecoveryRefused(RuntimeError):
@@ -64,6 +82,9 @@ class RecoveryStore(Protocol):
 
     def commit(
         self, expected: tuple[RecoveryTask, ...], desired: tuple[RecoveryTask, ...],
+        body: Iterable[bytes] | None = None,
     ) -> None: ...
+
+    def load(self, task: RecoveryTask) -> Iterator[bytes]: ...
 
     def close(self) -> None: ...

@@ -225,6 +225,13 @@ export function sessionState(task) {
   return summary === "active" && live !== null ? live.session_state : summary;
 }
 
+// A saved check carries its own scope, without the scan or execution
+// publication needed to start another action, even after release.
+export function inventoryFollowUp(task) {
+  if (restoreState(task) === "check") return "read-only";
+  return sessionReleased(task) && sessionState(task) !== "active" ? "available" : "busy";
+}
+
 // A direct winner commits the selection without starting a desktop session.
 export function executionPhase(task) {
   if (executionSessionId(task) != null) return "exists";
@@ -284,6 +291,12 @@ export function activeSnapshot(task) {
   const value = currentSnapshot(task);
   return !drainUnavailable(task) && value?.session_state === "active" && value.session_progress != null
     ? value : null;
+}
+
+// The opening marker survives Stop. Only a live, unstarted hold can still be opened.
+export function canOpenSavedTask(task) {
+  return restoreState(task) === "opening" && !sessionReleased(task)
+    && activeSnapshot(task)?.can_resume === true && controlState(task) === "held";
 }
 
 // Words the wire lifecycle; session_progress tells a session paused before it
@@ -388,7 +401,7 @@ export const releaseRecovery = (task) => task?.attempts.drain.releaseRecovery;
 // The task's reviews and how they are shown.
 export const planReview = (task) => task?.review.review;
 export const inventoryReview = (task) => task?.review.inventoryReview;
-export const workPane = (task) => task?.review.workPane;
+export const workPane = (task) => restoreState(task) === "check" ? "verify" : task?.review.workPane;
 // A Sync task's own run not yet released: its Integrity shows on the Plan page
 // as linked verification rather than on the Integrity page.
 export const linkedRun = (task) => sessionKind(task) === "sync-execution" && !sessionReleased(task);
@@ -397,6 +410,7 @@ export const linkedRun = (task) => sessionKind(task) === "sync-execution" && !se
 // Integrity only for a linked run or once its execution exists. The work panel
 // shows its page and the title strip's selector marks it current.
 export function shownFunction(task) {
+  if (restoreState(task) === "check") return "verify";
   if ((taskKind(task) ?? form(task)?.attempt?.kind) === "inventory") return "verify";
   return workPane(task) === "verify" && (linkedRun(task) || executionExists(task)) ? "verify" : "plan";
 }

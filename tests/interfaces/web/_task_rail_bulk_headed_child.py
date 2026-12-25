@@ -336,6 +336,78 @@ _HEADER_AT_ZOOM = r"""
     create_top_right: Math.abs(row[2].right + 0.5 - right) <= 1 && Math.abs(row[2].top - row[0].top) <= 1,
     filter_below: row[1].top >= row[0].bottom, menus};
 """
+_RESTORED_CHECK_STEPS = (
+    ("verification", r"""
+  (await until(() => cards()[0], "the restored check")).click();
+  const resume = await until(() => [...document.querySelectorAll('[data-action="inventory-resume"]')]
+    .find(usable), "Resume verification");
+  const label = resume.ariaLabel;
+  resume.click();
+  await until(() => document.body.innerText.includes("Verification completed"), "verification outcome");
+  const pane = document.querySelector(".nami-inventory-review");
+  const checkAction = name => pane.querySelector(`[data-action="${name}"]`);
+  await until(() => usable(checkAction("edit-setup")), "release of the saved check");
+  const row = await until(() => pane.querySelector(".nami-inventory-review__rows [data-node-id]"), "the ledger row");
+  const box = row.getBoundingClientRect();
+  row.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true,
+    clientX: box.left + 15, clientY: box.top + 10}));
+  const details = await until(() => usable(checkAction("row-details")) && checkAction("row-details"), "Show details");
+  const menu = [...details.parentElement.children].map(item => item.textContent);
+  details.click();
+  await until(() => checkAction("inventory-details")?.ariaExpanded === "true", "open details");
+  const offered = ["inventory-refresh", "inventory-baseline", "inventory-verify", "verify-copied-files",
+    "inventory-acknowledge", "inventory-restore"].filter(name => shown(checkAction(name)));
+  return {label, count: cards().length, menu, offered};
+""", None),
+)
+
+_RESTORED_STOP_STEPS = (
+    ("stopped", r"""
+  (await until(() => cards()[0], "the restored task")).click();
+  const open = await until(() => [...document.querySelectorAll(".nami-setup__actions button")]
+    .find(button => usable(button) && button.textContent === "Open anyway"), "Open anyway");
+  document.querySelector('.nami-task-rail [data-action="action-menu"]').click();
+  document.querySelector('.nami-task-rail [data-action="stop-all"]').click();
+  const confirm = document.querySelector("#stop-all-confirmation [data-confirm-execution]");
+  await until(() => usable(confirm), "Stop all confirmation");
+  confirm.click();
+  const title = () => cards()[0].querySelector(".nami-task-card__title").textContent;
+  await until(() => /canceled/i.test(title()), "cancellation on the task card");
+  const {listTasks, readSetup} = await import("./bridge.js");
+  for (let attempt = 0; ; attempt++) {
+    const [task] = (await listTasks()).tasks;
+    if (task.session_released) {
+      await readSetup(task.task_id);
+      break;
+    }
+    if (attempt === 100) throw new Error("the canceled hold was not released");
+    await sleep(50);
+  }
+  return {offered: shown(open), directed: document.body.innerText.includes("Open anyway"),
+    status: cards()[0].querySelector(".nami-task-card__status").textContent,
+    canceled: document.body.innerText.includes("Canceled before starting.")};
+""", None),
+)
+
+_RESTORED_STEPS = (
+    ("held", r"""
+  (await until(() => cards()[0], "the restored task")).click();
+  const open = await until(() => [...document.querySelectorAll(".nami-setup__actions button")]
+    .find(button => usable(button) && button.textContent === "Open anyway"), "Open anyway");
+  const resume = document.querySelector('.nami-task-rail [data-action="resume-all"]');
+  const blocked = resume.disabled || resume.ariaDisabled === "true";
+  open.click();
+  await until(() => title() === "Execution paused, not started" && settled()
+    && usable(control("pause-resume")), "the opened hold");
+  return {...facts(), blocked};
+""", None),
+    ("completed", r"""
+  document.querySelector('.nami-task-rail [data-action="resume-all"]').click();
+  await until(() => title().startsWith("Execution completed") && settled(), "original execution");
+  return facts();
+""", None),
+)
+
 _COMMITMENT_STEPS = (
     ("queued", r"""
   (await until(card, "the planned task")).click();
@@ -408,7 +480,7 @@ _COMMITMENT_STEPS = (
 
 
 def _drive_commitment(window: object, queue: _Queue, recorder: StepRecorder, retained: list[object],
-                      screenshots: Path) -> None:
+                      screenshots: Path, steps=_COMMITMENT_STEPS) -> None:
     def step_script(body: str, _paths: dict[str, object]) -> str:
         if body == _COMMITMENT_STEPS[-1][1]:
             queue.release.set()
@@ -418,7 +490,7 @@ def _drive_commitment(window: object, queue: _Queue, recorder: StepRecorder, ret
         return ("(async () => {" + _COMMITMENT_HELPERS + "\ntry {" + body
                 + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
 
-    drive_page_steps(window, _COMMITMENT_STEPS, step_script, {}, recorder, retained, screenshots)
+    drive_page_steps(window, steps, step_script, {}, recorder, retained, screenshots)
 
 
 BURST_FOLDERS = tuple(f"scan-{index:02}" for index in range(12))
@@ -1117,12 +1189,18 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder | StepRecorder) -> i
             queue.drive(window, recorder, retained, arguments.screenshot.parent)
         elif burst is not None:
             burst.drive(window, recorder, retained, arguments.screenshot.parent)
+        elif arguments.restored:
+            steps = {"check": _RESTORED_CHECK_STEPS, "execution": _RESTORED_STEPS,
+                     "stop": _RESTORED_STOP_STEPS}[arguments.restored]
+            _drive_commitment(window, queue, recorder, retained, arguments.screenshot.parent, steps)
         elif commitment:
             _drive_commitment(window, queue, recorder, retained, arguments.screenshot.parent)
         else:
             _drive(window, queue, recorder, retained, arguments.screenshot)
 
     def seed_tasks(registry: object) -> None:
+        if arguments.restored:
+            return
         queue.bind(registry)
         if burst is not None:
             burst.bind(registry)
@@ -1173,12 +1251,13 @@ def main() -> int:
     parser.add_argument("--mutex", required=True)
     parser.add_argument("--title", required=True)
     parser.add_argument("--commitment", type=Path, help="the target of the commitment journey")
+    parser.add_argument("--restored", choices=("execution", "check", "stop"), help="control an existing hold")
     parser.add_argument("--burst", action="store_true", help="run the journey of many scans canceled together")
     parser.add_argument("--stop-all", type=Path, help="the folder of targets of the Stop all journey")
     parser.add_argument("--close-finished", type=Path, help="the target of the Close finished tasks journey")
     parser.add_argument("--full-rail", type=Path, help="the review target of the full rail journey")
     arguments = parser.parse_args()
-    steps = arguments.burst or any(
+    steps = arguments.burst or arguments.restored or any(
         value is not None for value in (arguments.commitment, arguments.stop_all, arguments.close_finished, arguments.full_rail))
     recorder = (StepRecorder if steps else _Recorder)(
         EvidencePaths(arguments.evidence_dir.resolve()))

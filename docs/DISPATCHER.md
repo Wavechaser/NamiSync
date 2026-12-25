@@ -489,7 +489,7 @@ alone:
 
 | Condition | State today | Ended only by |
 | --- | --- | --- |
-| User hold: held by Pause all before it started, or paused | `PAUSED` | The user's Resume or Resume all; cancel ends the session |
+| User hold: restored or held before it started, or paused | `PAUSED` | The user's Resume or Resume all. Cancel ends the session. |
 | Waiting for resources or scheduling keys this process holds | `PENDING`, queued | Their release; cancel |
 | Waiting for custody another NamiSync process holds | `PENDING`, attempt launched, inside acquisition | That process's release or exit; cancel |
 | Waiting on a predecessor | Not built; deferred beyond M2 (M2_PLAN, "Replacing a paused run") | The predecessor's settlement; no user action, Resume all or relaunch |
@@ -699,11 +699,12 @@ verify their retirement or migration before claiming that its existing contents
 meet the new contract. Projecting new writes cannot retroactively scrub such
 rows or make a failed `drop()` an erasure guarantee.
 
-M2 restart recovery is not enabled by swapping in a SQLite metadata store.
-It requires a separately designed protected continuation/recovery-store
-contract, explicit recovery and retention rules, unique durable queue ownership,
-and fresh workflow authority and custody checks before a restored run can
-start. An interrupted task stays outside the dispatcher, so neither Resume
+Desktop recovery uses a [separate store](DATABASE.md#desktop-recovery).
+An eligible unstarted session returns held in original admission order
+with its original identity. Reacquire scheduling keys and custody before
+work. The transition that consumes the saved start permission must
+succeed before RUNNING. Best-effort session metadata cannot establish it.
+An interrupted task stays outside the dispatcher, so neither Resume
 nor shutdown can act on it. The process-local semantic checkpoint and its
 transient attestations are not a durable recovery format.
 Exact active event/database versions remain owned by
@@ -788,11 +789,18 @@ learning domain meaning or inferring from an empty operation list.
 
 ## Teardown
 
+On desktop exit, fence the saved queue before waiting for admitted
+commands. Withdraw workers still waiting for custody. Leave unstarted
+admissions in recovery, including a late admission that finishes saving
+while closing. An explicit Stop already accepted still settles. Release
+all live resources and finish observer cleanup before yielding ownership.
+
 Stop admission, request drain/cancel under policy, continue event delivery,
 flush session store/required observers, wait without blocking the presentation
 thread's terminal dispatch, and verify all locks released. After admission
 closes, the scheduler thread exits only when nothing is queued, no worker is
-left and no session is nonterminal: an idle paused or held session is in
+left and every remaining nonterminal session is preserved for restart.
+Outside that saved set an idle paused or held session is in
 neither collection, and its cancel still needs the scheduler to settle it. A
 shutdown that expires first leaves the scheduler waiting, so a later call can
 still complete. A deadline produces

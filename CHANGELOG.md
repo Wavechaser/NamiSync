@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Hold unstarted desktop work across restarts (2026-12-25)
+
+Queued Sync executions and integrity checks reopen held. Resume keeps
+the original run and selection. Closing the app preserves unstarted
+work. Stop withdraws it. Scans still require a fresh start.
+
 #### Bind Execute to one reviewed revision (2026-12-25)
 
 Desktop Execute saves the reviewed revision and its run before scheduling.

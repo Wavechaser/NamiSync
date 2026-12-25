@@ -5,11 +5,12 @@ from namisync.core.integrity import IntegrityMode
 from namisync.core.models import VolumeId
 from namisync.core.recovery import (
     MAX_RECOVERY_TASKS, RecoveryExecution, RecoveryFolder, RecoveryRefused, RecoveryStore,
-    RecoveryTask, RecoveryUncertain,
+    RecoveryQueue, RecoveryTask, RecoveryUncertain,
 )
 from namisync.core.pathing import PathValidationError
 from namisync.core.session import SessionAdmissionRefused
 from namisync.workflows.execution_review import CopiedSubjectScope
+from namisync.workflows.queued import CommittedPlan
 from namisync.core.planning import (
     DeletionPolicy,
     FilterSet,

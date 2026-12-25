@@ -2,7 +2,7 @@
 
 This document covers Windows desktop interaction and presentation for Setup,
 Plan and execution review, Inventory, integrity, copied-file Verify,
-Settings, History, Locations and Database. Saved tasks [reopen at Setup](#reopened-setup).
+Settings, History, Locations and Database. Saved tasks [reopen held or at Setup](#reopened-setup).
 UI presentation never decides sync policy, computes plans, writes SQLite, mutates
 files or creates a second domain lifecycle.
 
@@ -23,10 +23,9 @@ files or creates a second domain lifecycle.
 
 M1 kept the standard native frame; M2 extends the page into its caption area
 (below). The desktop keeps separate GUI/console entry points over
-workflow composition. There is no unattended execution, durable Plan/session
-storage, cross-process task visibility or hidden workflow API.
-Forced exit promises neither settlement nor restart-resume. Later work starts
-with fresh observation and review. [ARCHITECTURE](ARCHITECTURE.md) owns imports;
+workflow composition. There is no unattended execution, cross-process
+task visibility or hidden workflow API. Forced exit promises no settlement.
+Only unstarted work returns held. [ARCHITECTURE](ARCHITECTURE.md) owns imports;
 the desktop never reaches around workflow composition to reinterpret domain state.
 
 ## Visual system
@@ -637,7 +636,19 @@ fresh checks—not first-match or cached authorization.
 #### Reopened Setup
 
 Saved tasks return in rail order. Opening the app or selecting a tab starts
-no work. The task shows its original Setup, with each folder named by its
+no work. Queued executions and integrity checks return held. Resume or
+Resume all releases the original work. If NamiSync closed while opening
+a task, choose Open anyway to try again or Close to discard it. Other
+tasks remain available. Open anyway requires a confirmed hold. When
+Stop all begins canceling the task, the card and Setup show its progress
+and then the cancellation. The saved input cannot be reopened.
+
+After a saved check finishes, the ledger stays read-only. You can browse
+rows and open Show details. The toolbar, details and row menu omit Refresh,
+new checks and changes to missing-item visibility. Use Edit setup to
+start fresh.
+
+A task reopened at Setup shows each folder by its
 volume serial and relative path. Edit setup resolves those identities again.
 Back to task discards edits and returns to the saved Setup.
 

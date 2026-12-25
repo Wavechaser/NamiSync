@@ -33,6 +33,10 @@ def test_production_ledger_mutation_sql_is_owned_by_recorder_or_schema() -> None
         if path in allowed:
             continue
         source = path.read_text(encoding="utf-8")
+        if path == package / "db" / "recovery.py":
+            # The desktop recovery database's identity and queued input frames.
+            for target in ("owner VALUES (?)", "inputs VALUES (?,?,?)", "inputs VALUES (?,-1,?)"):
+                source = source.replace(f"INSERT INTO {target}", "")
         if path == package / "db" / "prune.py":
             # Only the two guarded History tables and the private temp table.
             for target in ("history_prune_marks ", "history_prune_counts\n", "removed "):
