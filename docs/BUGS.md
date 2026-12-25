@@ -4101,6 +4101,19 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## DATABASE AND INVENTORY
 
+### Desktop recovery
+
+<a id="bug-0503"></a>
+
+- MODERATE - FIXED (2026-12-26). Damaged input retirement deadlock.
+  A paused run on a corrupt SQLite input page blocked Close and maintenance
+  across launches. The store treated corruption as temporary, and even
+  deleting the input could hit the same page. Confirmed input corruption
+  now follows invalid-progress recovery. Retirement preserves other
+  queued inputs and can rebuild the store with the remaining rail only
+  when the queue empties. Checked Sync, Baseline, readable siblings,
+  maintenance, transient failures and replacement acknowledgement loss.
+
 ### Inventory windowing
 
 <a id="bug-0222"></a>

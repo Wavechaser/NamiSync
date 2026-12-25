@@ -17,6 +17,7 @@ from typing import Iterator
 import pytest
 
 import namisync.db.claims as claims_module
+import namisync.db.recovery as recovery_module
 from namisync.core.models import VolumeId
 from namisync.core.recovery import RecoveryFolder, RecoveryRefused, RecoveryTask, RecoveryUncertain
 from namisync.db.recovery import DesktopRecovery, RecoveryRejected, saved_work_blocks
@@ -189,6 +190,124 @@ def test_second_pause_replaces_the_input_atomically_for_the_same_session(tmp_pat
             opened = replace(task, queue=replace(queue, opening=True))
             store.commit((task,), (opened,))
             assert tuple(store.load(opened)) == (b"second",)
+
+
+def _damage_first_input_page(path):
+    with closing(sqlite3.connect(path)) as conn:
+        size, = conn.execute("PRAGMA page_size").fetchone()
+        page, = conn.execute("SELECT rootpage FROM sqlite_schema WHERE name='inputs'").fetchone()
+    with path.open("r+b") as stream:
+        # Follow the leftmost child of each interior index page to the first session.
+        while True:
+            offset = (page - 1) * size
+            stream.seek(offset)
+            data = stream.read(size)
+            if data[0] == 10:
+                break
+            assert data[0] == 2
+            first = int.from_bytes(data[12:14])
+            page = int.from_bytes(data[first:first + 4])
+        stream.seek(offset)
+        stream.write(b"\0")
+
+
+@pytest.fixture
+def opened_pause():
+    from namisync.core.recovery import RecoveryQueue
+    queue = RecoveryQueue(3, NOW, "host", None, None, 1, held=True, started_at=NOW, opening=True)
+    return RecoveryTask("task-" + "1"*32, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
+                        None, "verify", "2"*32, "3"*32, True, ledger_instance_id="4"*32, queue=queue)
+
+
+def test_retire_damaged_input_preserves_readable_sibling_until_its_own_retirement(tmp_path, opened_pause):
+    task = opened_pause
+    other = replace(task, task_id="task-" + "5"*32, session_id="6"*32, request_id="7"*32,
+                    queue=replace(task.queue, order=4))
+    retired = replace(task, queue=None)
+    with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (task,), [b"a"*600] * 30)
+        store.commit((task,), (task, other), [b"other"])
+        _damage_first_input_page(store.path)
+        with pytest.raises(ValueError) as damaged:
+            tuple(store.load(task))
+        assert damaged.value.__cause__.sqlite_errorcode & 255 == sqlite3.SQLITE_CORRUPT
+        assert tuple(store.load(other)) == (b"other",)
+        store.commit((task, other), (retired, other))
+        assert store.read() == (retired, other)
+        assert tuple(store.load(other)) == (b"other",)
+        store.commit((retired, other), (retired,))
+        assert store.read() == (retired,)
+        with closing(sqlite3.connect(store.path)) as conn:
+            assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        store.commit((retired,), (retired, other), [b"fresh"])
+        assert tuple(store.load(other)) == (b"fresh",)
+
+
+def test_refused_input_access_never_retires_or_repairs_a_pause(tmp_path, opened_pause, monkeypatch):
+    with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (opened_pause,), [b"first"])
+        connect = store._connect
+
+        def refused():
+            conn = connect()
+            conn.set_authorizer(lambda action, table, *args:
+                                sqlite3.SQLITE_DENY if table == "inputs" else sqlite3.SQLITE_OK)
+            return conn
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "_connect", refused)
+            with pytest.raises(RecoveryRefused, match="read"):
+                tuple(store.load(opened_pause))
+            with pytest.raises(RecoveryRefused, match="save"):
+                store.commit((opened_pause,), ())
+        assert store.read() == (opened_pause,)
+        assert tuple(store.load(opened_pause)) == (b"first",)
+
+
+@pytest.mark.parametrize("failure", ("changed", "sidecar", "replace", "lost_ack"))
+def test_damaged_input_repair_confirms_the_same_store_and_reconciles_commit(
+    tmp_path, opened_pause, monkeypatch, failure,
+):
+    path = tmp_path / "recovery.db"
+    before, after = (opened_pause,), (replace(opened_pause, queue=None),)
+    with closing(DesktopRecovery(path)) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), before, [b"first"])
+        _damage_first_input_page(path)
+        original = path.read_bytes()
+        create, rename = recovery_module._create, os.replace
+        attempted = []
+
+        def interfere(temporary):
+            create(temporary)
+            attempted.append(temporary)
+            if failure == "changed":
+                path.write_bytes(original + b"changed")
+            if failure == "sidecar":
+                (tmp_path / "recovery.db-shm").touch()
+
+        def replace_image(source, target):
+            assert failure in ("replace", "lost_ack")
+            if failure == "lost_ack":
+                rename(source, target)
+            raise OSError("replacement refused or acknowledgement lost")
+
+        monkeypatch.setattr(recovery_module, "_create", interfere)
+        monkeypatch.setattr(os, "replace", replace_image)
+        if failure == "lost_ack":
+            store.commit(before, after)
+            assert store.read() == after
+        else:
+            with pytest.raises(RecoveryRefused):
+                store.commit(before, after)
+            assert path.read_bytes() == original + (b"changed" if failure == "changed" else b"")
+            assert store.read() == before
+        assert len(attempted) == 1 and not attempted[0].exists()
 
 
 def test_maintenance_never_creates_or_repairs_recovery(tmp_path):

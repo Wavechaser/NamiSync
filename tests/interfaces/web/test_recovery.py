@@ -12,7 +12,7 @@ import pytest
 from _child_process import Child, run_child
 from _db_fixtures import replace_ledger_instance
 from namisync.db.claims import DatabaseInUse, acquire_database_claim
-from namisync.db.recovery import DesktopRecovery
+from namisync.db.recovery import DesktopRecovery, saved_work_blocks
 from namisync.interfaces.service import DesktopExit, NamiSyncService
 from namisync.interfaces.task_port import TaskAdmissionBusyError, TaskUnavailableError
 from namisync.interfaces.web.drain import TaskRegistry
@@ -155,6 +155,35 @@ def test_invalid_started_body_retires_without_a_terminal_or_an_execution(tmp_pat
         assert service.get_history_items(task.request_id) == prefix
         assert service.get_history_summary(task.request_id).completion_status == "incomplete"
         assert len(list((tmp_path / "target").iterdir())) == 1
+
+
+@pytest.mark.parametrize("prefix", ["", "integrity-"])
+def test_corrupt_input_page_leaves_interrupted_setup_that_can_close(tmp_path, prefix):
+    [saved], before = json.loads(run_child(_CHILD, str(tmp_path), prefix + "pause", "exit"))
+    app = tmp_path / "app"
+    path = app / "recovery.db"
+    with closing(sqlite3.connect(path)) as conn:
+        size, = conn.execute("PRAGMA page_size").fetchone()
+        page, = conn.execute("SELECT rootpage FROM sqlite_schema WHERE name='inputs'").fetchone()
+    with path.open("r+b") as stream:
+        stream.seek((page - 1) * size)
+        stream.write(b"\0")
+    main = app / "ledger.db"
+    with acquire_database_claim(main, exclusive=True) as claim:
+        assert saved_work_blocks(main, claim)
+    with _desktop(tmp_path) as (service, registry, store):
+        with pytest.raises(RecoveryRefused, match="Retry from Setup"):
+            registry.open_saved_task(saved["task_id"], saved["session_id"])
+        assert not service._dispatcher.list()
+        assert store.read()[0].queue is None
+    with _desktop(tmp_path) as (service, registry, store):
+        row, = registry.list_tasks().tasks
+        assert row.restore_state == "interrupted" and row.session_id is None
+        assert registry.control_all_tasks("resume").resumed == 0
+        assert registry.request_task_close(row.task_id, None).disposition == "closed"
+    with acquire_database_claim(main, exclusive=True) as claim:
+        assert not saved_work_blocks(main, claim)
+    assert json.loads(run_child(_CHILD, str(tmp_path), prefix + "read", "exit")) == [[], before]
 
 
 @pytest.mark.parametrize("ledger", ("absent", "finished", "changed", "entry"))

@@ -267,6 +267,34 @@ def _image(path: Path) -> tuple[int, int, bytes]:
         return info.st_dev, info.st_ino, file_digest(stream, "sha256").digest()
 
 
+def _write_tasks(
+    conn: sqlite3.Connection, expected: tuple[RecoveryTask, ...], desired: tuple[RecoveryTask, ...],
+) -> None:
+    conn.execute("DELETE FROM tasks WHERE position >= ?", (len(desired),))
+    conn.executemany(
+        "INSERT OR REPLACE INTO tasks VALUES (?,?)",
+        ((i, _encode(task)) for i, task in enumerate(desired)
+         if i >= len(expected) or expected[i] != task),
+    )
+    if tuple(_tasks(conn)) != desired:
+        raise ValueError("saved task round trip failed")
+
+
+def _replace_image(path: Path, image: tuple[int, int, bytes], desired: tuple[RecoveryTask, ...]) -> None:
+    temporary = path.with_name(f"{RECOVERY_NAME}.{uuid4().hex}.tmp")
+    try:
+        _create(temporary)
+        if desired:
+            with closing(sqlite3.connect(temporary, timeout=0)) as conn:
+                _write_tasks(conn, (), desired)
+                conn.commit()
+        if image != _image(path) or any(_exists(Path(f"{path}{s}")) for s in ("-wal", "-shm", "-journal")):
+            raise RecoveryRejected("The saved task database changed during review.")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 class DesktopRecovery:
     """The owner claim outlives every connection, including a rejected open."""
 
@@ -335,16 +363,7 @@ class DesktopRecovery:
             image = _image(self.path)
             if not confirm():
                 raise RecoveryRejected("Saved tasks were left unchanged.")
-            temporary = self.path.with_name(f"{RECOVERY_NAME}.{uuid4().hex}.tmp")
-            try:
-                _create(temporary)
-                if image != _image(self.path) or any(
-                    _exists(Path(f"{self.path}{s}")) for s in ("-wal", "-shm", "-journal")
-                ):
-                    raise RecoveryRejected("The saved task database changed during review.")
-                os.replace(temporary, self.path)
-            finally:
-                temporary.unlink(missing_ok=True)
+            _replace_image(self.path, image, ())
             return ()
 
     def discard_blockers(self, confirm: Callable[[], bool]) -> None:
@@ -365,6 +384,24 @@ class DesktopRecovery:
             conn.execute("BEGIN")
             return tuple(_tasks(conn))
 
+    def _retire_damaged(
+        self, expected: tuple[RecoveryTask, ...], desired: tuple[RecoveryTask, ...],
+    ) -> None:
+        # The failed DELETE may have rolled back the whole transaction.
+        # Keep other sessions' inputs in place until the last one retires.
+        if not _present(self.path, writer=False):
+            raise RecoveryUncertain("Saved tasks changed during review.")
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if tuple(_tasks(conn)) != expected:
+                raise RecoveryUncertain("Saved tasks changed during review.")
+            if any(task.queue is not None for task in desired):
+                _write_tasks(conn, expected, desired)
+                self._commit(conn)
+                return
+            image = _image(self.path)
+        _replace_image(self.path, image, desired)
+
     def commit(
         self, expected: tuple[RecoveryTask, ...], desired: tuple[RecoveryTask, ...],
         body: Iterable[bytes] | None = None,
@@ -384,8 +421,19 @@ class DesktopRecovery:
                             _add_inputs(conn)
                         replaced = {key for key in before.keys() & after.keys()
                                     if before[key].queue.resuming and not after[key].queue.resuming}
-                        for session in (before.keys() - after.keys()) | replaced:
-                            conn.execute("DELETE FROM inputs WHERE session=?", (session,))
+                        try:
+                            if not after:
+                                # Also remove any previously unreachable frames.
+                                conn.execute("DELETE FROM inputs")
+                            else:
+                                for session in (before.keys() - after.keys()) | replaced:
+                                    conn.execute("DELETE FROM inputs WHERE session=?", (session,))
+                        except sqlite3.Error as error:
+                            if (getattr(error, "sqlite_errorcode", -1) & 255 != sqlite3.SQLITE_CORRUPT
+                                    or replaced or after.keys() - before.keys()):
+                                raise
+                            conn.close()
+                            return self._retire_damaged(expected, desired)
                         for session in (after.keys() - before.keys()) | replaced:
                             if body is None:
                                 raise ValueError("missing saved input")
@@ -397,14 +445,7 @@ class DesktopRecovery:
                                 digest.update(frame)
                                 conn.execute("INSERT INTO inputs VALUES (?,?,?)", (session, ordinal, frame))
                             conn.execute("INSERT INTO inputs VALUES (?,-1,?)", (session, digest.digest()))
-                    conn.execute("DELETE FROM tasks WHERE position >= ?", (len(desired),))
-                    conn.executemany(
-                        "INSERT OR REPLACE INTO tasks VALUES (?,?)",
-                        ((i, _encode(task)) for i, task in enumerate(desired)
-                         if i >= len(expected) or expected[i] != task),
-                    )
-                    if tuple(_tasks(conn)) != desired:
-                        raise ValueError("saved task round trip failed")
+                    _write_tasks(conn, expected, desired)
                     self._commit(conn)
             except (sqlite3.Error, OSError, ValueError) as error:
                 # The failed connection is closed first. A fresh owner read
@@ -423,6 +464,7 @@ class DesktopRecovery:
 
     def load(self, task: RecoveryTask) -> Iterator[bytes]:
         """Read one bounded input, only after its opening mark was committed."""
+        reading_input = False
         try:
             with self._lock, closing(self._connect()) as conn:
                 conn.execute("BEGIN")
@@ -430,6 +472,7 @@ class DesktopRecovery:
                     raise RecoveryUncertain("Saved work changed while opening.")
                 conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_RECOVERY_FRAME + 1024)
                 digest = _checksum(conn, task)
+                reading_input = True
                 rows = conn.execute(
                     "SELECT ordinal,body FROM inputs WHERE session=? ORDER BY ordinal", (task.session_id,),
                 )
@@ -443,6 +486,8 @@ class DesktopRecovery:
                 if receipt != (-1, digest.digest()):
                     raise ValueError("saved input is missing or changed")
         except (sqlite3.Error, OSError) as error:
+            if reading_input and getattr(error, "sqlite_errorcode", -1) & 255 == sqlite3.SQLITE_CORRUPT:
+                raise ValueError("corrupt saved input") from error
             if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_TOOBIG:
                 raise ValueError("oversized saved input") from error
             raise RecoveryRefused("Could not read saved work. Try again.") from error

@@ -360,7 +360,7 @@ def run():
                 _release_terminal(registry, new.task_id, new.session_id)
                 assert registry.recovery_order()[-2:] == (draft.task_id, new.task_id)
                 assert store.read()[-1].task_id == new.task_id
-            print(json.dumps([rail(), _snapshot(paths, source, target)]))
+            print(json.dumps([rail(), _snapshot(paths, source, target, integrity)]))
             return
 
         def interrupt(conn):

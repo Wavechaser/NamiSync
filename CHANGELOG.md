@@ -27,6 +27,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 A refused load no longer looks like a crash after a normal exit. An
 unconfirmed opening still requires Open anyway.
+If a corrupt saved input cannot be read or deleted, the interrupted task
+can be retried from Setup or closed without discarding other tasks.
 
 #### Verify desktop recovery across restarts (2026-12-26)
 

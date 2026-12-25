@@ -1862,6 +1862,17 @@ next launch must skip that load until the user chooses Open anyway.
 The mark alone cannot say why opening did not finish. Keep unrelated
 tasks available.
 
+SQLite corruption while reading the saved input itself invalidates that
+input just like a checksum mismatch. A busy database or I/O failure
+still refuses the load without retiring the pause. If corruption also
+prevents deletion, recheck the expected rail in a fresh transaction.
+While other queue entries remain, retire only the reviewed entries and
+leave the input table alone. Unreferenced frames cannot start work.
+When the last entry retires, clear all frames. If that fails because
+of corruption, the desktop owner may replace the unchanged, sidecar-free
+image with a fresh store containing the remaining rail and no inputs.
+This never repairs or replaces the ledger or History.
+
 For reset and restore, identify the desktop sibling of the affected main
 independently of the other command-line path. Keep the exclusive claim
 through the read and replacement. Admission takes shared claims in ledger,
