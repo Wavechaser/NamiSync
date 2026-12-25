@@ -2654,6 +2654,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0501"></a>
+
+- MODERATE - FIXED (2026-12-25). Restored execution link loss. After Sync
+  ran, reopening a held Verify and letting it finish changed Previous run
+  to the check, even after another restart. The registry inferred precedence
+  from a live execution summary that a saved check does not reopen.
+  On restore it now keeps the saved execution token for the existing
+  release rule. Checked the live execution path, cold reconciliation after
+  a failed release and the latest scan when no execution ran.
+
 <a id="bug-0489"></a>
 
 - MINOR - OPEN (2026-12-24). Unknown Close direction conflation. When a task's own

@@ -327,6 +327,7 @@ class _TaskState:
     # execution, once one ran), and whether any run lost its audit. Written
     # only as a session is released; what each run did is told elsewhere.
     last_run_token: str | None = None
+    restored_execution_run: str | None = None
     run_degraded: bool = False
     unsaved: bool = False
     closing: bool = False
@@ -630,6 +631,7 @@ class TaskRegistry:
                     task.task_id, None, self._clock, task_kind=item.task_kind,
                     setup_folders=item.folders, restored=None if item.held else item, predecessor=predecessor,
                     last_run_token=task.last_run, run_degraded=task.degraded,
+                    restored_execution_run=task.last_run if task.execution_ran else None,
                     lost_inventory_audit=task.lost_inventory_audit, retiring=task.close_only,
                 )
                 if item.held:
@@ -1449,7 +1451,8 @@ class TaskRegistry:
         execution = task.execution_summary
         task.last_run_token, task.run_degraded, task.lost_inventory_audit = released_run_facts(
             record.kind, record.state, record.result.disposition, record.result.audit, task.request_id,
-            execution.run_id if execution is not None and execution.result.disposition == "ran" else None,
+            execution.run_id if execution is not None and execution.result.disposition == "ran"
+            else task.restored_execution_run,
             task.last_run_token, task.run_degraded, task.lost_inventory_audit,
             checked_files=record.result.integrity != "not-run",
         )

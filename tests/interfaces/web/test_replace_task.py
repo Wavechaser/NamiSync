@@ -523,6 +523,23 @@ def test_cold_sync_after_unrun_execution_links_the_latest_scan(durable, monkeypa
     assert d.listed()[child.task_id].predecessor.run_token == scan.request_id
 
 
+def test_reopened_held_check_keeps_execution_as_previous_run(durable):
+    from tests.interfaces.web._drain_fixtures import _queue_blocked
+
+    d = durable
+    execution = d.executed()
+    with _queue_blocked(d.service):
+        check = d.begin_integrity(execution, "verify")
+        assert d.registry.control_all_tasks("pause").held == 1
+    _reopen(d)
+    assert d.registry.control_all_tasks("resume").resumed == 1
+    assert d.ended(check) == "completed"
+    assert d.store.read()[0].last_run == execution.request_id
+    _reopen(d)
+    child = _then(d, d.replace(check))
+    assert d.listed()[child.task_id].predecessor.run_token == execution.request_id
+
+
 def test_close_waits_for_the_reopened_replacement_and_reuses_its_receipt(durable):
     d = durable
     old = d.planned()
