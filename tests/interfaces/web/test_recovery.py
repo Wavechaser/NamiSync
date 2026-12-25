@@ -377,6 +377,58 @@ def test_stay_keeps_a_held_scan_and_reopens_admission(tmp_path):
             assert snapshot["session_state"] == "completed"
 
 
+@pytest.mark.parametrize("phase", ["execute", "verify", "exit"])
+def test_death_during_resumed_sync_requires_retry_unless_exit_saved_a_pause(tmp_path, phase):
+    [saved], original = json.loads(run_child(_CHILD, str(tmp_path), "pause", "exit"))
+    child = Child(_CHILD, str(tmp_path), "interrupt", phase)
+    try:
+        facts = json.loads(child.read())
+        identities = {name: (tmp_path / "target" / name).stat().st_ino for name in facts["target"]}
+    finally:
+        child.kill()
+    assert facts["files"] == original["files"]
+    assert facts["ledger"][0] == len(identities) == (3 if phase == "verify" else 2)
+    assert facts["history"][0] == 1
+    for _ in range(2):
+        [task], after, restored, state = json.loads(run_child(_CHILD, str(tmp_path), "inspect", "exit"))
+        assert after == facts
+        assert task["request_id"] == saved["request_id"] and task["session_id"] == saved["session_id"]
+        if phase == "exit":
+            assert state == "paused"
+        else:
+            assert state is None and restored == "interrupted"
+
+    if phase == "exit":
+        [ended], final = json.loads(run_child(_CHILD, str(tmp_path), "finish", "exit"))
+        assert ended["last_run"] == saved["request_id"]
+        assert final["ledger"][0] == len(final["target"]) == 3 and final["history"][0] == 1
+        assert json.loads(run_child(_CHILD, str(tmp_path), "read", "exit")) == [[ended], final]
+    else:
+        with _desktop(tmp_path) as (service, registry, store):
+            row, = registry.list_tasks().tasks
+            assert row.session_id is None and row.prior_session_id == saved["session_id"]
+            assert registry.control_all_tasks("resume").resumed == 0
+            with pytest.raises(TaskUnavailableError):
+                registry.control_execution(row.task_id, row.prior_session_id, "resume")
+            retry = registry.start_replacement(
+                row.task_id, row.prior_session_id, None, None, accept_loss=True,
+                command_id="a" * 32, wire_intent=("retry",),
+            )
+            _wait_terminal_snapshot(registry, retry.task_id, retry.session_id)
+            _release_terminal(registry, retry.task_id, retry.session_id)
+            assert registry.open_plan_view(retry.task_id)["selection_state"] == "reviewing"
+            assert service.get_history_summary(saved["request_id"]).completion_status == "incomplete"
+        [prior, ended], final = json.loads(run_child(_CHILD, str(tmp_path), "read", "retry"))
+        assert prior["request_id"] == saved["request_id"]
+        assert ended["predecessor_id"] == prior["task_id"] and ended["predecessor_run"] is None
+        assert final == facts
+    for name in final["target"]:
+        path = tmp_path / "target" / name
+        assert path.read_text() == original["files"][name]
+    for name, inode in identities.items():
+        assert (tmp_path / "target" / name).stat().st_ino == inode
+
+
 def test_execution_and_linked_verify_survive_two_pauses_in_one_run(tmp_path):
     for action, count in (("pause", 1), ("verify", 3)):
         child = Child(_CHILD, str(tmp_path), action, "kill")

@@ -258,6 +258,13 @@ host and checks History and the held session after reopening. Ordinary
 tests send session messages only to a private test window. They exercise
 the Windows hook and the grace period without signing the user out.
 
+For restart coverage, run `test_recovery.py`, `test_integrity_recovery.py`
+and `test_mixed_recovery.py` in `tests/interfaces/web/`. The process cases
+distinguish death during Execute or linked Verify from death at the exit
+decision after a saved pause. Compare the restored rail with files, ledger
+and History before and after an explicit action. The installed journeys
+above cover the corresponding desktop gestures.
+
 Reserve the input desktop for `-m native_desktop` (real activation, native
 dialogs and the shared picker scenario). The complete headed command also runs
 material, startup, transport and host checks outside those targeted selections:

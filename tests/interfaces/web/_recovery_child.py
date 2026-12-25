@@ -83,6 +83,34 @@ def _await_pause(service, key):
     raise AssertionError("expected pause")
 
 
+def _interrupt_resumed_copy(service, registry, run, phase, snapshot):
+    """Stop in the worker after publication, or at the resulting exit decision."""
+    emit = EventHub.emit
+    published = Event()
+
+    def block(hub, body, **kwargs):
+        envelope = emit(hub, body, **kwargs)
+        if isinstance(body, ResultItem) and body.phase == ("verify" if phase == "verify" else "execute"):
+            EventHub.emit = emit
+            # Keep the timed audit flush from racing the pre-kill snapshot.
+            assert hub._audit.flush(hub._audit_timeout) == "ok"
+            published.set()
+            deadline = monotonic() + 15
+            while service._dispatcher.get(run.session_id).state != "pausing":
+                assert monotonic() < deadline
+                sleep(0.01)
+        return envelope
+
+    EventHub.emit = block
+    assert registry.control_execution(run.task_id, run.session_id, "resume").accepted
+    assert published.wait(10)
+    if phase == "exit":
+        decision = service.prepare_desktop_exit()
+        assert decision.active == decision.paused == 1 and not decision.unsaved
+    print(json.dumps(snapshot()), flush=True)
+    sys.stdin.read()
+
+
 def _cut(store, transition, side, snapshot):
     original = store.commit
     reached = Event()
@@ -193,7 +221,7 @@ def run():
     paths = AppPaths.from_root(root / "app")
     source, target = root / "source", root / "target"
     reopen = scenario in ("read", "append", "open", "clear", "verify", "finish", "inspect",
-                          "resuming", "cancel", "settle", "second", "pending")
+                          "resuming", "cancel", "settle", "second", "pending", "interrupt")
     if not reopen:
         source.mkdir()
         target.mkdir()
@@ -217,6 +245,9 @@ def run():
         registry.save_release = service.save_task_release
         registry.restore_tasks()
         store = service._recovery.store
+        if scenario == "interrupt":
+            run, = store.read()
+            return _interrupt_resumed_copy(service, registry, run, side, lambda: _snapshot(paths, source, target))
         if scenario == "broken":
             _broken_audit(service, registry, source)
             raise AssertionError("expected process death")
@@ -316,7 +347,10 @@ def run():
                 assert (None if row.predecessor is None else row.predecessor.task_id) == task.predecessor_id
                 if row.predecessor is not None:
                     assert row.predecessor.run_token == task.predecessor_run
-                    assert row.predecessor.kept == ("close-failed" if row.predecessor.task_id in registry.recovery_order() else None)
+                    if side == "retry":
+                        assert row.predecessor.kept == "audit-degraded"
+                    else:
+                        assert row.predecessor.kept == ("close-failed" if row.predecessor.task_id in registry.recovery_order() else None)
             assert len(service._dispatcher.list()) == sum(task.queue is not None for task in store.read())
             assert not service._lifecycle._start_receipts
             if scenario == "append":

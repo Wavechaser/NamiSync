@@ -17,8 +17,8 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-26).** Segments A, G, S and B are closed. C1 through
-C10 are complete, including optional C9. C11, D, G25 and release remain
-proposed. No further row is authorized.
+C10 are complete, including optional C9. C11 and the Segment C exit review
+are authorized. D, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -934,7 +934,7 @@ C6 through C10 shipped in order. C9 was optional for Segment C and release.
   environmental skips, 13 import contracts held and 26 installed
   journeys passed, including native Stay and Confirm. Session-end
   messages targeted a private test window only.
-- **M2-C11 Recovery across a restart** (proposed, after C1–C8 and C10).
+- **M2-C11 Recovery across a restart** (active, accepted 2026-12-26, after C1–C8 and C10).
   Exercise ordinary exit and forced termination with Setup, held work,
   paused Sync and integrity checks, an interrupted task and an offline
   drive together. Interrupt replacement, execution, linked Verify and close
@@ -943,6 +943,21 @@ C6 through C10 shipped in order. C9 was optional for Segment C and release.
   Check that nothing starts on launch, no effect repeats, saved progress
   survives and every offered action is still valid. Reuse unchanged kill
   evidence.
+  - One test commit on `541056c0` and a reviewed closure record. No new
+    product facts or planned defects. Exercise the existing desktop service,
+    registry, close preparation, dispatcher, recovery store, ledger and
+    History through web interface tests and their child fixtures. Keep
+    product code, wire, scheduling and release out. Update TESTS, this
+    register, CHANGELOG and HANDOFF. Apply AGENTS stops and SCOPE.
+  - Challenge isolation by mixing tasks and losing a root. Compare cold
+    launches with the saved order, run identities, item history and actual
+    files. Challenge replay by killing during Execute and linked Verify,
+    and distinguish close preparation from task removal. Recheck B3c
+    replacement and B3b/B7 identity and outcome cases with the existing
+    boundary tests. A dead runner must never become a resumable pause.
+  - Gate on the combined process cases, serial ordinary suite, import
+    contracts, installed private-desktop journeys and one fresh integrated
+    C1–C11 review of launch, offered actions, waits, lineage and exit.
 
 #### Inherited design inputs
 
