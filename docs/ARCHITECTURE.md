@@ -846,7 +846,8 @@ and persistence failures surface on their own result axes.
 
 History detail is paged and bounded. Database maintenance, purge and forget are
 coordinated across processes by the [maintenance
-claim](DATABASE.md#maintenance-claim); History retention remains unrealized.
+claim](DATABASE.md#maintenance-claim); History pruning is owned by
+[HISTORY](HISTORY.md#pruning).
 
 See `DATABASE.md`, `RECORDER.md`, and `HISTORY.md`.
 
@@ -933,8 +934,7 @@ See `WORKFLOWS.md`.
 ### 4.10 Interfaces
 
 **Tier:** Interface/Periphery · **Status:** CLI and desktop Setup, Plan,
-execution review, Inventory, integrity and Settings active. Desktop History
-remains unrealized.
+execution review, Inventory, integrity, History and Settings active.
 
 The service facade exposes primitive typed views over workflows and dispatcher
 state. CLI and desktop adapters are siblings and own no sync, selection,
@@ -1257,7 +1257,7 @@ enforced now; a row named for a later checkpoint is built there.
 | Execution refused at preflight, canceled or discarded before it started, or ended | The commitment is consumed. Running again needs a new plan, review and commitment. | Current |
 | A consumed commitment is submitted again | Refuse another execution. A stored commitment is marked used before its run's first effect. | Current by run id; stored plans, M2-C4 |
 | A CLI commit token is presented again | A token is not a commitment: the CLI plans afresh, and a match mints a new commitment and run under fresh preflight ([COMMANDLINE](COMMANDLINE.md#commit-tokens)). | Current |
-| Same-task retry or Edit setup | A new plan, review, commitment and run. | M2-B9 |
+| Same-task retry or Edit setup | A new plan, review, commitment and run. | Current |
 
 ### M3+ — scale and new workflows
 

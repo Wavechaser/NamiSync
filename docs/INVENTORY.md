@@ -5,8 +5,8 @@ acknowledgement/restore, typed queries, standalone integrity selection, and the
 Stage 5.5 recursive scan-scope foundation are implemented. Inventory is not a new
 sideways-calling operation module: scanner observes, workflows coordinate, and
 database repositories/recorder retain state. The Stage 5 CLI exposes explicit
-location inventory and integrity starts through the shared service; desktop
-actions remain Stage 6. Shared location-candidate admission and bounded
+location inventory and integrity starts through the shared service, and the
+desktop starts them too. Shared location-candidate admission and bounded
 remembered-location reads are implemented workflow services. Desktop Setup
 starts standalone inventory on a typed, picked or remembered root; cached
 desktop projections and ledger-current presentation are implemented.
@@ -277,7 +277,8 @@ remain as structural context for matching descendants. Complete-domain rollups
 stay unchanged. View changes stage
 their new sequence before publication, and repeated windows serialize only
 their requested slice. The production bridge exposes open, update, window and
-current-detail reads and missing-row acknowledge/restore; no integrity overlay is activated.
+current-detail reads, missing-row acknowledge/restore and the integrity overlay
+that [BRIDGE.md](BRIDGE.md) defines.
 An incomplete scan may still supply a complete projection of reconciled ledger
 facts, with the original scan completeness disclosed separately.
 
@@ -305,7 +306,7 @@ integrity candidate order, or execution authority. Full production bridge
 support and raw mtime facts must accompany activation even if their GUI layout
 remains latent.
 Status/progress sorting, global flat sorting, and durable preferences are not
-M1 work. The active M1 delivery plan owns regression, race, and scale acceptance.
+M1 work.
 
 Warning rows are informational leaves, not inventory subjects. They have typed,
 stable identities and attachment order, but never enter the canonical path
@@ -470,6 +471,7 @@ Shared network inventory requires explicit host authority/merge semantics and
 is deferred. Hardlink grouping uses the nullable schema field without enabling
 move or preservation automatically. Acknowledging a missing row deletes
 nothing; only a reviewed [purge](DATABASE.md#purge) or
+[forget](DATABASE.md#forget) removes rows.
 
 ## PoC Hardening
 

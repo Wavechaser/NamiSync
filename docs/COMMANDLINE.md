@@ -65,7 +65,8 @@ Output](#machine-output). `history` accepts `--limit N` for `1..256`
 summaries, the filters under [Ledger Commands](#ledger-commands),
 `--database PATH` and `--history-database PATH`. For every command, neither database path may be
 the other's, or the other's with `.claim`, `-wal`, `-shm` or `-journal` added
-(compared ignoring case): such a pair is a `Configuration error:` naming the
+(compared by the file or place each path names, so another spelling or a
+hard link of one file counts): such a pair is a `Configuration error:` naming the
 overlap, exit `2`, before any file is opened. For `sync`, both
 database files must be distinct and outside the managed roots; defaults are
 the local
@@ -440,16 +441,12 @@ identity, and both `--database PATH` and `--history-database PATH`.
   retained evidence. A row without evidence is baselined but receives the
   verification-incomplete exit because no comparison occurred.
 - `rebaseline [ROOT | --location-id ID] --path RELATIVE_PATH
-  --accept-current-evidence`: accept current evidence only for explicitly
-  selected eligible rows that already have an attestation. At least one
-  `--path` and the intent flag are mandatory.
-
-Those are the current admission rules. The accepted but unrealized change also
-admits explicitly selected eligible files without evidence to rebaseline, using
-the same flags and confirmation. It always hashes and conditionally replaces or
-creates evidence, even for matching content; verification freshness is cleared
-rather than advanced. See the
-[accepted three-operation policy](VERIFIER.md#accepted-standalone-operation-policy).
+  --accept-current-evidence`: accept current content only for explicitly
+  selected eligible rows, with or without prior evidence. At least one
+  `--path` and the intent flag are mandatory. It always hashes and
+  conditionally replaces or creates evidence, even for matching content;
+  verification freshness is cleared rather than advanced. See the
+  [accepted three-operation policy](VERIFIER.md#accepted-standalone-operation-policy).
 
 Omitting `--path` means full-location scope for inventory, baseline, and verify.
 Paths are exact values, not globs. Location resolution distinguishes resolved,
@@ -1513,8 +1510,8 @@ the command again) and Pause/Resume (Ctrl+C cancels a foreground run).
 
 Durable plan files and service/client transport reuse versioned
 request/result/event schemas. They do not add
-direct module calls or a no-review shortcut. A local-pipe client becomes a
-transport replacement behind the same command adapter in M2. The CLI gains no
+direct module calls or a no-review shortcut. A local-pipe client would be a
+transport replacement behind the same command adapter. The CLI gains no
 queue control (M2-B8).
 
 ## PoC Hardening

@@ -17,7 +17,7 @@ locations are also implemented; their current behavior is owned by INVENTORY
 and DATABASE, with application entry points in INTERFACES. Desktop Setup now
 freezes complete backend-canonical options and reviewed location bindings.
 Stage 6 desktop wire behavior is owned by `BRIDGE.md`; queue durability,
-History retention, replay, undo/repair, and ingest remain later work.
+replay, undo/repair, and ingest remain later work.
 
 ## Stage 6 Second-Half Workflow Contract
 
@@ -959,11 +959,11 @@ remains independently renderable.
 Live `all-noop` classification reconstructs effective selected kinds from item
 kind plus the stable typed exclusion-reason set; excluded rows remain visible
 but cannot make skipped non-noop work look like a selected no-op. The
-current retained-history path reconstructs the same classification from
-persisted item kind/outcome/reason, including `user-deselected`, after loading
-the retained detail objects. Stage 6 replaces that summary path with grouped
-SQL aggregation over those primitive columns and database-paged detail in
-stable `item_order`; phase summaries remain whole.
+retained-history summary path reconstructs the same classification from
+persisted item kind/outcome/reason, including `user-deselected`, by indexed
+aggregation rather than by loading retained detail
+([HISTORY](HISTORY.md#bounded-readback)). Detail is database-paged in stable
+`item_order`; phase summaries remain whole.
 
 Workflow result byte counters retain the central attempted-work meaning from
 `ARCHITECTURE.md` §2.3. The execute projection uses its fixed reviewed budget

@@ -158,7 +158,7 @@ without turning an internal identifier into an unbounded source primitive.
 `SyncOptions.propagate_source_casing` is a fingerprinted planning policy. It
 defaults to false, is available through the primitive semantic-settings
 facade, and survives typed workflow checkpoint custody without changing the plan
-shape; M1 has no dedicated settings CLI or GUI control.
+shape.
 `OperationReason.CASE_MISMATCH` and
 `UNICODE_NORMALIZATION_MISMATCH` are non-blocking review advisories; collision
 states remain separate typed blockers. The old `BlockedReason.CASE_MISMATCH`
@@ -808,12 +808,9 @@ text vectors remain historical evidence, not accepted current input. Their JSON
 bytes distinguish a surrogate escape from literal backslash text; the former
 raw-encoding collision claim was not a collision in these JSON hashes.
 
-Identity-bearing durable hashes use the coordinated epoch-6 boundary. The
-ledger contract id differs from epoch 5 while ledger/history schema versions
-and the history contract id remain unchanged. Process-local workflow custody is
-unversioned and has no effect on the data epoch. Database
-admission and the explicit reset boundary remain owned by
-[DATABASE.md](DATABASE.md).
+Stored hashes are identified by the format versions below, which each database
+records. Process-local workflow custody is unversioned. Database admission and
+the explicit reset boundary remain owned by [DATABASE.md](DATABASE.md).
 
 ## Format Versions
 

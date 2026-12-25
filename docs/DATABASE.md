@@ -115,7 +115,7 @@ with the exact current metadata. These tests never reset user data.
 The ledger (since v4) stores complete file identities as canonical `FileIndex128` text and
 strengthens pair, canonical-domain, and attestation checks. It does not add an
 operation digest. Bounded recent-location readback uses the existing schema;
-new recent-query indexes and the execution-evidence join remain unrealized.
+new recent-query indexes remain unrealized.
 Process-local command and task ids remain outside the ledger.
 
 Ledger numeric and native-identity storage follows
@@ -294,7 +294,7 @@ file preflight. Runtime shutdown releases these ownership connections after
 its readers and history writer; callers must finish task recording before close.
 
 `LocalWorkflowRuntime` owns at most one lazy ledger reader and one lazy history
-reader for its four inventory/mapping and four history presentation-read methods.
+reader for its ledger and History read methods.
 Separate role locks serialize complete queries and view materialization, including
 first construction. Every newly opened handle receives live-owner admission
 and post-open contract validation. An owned reader is not a detached
@@ -561,9 +561,10 @@ never calls it. The reset is intentionally destructive and non-transactional:
 all NamiSync and SQLite handles must already be closed, and a locked sidecar can
 make a later delete fail after an earlier artifact was removed. The caller must
 clear the lock and rerun the coordinated reset/recreation; this helper is not a
-user-data recovery guarantee. Forward migration of a released pair is the only
-maintenance writer ([Migration](#migration)); backup commands, retention and
-export/import are not claimed yet.
+user-data recovery guarantee. Released pairs move forward only through
+[Migration](#migration); backup, restore and reset are owned by
+[Data Protection](#data-protection), and history pruning by
+[HISTORY](HISTORY.md#pruning). Export and import are not claimed yet.
 
 `settings.py` owns `SemanticSettingsStore`. A commit takes a deterministic
 Windows named mutex, rereads the latest document while holding it, applies only
@@ -1675,7 +1676,7 @@ migration backup carries its own cut, so the version that wrote it
 refuses it copied into place as a live ledger, which is intended; returning
 to that version means its own `namisync restore ledger <backup file>`, which
 accepts the backup as its own maintenance backup (user decision, 2026-12-19;
-not yet verified, which follows M2-B3).
+not yet verified).
 Rotation never removes migration backups ([Data Protection](#data-protection)),
 so each migration leaves one backup per database it migrated, of its original
 version and none of an intermediate one, and each interrupted attempt

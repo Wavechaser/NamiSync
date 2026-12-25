@@ -10,11 +10,11 @@ startup reconciliation remain deferred; their contract is recorded in
 [Holds and waits](#holds-and-waits).
 
 Terminal continuation scrubbing and exact-v5 event admission are active. The
-remaining Stage 6 second-half desktop task target is not active yet. It reuses
+desktop task target is active too. It reuses
 the existing `attach` seam for every desktop-created session and lets an
 interface-owned process-live task serially bind those sessions. No task id,
 task revision, retained presentation artifact, or bridge retention policy enters
-dispatcher; any implementation of that target must preserve this boundary.
+dispatcher; any change to that target must preserve this boundary.
 
 ## Purpose
 
@@ -392,7 +392,7 @@ again under the session publication lock and enqueues any surviving
 PENDING/CANCELING handoff.
 That worker then marks its exact attempt as retiring; the current-generation
 fence and thread ownership remain until the thread is no longer alive. The
-The scheduler reaps only started, marked attempts and uses a short bounded wait
+scheduler reaps only started, marked attempts and uses a short bounded wait
 only while retirement is pending. A registered thread whose `start()` call is
 still unresolved is never mistaken for a finished attempt; a start call that
 has returned by raising with no thread identity is instead settled and removed
@@ -756,8 +756,8 @@ fault inside the otherwise contained fixed-result settlement escape to their
 caller or thread hook; they are not retained task artifacts and this boundary
 does not convert them into synthetic lifecycle truth.
 
-Queued execution carries the exact core `Commitment` defined by
-[BRIDGE.md](BRIDGE.md). Workflow admission validates it and freshly
+Queued execution carries the exact core `Commitment` defined in
+[execution.py](../namisync/core/execution.py). Workflow admission validates it and freshly
 preflights; dispatcher neither reconstructs nor reinterprets the commitment.
 A queue release clears the existing entry and never commits again
 ([one commitment, one run](ARCHITECTURE.md#m2--durable-sessions-and-queue-ownership)).
