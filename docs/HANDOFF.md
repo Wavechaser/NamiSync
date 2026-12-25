@@ -5,21 +5,25 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Early Segment C design — 2026-12-25, against `05bdb829`
+## M2 Segment C — C1 and C2, 2026-12-25, against `c0625ba0`
 
-**Done** — The user settled the [restore check](M2_PLAN.md#c1c5-design-for-review).
-C7 now checks Retry after a pause before recording. C1–C5 remain proposed.
-No implementation or automation started.
+**Done** — [C1 and C2](M2_PLAN.md#recovery-checkpoints) are complete on
+`milestone2`. The host owns tab order. Desktop admission is durable
+(`341d2e73`) and tabs reopen at Setup (`c0625ba0`). The independent
+Inventory test correction is `28686c7c`. The C3/C4 design in `161e4203`
+preserves Setup only for uncommitted Sync work.
 
-**Next** — Include the failed-save and pre-readiness repair proposals in
-C1 acceptance along with service and dispatcher admission and replacement.
-No fallback work selected.
+**Verified** — Both checkpoints passed independent change and integrated
+reviews. Final ordinary suite 11,519 passed, six skipped. All 22 installed
+private-desktop journeys and 13 import contracts passed. Restart checks
+included owner death and a full rail of 127 saved plans.
 
-**Verified** — The plan rendered with 137 checkpoints. Local links and diff
-checks passed.
+**Next** — No further row accepted. C3 is proposed. Unknown prior runs
+have no live session and cannot restart from their restored task.
+Selection carryover remains [Unowned](M2_PLAN.md#unowned).
 
 **In flight** — None.
 
-**Not verified** — Documentation only. No product tests or restart trials
-this session. See [R1](M2_PLAN.md#release) for earlier gaps and `c1ef4d0d`'s
-handoff for the separate documentation survey.
+**Not verified** — Five tests need symlink privileges and one needs an
+exFAT volume. Drive reassignment and ambiguity used fixtures. No foreground
+release suite or performance benchmarks ran.

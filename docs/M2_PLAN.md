@@ -17,8 +17,8 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. The user
-opened Segment C and accepted C1 and C2 in order. C1 is closed. C2 is
-underway. All other C, D and release rows remain proposed.
+opened Segment C and accepted C1 and C2 in order. Both are complete.
+All other C, D and release rows remain proposed.
 No fallback work was selected.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -814,45 +814,25 @@ also B3b's ledger identity and B7's run outcome in [B's ledger](#segment-b--see-
     split decisions in A9 and A13c (compared BUG-0336, 0337, 0341, 0342).
   - **Gate.** Independent change and integrated reviews (889 focused
     passes), 17 process-death cases,
-    11,505 ordinary passes with six symlink privilege skips, 13 import
+    11,505 ordinary passes with six environment skips, 13 import
     contracts kept and 21 private-desktop journeys passed across reruns.
     `28686c7c` separately corrected the Inventory selection check
     ([BUG-0500](BUGS.md#bug-0500)).
-- **M2-C2 Reopen tasks and Edit setup** (active, accepted 2026-12-25, after C1).
-  - **Restore.** Rebuild the service and host registry from bounded light
-    records before opening normal commands. Count restored tasks against the
-    existing 127+1 rule. Preserve order, options, admitted volume identities,
-    relative paths and B9's retained predecessor facts. Rebuild live
-    associations only when needed. Never manufacture an old delivery,
-    terminal or live session. Until C3 resolves an unknown run, withhold
-    actions that could overlap it. Restore original Setup (user, 2026-12-25).
-    Offer a clearly labeled full Scan for Inventory and fresh planning for
-    Sync. Never replay auxiliary Refresh, including file and subtree scopes.
-    Edit setup re-admits folders. Launch and tab selection start nothing.
-  - **Replacement and Close.** C1 moved `start_task_replacement`'s
-    irreversible `on_attached` retirement behind durable acceptance. Reopen
-    the child and predecessor from that one decision. Preserve
-    [B9's degraded and failed-Close cases](INTERFACES.md#replacing-a-task).
-    Explicit Close removes the durable task before reporting success or
-    freeing the slot. A failed Close leaves a visible retry. On a lost
-    acknowledgement, reconcile that exact task before offering Close again.
-  - **Gate.** Test offline, ambiguous and reassigned drives, Back, canceled
-    scans, full rail, rejected and accepted replacement, lost replies,
-    interrupted cleanup and repeated Close. Extend web `test_edit_setup`,
-    `test_replace_task`, `test_close_tasks` and `test_task_shell_headed`.
-  - **Population and review.** Rechecked at `341d2e73` with the Setup-only
-    decision at `161e4203`. Use the registry's reserved order after pair
-    adoption. Derive the original task from validated Setup options, never
-    the latest attempt. Plan again starts with default selections.
-    Deliver as one separate commit. Service, lifecycle, task port,
-    web host, registry, bridge and task and Setup views own restoration.
-    Cover their fixtures, snapshots, inventory tasks, frontend and bridge
-    validators and update INTERFACES, BRIDGE, DESKTOP_UI and FEATURES.
-    Start two shells in reverse order to challenge rail order. Try a blank
-    shell start and bulk Close on restored work. Neither a null session nor
-    a saved path grants permission to start. Keep C3 interruption decisions,
-    C4 commitment and D8 Browse out. Apply the crash matrix, ordinary
-    suite, headed task journey and independent diff and integrated reviews.
+- **M2-C2 Reopen tasks and Edit setup** (complete, 2026-12-25, `c0625ba0`).
+  [Interfaces](INTERFACES.md#reopening-saved-tasks) restores admitted Setup
+  after pair adoption in host order, preserving the 127+1 limit, predecessor
+  links and Close behavior. [Reopened Setup](DESKTOP_UI.md#reopened-setup)
+  offers Edit setup, Full scan for Inventory and Plan again with default
+  selections for Sync. Opening a tab starts nothing. No auxiliary Refresh,
+  session, review or selection is replayed. Unknown outcomes await C3.
+  - **Gate.** Independent diff and integrated reviews (596 focused passes and
+    an isolated relaunch of 127 saved Sync plans), 11,519 ordinary passes
+    with five symlink privilege skips and one missing exFAT volume, 13 import
+    contracts kept and 22 installed private-desktop journeys passed. Web
+    `test_recovery` exercises two cold launches after owner death.
+    `test_edit_setup`, `test_replace_task`, `test_close_tasks` and
+    `test_task_shell_headed` cover volume changes, Back, refusal, lost
+    replies, retained tasks, capacity, repeated Close and fresh starts.
 - **M2-C3 Distinguish interrupted runs from live work** (proposed, after C2).
   - **Ownership.** C1's exclusive store claim must outlive admissions,
     workers, audit cleanup and recovery writes, including incomplete shutdown
