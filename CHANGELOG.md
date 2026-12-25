@@ -384,6 +384,20 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Correct and condense the module documents (2026-12-25)
+
+- Corrected about 50 statements that no longer matched the source, across 19
+  documents. Rebaseline also accepts files without earlier evidence, a root
+  containing NamiSync's own databases is refused and not filtered, and the token
+  that confirms a History prune binds the reviewed dates.
+- Condensed PERFORMANCE, DATABASE, WORKFLOWS, FEATURES and INTERFACES. An
+  independent review compared each with its old text for lost rules. Measurements
+  that only PERFORMANCE held are in
+  [EV-0066](evidence/EV-0066/README.md).
+- FEATURES marks two outcomes as unrealized that it had described as built: the
+  mismatch badge on a location, and the notice of a wait for another NamiSync
+  process.
+
 #### Close Segment B and plan recovery and Browse (2026-12-25)
 
 - Recorded the user's closure of B. Split the proposed work into C1–C11
