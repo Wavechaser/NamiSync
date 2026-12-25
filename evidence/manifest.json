@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 68,
+  "next_id": 69,
   "records": [
     {
       "id": "EV-0001",
@@ -2290,6 +2290,24 @@
           "path": "validation.json",
           "bytes": 2466,
           "sha256": "dcc2a60319b28969f8f130881a478c1086177abaf4450702c3a207f60ce22cbe"
+        }
+      ]
+    },
+    {
+      "id": "EV-0068",
+      "title": "C7 paused execution snapshot timing renewal",
+      "date": "2026-12-25",
+      "origin": "build/c7-snapshot-bf19ac80 at bf19ac80",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 572,
+          "sha256": "46d10f3401f8025896003f980e40f5c303baa85804ca1579850321e2f901e298"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 2466,
+          "sha256": "e03889f2ebe58c87482be8c6f245b211138d364289e0801b20866fc85cb701c3"
         }
       ]
     }

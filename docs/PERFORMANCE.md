@@ -1093,6 +1093,18 @@ and terminal publications, 46 and 79 ms for 30,000 progress publications.
 History summary peaked at 1.760 s rounded up. Item and event page p95 and
 maximum were 21.19 and 25.89 ms, 19.52 and 24.19 ms over 200 samples each.
 
+### BR-G-42 renewal for paused execution — 2026-12-25
+
+The [validated collection](../evidence/EV-0068/validation.json) at
+`bf19ac80` passed both cases under the wire v8 profile and budgets.
+Five fresh children per case ran once without concurrent project work.
+Worst child p95 and overall maximum were 46 and 61 ms for 3,100 reliable
+and terminal publications, 46 and 78 ms for 30,000 progress publications.
+History summary peaked at 1.741 s rounded up. Item and event page p95
+and maximum over 200 samples each were 20.60 and 23.43 ms, 19.87 and
+23.80 ms respectively. The fixture measures the shared snapshot path.
+Pause notices have functional coverage only.
+
 ### Live checks
 
 Run `python -m tools performance bridge-event installed --json

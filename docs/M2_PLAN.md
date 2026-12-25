@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-25).** Segments A, G, S and B are closed. G25 remains a
-proposed follow-up to GUI Polish. C1 through C6 are complete.
+proposed follow-up to GUI Polish. C1 through C7 are complete.
 The user accepted C6 through C10 in order, including optional C9. Expand
 each row against its integrated predecessor. C11, D and release remain
 proposed. No fallback work was selected.
@@ -900,66 +900,15 @@ as the preceding rows land. C9 is optional for both Segment C and release.
   11,629 with six environmental skips, 13 import contracts held and 25
   installed private-desktop journeys passed. [Wire v8 timing](../evidence/EV-0067/validation.json)
   passed on the clean feature commit.
-- **M2-C7 Resume a paused execution** (active, accepted 2026-12-25, follows C6). Save once at
-  pause using C5's committed input. Include published copies, operation outcomes
-  and linked Verify candidates and progress. Mark resuming before work,
-  clear at settlement. Kill around each transition, including a second
-  pause and a pause while waiting to resume. Run two pause, restart and
-  resume cycles under one run id. Exercise the [restore check](#c1c5-design-for-review)
-  with absent, unfinished and finished ledger rows. Pause before workflow
-  entry and restart. Verify neither Resume nor Resume all can release it
-  and Retry creates a fresh review. Check fresh custody and preflight, no
-  replay, no temporary file needed by a paused run and no loss of linked
-  verification.
-  - **Boundary.** Trace at `562cdfd2`, refreshed at `b5f713f7`. C6 adds
-    the wait callback to custody and test providers and a live-only v8
-    snapshot fact. Keep it independent of pause persistence. Core recovery
-    and db own the bounded queue record and its atomic replacement.
-    Workflows own the typed Sync continuation, ledger binding and readiness
-    under fresh custody. The dispatcher owns attempt transitions, emitted
-    items and eligibility. The desktop owns lazy loading and reports
-    whether a pause survives exit. History owns the committed prefix.
-  - **One feature commit.** Core recovery/session, db recovery and History
-    reopening, dispatcher and audit publication, workflow queue codec,
-    runtime, Sync and linked Verify, task recovery, service, observation,
-    controls, drain, snapshots and rail. Cover their db, dispatcher,
-    workflow resume, desktop recovery child, bridge and browser tests.
-    Update ARCHITECTURE, DATABASE, DISPATCHER, WORKFLOWS, INTERFACES,
-    BRIDGE, DESKTOP_UI and FEATURES. Check executor pause boundaries
-    without changing publication, retry or recording policy. No new
-    admission, automatic retry, standalone checks or coverage refactor.
-  - **Gate.** Challenge the above with the Segment C failure and kill
-    matrix at both pause and resuming writes, cancellation and final
-    clearing. Reopen twice, comparing the original run, operations, files,
-    linked candidates, committed History pages and actions. Check that
-    a second pause supersedes the first, a failed save cannot revive it
-    and no partial copy is needed. Exercise offline and mixed bulk cases
-    below. Require ordinary tests, imports, installed journeys, independent
-    diff and integrated reviews. Renew BR-G-42 for the changed snapshot
-    path on the clean feature commit under the wire v8 profile and budgets.
-    Functional tests cover pause notices outside the timing fixture.
-    Stop under SCOPE for changes to authority,
-    effects or acceptance.
-  - **Inherited from B8 and B3c.** Persist the ledger instance even when
-    first bound at recording. Refuse mismatch. Preserve the committed
-    items behind a History page across restore and resume
-    ([BUG-0459](BUGS.md#bug-0459)). Apply both checks to C8 too.
-  - **Stop all (C7 and C8, user, 2026-12-25).** The dispatcher first
-    cancels live and loaded work and withdraws never-started admissions in
-    the existing atomic step. Never open an unstarted admission to cancel,
-    even after a failed load. Then open, cancel and settle unopened started
-    pauses one at a time. Kill during a load and verify the first group
-    was already stopped. Skip a started pause whose prior load died.
-    Keep its right to resume behind Open anyway and keep restore and reset
-    blocked. Explain the skip where possible. Resume all still loads first.
-  - **Recoverable failure to resume (C7 and C8).** If a temporary obstacle
-    such as an offline drive prevents work from restarting, keep the run
-    paused with its progress intact. Explain what to fix. Resume all lets
-    other ready tasks proceed. After reconnecting, explicitly resume the
-    same run. Test individual and bulk Resume with and without a restart.
-    Keep the [restore check](#c1c5-design-for-review)
-    for unknown or conflicting evidence. Once work has resumed, ordinary
-    failure handling accounts for the whole run ([BUG-0327](BUGS.md#bug-0327)).
+- **M2-C7 Resume a paused execution** (complete, 2026-12-25, `bf19ac80`).
+  [Paused Sync](WORKFLOWS.md#opening-a-paused-execution) resumes the same
+  run, including published copies and linked Verify. [Bulk controls](DISPATCHER.md#state-and-runner-ownership)
+  preserve unopened pauses. Definite save failures warn of a live-only pause.
+  Independent diff and integrated reviews passed. Four pauses on one run
+  preserved file identities and pinned History pages with no duplicates.
+  The ordinary suite passed 11,676 with six environmental skips, 13 import
+  contracts held and 25 installed desktop journeys passed.
+  [BR-G-42](../evidence/EV-0068/validation.json) passed on the clean commit.
 - **M2-C8 Resume standalone integrity checks** (active, accepted 2026-12-25, after C7). Continue
   Verify, Baseline and Rebaseline with their original scope, progress and
   settled results. Apply C7's recoverable failure rule. Test a missing drive,
@@ -976,32 +925,40 @@ as the preceding rows land. C9 is optional for both Segment C and release.
     another row at the same name. Keep earlier results for completed ids.
     Refuse resume for untrusted progress, including malformed ids, another
     location or a replaced ledger.
-  - **Settlement.** Before verification, the workflow emits one ERROR
-    with reason `candidate-unavailable` per unavailable pending row and
-    completes each with zero bytes. Continue the other candidates. Pause
-    again to prove no repeat. Never claim full verification. Core owns
-    the reason, event and History readers and bridge validation admit it,
-    and interfaces own the wording. Check stored format compatibility
-    and existing closed lists, including older fixtures.
-  - **Boundary.** At `6f86ba70` plus C7, the repository reads exact ids
+  - **Settlement (user alternative, 2026-12-25).** Before verification,
+    emit one ERROR with null reason and short “Not checked” detail per
+    unavailable pending row. Complete each with zero bytes. Pause again
+    to prove no repeat. History aggregates and result classification use
+    ERROR, so no new persisted vocabulary is needed. Display the detail in
+    desktop and CLI History without parsing it. Keep event v5 and database
+    formats unchanged. Never claim full verification.
+  - **Boundary.** Refreshed at `bf19ac80`. The repository reads exact ids
     in one snapshot. Inventory owns fresh checks and selection. Preserve
     the original order once frozen, completed results and byte accounting
     across refresh. Before selection, keep the original request restrictions.
     Cover Inventory and copied Sync target subjects. Keep the existing
     candidate limit, verifier guards, recording rules and ledger binding,
     including first binding under the recorder claim.
+    Use the existing integrity registrations for preparation, opening,
+    failure and cancellation, audit and disk scheduling. No new kind list
+    or coverage refactor.
   - **One feature commit.** Trace core integrity and result contracts,
     repository reads, verifier, inventory, runtime, queue codec and views,
     C7 dispatcher and recovery hooks, service, task observation, drain,
-    snapshots and desktop controls. Update their direct tests and fixtures,
+    snapshots, desktop controls and CLI History. Update their direct tests and fixtures,
     ARCHITECTURE, DATABASE, WORKFLOWS, VERIFIER, INTERFACES, HISTORY, BRIDGE, DESKTOP_UI
     and FEATURES. No new CLI mode, admission policy or linked Verify change.
   - **Gate.** Exercise each mode, a pause before selection and during a
     read, two restarts on one run, changed bytes or baseline, moved and
     missing rows alongside safe siblings and a new file. Compare ordered
-    results, progress, ledger and pinned History pages. Repeat Segment C
+    results, progress, ledger and pinned History pages. Include the first
+    recorder binding and [BUG-0459](BUGS.md#bug-0459). Repeat Segment C
     failure and kill cases at pause, mark and settlement, offline and
     reconnected Resume, mixed Stop all, Open anyway and maintenance.
+    Apply C7's dispatcher ordering. Cancel loaded and never-started work
+    first, then open and settle started pauses serially. A prior failed
+    load of a started pause still blocks maintenance. Keep an offline
+    pause intact, let other runs proceed and require explicit Resume.
     Require ordinary tests, imports, installed journeys and independent
     diff and integrated reviews. Apply SCOPE for changes to authority,
     effects or acceptance.
