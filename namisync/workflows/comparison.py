@@ -489,10 +489,13 @@ class ComparisonInvocation:
                     phases[i] = PhaseResult(name, PhaseStatus.COMPLETED, recorded.observed_count, None, 0, None)
                     ctx.checkpoint()
                     rows = {row.rel_path_key: row for row in repository.get_inventory(
-                        command.location_id, (file.rel_path for file in scan.files),
+                        command.location_id, (file.rel_path for file in scan.files), checkpoint=ctx.checkpoint,
                     )}
-                    evidence.append({f.rel_path_key: _readback(f, rows.get(f.rel_path_key), token)
-                                     for f in scan.files})
+                    matches: _Evidence = {}
+                    for file in scan.files:
+                        ctx.checkpoint()
+                        matches[file.rel_path_key] = _readback(file, rows.get(file.rel_path_key), token)
+                    evidence.append(matches)
                     del rows
                     scans.append(scan)
             ctx.checkpoint()

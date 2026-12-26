@@ -27,7 +27,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 Preview now looks up each reviewed row by primary key, avoiding a repeated
 scan of the location for every batch. Comparison search, filters and folder
-navigation reuse the validated tree and sort order.
+navigation reuse the validated tree and sort order. Cancel can interrupt
+Inventory readback between batches without losing confirmed writes.
 
 Browse can fill missing checksums in either direction after a counted
 review of the whole comparison or a folder. Changed pairs are skipped.

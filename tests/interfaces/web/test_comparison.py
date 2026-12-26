@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from namisync.core.models import ScanWarning, ScanWarningCode
+from namisync.db import repositories
 from namisync.db.claims import acquire_database_claim
 from namisync.db.history import HistoryObserver
 from namisync.db.recorder import LedgerRecorder
@@ -289,12 +290,15 @@ def test_recorded_comparison_one_run_and_family_through_off(tmp_path):
     ("before", ["incomplete", "incomplete"]),
     ("between", ["completed", "incomplete"]),
     ("after", ["completed", "completed"]),
+    ("read-a", ["completed", "incomplete"]),
+    ("read-b", ["completed", "completed"]),
 ])
 def test_recorded_comparison_cancellation(tmp_path, monkeypatch, when, expected):
     a, b = tmp_path / "A", tmp_path / "B"
     for root in (a, b):
         root.mkdir()
         (root / "one").touch()
+        (root / "two").touch()
     stop, proceed = Event(), Event()
     with _recovery_desktop(tmp_path) as (service, registry, _):
         deps = service._runtime._inventory_deps
@@ -317,6 +321,18 @@ def test_recorded_comparison_cancellation(tmp_path, monkeypatch, when, expected)
                 gate()
             return receipt
 
+        batches = []
+        append = repositories._append_inventory_snapshots
+
+        def read(snapshots, rows):
+            append(snapshots, rows)
+            if (len(writes), when) in ((1, "read-a"), (2, "read-b")):
+                batches.append(len(snapshots))
+                gate()
+
+        if when.startswith("read-"):
+            monkeypatch.setattr(repositories, "QUERY_SUBJECT_BATCH_SIZE", 1)
+            monkeypatch.setattr(repositories, "_append_inventory_snapshots", read)
         monkeypatch.setattr(service._runtime, "_inventory_deps", replace(deps, scanner=scan))
         monkeypatch.setattr(LedgerRecorder, "record_inventory", write)
         run = _start(registry, a, b, record=True)
@@ -329,8 +345,13 @@ def test_recorded_comparison_cancellation(tmp_path, monkeypatch, when, expected)
         assert [phase["status"] for phase in result["phases"]] == expected
         summary = service.get_history_summary(run.request_id)
         assert summary.canceled and [p.status for p in summary.phases] == expected
+        assert result["recording"] == summary.recording_status == "ok"
         assert len(writes) == expected.count("completed")
-        assert all(service.list_inventory(location)[0].path == "one" for location in writes)
+        if when.startswith("read-"):
+            assert batches == [1]
+            monkeypatch.setattr(repositories, "_append_inventory_snapshots", append)
+        for location in writes:
+            assert {row.path for row in service.list_inventory(location)} == {"one", "two"}
         with pytest.raises(TaskUnavailableError):
             registry.read_comparison(run.task_id, "summary")
         with pytest.raises(TaskUnavailableError):

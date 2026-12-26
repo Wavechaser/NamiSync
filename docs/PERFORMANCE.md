@@ -1054,6 +1054,29 @@ commit and claim release. SQLite reported 150,000 updates. A fresh read
 counted 150,000 adopted B rows with the expected digest, recipient identity
 and mtime and null verification time. This excludes preview, History and UI.
 
+### Recorded comparison and adoption evidence
+
+On 2026-12-26, one diagnostic on the same fixture and interpreter at
+`eb6d982b` compared full Inventory snapshots with a temporary 29-column
+projection shared by both reads. Both row-ID variants used `NOT INDEXED`.
+The projection kept row and location IDs, both path forms, scope, presence,
+complete observation and attestation, last verification and the invalidation
+timestamp. It used the same stat and attestation decoders.
+
+| Seconds for 150,000 files per side | Full A | Narrow A | Full B | Narrow B |
+| --- | ---: | ---: | ---: | ---: |
+| Read scan paths through matching evidence | 4.117 | 4.293 | 2.637 | 2.555 |
+| Refresh adoption candidates by ID | 3.571 | 3.334 | 2.118 | 1.619 |
+
+With inputs built in memory and the repository open, `perf_counter` timed
+full then narrow for A, then B, in one process. The first measurement
+includes path normalization and `_readback`. The second covers
+`_current_rows` alone. Ordered comparison evidence and all adoption
+fields used for eligibility and commit matched on both sides. Across the
+two locations the narrower projection saved 0.74 s on refresh and added
+0.09 s on comparison readback in this run. These mixed results did not
+justify maintaining a second representation of nearly the same data.
+
 ## Ledger cascade delete
 
 ### Forget at the row ceiling — 2026-12-19

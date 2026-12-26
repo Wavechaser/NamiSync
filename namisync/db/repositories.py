@@ -454,9 +454,12 @@ def _bounded_normalized_path_keys(
     *,
     limit: int,
     limit_error: Callable[[], ValueError],
+    checkpoint: Callable[[], None] | None = None,
 ) -> tuple[str, ...]:
     keys: set[str] = set()
     for occurrence, path in enumerate(paths):
+        if checkpoint is not None and occurrence % QUERY_SUBJECT_BATCH_SIZE == 0:
+            checkpoint()
         if exceeds_population_wall(
             occurrence + 1,
             limit=limit,
@@ -745,8 +748,13 @@ class LedgerRepository:
         return LedgerLineage(instance_id, cuts)
 
     def get_inventory(
-        self, location_id: int, path_keys: Iterable[str] | None = None
+        self,
+        location_id: int,
+        path_keys: Iterable[str] | None = None,
+        *,
+        checkpoint: Callable[[], None] | None = None,
     ) -> tuple[InventorySnapshot, ...]:
+        """For path selections, poll between batches without splitting the snapshot."""
         snapshots: list[InventorySnapshot] = []
         if path_keys is None:
             cursor = self._connection.execute(
@@ -762,11 +770,14 @@ class LedgerRepository:
                 path_keys,
                 limit=INVENTORY_POPULATION_ROW_LIMIT,
                 limit_error=InventoryPopulationLimitError,
+                checkpoint=checkpoint,
             )
             if keys:
                 self._connection.execute("BEGIN")
                 try:
                     for start in range(0, len(keys), QUERY_SUBJECT_BATCH_SIZE):
+                        if checkpoint is not None:
+                            checkpoint()
                         chunk = keys[start : start + QUERY_SUBJECT_BATCH_SIZE]
                         placeholders = ",".join("?" for _ in chunk)
                         cursor = self._connection.execute(

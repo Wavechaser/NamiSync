@@ -227,7 +227,10 @@ The [History run](HISTORY.md#recorded-comparisons) is independent of
 ledger success.
 
 Reuse the same scans for the tree. Read back only each scan's file keys
-before starting the next side. A current checksum requires a present row
+before starting the next side. Check for cancellation while preparing keys,
+between query batches in one read snapshot per side and while matching the
+evidence. Canceling ends that read without publishing a comparison or
+starting another scan. A current checksum requires a present row
 in that scope, an observation and attestation matching the fresh stat
 under `matches_expected_stat`, and no invalidation. A missing row or
 checksum supplies no evidence. Stale evidence cannot establish agreement
