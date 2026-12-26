@@ -68,6 +68,37 @@ p95, passed with 855 ms to spare. All five restored the same checkpoint
 and ordered results. None reached one second. The recovery database
 measured about 20.7 MiB and reopening took 9.8–10.0 s outside the timer.
 
+**Post-C renewal** ([EV-0073](../evidence/EV-0073/README.md)). At
+`e0dbc6b7` the same five-seed gate passed in 1.105–1.161 s with median
+1.119 s. All five reopened exactly in 7.45–7.66 s outside the timer.
+None met the optional one-second preparation target.
+
+## Opening saved work
+
+[EV-0072](../evidence/EV-0072/README.md) compares `d438066b` and
+`e0dbc6b7` on the same Windows machine without WebView2. Use the pause
+fixture with seed 7, 90,000 completed copies and one remaining. After
+service restore, time registry opening through review installation or
+Resume reconstruction through checkpoint installation. Alternate three
+fresh processes per path. Read Windows peak working set on return.
+
+| Path | Before median | After median | Before peak MiB | After peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Full open | 13.618 s | 8.924 s | 616–617 | 416 |
+| Resume reconstruction | 11.839 s | 7.197 s | 617–618 | 342–344 |
+
+Full open improved 34% and missed both exploratory goals of eight and
+five seconds. A separate single Resume through command acceptance took
+10.133 s before and 7.201 s after, with the worker blocked before custody.
+Exact checkpoint, ordered results and History checks passed.
+
+In a separate full open per build, start a rail read and Pause all on
+receipt of the first frame. Both previously waited 13.015 s. Both
+returned within 12 ms of opening starting after the change. Those single
+observations are diagnostic. The behavioral tests stall reconstruction
+and require unrelated work to finish before allowing it to continue.
+No opening measurement changes the desktop exit gate.
+
 ## Reference profile and collection
 
 The BR-G-42 reference machine is Windows 11 Pro x64, i7-13700K

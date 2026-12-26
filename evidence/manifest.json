@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 72,
+  "next_id": 74,
   "records": [
     {
       "id": "EV-0001",
@@ -2407,6 +2407,87 @@
           "path": "c2-holdout.json",
           "bytes": 10974,
           "sha256": "c758c0195af9b1aff5b198a82816e0a6e09d2f341bd906ed8819178a68d6b1cb"
+        }
+      ]
+    },
+    {
+      "id": "EV-0072",
+      "title": "Saved Sync opening and concurrent controls at 90,000 completions",
+      "date": "2026-12-26",
+      "origin": "build/open-fixed final at e0dbc6b7 and baseline d438066b",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2250,
+          "sha256": "be5aa5f74b1119286ffb3ee1d6784dc9e0bf78213c381fc9baad1658fc657b47"
+        },
+        {
+          "path": "final-report.json",
+          "bytes": 3975,
+          "sha256": "54221be408b1379d2a7dd72d0ab147574a37b2687acd39b25ebdcc120284039f"
+        },
+        {
+          "path": "open_candidate.ps1",
+          "bytes": 522,
+          "sha256": "0138ed8e387c47b6a4f991a1e42d2e404ec6e010bfc2a9a43e1ab50324c2dca5"
+        },
+        {
+          "path": "open_command.py",
+          "bytes": 1814,
+          "sha256": "9917f9bdce2420d78526028ad3bf15d075ea5b088562006b92b05232cc77cd81"
+        },
+        {
+          "path": "open_measure.py",
+          "bytes": 4446,
+          "sha256": "784d0a365e3da61f3df3932a672fd158d07a69fb0e670c34097db7af26b3dd0d"
+        },
+        {
+          "path": "open_parity.py",
+          "bytes": 1709,
+          "sha256": "6f1259c5d4412e6d2d099175d2acc4f7fe9e5d3a3444e0b3b7c19a6a45029088"
+        },
+        {
+          "path": "open_recipe.txt",
+          "bytes": 2949,
+          "sha256": "52f82f615e008cff4256a23c160a2641c00fd9761df4cc7c305a9bddad346fe1"
+        },
+        {
+          "path": "open_report.py",
+          "bytes": 1856,
+          "sha256": "6871ccab4f6fcf89808d888546466172335e498809d7786141915a49f17d0998"
+        }
+      ]
+    },
+    {
+      "id": "EV-0073",
+      "title": "Post-C desktop exit preparation renewal",
+      "date": "2026-12-26",
+      "origin": "build/postc-calibration.json and build/postc-holdout.json at e0dbc6b7",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 1101,
+          "sha256": "78cd937319d21c9d2db263f67b72ec018af4f31906877339b296d58e791ca5d4"
+        },
+        {
+          "path": "postc-calibration-validation.json",
+          "bytes": 240,
+          "sha256": "395fe6ba4ef977f1eb9f272a6fc20f21e718d1980e3ec112c7da893a60294953"
+        },
+        {
+          "path": "postc-calibration.json",
+          "bytes": 3922,
+          "sha256": "8256380aa2fd3c5920c4959ae9349044da421589b7c2d4a320a187bd23091475"
+        },
+        {
+          "path": "postc-holdout-validation.json",
+          "bytes": 259,
+          "sha256": "42f5d0e746f22f0ab76f770f88406f07f4fb7929f2ccd6e8e49a6fe56f53125b"
+        },
+        {
+          "path": "postc-holdout.json",
+          "bytes": 10976,
+          "sha256": "3cae34f7f99a1532f63fd97bf60379cdd879964261e45b20aa939b465c804ab6"
         }
       ]
     }

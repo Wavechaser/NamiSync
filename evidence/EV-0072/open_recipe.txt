@@ -1,0 +1,44 @@
+Post-C saved Sync diagnostics on Windows build 26300, i7-13700K, CPython
+3.15.2 and SQLite 3.53.4, local F: volume, without WebView2. There was no
+load isolation. Each run was serial within this harness. The only authority
+for the two-second session-end budget remains the separate pause gate.
+
+To reproduce on the candidate checkout, use a fresh build workspace and
+copy open_measure.py, open_parity.py, open_report.py, open_command.py and open_candidate.ps1
+from this record to build/. In PowerShell from the repository root run:
+
+git archive --format=zip --output=build/open-baseline.zip d438066b namisync tools
+Expand-Archive -LiteralPath build/open-baseline.zip -DestinationPath build/open-baseline
+Push-Location build/open-baseline
+..\..\.venv\Scripts\python.exe -c "from tools.performance.pause_probe import sample,Path,json; p=Path('../open-fixed').resolve(); p.mkdir(); (p/'control.json').write_text(json.dumps(sample(p,90001,90000,7)))"
+Pop-Location
+.\.venv\Scripts\python.exe build/open_measure.py build/open-baseline d438066b controls full resume full resume full resume
+pwsh -NoProfile -File build/open_candidate.ps1 -Tag final
+.\.venv\Scripts\python.exe build/open_command.py build/open-baseline d438066b
+.\.venv\Scripts\python.exe build/open_command.py . final
+
+The fixture uses linked Verify and 90,001 synthetic 4 KiB copies, of
+which 90,000 have completed. The original baseline sample checks exact
+checkpoint and ordered result equality against its full reopen. Each timed
+run reopens that same saved task on a fresh interpreter and checks state,
+identities, plan fingerprint, counts, opening mark and History afterward.
+The report lists changed product file SHA-256 values in working-tree byte
+form relative to d438066b. The separately generated candidate fixture
+checks both full and Resume reconstruction against the original checkpoint
+and ordered items, and verifies History without duplicates or rejections.
+
+Time monotonic_ns after service restore through registry.open_saved_task
+(full) or registry._open_input(release=True) (Resume reconstruction).
+Resume omits the review, actual dispatcher release and subsequent worker
+execution. Peak bytes are process-lifetime PeakWorkingSetSize from Windows
+GetProcessMemoryInfo on return before postchecks. In a separate full run
+per revision, two threads start list_tasks and Pause all when the first
+frame becomes available. Latency starts when the thread wakes. Offsets and
+completion are relative to open entry. This one observation per control is
+diagnostic. The paused run requires no executor to acknowledge Pause all.
+Blocked reconstruction and sibling operations have separate behavior tests.
+
+The final two commands time one real Resume request per revision through
+registry.control_execution returning acceptance. A busy lock provider
+prevents the worker from touching the synthetic paths. After the timer,
+the driver pauses again and checks the saved task and History.

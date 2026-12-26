@@ -1,0 +1,125 @@
+{
+  "baseline": "d438066bcf5f4cfa41eac2a0dd1aab8997a16ffb",
+  "changed_sha256": {
+    "namisync/core/planning.py": "4e1bd9040a6fdb3dab5b9fa5bfed33da410a04d5eb18528940dcc3b76d7dd9c3",
+    "namisync/core/scalars.py": "a4e7a1092c033361acccebd48b19bf392966d31954fc3a212d522062893f5a2b",
+    "namisync/db/recovery.py": "24ebb72da8302806a481ea27ccdae0641ca8054ebd5b78a4e05e50172be64bc6",
+    "namisync/dispatcher/dispatcher.py": "7cd96d968b01991c814219c85f43f0b99dd3377cbf4a5402ca96fdfd5d2bf549",
+    "namisync/interfaces/service.py": "c77fc153de286778f0d5a79aa47ee97881d3f33343817272a731af8f3a8bb404",
+    "namisync/interfaces/task_port.py": "35324c8285cb4bb025ceedbe44d780d6360d1b8f06c33b1e65711556d79d2f37",
+    "namisync/interfaces/task_recovery.py": "b552f5662e68a5aac0ff777b8be8591e2915b3fc76f6da99d8cbb2b2cc7b50ea",
+    "namisync/interfaces/web/drain.py": "c28f9dee660490b9d0079b25789d1e6da1607bad2f4e8e4003e04ce7bb38d4d9",
+    "namisync/workflows/plan_projection.py": "d69ee9242986442ba71b55fe91cd65471e95fd70946b667e86c79496ecf3da46",
+    "namisync/workflows/queued.py": "175001cb5fff9e6dad98ea075c8df52999402fd1ace75bb71fccd21f04a1f7ad",
+    "namisync/workflows/runtime.py": "b16f1aba84d1e29f706feea63b948abbfe4520139f87eb6700587d821e88e30b",
+    "namisync/workflows/sync.py": "93c8ac94f818e353fdf770234b7c8611738af399293d9a3a654e798532fd8e88"
+  },
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+  "sqlite": "3.53.4",
+  "seed": 7,
+  "fixture": {
+    "task_id": "task-95741793b2b8413fb1cac8f485efdffd",
+    "session_id": "e276f33f856440fd8f846f709a314457",
+    "run_id": "5bc9b387063e44b68bacc8d00ac55829",
+    "plan_fingerprint": "80bfa3e6e58bea55d528a4d82f8d4c1ec712f789995a0ce02adac3619c52b4f0",
+    "operations": 90001,
+    "settled": 90000,
+    "evidence": 90000,
+    "items": 90000
+  },
+  "candidate_exact": {
+    "full": true,
+    "resume": true,
+    "history": true,
+    "task_id": "task-7035cba03a784320bad14b236f4f7b2f",
+    "session_id": "a1b0d4ddcd334dc3aa11dcf27fc61569",
+    "run_id": "e050b4af3f664a3791cd465b7b0d9d75",
+    "plan_fingerprint": "08da2460a708961d37532253e65a6aa411395385890fa9f131e1cc060d8f357e",
+    "operations": 90001,
+    "settled": 90000,
+    "evidence": 90000,
+    "items": 90000
+  },
+  "d438066b": {
+    "controls": {
+      "rail": {
+        "offset_ns": 5312100,
+        "elapsed_ns": 13015326200,
+        "completion_ns": 13020638300
+      },
+      "pause_all": {
+        "offset_ns": 5329800,
+        "elapsed_ns": 13015417900,
+        "completion_ns": 13020747700
+      },
+      "elapsed_ns": 13020530000
+    },
+    "full": {
+      "elapsed_ns": [
+        12927773100,
+        13617850300,
+        13670363900
+      ],
+      "median_ns": 13617850300,
+      "peak_bytes": [
+        645967872,
+        646823936,
+        646643712
+      ]
+    },
+    "resume": {
+      "elapsed_ns": [
+        11162410000,
+        11839207900,
+        12027677800
+      ],
+      "median_ns": 11839207900,
+      "peak_bytes": [
+        648335360,
+        647544832,
+        647172096
+      ]
+    }
+  },
+  "final": {
+    "controls": {
+      "rail": {
+        "offset_ns": 10977900,
+        "elapsed_ns": 38200,
+        "completion_ns": 11016100
+      },
+      "pause_all": {
+        "offset_ns": 10879800,
+        "elapsed_ns": 72400,
+        "completion_ns": 10952200
+      },
+      "elapsed_ns": 8888923000
+    },
+    "full": {
+      "elapsed_ns": [
+        8833570000,
+        8924026000,
+        8989604200
+      ],
+      "median_ns": 8924026000,
+      "peak_bytes": [
+        436006912,
+        436023296,
+        436301824
+      ]
+    },
+    "resume": {
+      "elapsed_ns": [
+        7196690700,
+        7126753600,
+        7213292500
+      ],
+      "median_ns": 7196690700,
+      "peak_bytes": [
+        359247872,
+        359059456,
+        360185856
+      ]
+    }
+  }
+}

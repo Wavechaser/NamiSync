@@ -991,32 +991,24 @@ scope.
 
 ### Post-C saved Sync opening
 
-Approved together after C closed at `d438066b`. Two independent commits
-share an integrated review. Neither reopens C nor starts D.
+Both approved outcomes closed after integrated review at `e0dbc6b7`.
+Segment C remains closed. Segment D has not started.
 
-- **Open coordination** — DesktopRecovery owns bounded committed reads,
-  TaskRecovery owns durable opening marks and current rail updates,
-  Dispatcher owns session publication and release eligibility. Service,
-  runtime and the desktop registry must discard abandoned work before
-  installing progress, selections or views. Prove with stalled reconstruction
-  in recovery and desktop tests that siblings can read, start and save,
-  bulk controls and exit can proceed, and same-task Stop, Close, Stay and
-  relaunch preserve settlement, warnings and single ownership. Challenge
-  late completion after cancellation and during shutdown. Update DATABASE,
-  DISPATCHER and INTERFACES where contracts change.
-- **Open cost** — Optimize queued input decoding, plan fingerprinting and
-  their direct presentation consumers locally. Challenge equivalence with
-  malformed and legacy inputs, ordered results, complete checkpoint and
-  History checks. Compare fresh 90,000-completion full open and Resume
-  reconstruction, control latency and peak working set against the same
-  fixture in PERFORMANCE. Require measured improvement. Eight seconds and
-  five seconds are diagnostic goals only.
+- **Open coordination** — [BUG-0508](BUGS.md#bug-0508) fixed. Short
+  [store reads](DATABASE.md) and private reconstruction let other tasks
+  finish work while opening is stalled. Tests cover sibling saves, bulk
+  controls, withdrawal, started settlement, both exit decisions, late
+  publication and relaunch. [INTERFACES](INTERFACES.md#reopening-saved-tasks)
+  and [DISPATCHER](DISPATCHER.md#holds-and-waits) own the behavior.
+- **Open cost** — Bounded fingerprinting, less duplicate validation and
+  fewer temporary objects reduced median full open and Resume reconstruction
+  at 90,000 completed copies. [Measurements](PERFORMANCE.md#opening-saved-work)
+  include concurrent controls, peak memory and exact recovery checks.
+  Full opening missed the diagnostic eight- and five-second goals.
 
-Retain C11 bounds, commitments, reviewed identity, selection and exit
-semantics. No new release policy, process-wide GC change or unrelated fixes.
-Run affected composition tests, ordinary suite, import checks, applicable
-desktop journeys and the unchanged 75,000-copy exit gate on integrated
-inputs. Standard safety and recurrence stops apply to both outcomes.
+The persisted format and release policy are unchanged. Composition,
+ordinary tests, installed desktop journeys and import checks passed.
+The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
 
 ### Segment D — Look Before Syncing
 
