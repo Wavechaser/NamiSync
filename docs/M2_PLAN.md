@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-26).** Segments A, G, S, B and C are closed.
-D, G25 and release remain proposed.
+Segment D is open for D1–D3 in order. D4–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -992,7 +992,7 @@ scope.
 ### Post-C saved Sync opening
 
 Both approved outcomes closed after integrated review at `e0dbc6b7`.
-Segment C remains closed. Segment D has not started.
+Segment C remains closed.
 
 - **Open coordination** — [BUG-0508](BUGS.md#bug-0508) fixed. Short
   [store reads](DATABASE.md) and private reconstruction let other tasks
@@ -1036,22 +1036,37 @@ unavailable drives and uneven folder sizes.
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
 No pauses yet. Compare the shared table and stale replies in B's ledger.
 
-- **M2-D1 Browse page and volume overview** (proposed). Add Browse beside
-  Sync and Integrity in Setup, with Compare folders above Storage. Deliver
-  the metadata-only volume list. Check refresh, unknown media, no disc,
-  a stalled network drive and exit during a query. Connect each scan
-  action as its workflow lands.
-- **M2-D2 Compare two folders and send to Sync** (proposed, after D1).
+- **M2-D1 Browse page and volume overview** (active, accepted 2026-12-26).
+  A7, A8 and B9 are complete. Deliver [Browse Setup](DESKTOP_UI.md#browse-setup)
+  and [volume reads](INTERFACES.md#volume-overview) together. At `9ed1aedb`
+  no archived M1 task or deferred scan belongs to this step.
+  - Core topology and native volume helpers own Windows facts. Workflow
+    composition supplies metadata only. The desktop query owner bounds
+    outstanding reads by letter across refreshes. Web commands and browser
+    validators own the bounded snapshot. Setup owns draft inputs and visible
+    refresh, the shared table owns interaction. No new session, saved task,
+    ledger operation, root authority or scan. Preserve locked drafts and
+    existing Sync and Integrity actions.
+  - Gate the feature commit on native and workflow cases, bridge catalog
+    and policy, Setup browser and static consumers, ordinary suite and
+    import contracts, desktop checks above and independent integrated review.
+    Challenge a missing property, error 21 and a blocked network query
+    through three seconds, refresh, late completion and exit. Check a
+    switched draft cannot receive a stale reply. Update BRIDGE and the
+    owners above with delivery. Apply AGENTS stops throughout D1–D3.
+- **M2-D2 Compare two folders and send to Sync** (active, accepted 2026-12-26, after D1).
   Use the planner's metadata comparison for fresh in-memory scans. Reuse
   Plan's tree, sorting, filtering and Details. Check time granularity,
   changed case, type conflicts, unreadable entries, row limits and a
   prefilled new Sync draft that leaves Browse open. Even a first visit
-  leaves the ledger absent.
-- **M2-D3 Record a comparison by choice** (proposed, after D2). Route both
+  leaves the ledger absent. Resolve this desktop requirement against
+  [B21 startup](INTERFACES.md#logging-and-host-startup) before implementation.
+- **M2-D3 Record a comparison by choice** (active, accepted 2026-12-26, after D2). Route both
   scans through ordinary Inventory only when the user opts in. Check
   evidence in Details, missing and stale rows, cancellation between sides
-  and switching back off. Settle how to report an incomplete pair before
-  acceptance. Recording alone never adopts a checksum.
+  and switching back off. On interruption identify each side's confirmed
+  Inventory outcome, preserve completed writes and flag the incomplete
+  pair. Never infer a completed recording from a start. No adoption.
 - **M2-D4 Adopt checksums in Browse** (proposed, after D3). Offer a separate
   [counted confirmation](#checksum-adoption) for a recorded comparison or
   a folder subtree, in either direction. Check filtered and collapsed
@@ -1372,13 +1387,12 @@ each recovery situation are in
 ### For Segment D
 
 **Browse page** (D1–D3, D6 and D9, user, 2026-11-19 to 2026-11-22,
-updated 2026-12-26). Add Browse as the third task type on
-[editable Setup](DESKTOP_UI.md#navigation). Stack two cards vertically.
+updated 2026-12-26). [Browse Setup](DESKTOP_UI.md#browse-setup) owns
+the two cards.
 
-- **Compare folders.** Use Setup's path fields, pickers and clear buttons
-  for A and B. Put Compare and Record in Inventory on one row below them.
-- **Storage.** A path box with Scan on one row, then the volume overview.
+- **Storage.**
   A path scans that folder. A volume row scans the whole volume.
+  Disk usage refuses remote roots and explains why.
 - **Moving between them.** A folder shown on Storage can be compared with
   another on the same page. Send to Sync opens a new, prefilled Sync draft
   and leaves Browse open. Compare symmetrically. The proposal
@@ -1417,8 +1431,7 @@ updated 2026-12-26). Add Browse as the third task type on
 - **While a scan runs** Browse home stays available. Resubmitting cancels
   the scan without confirmation. Wait for its [release](INTERFACES.md#replacing-a-task)
   before admitting the replacement. With recording on, cancellation leaves
-  any completed Inventory writes intact. The proposed D3 behavior is to
-  identify which side recorded and explain that the comparison is incomplete.
+  any completed Inventory writes intact. D3 owns incomplete pair reporting.
   A scan replacement never grants permission to adopt.
 - **Snapshots.** Rescan gives the current census. Browsing a comparison
   uses the snapshot. Adoption checks the recorded rows and never the files.
@@ -1440,38 +1453,8 @@ updated 2026-12-26). Add Browse as the third task type on
   columns sort depends on server and bridge support. Rows with no value in the
   sorted column sort last in both directions.
 
-**Volume overview** (D1; user, 2026-11-19). The Storage card lists each lettered
-volume, as Explorer's "This PC" does. It reads volume metadata only: no scan, no
-ledger.
-
-- Each row shows letter and label, space, disk type (SSD, HDD, optical,
-  removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
-  filesystem. Space reads "120 GB free of 1 TB" beside a used-space bar in the
-  progress bar's style, exposed as a meter, in the warning color when nearly
-  full. The bar's indeterminate animation shows a drive still being read or a
-  running disk usage scan. Clicking a row starts a volume-wide scan.
-- **Sources.** All but the total size and removability are read today: letters,
-  bus type and seek penalty in `core/disk_topology.py`; drive class, label,
-  serial and filesystem in root authority; free space in preflight, whose call
-  also returns total and used.
-- **Honest unknowns.** The label shows only what Windows reports, unlike
-  scheduling, which counts unknown and USB disks as spinning. A volume over
-  several disks, or a driver that does not answer, shows "Unknown". RAM disks
-  often report as fixed disks and are labelled only when Windows says so. USB
-  device strings name the bridge, not the media.
-- **No media.** Path queries fail with error 21. Show "No disc" when the drive
-  class is removable or optical, and "Not ready" for a fixed drive.
-- **Bounds.** Query each drive independently, off the UI thread, with a 3 s
-  deadline. An unreachable network path blocks for 13 s to over 120 s and cannot
-  be canceled, so use daemon threads (a pool worker would hold process exit)
-  with at most one outstanding query per drive. The row shows "Not responding"
-  while others render, and a late answer replaces it. Network drives are listed,
-  but Disk usage refuses remote roots and says so. The list refreshes on open
-  and on request.
-- **Measured** ([EV-0040](../evidence/EV-0040/README.md) `volume/`): every query
-  works unelevated, local ones answer in microseconds, and none wakes a sleeping
-  SATA disk. The seek-penalty property told the machine's HDDs from its SSDs. A
-  USB disk behind a bridge never entered standby, so USB is untested.
+Volume presentation belongs to [Browse Setup](DESKTOP_UI.md#browse-setup)
+and its reads to [Volume overview](INTERFACES.md#volume-overview).
 
 **Comparison** (D2 and D3, user, 2026-11-20 to 2026-11-22)
 

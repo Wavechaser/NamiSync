@@ -1741,7 +1741,7 @@ Presets and Recent pairs have no resize handles.
 The title strip shares the shell grid. Its title and optional development
 badge sit above the rail. The active selector starts at the work cards'
 left edge. Editable Setup uses its own "Task type" selector to switch
-between Sync and Integrity drafts. The same locks that prevent editing
+between Sync, Integrity and [Browse](#browse-setup) drafts. The same locks that prevent editing
 the form prevent switching modes. History, Locations and Database have
 their own selector. Settings and an empty work area hide all selectors.
 
@@ -1816,6 +1816,25 @@ row and the position, as reopening does: `carriedPresentation` (`review_commands
 carries both from the review it replaces, and the reread's window anchors the
 active node, so a node the new view hides marks no row and keys start from the
 first fully visible row. A new review, Plan again's included, opens as before.
+
+### Browse Setup
+
+D1 adds two stacked cards to editable Setup. Compare folders has A and B
+path fields with the Setup pickers and clear buttons, then Compare beside
+Record in Inventory (off by default). Storage has a path and Scan on one
+line, then Refresh and a sortable [volume overview](INTERFACES.md#volume-overview).
+Keep each draft's paths across mode switches. Enable Compare in D2,
+recording in D3 and folder and whole-volume scans in D6.
+
+- Each row shows letter and label, space, disk type (SSD, HDD, optical,
+  removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
+  filesystem. Space reads "120 GB free of 1 TB" beside a used-space bar in the
+  progress bar's style, exposed as a meter, in the warning color when nearly
+  full. The bar's indeterminate animation shows a drive still being read or a
+  running disk usage scan.
+- Show Unknown where Windows cannot identify a value. Missing sort values
+  come last in either direction. Error 21 means No disc for removable and
+  optical drives and Not ready for fixed drives.
 
 ### History page
 

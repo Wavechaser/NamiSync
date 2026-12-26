@@ -1659,6 +1659,26 @@ desktop (`DesktopGuidance`, `desktop_history`).
   the Database page, to check the databases and then restore a backup made before
   the damage.
 
+### Volume overview
+
+D1's [Browse Setup](DESKTOP_UI.md#browse-setup) reads lettered volumes
+on open and on request. Windows supplies drive class, label, filesystem and
+space. Use [disk topology](../namisync/core/disk_topology.py) for the
+letters, bus and seek penalty. No tree walk, ledger, recents or scheduling
+decision belongs to this query. Only a single known disk can supply a
+physical medium and connection. A USB bridge alone says nothing about
+the medium. Report RAM only when Windows identifies it.
+
+- **Bounds.** Query each drive independently, off the UI thread, with a 3 s
+  deadline. An unreachable network path blocks for 13 s to over 120 s and cannot
+  be canceled, so use daemon threads (a pool worker would hold process exit)
+  with at most one outstanding query per drive. The row shows "Not responding"
+  while others render, and a late answer replaces it. List network drives too.
+- **Measured** ([EV-0040](../evidence/EV-0040/README.md) `volume/`): every query
+  works unelevated, local ones answer in microseconds, and none wakes a sleeping
+  SATA disk. The seek-penalty property told the machine's HDDs from its SSDs. A
+  USB disk behind a bridge never entered standby, so USB is untested.
+
 ### Window frame
 
 `interfaces/web/frame.py` extends the page into the native caption area with
