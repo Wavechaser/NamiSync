@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Protocol
@@ -57,7 +58,6 @@ from namisync.workflows.presets import (
 from namisync.workflows.runtime import PruneRefused, PruneResult, PruneReview
 from namisync.workflows.views import (
     PhaseResultView,
-    ResultItemView,
     SavedSettingsView,
     SettingsSaveView,
     SemanticSettingsPatchView,
@@ -622,8 +622,10 @@ class TaskLifecyclePort(Protocol):
 
     def open_held_task(
         self, task_id: str, session_id: str,
-        install: Callable[[tuple[str, ...], tuple[ResultItemView, ...], PhaseResultView | None,
-                           frozenset[str] | None], None],
+        prepare: Callable[[tuple[str, ...], Iterable[Mapping[str, object]], PhaseResultView | None,
+                           frozenset[str] | None, tuple[PlanProjection, _PlanSelectionSummary, str, str] | None],
+                          Callable[[], None]], *,
+        check: Callable[[], None], guard: Callable[[], AbstractContextManager], review: bool,
     ) -> RestoredTask | None: ...
 
     def get_held_inventory(self, task_id: str, ledger_instance: str) -> InventoryPublication: ...

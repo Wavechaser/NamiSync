@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment C
 
+#### Open saved work without blocking other tasks (2026-12-26)
+
+Large saved Syncs rebuild faster and use less peak memory. The desktop
+can list, start, pause and save other tasks during opening. Exit preparation
+counts already saved work without waiting for the review to finish.
+
 #### Keep checked folders on their original drives (2026-12-26)
 
 Add pair waits for both folder checks. Setup refuses a different drive

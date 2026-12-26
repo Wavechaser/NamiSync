@@ -152,21 +152,44 @@ class TaskRecovery:
     def open(self, saved: RecoveryTask, load):
         with self._lock:
             tasks = list(self.tasks)
-            index = next(i for i, task in enumerate(tasks) if task.session_id == saved.session_id)
-            task = tasks[index]
-            if task.queue is None:
+            task = next((task for task in tasks if task.task_id == saved.task_id), None)
+            if task is None or task.queue is None or task.queue.resuming or saved.queue is None:
                 raise RecoveryRefused("Saved work is no longer available.")
-            tasks[index] = replace(task, queue=replace(task.queue, opening=True))
+            # Reconciliation may have updated the audit gap. An earlier
+            # refused or interrupted open can also leave a different mark.
+            queue = replace(saved.queue, audit_gap=task.queue.audit_gap, opening=task.queue.opening)
+            if replace(saved, queue=queue) != task:
+                raise RecoveryRefused("Saved work is no longer available.")
+            marked = replace(task, queue=replace(task.queue, opening=True))
+            tasks[tasks.index(task)] = marked
             self._save(tasks)
-            marked = tasks[index]
-            tasks[index] = replace(task, queue=replace(task.queue, opening=False))
-            try:
-                result = load(marked)
-            except RecoveryRefused:
-                self._save(tasks)
-                raise
-            self._save(tasks)
-            return result
+        try:
+            result = load(marked)
+        except RecoveryRefused:
+            self.finish_open(marked)
+            raise
+        except Exception:
+            # Stop can consume a never-started hold between two reads,
+            # including before the first page or the Plan lookup.
+            with self._lock:
+                if not self._uncertain and not any(task is marked for task in self.tasks):
+                    raise RecoveryRefused("Saved work is no longer available.") from None
+            raise
+        self.finish_open(marked)
+        return result
+
+    def finish_open(self, marked: RecoveryTask, *, invalid: bool = False) -> None:
+        # Sibling commits retain the immutable row. A successor, even with
+        # identical metadata, owns its own input and opening mark.
+        with self._lock:
+            tasks = list(self.tasks)
+            for index, task in enumerate(tasks):
+                if task is marked:
+                    queue = None if invalid else replace(task.queue, opening=False)
+                    tasks[index] = replace(task, queue=queue)
+                    self._save(tasks)
+                    return
+            raise RecoveryRefused("Saved work is no longer available.")
 
     def release(
         self, task_id: str, session_id: str, last_run: str | None, degraded: bool,

@@ -35,6 +35,171 @@ def _paused(root, service, registry):
     return _await_pause(service, run.session_id)
 
 
+@pytest.mark.parametrize("action", ["stop", "close"])
+def test_withdraw_held_during_bulk_open(tmp_path, monkeypatch, action):
+    run_child(_CHILD, str(tmp_path), "held", "exit")
+    with _desktop(tmp_path) as (service, registry, store), ThreadPoolExecutor(2) as pool:
+        saved, = store.read()
+        ids = saved.task_id, saved.session_id
+        entered, release = Event(), Event()
+        load = store.load
+
+        def stalled(task):
+            entered.set()
+            assert release.wait(10)
+            yield from load(task)
+
+        monkeypatch.setattr(store, "load", stalled)
+        opening = pool.submit(registry.control_all_tasks, "resume")
+        try:
+            assert entered.wait(5)
+            if action == "stop":
+                assert pool.submit(registry.control_execution, *ids, "cancel").result(5).accepted
+            else:
+                pool.submit(registry.request_task_close, *ids).result(5)
+            _wait_terminal_snapshot(registry, *ids)
+            _release_terminal(registry, *ids)
+            registry.close_task(*ids)
+        finally:
+            release.set()
+        assert opening.result(5).resumed == 0
+        assert not store.read() and not service._plan_selections
+        assert not registry._plan_views
+        assert not list((tmp_path / "target").iterdir())
+
+
+@pytest.mark.parametrize("decision", ["stay", "bulk-stay", "exit", "stop", "close"])
+def test_open_stream_does_not_own_the_desktop(tmp_path, monkeypatch, decision):
+    with _desktop(tmp_path) as (service, registry, store):
+        _paused(tmp_path, service, registry)
+        saved, = store.read()
+    with _desktop(tmp_path) as (service, registry, store), ThreadPoolExecutor(3) as pool:
+        entered, release = Event(), Event()
+        load = store.load
+        calls = []
+
+        def stalled(task):
+            with closing(load(task)) as frames:
+                yield next(frames)
+                calls.append(task.session_id)
+                entered.set()
+                assert release.wait(20)
+                yield from frames
+
+        monkeypatch.setattr(store, "load", stalled)
+        ids = saved.task_id, saved.session_id
+        if decision == "stay":
+            opening = pool.submit(registry.control_execution, *ids, "resume")
+        elif decision == "bulk-stay":
+            opening = pool.submit(registry.control_all_tasks, "resume")
+        else:
+            opening = pool.submit(registry.open_saved_task, *ids)
+
+        def sibling():
+            assert len(registry.list_tasks().tasks) == 1
+            registry.control_all_tasks("pause")
+            assert registry.control_all_tasks("resume").resumed == 0
+            other = _pause_integrity(service, registry, tmp_path / "source")
+            _await_pause(service, other.session_id)
+            first, second = store.read()
+            assert first.queue.opening and second.queue.held
+            assert service.prepare_desktop_exit() == DesktopExit(paused=2)
+            if decision == "exit":
+                registry.begin_close()
+            else:
+                service.stay_open()
+            return second
+
+        try:
+            assert entered.wait(10)
+            second = pool.submit(sibling).result(10)
+            if decision in ("stop", "close"):
+                stop = (pool.submit(registry.request_task_close, *ids) if decision == "close"
+                        else pool.submit(registry.control_execution, *ids, "cancel"))
+                assert not stop.done()
+        finally:
+            release.set()
+        if decision == "exit":
+            with pytest.raises(RecoveryRefused):
+                opening.result(5)
+            assert not service._plan_selections
+            assert not registry._plan_views
+        elif decision in ("stay", "bulk-stay"):
+            result = opening.result(5)
+            assert not (result.accepted if decision == "stay" else result.resumed)
+            assert store.read() == (saved, second)
+            assert registry.control_execution(*ids, "resume").accepted
+            _wait_terminal_snapshot(registry, *ids)
+        else:
+            opening.result(5)
+            stop.result(5)
+            _wait_terminal_snapshot(registry, *ids)
+            assert service._dispatcher.get(saved.session_id).state == "canceled"
+        assert calls == [saved.session_id]
+        assert store.read()[1] == second
+    if decision == "exit":
+        with _desktop(tmp_path) as (service, registry, store):
+            assert store.read() == (saved, second)
+            registry.open_saved_task(*ids)
+
+
+@pytest.mark.parametrize("interrupt", ["shutdown", "observer"])
+def test_late_review_is_never_installed(tmp_path, monkeypatch, interrupt):
+    from types import SimpleNamespace
+    from namisync.interfaces.web.bridge import AdmissionGranted, BridgeDispatcher
+    from namisync.interfaces.web.commands import production_command_specs
+    from namisync.interfaces.web.host import _desktop_close_hooks, _quiesce_desktop
+    from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
+
+    with _desktop(tmp_path) as (service, registry, store):
+        _paused(tmp_path, service, registry)
+        saved, = store.read()
+    with _desktop(tmp_path) as (service, registry, store), ThreadPoolExecutor(2) as pool:
+        commands = production_command_specs(
+            picker=lambda: None, slots=SimpleNamespace(), registry=registry, cosmetics=SimpleNamespace(),
+            shell_ready=lambda _: None, readiness_echo=lambda *_: True,
+        )
+        bridge = BridgeDispatcher(document=SimpleNamespace(require_trusted=lambda: None), commands=commands,
+                                  admit=lambda _: AdmissionGranted(ReadinessContext(CommandPhase.OPEN, 0)))
+        task = registry._tasks[saved.task_id]
+        entered, release, waiting = Event(), Event(), Event()
+        project = service._project_plan
+
+        def stalled(*args):
+            result = project(*args)
+            entered.set()
+            assert release.wait(15)
+            return result
+
+        monkeypatch.setattr(service, "_project_plan", stalled)
+        opening = pool.submit(bridge.dispatch, json.dumps({
+            "schema_version": 1, "request_id": "ab"*16, "command": "open_saved_task",
+            "payload": {"task_id": saved.task_id, "session_id": saved.session_id},
+        }))
+        try:
+            assert entered.wait(5)
+            if interrupt == "shutdown":
+                assert service.prepare_desktop_exit() == DesktopExit(paused=1)
+                close = pool.submit(_quiesce_desktop, _desktop_close_hooks(bridge, registry, service),
+                                    after_waiters_wake=waiting.set)
+                assert waiting.wait(5) and not close.done()
+            else:
+                task.sink(task.generation).fail(saved.session_id)
+        finally:
+            release.set()
+        if interrupt == "shutdown":
+            close.result(5)
+        assert not opening.result(5)["ok"]
+        assert task.unopened and not task.execution_operation_results
+        assert not registry._plan_views and not service._plan_selections
+        runtime = service._runtime
+        assert not runtime._plans and not runtime._packed_plans._plans
+        assert saved.request_id not in runtime._execution_started
+        assert saved.request_id not in runtime._execution_ledger
+        assert not service._dispatcher._item_events[saved.session_id]
+        assert store.read() == (saved,)
+
+
 @pytest.mark.parametrize("reopen", [False, True])
 @pytest.mark.parametrize("bulk", [False, True])
 def test_offline_resume_keeps_run_until_explicit_retry(tmp_path, reopen, bulk):

@@ -38,6 +38,9 @@ _STORE = "CREATE TABLE owner (identity BLOB NOT NULL)"
 _INPUTS = ("CREATE TABLE inputs (session TEXT, ordinal INTEGER, body BLOB NOT NULL, "
            "PRIMARY KEY(session,ordinal)) WITHOUT ROWID")
 _VERSION = 2
+# Bound lock time and buffering for both tiny legacy frames and large blocks.
+_READ_FRAMES = 1024
+_READ_BYTES = 4 * 1024 * 1024
 _ID = re.compile("[0-9a-f]{32}")
 _TASK = re.compile("task-[0-9a-f]{32}")
 
@@ -463,28 +466,48 @@ class DesktopRecovery:
                 raise RecoveryUncertain("Could not confirm the saved task change.") from error
 
     def load(self, task: RecoveryTask) -> Iterator[bytes]:
-        """Read one bounded input, only after its opening mark was committed."""
-        reading_input = False
+        """Read a marked input in short transactions. Only exhaustion verifies it."""
+        index = 0
+        done = False
         try:
-            with self._lock, closing(self._connect()) as conn:
-                conn.execute("BEGIN")
-                if not task.queue.opening or task not in tuple(_tasks(conn)):
-                    raise RecoveryUncertain("Saved work changed while opening.")
-                conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_RECOVERY_FRAME + 1024)
-                digest = _checksum(conn, task)
-                reading_input = True
-                rows = conn.execute(
-                    "SELECT ordinal,body FROM inputs WHERE session=? ORDER BY ordinal", (task.session_id,),
-                )
-                receipt = next(rows, None)
-                for index, (ordinal, frame) in enumerate(rows):
-                    if ordinal != index or type(frame) is not bytes or len(frame) > MAX_RECOVERY_FRAME:
-                        raise ValueError("invalid saved input frame")
+            while not done:
+                reading_input = False
+                frames = []
+                size = 0
+                with self._lock, closing(self._connect()) as conn, closing(conn.cursor()) as rows:
+                    conn.execute("BEGIN")
+                    if not task.queue.opening or task not in tuple(_tasks(conn)):
+                        raise RecoveryUncertain("Saved work changed while opening.")
+                    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_RECOVERY_FRAME + 1024)
+                    if not index:
+                        digest = _checksum(conn, task)
+                        reading_input = True
+                        rows.execute(
+                            "SELECT ordinal,body FROM inputs WHERE session=? ORDER BY ordinal", (task.session_id,),
+                        )
+                        receipt = next(rows, None)
+                    else:
+                        reading_input = True
+                        rows.execute(
+                            "SELECT ordinal,body FROM inputs WHERE session=? AND ordinal>? ORDER BY ordinal",
+                            (task.session_id, index - 1),
+                        )
+                    for ordinal, frame in rows:
+                        if ordinal != index or type(frame) is not bytes or len(frame) > MAX_RECOVERY_FRAME:
+                            raise ValueError("invalid saved input frame")
+                        frames.append(frame)
+                        index += 1
+                        size += len(frame)
+                        if size >= _READ_BYTES or len(frames) >= _READ_FRAMES:
+                            break
+                    else:
+                        done = True
+                for frame in frames:
                     digest.update(len(frame).to_bytes(4))
                     digest.update(frame)
                     yield frame
-                if receipt != (-1, digest.digest()):
-                    raise ValueError("saved input is missing or changed")
+            if receipt != (-1, digest.digest()):
+                raise ValueError("saved input is missing or changed")
         except (sqlite3.Error, OSError) as error:
             if reading_input and getattr(error, "sqlite_errorcode", -1) & 255 == sqlite3.SQLITE_CORRUPT:
                 raise ValueError("corrupt saved input") from error

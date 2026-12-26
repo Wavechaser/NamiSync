@@ -158,7 +158,7 @@ from namisync.workflows.views import (
     SessionRecordView,
     inventory_row_view,
     inventory_current_detail,
-    result_item_view,
+    result_item_to_dict,
     session_event_view,
     session_record_view,
     terminal_result_event_data,
@@ -682,21 +682,25 @@ class NamiSyncService:
         if self._recovery is not None:
             self._dispatcher.quiesce_queue()
 
-    def open_held_task(self, task_id, session_id, install):
+    def open_held_task(self, task_id, session_id, prepare, *, check, guard, review):
         """Install the exact committed selection before dispatcher release."""
         invalid = None
+        state = install = publish_input = None
 
         def load(saved):
-            nonlocal invalid
+            nonlocal invalid, state, install, publish_input
             if saved.task_id != task_id:
                 raise TaskUnavailableError("task is unavailable")
             try:
-                checkpoint, artifact, items, progress = self._runtime.load_input(saved)
+                checkpoint, artifact, items, progress, publish_input = self._runtime.load_input(saved, check)
             except (StopIteration, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+                check()
                 if saved.queue.started_at is None:
-                    raise
+                    raise RecoveryRefused("The saved input is invalid. Stop this task and retry from Setup.") from None
                 invalid = saved
                 raise
+            check()
+            projection = None
             if artifact is not None:
                 execution = saved.execution
                 token = self._lifecycle.require_plan(execution.plan_request_id)
@@ -704,9 +708,8 @@ class NamiSyncService:
                     artifact, token, execution.revision, artifact.user_deselected, "committed",
                     ExecutionSession(saved.request_id, session_id), artifact.decision,
                 )
-                with self._lock:
-                    self._plan_selections[token.request_id] = state
-                self._runtime.save_plan(artifact)
+                if review:
+                    projection, _ = self._project_plan(token.request_id, state, artifact, check)
                 scope = tuple(op.op_id for op in artifact.plan.operations)
                 rows = None
             else:
@@ -714,25 +717,41 @@ class NamiSyncService:
                 rows = None if checkpoint.selection_paths is None else frozenset(
                     key.partition(":")[2] for key in checkpoint.selection_item_ids
                 )
-            install(scope, tuple(result_item_view(item) for item in items), progress, rows)
+            install = prepare(scope, map(result_item_to_dict, items), progress, rows, projection)
+            check()
             return checkpoint, items
 
+        def publish():
+            with guard():
+                publish_input()
+                if state is not None:
+                    with self._lock:
+                        self._plan_selections[state.plan_token.request_id] = state
+                install()
+
         try:
-            self._dispatcher.open_held(session_id, lambda saved: self._recovery.open(saved, load))
+            self._dispatcher.open_held(session_id, lambda saved: self._recovery.open(saved, load), publish=publish)
         except Exception:
             if invalid is None:
                 raise
-        if invalid is not None:
-            self._recovery.clear(session_id)
-            self._observer.release(session_id)
-            self._dispatcher.close(session_id, invalid_pause=True)
-            restored = RestoredTask(
-                replace(invalid, queue=None, degraded=True), INVENTORY_KIND if invalid.options is None else PLAN_KIND,
-                tuple(TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
-                      for folder in invalid.folders), interrupted=True,
-            )
-            self._lifecycle.interrupt_saved_task(restored)
-            return restored
+            retiring = False
+            try:
+                with guard():
+                    retiring = True
+                    self._recovery.finish_open(invalid, invalid=True)
+                    self._observer.release(session_id)
+                    self._dispatcher.close(session_id, invalid_pause=True)
+                    restored = RestoredTask(
+                        replace(invalid, queue=None, degraded=True), INVENTORY_KIND if invalid.options is None else PLAN_KIND,
+                        tuple(TaskSetupLocationView(unmounted_location_text(folder.relative_path, folder.volume_id.serial))
+                              for folder in invalid.folders), interrupted=True,
+                    )
+                    self._lifecycle.interrupt_saved_task(restored)
+                    return restored
+            except RecoveryRefused:
+                if not retiring:
+                    self._recovery.finish_open(invalid)
+                raise
 
     def discard_repair_blockers(self, confirm: Callable[[str], bool]) -> None:
         self._runtime.discard_repair_blockers(lambda: confirm(
@@ -2536,6 +2555,21 @@ class NamiSyncService:
         """Return one immutable projection bound to the current plan artifact."""
 
         state, artifact = self._selection_state(request_id)
+        result, user_deselected = self._project_plan(request_id, state, artifact)
+        summary = result[1]
+        if self._runtime.get_plan(request_id) is not artifact:
+            raise ValueError("plan changed before review projection")
+        with self._lock:
+            if (
+                self._plan_selections.get(request_id) is not state
+                or state.user_deselected != user_deselected
+                or state.revision != summary.revision
+                or state.phase != summary.state
+            ):
+                raise ValueError("selection changed before review projection")
+        return result
+
+    def _project_plan(self, request_id, state, artifact, check=None):
         with self._lock:
             user_deselected = state.user_deselected
             decision = self._selection_decision_locked(state, artifact)
@@ -2562,24 +2596,14 @@ class NamiSyncService:
             request_id,
             artifact,
             user_deselected=user_deselected,
-            selection_decision=decision,
+            selection_decision=decision, checkpoint=check,
         )
-        if self._runtime.get_plan(request_id) is not artifact:
-            raise ValueError("plan changed before review projection")
-        with self._lock:
-            if (
-                self._plan_selections.get(request_id) is not state
-                or state.user_deselected != user_deselected
-                or state.revision != summary.revision
-                or state.phase != summary.state
-            ):
-                raise ValueError("selection changed before review projection")
         return (
             projection,
             summary,
             artifact.request.source_path,
             artifact.request.target_path,
-        )
+        ), user_deselected
 
     def get_plan_selection_phase(self, request_id: str, expected_revision: int) -> str:
         """Project the phase of a cached review without rebuilding its selection."""

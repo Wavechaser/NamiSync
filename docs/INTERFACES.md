@@ -999,6 +999,19 @@ When a previous opening did not finish, wait for Open anyway and skip
 that task in Resume all. Stop can withdraw a never-started admission
 without opening it, including one whose previous load died.
 
+One task owns its opening until the handler returns. Other individual
+requests for its input wait on that task alone. Resume all passes an
+opening already in progress and counts only loaded sessions at release.
+The service rebuilds the checkpoint and review privately. Only the same
+live task generation and held admission can install progress, results,
+selection, caches and views. Resume and Stop omit the review. A sibling
+save can finish during decoding without changing the opening task.
+
+Exit preparation counts the durable hold or pause immediately. Confirmed
+close signals opening handlers to abandon work at reconstruction checkpoints.
+The host still drains handlers before releasing the store. Clean abandonment
+clears the opening mark if the same saved input remains current.
+
 For a started Sync or integrity pause, the dispatcher first excludes unopened
 continuations from the atomic cancellation of the other sessions. Stop
 all then opens, cancels and waits for settlement of each excluded session

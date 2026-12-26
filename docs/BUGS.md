@@ -2667,6 +2667,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0508"></a>
+
+- MODERATE - FIXED (2026-12-26). Saved task opening contention. Opening a
+  paused Sync with 90,000 completed copies blocked rail reads and Pause all
+  for the full reconstruction. The desktop, dispatcher and recovery store
+  held shared locks across decoding and review construction. The store now
+  yields verified-on-exhaustion input from short transactions. One loader
+  builds private state and publishes only to the original live admission.
+  Checked sibling starts and saves, bulk controls, withdrawal, started
+  settlement and both exit decisions with reconstruction stalled.
+
 <a id="bug-0502"></a>
 
 - MINOR - FIXED (2026-12-26). Saved task opening mark retention. A refused

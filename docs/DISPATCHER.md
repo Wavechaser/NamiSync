@@ -263,6 +263,11 @@ still-running (cannot pause) sessions; canceling, paused and terminal sessions
 count nowhere. Resume all releases, in admission order, every session that a
 user resume may release, after the desktop opens eligible saved inputs.
 A `PAUSED` session must be loaded and have no accepted cancel.
+Reconstruction leaves the session unopened and holds no publication
+lock. Publication takes that lock and checks the original record is
+still current, unopened and outside quiescence before installing the
+adapter state, ordered results and checkpoint. Withdrawal of a hold
+during reconstruction therefore wins over a late opening.
 A cancel accepted during `PAUSING` moves the session to `CANCELING` only when
 its paused worker retires, after `PAUSED` is published. In that window single
 resume refuses with `ILLEGAL_STATE` and Resume all counts the session nowhere,

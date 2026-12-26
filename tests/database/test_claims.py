@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import replace
 import sqlite3
@@ -217,6 +218,52 @@ def opened_pause():
     queue = RecoveryQueue(3, NOW, "host", None, None, 1, held=True, started_at=NOW, opening=True)
     return RecoveryTask("task-" + "1"*32, (RecoveryFolder(VolumeId("1", "NTFS"), ""),),
                         None, "verify", "2"*32, "3"*32, True, ledger_instance_id="4"*32, queue=queue)
+
+
+def test_sibling_can_commit_between_saved_input_frames(tmp_path, opened_pause):
+    task = opened_pause
+    other = replace(task, task_id="task-" + "5"*32, session_id="6"*32, request_id="7"*32,
+                    queue=replace(task.queue, order=4))
+    body = tuple(index.to_bytes(4) for index in range(2300))
+    with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (task,), body)
+        with ThreadPoolExecutor(1) as pool, closing(store.load(task)) as frames:
+            assert next(frames) == body[0]
+            pool.submit(store.commit, (task,), (task, other), [b"other"]).result(timeout=3)
+            assert tuple(frames) == body[1:]
+        assert tuple(store.load(other)) == (b"other",)
+
+
+def test_read_window_cannot_skip_an_invalid_ordinal(tmp_path, opened_pause, monkeypatch):
+    monkeypatch.setattr(recovery_module, "_READ_FRAMES", 1)
+    with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (opened_pause,), [b"head", b"tail"])
+        with closing(sqlite3.connect(store.path)) as conn:
+            conn.execute("INSERT INTO inputs VALUES (?,0.5,?)", (opened_pause.session_id, b"extra"))
+            conn.commit()
+        with pytest.raises(ValueError, match="invalid saved input frame"):
+            tuple(store.load(opened_pause))
+
+
+def test_read_window_keeps_the_initial_checksum(tmp_path, opened_pause, monkeypatch):
+    task = opened_pause
+    monkeypatch.setattr(recovery_module, "_READ_BYTES", 4)
+    with closing(DesktopRecovery(tmp_path / "recovery.db")) as store:
+        store.prepare(lambda item: None, pytest.fail)
+        store.publish()
+        store.commit((), (task,), [b"head", b"old"])
+        with closing(store.load(task)) as frames:
+            assert next(frames) == b"head"
+            used = replace(task, queue=replace(task.queue, resuming=True, opening=False))
+            store.commit((task,), (used,))
+            store.commit((used,), (task,), [b"head", b"new"])
+            with pytest.raises(ValueError, match="missing or changed"):
+                tuple(frames)
+        assert tuple(store.load(task)) == (b"head", b"new")
 
 
 def test_retire_damaged_input_preserves_readable_sibling_until_its_own_retirement(tmp_path, opened_pause):

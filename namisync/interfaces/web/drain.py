@@ -7,6 +7,7 @@ import logging
 from collections import OrderedDict
 from copy import deepcopy
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from threading import Condition, Lock
 from time import monotonic
@@ -352,6 +353,7 @@ class _TaskState:
     setup_folders: tuple[TaskSetupLocationView, ...] = ()
     restored: RestoredTask | None = None
     unopened: bool = False
+    opening: bool = False
     opening_failed: bool = False
     restored_check: bool = False
     delivery_retiring: bool = False
@@ -674,65 +676,110 @@ class TaskRegistry:
     def open_saved_task(self, task_id: str, session_id: str) -> None:
         self._open_input(self._require_task(task_id, session_id), explicit=True)
 
-    def _open_input(self, task: _TaskState, *, explicit=False, release=False):
+    def _open_input(self, task: _TaskState, *, explicit=False, release=False, skip_busy=False):
         with task.condition:
-            if not task.unopened or task.terminal_record is not None or task.closing:
+            if not task.unopened:
+                return
+            session_id, generation = task.session_id, task.generation
+            if skip_busy and task.opening:
+                return
+            task.condition.wait_for(lambda: not task.opening or task.closing)
+            if task.closing or task.session_id != session_id or task.generation != generation:
+                raise RecoveryRefused("Saved work is no longer available.")
+            if not task.unopened or task.terminal_record is not None:
                 return
             if task.opening_failed and not explicit:
                 raise RecoveryRefused("This task did not finish opening. Select Open anyway.")
-            view = None
-            installed = False
+            revision = task.execution_revision
+            staged = replace(task, execution_operation_results={}, execution_integrity_results={})
+            if task.restored_check:
+                original = task.ordinary_integrity
+                revision = original.revision
+                staged.ordinary_integrity = replace(
+                    original, items={}, path_rows=None if original.path_rows is None else {}, row_paths={},
+                )
+            task.opening = True
 
-            def install(scope, items, progress, frozen_rows):
-                nonlocal view, installed
-                if task.restored_check:
-                    original = task.ordinary_integrity
-                    subjects = CopiedSubjectScope(scope)
-                    if frozen_rows is None:
-                        original.copied_scope = subjects
-                    else:
-                        original.membership = frozen_rows
-                    original.asked = subjects.path_keys
-                    for item in items:
-                        original.add(asdict(item))
-                    if not release:
-                        publication = self._lifecycle.get_held_inventory(task.task_id, original.ledger_instance)
-                        projection = publication.projection
-                        view = InventoryReviewState(
-                            task.task_id, task.request_id, projection, task.setup_folders[-1].display,
-                            None, None, None, scan_scope=None, selected_row_ids=self._saved_rows(task, projection),
-                            ledger_instance=original.ledger_instance,
-                        )
+        def check():
+            if (self._closing or task.closing or task.generation != generation
+                    or task.session_id != session_id or task.terminal_record is not None):
+                raise RecoveryRefused("Saved work is no longer available.")
+
+        @contextmanager
+        def guard():
+            with task.condition:
+                check()
+                current = task.ordinary_integrity.revision if staged.restored_check else task.execution_revision
+                if current != revision or not task.unopened:
+                    raise RecoveryRefused("Saved work changed while opening. Try again.")
+                yield
+
+        def prepare(scope, items, progress, frozen_rows, projection):
+            view = None
+            if staged.restored_check:
+                original = staged.ordinary_integrity
+                subjects = CopiedSubjectScope(scope)
+                if frozen_rows is None:
+                    original.copied_scope = subjects
                 else:
-                    task.execution_membership = dict.fromkeys(scope)
-                    for item in items:
-                        kind = "ItemOutcome" if isinstance(item, OperationItemView) else "IntegrityOutcome"
-                        task._reduce_execution_fact(kind, asdict(item))
-                    if not release:
-                        view = self._new_plan_view(task.task_id, task.plan_request_id)
+                    original.membership = frozen_rows
+                original.asked = subjects.path_keys
+                for item in items:
+                    check()
+                    original.add(item)
+                if not release:
+                    publication = self._lifecycle.get_held_inventory(staged.task_id, original.ledger_instance)
+                    projection = publication.projection
+                    view = InventoryReviewState(
+                        staged.task_id, staged.request_id, projection, staged.setup_folders[-1].display,
+                        None, None, None, scan_scope=None, selected_row_ids=self._saved_rows(staged, projection),
+                        ledger_instance=original.ledger_instance,
+                    )
+            else:
+                staged.execution_membership = dict.fromkeys(scope)
+                for item in items:
+                    check()
+                    kind = "ItemOutcome" if item["item_type"] == "operation" else "IntegrityOutcome"
+                    staged._reduce_execution_fact(kind, item)
+                if not release:
+                    view = self._plan_view(staged.task_id, staged.plan_request_id, projection)
+
+            def install():
+                if staged.restored_check:
+                    task.ordinary_integrity = staged.ordinary_integrity
+                else:
+                    task.execution_membership = staged.execution_membership
+                    task.execution_operation_results = staged.execution_operation_results
+                    task.execution_integrity_results = staged.execution_integrity_results
+                    task.execution_revision = staged.execution_revision
                 if progress is not None:
                     task.presentation_state = task.presentation_state.restore_progress(progress)
-                    task.condition.notify_all()
-                installed = True
-
-            try:
-                interrupted = self._lifecycle.open_held_task(task.task_id, task.session_id, install)
-            except (StopIteration, ValueError, TypeError, KeyError, AttributeError, RecursionError):
-                raise RecoveryRefused("The saved input is invalid. Stop this task and retry from Setup.") from None
-            if interrupted is not None:
-                task.generation += 1
-                task.restored = interrupted
-                task.unopened = task.opening_failed = task.restored_check = False
-                task.session_id = task.request_id = task.session_kind = None
-                task.execution_session_id = task.plan_request_id = None
-                task.ordinary_integrity = task.presentation_state = None
-                task.condition.notify_all()
-                raise RecoveryRefused("Saved progress is invalid. Retry from Setup.")
-            if installed:
                 if view is not None:
-                    views = self._inventory_views if task.restored_check else self._plan_views
+                    views = self._inventory_views if staged.restored_check else self._plan_views
                     views[task.task_id] = view
                 task.unopened = task.opening_failed = False
+
+            return install
+
+        try:
+            interrupted = self._lifecycle.open_held_task(
+                task.task_id, session_id, prepare, check=check, guard=guard, review=not release,
+            )
+            if interrupted is not None:
+                with guard():
+                    task.generation += 1
+                    task.restored = interrupted
+                    task.unopened = task.opening_failed = task.restored_check = False
+                    task.session_id = task.request_id = task.session_kind = None
+                    task.execution_session_id = task.plan_request_id = None
+                    task.ordinary_integrity = task.presentation_state = None
+                raise RecoveryRefused("Saved progress is invalid. Retry from Setup.")
+        except (StopIteration, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            raise RecoveryRefused("The saved input is invalid. Stop this task and retry from Setup.") from None
+        finally:
+            with task.condition:
+                task.opening = False
+                task.condition.notify_all()
 
     @staticmethod
     def _saved_rows(task, projection):
@@ -1975,9 +2022,11 @@ class TaskRegistry:
                 )
 
     def _new_plan_view(self, task_id: str, request_id: str) -> PlanReviewState:
-        projection, selection, source_path, target_path = (
-            self._lifecycle.get_plan_projection(request_id)
-        )
+        return self._plan_view(task_id, request_id, self._lifecycle.get_plan_projection(request_id))
+
+    @staticmethod
+    def _plan_view(task_id, request_id, data):
+        projection, selection, source_path, target_path = data
         return PlanReviewState(
             task_id=task_id,
             request_id=request_id,
@@ -2811,7 +2860,7 @@ class TaskRegistry:
             for task in tasks:
                 if task.unopened and not task.opening_failed:
                     try:
-                        self._open_input(task, release=True)
+                        self._open_input(task, release=True, skip_busy=True)
                     except RecoveryRefused:
                         # A still-unopened task cannot be released by the dispatcher.
                         continue
@@ -3254,8 +3303,6 @@ class TaskRegistry:
             self._lifecycle.quiesce_queue()
         with self._condition:
             self._closing = True
-            self._plan_views.clear()
-            self._inventory_views.clear()
             tasks = tuple(self._tasks.values()) + tuple(self._provisional.values())
             for command_id, response in tuple(self._start_responses.items()):
                 if (
@@ -3270,6 +3317,9 @@ class TaskRegistry:
                 task.closing = True
                 task.generation += 1
                 task.condition.notify_all()
+        with self._condition:
+            self._plan_views.clear()
+            self._inventory_views.clear()
 
     def release_terminal_session(
         self,

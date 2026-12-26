@@ -1447,9 +1447,9 @@ def test_stop_all_withdraws_before_opening_and_settles_one_pause_at_a_time():
             skipped.extend(("a", "b", "c"))
             return service_module.BulkControlView(0, 0, 0, 0, 0, 2)
 
-        def open_held_task(self, task_id, session_id, install):
+        def open_held_task(self, task_id, session_id, prepare, **kwargs):
             calls.append("open " + session_id)
-            install((), (), None, None)
+            prepare((), (), None, None, None)()
 
         def cancel_task_session(self, task_id, session_id):
             calls.append("cancel " + session_id)

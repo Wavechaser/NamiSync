@@ -184,7 +184,7 @@ def test_encoded_plan_cache_misses_on_changed_input_and_evicts_without_losing_fr
 
 def test_saved_copy_validates_intended_before_reusing_equal_source_stat():
     from namisync.workflows import queued
-    from tests._identity_hash_fixtures import two_copy_plan
+    from _identity_hash_fixtures import two_copy_plan
 
     op = two_copy_plan(True).operations[0]
     row = queued.operation_projection(op) | {"dependencies": 0, "excluded": False}

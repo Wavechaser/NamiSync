@@ -74,11 +74,11 @@ def test_stop_unopened_integrity_preserves_results_and_settles_before_next_load(
         load = service._runtime.load_input
         opened = []
 
-        def observe(saved):
+        def observe(saved, checkpoint):
             if opened:
                 assert service.get_session(check.session_id).result.disposition == "ran"
             opened.append(saved.session_id)
-            return load(saved)
+            return load(saved, checkpoint)
 
         service._runtime.load_input = observe
         if single:
@@ -134,7 +134,7 @@ other = registry.start_execution(
 assert entered.wait(5)
 assert registry.control_all_tasks("pause").held == 1
 
-def die_while_loading(saved):
+def die_while_loading(saved, checkpoint):
     assert saved.queue.started_at and saved.queue.opening
     assert service.get_session(other.session_id).state in ("canceling", "canceled")
     assert next(t for t in store.read() if t.session_id == other.session_id).queue is None

@@ -2141,15 +2141,16 @@ class LocalWorkflowRuntime:
             raise RecoveryRefused("Could not check saved work.") from error
         return record
 
-    def load_input(self, task: RecoveryTask):
+    def load_input(self, task: RecoveryTask, check):
         prefix = PlanPrefix()
         frames = self._recovery.load(task)
         try:
             checkpoint, artifact, items = decode_input(
-                frames, task, self.recovered_options(task), prefix=prefix,
+                frames, task, self.recovered_options(task), prefix=prefix, checkpoint=check,
             )
         finally:
             frames.close()
+        check()
         progress = None
         if artifact is not None:
             try:
@@ -2157,18 +2158,11 @@ class LocalWorkflowRuntime:
             except (ValueError, OSError) as error:
                 raise RecoveryRefused("Check access to both folders and the databases, then try again.") from error
             if task.queue.started_at is not None:
-                request = checkpoint.materialize()
+                execution, started_at, delta = checkpoint.saved_state()
                 progress = phase_result_view(
-                    _execute_continuation_phase(request.execution_set, PhaseStatus.INCOMPLETE, None)
-                    if isinstance(request.continuation, ExecuteContinuation)
-                    else _verify_phase(request.continuation, incomplete=True)
-                )
-                with self._lock:
-                    self._execution_started[task.request_id] = request.started_at
-                    self._execution_ledger[task.request_id] = task.ledger_instance_id
-            if prefix.blocks:
-                self._packed_plans.remember(
-                    task.request_id, artifact.request, artifact.plan, artifact.user_deselected, prefix,
+                    _execute_continuation_phase(execution, PhaseStatus.INCOMPLETE, None)
+                    if delta.phase == ExecuteContinuation.phase
+                    else _verify_phase(checkpoint.materialize().continuation, incomplete=True)
                 )
         else:
             try:
@@ -2181,7 +2175,21 @@ class LocalWorkflowRuntime:
                     len(checkpoint.completed_bytes), len(checkpoint.selection_item_ids),
                     checkpoint.processed_bytes, checkpoint.bytes_total_high_water,
                 ))
-        return checkpoint, artifact, items, progress
+
+        def publish():
+            if artifact is None:
+                return
+            with self._lock:
+                self._plans[artifact.request.request_id] = artifact
+                if task.queue.started_at is not None:
+                    self._execution_started[task.request_id] = started_at
+                    self._execution_ledger[task.request_id] = task.ledger_instance_id
+            if prefix.blocks:
+                self._packed_plans.remember(
+                    task.request_id, artifact.request, artifact.plan, artifact.user_deselected, prefix,
+                )
+
+        return checkpoint, artifact, items, progress, publish
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
         """Canonicalize a complete task-local Setup snapshot."""

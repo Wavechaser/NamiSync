@@ -2674,7 +2674,7 @@ def _note_omitted_diagnostics(xset: ExecutionSet, count: int) -> None:
 
 
 def _execute_continuation_phase(
-    xset: ExecutionSet,
+    xset: ExecutionSet | ExecutionSetAuthority,
     status: PhaseStatus,
     error: str | None,
 ) -> PhaseResult:

@@ -1856,8 +1856,18 @@ frames for each session. Bind the checksum to that identity, the admission
 and the framed input, excluding mutable hold, opening, resuming and audit-gap flags.
 Validate the version and frame size before decoding. Load only after
 committing the opening mark. Earlier Setup records remain readable.
-Clear the mark on success or a handled access refusal. If the process
-dies, loading fails unexpectedly or the clear cannot be saved, the
+Read in short transactions, checking the marked task in each. End each
+window at 1,024 frames or as soon as its contents reach 4 MiB, whichever
+comes first. Close the cursor and transaction and release the store lock
+before yielding frames. Only exhaustion verifies the complete ordered
+input against the first transaction's checksum. Reconstruction stays
+private until then.
+
+Clear the mark on success, handled refusal or clean abandonment. The
+saved rail lock covers marking and settlement separately. Each settlement
+changes only its original marked row in the latest rail. A late opening
+cannot retire or clear a successor, even one with identical metadata.
+If the process dies, loading fails unexpectedly or the clear cannot be saved, the
 next launch must skip that load until the user chooses Open anyway.
 The mark alone cannot say why opening did not finish. Keep unrelated
 tasks available.

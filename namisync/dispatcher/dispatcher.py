@@ -389,19 +389,27 @@ class Dispatcher:
             self._queued.add(key)
             self._unopened.add(key)
 
-    def open_held(self, key: SessionId, load: Callable[[object], object]) -> None:
-        lock = self._publication_lock_for(key)
-        if lock is None:
-            return
+    def open_held(self, key: SessionId, load: Callable[[object], object], *,
+                  publish: Callable[[], None] = lambda: None) -> None:
+        # The adapter owns one loader per task. A never-started admission
+        # can still be withdrawn while its private input is being built.
+        with self._condition:
+            if key not in self._unopened or self._quiescing:
+                raise RecoveryRefused("Saved work is no longer available.")
+            record = self._records[key]
+            lock = self._state_publication_locks[key]
+        checkpoint, items = load(record.checkpoint)
+        restored = SessionRecord._from_stored(record.stored, checkpoint)
+        events = list(items)
         with lock:
             with self._condition:
-                if key not in self._unopened or self._quiescing:
-                    return
-                record = self._records[key]
-            checkpoint, items = load(record.checkpoint)
+                if (self._records.get(key) is not record or key not in self._unopened
+                        or self._quiescing):
+                    raise RecoveryRefused("Saved work is no longer available.")
+            publish()
             with self._condition:
-                self._item_events[key] = list(items)
-                self._records[key] = SessionRecord._from_stored(record.stored, checkpoint)
+                self._item_events[key] = events
+                self._records[key] = restored
                 self._unopened.remove(key)
 
     def prepare_exit(self) -> ExitSummary:

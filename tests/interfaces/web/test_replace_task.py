@@ -1916,12 +1916,12 @@ def test_interrupted_open_skips_body_and_resume_all_can_run_a_sibling(durable, a
     _, sibling = _saved_execution(d)
     entered = []
 
-    def interrupt(request_id):
+    def interrupt(request_id, state, artifact, checkpoint):
         entered.append(request_id)
         raise OSError("projection interrupted")
 
     with monkeypatch.context() as patch:
-        patch.setattr(d.service, "get_plan_projection", interrupt)
+        patch.setattr(d.service, "_project_plan", interrupt)
         with pytest.raises(OSError):
             d.registry.open_plan_view(first.task_id)
     assert len(entered) == 1
