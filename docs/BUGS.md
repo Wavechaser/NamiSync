@@ -2667,6 +2667,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0509"></a>
+
+- MINOR - FIXED (2026-12-26). Resume all result omission. Resume all passed a
+  saved task that was still opening and left it paused, but reported only the
+  tasks it resumed, or "Nothing to resume." Cause: the registry skipped the
+  busy input without adding it to the result, so the page could not tell the
+  user. The bulk result now counts tasks still opening after the release and
+  the notice names them. They stay paused, as Resume all acts on one moment.
+  Stop all waits for an opening instead of skipping it, and Pause all leaves
+  already paused work alone.
+
 <a id="bug-0508"></a>
 
 - MODERATE - FIXED (2026-12-26). Saved task opening contention. Opening a

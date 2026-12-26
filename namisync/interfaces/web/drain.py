@@ -2864,7 +2864,13 @@ class TaskRegistry:
                     except RecoveryRefused:
                         # A still-unopened task cannot be released by the dispatcher.
                         continue
-            return self._lifecycle.resume_all_task_sessions(generation=generation)
+            result = self._lifecycle.resume_all_task_sessions(generation=generation)
+            opening = 0
+            for task in tasks:
+                with task.condition:
+                    # A loaded input clears unopened before its loader clears opening.
+                    opening += task.opening and task.unopened
+            return replace(result, opening=opening)
         if action == "cancel":
             skipped = []
             result = self._lifecycle.cancel_all_task_sessions(skipped=skipped)

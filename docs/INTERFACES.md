@@ -1002,6 +1002,7 @@ without opening it, including one whose previous load died.
 One task owns its opening until the handler returns. Other individual
 requests for its input wait on that task alone. Resume all passes an
 opening already in progress and counts only loaded sessions at release.
+Its result counts the tasks still opening then, which stay paused.
 The service rebuilds the checkpoint and review privately. Only the same
 live task generation and held admission can install progress, results,
 selection, caches and views. Resume and Stop omit the review. A sibling

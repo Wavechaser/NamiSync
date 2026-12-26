@@ -578,12 +578,12 @@ for (const malformed of [
 // Pause all, Resume all and Cancel all complete on the async-small path with exact counts.
 assert.throws(() => asyncBridge.controlAllTasks("stop"), TypeError);
 const bulkCounts = (counts) => ({
-  paused: 0, held: 0, already_pausing: 0, still_running: 0, resumed: 0, canceling: 0, ...counts,
+  paused: 0, held: 0, already_pausing: 0, still_running: 0, resumed: 0, canceling: 0, opening: 0, ...counts,
 });
 for (const [action, counts] of [
   ["pause", bulkCounts({ paused: 1, held: 2, already_pausing: 3, still_running: 4 })],
   ["pause", bulkCounts({})],
-  ["resume", bulkCounts({ resumed: 5 })],
+  ["resume", bulkCounts({ resumed: 5, opening: 1 })],
   ["cancel", bulkCounts({ canceling: 6 })],
   ["cancel", bulkCounts({})],
 ]) {
@@ -603,6 +603,10 @@ for (const [action, counts] of [
 }
 for (const [action, counts] of [
   ["pause", bulkCounts({ resumed: 1 })],
+  ["pause", bulkCounts({ paused: 1, opening: 1 })],
+  ["cancel", bulkCounts({ canceling: 1, opening: 1 })],
+  ["resume", bulkCounts({ opening: -1 })],
+  ["resume", (({ opening, ...rest }) => rest)(bulkCounts({}))],
   ["resume", bulkCounts({ resumed: 1, paused: 1 })],
   ["resume", bulkCounts({ resumed: 1, held: 1 })],
   ["resume", bulkCounts({ resumed: 1, already_pausing: 1 })],

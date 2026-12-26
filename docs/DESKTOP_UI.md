@@ -1600,7 +1600,8 @@ entry waits for it. A delayed reply shows a button under the notice, such as Che
 all outcome, for as long as it can be checked; if it leaves with the focus, the focus
 goes to the menu's trigger. A
 `role="status"` notice under the header shows the request, then its counts with
-zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running.), Nothing to
+zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running. Resumed 2; 1 is
+still opening and was not resumed.), Nothing to
 pause/resume, or a next step on failure; it stays until the next bulk request. A
 batch the click halted or continued is named with them ("Held 1; batch paused.",
 "Batch resumed.") and apart from a failure, which concerns only the other tasks.

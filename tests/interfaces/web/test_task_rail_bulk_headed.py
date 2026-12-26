@@ -184,7 +184,7 @@ def test_installed_rail_pause_all_holds_queued_tasks_and_resume_all_completes_th
         assert report["left"]["shown"] == [True, False, False]
         assert report["left"]["hiddenLine"] == "2 tasks hidden by the filter."
         # Exactly one bulk request per press; a duplicate or extra request fails here.
-        zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling"), 0)
+        zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling", "opening"), 0)
         assert report["queue"]["controls"] == [
             {"action": "pause", "result": {**zero, "held": 2, "still_running": 1}},
             {"action": "resume", "result": {**zero, "resumed": 2}},
@@ -358,7 +358,7 @@ def test_stop_all_keeps_everything_paused_until_confirmed_and_then_cancels_it(
     for notice, titles in canceled["seen"]:
         if any("ancel" in title for title in titles.values()):
             assert notice in ("Requesting cancel…", "Cancel requested for 3 tasks."), titles
-    zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling"), 0)
+    zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling", "opening"), 0)
     assert host["controls"] == [
         {"action": "pause", "result": {**zero, "held": 4, "still_running": 1}},
         {"action": "resume", "result": {**zero, "resumed": 4}},
@@ -487,7 +487,7 @@ def test_full_rail_replaces_stops_and_closes_finished_tasks(
     assert sorted(first) == sorted(host["full"]["slots"] + [replaced[125][0]])
 
     # Stop all pauses again before counting, then sends just one cancel.
-    zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling"), 0)
+    zero = dict.fromkeys(("paused", "held", "already_pausing", "still_running", "resumed", "canceling", "opening"), 0)
     pause = {"action": "pause", "result": {**zero, "held": 123, "still_running": 1}}
     assert host["controls"] == [
         pause, {"action": "resume", "result": {**zero, "resumed": 123}},

@@ -150,7 +150,7 @@ _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
 # Each control_all_tasks action and the counts it may report; the others stay zero.
 _BULK_CONTROL_COUNTS = {
     "pause": ("paused", "held", "already_pausing", "still_running"),
-    "resume": ("resumed",),
+    "resume": ("resumed", "opening"),
     "cancel": ("canceling",),
 }
 

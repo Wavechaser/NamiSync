@@ -490,7 +490,8 @@ class ControlView:
 
 @dataclass(frozen=True, slots=True)
 class BulkControlView:
-    """Counts from one Pause all, Resume all or Cancel all; the dispatcher owns their meaning."""
+    """Counts from one bulk control. The dispatcher owns their meaning, except ``opening``,
+    the saved tasks the registry found still opening after a Resume all."""
 
     paused: int
     held: int
@@ -498,6 +499,7 @@ class BulkControlView:
     still_running: int
     resumed: int
     canceling: int
+    opening: int = 0
 
 
 @dataclass(frozen=True, slots=True)

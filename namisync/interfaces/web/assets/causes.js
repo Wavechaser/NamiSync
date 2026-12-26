@@ -137,8 +137,13 @@ function bulkResult({ action, counts, batch, checks, usable }) {
     return `Cancel requested for ${counted(counts.canceling, "task")}.${ended === "" ? "" : ` ${ended}`}`;
   }
   if (action === "resume") {
-    if (batch) return counts.resumed > 0 ? `Resumed ${counts.resumed}; batch resumed.` : "Batch resumed.";
-    return counts.resumed > 0 ? `Resumed ${counts.resumed}.` : "Nothing to resume.";
+    const parts = [
+      counts.resumed > 0 ? `resumed ${counts.resumed}` : "",
+      counts.opening > 0
+        ? `${counts.opening} ${counts.opening === 1 ? "is still opening and was" : "are still opening and were"} not resumed` : "",
+      batch ? "batch resumed" : "",
+    ].filter(Boolean);
+    return parts.length === 0 ? "Nothing to resume." : `${capitalized(parts.join("; "))}.`;
   }
   const parts = [
     [counts.paused > 0 ? `paused ${counts.paused}` : null,

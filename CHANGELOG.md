@@ -28,6 +28,7 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Large saved Syncs rebuild faster and use less peak memory. The desktop
 can list, start, pause and save other tasks during opening. Exit preparation
 counts already saved work without waiting for the review to finish.
+Resume all says how many tasks it left paused because they were still opening.
 
 #### Keep checked folders on their original drives (2026-12-26)
 

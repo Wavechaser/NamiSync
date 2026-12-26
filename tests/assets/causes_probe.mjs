@@ -162,6 +162,8 @@ const examples = [
   ["control_refused", {"action": "resume"}, null, "Resume refused. Follow live status."],
   ["bulk_result", {"action": "resume", "counts": {"resumed": 2}}, null, "Resumed 2."],
   ["bulk_result", {"action": "resume", "counts": {"resumed": 0}}, null, "Nothing to resume."],
+  ["bulk_result", {"action": "resume", "counts": {"resumed": 0, "opening": 1}}, null, "1 is still opening and was not resumed."],
+  ["bulk_result", {"action": "resume", "counts": {"resumed": 2, "opening": 2}, "batch": true}, null, "Resumed 2; 2 are still opening and were not resumed; batch resumed."],
   ["bulk_result", {"action": "pause", "counts": {"paused": 0, "held": 0, "already_pausing": 0, "still_running": 0}}, null, "Nothing to pause."],
   ["bulk_result", {"action": "pause", "counts": {"paused": 2, "held": 1, "already_pausing": 1, "still_running": 1}}, null, "Paused 2, held 1; 1 already pausing; 1 cannot pause and keeps running."],
   ["bulk_result", {"action": "pause", "counts": {"paused": 0, "held": 3, "already_pausing": 0, "still_running": 2}}, null, "Held 3; 2 cannot pause and keep running."],

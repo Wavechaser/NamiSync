@@ -98,7 +98,8 @@ def test_open_stream_does_not_own_the_desktop(tmp_path, monkeypatch, decision):
         def sibling():
             assert len(registry.list_tasks().tasks) == 1
             registry.control_all_tasks("pause")
-            assert registry.control_all_tasks("resume").resumed == 0
+            result = registry.control_all_tasks("resume")
+            assert (result.resumed, result.opening) == (0, 1)
             other = _pause_integrity(service, registry, tmp_path / "source")
             _await_pause(service, other.session_id)
             first, second = store.read()
@@ -126,7 +127,7 @@ def test_open_stream_does_not_own_the_desktop(tmp_path, monkeypatch, decision):
             assert not registry._plan_views
         elif decision in ("stay", "bulk-stay"):
             result = opening.result(5)
-            assert not (result.accepted if decision == "stay" else result.resumed)
+            assert not (result.accepted if decision == "stay" else result.resumed or result.opening)
             assert store.read() == (saved, second)
             assert registry.control_execution(*ids, "resume").accepted
             _wait_terminal_snapshot(registry, *ids)

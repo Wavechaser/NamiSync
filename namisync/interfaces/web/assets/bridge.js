@@ -4581,8 +4581,8 @@ function validateControlReceipt(value, sessionId) {
 }
 
 function validateBulkControlCounts(value, action) {
-  const keys = ["paused", "held", "already_pausing", "still_running", "resumed", "canceling"];
-  const used = { pause: keys.slice(0, 4), resume: ["resumed"], cancel: ["canceling"] }[action];
+  const keys = ["paused", "held", "already_pausing", "still_running", "resumed", "canceling", "opening"];
+  const used = { pause: keys.slice(0, 4), resume: ["resumed", "opening"], cancel: ["canceling"] }[action];
   return isExactObject(value, keys)
     && keys.every((key) => isNonnegativeInteger(value[key])
       && (used.includes(key) || value[key] === 0));

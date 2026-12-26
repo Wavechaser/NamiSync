@@ -737,6 +737,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "still_running": 4,
                 "resumed": 0,
                 "canceling": 5,
+                "opening": 0,
             },
         ),
     ),
