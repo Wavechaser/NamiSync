@@ -16,9 +16,8 @@ full record.
 
 ## Checkpoint Register
 
-**Work order (2026-12-26).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D3 are complete. D4 is reopened for four follow-up
-outcomes. D5–D9, G25 and release remain proposed.
+**Work order (2026-12-27).** Segments A, G, S, B and C are closed.
+Segment D is open. D1–D4 are complete. D5–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1064,41 +1063,19 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   coverage. No checksum adoption or Browse recovery. Independent review,
   11,921 ordinary tests (six more skipped), 28 private desktop journeys
   and 13 import contracts passed.
-- **M2-D4 Adopt checksums in Browse** (active, accepted 2026-12-26, after D3).
+- **M2-D4 Adopt checksums in Browse** (complete, 2026-12-27).
   [Recorded comparison and folder adoption](WORKFLOWS.md#checksum-adoption)
   shipped in `5d6b2d11` after acceptance in `53ced0cb`. Ledger v7 stores
-  unverified expectations. [History](HISTORY.md#checksum-adoption) records
-  one summary. No single-file action or Sync changes. Independent review
-  covered offline simulation, competing confirmations and Verify. The
-  [150,000-row diagnostic](PERFORMANCE.md#checksum-adoption) confirmed every
-  write. Across runs 11,966 ordinary tests passed with six skips, 13 import
-  contracts held and all 28 private journeys passed, three on isolated rerun.
-  - **Reopened by user, 2026-12-26, against `8d320072`.** Retain the original
-    delivery and its guarantees. Four additional outcomes follow.
-  - **Adoption preview.** Avoid repeated location scans in Inventory row-ID
-    batches. Check the database query plan and preserve location isolation,
-    ordering, bounds, read consistency and the exact reviewed pairs. Compare
-    preview separately from commit on the 150,000-pair fixture.
-  - **Review lifetime.** Release retained pairs on cancellation and abandoned
-    or late previews. Exercise dismissal, tab changes, replacement, close,
-    competing reviews and confirmation. A stale dismissal must never retire
-    a newer review. Preserve single use and lost-reply behavior. Check memory
-    retention across repeated previews.
-  - **Comparison view.** Reuse the validated tree and ordering machinery
-    shared by Plan and Inventory. Avoid rebuilding unchanged indexes on each
-    gesture. Compare search, filter and sort costs at scale and verify exact
-    windows, focus, collapse, ancestors, anchors and revision handling.
-  - **Recorded readback.** Study narrower evidence reads shared by D3 and D4.
-    Measure both sides and exercise cancellation during readback after each
-    write. Preserve confirmed Inventory and History outcomes, freshness
-    checks and snapshot semantics. Record whether sharing is worthwhile.
-    Keep any implementation within those existing owners and guarantees.
-  - **Gate.** Review and commit independent outcomes separately. Check direct
-    repository, workflow, bridge and desktop consumers as affected, then
-    integrated review, ordinary suite, import contracts and installed private
-    journeys. Run suites separately. Record comparable diagnostics in
-    [PERFORMANCE](PERFORMANCE.md#checksum-adoption) without new timing gates.
-    Apply AGENTS and SCOPE. D1 hardware investigation is separate.
+  unverified expectations and [History](HISTORY.md#checksum-adoption)
+  records one summary. No single-file action or Sync changes.
+  Reopened in `eb6d982b` for [row-id preview](DATABASE.md#repository-rules)
+  (`f2cef4c7`), [view reuse](PRESENTATION.md#views-windows-and-selection)
+  (`b8b83e22`), [readback cancellation](WORKFLOWS.md#recording-a-comparison)
+  (`83fd573c`) and [preview dismissal](BRIDGE.md#browse-values) (`b3a53830`).
+  [Measurements](PERFORMANCE.md#checksum-adoption) did not justify another
+  evidence representation. Independent diff and integrated reviews passed,
+  with 11,972 ordinary passes, six skips, 13 import contracts and 28 private
+  desktop journeys in separate runs.
 - **M2-D5 Measure disk usage** (proposed). Before building the walk, run the
   [size probes](#size) and [scale comparison](#scale) on agreed fixtures
   and an authorized volume. Record missing cases, time and peak memory in

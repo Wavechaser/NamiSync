@@ -23,7 +23,7 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
-#### Adopt checksums from a recorded comparison (2026-12-26)
+#### Adopt checksums from a recorded comparison (2026-12-26 – 2026-12-27)
 
 Preview now looks up each reviewed row by primary key, avoiding a repeated
 scan of the location for every batch. Comparison search, filters and folder
