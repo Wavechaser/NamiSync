@@ -27,6 +27,7 @@ def _run(probe: str, scenario: str, *, timeout: float) -> None:
 
 
 SETUP_FORM_SCENARIOS = (
+    "browse",
     "draft",
     "ambiguous-folder",
     "feedback-and-mount",
@@ -43,6 +44,7 @@ SETUP_FORM_SCENARIOS = (
     "history-origin",
 )
 SETUP_APP_SCENARIOS = (
+    "browse-drafts",
     "navigation-retains-draft",
     "create-from-null-selection",
     "recent-pair-probe-coalescing",

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import inspect
 import json
+import threading
+import time
 from collections.abc import Mapping
 from dataclasses import FrozenInstanceError, dataclass, fields, is_dataclass, replace
 from datetime import datetime, timezone
@@ -17,6 +19,7 @@ import pytest
 from _bridge_result_support import dispatch_result
 
 import namisync.interfaces.web.bridge as bridge_module
+from namisync.interfaces.web import volumes
 from namisync.core.session import OperationResult, SessionState
 from namisync.core.models import VolumeId
 from namisync.core.events import (
@@ -2032,6 +2035,73 @@ def test_br_g_32_folder_picker_cancel_creates_no_slot() -> None:
     assert slots.stored == []
 
 
+def test_browse_picks_only_text_and_never_admits_a_folder() -> None:
+    commands, slots, service = _commands(picker=lambda: [r"C:\Photos"])
+    service.admit_location_candidate = lambda _: pytest.fail("Browse admitted a location")
+    assert _invoke(commands["pick_folder"], {"purpose": "browse"}) == r"C:\Photos"
+    assert not slots.stored and not service.calls
+    invalid, _, _ = _commands(picker=lambda: ["🌊" * 16384])
+    with pytest.raises(PickerUnavailableError):
+        _invoke(invalid["pick_folder"], {"purpose": "browse"})
+
+
+@pytest.mark.parametrize("remapped", [False, True])
+def test_volume_snapshot_retains_one_blocked_query_through_refresh(monkeypatch, remapped):
+    commands, slots, registry = _commands()
+    roots = ("C:\\", "N:\\")
+    clock = 0
+    waiting = threading.Event()
+    release = threading.Event()
+    workers = []
+
+    def read(root):
+        label = "Local"
+        if root == "N:\\":
+            workers.append(threading.current_thread())
+            label = "Original" if len(workers) == 1 else "Replacement"
+            waiting.set()
+            release.wait(10)
+        return volumes.VolumeOverview(label, "NTFS", "network" if root == "N:\\" else "SSD",
+                                      None, 123, 2**54, "ready")
+
+    monkeypatch.setattr(volumes, "volume_roots", lambda: roots)
+    monkeypatch.setattr(volumes, "read_volume", read)
+    monkeypatch.setattr(volumes, "monotonic", lambda: clock)
+
+    def snapshot(refresh=False):
+        return _invoke(commands["read_volumes"], {"refresh": refresh})
+
+    def ready(index):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            row = snapshot()[index]
+            if row["state"] == "ready":
+                return row
+            time.sleep(0.01)
+        pytest.fail("drive did not finish")
+
+    try:
+        assert snapshot() == []
+        assert snapshot(True)[1] == {"letter": "N", "state": "reading"}
+        assert waiting.wait(5) and workers[0].daemon
+        assert ready(0)["total"] == str(2**54)
+        clock = 2.999
+        assert snapshot(True)[1]["state"] == "reading"
+        clock = 3
+        assert snapshot(True)[1] == {"letter": "N", "state": "late"}
+        if remapped:
+            roots = ("C:\\",)
+            assert len(snapshot(True)) == 1
+            roots = ("C:\\", "N:\\")
+            assert snapshot(True)[1]["state"] == "late"
+        assert len(workers) == 1
+    finally:
+        release.set()
+    assert ready(1)["label"] == ("Replacement" if remapped else "Original")
+    assert len(workers) == (2 if remapped else 1)
+    assert not slots.stored and not registry.calls
+
+
 def test_probe_recent_pairs_deduplicates_bounded_locations_and_projects_raw_states(
 ) -> None:
     used_at = datetime(2026, 9, 11, tzinfo=timezone.utc)
@@ -3336,6 +3406,9 @@ def test_br_g_32_start_plan_refuses_invalid_service_result_schema(
         ("pick_folder", {}),
         ("pick_folder", {"purpose": "source", "path": r"C:\forged"}),
         ("pick_folder", {"purpose": "other"}),
+        ("read_volumes", {}),
+        ("read_volumes", {"refresh": 1}),
+        ("read_volumes", {"refresh": True, "root": "N:\\"}),
         ("start_plan", {}),
         (
             "start_plan",

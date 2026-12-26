@@ -312,7 +312,16 @@ def observe_native_volume_at_anchor(
     native_anchor = to_extended_length_path(logical)
     if not native_anchor.endswith("\\"):
         native_anchor += "\\"
+    return native_volume_information(native_anchor)
 
+
+def native_volume_information(native_anchor: str) -> NativeVolumeInfo:
+    """Read metadata at a Windows anchor, including listed network letters.
+
+    May block. Does not discover, check or admit a root.
+    """
+    assert _WINDOWS is not None
+    logical = from_extended_length_path(native_anchor)
     label = ctypes.create_unicode_buffer(_VOLUME_TEXT_BUFFER_CHARS)
     filesystem = ctypes.create_unicode_buffer(_VOLUME_TEXT_BUFFER_CHARS)
     serial = wintypes.DWORD()
@@ -340,7 +349,7 @@ def observe_native_volume_at_anchor(
         ),
         VolumeEvidence(
             label.value or None,
-            from_extended_length_path(native_anchor),
+            logical,
         ),
         int(max_component.value),
         int(flags.value),

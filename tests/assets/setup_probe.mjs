@@ -478,13 +478,13 @@ function batchControls(harness) {
   assert.equal(addPair.disabled, false);
   assert.equal(harness.firstSource.disabled, false);
   const typeOptions = allByClass(panel.modeSelector, "nami-selector-bar__item");
-  assert.deepEqual(typeOptions.map((item) => item.ariaDisabled), ["true", "true"]);
+  assert.deepEqual(typeOptions.map((item) => item.ariaDisabled), ["true", "true", "true"]);
   assert.deepEqual(allByClass(panel.modeSelector, "nami-selector-bar__tip").map((item) => item.textContent),
-    Array(2).fill("Task type is locked while its batch is paused."));
+    Array(3).fill("Task type is locked while its batch is paused."));
   model.batchHalted = model.modeLocked = false;
   panel.render(model);
   assert.equal(startBatch.disabled, false);
-  assert.deepEqual(typeOptions.map((item) => item.ariaDisabled), [null, null]);
+  assert.deepEqual(typeOptions.map((item) => item.ariaDisabled), [null, null, null]);
   model.canCheckBatch = true;
   model.batchRunning = true;
   model.batch = [{ ...queuedBatchRow, state: "submitting",
@@ -844,7 +844,59 @@ function ambiguousFolder({ panel, model, locationFeedback }) {
   assert.deepEqual(shown({ candidate: { kind: "literal_path", path: "E:\\Photos", selected_mount: null } }), offered);
 }
 
+async function browse() {
+  globalThis.getComputedStyle = () => ({ fontSize: "16px" });
+  const pending = [];
+  const { panel, model } = createHarness({
+    readVolumes(refresh) { return new Promise(resolve => pending.push({ refresh, resolve })); },
+  });
+  assert.equal(pending.length, 0);
+  model.mode = "browse";
+  model.browse = { a: "A", b: "B", storage: "S" };
+  panel.render(model);
+  const second = { ...model, browse: { a: "X", b: "", storage: "" } };
+  panel.render(second);
+  second.actionMessage = cause("folder_unconfirmed_review");
+  panel.render(second);
+  assert.ok(!panel.element.textContent.includes(wording(second.actionMessage)), "no Sync folder feedback in Browse");
+  assert.deepEqual(pending.map(item => item.refresh), [true, true]);
+  const drive = { letter: "C", label: "Photos", state: "ready", free: "4", total: "100", medium: "SSD" };
+  pending[1].resolve([drive, { ...drive, letter: "D", free: "20", medium: "HDD" },
+    { letter: "E", state: "no-disc" }, { letter: "F", state: "not-ready" }]);
+  await flush();
+  pending[0].resolve([]);
+  await flush();
+  const rows = () => allByClass(panel.element, "nami-data-table__row");
+  const order = () => rows().map(row => row.children[0].textContent[0]).join("");
+  assert.equal(order(), "CDEF", "the previous draft cannot replace the new volume list");
+  assert.deepEqual(rows().map(row => row.children[1].textContent), ["4 B free of 100 B", "20 B free of 100 B", "No disc", "Not ready"]);
+  const full = byClass(panel.element, "nami-volumes__full");
+  assert.deepEqual([full.getAttribute("role"), full.ariaValueNow], ["meter", "96"]);
+  const sort = panel.element.querySelector("[data-sort-column=free]");
+  sort.click();
+  assert.equal(order(), "CDEF");
+  sort.click();
+  assert.equal(order(), "DCEF");
+  const refresh = panel.element.querySelectorAll("button").find(button => button.ariaLabel === "Refresh volumes");
+  refresh.click();
+  pending[2].resolve([{ letter: "N", state: "reading" }]);
+  await flush();
+  const bar = byClass(panel.element, "nami-progress--indeterminate");
+  assert.ok(bar);
+  await new Promise(resolve => setTimeout(resolve, 175));
+  assert.equal(pending[3].refresh, false);
+  pending[3].resolve([{ letter: "N", state: "reading" }]);
+  await flush();
+  assert.equal(byClass(panel.element, "nami-progress--indeterminate"), bar, "polls keep the animating bar");
+  await new Promise(resolve => setTimeout(resolve, 175));
+  pending[4].resolve([{ letter: "N", state: "late" }]);
+  await flush();
+  assert.equal(rows()[0].children[1].textContent, "Not responding");
+  panel.suspend();
+}
+
 const cases = {
+  "browse": browse,
   "draft": draftPanel,
   "ambiguous-folder": ambiguousFolder,
   "feedback-and-mount": feedbackAndMount,

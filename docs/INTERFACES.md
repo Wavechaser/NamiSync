@@ -1661,13 +1661,23 @@ desktop (`DesktopGuidance`, `desktop_history`).
 
 ### Volume overview
 
-D1's [Browse Setup](DESKTOP_UI.md#browse-setup) reads lettered volumes
+[Browse Setup](DESKTOP_UI.md#browse-setup) reads lettered volumes
 on open and on request. Windows supplies drive class, label, filesystem and
 space. Use [disk topology](../namisync/core/disk_topology.py) for the
 letters, bus and seek penalty. No tree walk, ledger, recents or scheduling
 decision belongs to this query. Only a single known disk can supply a
 physical medium and connection. A USB bridge alone says nothing about
 the medium. Report RAM only when Windows identifies it.
+
+The [workflow](../namisync/workflows/volumes.py) combines independent
+properties. Unavailable space leaves the volume metadata visible and a
+missing bus does not hide a known seek penalty. Space and free space both
+use the caller's quota. The [desktop owner](../namisync/interfaces/web/volumes.py)
+serves [snapshots](BRIDGE.md#browse-values) from one set of queries across
+all drafts. Refresh reuses an outstanding read and its original deadline.
+If a refresh saw the letter disappear, its return waits for the old worker
+to finish, discards that result and queries the new mapping. Closing the
+window never joins drive workers.
 
 - **Bounds.** Query each drive independently, off the UI thread, with a 3 s
   deadline. An unreachable network path blocks for 13 s to over 120 s and cannot

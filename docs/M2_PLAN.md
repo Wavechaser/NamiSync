@@ -1018,8 +1018,12 @@ The [75,000-copy exit gate](../evidence/EV-0073/README.md) passed again.
   D9 checks [Browse recovery](#for-segment-d) against C2 and desktop exit.
 - **Exit.** Both cards, volume overview, comparison, checksum adoption,
   disk usage and shell actions work through the GUI. Reopening starts nothing.
-- **Non-goals.** Changing files, touching the ledger with recording off,
-  adding recents from read-only use or adopting checksums through Sync.
+- **Non-goals.** Changing files or adopting checksums through Sync.
+- **Ledger boundary** (user, 2026-12-26). Comparisons with recording off,
+  the volume overview and disk usage perform no ledger reads or writes
+  and add no recent entries. [Desktop startup](INTERFACES.md#logging-and-host-startup)
+  still initializes the databases. D9's separate task recovery storage
+  is unaffected.
 
 **Numbering** (2026-12-26). D1–D3 keep their numbers. Browse-only checksum
 adoption gets D4 in M2. The previous D4–D8 move to D5–D9 in order.
@@ -1058,9 +1062,9 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   Use the planner's metadata comparison for fresh in-memory scans. Reuse
   Plan's tree, sorting, filtering and Details. Check time granularity,
   changed case, type conflicts, unreadable entries, row limits and a
-  prefilled new Sync draft that leaves Browse open. Even a first visit
-  leaves the ledger absent. Resolve this desktop requirement against
-  [B21 startup](INTERFACES.md#logging-and-host-startup) before implementation.
+  prefilled new Sync draft that leaves Browse open. Exercise the workflow
+  with an absent ledger and check for zero Browse ledger calls and no
+  added recents after normal desktop startup.
 - **M2-D3 Record a comparison by choice** (active, accepted 2026-12-26, after D2). Route both
   scans through ordinary Inventory only when the user opts in. Check
   evidence in Details, missing and stale rows, cancellation between sides
@@ -1088,7 +1092,8 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   walk, aggregate tree and flat table. Test custody, cancellation, trash,
   temps, unreadable areas, the Windows exclusion and volume remainder.
   Exercise both walls, subtree sorting, drift, a replaced folder and
-  vanished Back targets. No ledger, History run or recents.
+  vanished Back targets. Show an indeterminate space bar during a volume
+  scan. No ledger, History run or recents.
 - **M2-D7 Navigate space by folder** (proposed, after D6). Put the icicle
   to the left of the location and table card. Check shared hover, folder
   navigation, totals and remainder, keyboard access, narrow windows,
@@ -1408,9 +1413,8 @@ the two cards.
   last-used paths and show evidence status. [Adopt checksums](#checksum-adoption)
   requires a separate user action. There is no read-only ledger mode.
   Disk usage never records.
-- **No recents from read-only use** (disk usage scans, and comparisons with the
-  switch off). They would make a read-only page create and write the ledger. If
-  wanted later, they belong in UI state.
+- The [Segment D ledger boundary](#segment-d--look-before-syncing) applies
+  to both cards, including refresh and rescan.
 - **Comparison row limits.** Up to 150,000 rows. Give an advisory before
   scanning only when recording is on and an earlier recorded count exceeds
   120,000. During either kind of comparison give the advisory when the
@@ -1881,7 +1885,7 @@ whether or not disk usage lands. The actions exist nowhere today.
 
 - No delete, move or cleanup from this view: mutation inside a managed root
   stays plan, preflight, execute.
-- No ledger writes, recents, History runs, or background or scheduled scans.
+- No ledger reads or writes, recents, History runs, or background or scheduled scans.
   Checksum adoption does not belong here.
 - No elevation and no MFT or USN reading.
   [Change-Journal Scanning](FEATURES.md#scanner) is the route to faster rescans.

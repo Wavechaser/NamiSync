@@ -4,6 +4,7 @@ import { wording } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { createViewSelector } from "./view_selector.js";
 import { createPresetsCard } from "./presets.js";
+import { createVolumeTable } from "./volumes.js";
 
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
 
@@ -32,23 +33,14 @@ function createToggle(text, key, handler) {
   return { label, input };
 }
 
-function createLocationRow(purpose, handlers) {
+function createPathLine(purpose, title, handlers) {
   const field = document.createElement("div");
   const label = document.createElement("label");
   const line = document.createElement("div");
   const pathControl = document.createElement("div");
   const input = document.createElement("input");
   const clear = createButton("", "nami-button nami-button--clear nami-button--icon nami-setup__clear");
-  const recentTrigger = createButton("", "nami-button nami-button--clear nami-setup__recent-trigger");
-  const caretDown = createIcon(document, "chevron-down", "sm");
-  const caretUp = createIcon(document, "chevron-up", "sm");
-  const popup = document.createElement("div");
   const picker = createButton("", "nami-button nami-button--clear nami-button--icon nami-setup__picker");
-  const status = document.createElement("p");
-  const mounts = document.createElement("div");
-  let locations = [];
-  let active = -1;
-  let recentSignature = "";
 
   field.classList.add("nami-field", "nami-setup__location");
   field.dataset.purpose = purpose;
@@ -59,12 +51,45 @@ function createLocationRow(purpose, handlers) {
   input.autocomplete = "off";
   input.spellcheck = false;
   input.id = `setup-${purpose}-path`;
-  input.setAttribute("aria-describedby", `setup-${purpose}-status`);
   label.htmlFor = input.id;
-  renderText(label, purpose === "source" ? "Source" : "Target");
+  renderText(label, title);
   clear.title = `Clear ${purpose} folder`;
   clear.ariaLabel = `Clear ${purpose} folder`;
   clear.append(createIcon(document, "dismiss", "sm"));
+  picker.title = picker.ariaLabel = `Browse for ${purpose} folder`;
+  picker.append(createIcon(document, "folder-open", "sm"));
+  pathControl.append(input, clear);
+  line.append(label, pathControl, picker);
+  field.append(line);
+  input.addEventListener("input", () => {
+    clear.hidden = input.value.length === 0;
+    handlers.onEdit(purpose, input.value);
+  });
+  picker.addEventListener("click", () => handlers.onPick(purpose));
+  clear.addEventListener("pointerdown", (event) => event.preventDefault());
+  clear.addEventListener("click", () => {
+    input.value = "";
+    clear.hidden = true;
+    handlers.onEdit(purpose, "");
+    input.focus();
+  });
+  return { field, line, pathControl, label, input, clear, picker };
+}
+
+function createLocationRow(purpose, handlers) {
+  const { field, pathControl, label, input, clear, picker } = createPathLine(
+    purpose, purpose === "source" ? "Source" : "Target", handlers,
+  );
+  const recentTrigger = createButton("", "nami-button nami-button--clear nami-setup__recent-trigger");
+  const caretDown = createIcon(document, "chevron-down", "sm");
+  const caretUp = createIcon(document, "chevron-up", "sm");
+  const popup = document.createElement("div");
+  const status = document.createElement("p");
+  const mounts = document.createElement("div");
+  let locations = [];
+  let active = -1;
+  let recentSignature = "";
+  input.setAttribute("aria-describedby", `setup-${purpose}-status`);
   recentTrigger.id = `setup-${purpose}-recent-trigger`;
   recentTrigger.ariaHasPopup = "listbox";
   recentTrigger.ariaExpanded = "false";
@@ -79,15 +104,11 @@ function createLocationRow(purpose, handlers) {
   popup.setAttribute("role", "listbox");
   popup.ariaLabel = `Recent ${purpose} folders`;
   popup.hidden = true;
-  picker.title = `Browse for ${purpose} folder`;
-  picker.ariaLabel = `Browse for ${purpose} folder`;
-  picker.append(createIcon(document, "folder-open", "sm"));
   status.id = `setup-${purpose}-status`;
   status.classList.add("nami-field__hint", "nami-setup__location-status");
   mounts.classList.add("nami-setup__mounts");
-  pathControl.append(input, clear, recentTrigger, popup);
-  line.append(label, pathControl, picker);
-  field.append(line, mounts);
+  pathControl.append(recentTrigger, popup);
+  field.append(mounts);
 
   function setOpen(open, focus = false, restoreFocus = false) {
     const focusWasInside = !popup.hidden && popup.contains(document.activeElement);
@@ -147,10 +168,7 @@ function createLocationRow(purpose, handlers) {
   document.addEventListener?.("pointerdown", (event) => { if (!popup.hidden && !field.contains(event.target)) setOpen(false); });
   document.addEventListener?.("focusin", (event) => { if (!popup.hidden && !field.contains(event.target)) setOpen(false); });
   const validate = () => handlers.onValidate(purpose);
-  input.addEventListener("input", () => {
-    clear.hidden = input.value.length === 0;
-    handlers.onEdit(purpose, input.value);
-  });
+  clear.addEventListener("click", () => setOpen(false));
   input.addEventListener("blur", (event) => {
     if (event.relatedTarget !== clear) validate();
   });
@@ -158,15 +176,6 @@ function createLocationRow(purpose, handlers) {
     if (event.key === "Enter") { event.preventDefault(); handlers.onValidate(purpose, true); }
   });
   input.addEventListener("paste", () => queueMicrotask(validate));
-  picker.addEventListener("click", () => handlers.onPick(purpose));
-  clear.addEventListener("pointerdown", (event) => event.preventDefault());
-  clear.addEventListener("click", () => {
-    input.value = "";
-    clear.hidden = true;
-    setOpen(false);
-    handlers.onEdit(purpose, "");
-    input.focus();
-  });
 
   function renderRecents(values, editable) {
     locations = values;
@@ -221,6 +230,53 @@ function batchStatus(row) {
   if (row.stage === "creating") return "Creating task";
   if (row.stage === "starting") return "Creating plan";
   return "Checking settings";
+}
+
+function createBrowse(callbacks) {
+  const compare = document.createElement("section");
+  const storage = document.createElement("section");
+  const fields = [];
+  const handlers = { onEdit: callbacks.editBrowse, onPick: callbacks.pickBrowse };
+  for (const [card, title] of [[compare, "Compare folders"], [storage, "Storage"]]) {
+    card.classList.add("nami-card", "nami-setup__card", "nami-browse");
+    const heading = document.createElement("h2");
+    renderText(heading, title);
+    card.append(heading);
+  }
+  for (const [name, label] of [["a", "A"], ["b", "B"], ["storage", "Folder"]]) {
+    const row = createPathLine(name, label, handlers);
+    fields.push(row);
+    (name === "storage" ? storage : compare).append(row.field);
+  }
+  const start = createButton("Compare", "nami-button nami-button--primary");
+  const record = createToggle("Record in Inventory", "record", () => {});
+  const scan = createButton("Scan", "nami-button nami-button--primary");
+  start.disabled = record.input.disabled = scan.disabled = true;
+  const actions = document.createElement("div");
+  actions.classList.add("nami-setup__primary-options");
+  actions.append(start, record.label);
+  compare.append(actions);
+  fields[2].line.append(scan);
+  const volumes = createVolumeTable(callbacks.readVolumes);
+  storage.append(volumes.tools, volumes.viewport);
+  const message = document.createElement("p");
+  message.setAttribute("role", "status");
+  message.classList.add("nami-field__hint");
+  compare.append(message);
+  return {
+    compare, storage, suspend: volumes.suspend,
+    render(model, editable, text) {
+      for (const { field, input, clear, picker } of fields) {
+        const value = model.browse[field.dataset.purpose];
+        if (input.value !== value) input.value = value;
+        clear.hidden = !value;
+        input.disabled = clear.disabled = picker.disabled = !editable;
+      }
+      message.hidden = !text;
+      renderText(message, text);
+      volumes.show(model);
+    },
+  };
 }
 
 export function createSetupPanel(callbacks) {
@@ -446,7 +502,9 @@ export function createSetupPanel(callbacks) {
         onChoiceChanged: callbacks.onChoiceChanged })
     : null;
   if (presets) actions.insertBefore(presets.saveAs, addPair);
-  root.append(setupCard, ...(presets === null ? [] : [presets.element]), recentCard);
+  const cards = [setupCard, ...(presets === null ? [] : [presets.element]), recentCard];
+  root.append(...cards);
+  let browse = null;
   startPlan.addEventListener("click", () => { if (startPlan.ariaDisabled !== "true") handlers.onStartPlan(startPlan); });
   startInventory.addEventListener("click", () => {
     if (startInventory.ariaDisabled !== "true") handlers.onStartInventory(startInventory);
@@ -678,6 +736,7 @@ export function createSetupPanel(callbacks) {
   function render(model, view) {
     const setup = model.setup;
     if (setup === null) {
+      browse?.suspend();
       mode.element.hidden = true;
       root.hidden = true;
       return;
@@ -744,13 +803,28 @@ export function createSetupPanel(callbacks) {
     renderedModel = model;
     locationContext = nextLocationContext;
     mode.element.hidden = !starts;
-    mode.render([["sync-plan", "Sync"], ["inventory", "Integrity"]].map(([id, label]) => ({
+    mode.render([["sync-plan", "Sync"], ["inventory", "Integrity"], ["browse", "Browse"]].map(([id, label]) => ({
       id, label, current: id === selectedMode, available: controlsEditable && !view.modeLocked,
       reason: !controlsEditable ? "Task type is locked while Setup is busy."
         : view.modeLocked ? "Task type is locked while its batch is paused." : null,
     })));
+    // Sync and Integrity folder checks can finish while Browse is showing.
+    const feedback = selectedMode === "browse" ? model.browse.actionMessage : model.actionMessage;
     const actionText = wording(model.attempt?.recovery?.message
-      ?? view.startRecovery?.message ?? model.actionMessage ?? view.startNotice ?? view.batchMessage) ?? "";
+      ?? view.startRecovery?.message ?? feedback ?? view.startNotice ?? view.batchMessage) ?? "";
+    if (selectedMode === "browse" && starts) {
+      browse ??= createBrowse(callbacks);
+      if (browse.compare.parentElement !== root) {
+        presets?.suspend();
+        root.replaceChildren(browse.compare, browse.storage);
+      }
+      browse.render(model, controlsEditable, actionText);
+      return;
+    }
+    if (setupCard.parentElement !== root) {
+      browse.suspend();
+      root.replaceChildren(...cards);
+    }
     renderText(actionMessage, actionText);
     actionMessage.hidden = actionText.length === 0;
     renderLocation(source, model.source, recents.sources, controlsEditable, selectedMode === "inventory" ? "Root" : "Source");
@@ -846,6 +920,7 @@ export function createSetupPanel(callbacks) {
   return Object.freeze({
     element: root, modeSelector: mode.element, render,
     suspend() {
+      browse?.suspend();
       mode.element.hidden = true;
       draftShown = false;
       presets?.suspend();

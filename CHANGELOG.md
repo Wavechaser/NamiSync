@@ -21,6 +21,15 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment D
+
+#### Browse Setup and volume overview (2026-12-26)
+
+Browse keeps separate folder drafts and shows a sortable drive list.
+Refresh reads drives independently so a slow drive can answer later
+without holding up other rows or desktop exit. The overview uses no
+ledger or recent entries. Compare, recording and Scan remain disabled.
+
 ### M2 Segment C
 
 #### Open saved work without blocking other tasks (2026-12-26)

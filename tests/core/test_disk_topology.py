@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import os
 import struct
+from types import SimpleNamespace
 
 import pytest
 
@@ -456,6 +457,33 @@ def test_the_system_volume_reports_at_least_one_disk() -> None:
     facts = disk_facts(name)
     assert len(facts) >= 1
     assert all(type(fact.disk_number) is int for fact in facts)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native volume information")
+def test_volume_overview_can_read_a_real_local_letter(tmp_path) -> None:
+    info = disk_topology.drive_info(tmp_path.anchor)
+    assert info.filesystem and not info.not_ready
+    assert 0 <= info.free <= info.total
+
+
+@pytest.mark.parametrize("error", [5, 21])
+def test_drive_properties_fail_independently(monkeypatch, error) -> None:
+    def unavailable(root):
+        raise OSError(error, "volume metadata unavailable")
+
+    def space(root, free, total, unused):
+        free._obj.value = 2**50
+        total._obj.value = 2**54
+        return True
+
+    monkeypatch.setattr(disk_topology, "_WINDOWS", SimpleNamespace(
+        drive_type=lambda root: 2, space=space,
+    ))
+    monkeypatch.setattr(disk_topology, "native_volume_information", unavailable)
+    info = disk_topology.drive_info("K:\\")
+    assert info.not_ready == (error == 21)
+    assert info.drive_type == 2 and info.label is None and info.filesystem is None
+    assert (info.free, info.total) == ((None, None) if error == 21 else (2**50, 2**54))
 
 
 def test_logical_drive_source_buffer_accepts_exact_maximum_and_rejects_next(

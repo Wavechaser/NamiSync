@@ -168,7 +168,8 @@ class StepRecorder(PageRecorder):
 # Its script reports an object, or asks the host for one thing only the host can
 # do and reports nothing: {"click": {x, y}} or {"double": {x, y}}, trusted input
 # there, {"key": key} for a trusted keystroke, or {"resize": [width, height]}
-# for the window's logical outer size.
+# for the window's logical outer size (owner_scale uses the form's sizing
+# scale), or {"forced_colors": true} for high contrast.
 PageStep = tuple[str, str, "str | None"]
 
 
@@ -198,8 +199,13 @@ def drive_page_steps(
                     click(value[request], count, lambda: run(index + 1), name)
                     return
             if "resize" in value:
-                resize(value["resize"])
+                resize(value["resize"], value.get("owner_scale") is True)
                 run(index + 1)
+                return
+            if value.get("forced_colors") is True:
+                cdp.call("Emulation.setEmulatedMedia", {
+                    "features": [{"name": "forced-colors", "value": "active"}],
+                }, lambda _v: run(index + 1), name)
                 return
             if "key" in value:
                 key = value["key"]
@@ -223,10 +229,10 @@ def drive_page_steps(
 
         cdp.evaluate(script(body, paths), received, name)
 
-    def resize(size: object) -> None:
+    def resize(size: object, owner_scale: bool) -> None:
         # On the UI thread: CDP completions arrive there (NativeCdp).
         native = window.native
-        scale = native.DeviceDpi / 96
+        scale = float(native._scale) if owner_scale else native.DeviceDpi / 96
         native.Width = int(size[0] * scale)
         native.Height = int(size[1] * scale)
         report["window"].append({"requested": list(size), "scale": scale,

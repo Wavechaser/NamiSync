@@ -729,6 +729,8 @@ BOOTSTRAP rows, commands require OPEN.
 | `shell_ready` | `{}` | `{acknowledged:true}` | BOOTSTRAP; 5 s; none |
 | `readiness_echo` | `{challenge:HexId}` | `{acknowledged:boolean}` | BOOTSTRAP with exact post-open replay; 5 s; one identical-payload retry after false/uncertainty |
 | `pick_folder` | `{purpose:"source"\|"target"\|"inventory"}` | `null` or `LocationChoice` | interactive; no deadline or automatic retry |
+| `pick_folder` | `{purpose:"browse"}` | `null` or inert path text | interactive; no deadline or automatic retry |
+| `read_volumes` | `{refresh:boolean}` | array of up to 26 `VolumeRow` values | direct read, 5 s, no automatic retry |
 | `read_setup` | `{task_id:null\|TaskId}` | `{task_id:null\|TaskId,snapshot:SetupSnapshot,recents:null\|RecentLocations}` | 5 s; one identical-payload retry |
 | `edit_setup` | `{task_id:TaskId}` | `{task_id:TaskId,task_kind:"sync-plan"\|"inventory",source:null\|LocationChoice,target:null\|LocationChoice,root:null\|LocationChoice,options:null\|SetupOptions}` | 5 s feedback; no deadline or automatic retry |
 | `read_setup_defaults` | `{}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
@@ -1297,7 +1299,7 @@ distinct. No effect queue or durable receipt is added.
 
 ### Slot lifetime
 
-Resolved typed, picker, remembered, applied-preset and Edit setup candidates create
+Resolved typed, Sync or Integrity picker, remembered, applied-preset and Edit setup candidates create
 startable slots. An ambiguous picker may instead create a non-startable
 continuation. Both share one slot table. The table accepts typed
 `LocationCandidate` values only. A slot holds the candidate, purpose, inert
@@ -1343,6 +1345,29 @@ with its instance, so none is dropped by a restore. A literal path carries none
 and is unaffected. The browser cannot promote display to path authority.
 Workflow admission reprobes candidates at a real start; the slot does not
 preserve mount authority.
+
+### Browse values
+
+The Browse picker returns null on cancel or nonempty Unicode text up to
+32,767 UTF-16 units without NUL. It creates no slot, continuation or root
+authority. The next operation must admit its own inputs.
+
+`read_volumes` accepts no path or letter. Both commands forbid a command id
+and revision. A refresh lists current letters and starts independent
+[metadata reads](INTERFACES.md#volume-overview). With `refresh:false` the
+page observes the current list, initially empty. The response never waits
+for a drive. The browser validates all rows before publishing any.
+
+Each `VolumeRow` has a unique `letter` (one uppercase A–Z) and `state`.
+`reading`, `late` and `unknown` carry only those two fields. States
+`ready`, `no-disc` and `not-ready` also carry exactly these fields.
+
+- `label` and `filesystem` are each null or nonempty Unicode without NUL,
+  up to 260 UTF-16 units.
+- `medium` is null, `removable`, `network`, `optical`, `RAM disk`, `SSD` or
+  `HDD`. `connection` is null, `USB`, `SAS`, `SATA`, `virtual` or `NVMe`.
+- `free` and `total` are both null or, only for `ready`, canonical unsigned
+  64-bit decimal strings in bytes. Total is positive and free cannot exceed it.
 
 ### Setup and location values
 

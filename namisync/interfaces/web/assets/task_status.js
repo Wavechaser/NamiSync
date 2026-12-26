@@ -870,6 +870,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   const releaseMessage = wording(record.releaseRecovery(task)?.message);
   let title = "New task";
   let state = "new";
+  const browse = form?.mode === "browse" ? form.browse : null;
   const restored = record.restoreState(task);
   // A code naming a digest that a reader treats specially; null for the rest.
   let kind = null;
@@ -961,6 +962,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(task))) detail = progressDetail("Inventory activity in progress.");
   else if (summary === null && executionState === "active") detail = record.taskKind(task) === "inventory"
     ? "Inventory in progress." : "Planning in progress.";
+  else if (browse) detail = "Browse folders and storage.";
   else if (summary === null) detail = "Choose a source and target.";
   else if (record.executionExists(task) && currentExecution) detail = progressDetail("Execution in progress.");
   else detail = "Choose a source and target.";
@@ -983,8 +985,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   }
   return Object.freeze({
     title, state, kind, warnings, advice, line, earlier, liveWarnings: live, detail,
-    sourcePath: pathValue(summary?.source_path ?? form?.source?.text),
-    targetPath: pathValue(summary?.target_path ?? form?.target?.text),
+    browse: Boolean(browse),
+    sourcePath: pathValue(browse?.a ?? summary?.source_path ?? form?.source?.text),
+    targetPath: pathValue(browse?.b ?? summary?.target_path ?? form?.target?.text),
     progress,
   });
 }

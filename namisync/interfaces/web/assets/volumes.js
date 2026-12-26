@@ -1,0 +1,135 @@
+import { createTableHeader, createTree } from "./data_table.js";
+import { element, pageTable, button } from "./page_parts.js";
+import { paintProgress, renderFilesystemText, renderText } from "./render.js";
+import { slot } from "./read_token.js";
+
+const COLUMNS = [
+  ["path", "Volume", 5], ["free", "Space", 11], ["medium", "Type", 5],
+  ["connection", "Connection", 6], ["filesystem", "Filesystem", 6],
+];
+const STATUS = { reading: "Reading…", late: "Not responding", "no-disc": "No disc", "not-ready": "Not ready" };
+
+// Drive capacities use decimal units.
+function capacity(bytes) {
+  const units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
+  let index = 0;
+  let value = Number(bytes);
+  while (value >= 1000) { value /= 1000; index += 1; }
+  return `${Number(value.toPrecision(3))} ${units[index]}`;
+}
+
+function decorateRow(row, drive, kept) {
+  // A poll often comes back before the bar has even slid into view.
+  if (kept && drive.state === "reading" && row.dataset.state === "reading") return;
+  row.dataset.state = drive.state;
+  if (kept) row.replaceChildren();
+  const name = element("div");
+  renderFilesystemText(name, `${drive.letter}:  ${drive.label ?? "Unknown"}`);
+  name.title = name.textContent;
+  const space = element("div", "nami-volumes__space");
+  const reading = drive.state === "reading";
+  const known = drive.free != null;
+  const text = known ? `${capacity(drive.free)} free of ${capacity(drive.total)}` : STATUS[drive.state] ?? "Unknown";
+  space.append(element("span", "", text));
+  space.title = text;
+  if (reading || known) {
+    const value = known ? 100 * (1 - Number(drive.free) / Number(drive.total)) : 0;
+    const bar = element("span", "nami-progress nami-progress--inline");
+    bar.append(element("span", "nami-progress__bar"));
+    if (known) {
+      bar.setAttribute("role", "meter");
+      bar.ariaLabel = `Used space on ${drive.letter}:`;
+      bar.ariaValueMin = "0";
+      bar.ariaValueMax = "100";
+      bar.ariaValueNow = String(Math.round(value));
+      bar.ariaValueText = `${Math.round(value)}% used, ${text}`;
+      if (value >= 90) bar.classList.add("nami-volumes__full");
+    } else bar.ariaHidden = "true";
+    paintProgress(bar, { value, indeterminate: reading });
+    space.append(bar);
+  }
+  row.append(name, space);
+  for (const field of ["medium", "connection", "filesystem"]) {
+    const cell = element("div");
+    renderFilesystemText(cell, drive[field] ?? "Unknown");
+    cell.title = cell.textContent;
+    row.append(cell);
+  }
+}
+
+function compare(left, right, { sortColumn, sortDirection }) {
+  const value = row => sortColumn === "path" ? row.letter
+    : sortColumn === "free" && row.free != null ? BigInt(row.free) : row[sortColumn];
+  const a = value(left), b = value(right);
+  if (a == null || b == null) return Number(a == null) - Number(b == null);
+  const order = typeof a === "string" ? a.localeCompare(b) : a < b ? -1 : a > b ? 1 : 0;
+  return sortDirection === "ascending" ? order : -order;
+}
+
+export function createVolumeTable(readVolumes) {
+  const { table, body, headerRow, viewport } = pageTable("Volumes", [], "nami-volumes");
+  const refresh = button("Refresh", "nami-button nami-button--clear", "arrow-clockwise");
+  refresh.ariaLabel = "Refresh volumes";
+  const status = element("span", "nami-field__hint");
+  status.setAttribute("role", "status");
+  const tools = element("div", "nami-setup__primary-options");
+  tools.append(refresh, status);
+  const rows = createTree(body, { mode: "flat", rowKey: drive => drive.letter, decorateRow }, 36);
+  let sort = { sortColumn: "path", sortDirection: "ascending" };
+  let volumes = [];
+  const header = createTableHeader(headerRow, table,
+    COLUMNS.map(([name, label, minimum]) => ({ name, label, minimum, sort: name, flexible: name === "filesystem" })),
+    (next) => { sort = next; paint(); });
+  for (const cell of headerRow.children) cell.setAttribute("role", "columnheader");
+  function paint() {
+    header.render({ ...sort, disabled: false });
+    rows.setRows([...volumes].sort((a, b) => compare(a, b, sort)));
+  }
+
+  const query = slot("volume-read");
+  let timer = null;
+  let owner = null;
+  function suspend() {
+    owner = null;
+    query.renew();
+    clearTimeout(timer);
+  }
+  async function read(token, start) {
+    let result;
+    try {
+      result = await readVolumes(start);
+    } catch {
+      if (token === query.token) {
+        volumes = [];
+        paint();
+        renderText(status, "Couldn’t read volumes. Select Refresh to try again.");
+      }
+      return;
+    }
+    if (token !== query.token) return;
+    volumes = result;
+    paint();
+    renderText(status, volumes.length ? "" : "No volumes found.");
+    const reading = volumes.some(row => row.state === "reading");
+    if (reading || volumes.some(row => row.state === "late")) {
+      timer = setTimeout(() => read(token, false), reading ? 150 : 1000);
+    }
+  }
+  function reload() {
+    clearTimeout(timer);
+    renderText(status, "Reading volumes…");
+    void read(query.renew(), true);
+  }
+  refresh.addEventListener("click", reload);
+  return {
+    tools, viewport, suspend,
+    show(model) {
+      if (owner === model) return;
+      owner = model;
+      volumes = [];
+      paint();
+      header.refresh();
+      reload();
+    },
+  };
+}

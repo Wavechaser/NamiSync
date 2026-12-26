@@ -613,7 +613,7 @@ before new publication. A view read never changes scan/integrity activity status
 ### Setup and location flow
 
 Only the selected Sync/Inventory type's Create action is visible. The type selector
-supports arrow keys; changing mode/purpose invalidates prior folder authority.
+supports arrow keys. Changing a folder's purpose invalidates prior folder authority.
 Inventory uses one Root and shows the admitted frozen root. Setup reads defaults,
 captures per-task overrides, and never saves global settings.
 
@@ -1819,19 +1819,25 @@ first fully visible row. A new review, Plan again's included, opens as before.
 
 ### Browse Setup
 
-D1 adds two stacked cards to editable Setup. Compare folders has A and B
+Browse shows two stacked cards on editable Setup. Compare folders has A and B
 path fields with the Setup pickers and clear buttons, then Compare beside
 Record in Inventory (off by default). Storage has a path and Scan on one
 line, then Refresh and a sortable [volume overview](INTERFACES.md#volume-overview).
-Keep each draft's paths across mode switches. Enable Compare in D2,
-recording in D3 and folder and whole-volume scans in D6.
+Each draft retains its paths across mode switches. The task card shows
+its A and B folders while Browse is selected. Picker results are text only
+and apply to the unchanged draft on the same visit. No entry populates
+recents. Compare, Record in Inventory and Scan are disabled.
 
 - Each row shows letter and label, space, disk type (SSD, HDD, optical,
   removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
   filesystem. Space reads "120 GB free of 1 TB" beside a used-space bar in the
-  progress bar's style, exposed as a meter, in the warning color when nearly
-  full. The bar's indeterminate animation shows a drive still being read or a
-  running disk usage scan.
+  progress bar's style, exposed as a meter, in the warning color at 90% used.
+  Capacity uses decimal units. Space sorts by free bytes and Volume by
+  letter. The bar's indeterminate animation shows a drive still being read.
+- Opening the page or choosing Refresh reads a new list. Only the visible
+  Browse view polls for unfinished drives, including those marked Not
+  responding. Switching drafts, leaving Browse or refreshing retires the
+  previous reply. Sort buttons and column resizing use the shared table.
 - Show Unknown where Windows cannot identify a value. Missing sort values
   come last in either direction. Error 21 means No disc for removable and
   optical drives and Not ready for fixed drives.

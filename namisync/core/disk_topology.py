@@ -20,7 +20,7 @@ import struct
 from ctypes import wintypes
 from dataclasses import dataclass
 
-from .root_authority import current_volume_anchor
+from .root_authority import current_volume_anchor, native_volume_information
 from .scalars import require_utf16_path
 
 
@@ -77,6 +77,43 @@ class DiskFact:
     disk_number: int
     bus_type: int | None
     incurs_seek_penalty: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class DriveInfo:
+    """Independent observations of a listed drive, without root admission."""
+
+    drive_type: int
+    label: str | None
+    filesystem: str | None
+    free: int | None
+    total: int | None
+    not_ready: bool
+
+
+def drive_info(root: str) -> DriveInfo:
+    """Query a letter from logical_drive_roots. Even GetDriveTypeW can block."""
+    if _WINDOWS is None:
+        raise OSError("drive information exists only on Windows")
+    kind = _WINDOWS.drive_type(root)
+    label = filesystem = None
+    not_ready = False
+    try:
+        info = native_volume_information(root)
+        label = info.evidence.label
+        if info.volume_id.fs_type != "UNKNOWN":
+            filesystem = info.volume_id.fs_type
+    except OSError as error:
+        not_ready = error.errno == 21
+    except ValueError:
+        pass  # Unrepresentable volume text does not invalidate its space.
+    # Both counters are for the caller, so a quota cannot mix two bases.
+    free, total = ctypes.c_ulonglong(), ctypes.c_ulonglong()
+    if not _WINDOWS.space(root, ctypes.byref(free), ctypes.byref(total), None):
+        not_ready |= ctypes.get_last_error() == 21
+    elif 0 < total.value and free.value <= total.value and not not_ready:
+        return DriveInfo(kind, label, filesystem, free.value, total.value, False)
+    return DriveInfo(kind, label, filesystem, None, None, not_ready)
 
 
 def counts_as_spinning(fact: DiskFact) -> bool:
@@ -265,6 +302,13 @@ class _Bindings:
 
     def __init__(self) -> None:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.drive_type = kernel32.GetDriveTypeW
+        self.drive_type.argtypes = [wintypes.LPCWSTR]
+        self.drive_type.restype = wintypes.UINT
+        self.space = kernel32.GetDiskFreeSpaceExW
+        counter = ctypes.POINTER(ctypes.c_ulonglong)
+        self.space.argtypes = [wintypes.LPCWSTR, counter, counter, counter]
+        self.space.restype = wintypes.BOOL
         self.create_file = kernel32.CreateFileW
         self.create_file.argtypes = [
             wintypes.LPCWSTR,

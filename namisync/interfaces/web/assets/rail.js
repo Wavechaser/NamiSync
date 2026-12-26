@@ -208,11 +208,11 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         paths.classList.add("nami-task-card__paths");
         const source = document.createElement("span");
         const target = document.createElement("span");
-        for (const [value, label] of [[source, "Source:"], [target, "Target:"]]) {
+        const sourceLabel = document.createElement("span");
+        const targetLabel = document.createElement("span");
+        for (const [value, caption] of [[source, sourceLabel], [target, targetLabel]]) {
           const pathRow = document.createElement("span");
           pathRow.classList.add("nami-labeled-path");
-          const caption = document.createElement("span");
-          renderText(caption, label);
           value.classList.add("nami-labeled-path__value");
           pathRow.append(caption, value);
           paths.append(pathRow);
@@ -237,7 +237,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         retry.type = "button";
         retry.addEventListener("click", () => onRetryUpdates(record.taskId(task)));
         row.append(select, retry, close);
-        entry = { row, select, title, status, source, target, progress, retry, close };
+        entry = { row, select, title, status, source, target, sourceLabel, targetLabel, progress, retry, close };
         entries.set(record.taskId(task), entry);
         // A task new to the rail always shows, whatever created it.
         groups = new Set();
@@ -290,6 +290,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         ? wording(record.closeRecovery(task)?.message ?? record.closeMessage(task)) ?? closeStatus
         : closeReason ?? wording(record.releaseRecovery(task)?.message) ?? unclosed ?? errorText ?? inventoryErrorText
           ?? (liveWarning === "" ? digest.detail : [...digest.liveWarnings.full, digest.detail].join(" "));
+      updateText(entry.sourceLabel, digest.browse ? "A:" : "Source:");
+      updateText(entry.targetLabel, digest.browse ? "B:" : "Target:");
       updateText(entry.source, digest.sourcePath, true);
       updateText(entry.target, digest.targetPath, true);
       entry.source.title = digest.sourcePath;

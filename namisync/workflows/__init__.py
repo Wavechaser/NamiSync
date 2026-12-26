@@ -18,6 +18,7 @@ from namisync.core.planning import (
     SyncOptions,
 )
 from namisync.workflows.recall import RecallSummary
+from namisync.workflows.volumes import VolumeOverview, read_volume, volume_roots
 from namisync.workflows.inventory import (
     IntegrityRequest,
     InventoryDetails,
@@ -264,6 +265,9 @@ __all__ = [
     "VolumeResolutionRequired",
     "VolumeResolutionState",
     "VolumeId",
+    "VolumeOverview",
+    "read_volume",
+    "volume_roots",
     "resolve_reviewed_binding",
     "default_database_paths",
     "apply_plan_projection_selection",

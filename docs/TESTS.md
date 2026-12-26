@@ -489,11 +489,14 @@ Its waits are test containment, not a product latency criterion; cancellation,
 completion identity, event ordering and post-cancellation transport assertions
 remain required.
 
-Presets, rail bulk, History, Data, Inventory and execution review use
+Presets, rail bulk, History, Data, Browse, Inventory and execution review use
 `_page_journey.py` for installed launch, page attachment, first settlement and shutdown.
-History and Data also share its step driver (`run_page_steps`): each child holds
+History, Data and Browse also share its step driver (`run_page_steps`). Each child holds
 only its ordered steps, and the driver runs them, their trusted gestures and
 window sizes, and records each step's report.
+Browse pairs one live local volume with a simulated stalled network read
+through installed host exit. It checks keyboard selection, refresh, sorting
+and Clear at the default and minimum sizes with forced colors at minimum.
 Keep inputs and verdicts in the journey. Check runtime paths against the
 installed fixture and final evidence against process exit. A failed driver
 must stop new gestures, including from queued completions.

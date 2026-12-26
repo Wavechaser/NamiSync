@@ -1,5 +1,5 @@
 import {
-  admitLocation, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs,
+  admitLocation, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs, readVolumes,
   openSavedTask, readSetup, replaceTask, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
@@ -327,6 +327,7 @@ export function createSetupCommands({
       target: root(snapshot.target),
       editable: snapshot.setup_state === "default" && snapshot.task_kind === null,
       mode: inventory ? "inventory" : "sync-plan",
+      browse: { a: "", b: "", storage: "", actionMessage: null },
       revision: 0,
       attempt: null,
       actionMessage: null,
@@ -723,16 +724,52 @@ export function createSetupCommands({
 
   function editMode(mode) {
     const form = currentForm();
-    if (!formIsEditable(form) || form.draft || !["sync-plan", "inventory"].includes(mode) || form.mode === mode
+    if (!formIsEditable(form) || form.draft || !["sync-plan", "inventory", "browse"].includes(mode)
+      || form.mode === mode || batchRunning() || closeHoldsReview(currentTask())
       || haltedBatch()?.originTaskId === currentTask().id) return;
+    if (mode === "browse") form.browse.from = form.mode;
+    form.browse.actionMessage = null;
+    const previous = form.mode === "browse" ? form.browse.from : form.mode;
     form.mode = mode;
     form.revision += 1;
-    form.source.revision += 1;
-    const changed = form.source.changed;
-    clearLocationChoice(form.source);
-    if (changed) form.source.changed = mode === "inventory" ? "inventory_choice_changed" : "source_choice_changed";
+    if (mode !== "browse" && mode !== previous) {
+      form.source.revision += 1;
+      const changed = form.source.changed;
+      clearLocationChoice(form.source);
+      if (changed) form.source.changed = mode === "inventory" ? "inventory_choice_changed" : "source_choice_changed";
+    }
     form.actionMessage = null;
     renderTasks();
+  }
+
+  function editBrowse(name, text) {
+    const form = currentForm();
+    if (!formIsEditable(form) || form.mode !== "browse") return;
+    form.browse[name] = text;
+    form.revision += 1;
+    form.browse.actionMessage = null;
+    renderTasks();
+  }
+
+  async function pickBrowse(name) {
+    const form = currentForm();
+    if (pickerPending || !formIsEditable(form) || form.mode !== "browse") return;
+    const view = nav.view.token;
+    const revision = form.revision;
+    const current = () => nav.view.token === view && currentForm() === form && form.revision === revision
+      && formIsEditable(form) && !batchRunning() && !closeHoldsReview(currentTask());
+    pickerPending = true;
+    try {
+      const path = await pickFolder("browse");
+      if (current() && path !== null) editBrowse(name, path);
+    } catch {
+      if (current()) {
+        form.browse.actionMessage = cause("folder_unconfirmed");
+        renderTasks();
+      }
+    } finally {
+      pickerPending = false;
+    }
   }
 
   // Typed text: a literal path to check, never a choice.
@@ -1522,6 +1559,7 @@ export function createSetupCommands({
     canEditSetup, openSetupDraft, setupDraft, leaveSetupDraft,
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
     setupCallbacks: {
+      readVolumes, editBrowse, pickBrowse,
       onEdit: editLocation,
       onValidate: validateLocation,
       onChoiceChanged,

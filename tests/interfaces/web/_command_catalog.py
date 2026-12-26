@@ -22,6 +22,8 @@ COMMAND_POLICY = MappingProxyType({
         "startup-5-seconds", "same-payload-once", "bootstrap"),
     "pick_folder": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "interactive", "none", "open"),
+    "read_volumes": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
+        "local-5-seconds", "none", "open"),
     "read_setup": CommandPolicy("read-only", "forbidden", "forbidden", "direct",
         "local-5-seconds", "same-payload-once", "open"),
     "edit_setup": CommandPolicy("read-only", "forbidden", "forbidden", "direct",

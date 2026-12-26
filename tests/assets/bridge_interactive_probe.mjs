@@ -669,6 +669,20 @@ for (const invalid of [
   assert.equal(testWindow.requests.length, before + 1, "invalid admission cannot resubmit Execute");
 }
 
+const volume = { letter: "C", label: "Work", filesystem: "NTFS", state: "ready",
+  medium: "SSD", connection: "NVMe", free: "9007199254740994", total: "18446744073709551615" };
+testWindow.queueResults("read_volumes", [volume, { letter: "N", state: "late" }]);
+assert.deepEqual(await bridge.readVolumes(true), [volume, { letter: "N", state: "late" }]);
+for (const invalid of [[volume, volume], [{ ...volume, letter: "CC" }], [{ ...volume, filesystem: undefined }],
+  [{ ...volume, free: 4 }], [{ ...volume, label: "a".repeat(261) }], [{ ...volume, total: "5" }],
+  [{ ...volume, total: "18446744073709551616" }], [{ ...volume, state: "reading" }]]) {
+  testWindow.queueResults("read_volumes", invalid);
+  await assert.rejects(bridge.readVolumes(false), bridge.BridgeTransportError);
+}
+testWindow.queueResults("pick_folder", "C:\\Photos");
+assert.equal(await bridge.pickFolder("browse"), "C:\\Photos");
+await assert.rejects(bridge.pickFolder("browse"), bridge.BridgeTransportError);
+
 const recentPairProbe = { ledger_instance: "a".repeat(32), pairs: [{
   mapping_id: "1", source_id: "2", target_id: "3",
   source_state: "resolved", target_state: "offline",

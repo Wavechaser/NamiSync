@@ -60,6 +60,7 @@ const names = [
   "planAgain",
   "prepareSetup",
   "probeRecentPairs",
+  "readVolumes",
   "readSetup",
   "openSavedTask",
   "refreshInventory",

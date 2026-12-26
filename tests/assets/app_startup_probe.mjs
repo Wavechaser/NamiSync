@@ -124,6 +124,7 @@ globalThis.startupHarness = {
   markBridgeOperational() { operationalMarks += 1; },
   listTasks: async () => ({ tasks: [] }),
   probeRecentPairs: async () => ({ pairs: [] }),
+  readVolumes: () => { throw new Error("unexpected volume read"); },
   readSetup: async (task_id = null) => ({
     task_id,
     snapshot: {

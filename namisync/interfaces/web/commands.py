@@ -44,6 +44,7 @@ from namisync.interfaces.web.readiness import (
     ReadinessContext,
 )
 from namisync.interfaces.web.slots import SlotUnavailableError
+from namisync.interfaces.web.volumes import VolumeQueries
 from namisync.interfaces.service import (
     BulkControlView,
     CommandIdConflictError,
@@ -1011,6 +1012,8 @@ def production_command_specs(
             raise TypeError("readiness echo callback returned invalid data")
         return {"acknowledged": acknowledged}
 
+    volumes = VolumeQueries()
+
     def pick_folder(payload: object) -> object:
         if not isinstance(payload, _PickFolderPayload):
             raise TypeError("pick_folder received an unvalidated payload")
@@ -1035,6 +1038,11 @@ def production_command_specs(
             raise PickerUnavailableError(
                 "native folder picker returned invalid data"
             ) from error
+        if payload.purpose == "browse":
+            path = selected[0]
+            if "\0" in path or len(path.encode("utf-16-le")) > 32767 * 2:
+                raise PickerUnavailableError("native folder picker returned invalid data")
+            return path
         return _admit_location_choice(
             payload.purpose,
             LocationCandidate.literal(selected[0]),
@@ -2346,6 +2354,15 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.INTERACTIVE,
                 retry=CommandRetry.NONE,
             ),
+            "read_volumes": CommandSpec(
+                validate_payload=_validate_read_volumes,
+                handler=volumes.snapshot,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.NONE,
+            ),
             "read_setup": CommandSpec(
                 validate_payload=_validate_read_setup,
                 handler=read_setup,
@@ -3064,11 +3081,18 @@ def _validate_readiness_echo(value: object) -> _ReadinessEchoPayload:
     return _ReadinessEchoPayload(challenge)
 
 
+def _validate_read_volumes(value: object) -> bool:
+    if type(value) is not dict or set(value) != {"refresh"} or type(value["refresh"]) is not bool:
+        raise CommandPayloadError("read_volumes payload is invalid")
+    return value["refresh"]
+
+
 def _validate_pick_folder(value: object) -> _PickFolderPayload:
     if not isinstance(value, dict) or set(value) != {"purpose"}:
         raise CommandPayloadError("pick_folder payload is invalid")
     purpose = value["purpose"]
     if type(purpose) is not str or purpose not in {
+        "browse",
         "source",
         "target",
         "inventory",

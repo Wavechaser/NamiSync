@@ -20,6 +20,7 @@ const COMMAND_POLICY_JSON = `{
   "shell_ready": {"response_policy": "startup-5-seconds", "retry": "none", "phase": "bootstrap"},
   "readiness_echo": {"response_policy": "startup-5-seconds", "retry": "same-payload-once", "phase": "bootstrap"},
   "pick_folder": {"response_policy": "interactive", "retry": "none", "phase": "open"},
+  "read_volumes": {"response_policy": "local-5-seconds", "retry": "none", "phase": "open"},
   "create_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "list_tasks": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "read_setup": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
@@ -448,6 +449,10 @@ export function markBridgeOperational() {
 }
 
 export async function pickFolder(purpose) {
+  if (purpose === "browse") {
+    return dispatchInteractive("pick_folder", { purpose },
+      (value) => value === null || (isBoundedPath(value) && !value.includes("\0")));
+  }
   if (!isLocationPurpose(purpose)) {
     throw new TypeError("purpose must be source, target, or inventory");
   }
@@ -1446,6 +1451,30 @@ export async function prepareSetup(options) {
     if (!(error instanceof BridgeTransportError)) throw error;
   }
   return dispatchAttempt("prepare_setup", payload, validateSetupOptions, SETUP_PREPARE_TIMEOUT_MS);
+}
+
+export function readVolumes(refresh) {
+  if (typeof refresh !== "boolean") throw new TypeError("refresh must be a boolean");
+  return dispatchAttempt("read_volumes", { refresh }, validateVolumes,
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_volumes.response_policy]);
+}
+
+function validateVolumes(rows) {
+  const counter = (value) => typeof value === "string" && /^(0|[1-9]\d{0,19})$/.test(value)
+    && BigInt(value) <= 18446744073709551615n;
+  const letters = new Set();
+  return Array.isArray(rows) && rows.length <= 26 && rows.every((row) => {
+    if (typeof row?.letter !== "string" || !/^[A-Z]$/.test(row.letter) || letters.has(row.letter)) return false;
+    letters.add(row.letter);
+    if (["reading", "late", "unknown"].includes(row.state)) return isExactObject(row, ["letter", "state"]);
+    return isExactObject(row, ["letter", "state", "label", "filesystem", "medium", "connection", "free", "total"])
+      && ["ready", "no-disc", "not-ready"].includes(row.state)
+      && [row.label, row.filesystem].every(value => value === null || isPresetVolumeText(value, 260))
+      && (row.medium === null || isOneOf(row.medium, ["removable", "network", "optical", "RAM disk", "SSD", "HDD"]))
+      && (row.connection === null || isOneOf(row.connection, ["USB", "SAS", "SATA", "virtual", "NVMe"]))
+      && ((row.free === null && row.total === null) || (row.state === "ready"
+        && counter(row.free) && counter(row.total) && row.total !== "0" && BigInt(row.free) <= BigInt(row.total)));
+  });
 }
 
 export function probeRecentPairs() {

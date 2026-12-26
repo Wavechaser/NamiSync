@@ -262,6 +262,7 @@ async function loadScenario({
     export const replaceTask = (...args) => harness.replaceTask(...args);
     export const prepareSetup = (...args) => harness.prepareSetup(...args);
     export const probeRecentPairs = () => harness.probeRecentPairs();
+    export const readVolumes = () => { throw new Error("unexpected volume read"); };
     export const editSetup = (...args) => harness.editSetup(...args);
     export const readSetup = (...args) => harness.readSetup(...args);
     export const openSavedTask = (...args) => harness.openSavedTask(...args);
@@ -386,6 +387,45 @@ async function loadScenario({
 }
 
 const cases = new Map();
+
+cases.set("browse-drafts", async () => {
+  const harness = await loadScenario({ extra: [summary(TASK_B)] });
+  const { callbacks, model } = harness;
+  callbacks.onEdit("source", "Sync source");
+  callbacks.onMode("browse");
+  callbacks.editBrowse("a", "First");
+  callbacks.editBrowse("storage", "Folder");
+  harness.pickFolder = async purpose => { assert.equal(purpose, "browse"); return "Second"; };
+  await callbacks.pickBrowse("b");
+  callbacks.onMode("inventory");
+  callbacks.onMode("browse");
+  assert.deepEqual([model.browse.a, model.browse.b, model.browse.storage], ["First", "Second", "Folder"]);
+  const picker = deferred();
+  harness.pickFolder = () => picker.promise;
+  const waiting = callbacks.pickBrowse("a");
+  harness.railCallbacks.onSelect(TASK_B);
+  await until(() => harness.model !== model, "other setup");
+  callbacks.onMode("browse");
+  assert.equal(harness.model.browse.a, "");
+  harness.railCallbacks.onSelect(TASK_A);
+  picker.resolve("Stale");
+  await waiting;
+  assert.equal(model.browse.a, "First");
+  assert.equal(model.source.text, "Sync source");
+  assert.equal(harness.calls.some(([name]) => name === "admit"), false);
+  callbacks.onMode("sync-plan");
+  const blur = deferred();
+  harness.admitLocation = () => blur.promise;
+  const validating = callbacks.onValidate("source");
+  await turns();
+  callbacks.onMode("browse");
+  harness.pickFolder = async () => { throw new Error("unavailable"); };
+  await callbacks.pickBrowse("b");
+  blur.reject(new Error("late Sync failure"));
+  await validating;
+  assert.equal(model.actionMessage.code, "folder_unconfirmed_review");
+  assert.equal(model.browse.actionMessage.code, "folder_unconfirmed", "late blur keeps Browse feedback");
+});
 
 cases.set("navigation-retains-draft", async () => {
   const harness = await loadScenario();

@@ -330,7 +330,7 @@ def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]
             "about calendar close_finished data data_table execution_confirmation file_row filter_menu history icons integrity "
             "inventory_review page_parts panels plan plan_review presets rail render review_details "
             "review_status review_surface review_toolbar row_menu settings setup "
-            "table_columns table_controller theme view_selector"
+            "table_columns table_controller theme view_selector volumes"
         ),
     }
     role = {f"{name}.js": key for key, names in roles.items() for name in names.split()}
@@ -436,7 +436,8 @@ def test_modules_use_only_local_explicit_js_imports(
         "read_token.js": [],
         "readiness.js": [],
         "render.js": [],
-        "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./view_selector.js", "./presets.js"],
+        "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./view_selector.js", "./presets.js", "./volumes.js"],
+        "volumes.js": ["./data_table.js", "./page_parts.js", "./render.js", "./read_token.js"],
         "preset_commands.js": ["./bridge.js", "./read_token.js"],
         "presets.js": ["./icons.js", "./render.js", "./data_table.js", "./causes.js"],
         "settings.js": ["./render.js"],
@@ -730,6 +731,7 @@ _TOKEN_WITNESSES = {
     "presets-read": ("presets_probe.mjs", "a superseded read is dropped"),
     "history-read": ("history_probe.mjs", "a superseded run list reply is dropped"),
     "data-read": ("data_probe.mjs", "a superseded location list reply is dropped"),
+    "volume-read": ("setup_probe.mjs", "the previous draft cannot replace the new volume list"),
 }
 
 
@@ -750,6 +752,8 @@ def test_each_read_token_kind_has_a_probe_that_fails_when_it_never_renews(kind: 
         arguments = [str(assets / name) for name in ("app.js", "rail.js", "panels.js")]
     elif probe == "presets_probe.mjs":
         arguments = [str(assets), "store-coalescing"]
+    elif probe == "setup_probe.mjs":
+        arguments = [str(assets), "browse"]
     elif probe in ("history_probe.mjs", "data_probe.mjs"):
         arguments = [str(assets), "stale"]
     else:

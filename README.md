@@ -368,6 +368,12 @@ README intentionally stops at milestone and phase summaries.
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment D
+
+[Browse](docs/DESKTOP_UI.md#browse-setup) joins Sync and Integrity in
+Setup. Storage shows drive space and device details without a folder scan.
+Folder comparison, recording and disk usage scans are still pending.
+
 ### M2 Segment C
 
 [Segment C](docs/M2_PLAN.md#segment-c--work-survives-the-app) is complete.

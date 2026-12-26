@@ -2638,6 +2638,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Desktop material composition
 
+<a id="bug-0510"></a>
+
+- MINOR - OPEN (2026-12-26). Selected task foreground override. In the
+  installed Browse journey with forced colors active, the selected card's
+  status and folder paths appear white on cyan and are hard to read.
+  The title stays black. The shared rail styles give these children
+  secondary and tertiary foregrounds that resolve to `CanvasText`, overriding
+  the card's `HighlightText` on `Highlight`. [BUG-0177](#bug-0177) covered
+  the card itself. Reproduce with the minimum-size Browse screenshot.
+
 <a id="bug-0423"></a>
 
 - MINOR - FIXED (2026-12-17). Materials startup failure masking. When

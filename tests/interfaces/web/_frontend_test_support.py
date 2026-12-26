@@ -77,6 +77,7 @@ INITIAL_ASSETS = {
     "readiness.js",
     "render.js",
     "setup.js",
+    "volumes.js",
     "settings.js",
     "settings_commands.js",
     "theme_commands.js",

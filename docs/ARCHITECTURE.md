@@ -439,7 +439,8 @@ such as the session states, outcome vocabulary, or observation/judgment split.
 | Relative-path validation, keys, hierarchy, containment, and Windows spelling | `namisync/core/pathing.py` |
 | Whether two absolute paths name the same file or place, or one is at or under a root, by ephemeral volume and file identity with the spelling fallback inside the owner | `namisync/core/place_identity.py` |
 | Ephemeral root authority, native volume evidence, admission probes, and scoped root holds | `namisync/core/root_authority.py` |
-| Physical-disk topology: drive-letter listing, volume GUID name, disk extents, bus type, seek penalty, and the spinning rule | `namisync/core/disk_topology.py` |
+| Drive-letter listing and metadata, volume GUID name, disk extents, bus type, seek penalty, and the spinning rule | `namisync/core/disk_topology.py` |
+| Read-only desktop volume overview | `namisync/workflows/volumes.py` |
 | Planning policy, operations, mappings, plans, fingerprints, selection digests, planner-used metadata/link-count comparison, and same-file-version recognition | `namisync/core/planning.py` |
 | Deeply read-only preflight subjects, observations, refusals, and verdicts | `namisync/core/preflight.py` |
 | Outcomes, recording status, provenance, content evidence, attestation, and hashing protocols | `namisync/core/evidence.py` |
