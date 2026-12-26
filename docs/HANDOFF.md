@@ -5,25 +5,28 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2 Browse D1–D3 — 2026-12-26, against `9733e81a`
+## M2 Browse D4 — 2026-12-26, against `5d6b2d11`
 
-**Done** — [Segment D](M2_PLAN.md#segment-d--look-before-syncing)
-is open. D1 volume overview (`4a84d334`), D2 comparison and Send to Sync
-(`bb50067c`) and D3 optional recording (`9733e81a`) are complete.
-Startup is unchanged. Recording off leaves the ledger and recents alone.
-[History](HISTORY.md#recorded-comparisons) shows one run per recorded pair.
+**Done** — [Segment D](M2_PLAN.md#segment-d--look-before-syncing) remains
+open. D1–D4 are complete. [Checksum adoption](WORKFLOWS.md#checksum-adoption)
+works in either direction for a recorded comparison or folder. Ledger v7
+migrates prior evidence. Verify checks the recipient before it can donate.
 
-**Verified** — At `9733e81a`, 11,921 ordinary tests passed with 12 workers
-and six skips. All 28 installed private desktop journeys and 13 import
-contracts passed. Independent review checked cancellation during B,
-confirmed writes in A, both window sizes and recording off across replacements.
+**Verified** — Independent diff and integrated reviews, 13 import contracts
+and the [write diagnostic](PERFORMANCE.md#checksum-adoption) passed.
+The 12-worker rerun passed 11,965 tests with six skips and one CLI count
+failure. All 12 CLI error-owner tests passed after correcting the count.
+The offline test also passed with no mounts reported. The private desktop
+suite overlapped the ordinary run. It passed 25 journeys, then Browse Setup,
+Presets and the full rail passed separately. The installed comparison
+covered folder cancellation, confirmation and the History page.
 
 **Next** — No further row authorized. [BUG-0510](BUGS.md#bug-0510)
 on selected rail contrast and [BUG-0506](BUGS.md#bug-0506) on Forget
-review remain open separately.
+review remain separate.
 
 **In flight** — None.
 
-**Not verified** — Real network stalls, native picker interaction, an OS
-contrast theme switch or release gates. Browser probes cover the Comparison
-History page. The installed Browse journey checks History through the service.
+**Not verified** — Physical drive removal, OS contrast switching or release
+gates. Offline tests removed access to both paths and simulated unmounted
+volumes. The desktop journey used forced colors.

@@ -17,7 +17,7 @@ full record.
 ## Checkpoint Register
 
 **Work order (2026-12-26).** Segments A, G, S, B and C are closed.
-Segment D is open. D1–D3 are complete. D4 is active. D5–D9, G25 and release remain proposed.
+Segment D is open. D1–D4 are complete. D5–D9, G25 and release remain proposed.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1063,40 +1063,15 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   coverage. No checksum adoption or Browse recovery. Independent review,
   11,921 ordinary tests (six more skipped), 28 private desktop journeys
   and 13 import contracts passed.
-- **M2-D4 Adopt checksums in Browse** (active, accepted 2026-12-26).
-  D3 at `eb91a3f9` supplies readback and a complete tree but discards row
-  identities. Offer a separate
-  [counted confirmation](WORKFLOWS.md#checksum-adoption) for a recorded comparison or
-  a folder subtree, in either direction. Check filtered and collapsed
-  rows, case-only names, an unfinished comparison and a replaced ledger.
-  Exercise a later scan, Sync or check on either side, changed evidence
-  under unchanged tokens, competing adoptions and a lost reply. Adopt with
-  a drive unplugged. Test Verify with a tolerated timestamp difference
-  between sides, later recipient drift and equal metadata with different bytes.
-  Time the write at 150,000 rows. Cover older databases, adopted provenance
-  in Inventory and Details, the History summary and unavailable History.
-  Use whole comparison and folder scopes only. No Sync, storage, recovery,
-  standalone CLI mutation, multiselection or unrelated bug work. No older
-  adoption deferrals found in M1 or D1–D3.
-  - **One product commit** after this contract move. Core evidence and
-    format vectors own provenance. Ledger schema, migration, fixtures and
-    pinned version consumers own compatibility. The ledger writer guards
-    both reviewed rows and owns actual counts. Comparison owns immutable
-    candidates and tree scope. Runtime owns the shared claim and advisory
-    History, including repository, CLI and desktop readers. Service, task
-    port and web commands bind a one-use review to its task and snapshot.
-    Browse owns the gesture and outcome text. Inventory and Details render
-    stored provenance. Update corresponding component docs and tests.
-  - **Gate.** Exercise the cases above through migration, repository,
-    integrity, workflow, bridge, browser and installed Browse tests,
-    including no chaining before Verify, rollback, keyboard, forced colors
-    and both window sizes. Check the assumption that snapshot review needs
-    no live paths by denying file access. Challenge transaction isolation
-    with a competing writer. Measure elapsed confirmation through commit
-    for 150,000 eligible recipients and check stored count (diagnostic).
-    Require ordinary suite, import contracts, private desktop journeys,
-    doc checks, independent diff and integrated adversarial review.
-    AGENTS stops apply, including unauthorized writes and false success.
+- **M2-D4 Adopt checksums in Browse** (complete, 2026-12-26).
+  [Recorded comparison and folder adoption](WORKFLOWS.md#checksum-adoption)
+  shipped in `5d6b2d11` after acceptance in `53ced0cb`. Ledger v7 stores
+  unverified expectations. [History](HISTORY.md#checksum-adoption) records
+  one summary. No single-file action or Sync changes. Independent review
+  covered offline simulation, competing confirmations and Verify. The
+  [150,000-row diagnostic](PERFORMANCE.md#checksum-adoption) confirmed every
+  write. Across runs 11,966 ordinary tests passed with six skips, 13 import
+  contracts held and all 28 private journeys passed, three on isolated rerun.
 - **M2-D5 Measure disk usage** (proposed). Before building the walk, run the
   [size probes](#size) and [scale comparison](#scale) on agreed fixtures
   and an authorized volume. Record missing cases, time and peak memory in
