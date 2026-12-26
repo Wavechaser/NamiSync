@@ -179,19 +179,33 @@ than letting execution reinterpret filename spelling.
 
 ## Folder comparison
 
-D2 admits both literal folders for a new metadata scan under volume custody.
-Recording off needs no ledger, History, recents or saved task. Use the
+[Folder comparison](../namisync/workflows/comparison.py) resolves both
+absolute literal folders before submission. The checkpoint carries each
+folder's volume identity. Schedule both roots and reserve each distinct
+volume once. Under custody, check the volume again before each full walk
+and validate the returned root, volume and scope. Refuse on a lost root
+or volume even if its last probe succeeded.
+
+With recording off the walks and result stay in memory. They require no
+ledger, History, recents or saved task. Use the
 [planner's comparison](PLANNER.md#diffing-and-operation-rules) as a pure
 predicate with the same timestamp granularity, size and managed attributes.
 Keep both spellings. A missing observation beneath an unreadable directory
-cannot establish absence. A name collision cannot establish equality.
+cannot establish absence. Mark the gap and missing observations within it
+as unreadable. Compare any independently observed children. A folded-name
+collision makes that key and its descendants ambiguous. Unsupported
+observations also count as unreadable. A file opposite a directory is a
+type conflict and retains the directory's descendants.
 
 Preserve independent scan population limits. Count distinct merged review
 rows before filtering or collapsing, excluding the synthetic view root.
 On crossing 120,000 during either kind of comparison, advise that a
 narrower folder avoids a refusal and continue. Refuse above 150,000
 without publishing a partial view. A completed view reads only its
-snapshot until a new submission.
+snapshot until a new submission. The workflow publishes one row per folded
+relative path and rolls the number of differing descendants up each branch.
+The counts include unreadable rows. The runtime retains the result until
+the task closes, including retirement after replacement.
 
 ## Plan Session
 

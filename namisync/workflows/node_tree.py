@@ -23,6 +23,7 @@ class NodeTreeKind(StrEnum):
 
     PLAN = "plan"
     INVENTORY = "inventory"
+    COMPARISON = "comparison"
 
 
 NODE_TREE_ROW_LIMIT = MAX_PLAN_REVIEW_ROWS

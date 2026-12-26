@@ -20,7 +20,7 @@ def test_an_outcome_is_settled_only_when_it_leaves_the_user_nothing_to_do() -> N
 def test_the_table_covers_every_kind_headline_and_ending_and_is_plain_json() -> None:
     cases = settled_outcome_cases()
     assert {case["kind"] for case in cases} == {
-        "sync-plan", "inventory", "sync-execution", "baseline", "verify", "rebaseline"}
+        "sync-plan", "comparison", "inventory", "sync-execution", "baseline", "verify", "rebaseline"}
     assert {case["result"]["headline"] for case in cases} == {category.value for category in ResultCategory}
     assert {case["state"] for case in cases} == {"completed", "canceled", "failed", "refused"}
     assert len({case["name"] for case in cases}) == len(cases)
@@ -33,9 +33,9 @@ def test_every_settled_outcome_is_listed_here() -> None:
     clean = ":recording-ok:audit-ok"
     assert {case["name"].removesuffix(clean) for case in settled_outcome_cases() if case["settled"]} == {
         *(f"{kind}:canceled:{ran}:nothing" for ran in ("ran", "unrun") for kind in (
-            "sync-plan", "inventory", "sync-execution", "baseline", "verify", "rebaseline")),
+            "sync-plan", "comparison", "inventory", "sync-execution", "baseline", "verify", "rebaseline")),
         *(f"{kind}:completed:ran:nothing" for kind in (
-            "inventory", "sync-execution", "baseline", "verify", "rebaseline")),
+            "comparison", "inventory", "sync-execution", "baseline", "verify", "rebaseline")),
         *(f"sync-execution:completed:ran:{found}" for found in ("copied", "noop", "verified")),
         *(f"sync-execution:canceled:ran:{found}" for found in ("copied", "noop", "copy-canceled")),
         *(f"{kind}:{ending}:ran:{found}" for kind in ("baseline", "verify", "rebaseline")

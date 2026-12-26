@@ -175,6 +175,7 @@ from namisync.modules.preflight import LocalObservationFileSystem, observe, pref
 from namisync.modules.scanner import NativeScannerBackend, WalkingScanner
 from namisync.modules.verifier import baseline, rebaseline, verify, verify_post_copy
 
+from .comparison import ComparisonCheckpoint, ComparisonInvocation, ComparisonRequest, ComparisonSnapshot
 from .inventory import (
     IntegrityDependencies,
     IntegrityRequest,
@@ -677,6 +678,7 @@ class LocalWorkflowRuntime:
         self._execution_details: dict[str, ExecutionDetails] = {}
         self._retained_execution_reviews: dict[str, RetainedExecutionReview] = {}
         self._retained_inventory_integrity: dict[str, RetainedInventoryIntegrity] = {}
+        self._comparisons: dict[str, ComparisonSnapshot] = {}
         self._inventory_details: dict[str, InventoryDetails] = {}
         self._execution_started: dict[str, datetime] = {}
         # The ledger instance a first-use run's first recorder opened, kept
@@ -2670,6 +2672,35 @@ class LocalWorkflowRuntime:
             raise TypeError("integrity requires an IntegrityWorkflowRequest checkpoint")
         return settle_failed_integrity(checkpoint, disposition, failure)
 
+    def prepare_comparison(self, request: object) -> WorkflowPreparation:
+        self._require_open()
+        if type(request) is not ComparisonRequest:
+            raise TypeError("comparison requires ComparisonRequest")
+        try:
+            volumes = (self._resource_resolver(request.a), self._resource_resolver(request.b))
+        except (OSError, ValueError) as error:
+            raise ValueError("Choose two available folders.") from error
+        resources = tuple(sorted(("volume", _volume_resource_key(v)) for v in set(volumes)))
+        return WorkflowPreparation(ComparisonCheckpoint(request, volumes), resources)
+
+    def open_comparison(self, checkpoint: object) -> ComparisonInvocation:
+        self._require_open()
+        if type(checkpoint) is not ComparisonCheckpoint:
+            raise TypeError("comparison requires ComparisonCheckpoint")
+        return ComparisonInvocation(checkpoint, self._scanner, self._resource_resolver, self._save_comparison)
+
+    def _save_comparison(self, request_id: str, snapshot: ComparisonSnapshot) -> None:
+        with self._lock:
+            self._comparisons[request_id] = snapshot
+
+    def get_comparison(self, request_id: str) -> ComparisonSnapshot:
+        with self._lock:
+            return self._comparisons[request_id]
+
+    def drop_comparison(self, request_id: str) -> None:
+        with self._lock:
+            self._comparisons.pop(request_id, None)
+
     def prepare_inventory(self, request: object) -> WorkflowPreparation:
         self._require_open()
         if not isinstance(request, InventoryRequest):
@@ -3891,6 +3922,7 @@ class LocalWorkflowRuntime:
                 self._execution_details.clear()
                 self._retained_execution_reviews.clear()
                 self._retained_inventory_integrity.clear()
+                self._comparisons.clear()
                 self._inventory_details.clear()
                 self._execution_started.clear()
                 self._execution_ledger.clear()

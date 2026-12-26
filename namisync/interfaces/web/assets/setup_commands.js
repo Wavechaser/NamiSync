@@ -1,6 +1,7 @@
 import {
   admitLocation, editSetup, pickFolder, planAgain, prepareSetup, probeRecentPairs, readVolumes,
-  openSavedTask, readSetup, replaceTask, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
+  comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, updateComparisonView,
+  openSavedTask, readSetup, replaceTask, startComparison, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
 import { cause } from "./causes.js";
 import {
@@ -43,7 +44,7 @@ export function createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
   createTaskShell, currentBlankTask, removalToken, reconcileCreation, bulkControlRunning,
   currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
-  capacity, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList, confirmReplacement,
+  capacity, capacityRefusal, clearFullRail, freeTaskSlot, renewTaskList, confirmReplacement, stopComparison,
 }) {
   let defaultSetup = null;
   let defaultRead = null;
@@ -240,7 +241,7 @@ export function createSetupCommands({
       } : null,
       sessionState: taskSessionState(task),
       startRecovery: startRecovery(task),
-      startNotice: !restored && replacement(task) === null ? null : startAgainNotice(task),
+      startNotice: !restored && replacement(task) === null && form.mode !== "browse" ? null : startAgainNotice(task),
       startWaits: startWaits(task, form),
       recentPairAvailability,
       batchRunning: batchRunning(),
@@ -320,14 +321,16 @@ export function createSetupCommands({
       admissionPromise: null,
     });
     const inventory = snapshot.task_kind === "inventory";
+    const comparison = snapshot.task_kind === "comparison";
     return {
       setup: { ...snapshot, recents },
       options: snapshot.options === null ? null : cloneOptions(snapshot.options),
       source: root(inventory ? snapshot.root : snapshot.source),
       target: root(snapshot.target),
       editable: snapshot.setup_state === "default" && snapshot.task_kind === null,
-      mode: inventory ? "inventory" : "sync-plan",
-      browse: { a: "", b: "", storage: "", actionMessage: null },
+      mode: comparison ? "browse" : inventory ? "inventory" : "sync-plan",
+      browse: { a: comparison ? snapshot.source.display : "", b: comparison ? snapshot.target.display : "",
+        storage: "", home: !comparison, actionMessage: null },
       revision: 0,
       attempt: null,
       actionMessage: null,
@@ -349,6 +352,7 @@ export function createSetupCommands({
       const recovered = task.causes.error?.code === "setup_unreadable";
       if (recovered) task.causes.error = null;
       const retained = task.attempts.start.form;
+      if (retained?.setup.task_kind === "comparison") return;
       if (retained?.attempt != null) {
         if (recovered) renderTasks();
         return;
@@ -365,6 +369,9 @@ export function createSetupCommands({
           result.snapshot,
           defaultSetup?.recents ?? { sources: [], targets: [], pairs: [] },
         );
+      }
+      if (result.snapshot.task_kind === "comparison" && retained) {
+        task.attempts.start.form.browse.storage = retained.browse.storage;
       }
       applyEntry(task);
       renderTasks();
@@ -742,9 +749,72 @@ export function createSetupCommands({
     renderTasks();
   }
 
+  function browseEditable(form) {
+    return form?.mode === "browse" && form.attempt === null && !closeHoldsReview(currentTask()) && !batchRunning();
+  }
+
+  function browseHome(home) {
+    const form = currentForm();
+    if (form?.setup.task_kind !== "comparison") return;
+    form.browse.home = home;
+    form.revision += 1;
+    renderTasks();
+  }
+
+  function swapBrowse() {
+    const form = currentForm();
+    if (!browseEditable(form)) return;
+    const {a, b} = form.browse;
+    form.browse.b = a;
+    editBrowse("a", b);
+  }
+
+  async function compare(rescan = false) {
+    const task = currentTask();
+    const form = currentForm();
+    if (form?.mode !== "browse") return;
+    if (form.attempt !== null) return retryFormAttempt(form, form.attempt.kind);
+    if (blocked(task, "comparison")) return;
+    const {a, b} = rescan ? {a: form.setup.source.display, b: form.setup.target.display} : form.browse;
+    if (!a || !b) return;
+    form.browse.actionMessage = null;
+    if (task.snapshot.taskKind === null) {
+      const attempt = beginFormAttempt(task, form, "comparison");
+      if (attempt) await dispatchFormAttempt(task, form, attempt, delayed => startComparison(task.id, null, a, b, delayed));
+      return;
+    }
+    if (task.snapshot.taskKind !== "comparison" || replacedBy(task) !== null) return;
+    const attempt = beginFormAttempt(task, form, "replace");
+    if (!attempt) return;
+    attempt.comparison = {a, b};
+    attempt.view = nav.view.token;
+    if (!sessionReleased(task)) {
+      attempt.waiting = attempt.dispatched = true;
+      renderTasks();
+      if (taskSessionState(task) === "active") {
+        await stopComparison(task);
+        if (currentFormAttempt(task, form, attempt) && task.attempts.stop?.refusal && attempt.waiting) {
+          form.attempt = null;
+          form.browse.actionMessage = task.attempts.stop.refusal;
+          renderTasks();
+        }
+      }
+      return;
+    }
+    await sendReplacement(task, attempt, null, null);
+  }
+
+  function resumeComparison(task) {
+    const attempt = replacement(task);
+    if (attempt?.waiting && sessionReleased(task) && !closeHoldsReview(task)) {
+      attempt.waiting = false;
+      void sendReplacement(task, attempt, null, null);
+    }
+  }
+
   function editBrowse(name, text) {
     const form = currentForm();
-    if (!formIsEditable(form) || form.mode !== "browse") return;
+    if (!browseEditable(form)) return;
     form.browse[name] = text;
     form.revision += 1;
     form.browse.actionMessage = null;
@@ -753,11 +823,11 @@ export function createSetupCommands({
 
   async function pickBrowse(name) {
     const form = currentForm();
-    if (pickerPending || !formIsEditable(form) || form.mode !== "browse") return;
+    if (pickerPending || !browseEditable(form)) return;
     const view = nav.view.token;
     const revision = form.revision;
     const current = () => nav.view.token === view && currentForm() === form && form.revision === revision
-      && formIsEditable(form) && !batchRunning() && !closeHoldsReview(currentTask());
+      && browseEditable(form);
     pickerPending = true;
     try {
       const path = await pickFolder("browse");
@@ -814,6 +884,10 @@ export function createSetupCommands({
     typeLocation(form.source, entry.source);
     typeLocation(form.target, entry.target);
     form.revision += 1;
+    if (entry.browse) {
+      form.origin = {message: cause("setup_from_browse"), revision: form.revision};
+      return;
+    }
     form.origin = { message: cause("setup_from_history", { when: entry.when }), revision: form.revision };
     for (const rowName of ["source", "target"]) admitRow(task, form, rowName)?.catch(() => {});
   }
@@ -1185,9 +1259,15 @@ export function createSetupCommands({
       if (error instanceof StartPlanUncertainError) {
         attempt.running = false;
         renderTasks();
+        if (attempt.kind === "comparison") await refreshTaskList();
         return;
       }
       form.attempt = null;
+      if (attempt.kind === "comparison") {
+        form.browse.actionMessage = taskStartFailureMessage(error, "compare_refused");
+        renderTasks();
+        return;
+      }
       refuseForm(form, attempt.kind, error, requestToken);
       renderTasks();
       if (!START_ADMISSION_REFUSALS.has(error?.code)) void loadTaskSetup(task);
@@ -1260,16 +1340,19 @@ export function createSetupCommands({
     const { form } = task.attempts.start;
     const owned = () => currentFormAttempt(task, form, attempt);
     const requestToken = capacity();
-    attempt.view = nav.view.token;
+    if (!attempt.comparison) attempt.view = nav.view.token;
     attempt.dispatched = true;
     renderTasks();
     let result;
     try {
-      result = await replaceTask(task.id, attempt.sessionId ?? task.snapshot.priorSessionId, setup, acceptLoss, (recovery) => {
+      const delayed = recovery => {
         if (!owned()) return;
         attempt.recovery = recovery;
         renderTasks();
-      });
+      };
+      result = attempt.comparison
+        ? await startComparison(task.id, attempt.sessionId, attempt.comparison.a, attempt.comparison.b, delayed)
+        : await replaceTask(task.id, attempt.sessionId ?? task.snapshot.priorSessionId, setup, acceptLoss, delayed);
     } catch (error) {
       const uncertain = error instanceof StartPlanUncertainError;
       if (!uncertain && !FULL_RAIL_REFUSALS.has(error?.code)) freeTaskSlot();
@@ -1377,6 +1460,7 @@ export function createSetupCommands({
       task.causes.startMessage = FULL_RAIL_REFUSALS.has(code) ? capacityRefusal(error, requestToken, REPLACE_REFUSED, true)
         : code === "ledger_restored" ? cause("replace_ledger_restored")
         : START_ADMISSION_REFUSALS.has(code) ? cause(code)
+        : attempt.comparison ? cause("compare_refused")
         : opened !== null ? cause("replace_draft_refused")
         : folders ? cause("replace_folders") : REPLACE_REFUSED;
     }
@@ -1389,8 +1473,14 @@ export function createSetupCommands({
   // user still waits for it.
   function settleReplacements() {
     for (const task of [...tasks.values()]) {
+      const form = task.attempts.start.form;
+      if (form?.attempt?.kind === "comparison" && !form.attempt.running) {
+        form.attempt = null;
+        if (task.snapshot.taskKind === null) form.browse.actionMessage = cause("compare_refused");
+        else void loadTaskSetup(task);
+      }
       const attempt = replacement(task);
-      if (attempt === null || !attempt.dispatched) continue;
+      if (attempt === null || !attempt.dispatched || attempt.waiting) continue;
       const child = replacedBy(task);
       if (child !== null) {
         task.attempts.start.form.attempt = null;
@@ -1558,8 +1648,10 @@ export function createSetupCommands({
     haltBatch, resumeBatch, batchControl, batchPausedMessage, closeBatch,
     canEditSetup, openSetupDraft, setupDraft, leaveSetupDraft,
     canRetry, retryTask, checkReplacement, replacedBy, retireReplacement, settleReplacements,
+    resumeComparison,
     setupCallbacks: {
-      readVolumes, editBrowse, pickBrowse,
+      readVolumes, editBrowse, pickBrowse, swapBrowse, compare, browseHome,
+      comparisonBlocker, getComparisonDetail, getComparisonWindow, openComparisonView, updateComparisonView,
       onEdit: editLocation,
       onValidate: validateLocation,
       onChoiceChanged,

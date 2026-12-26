@@ -3,7 +3,7 @@ import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { cause, wording } from "./causes.js";
 
 const SUBJECTS = Object.freeze({
-  "sync-plan": "Planning", inventory: "Inventory scan", "sync-execution": "Execution",
+  "sync-plan": "Planning", comparison: "Comparison", inventory: "Inventory scan", "sync-execution": "Execution",
   baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline",
   purge: "Purge", forget: "Forget", restore: "Restore", reset: "Reset", prune: "Prune",
 });
@@ -285,7 +285,7 @@ export function taskControls(task) {
 // nothing is offered until a session is known. An active session can stop from the
 // moment it is named; its own snapshot, once here, says when it no longer can.
 export function stopTarget(task) {
-  const kinds = ["sync-plan", "inventory"];
+  const kinds = ["sync-plan", "inventory", "comparison"];
   let subject;
   if (record.sessionId(task) == null) {
     const attempt = record.form(task)?.attempt;
@@ -679,6 +679,7 @@ export function startAgainNotice(task) {
   const attempt = record.replacement(task);
   if (attempt === null) return record.startMessage(task);
   if (attempt.confirming) return cause("replace_confirm");
+  if (record.taskKind(task) === "comparison") return attempt.recovery?.message ?? cause(attempt.waiting ? "compare_waiting" : "compare_starting");
   return attempt.recovery?.message ?? cause(!attempt.dispatched ? "batch_checking"
     : record.taskKind(task) === "inventory" ? "inventory_scan_starting" : "creating_plan");
 }
@@ -814,7 +815,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     ? record.sessionKind(task) : null;
   const selectedExecution = currentExecution ? selectTaskExecution(task) : null;
   const execution = selectedExecution?.execution ?? EMPTY_EXECUTION;
-  const attempt = ["sync-plan", "inventory"].includes(form?.attempt?.kind) ? form.attempt : null;
+  const attempt = ["sync-plan", "inventory", "comparison"].includes(form?.attempt?.kind) ? form.attempt : null;
   const checkingFolders = attempt?.running === true && !attempt.dispatched;
   const scanning = !TERMINAL_STATES.has(executionState) && record.inventoryError(task) == null && (record.sessionKind(task) === "inventory"
       || (record.taskKind(task) === "inventory" && record.sessionKind(task) == null) || attempt?.kind === "inventory")
@@ -825,7 +826,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   // being admitted, while a new plan view is loading, or while an active task
   // has not produced a plan yet. Once a plan is available, an existing active
   // session is a ready-to-review plan rather than an indeterminate operation.
-  const planning = !TERMINAL_STATES.has(executionState) && record.error(task) == null && record.taskKind(task) !== "inventory" && !record.executionExists(task) && (
+  const comparing = record.sessionKind(task) === "comparison" || attempt?.kind === "comparison";
+  const planning = !comparing && !TERMINAL_STATES.has(executionState) && record.error(task) == null && record.taskKind(task) !== "inventory" && !record.executionExists(task) && (
     record.reviewLoading(task) === true
     || (summary === null && executionState === "active")
     || (["sync-plan", "plan-again"].includes(form?.attempt?.kind)
@@ -843,7 +845,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     && record.error(task) == null && record.releaseRecovery(task)?.message == null;
   const externalWait = waiting && snapshot?.external_wait === true;
   const progress = snapshot !== null ? snapshotProgress(snapshot) : held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
-    : checkingFolders || scanning || planning
+    : checkingFolders || scanning || planning || (comparing && !TERMINAL_STATES.has(executionState))
     ? { value: 0, determinate: false, indeterminate: true, phase: "plan" }
     : (summary !== null || record.error(task) != null) && !record.executionExists(task)
       ? { value: 0, determinate: false, indeterminate: false, phase: null }
@@ -902,6 +904,13 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (waiting) [title, state] = [externalWait ? "Waiting for volume" : "Waiting to start", "waiting"];
   else if (changing) [title, state] = [lifecycleTitle(control.state, sessionSubject(record.sessionKind(task)) ?? "Task"),
     control.state === "paused" ? "paused" : currentOrdinary !== null ? "verifying" : currentExecution ? "executing" : "planning"];
+  else if (comparing && !isTerminalState(executionState)) [title, state] = ["Comparing folders", "planning"];
+  else if (comparing && ["completed", "canceled"].includes(executionState)) {
+    warnings = resultWarnings(snapshot?.terminal_result);
+    title = record.scanUnread(task) ? "Comparison incomplete"
+      : executionState === "completed" ? "Comparison ready" : "Comparison canceled";
+    state = record.scanUnread(task) || warnings.full.length ? "degraded" : executionState;
+  }
   else if (scanning) [title, state] = ["Scanning", "planning"];
   else if (planning) [title, state] = ["Planning", "planning"];
   else if (summary !== null && !record.executionExists(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
@@ -948,6 +957,10 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (externalWait) detail = "Another NamiSync process is using this volume. Work starts automatically when it’s free.";
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
   else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
+  else if (comparing && record.scanUnread(task)) detail = "Some entries could not be read.";
+  else if (comparing) detail = snapshot?.terminal_result?.error ?? (executionState === "canceled"
+    ? "Canceled. Rescan or go back to Browse." : executionState === "completed"
+    ? "Review the metadata differences." : snapshot?.phase === "compare-b" ? "Scanning folder B." : "Scanning folders.");
   else if (scanning) detail = "Inventory scan in progress.";
   else if (planning) detail = "Planning in progress.";
   else if (summary !== null && !record.executionExists(task)) detail = "Review the plan before execution.";
@@ -986,8 +999,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   return Object.freeze({
     title, state, kind, warnings, advice, line, earlier, liveWarnings: live, detail,
     browse: Boolean(browse),
-    sourcePath: pathValue(browse?.a ?? summary?.source_path ?? form?.source?.text),
-    targetPath: pathValue(browse?.b ?? summary?.target_path ?? form?.target?.text),
+    sourcePath: pathValue(form?.setup?.task_kind === "comparison" ? form.setup.source.display : browse?.a ?? summary?.source_path ?? form?.source?.text),
+    targetPath: pathValue(form?.setup?.task_kind === "comparison" ? form.setup.target.display : browse?.b ?? summary?.target_path ?? form?.target?.text),
     progress,
   });
 }

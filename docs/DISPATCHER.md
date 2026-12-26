@@ -509,6 +509,11 @@ alone:
   path ends it: not launch, a wakeup or a release of resources. Resume and
   Resume all release user holds only. The one release predicate needs narrowing
   only if a predecessor wait is built, and no M2 row builds one.
+- `local_blocker` reports one local session delaying a queued request in
+  the latest scheduling pass. It covers both reserved resources and
+  scheduling keys, including earlier queued work. The owner must still
+  be queued or have a current worker. This advisory changes no admission
+  decision or hold. The desktop may link to the owner if still on the rail.
 - A database maintenance claim is not a wait: admission refuses, and nothing is
   queued.
 - The first timeout on a Windows resource mutex signals a wait outside this

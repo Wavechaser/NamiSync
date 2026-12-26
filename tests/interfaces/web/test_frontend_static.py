@@ -327,7 +327,7 @@ def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]
         "state": "task_record task_status",
         "shared": "causes format read_token legal_content row_highlight",
         "component": (
-            "about calendar close_finished data data_table execution_confirmation file_row filter_menu history icons integrity "
+            "about calendar close_finished comparison data data_table execution_confirmation file_row filter_menu history icons integrity "
             "inventory_review page_parts panels plan plan_review presets rail render review_details "
             "review_status review_surface review_toolbar row_menu settings setup "
             "table_columns table_controller theme view_selector volumes"
@@ -409,7 +409,10 @@ def test_modules_use_only_local_explicit_js_imports(
         "file_row.js": ["./render.js"],
         "icons.js": [],
         "integrity.js": ["./file_row.js", "./icons.js", "./render.js"],
-        "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
+        "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./comparison.js", "./plan_review.js", "./inventory_review.js"],
+        "comparison.js": ["./causes.js", "./data_table.js", "./filter_menu.js", "./format.js",
+                          "./page_parts.js", "./render.js", "./review_details.js", "./review_toolbar.js",
+                          "./row_menu.js", "./task_record.js", "./task_status.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "calendar.js": ["./icons.js", "./render.js"],
         "format.js": [],

@@ -84,6 +84,7 @@ from namisync.workflows.database_maintenance import (
     check_database_pair,
     restore_database_from_backup,
 )
+from namisync.workflows import COMPARISON_KIND
 from namisync.workflows.models import PlanRequest
 from namisync.workflows.runtime import (
     BASELINE_KIND,
@@ -384,11 +385,14 @@ def test_runtime_registers_inventory_and_all_integrity_modes_with_one_factory(
         assert set(registrations) == {
             "sync-plan",
             "sync-execution",
+            COMPARISON_KIND,
             INVENTORY_KIND,
             BASELINE_KIND,
             VERIFY_KIND,
             REBASELINE_KIND,
         }
+        assert not registrations[COMPARISON_KIND].supports_pause
+        assert registrations[COMPARISON_KIND].settle_canceled is None
         assert not registrations[INVENTORY_KIND].supports_pause
         assert all(
             registrations[kind].supports_pause

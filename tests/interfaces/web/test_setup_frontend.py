@@ -44,6 +44,10 @@ SETUP_FORM_SCENARIOS = (
     "history-origin",
 )
 SETUP_APP_SCENARIOS = (
+    "comparison-lost",
+    "comparison-resubmit",
+    "comparison-view",
+    "comparison-handoff",
     "browse-drafts",
     "navigation-retains-draft",
     "create-from-null-selection",

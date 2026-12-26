@@ -84,6 +84,7 @@ from namisync.workflows import (
 from ._exception_graph import retire_exception_graph as _retire_exception_graph
 from .plan_review import PlanReviewState
 from .review_view import next_revision
+from .comparison_review import ComparisonReview
 from .inventory_review import InventoryReviewState, inventory_scan_scope
 from .task_snapshot import TaskPresentationState
 
@@ -385,6 +386,7 @@ class _TaskState:
     scan_unread: bool = False
     # Only bulk close reads this. An answer to a check also answers a scan.
     lost_inventory_audit: Literal["scan", "check"] | None = None
+    comparison: ComparisonReview | None = None
     inventory_view_loading: bool = False
     inventory_visibility_pending: bool = False
     inventory_view_dirty: bool = False
@@ -1235,7 +1237,7 @@ class TaskRegistry:
             )
         setup = self._lifecycle.read_task_setup(task_id)
         source, target, root = (
-            (*folders, None) if setup.task_kind == "sync-plan" else (None, None, *folders)
+            (*folders, None) if setup.task_kind != "inventory" else (None, None, *folders)
         )
         # Read last, so the answer is about the task as it is now.
         with task.condition:
@@ -1281,7 +1283,7 @@ class TaskRegistry:
         if task.restored is not None:
             return task.restored.can_restart and not (task.retiring or task.closing)
         ended = task.terminal_event is not None or task.terminal_record is not None
-        return bool(task.setup_folders) and ended and not task.retiring
+        return task.task_kind != "comparison" and bool(task.setup_folders) and ended and not task.retiring
 
     def start_setup_plan(
         self,
@@ -1306,6 +1308,20 @@ class TaskRegistry:
                 signature=wire_intent,
                 delivery_factory=factory,
             ),
+        )
+
+    def start_comparison(self, task_id, session_id, a, b, *, command_id, wire_intent):
+        def start(factory):
+            return self._lifecycle.start_task_comparison(
+                task_id, session_id, a, b, command_id=command_id,
+                signature=wire_intent, delivery_factory=factory,
+            )
+
+        if session_id is None:
+            return self._start_existing_task(task_id, command_id, wire_intent, start)
+        return self.start_replacement(
+            task_id, session_id, None, None, accept_loss=False, command_id=command_id,
+            wire_intent=wire_intent, comparison=start,
         )
 
     def start_setup_inventory(
@@ -1387,6 +1403,7 @@ class TaskRegistry:
         accept_loss: bool,
         command_id: str,
         wire_intent: tuple[object, ...],
+        comparison: Callable[[TaskDeliveryFactory], object] | None = None,
     ) -> object:
         """Start a new task in place of a finished one, then close that one.
 
@@ -1409,6 +1426,8 @@ class TaskRegistry:
                 if old is None:
                     raise TaskUnavailableError("task is unavailable")
                 with old.condition:
+                    if (old.task_kind == "comparison") != (comparison is not None):
+                        raise TaskUnavailableError("replacement kind changed")
                     if old.replacement_command_id != command_id:
                         predecessor = self._replaceable_locked(old, session_id, folders)
                         old.transition = True
@@ -1449,7 +1468,7 @@ class TaskRegistry:
             return self._start_new_task(
                 command_id,
                 wire_intent,
-                lambda factory: self._lifecycle.start_task_replacement(
+                comparison or (lambda factory: self._lifecycle.start_task_replacement(
                     old_task_id,
                     session_id,
                     old.task_kind,
@@ -1460,7 +1479,7 @@ class TaskRegistry:
                     command_id=command_id,
                     signature=wire_intent,
                     delivery_factory=factory,
-                ),
+                )),
                 predecessor=predecessor,
                 published=None if keep else close_replaced,
             )
@@ -1518,6 +1537,35 @@ class TaskRegistry:
             task.last_run_token, task.run_degraded, task.lost_inventory_audit,
             checked_files=record.result.integrity != "not-run",
         )
+
+    def comparison_blocker(self, task_id: str, session_id: str) -> str | None:
+        task = self._require_task(task_id, session_id)
+        if task.task_kind != "comparison":
+            raise TaskUnavailableError("comparison unavailable")
+        blocker = self._lifecycle.local_blocker(session_id)
+        if blocker is None:
+            return None
+        with self._condition:
+            return next((item.task_id for item in self._tasks.values() if item.session_id == blocker), None)
+
+    def read_comparison(self, task_id: str, action: str, **gesture) -> dict[str, object]:
+        task = self._setup_task(task_id)
+        with task.condition:
+            if (task.task_kind != "comparison" or task.transition or task.retiring or not task.session_released
+                    or task.terminal_record is None or task.terminal_record.state != "completed"):
+                raise TaskUnavailableError("comparison is unavailable")
+            if task.comparison is None:
+                task.comparison = ComparisonReview(self._lifecycle.get_task_comparison(task_id, task.request_id))
+            view = task.comparison
+            if action == "summary":
+                return view.summary()
+            if action == "update":
+                return view.update(**gesture)
+            if action == "window":
+                return view.window(**gesture)
+            if action == "detail":
+                return view.detail(**gesture)
+            raise ValueError("unknown comparison action")
 
     def _require_inventory_task_locked(self, task: _TaskState) -> None:
         if (self._closing or task.task_kind not in {"inventory", "sync-plan"} or task.request_id is None
@@ -2833,7 +2881,7 @@ class TaskRegistry:
         with task.condition:
             if task.session_id != session_id or task.session_released:
                 return None
-            if task.session_kind not in {"sync-plan", "inventory"}:
+            if task.session_kind not in {"sync-plan", "inventory", "comparison"}:
                 raise TaskUnavailableError("task is unavailable")
         try:
             return self._lifecycle.cancel_task_session(task_id, session_id)
@@ -3119,7 +3167,7 @@ class TaskRegistry:
             task.task_kind = candidate.task_kind
             task.request_id = result.request_id
             task.plan_request_id = result.request_id if task.task_kind == "sync-plan" else None
-            task.session_kind = "sync-plan" if task.task_kind == "sync-plan" else "inventory"
+            task.session_kind = task.task_kind
             task.setup_folders = candidate.folders
             task.unsaved = candidate.unsaved
             task.start_response_ids.add(command_id)
@@ -3409,6 +3457,8 @@ class TaskRegistry:
         scan_completed = delivery.record.kind == "inventory" and delivery.record.state == "completed"
         scan = (self._lifecycle.read_task_scan_details(task_id, task.request_id)
                 if scan_completed else None)
+        comparison = (self._lifecycle.get_task_comparison(task_id, task.request_id)
+                      if task.task_kind == "comparison" and delivery.record.state == "completed" else None)
         with task.condition:
             self._require_live_locked(task, session_id)
             # A new mismatch reopens it.
@@ -3442,6 +3492,8 @@ class TaskRegistry:
                 replacement.ended_at = delivery.record.ended_at
                 task.ordinary_integrity = replacement
             task.unanswered = unanswered
+            if comparison is not None:
+                task.scan_unread = comparison.unread
             if scan_completed:
                 if scan is None or scan.unread:
                     task.scan_unread = True
@@ -3457,7 +3509,7 @@ class TaskRegistry:
                 task_id, session_id, task.scan_unread, bool(unanswered),
                 self._mismatch_cleared_locked(task))
             task.condition.notify_all()
-        if self.save_release is not None:
+        if self.save_release is not None and task.task_kind != "comparison":
             self.save_release(task_id, session_id, *run_facts)
         return released
 
@@ -3791,6 +3843,7 @@ class TaskRegistry:
                 self._tasks.pop(task.task_id, None)
                 self._rail.remove(task.task_id)
             self._plan_views.pop(task.task_id, None)
+            task.comparison = None
             self._inventory_views.pop(task.task_id, None)
             for command_id in task.start_response_ids:
                 self._start_responses.pop(command_id, None)

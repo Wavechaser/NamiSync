@@ -1161,7 +1161,7 @@ export function createReviewCommands({
   }
 
   async function requestReviewRead(surface, task, reason) {
-    if (task?.snapshot.restoreState === "opening") return "refused";
+    if (task?.snapshot.restoreState === "opening" || task?.snapshot.taskKind === "comparison") return "refused";
     if (!task || tasks.get(task.id) !== task) return "refused";
     if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closeBlocksRead(task)) return "deferred";
     const gate = surface.gate(task, reason);

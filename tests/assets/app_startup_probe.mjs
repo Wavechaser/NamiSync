@@ -124,6 +124,12 @@ globalThis.startupHarness = {
   markBridgeOperational() { operationalMarks += 1; },
   listTasks: async () => ({ tasks: [] }),
   probeRecentPairs: async () => ({ pairs: [] }),
+  startComparison: () => { throw new Error("unexpected comparison"); },
+  comparisonBlocker: () => { throw new Error("unexpected comparison"); },
+  getComparisonDetail: () => { throw new Error("unexpected comparison"); },
+  getComparisonWindow: () => { throw new Error("unexpected comparison"); },
+  openComparisonView: () => { throw new Error("unexpected comparison"); },
+  updateComparisonView: () => { throw new Error("unexpected comparison"); },
   readVolumes: () => { throw new Error("unexpected volume read"); },
   readSetup: async (task_id = null) => ({
     task_id,

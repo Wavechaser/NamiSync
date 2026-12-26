@@ -251,10 +251,15 @@ function createBrowse(callbacks) {
   const start = createButton("Compare", "nami-button nami-button--primary");
   const record = createToggle("Record in Inventory", "record", () => {});
   const scan = createButton("Scan", "nami-button nami-button--primary");
-  start.disabled = record.input.disabled = scan.disabled = true;
+  record.input.disabled = scan.disabled = true;
+  const swap = createButton("Swap", "nami-button nami-button--clear");
+  const back = createButton("Back to comparison");
+  swap.addEventListener("click", () => callbacks.swapBrowse());
+  back.addEventListener("click", () => callbacks.browseHome(false));
+  start.addEventListener("click", () => callbacks.compare());
   const actions = document.createElement("div");
   actions.classList.add("nami-setup__primary-options");
-  actions.append(start, record.label);
+  actions.append(back, swap, start, record.label);
   compare.append(actions);
   fields[2].line.append(scan);
   const volumes = createVolumeTable(callbacks.readVolumes);
@@ -266,6 +271,11 @@ function createBrowse(callbacks) {
   return {
     compare, storage, suspend: volumes.suspend,
     render(model, editable, text) {
+      const check = model.attempt?.recovery?.canCheck && model.attempt.running && !model.attempt.recovery.checking;
+      back.hidden = model.setup.task_kind !== "comparison";
+      swap.disabled = !editable;
+      start.disabled = !check && (!editable || !model.browse.a || !model.browse.b);
+      renderText(start, check ? "Check outcome" : "Compare");
       for (const { field, input, clear, picker } of fields) {
         const value = model.browse[field.dataset.purpose];
         if (input.value !== value) input.value = value;
@@ -791,7 +801,8 @@ export function createSetupPanel(callbacks) {
     const locked = model.attempt !== null;
     const controlsEditable = editable && !locked && !view.batchRunning
       && !view.closePending;
-    const selectedMode = setup.task_kind ?? model.mode;
+    const comparison = setup.task_kind === "comparison";
+    const selectedMode = comparison ? "browse" : setup.task_kind ?? model.mode;
     const recents = setup.recents ?? { sources: [], targets: [], pairs: [] };
     const nextLocationContext = `${selectedMode}\u0000${controlsEditable}\u0000${model.source.text}\u0000${model.target.text}`;
     if (renderedModel !== null && (renderedModel !== model || locationContext !== nextLocationContext)) {
@@ -812,13 +823,13 @@ export function createSetupPanel(callbacks) {
     const feedback = selectedMode === "browse" ? model.browse.actionMessage : model.actionMessage;
     const actionText = wording(model.attempt?.recovery?.message
       ?? view.startRecovery?.message ?? feedback ?? view.startNotice ?? view.batchMessage) ?? "";
-    if (selectedMode === "browse" && starts) {
+    if (selectedMode === "browse" && (starts || comparison)) {
       browse ??= createBrowse(callbacks);
       if (browse.compare.parentElement !== root) {
         presets?.suspend();
         root.replaceChildren(browse.compare, browse.storage);
       }
-      browse.render(model, controlsEditable, actionText);
+      browse.render(model, (editable || comparison) && !locked && !view.batchRunning && !view.closePending, actionText);
       return;
     }
     if (setupCard.parentElement !== root) {

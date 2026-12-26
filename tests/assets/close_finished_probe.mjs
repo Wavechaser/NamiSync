@@ -25,7 +25,7 @@ if (process.argv[3] === "parity") {
   const snapshotOf = (session, state, result) => ({ ...terminalSnapshot("task", session, 3), session_state: state,
     lifecycle_state: state, terminal_result: settledResult("task", session, result) });
   const ended = (kind, state, result, fields = {}) => taskFixture({ taskId: "task", label: "Task",
-    taskKind: ["sync-plan", "sync-execution"].includes(kind) ? "sync-plan" : "inventory", sessionKind: kind,
+    taskKind: ["sync-plan", "sync-execution"].includes(kind) ? "sync-plan" : kind === "comparison" ? kind : "inventory", sessionKind: kind,
     sessionId: SESSION, sessionState: state, sessionReleased: true, review: null, inventoryReview: null, error: null,
     inventoryError: null, startMessage: null, close: null, executionExists: kind === "sync-execution",
     executionAttempt: null, workPane: "plan", planRequestId: "2".repeat(32), form: FORM,
@@ -38,6 +38,7 @@ if (process.argv[3] === "parity") {
     assert.equal(proposes(ended(value.kind, value.state, value.result, { sessionReleased: false })), false, `unreleased ${value.name}`);
     settled += Number(value.settled);
   }
+  assert.equal(proposes(ended("comparison", "completed", {integrity:"not-run"}, {scanUnread:true})), false);
   assert.ok(settled > 0 && settled < cases.length, "the host's table holds both answers");
   // The host asks the execution too, which a later session replaces only as the session.
   const observe = (task, kind, session, state, result) => {

@@ -1826,7 +1826,8 @@ line, then Refresh and a sortable [volume overview](INTERFACES.md#volume-overvie
 Each draft retains its paths across mode switches. The task card shows
 its A and B folders while Browse is selected. Picker results are text only
 and apply to the unchanged draft on the same visit. No entry populates
-recents. Compare, Record in Inventory and Scan are disabled.
+recents. Compare requires both paths. Record in Inventory and the
+Storage scan remain disabled.
 
 - Each row shows letter and label, space, disk type (SSD, HDD, optical,
   removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and
@@ -1844,7 +1845,7 @@ recents. Compare, Record in Inventory and Scan are disabled.
 
 ### Comparison review
 
-D2 compares fresh metadata snapshots symmetrically. Swap exchanges A and B
+Compare uses fresh metadata snapshots of the two folders. Swap exchanges A and B
 before scanning. Send to Sync prefills a new editable Sync draft with A
 as source and B as target. Leave Browse open. Transfer only paths, never
 admission or a reviewed choice. No action starts Sync.
@@ -1856,6 +1857,9 @@ admission or a reviewed choice. No action starts Sync.
 - Status is Same, Differs, Only in A, Only in B, a file-versus-folder mismatch,
   a name differing only in case, or unreadable. It is a column because color
   cannot carry it alone. Folder rows show a count ("3 differences").
+  Report case and metadata drift together. Details shows each observed
+  spelling, kind and available metadata. Unknown observations cannot
+  establish that the other side is absent.
 - A folder on one side only is one row ("Only in A, 12,345 items") that expands
   to its contents. One-sided rows follow the active sort. A Status filter (All,
   Differences, Only in A, Only in B) handles large one-sided sets.
@@ -1864,6 +1868,13 @@ admission or a reviewed choice. No action starts Sync.
   A new admission replaces the snapshot. A refused start preserves it.
   Cancel and Rescan are the scan controls. After cancellation offer Rescan
   or a return to Browse. No navigation between successive snapshots.
+  During a volume wait link to a known local blocker or identify a wait
+  for another process. Only Resume all releases a user hold on a scan.
+  Resubmission during a scan waits for cancellation and release.
+- Enter or double-click opens a folder. The context menu offers Details
+  for any row and Open folder for a folder. Back at the start of travel
+  returns to Browse. Send to Sync remains available on the completed
+  comparison, including after a full rail refuses the new task.
 
 ### History page
 

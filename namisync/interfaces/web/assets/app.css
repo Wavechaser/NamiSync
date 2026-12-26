@@ -1868,6 +1868,42 @@ body {
   min-inline-size: 0;
 }
 
+.nami-comparison .nami-plan-review__summary,
+.nami-comparison__tools,
+.nami-comparison__crumbs {
+  align-items: center;
+  display: flex;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.nami-comparison .nami-plan-review__summary {
+  flex-wrap: wrap;
+}
+
+.nami-comparison .nami-plan-review__status,
+.nami-comparison__crumbs {
+  flex: 1 1 6rem;
+}
+
+.nami-comparison__crumbs {
+  overflow-x: auto;
+}
+
+.nami-comparison__crumbs button {
+  flex: none;
+  unicode-bidi: isolate;
+}
+
+.nami-comparison__tools .nami-plan-review__search {
+  flex: 1 0 10rem;
+  max-inline-size: 14rem;
+}
+
+.nami-comparison__tools .nami-input {
+  min-inline-size: 0;
+}
+
 .nami-browse {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
@@ -2788,6 +2824,25 @@ body {
     var(--nami-file-column-size)
     var(--nami-file-column-modified)
     var(--nami-file-column-notes);
+}
+
+.nami-comparison .nami-file-list__grid {
+  --nami-file-column-filename: var(--comparison-column-name-default);
+  --nami-file-column-status: var(--comparison-column-status-default);
+  --nami-file-column-a-size: var(--comparison-column-size-default);
+  --nami-file-column-b-size: var(--comparison-column-size-default);
+  --nami-file-column-a-modified: var(--comparison-column-modified-default);
+  --nami-file-column-b-modified: var(--comparison-column-modified-default);
+}
+
+.nami-comparison .nami-file-list__grid :is(.nami-file-list__header, .nami-tree-row) {
+  grid-template-columns:
+    var(--nami-file-column-filename)
+    var(--nami-file-column-status)
+    var(--nami-file-column-a-size)
+    var(--nami-file-column-b-size)
+    var(--nami-file-column-a-modified)
+    var(--nami-file-column-b-modified);
 }
 
 .nami-file-list__header {

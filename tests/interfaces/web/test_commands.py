@@ -2035,6 +2035,37 @@ def test_br_g_32_folder_picker_cancel_creates_no_slot() -> None:
     assert slots.stored == []
 
 
+def test_comparison_admits_two_paths_and_only_folder_view_gestures() -> None:
+    commands, slots, registry = _commands()
+    task = "task-" + "1" * 32
+    payload = {"task_id": task, "session_id": None, "command_id": "a" * 32, "a": r"C:\A", "b": r"D:\B"}
+    receipt = TaskStartView(task, "b" * 32, "c" * 32)
+
+    def start(*args, **kw):
+        registry.calls.append((args, kw))
+        return receipt
+
+    registry.start_comparison = start
+    spec = commands["start_comparison"]
+    for bad in ({"a": None}, {"b": "bad\x00"}, {"b": "🌊" * 16384}, {"a": {"location_id": 1}},
+                {"session_id": "unknown"}, {"record": True}, {"source_id": "slot-" + "2" * 32}):
+        with pytest.raises(CommandPayloadError):
+            _invoke(spec, payload | bad)
+    assert not registry.calls and not slots.stored
+    assert _invoke(spec, payload) == receipt
+    assert registry.calls[0][0] == (task, None, payload["a"], payload["b"])
+    view = {"task_id": task, "expected_revision": 3, "search_query": "", "filters": ["differences"],
+            "sort_column": "b-modified", "sort_direction": "descending", "focus_node_id": None,
+            "collapse_node_id": None, "collapsed": None}
+    registry.read_comparison = lambda **kw: kw
+    spec = commands["update_comparison_view"]
+    for bad in ({"filters": ["copy"]}, {"sort_column": "path"}, {"focus_node_id": r"C:\A"},
+                {"collapsed": True}, {"expected_revision": True}, {"selected": True}):
+        with pytest.raises(CommandPayloadError):
+            _invoke(spec, view | bad)
+    assert _invoke(spec, view) == view | {"action": "update", "filters": frozenset({"differences"})}
+
+
 def test_browse_picks_only_text_and_never_admits_a_folder() -> None:
     commands, slots, service = _commands(picker=lambda: [r"C:\Photos"])
     service.admit_location_candidate = lambda _: pytest.fail("Browse admitted a location")

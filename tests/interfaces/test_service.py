@@ -2105,7 +2105,9 @@ def test_service_registrations_pass_through_the_disk_key_reader() -> None:
 
     registry = service_module._workflow_registry(Mock())
 
-    assert len(registry) == 6
+    assert set(registry) == {
+        "sync-plan", "sync-execution", "comparison", "inventory", "baseline", "verify", "rebaseline",
+    }
     for registration in registry.values():
         assert registration.read_scheduling_keys is read_disk_scheduling_keys
 
@@ -2419,6 +2421,8 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     plan = Details()
     execution_details = Details()
     inventory_details = Details()
+    comparison = Details()
+    comparison_ref = ref(comparison)
     plan_ref = ref(plan)
     execution_ref = ref(execution_details)
     inventory_ref = ref(inventory_details)
@@ -2427,9 +2431,10 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     runtime._retained_execution_reviews = {}
     runtime._retained_inventory_integrity = {}
     runtime._inventory_details = {"request": inventory_details}
+    runtime._comparisons = {"request": comparison}
     runtime._execution_started = {"run": NOW}
     runtime._execution_ledger = {"run": "a" * 32}
-    del plan, execution_details, inventory_details
+    del plan, execution_details, inventory_details, comparison
 
     with pytest.raises(RuntimeError, match="writer close failed"):
         runtime.close()
@@ -2443,6 +2448,7 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     assert plan_ref() is not None
     assert execution_ref() is not None
     assert inventory_ref() is not None
+    assert comparison_ref() is runtime._comparisons["request"]
 
     runtime.close()
     assert runtime._closed
@@ -2455,6 +2461,7 @@ def test_workflow_runtime_retains_a_store_whose_close_failed() -> None:
     assert plan_ref() is None
     assert execution_ref() is None
     assert inventory_ref() is None
+    assert comparison_ref() is None and runtime._comparisons == {}
     assert attempts == 2
 
 
@@ -2494,6 +2501,7 @@ def test_concurrent_workflow_runtime_close_waits_for_failed_attempt() -> None:
     runtime._retained_execution_reviews = {}
     runtime._retained_inventory_integrity = {}
     runtime._inventory_details = {}
+    runtime._comparisons = {}
     runtime._execution_started = {}
     runtime._execution_ledger = {}
     first_errors: list[Exception] = []

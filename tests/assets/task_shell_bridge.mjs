@@ -65,6 +65,12 @@ export const replaceTask = (...args) => globalThis.taskHarness.replaceTask(...ar
   export const controlIntegrity = (...args) => globalThis.taskHarness.controlIntegrity(...args);
   export const mutatePlanScope = (...args) => globalThis.taskHarness.mutatePlanScope(...args);
   export const probeRecentPairs = () => { throw new Error("unused probeRecentPairs"); };
+  export const startComparison = () => { throw new Error("unused startComparison"); };
+  export const comparisonBlocker = () => { throw new Error("unused comparisonBlocker"); };
+  export const getComparisonDetail = () => { throw new Error("unused getComparisonDetail"); };
+  export const getComparisonWindow = () => { throw new Error("unused getComparisonWindow"); };
+  export const openComparisonView = () => { throw new Error("unused openComparisonView"); };
+  export const updateComparisonView = () => { throw new Error("unused updateComparisonView"); };
   export const readVolumes = () => { throw new Error("unused readVolumes"); };
   export const startInventoryIntegrity = () => { throw new Error("unused startInventoryIntegrity"); };
   export const setInventorySelection = () => { throw new Error("unused setInventorySelection"); };

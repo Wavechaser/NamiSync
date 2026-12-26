@@ -1352,7 +1352,28 @@ The Browse picker returns null on cancel or nonempty Unicode text up to
 32,767 UTF-16 units without NUL. It creates no slot, continuation or root
 authority. The next operation must admit its own inputs.
 
-`read_volumes` accepts no path or letter. Both commands forbid a command id
+For [comparison](INTERFACES.md#folder-comparison), `start_comparison`
+takes a command id, task id, session id and literal paths `a` and `b`
+under the path bound above. A null session starts the existing shell.
+A released session names the comparison being replaced. The observed
+start receipt names a new task only in the replacement case. Never
+repeat the start after transport failure. `comparison_blocker` takes the
+task and session ids and returns one local task id or null.
+
+`open_comparison_view` takes the task id. `update_comparison_view` uses
+the tree gesture and expected revision with a nullable folder node id
+(`focus_node_id`), the comparison's six sort columns and status filters.
+A stale update returns the current summary without applying the gesture.
+The summary names the revision, path crumbs, matching view settings,
+total, difference count, unread and advisory flags and timestamp tolerance.
+`get_comparison_window` uses the Inventory window request including its
+nullable anchor. `get_comparison_detail` takes the task id, expected
+revision and node id. Both require the current revision. Size and
+timestamp values use decimal strings or null. Details can return
+both relative spellings. The [view](PRESENTATION.md#views-windows-and-selection)
+exposes no selection.
+
+`read_volumes` accepts no path or letter. Volume and picker commands forbid a command id
 and revision. A refresh lists current letters and starts independent
 [metadata reads](INTERFACES.md#volume-overview). With `refresh:false` the
 page observes the current list, initially empty. The response never waits

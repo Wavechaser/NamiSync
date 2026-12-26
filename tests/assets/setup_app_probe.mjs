@@ -262,6 +262,12 @@ async function loadScenario({
     export const replaceTask = (...args) => harness.replaceTask(...args);
     export const prepareSetup = (...args) => harness.prepareSetup(...args);
     export const probeRecentPairs = () => harness.probeRecentPairs();
+    export const startComparison = (...args) => harness.startComparison(...args);
+    export const comparisonBlocker = (...args) => harness.comparisonBlocker(...args);
+    export const getComparisonDetail = (...args) => harness.getComparisonDetail(...args);
+    export const getComparisonWindow = (...args) => harness.getComparisonWindow(...args);
+    export const openComparisonView = (...args) => harness.openComparisonView(...args);
+    export const updateComparisonView = (...args) => harness.updateComparisonView(...args);
     export const readVolumes = () => { throw new Error("unexpected volume read"); };
     export const editSetup = (...args) => harness.editSetup(...args);
     export const readSetup = (...args) => harness.readSetup(...args);
@@ -387,6 +393,175 @@ async function loadScenario({
 }
 
 const cases = new Map();
+
+const comparing = {
+  ...summary(), session_id:"a".repeat(32), request_id:"3".repeat(32), session_state:"active",
+  session_kind:"comparison", task_kind:"comparison",
+};
+const comparisonForm = () => ({...defaultSnapshot(), setup_state:"started", task_kind:"comparison",
+  source:{display:"C:\\A"}, target:{display:"C:\\B"}, options:null});
+
+cases.set("comparison-lost", async () => {
+  const h = await loadScenario();
+  const submitted = [];
+  h.callbacks.onMode("browse");
+  h.callbacks.editBrowse("a", "C:\\B");
+  h.callbacks.editBrowse("b", "C:\\A");
+  h.callbacks.swapBrowse();
+  h.startComparison = async (...args) => {
+    submitted.push(args.slice(0,4));
+    h.snapshot = comparisonForm();
+    h.listTasks = async () => ({tasks:[comparing]});
+    throw new h.StartPlanUncertainError();
+  };
+  await h.callbacks.compare();
+  await until(() => h.model?.setup.task_kind === "comparison", "accepted start recovered in list");
+  assert.deepEqual(submitted, [[TASK_A, null, "C:\\A", "C:\\B"]]);
+  assert.equal(h.model.browse.home, false);
+  assert.equal(h.drains.length, 1);
+  assert.equal(called(h, "admit").length, 0);
+});
+
+cases.set("comparison-resubmit", async () => {
+  const h = await loadScenario({snapshot:comparisonForm(), initialSummary:comparing});
+  const submitted = [];
+  const old = h.task;
+  deliver(h, liveSnapshot(comparing.session_id, "running", {can_pause:false}));
+  const canceled = {...comparing, session_state:"canceled", session_released:true};
+  const child = {...comparing, task_id:TASK_B, session_id:"b".repeat(32), request_id:"4".repeat(32),
+    predecessor:{task_id:TASK_A, run_token:null, kept:null}};
+  h.listTasks = async () => ({tasks:[canceled]});
+  h.startComparison = async (...args) => {
+    submitted.push(args.slice(0,4));
+    h.listTasks = async () => ({tasks:[child]});
+    throw new h.StartPlanUncertainError();
+  };
+  h.callbacks.browseHome(true);
+  h.callbacks.swapBrowse();
+  await h.callbacks.compare();
+  assert.deepEqual(called(h, "stop"), [["stop", TASK_A, comparing.session_id]]);
+  const ended = terminalSnapshot(TASK_A, comparing.session_id, 2);
+  deliver(h, {...ended, session_state:"canceled", lifecycle_state:"canceled",
+    terminal_result:{...ended.terminal_result, headline:"canceled", canceled:true}});
+  await turns();
+  assert.deepEqual(submitted, [], "wait for release");
+  h.drains.at(-1).args[5](TASK_A, comparing.session_id);
+  await until(() => h.task?.id === TASK_B, "replacement reconciled from list");
+  assert.deepEqual(submitted, [[TASK_A, comparing.session_id, "C:\\B", "C:\\A"]]);
+  assert.equal(h.confirmations.length, 0);
+  assert.equal(old.snapshot.sessionReleased, true);
+});
+
+cases.set("comparison-view", async () => {
+  const h = await loadScenario({snapshot:comparisonForm(),
+    initialSummary:{...comparing, session_state:"completed", session_released:true}});
+  installFakeDom();
+  const {createComparisonPanel} = await importAsset(process.argv[2], "comparison.js");
+  const view = {view_revision:0, sort_column:"filename", sort_direction:"ascending", filters:[],
+    search_query:"", differences:2, crumbs:[], total:2, granularity_ns:"100"};
+  const pages = [], details = [];
+  const panel = createComparisonPanel({
+    openComparisonView: async () => view,
+    updateComparisonView: async (_task, revision, change, focus) => {
+      assert.equal(revision, focus === null ? 0 : 1);
+      return {...view, view_revision:revision + 1, sort_column:change.sortColumn,
+        crumbs:focus ? [{node_id:focus,name:"new folder"}] : []};
+    },
+    getComparisonWindow(task, revision, offset, limit, anchor) {
+      pages.push({reply:deferred(), revision, anchor});
+      return pages.at(-1).reply.promise;
+    },
+    getComparisonDetail(task, revision, node) {
+      details.push({reply:deferred(), revision, node});
+      return details.at(-1).reply.promise;
+    },
+  }, {expanded:true});
+  const show = () => panel.render(h.task, h.railViews.get(TASK_A));
+  const rows = panel.element.querySelector(".nami-plan-review__rows");
+  const list = panel.element.querySelector(".nami-plan-review__list");
+  list.clientHeight = 250;
+  const body = panel.element.querySelector(".nami-plan-review__detail-body");
+  function respond(i, ...names) {
+    const {revision, anchor, reply} = pages[i];
+    reply.resolve({view_revision:revision, offset:0, total:2, anchor_node_id:anchor,
+      anchor_visible_index:anchor === null ? null : names.indexOf(anchor),
+      rows:names.map((name, index) => ({
+        node_id:name, visible_index:index, display:name, is_container:name === "second", depth:0, status:"only-a", items:2,
+        a_size:String(index + 1), b_size:null, a_modified:null, b_modified:null, position_in_set:index+1,
+        set_size:2, parent_visible_index:null, first_child_visible_index:null, expanded:null,
+      }))});
+  }
+  show();
+  await turns();
+  panel.suspend();
+  show();
+  await turns();
+  respond(1, "first", "second");
+  await turns();
+  respond(0, "retired", "obsolete");
+  await turns();
+  assert.ok(rows.textContent.startsWith("first"), panel.element.textContent);
+  rows.dispatch("focus");
+  assert.equal(details[0].node, "first");
+  const walk = item => [item, ...item.children.flatMap(walk)];
+  walk(panel.element).find(item => item.dataset.sortColumn === "a-size").dispatch("click");
+  await turns();
+  assert.deepEqual([pages[2].revision, pages[2].anchor], [1, "first"]);
+  respond(2, "second", "first");
+  await turns();
+  const answer = path => ({status:"only-a", a:{kind:"file", path, size:"1", modified:null, attributes:0}, b:null});
+  details.at(-1).reply.resolve(answer("current"));
+  await turns();
+  details[0].reply.resolve(answer("stale"));
+  await turns();
+  assert.equal(details.at(-1).node, "first");
+  assert.ok(body.textContent.includes("current") && !body.textContent.includes("stale"));
+  rows.querySelector(".nami-tree-row").dispatch("click",{detail:2});
+  await turns();
+  assert.equal(pages.at(-1).revision, 2);
+  assert.equal(body.textContent, "");
+  assert.equal(rows.querySelector(".nami-tree-row"), null, "retire rows on entering a folder");
+  pages.at(-1).reply.reject(new Error("no page"));
+  await turns();
+  assert.equal(rows.querySelector(".nami-tree-row"), null);
+  assert.ok(panel.element.textContent.includes("Couldn’t load these items."));
+  panel.suspend();
+  show();
+  await turns();
+  assert.equal(pages.at(-1).anchor, "second", "reopening reanchors the active node");
+  assert.equal(body.textContent, "");
+  panel.suspend();
+});
+
+cases.set("comparison-handoff", async () => {
+  const h = await loadScenario({snapshot:comparisonForm(),
+    initialSummary:{...comparing, session_state:"completed", session_released:true}});
+  const read = h.readSetup;
+  const reads = [];
+  const original = h.model;
+  h.readSetup = async (taskId = null) => {
+    reads.push(taskId);
+    return taskId === TASK_B ? {task_id:TASK_B, snapshot:defaultSnapshot(), recents:null} : read(taskId);
+  };
+  const create = h.createTask;
+  const reports = [];
+  const send = () => h.callbacks.sendToSync("C:\\A", "C:\\B", value => reports.push(value));
+  h.createTask = async () => { throw Object.assign(new Error("full"), {code:"task_capacity"}); };
+  assert.equal(await send(), false);
+  assert.equal(reports.length, 1);
+  assert.equal(h.model, original);
+  h.createTask = create;
+  h.listTasks = async () => ({tasks:[{...comparing, session_state:"completed", session_released:true}, summary(TASK_B)]});
+  await send();
+  await until(() => h.model?.mode === "sync-plan", "created Sync");
+  assert.deepEqual([h.model.source.text, h.model.target.text, h.model.source.location,
+    h.model.target.location, h.model.editable], ["C:\\A", "C:\\B", null, null, true]);
+  h.railCallbacks.onSelect(TASK_A);
+  await turns();
+  assert.equal(h.model, original);
+  assert.ok(!reads.includes(null), "no default recents for Browse or handoff");
+  assert.deepEqual(h.calls.map(([name]) => name), ["create"]);
+});
 
 cases.set("browse-drafts", async () => {
   const harness = await loadScenario({ extra: [summary(TASK_B)] });

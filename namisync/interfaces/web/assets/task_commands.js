@@ -159,6 +159,7 @@ export function createTaskCommands(commands) {
     ) {
       attachTaskDrain(task);
     }
+    if (task.snapshot.taskKind === "comparison") commands.setup.resumeComparison(task);
     readAdoptedReview(task, refreshExecution);
     return task;
   }
@@ -382,7 +383,7 @@ export function createTaskCommands(commands) {
       if (!currentBlankTask(task)) return false;
       if (nav.userMove === selectionBaseline) nav.go({ page: "task", taskId: task.id });
       void (entry === null ? commands.setup.loadTaskSetup(task) : commands.setup.enterFolders(task, entry));
-      void commands.setup.loadDefaultSetup();
+      if (!entry?.browse) void commands.setup.loadDefaultSetup();
       if (createAttempt === attempt) createAttempt = null;
       return true;
     } catch (error) {
@@ -691,7 +692,7 @@ export function createTaskCommands(commands) {
       const task = currentTask();
       void resumeReviewReads(task);
       if (task?.snapshot.restoreState != null) void commands.setup.loadTaskSetup(task);
-      if (task?.snapshot.taskKind === null) void commands.setup.loadDefaultSetup();
+      if (task?.snapshot.taskKind === null && task.attempts.start.form?.mode !== "browse") void commands.setup.loadDefaultSetup();
     }
   }
 
@@ -923,6 +924,7 @@ export function createTaskCommands(commands) {
     clearRecovery(task);
     taskMutation.renew();
     continuePendingClose(task);
+    if (task.snapshot.taskKind === "comparison") commands.setup.resumeComparison(task);
     refreshAfterRelease(task);
     // A Close that waited for this release is sent above, and takes the task with it.
     if (!closeHoldsReview(task)) readEndedSetup(task, sessionId);

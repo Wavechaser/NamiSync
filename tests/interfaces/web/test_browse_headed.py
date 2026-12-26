@@ -1,5 +1,6 @@
 """Installed Browse controls, volume table, contrast and exit during a stalled read."""
 
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -44,3 +45,42 @@ def test_browse_setup(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Pa
     assert narrow["stalled"] and narrow["contrast"] and narrow["focus"] != "none", narrow
     assert narrow["sorted"] == "Space, sorted ascending"
     assert report["cleared"] == {"focus": "setup-a-path", "value": ""}
+
+
+@pytest.mark.headed
+@pytest.mark.background_headed
+def test_browse_comparison(headed_installed_wheel: HeadedInstalledWheel, tmp_path: Path) -> None:
+    data, evidence, screenshots, a, b = (
+        require_absolute_local_test_root(tmp_path.resolve() / name)
+        for name in ("data", "evidence", "screenshots", "A", "B")
+    )
+    for folder in (data, evidence, screenshots, a, b):
+        folder.mkdir()
+    (a / "alone").mkdir()
+    (a / "alone" / "child").touch()
+    (a / "file.txt").write_text("a")
+    (b / "File.txt").write_text("other")
+    (b / "other").touch()
+    token = uuid4().hex
+    title = f"NamiSync Comparison {token}"
+    args = (
+        headed_installed_wheel.python, Path(__file__).with_name("_comparison_headed_child.py"),
+        "--data-dir", data, "--evidence-dir", evidence, "--screenshot-dir", screenshots,
+        "--paths", json.dumps({"a": str(a), "b": str(b)}),
+        "--mutex", rf"Local\NamiSync.Comparison.{token}", "--title", title,
+    )
+    with installed_page(headed_installed_wheel, args, title, evidence, scenario_deadline(90)) as (_, initial):
+        report = initial["report"]
+    assert [row["requested"] for row in report["window"]] == [[1280, 800], [1024, 640]]
+    for window in report["window"]:
+        assert window["outer"] == [int(value * window["scale"]) for value in window["requested"]], window
+    for size in ("default", "minimum"):
+        result = report[size]
+        assert result["send"] and result["fits"] and result["height"] >= 72 and not result["checkboxes"], result
+        assert any("Case and metadata differ" in row for row in result["rows"])
+    assert "Only in A, 1 item" in report["default"]["rows"][0]
+    assert "alone" in report["folder"]["path"] and "child" in report["folder"]["rows"][0]
+    assert report["minimum"]["forced"] and "File.txt" in report["minimum"]["details"]
+    draft = report["draft"]
+    assert draft["source"] == str(a) and draft["target"] == str(b) and draft["editable"]
+    assert sorted(draft["cards"]) == ["Comparison ready", "New task"], draft

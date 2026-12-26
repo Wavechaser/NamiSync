@@ -167,6 +167,11 @@ The following population and process-live admission walls are active now:
   against that scope and charges their retained slots to the artifact byte limit.
   The review plan retains no per-subject observation, only its roots and touched
   target parents, so its retained charge is correspondingly smaller.
+- [Folder comparison](WORKFLOWS.md#folder-comparison) admits each scan's
+  raw domain and informational populations independently at 150,000 rows
+  each. The merged review separately admits up to 150,000 distinct rows
+  before filtering or collapse, excluding the synthetic view root. The
+  first excess refuses publication of the comparison.
 - A standalone-integrity candidate admits at most 150,000 unique inventory-
   domain rows before selection retention or verifier start. This count is
   independent of any inventory-tree population.
@@ -195,7 +200,7 @@ The following population and process-live admission walls are active now:
   refused without beginning lower work.
 - The adapter retains at most 48 task-owned inventory command entries (Refresh,
   integrity and visibility), reserved before effects and retired at task Close.
-  Task start (Setup plan or inventory start, or Plan again) and execution
+  Task start (Setup plan, inventory, comparison or Plan again) and execution
   entries are at most two per task under the task bound and retire with their
   successful tasks or failed participants, so live registry tasks hold at most
   304 start-response entries (2 × 128 + 48). It also retains 48 close-response
@@ -781,6 +786,13 @@ compromise and is outside M1. If a hostile renderer ever becomes in scope,
 irreversible approval must move to an OS-native surface or separately trusted
 broker that displays the backend-bound immutable summary. Origin checking alone
 cannot provide that property.
+
+[Folder comparison](WORKFLOWS.md#folder-comparison) exercises read-only
+folder access. Neither a successful probe nor a comparison result grants
+Sync access. Sending to Sync transfers just the two literal paths to an
+editable draft. Sync must admit them and produce its own review. A
+metadata match makes no claim about file content or stored checksums.
+Unreadable coverage cannot justify a claim of absence.
 
 The current containment obligations are still strict:
 

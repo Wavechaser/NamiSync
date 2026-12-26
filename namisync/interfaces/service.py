@@ -51,6 +51,7 @@ from namisync.workflows import (
     HistoryRunPageView,
     HistoryRunSummaryView,
     HISTORY_ACTIVITY_KINDS,
+    COMPARISON_KIND, ComparisonRequest, ComparisonSnapshot,
     INVENTORY_KIND,
     PLAN_KIND,
     PreservationPolicy,
@@ -285,6 +286,7 @@ class _TaskSetup:
     task_kind: str
     folders: tuple[_AdmittedFolder, ...]
     options: SetupOptionsView | None
+    comparison_id: str | None = None
 
 
 class _DeclinedTaskStart(Exception):
@@ -1346,6 +1348,8 @@ class NamiSyncService:
         gate counts what it lets in until the dispatcher holds its record.
         """
 
+        if kind == COMPARISON_KIND:
+            return self._dispatcher.submit(kind, request, attach=attach)
         with self._forget_gate:
             if self._ledger_restores:
                 raise LedgerRestoringError(
@@ -1480,7 +1484,7 @@ class NamiSyncService:
                     replacement=replacement,
                 )
                 result = built.publish(receipt, session_id)
-                if (type(result) is TaskStartOutcome and self._recovery is not None
+                if (type(result) is TaskStartOutcome and result.task_kind == PLAN_KIND and self._recovery is not None
                         and self._recovery.unsaved(receipt.request_id)):
                     return replace(result, unsaved=True)
                 return result
@@ -1602,6 +1606,41 @@ class NamiSyncService:
             build=self._build_plan_setup,
             delivery_factory=delivery_factory,
         )
+
+    def start_task_comparison(
+        self, task_id: str, session_id: str | None, a: str, b: str, *,
+        command_id: str, signature: tuple[object, ...], delivery_factory: TaskDeliveryFactory,
+    ) -> TaskStartOutcome | TaskStartView:
+        def claim():
+            if session_id is None:
+                return self._lifecycle.begin_task_shell_start(task_id, command_id, "task-comparison", signature)
+            if self._task_setup(task_id)[0].task_kind != COMPARISON_KIND:
+                raise TaskUnavailableError("comparison is unavailable")
+            return self._lifecycle.begin_task_replacement(
+                task_id, session_id, command_id, "task-comparison", signature,
+            )
+
+        def build(claimed_task_id, attach, _):
+            request = ComparisonRequest(uuid4().hex, a, b)
+            folders = (TaskSetupLocationView(a), TaskSetupLocationView(b))
+
+            def publish(receipt, session):
+                return TaskStartOutcome(TaskStartView(claimed_task_id, receipt.request_id, str(session)),
+                                        COMPARISON_KIND, folders)
+
+            return _TaskSubmission(COMPARISON_KIND, request, request.request_id, attach(), publish,
+                                   setup=_TaskSetup(COMPARISON_KIND, (), None, request.request_id))
+
+        return self._start_task_session(
+            command_id, "task-comparison", signature, replay=True,
+            task_id=task_id if session_id is None else None,
+            claim=self._mapped_claim(claim), build=build, delivery_factory=delivery_factory,
+        )
+
+    def get_task_comparison(self, task_id: str, request_id: str) -> ComparisonSnapshot:
+        if self._task_setup(task_id)[0].comparison_id != request_id:
+            raise TaskUnavailableError("comparison is unavailable")
+        return self._runtime.get_comparison(request_id)
 
     def start_task_setup_inventory(
         self,
@@ -1902,6 +1941,8 @@ class NamiSyncService:
         """
 
         setup, _request_id = self._task_setup(task_id)
+        if setup.task_kind == COMPARISON_KIND:
+            raise TaskUnavailableError("Use Browse to change comparison folders.")
         admitted = tuple(
             self._runtime.admit_saved_location(folder.volume_id, folder.relative_path)
             for folder in setup.folders
@@ -2025,6 +2066,8 @@ class NamiSyncService:
 
         def prepare():
             setup, plan_request_id = self._task_setup(old_task_id)
+            if setup.task_kind != task_kind or task_kind == COMPARISON_KIND:
+                raise TaskUnavailableError("Setup is unavailable")
             if not accept_loss and plan_request_id is not None:
                 with self._lock:
                     state = self._plan_selections.get(plan_request_id)
@@ -3129,6 +3172,9 @@ class NamiSyncService:
             return _bulk_control_view(self._dispatcher.cancel_all())
         return _bulk_control_view(self._dispatcher.cancel_all(skipped=skipped))
 
+    def local_blocker(self, session_id: str) -> str | None:
+        return self._dispatcher.local_blocker(session_id)
+
     def wait_task_settlement(self, session_id: str) -> None:
         self._dispatcher.wait_settlement(session_id)
 
@@ -3782,7 +3828,7 @@ class NamiSyncService:
                 raise
             self._lifecycle.complete_admission_rollback(claim)
 
-        recovery = self._recovery if task_id is not None else None
+        recovery = self._recovery if task_id is not None and kind != COMPARISON_KIND else None
         accepted: tuple[SessionId, StartReceipt] | None = None
 
         def retire() -> None:
@@ -3998,7 +4044,10 @@ class NamiSyncService:
                 dispatcher_truth_observed=dispatcher_truth_observed,
             )
             retired = True
-            if retire_plan and task_id is not None and self._recovery is not None:
+            comparison = self._lifecycle.settlement_binding(work).kind == "task-comparison"
+            if retire_plan and comparison:
+                self._runtime.drop_comparison(self._task_setup(task_id)[0].comparison_id)
+            elif retire_plan and task_id is not None and self._recovery is not None:
                 try:
                     retired = self._recovery.retire(task_id, session_id)
                 except RecoveryRefused as error:
@@ -4604,6 +4653,7 @@ def _workflow_registry(
         )
 
     return {
+        COMPARISON_KIND: registration(runtime.prepare_comparison, runtime.open_comparison),
         PLAN_KIND: registration(runtime.prepare_plan, runtime.open_plan),
         EXECUTION_KIND: registration(
             runtime.prepare_execution,

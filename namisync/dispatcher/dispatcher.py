@@ -313,6 +313,7 @@ class Dispatcher:
         self._cleanup_irreversible: set[SessionId] = set()
         self._item_events: dict[SessionId, list[ResultItem]] = {}
         self._pending: deque[SessionId] = deque()
+        self._blocked_by: dict[SessionId, SessionId] = {}
         self._worker_generation = 0
         self._reserved: dict[ResourceId, _WorkerKey] = {}
         # Scheduling keys are admission order only, never custody or records.
@@ -895,6 +896,14 @@ class Dispatcher:
         )
         if attempt is not None:
             self._join_admission_cleanup_worker(attempt, deadline)
+
+    def local_blocker(self, session_id: SessionId) -> SessionId | None:
+        """One local owner from the last scheduling pass, while both still wait or run."""
+        with self._condition:
+            owner = self._blocked_by.get(session_id)
+            if session_id in self._pending and (owner in self._pending or owner in self._current_workers):
+                return owner
+            return None
 
     def get(self, session_id: SessionId) -> SessionRecord:
         with self._condition:
@@ -1865,8 +1874,9 @@ class Dispatcher:
 
         launches: list[_WorkerAttempt] = []
         selected: list[SessionId] = []
-        waiting_resources: set[ResourceId] = set()
-        waiting_keys: set[Hashable] = set()
+        self._blocked_by.clear()
+        waiting_resources: dict[ResourceId, SessionId] = {}
+        waiting_keys: dict[Hashable, SessionId] = {}
         unread = False
         for session_id in tuple(self._pending):
             record = self._records.get(session_id)
@@ -1888,22 +1898,19 @@ class Dispatcher:
             keys = self._fresh_keys_locked(record, readings)
             if keys is None:
                 unread = True
-            if session_id in self._current_workers or keys is None:
-                waiting_resources.update(record.resources)
-                waiting_keys.update(keys or ())
-                continue
-            if (
-                any(
-                    resource in self._reserved or resource in waiting_resources
-                    for resource in record.resources
+            owner = next((
+                reserved[key].session_id if key in reserved else waiting[key]
+                for required, reserved, waiting in (
+                    (record.resources, self._reserved, waiting_resources),
+                    (keys or (), self._reserved_keys, waiting_keys),
                 )
-                or any(
-                    key in self._reserved_keys or key in waiting_keys
-                    for key in keys
-                )
-            ):
-                waiting_resources.update(record.resources)
-                waiting_keys.update(keys)
+                for key in required if key in reserved or key in waiting
+            ), None)
+            if session_id in self._current_workers or keys is None or owner is not None:
+                if owner is not None and owner != session_id:
+                    self._blocked_by[session_id] = owner
+                waiting_resources.update(dict.fromkeys(record.resources, session_id))
+                waiting_keys.update(dict.fromkeys(keys or (), session_id))
                 continue
             launches.append(
                 self._register_attempt_locked(

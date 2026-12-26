@@ -67,6 +67,10 @@
   --plan-action-column-width: minmax(6rem, 0.55fr);
   --file-column-secondary-default: minmax(7rem, 0.65fr);
   --file-column-notes-default: minmax(14rem, 1.3fr);
+  --comparison-column-name-default: minmax(10rem, 1fr);
+  --comparison-column-status-default: 11rem;
+  --comparison-column-size-default: 6rem;
+  --comparison-column-modified-default: 10rem;
   --setup-recent-columns: minmax(0, 1fr) 8rem;
   --setup-batch-columns: minmax(0, 1fr) 8rem 6rem 3rem;
   --setup-presets-columns: 10rem minmax(0, 1fr) 8rem;

@@ -9,6 +9,7 @@ from namisync.core.recovery import (
 )
 from namisync.core.pathing import PathValidationError
 from namisync.core.session import SessionAdmissionRefused
+from namisync.workflows.comparison import COMPARISON_KIND, ComparisonRequest, ComparisonSnapshot
 from namisync.workflows.execution_review import CopiedSubjectScope
 from namisync.workflows.queued import CommittedPlan
 from namisync.core.planning import (
@@ -208,6 +209,7 @@ __all__ = [
     "HistoryRunPageView",
     "HistoryRunSummaryView",
     "HISTORY_ACTIVITY_KINDS",
+    "COMPARISON_KIND", "ComparisonRequest", "ComparisonSnapshot",
     "INVENTORY_KIND",
     "IntegrityRequest",
     "RecallSummary",

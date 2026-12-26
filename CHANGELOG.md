@@ -23,12 +23,18 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment D
 
+#### Compare folders and send to Sync (2026-12-26)
+
+Browse compares fresh scans in one searchable tree. Review differences,
+inspect both sides or send A and B to a new editable Sync draft. Read-only
+comparisons create no History run or recent entry and never use the ledger.
+
 #### Browse Setup and volume overview (2026-12-26)
 
 Browse keeps separate folder drafts and shows a sortable drive list.
 Refresh reads drives independently so a slow drive can answer later
 without holding up other rows or desktop exit. The overview uses no
-ledger or recent entries. Compare, recording and Scan remain disabled.
+ledger or recent entries.
 
 ### M2 Segment C
 

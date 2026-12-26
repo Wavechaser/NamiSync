@@ -436,7 +436,7 @@ def _cleanup_indexes(
     return blocked_keys, children_by_parent, removal_ids_by_ancestor
 
 
-def _metadata_equal(source: FileStat, target: FileStat, granularity_ns: int) -> bool:
+def metadata_equal(source: FileStat, target: FileStat, granularity_ns: int) -> bool:
     return (
         source.size == target.size
         and abs(source.mtime_ns - target.mtime_ns) <= granularity_ns
@@ -855,7 +855,7 @@ def _plan(
             target_record = target_values[0]
             if not isinstance(target_record, FileRecord):
                 raise TypeError("target file index contained a non-file record")
-            matched = _metadata_equal(source_record.stat, target_record.stat, granularity)
+            matched = metadata_equal(source_record.stat, target_record.stat, granularity)
             kind = OperationKind.NOOP if matched else OperationKind.UPDATE
             target_path = item.target_rel_path
             prior_target_path: str | None = None
@@ -922,7 +922,7 @@ def _plan(
         )
         if move is not None:
             pair, old_target = move
-            matched = _metadata_equal(source_record.stat, old_target.stat, granularity)
+            matched = metadata_equal(source_record.stat, old_target.stat, granularity)
             kind = OperationKind.MOVE if matched else OperationKind.MOVE_UPDATE
             reason = OperationReason.IDENTITY_RENAME if matched else OperationReason.IDENTITY_RENAME_CHANGED
             content_operations.append(

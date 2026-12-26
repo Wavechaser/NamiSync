@@ -275,6 +275,10 @@ no ancestors.
   mtime are unchanged. Raw unmanaged bits such as ARCHIVE and TEMPORARY remain
   in both reviewed snapshots but do not schedule work the executor does not
   propagate. Content-aware no-op comes later.
+- `metadata_equal` is the pure file predicate used by planning and
+  [folder comparison](WORKFLOWS.md#folder-comparison). The timestamp
+  tolerance includes its endpoint. Comparison handles name spelling,
+  missing observations and object type separately, without building a plan.
 - Source-only files plan copy; changed matched files plan update.
 - Every directory the plan will create has an explicit parent-first
   mkdir-with-metadata operation; file and child-directory operations depend on

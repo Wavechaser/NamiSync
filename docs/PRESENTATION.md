@@ -193,6 +193,23 @@ no filesystem access, disclosure context or action authority.
 
 ## Views, windows, and selection
 
+[Comparison](../namisync/interfaces/web/comparison_review.py) retains one
+task-local server view of the merged tree. Sort siblings using the active
+column with unavailable values last in either direction. Derive visible
+rows through the shared search, ancestor and collapse rules. One-sided
+folders start collapsed. Counts cover the snapshot before filtering.
+A focused folder and its ancestors become breadcrumbs outside the window.
+Visible indexes and depths start at zero under that folder. Back and Forward
+hold folder identities within this snapshot.
+
+Each bounded window resolves the active node's new index independently
+of which rows it contains. The shared tree keeps that identity through
+sorting and reopening the same comparison, clearing it on authoritative
+disappearance. A changed view retires the previous rows and Details before
+reading its new window. A failed read offers Retry. Leaving the view
+retires outstanding reads and preserves the last active place and viewport.
+Comparison owns no execution or checkbox selection.
+
 Plan and Inventory use one server view-transition and cache implementation.
 Their owners supply sorting, matching and direct selection contributions;
 shared mechanics check revision capacity, stage replacement values and publish

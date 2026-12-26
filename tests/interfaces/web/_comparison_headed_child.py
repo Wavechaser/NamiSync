@@ -1,0 +1,115 @@
+"""Drive the installed comparison from literal folders through an editable Sync handoff."""
+
+import json
+
+from _page_journey import run_page_steps
+
+
+_STEPS = (
+    ("default_size", "return {resize:[1280, 800], owner_scale:true};", None),
+    ("select", """
+      await until(() => find('[data-action="pane-inventory"]')?.checkVisibility());
+      find('[data-action="pane-inventory"]').focus();
+      return {key:"ArrowDown"};
+    """, None),
+    ("swap", """
+      await until(() => find("#setup-a-path"));
+      for (const [id, value] of [["a", paths.b], ["b", paths.a]]) {
+        const field = find("#setup-" + id + "-path");
+        field.value = value;
+        field.dispatchEvent(new Event("input"));
+      }
+      return press("Swap");
+    """, None),
+    ("compare", """
+      if (find("#setup-a-path").value !== paths.a) throw new Error("Swap lost A");
+      return press("Compare");
+    """, None),
+    ("default", """
+      await until(() => rows().length === 3);
+      return layout();
+    """, "comparison-default"),
+    ("focus", """
+      find('.nami-comparison [role="tree"]').focus();
+      return {key:"Home"};
+    """, None),
+    ("open", 'return {key:"Enter"};', None),
+    ("folder", """
+      await until(() => rows().length === 1 && rows()[0].includes("child"));
+      return {rows:rows(), path:find(".nami-comparison__crumbs").textContent};
+    """, None),
+    ("back", """
+      find('[aria-label="Back"]').focus();
+      return {key:"Enter"};
+    """, None),
+    ("sort", """
+      await until(() => rows().length === 3);
+      find('[data-sort-column="a-size"]').focus();
+      return {key:"Enter"};
+    """, None),
+    ("details", """
+      await until(() => rows()[0]?.includes("file.txt"));
+      find('.nami-comparison [role="tree"]').focus();
+      return {key:"Home"};
+    """, None),
+    ("show", 'return press("Details");', None),
+    ("minimum_size", "return {resize:[1024, 640], owner_scale:true};", None),
+    ("contrast", "return {forced_colors:true};", None),
+    ("minimum", """
+      await until(() => matchMedia("(forced-colors: active)").matches
+        && find(".nami-plan-review__detail-body").textContent.includes("file.txt"));
+      return {...layout(), details:find(".nami-plan-review__detail-body").textContent,
+        forced:matchMedia("(forced-colors: active)").matches};
+    """, "comparison-minimum"),
+    ("home", 'return press("Browse");', None),
+    ("return", """
+      await until(() => find("#setup-a-path"));
+      return press("Back to comparison");
+    """, None),
+    ("send", """
+      await until(() => rows()[0]?.includes("file.txt"));
+      return press("Send to Sync");
+    """, None),
+    ("draft", """
+      await until(() => find("#setup-source-path")?.value === paths.a);
+      const source = find("#setup-source-path");
+      return {source:source.value, target:find("#setup-target-path").value, editable:!source.disabled,
+        cards:[...document.querySelectorAll(".nami-task-card__title")].map(card => card.textContent)};
+    """, None),
+)
+
+
+def step_script(body: str, paths: dict[str, object]) -> str:
+    return """(async () => {
+    const paths = """ + json.dumps(paths) + """;
+    const find = selector => document.querySelector(selector);
+    const rows = () => [...document.querySelectorAll(".nami-comparison .nami-tree-row")].map(row => row.textContent);
+    const control = name => [...document.querySelectorAll("button")].find(b => b.textContent === name && b.checkVisibility());
+    function press(name) {
+      const item = control(name);
+      if (!item || item.disabled) throw new Error(name + " unavailable");
+      item.focus();
+      return {key:"Enter"};
+    }
+    async function until(check) {
+      for (let i = 0; i < 400; ++i) {
+        if (check()) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      throw new Error("Timed out");
+    }
+    function layout() {
+      const panel = find(".nami-work-panel");
+      const rect = control("Send to Sync").getBoundingClientRect();
+      return {rows:rows(), send:rect.x > 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+        checkboxes:document.querySelectorAll('.nami-comparison input[type="checkbox"]').length,
+        fits:panel.scrollWidth <= panel.clientWidth + 1, height:find(".nami-plan-review__list").clientHeight};
+    }
+    try {
+    """ + body + """
+    } catch (error) {return {error:String(error), page:document.body.innerText.slice(0,1000)};}
+    })()"""
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_page_steps(_STEPS, step_script))

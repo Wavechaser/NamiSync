@@ -162,6 +162,7 @@ const {
 const setup = createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
   currentReviewTask, retainedReviewTask, renewReviewAction,
+  stopComparison: (task) => stopTask(task),
   confirmReplacement: (request) => replaceConfirmation.show(request),
   ...taskCommands.setupActions,
 });
@@ -173,6 +174,10 @@ const {
 
 const panel = createWorkPanel({
   ...setupCallbacks,
+  sendToSync: (a, b, report) => createBlankTask({source:a, target:b, browse:true}, report),
+  onStop: task => stopTask(task),
+  onCheckStop: task => checkStopOutcome(task),
+  taskName, selectTask,
   presets: createPresetsStore(),
 }, {
   ...planCallbacks,
@@ -433,7 +438,7 @@ function selectTask(taskId) {
   readListedSession(task);
   void loadTaskSetup(task);
   // A sync started from another task adds recent pairs, so an open setup re-reads them.
-  if (task.snapshot.taskKind === null) void loadDefaultSetup();
+  if (task.snapshot.taskKind === null && task.attempts.start.form?.mode !== "browse") void loadDefaultSetup();
 }
 
 function currentTask() {

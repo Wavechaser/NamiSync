@@ -125,6 +125,7 @@ from namisync.workflows.database_maintenance import (
     RestoreReview,
 )
 from .plan_review import PLAN_FILTERS
+from .comparison_review import COLUMNS as COMPARISON_COLUMNS, FILTERS as COMPARISON_FILTERS
 from .inventory_review import INVENTORY_FILTERS
 from namisync.workflows.inventory import (
     LocationCandidate,
@@ -430,6 +431,12 @@ class TaskAuthority(Protocol):
 
     def start_replacement(self, *args, **kwargs) -> TaskStartView | ExecutionAdmissionView: ...
 
+    def start_comparison(self, *args, **kwargs) -> TaskStartView: ...
+
+    def comparison_blocker(self, task_id: str, session_id: str) -> str | None: ...
+
+    def read_comparison(self, *args, **kwargs) -> dict[str, object]: ...
+
     def open_plan_view(self, *args, **kwargs) -> dict[str, object]: ...
 
     def open_inventory_view(self, *args, **kwargs) -> dict[str, object]: ...
@@ -624,6 +631,15 @@ class _AdmitLocationPayload:
     candidate: LocationCandidate | None
     continuation_id: str | None = None
     mount_index: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _StartComparisonPayload:
+    task_id: str
+    session_id: str | None
+    command_id: str
+    a: str
+    b: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1772,6 +1788,26 @@ def production_command_specs(
             raise RuntimeError("planning service returned invalid data")
         return result
 
+    def start_comparison(payload: object) -> object:
+        if type(payload) is not _StartComparisonPayload:
+            raise TypeError("start_comparison received an unvalidated payload")
+        args = (payload.task_id, payload.session_id, payload.a, payload.b)
+        try:
+            result = registry.start_comparison(*args, command_id=payload.command_id,
+                                               wire_intent=("comparison", *args))
+        except (CommandIdConflictError, TaskIntentConflictError) as error:
+            raise CommandConflictError("comparison command intent changed") from error
+        if not _is_valid_task_start(result):
+            raise RuntimeError("comparison service returned invalid data")
+        return result
+
+    def comparison_read(action, expected_type):
+        def read(payload):
+            if type(payload) is not expected_type:
+                raise TypeError("comparison received an unvalidated payload")
+            return registry.read_comparison(action=action, **asdict(payload))
+        return read
+
     def start_inventory(payload: object) -> object:
         if type(payload) is not _StartInventoryPayload:
             raise TypeError("start_inventory received an unvalidated payload")
@@ -2741,6 +2777,43 @@ def production_command_specs(
                 retry=CommandRetry.NONE,
                 work=CommandWork.ASYNC_SMALL,
             ),
+            "start_comparison": CommandSpec(
+                validate_payload=_validate_start_comparison, handler=start_comparison,
+                access=CommandAccess.MUTATING, command_id=FieldRequirement.REQUIRED,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.MUTATION_OBSERVED,
+                retry=CommandRetry.NONE, work=CommandWork.ASYNC_SMALL,
+            ),
+            "comparison_blocker": CommandSpec(
+                validate_payload=_validate_cancel_task_session,
+                handler=lambda value: {"task_id": registry.comparison_blocker(value.task_id, value.session_id)},
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.SAME_PAYLOAD_ONCE,
+            ),
+            "open_comparison_view": CommandSpec(
+                validate_payload=_validate_open_plan_view, handler=comparison_read("summary", _OpenPlanViewPayload),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.SAME_PAYLOAD_ONCE,
+            ),
+            "update_comparison_view": CommandSpec(
+                validate_payload=_validate_update_comparison, handler=comparison_read("update", _ComparisonUpdate),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "get_comparison_window": CommandSpec(
+                validate_payload=_validate_inventory_window, handler=comparison_read("window", _InventoryWindowPayload),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.SAME_PAYLOAD_ONCE,
+            ),
+            "get_comparison_detail": CommandSpec(
+                validate_payload=_validate_plan_detail, handler=comparison_read("detail", _PlanDetailPayload),
+                access=CommandAccess.READ_ONLY, command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.REQUIRED, response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.SAME_PAYLOAD_ONCE,
+            ),
             "start_inventory": CommandSpec(
                 validate_payload=_validate_start_inventory,
                 handler=start_inventory,
@@ -3200,6 +3273,21 @@ def _validate_admit_location(value: object) -> _AdmitLocationPayload:
             purpose, None, continuation_id, mount_index
         )
     raise CommandPayloadError("admit_location payload is invalid")
+
+
+def _validate_start_comparison(value: object) -> _StartComparisonPayload:
+    if (type(value) is not dict or set(value) != {"task_id", "session_id", "command_id", "a", "b"}
+            or type(value["task_id"]) is not str or not _TASK_ID.fullmatch(value["task_id"])
+            or type(value["command_id"]) is not str or not _OPAQUE_ID.fullmatch(value["command_id"])
+            or value["session_id"] is not None and (
+                type(value["session_id"]) is not str or not _OPAQUE_ID.fullmatch(value["session_id"]))):
+        raise CommandPayloadError("start_comparison payload is invalid")
+    try:
+        for name in ("a", "b"):
+            LocationCandidate.literal(value[name])
+    except (TypeError, ValueError) as error:
+        raise CommandPayloadError("comparison path is invalid") from error
+    return _StartComparisonPayload(**value)
 
 
 def _validate_start_inventory(value: object) -> _StartInventoryPayload:
@@ -3918,6 +4006,33 @@ def _validate_open_plan_view(value: object) -> _OpenPlanViewPayload:
     if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
         raise CommandPayloadError("open_plan_view payload is invalid")
     return _OpenPlanViewPayload(task_id)
+
+
+@dataclass(frozen=True, slots=True)
+class _ComparisonUpdate:
+    task_id: str
+    expected_revision: int
+    search_query: str
+    filters: frozenset[str]
+    sort_column: str
+    sort_direction: str
+    collapse_node_id: str | None
+    collapsed: bool | None
+    focus_node_id: str | None
+
+
+def _validate_update_comparison(value: object) -> _ComparisonUpdate:
+    if type(value) is not dict or "focus_node_id" not in value or value.get("sort_column") not in COMPARISON_COLUMNS:
+        raise CommandPayloadError("comparison view is invalid")
+    common = value.copy()
+    focus = common.pop("focus_node_id")
+    if focus is not None and (type(focus) is not str or not re.fullmatch(r"node-[0-9a-f]{32}", focus)):
+        raise CommandPayloadError("comparison folder is invalid")
+    common["sort_column"] = "filename"
+    view = _validate_update_tree_view(common, frozenset(COMPARISON_FILTERS), "update_comparison_view")
+    return _ComparisonUpdate(view.task_id, view.expected_revision, view.search_query, view.filters,
+                             value["sort_column"], view.sort_direction.value,
+                             view.collapse_node_id, view.collapsed, focus)
 
 
 def _validate_update_inventory_view(value: object) -> _UpdatePlanViewPayload:

@@ -28,6 +28,7 @@ from namisync.core.disk_topology import (
     volume_name,
 )
 from namisync.core.root_authority import observe_native_volume
+from namisync.workflows.comparison import ComparisonCheckpoint
 from namisync.workflows.inventory import (
     IntegrityWorkflowRequest,
     InventoryWorkflowRequest,
@@ -61,6 +62,8 @@ def _volume_names(checkpoint: object) -> tuple[str, ...]:
     kind = type(checkpoint)
     if kind is PlanRequest:
         roots = (checkpoint.source_path, checkpoint.target_path)
+    elif kind is ComparisonCheckpoint:
+        roots = (checkpoint.request.a, checkpoint.request.b)
     elif kind is ExecutionCheckpoint:
         plan = checkpoint.plan
         roots = (plan.source_root.path, plan.target_root.path)

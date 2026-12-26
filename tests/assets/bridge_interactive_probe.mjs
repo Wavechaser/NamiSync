@@ -669,6 +669,27 @@ for (const invalid of [
   assert.equal(testWindow.requests.length, before + 1, "invalid admission cannot resubmit Execute");
 }
 
+{
+  testWindow.queueResults("start_comparison", sameTaskStart, freshTaskStart);
+  assert.deepEqual(await bridge.startComparison(taskId, null, "C:\\A", "D:\\B"), sameTaskStart);
+  const previous = "8".repeat(32);
+  assert.deepEqual(await bridge.startComparison(taskId, previous, "D:\\B", "C:\\A"), freshTaskStart);
+  const before = testWindow.requests.length;
+  testWindow.queueResults("start_comparison", sameTaskStart);
+  await assert.rejects(bridge.startComparison(taskId, previous, "C:\\A", "D:\\B"), bridge.StartPlanUncertainError);
+  assert.equal(testWindow.requests.length, before + 1, "invalid replacement receipt never repeats the start");
+  const item = "node-" + "8".repeat(32);
+  const detail = {view_revision:1, node_id:item, status:"only-a", differences:0,
+    a:{path:"photo", kind:"file", size:"9007199254740994", modified:"100", attributes:1}, b:null};
+  testWindow.queueResults("get_comparison_detail", detail);
+  assert.deepEqual(await bridge.getComparisonDetail(taskId, 1, item), detail);
+  for (const bad of [{...detail, view_revision:0}, {...detail, node_id:"node-" + "9".repeat(32)},
+    {...detail, status:"copy"}, {...detail, a:{...detail.a, size:1}}]) {
+    testWindow.queueResults("get_comparison_detail", bad, bad);
+    await assert.rejects(bridge.getComparisonDetail(taskId, 1, item), bridge.BridgeTransportError);
+  }
+}
+
 const volume = { letter: "C", label: "Work", filesystem: "NTFS", state: "ready",
   medium: "SSD", connection: "NVMe", free: "9007199254740994", total: "18446744073709551615" };
 testWindow.queueResults("read_volumes", [volume, { letter: "N", state: "late" }]);

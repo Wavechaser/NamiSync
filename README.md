@@ -372,7 +372,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 [Browse](docs/DESKTOP_UI.md#browse-setup) joins Sync and Integrity in
 Setup. Storage shows drive space and device details without a folder scan.
-Folder comparison, recording and disk usage scans are still pending.
+[Compare folders](docs/DESKTOP_UI.md#comparison-review) highlights metadata
+differences without recording either folder. Send to Sync opens a new draft
+and leaves the comparison open. Recording and disk usage remain pending.
 
 ### M2 Segment C
 

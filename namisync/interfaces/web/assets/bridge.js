@@ -62,6 +62,12 @@ const COMMAND_POLICY_JSON = `{
   "read_cosmetic_section": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "replace_cosmetic_section": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
   "start_plan": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "start_comparison": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
+  "comparison_blocker": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
+  "open_comparison_view": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
+  "update_comparison_view": {"response_policy": "feedback-only", "retry": "none", "phase": "open"},
+  "get_comparison_window": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
+  "get_comparison_detail": {"response_policy": "local-5-seconds", "retry": "same-payload-once", "phase": "open"},
   "start_inventory": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "plan_again": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "replace_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
@@ -172,9 +178,10 @@ const SESSION_LIFECYCLE_STATES = Object.freeze([
   "interrupted",
   ...TERMINAL_STATES,
 ]);
-const TASK_KINDS = Object.freeze(["sync-plan", "inventory"]);
+const TASK_KINDS = Object.freeze(["sync-plan", "inventory", "comparison"]);
 const TASK_SESSION_PAUSE_SUPPORT = Object.freeze({
   "sync-plan": false,
+  "comparison": false,
   inventory: false,
   "sync-execution": true,
   baseline: true,
@@ -502,6 +509,14 @@ export function startPlan(taskId, sourceId, targetId, options, onDelayed = null)
     target_id: targetId,
     options: freezeJson(options),
   }), "start_plan", START_PLAN_TIMEOUT_MS, onDelayed);
+}
+
+export function startComparison(taskId, sessionId, a, b, onDelayed = null) {
+  requireTaskId(taskId, "startComparison");
+  if ((sessionId !== null && (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)))
+      || !isBoundedPath(a) || !isBoundedPath(b)) throw new TypeError("Comparison needs two folder paths");
+  return submitStart(Object.freeze({task_id: taskId, session_id: sessionId, command_id: mintId(), a, b}),
+    "start_comparison", START_PLAN_TIMEOUT_MS, onDelayed);
 }
 
 export function startInventory(taskId, rootId, onDelayed = null) {
@@ -850,7 +865,7 @@ function submitStart(payload, command, timeoutMs, onDelayed = null) {
   const validateResult = (value) => (
     validateStartPlanResult(value)
     && (!["refresh_inventory", "start_inventory_integrity"].includes(command) || value.request_id !== payload.request_id)
-    && (command === "plan_again"
+    && (command === "plan_again" || (command === "start_comparison" && payload.session_id !== null)
       ? value.task_id !== payload.task_id
       : value.task_id === payload.task_id)
   );
@@ -868,6 +883,84 @@ async function inventoryRead(command, payload, validate) {
     if (!(error instanceof BridgeTransportError)) throw error;
   }
   return submit();
+}
+
+const COMPARISON_COLUMNS = ["filename", "status", "a-size", "b-size", "a-modified", "b-modified"];
+const COMPARISON_FILTERS = new Set(["differences", "only-a", "only-b"]);
+const COMPARISON_STATES = ["same", "only-a", "only-b", "case", "case-differs", "differs", "unreadable", "type"];
+
+function comparisonSummary(value) {
+  return isExactObject(value, ["view_revision", "search_query", "filters", "sort_column", "sort_direction",
+    "crumbs", "total", "differences", "unread", "large", "granularity_ns"])
+    && [value.view_revision, value.total, value.differences].every(isNonnegativeInteger)
+    && isScalar64(value.granularity_ns) && typeof value.unread === "boolean" && typeof value.large === "boolean"
+    && Array.isArray(value.crumbs) && value.crumbs.every(item => isExactObject(item, ["node_id", "name"])
+      && isNodeId(item.node_id) && isBoundedPath(item.name))
+    && isTreeViewGesture({searchQuery: value.search_query, filters: value.filters, sortColumn: value.sort_column,
+      sortDirection: value.sort_direction, collapseNodeId: null, collapsed: null}, COMPARISON_FILTERS, COMPARISON_COLUMNS);
+}
+
+export function comparisonBlocker(taskId, sessionId) {
+  requireTaskId(taskId, "comparisonBlocker");
+  if (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)) throw new TypeError("Invalid session");
+  return inventoryRead("comparison_blocker", {task_id: taskId, session_id: sessionId},
+    value => isExactObject(value, ["task_id"]) && (value.task_id === null ||
+      typeof value.task_id === "string" && TASK_PATTERN.test(value.task_id) && value.task_id !== taskId));
+}
+
+export function openComparisonView(taskId) {
+  requireTaskId(taskId, "openComparisonView");
+  return inventoryRead("open_comparison_view", {task_id: taskId}, comparisonSummary);
+}
+
+export function updateComparisonView(taskId, revision, view, focus) {
+  requireTaskId(taskId, "updateComparisonView");
+  if (!isNonnegativeInteger(revision) || !(focus === null || isNodeId(focus))
+      || !isTreeViewGesture(view, COMPARISON_FILTERS, COMPARISON_COLUMNS)) throw new TypeError("Invalid comparison");
+  return dispatchAttempt("update_comparison_view", Object.freeze({task_id: taskId, expected_revision: revision,
+    search_query: view.searchQuery, filters: Object.freeze([...view.filters]), sort_column: view.sortColumn,
+    sort_direction: view.sortDirection, collapse_node_id: view.collapseNodeId, collapsed: view.collapsed,
+    focus_node_id: focus}), comparisonSummary, PLAN_VIEW_TIMEOUT_MS, false);
+}
+
+function comparisonRow(row, index, total) {
+  return isExactObject(row, ["node_id", "display", "depth", "is_container", "visible_index", "parent_visible_index",
+    "first_child_visible_index", "position_in_set", "set_size", "expanded", "status", "differences", "items",
+    "a_size", "b_size", "a_modified", "b_modified"]) && isNodeId(row.node_id) && isBoundedPath(row.display)
+    && [row.depth, row.position_in_set, row.set_size, row.items, row.differences].every(isNonnegativeInteger)
+    && row.position_in_set >= 1 && row.position_in_set <= row.set_size && row.visible_index === index && index < total
+    && (row.parent_visible_index === null ? row.depth === 0
+      : isNonnegativeInteger(row.parent_visible_index) && row.parent_visible_index < index)
+    && (row.first_child_visible_index === null || row.first_child_visible_index === index + 1 && index + 1 < total)
+    && typeof row.is_container === "boolean" && (row.expanded === null || typeof row.expanded === "boolean")
+    && COMPARISON_STATES.includes(row.status)
+    && [row.a_size, row.b_size, row.a_modified, row.b_modified].every(n => n === null || isScalar64(n));
+}
+
+export function getComparisonWindow(taskId, revision, offset, limit, anchor = null) {
+  requireTaskId(taskId, "getComparisonWindow");
+  if (![revision, offset, limit].every(isNonnegativeInteger) || limit < 1 || limit > 256
+      || !(anchor === null || isNodeId(anchor))) throw new TypeError("Invalid comparison window");
+  return inventoryRead("get_comparison_window", {task_id: taskId, expected_revision: revision,
+    offset, limit, anchor_node_id: anchor}, value => isExactObject(value,
+    ["view_revision", "offset", "total", "rows", "anchor_node_id", "anchor_visible_index"])
+    && value.view_revision === revision && value.offset === offset && value.anchor_node_id === anchor
+    && isNonnegativeInteger(value.total) && (value.anchor_visible_index === null || anchor !== null
+      && isNonnegativeInteger(value.anchor_visible_index) && value.anchor_visible_index < value.total)
+    && Array.isArray(value.rows) && value.rows.length === Math.max(0, Math.min(limit, value.total - offset))
+    && value.rows.every((row, i) => comparisonRow(row, offset + i, value.total)));
+}
+
+export function getComparisonDetail(taskId, revision, nodeId) {
+  requireTaskId(taskId, "getComparisonDetail");
+  if (!isNonnegativeInteger(revision) || !isNodeId(nodeId)) throw new TypeError("Invalid comparison item");
+  const side = item => item === null || (isExactObject(item, ["path", "kind", "size", "modified", "attributes"])
+    && isBoundedPath(item.path) && ["file", "folder", "unreadable"].includes(item.kind)
+    && isNullableNonnegativeInteger(item.attributes) && [item.size, item.modified].every(n => n === null || isScalar64(n)));
+  return inventoryRead("get_comparison_detail", {task_id: taskId, expected_revision: revision, node_id: nodeId},
+    value => isExactObject(value, ["view_revision", "node_id", "status", "differences", "a", "b"])
+      && value.node_id === nodeId && value.view_revision === revision && isNonnegativeInteger(value.differences)
+      && COMPARISON_STATES.includes(value.status) && side(value.a) && side(value.b));
 }
 
 export function openInventoryView(taskId) {
@@ -2985,6 +3078,10 @@ function validateSetupSnapshot(value) {
     return value.source !== null && value.target !== null && value.root === null
       && value.options !== null;
   }
+  if (value.task_kind === "comparison") {
+    return value.source !== null && value.target !== null && value.root === null
+      && value.options === null && value.plan_again === null && !value.can_edit;
+  }
   if (value.task_kind === "inventory") {
     return value.source === null && value.target === null && value.root !== null
       && value.options === null && value.plan_again === null;
@@ -3095,6 +3192,9 @@ function validateTaskSummary(value) {
     (value.mismatch_cleared === null
       || (typeof value.mismatch_cleared === "boolean" && value.task_kind === "sync-plan")) &&
     (value.task_kind === null || TASK_KINDS.includes(value.task_kind)) &&
+    ((value.task_kind === "comparison") === (value.session_kind === "comparison")) &&
+    (value.task_kind !== "comparison" || (value.restore_state === null && !value.check_unanswered
+      && (!value.scan_unread || value.session_released && value.session_state === "completed"))) &&
     (value.request_id === null || (typeof value.request_id === "string" && ID_PATTERN.test(value.request_id))) &&
     (value.plan_request_id === null || (typeof value.plan_request_id === "string" && ID_PATTERN.test(value.plan_request_id))) &&
     (["opening", "check"].includes(value.restore_state)
@@ -3968,7 +4068,7 @@ function isSearchQuery(value) {
   return isValidUnicode(value) && new TextEncoder().encode(value).length <= 65536;
 }
 
-function isTreeViewGesture(value, filters) {
+function isTreeViewGesture(value, filters, columns = ["path", "filename", "size", "mtime"]) {
   return isExactObject(value, [
     "searchQuery", "filters", "sortColumn", "sortDirection",
     "collapseNodeId", "collapsed",
@@ -3976,7 +4076,7 @@ function isTreeViewGesture(value, filters) {
     && Array.isArray(value.filters) && value.filters.length <= filters.size
     && value.filters.every((item) => filters.has(item))
     && new Set(value.filters).size === value.filters.length
-    && ["path", "filename", "size", "mtime"].includes(value.sortColumn)
+    && columns.includes(value.sortColumn)
     && ["ascending", "descending"].includes(value.sortDirection)
     && !(value.sortColumn === "path" && value.sortDirection !== "ascending")
     && (value.collapseNodeId === null || isNodeId(value.collapseNodeId))
