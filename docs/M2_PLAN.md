@@ -1048,41 +1048,42 @@ No pauses yet. Compare the shared table and stale replies in B's ledger.
   Browse exercised both sizes, forced colors, keyboard refresh and exit
   during a simulated network stall. [BUG-0510](BUGS.md#bug-0510) remains
   open on the shared rail.
-- **M2-D2 Compare two folders and send to Sync** (active, accepted 2026-12-26, after D1).
-  Use the planner's metadata comparison for fresh in-memory scans. Reuse
-  Plan's tree, sorting, filtering and Details. Check time granularity,
-  changed case, type conflicts, unreadable entries, row limits and a
-  prefilled new Sync draft that leaves Browse open. Exercise the workflow
-  with an absent ledger and check for zero Browse ledger calls and no
-  added recents after normal desktop startup.
-  - Design at `b48f0188`, rechecked against the D1 Setup, picker, command
-    catalog and desktop driver. Assume A to source and B to target.
-    Verify both directions with Swap. No M1 comparison deferral. Include the
-    [shared cases](#shared-by-d2-and-d6) and [scan controls](#session-behavior).
-    B's active-row and stale-response cases apply to re-sorting, switching
-    tasks, replacement receipts, Details and windows.
-  - One feature commit. Planner owns metadata equality. Core scan contracts,
-    scanner and workflow own coverage, merged facts and counts. Runtime
-    registration and disk scheduling declare both volumes. Dispatcher owns
-    waits. Service, task lifecycle, registry and bridge own admission,
-    controls, replacement, release and lost replies. Presentation owns
-    windows and hierarchy. Setup, rail and review own navigation and handoff.
-    No execution, recording, adoption, disk usage or restart changes.
-  - Gate on those owners' pytest cases, command catalog and browser probes,
-    ordinary suite, import contracts, private desktop journeys and independent
-    review. Challenge overlapping vs disjoint populations around both limits,
-    unreadable ancestors, case collisions, local and external waits, stale
-    windows and a refused handoff at capacity. Include real scans and
-    recovery-enabled desktop composition. Update WORKFLOWS, PLANNER,
-    INTERFACES, BRIDGE, PRESENTATION, DESKTOP_UI, FEATURES and DEFENSE
-    with their contracts.
-    Apply AGENTS stops.
+- **M2-D2 Compare two folders and send to Sync** (complete, 2026-12-26).
+  [Comparison review](DESKTOP_UI.md#comparison-review) and the
+  [metadata workflow](WORKFLOWS.md#folder-comparison) shipped in `bb50067c`.
+  Review covered release, replacement, unreadable roots, stale views and
+  ledger-free operation. 11,902 ordinary tests passed with six skips,
+  along with 28 private journeys and 13 import contracts. D6 reuses
+  the [scan cases](#shared-by-d2-and-d6).
 - **M2-D3 Record a comparison by choice** (active, accepted 2026-12-26, after D2). Route both
   scans through ordinary Inventory only when the user opts in. Check
   evidence in Details, missing and stale rows, cancellation between sides
   and switching back off. On interruption identify each side's confirmed
   Inventory outcome, preserve completed writes and flag the incomplete
   pair. Never infer a completed recording from a start. No adoption.
+  - User decision (2026-12-26). Add one Comparison History run per recorded
+    pair, including both folder paths and the incomplete outcome. Include
+    History consumers and tests. No History run for recording off.
+  - Design at `25ff4239` and refreshed on integrated D2. Inventory owns
+    admission, registration, observations, missing coverage and recording.
+    Reuse its full scans for the comparison. The workflow owns the prior
+    count hint, evidence snapshot and per-side recording truth. Session
+    terminal phases feed both desktop and History. History owns the pair
+    summary, family and audit status. Task admission binds the switch.
+    Bridge, review and Details display only those facts. CLI and desktop
+    History recognize the new kind. No extra scan, hashing, adoption,
+    Sync policy, disk usage, startup or saved Browse task.
+  - One feature commit. Check Inventory, workflow, database and History,
+    CLI, task, bridge and browser tests plus real recorded scans in the
+    installed desktop. Gate on ordinary suite, import contracts, private
+    desktop journeys, diff and integrated review. Challenge earlier counts
+    around 120,000, stale and missing rows, same location, cancellation
+    before and between sides, write and post-write failures, union refusal,
+    audit failure, missing terminal evidence, lost replies, replacement
+    and recording on/off/on. Verify no false confirmation or duplicate
+    recording. Retain D2's ledger traps. Update WORKFLOWS, HISTORY,
+    INTERFACES, BRIDGE, COMMANDLINE, DESKTOP_UI and FEATURES. Apply AGENTS
+    stops including false durable or terminal success.
 - **M2-D4 Adopt checksums in Browse** (proposed, after D3). Offer a separate
   [counted confirmation](#checksum-adoption) for a recorded comparison or
   a folder subtree, in either direction. Check filtered and collapsed
@@ -1417,17 +1418,10 @@ the two cards.
   counts toward the task bound. Apply the [scan controls](#session-behavior).
   On restart keep only the paths and recording switch. Offer an explicit
   scan. Never carry a selection or approval forward.
-- **Record in Inventory.** This switch applies only to comparisons and
-  defaults off. When off, both scans stay in memory without ledger access.
-  When on, ordinary Inventory scans update last-observed times and
-  last-used paths and show evidence status. [Adopt checksums](#checksum-adoption)
-  requires a separate user action. There is no read-only ledger mode.
-  Disk usage never records.
+- [Record in Inventory](WORKFLOWS.md#recording-a-comparison) applies only
+  to comparisons. [Adoption](#checksum-adoption) remains a separate action.
 - The [Segment D ledger boundary](#segment-d--look-before-syncing) applies
   to both cards, including refresh and rescan.
-- **D3 pre-scan advisory.** Only with recording on, give the
-  [comparison warning](WORKFLOWS.md#folder-comparison) before scanning
-  when a prior recorded count exceeds the advisory threshold.
 - **Navigation.** D6 shares [comparison navigation](DESKTOP_UI.md#comparison-review)
   including in-memory folder travel and Back from Browse home.
 - **New snapshots.** Submitting a rescan, another folder, volume or comparison
@@ -1466,12 +1460,8 @@ the two cards.
 Volume presentation belongs to [Browse Setup](DESKTOP_UI.md#browse-setup)
 and its reads to [Volume overview](INTERFACES.md#volume-overview).
 
-**Comparison** (D2 and D3, user, 2026-11-20 to 2026-11-22)
-
-- The [workflow](WORKFLOWS.md#folder-comparison) owns fresh comparison.
-- [Comparison review](DESKTOP_UI.md#comparison-review) owns navigation and columns.
-- Checksums are not a column. With the ledger switch on, Details says whether a
-  pair's checksums agree or differ.
+[Comparison review](DESKTOP_UI.md#comparison-review) owns the presentation.
+[Recorded comparisons](HISTORY.md#recorded-comparisons) have one History run.
 
 **Disk usage view** (D5–D7) and **Shell actions** (D8) are specified under
 [Disk Usage View Detail](#disk-usage-view-detail).

@@ -207,6 +207,22 @@ relative path and rolls the number of differing descendants up each branch.
 The counts include unreadable rows. The runtime retains the result until
 the task closes, including retirement after replacement.
 
+### Recording a comparison
+
+D3 binds Record in Inventory to a comparison at submission. It defaults
+off. There is no mode that reads the ledger without recording. Only when
+on, give the size advisory before scanning if a prior recorded count on
+either side exceeds 120,000. Keep the live advisory in both modes.
+
+Use ordinary Inventory admission, scans and recording for each side.
+Refresh observed times and last-used paths. Preserve each completed write
+on cancellation or failure. Report an incomplete comparison and identify
+each side's recording outcome, including uncertainty. Reuse the observations
+for the tree. Details shows evidence status and whether two current
+checksums agree or differ. No checksum column, hashing or adoption.
+The [History run](HISTORY.md#recorded-comparisons) is independent of ledger
+success.
+
 ## Plan Session
 
 ### Plan review admission

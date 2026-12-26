@@ -5,6 +5,14 @@ bounded, incrementally durable windows and exposes bounded summary, item-page,
 and event-page reads. The database supports reviewed pruning and
 [related desktop runs](#related-desktop-runs). Export remains unrealized.
 
+## Recorded comparisons
+
+D3 adds one Comparison run for each [recorded pair](WORKFLOWS.md#recording-a-comparison).
+Keep both folder contexts in A and B order. The terminal phases identify
+the two Inventory outcomes even if the comparison did not finish. Without
+a terminal record the final outcome is unknown. CLI and desktop History
+show the same distinction. Recording off and disk usage have no History run.
+
 ## Active Schema-V12 Persistence Boundary
 
 Status: active beside ledger v6. `DATABASE.md` owns the pair metadata,
