@@ -29,6 +29,8 @@ Browse can fill missing checksums in either direction after a counted
 review of the whole comparison or a folder. Changed pairs are skipped.
 Inventory labels adopted checksums until verified. History records one
 summary per confirmation. Ledger v7 preserves existing evidence.
+Reopened D4 for preview speed, canceled review cleanup, comparison view
+reuse and an Inventory readback and cancellation study.
 
 #### Record a comparison in Inventory (2026-12-26)
 
